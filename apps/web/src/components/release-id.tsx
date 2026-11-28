@@ -1,16 +1,20 @@
-import { CopyButton } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import { Code, CopyButton, cn } from "@werft-ai/ui";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 import { withNodes } from "./with-nodes.tsx";
 
-const LONG_ID = /^(sha256:[0-9a-f]{12})[0-9a-f]+$/;
+const LONG_ID = /^sha256:[0-9a-f]{13,}$/;
+// "sha256:" and twelve hex digits of the mono face. Clipped, not cut: the
+// text stays whole for a screen reader, a selection and a find in the page.
+const CLIPPED =
+  "inline-block max-w-[19ch] overflow-hidden whitespace-nowrap align-bottom";
 
 type Translated = (vars: { release: string }) => string;
 
 /**
- * A translated line whose `{release}` is that release's id: twelve hex digits
- * on screen, the whole id to a screen reader and, from the button after the
- * line, to the clipboard. `copy={false}` where no button may sit.
+ * A translated line whose `{release}` is that release's id, twelve hex digits
+ * of it on screen, with a button after the line that copies all of it.
+ * `copy={false}` where no button may sit.
  */
 export function releaseLine(
   translate: Translated,
@@ -30,26 +34,29 @@ function ReleaseLine({
   readonly copy: boolean;
 }) {
   const { t } = useI18n();
-  // A clipboard that refuses leaves the whole id on screen to select.
+  // A clipboard that refuses leaves the whole id on screen, selected.
   const [refused, setRefused] = useState(false);
-  const short = LONG_ID.exec(id)?.[1];
-  if (short === undefined) return translate({ release: id });
-  const shown = refused ? (
-    id
-  ) : (
-    // relative: holds the screen-reader text, which is absolute.
-    <span className="relative">
-      <span aria-hidden="true" title={id} className="whitespace-nowrap">
-        {short}
-      </span>
-      {/* select-none: a selection over the line copies the id once. */}
-      <span className="sr-only select-none">{id}</span>
-    </span>
-  );
+  const whole = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!refused || !whole.current) return;
+    whole.current.focus();
+    window.getSelection()?.selectAllChildren(whole.current);
+  }, [refused]);
+  if (!LONG_ID.test(id)) return translate({ release: id });
   return (
     <>
       {withNodes((vars) => translate({ release: vars.release ?? "" }), {
-        release: shown,
+        release: (
+          <Code
+            ref={whole}
+            size="inherit"
+            tabIndex={refused ? -1 : undefined}
+            data-release-id=""
+            className={cn(refused ? "wrap-anywhere" : CLIPPED)}
+          >
+            {id}
+          </Code>
+        ),
       })}
       {copy ? (
         <>
@@ -66,6 +73,9 @@ function ReleaseLine({
             description={id}
             onResult={(ok) => setRefused(!ok)}
           />
+          <output className="block empty:hidden">
+            {refused ? t("agent.card.copyFailed") : null}
+          </output>
         </>
       ) : null}
     </>

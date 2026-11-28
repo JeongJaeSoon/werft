@@ -119,14 +119,11 @@ async function openDialog() {
   return { user, dialog: await screen.findByRole("dialog") };
 }
 
-/**
- * What a screen reader is given as the line: no visual-only text, and not the
- * button after it.
- */
+/** The line as it reads, without the copy button after it. */
 function spoken(element: Element): string {
   const copy = element.cloneNode(true) as Element;
   for (const node of copy.querySelectorAll(
-    '[aria-hidden="true"], [data-slot="copy-button"], [hidden], output',
+    '[data-slot="copy-button"], [hidden], output',
   ))
     node.remove();
   return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -1229,22 +1226,21 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
           name: agentsKo["release.copyId"],
         });
         const line = copy.closest("[data-unreadable-release]") as Element;
-        const visible = line.querySelector('[aria-hidden="true"][title]');
-        expect(visible?.textContent).toBe(
-          OLDER.slice(0, "sha256:".length + 12),
-        );
-        expect(spoken(line)).toContain(OLDER);
+        // One whole text node, clipped on screen to the prefix and 12 digits.
+        const shown = line.querySelector("[data-release-id]") as HTMLElement;
+        expect(shown.textContent).toBe(OLDER);
+        expect(shown.className).toContain("max-w-[19ch]");
+        expect(shown.getAttribute("title")).toBeNull();
+        expect(shown.closest("[aria-hidden]")).toBeNull();
         await user.click(copy);
         if (accepts) {
           await waitFor(() => expect(written).toEqual([OLDER]));
         } else {
-          // Nothing hides the id any more: it is there to select.
-          await waitFor(() =>
-            expect(
-              line.querySelector('[aria-hidden="true"][title]'),
-            ).toBeNull(),
-          );
-          expect(spoken(line)).toContain(OLDER);
+          // Nothing clips the id any more: it has the focus, ready to copy.
+          await waitFor(() => expect(document.activeElement).toBe(shown));
+          expect(shown.className).not.toContain("max-w-[19ch]");
+          expect(window.getSelection()?.toString()).toBe(OLDER);
+          expect(line.textContent).toContain(agentsKo["agent.card.copyFailed"]);
         }
       } finally {
         Reflect.deleteProperty(navigator, "clipboard");

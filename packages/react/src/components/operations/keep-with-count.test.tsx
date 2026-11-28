@@ -4,7 +4,7 @@ import { keepWithCount } from "./keep-with-count.tsx";
 
 const markup = (line: string, count: string) =>
   renderToStaticMarkup(<p>{keepWithCount(line, count)}</p>);
-const kept = (text: string) => `<span class="whitespace-nowrap">${text}</span>`;
+const kept = (text: string) => `<span class="inline-block">${text}</span>`;
 
 describe("keepWithCount", () => {
   test("keeps the count with the words after it", () => {

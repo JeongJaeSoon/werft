@@ -25,12 +25,12 @@ type Row = UsageBreakdownResponse["rows"][number];
 // model name; a phone still drops the column. The rows are subgrids of the
 // table, so the template changes on the table.
 const NARROW_TABLE =
-  "[@container(width<460px)]:grid-cols-[minmax(0,1fr)_48px_minmax(104px,max-content)]";
+  "[@container(width<460px)]:grid-cols-[minmax(5rem,1fr)_48px_minmax(104px,max-content)]";
 const NARROW_HIDE = "[@container(width<460px)]:hidden";
 // With the conversation column a half-width table at 1280px (about 474px)
 // would wrap an agent's name, so that table drops tokens below 560px.
 const NARROW_TABLE_TALK =
-  "[@container(460px<=width<560px)]:grid-cols-[minmax(0,1fr)_48px_96px_minmax(104px,max-content)] [@container(width<460px)]:grid-cols-[minmax(0,1fr)_88px_minmax(80px,max-content)]";
+  "[@container(460px<=width<560px)]:grid-cols-[minmax(5rem,1fr)_48px_96px_minmax(104px,max-content)] [@container(width<460px)]:grid-cols-[minmax(5rem,1fr)_88px_minmax(80px,max-content)]";
 const TALK_HIDE = "[@container(width<560px)]:hidden";
 // Below 460px the sessions go too: four columns left a phone's agent name a
 // few letters wide.
@@ -138,7 +138,7 @@ export function UsageCostTable({
     tokens ? "56px" : "64px",
     ...(tokens ? ["80px"] : []),
     ...(conversation ? ["104px"] : []),
-    // Wider only for a cost line whose count and words must stay together.
+    // Grows for a cost line whose count and words stay together.
     "minmax(112px,max-content)",
   ];
   const shown = rows ?? Array.from({ length: placeholderRows }, () => null);
