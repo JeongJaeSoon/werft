@@ -1644,7 +1644,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a setting glued to a redirect",
     "git>/dev/null -c core.pager=sh log | cat",
-    "a part an ask rule names",
+    "a git option",
   ],
   [
     "gh glued to a redirect",
@@ -1700,6 +1700,27 @@ const WIDE: [string, string, string | null][] = [
     "git commit -m 'docs: show (cd>out)' | cat",
     null,
   ],
+  [
+    "a write checked after a glued cd",
+    "cd>/dev/null sub; echo hi>out | cat",
+    "a place the line does not say",
+  ],
+  [
+    "two redirects, the first glued",
+    "grep>notes/a >>notes/b -r x",
+    "a tree the line",
+  ],
+  [
+    "git glued to a redirect in a nested substitution",
+    'echo "$(echo $(git>notes/out difftool -x sh))"',
+    "runs a program",
+  ],
+  [
+    "a $ quote in a message is text",
+    "git commit -m \"docs: shell quoting; \\$'cd' -\"",
+    null,
+  ],
+  ["a $ quote in a comment is text", "ls # usage; $'cd' -", null],
   // The redirect is read as a redirect: the rest of the line still passes.
   ["a quoted > in a directory name", "cd '>notes' && ls | head", null],
   ["a plain command glued to a redirect", "ls>/dev/null", null],

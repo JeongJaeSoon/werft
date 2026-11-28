@@ -2502,81 +2502,66 @@ function literalOf(word: string, written: string): string | undefined {
 }
 
 /**
- * What a shell reads of a piece of a line that hides a command from a split
- * on blanks: a redirect glued to a word (`run0>/dev/null ls`, its target, a
- * quoted one with blanks too) and a `$'…'` name. A redirect that starts a
- * word (`2>&1`, `&>> out`) and anything quoted is left as written.
- * Undefined when the piece reads as it is written.
+ * What a shell reads of a line that hides a command from a split on blanks:
+ * a redirect glued to a word is read as the redirect it is, a blank is put
+ * before it (`run0>/dev/null ls` as `run0 >/dev/null ls`), and `$'…'` is a
+ * quoted name. Quotes, `$( )` and comments are followed, so what is only
+ * text stays as written. A redirect that starts a word (`2>&1`, `&>> out`)
+ * is left alone. Undefined when the line reads as it is written.
  */
-function shellReading(piece: string): string | undefined {
+function shellReading(line: string): string | undefined {
   let out = "";
-  let quote = "";
-  let i = 0;
-  const target = (from: number) => {
-    let j = from;
-    while (piece[j] === "&" || piece[j] === "|") j += 1;
-    while (piece[j] === " " || piece[j] === "\t") j += 1;
-    // A process substitution is the target whole: `> >(cat > out)`.
-    if ((piece[j] === "<" || piece[j] === ">") && piece[j + 1] === "(") j += 1;
-    if (piece[j] === "(") {
-      let depth = 0;
-      for (; j < piece.length; j += 1) {
-        if (piece[j] === "(") depth += 1;
-        else if (piece[j] === ")") {
-          depth -= 1;
-          if (depth === 0) return j + 1;
-        }
-      }
-      return j;
-    }
-    let open = "";
-    for (; j < piece.length; j += 1) {
-      const c = piece[j] as string;
-      if (open !== "") {
-        if (c === open) open = "";
-        else if (c === "\\" && open === '"') j += 1;
-      } else if (c === "'" || c === '"') open = c;
-      else if (c === "\\") j += 1;
-      else if (/[\s<>;&|()`]/.test(c)) break;
-    }
-    return j;
-  };
-  while (i < piece.length) {
-    const c = piece[i] as string;
-    if (quote !== "") {
+  /** What each open quote or `$(` expects next: a quote that ends it, or a depth. */
+  const open: ("'" | '"' | number)[] = [];
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i] as string;
+    const top = open.at(-1);
+    if (top === "'") {
       out += c;
-      if (c === quote) quote = "";
-      else if (c === "\\" && quote === '"') {
-        i += 1;
-        out += piece[i] ?? "";
-      }
-      i += 1;
+      if (c === "'") open.pop();
     } else if (c === "\\") {
-      out += c + (piece[i + 1] ?? "");
-      i += 2;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-      out += c;
+      out += c + (line[i + 1] ?? "");
       i += 1;
-    } else if (c === "<" || c === ">") {
-      const word = /[^\s;&|()`]*&?$/.exec(out)?.[0] ?? "";
-      const name = word.replace(/&$/, "");
-      if (name === "" || /^\d+$/.test(name)) {
-        out += c;
+    } else if (top === '"') {
+      out += c;
+      if (c === '"') open.pop();
+      else if (c === "$" && line[i + 1] === "(") {
+        out += "(";
+        open.push(0);
         i += 1;
-        continue;
       }
-      out = `${out.slice(0, out.length - word.length)}${name} `;
-      let j = i;
-      while (piece[j] === "<" || piece[j] === ">") j += 1;
-      i = target(j);
+    } else if (c === "'" || c === '"') {
+      out += c;
+      open.push(c);
+    } else if (c === "$" && line[i + 1] === "(") {
+      out += "$(";
+      open.push(0);
+      i += 1;
+    } else if (c === "$" && (line[i + 1] === "'" || line[i + 1] === '"')) {
+      // The name is quoted; the `$` is left out.
+    } else if (c === "#" && /(^|\s)$/.test(out)) {
+      const end = line.indexOf("\n", i);
+      out += line.slice(i, end === -1 ? undefined : end);
+      i = end === -1 ? line.length : end - 1;
+    } else if (typeof top === "number" && c === "(") {
+      open[open.length - 1] = top + 1;
+      out += c;
+    } else if (typeof top === "number" && c === ")") {
+      if (top === 0) open.pop();
+      else open[open.length - 1] = top - 1;
+      out += c;
+    } else if (c === "<" || c === ">") {
+      const word = /[^\s;&|()<>`]*&?$/.exec(out)?.[0] ?? "";
+      const name = word.replace(/&$/, "");
+      if (name !== "" && !/^\d+$/.test(name)) {
+        out = `${out.slice(0, out.length - word.length)}${name} ${word.slice(name.length)}`;
+      }
+      out += c;
     } else {
       out += c;
-      i += 1;
     }
   }
-  out = out.replace(/\$(?=['"])/g, "");
-  return out === piece ? undefined : out;
+  return out === line ? undefined : out;
 }
 
 const unquoted = (word: string) => word.replace(/['"\\]/g, "");
@@ -2585,9 +2570,8 @@ const unquoted = (word: string) => word.replace(/['"\\]/g, "");
  * A line that does not split: what the policy keeps for a person is looked
  * for in its text, and what cannot be seen passes. The text is cut at the
  * separators this knows, quoted or not, so a script inside a quote is read
- * as well. It is read as written and as the shell reads it (a glued
- * redirect, a `$'…'` name, a line continuation); a place the policy keeps
- * in any of the readings goes to a person.
+ * as well. A line continuation joins the words around it, so the text is
+ * read with and without it.
  */
 function unsplitKept(
   command: string,
@@ -2596,16 +2580,10 @@ function unsplitKept(
 ): string | null {
   const text = withoutHeredocBodies(command);
   const joined = text.replace(/\\\n/g, "");
-  const readings = new Set([text, joined]);
-  for (const reading of [...readings]) {
-    const shell = shellReading(reading);
-    if (shell !== undefined) readings.add(shell);
-  }
-  for (const reading of readings) {
-    const kept = unsplitScan(reading, root, from);
-    if (kept !== null) return kept;
-  }
-  return null;
+  return (
+    unsplitScan(text, root, from) ??
+    (joined === text ? null : unsplitScan(joined, root, from))
+  );
 }
 
 function unsplitScan(
@@ -2697,7 +2675,20 @@ function keptIn(
   depth: number,
 ): string | null {
   const parts = partsOf(command);
-  if (typeof parts === "string") return unsplitKept(command, root, from);
+  if (typeof parts === "string") {
+    const kept = unsplitKept(command, root, from);
+    if (kept !== null) return kept;
+    // The line as the shell reads it (a glued redirect, a `$'…'` name, a
+    // line continuation) is judged by the whole reading, and may split.
+    for (const source of new Set([command, command.replace(/\\\n/g, "")])) {
+      const shell = shellReading(source);
+      if (shell !== undefined && shellReading(shell) === undefined) {
+        const read = keptIn(shell, root, from, depth);
+        if (read !== null) return read;
+      }
+    }
+    return null;
+  }
   let bases = [...from];
   for (const part of parts) {
     const moved = movedTo(part.words, root, bases);
