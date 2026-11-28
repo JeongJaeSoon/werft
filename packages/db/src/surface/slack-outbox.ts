@@ -2104,8 +2104,14 @@ export function createPostgresSlackOutboxStore(
                 ) || CASE sessions.task_closed_reason
                   WHEN 'cancelled' THEN ':cancelled'
                   -- Abandoned by the system for want of a recovery decision
-                  -- (systemAbandon in close-control.ts).
+                  -- (systemAbandon in close-control.ts). Its unknown turn keeps
+                  -- the session's events from archiving; with none, the event
+                  -- is read while it is still in the table.
                   WHEN 'abandoned' THEN CASE WHEN EXISTS (
+                    SELECT 1 FROM turns ut
+                    WHERE ut.session_id = session_links.session_id
+                      AND ut.status = 'outcome_unknown'
+                  ) OR EXISTS (
                     SELECT 1 FROM events ev
                     WHERE ev.session_id = session_links.session_id
                       AND ev.type = 'system'
