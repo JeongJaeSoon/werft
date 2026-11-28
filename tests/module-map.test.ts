@@ -753,6 +753,11 @@ describe("module map", () => {
       // The lock ends the inner query; the outer one and the literal only read.
       "packages/db/src/checkpoints/nested.ts":
         "await db.execute(sql`SELECT (SELECT 1 FROM sessions s FOR UPDATE SKIP LOCKED), 'DELETE FROM agents' FROM agents`);",
+      // OF a subquery named like a table locks no table; OF a bare table does.
+      "packages/db/src/checkpoints/derived.ts": [
+        "await db.execute(sql`SELECT * FROM (SELECT * FROM agents) AS agents FOR UPDATE OF agents`);",
+        "await db.execute(sql`SELECT * FROM sessions WHERE true FOR UPDATE OF sessions`);",
+      ].join("\n"),
       "packages/db/src/queries.ts": [
         'import { sessions } from "./schema.ts";',
         "export const all = () => db.select().from(sessions);",
@@ -768,6 +773,7 @@ describe("module map", () => {
     };
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
+        "packages/db/src/checkpoints/derived.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
         "packages/db/src/checkpoints/nested.ts -> sessions",
         "packages/db/src/limits/budget.ts -> sessions",
@@ -779,6 +785,8 @@ describe("module map", () => {
         "packages/db/src/limits/spaced.ts -> agents",
       ],
       reads: [
+        "packages/db/src/checkpoints/derived.ts -> agents",
+        "packages/db/src/checkpoints/derived.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
         "packages/db/src/checkpoints/locked.ts -> sessions",
         "packages/db/src/checkpoints/nested.ts -> agents",

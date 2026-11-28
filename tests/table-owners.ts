@@ -99,6 +99,9 @@ const lockedSources = new Set([
 ]);
 const sqlText =
   /\b(select\s[\s\S]*\sfrom|insert\s+into|update\s+\S+\s+set|delete\s+from)\b/i;
+// Words that can follow a FROM or JOIN table where an alias would stand.
+const sqlWord =
+  /^(?:where|join|inner|left|right|full|cross|natural|on|using|for|group|order|limit|offset|union|except|intersect|window|having|returning|set|and|or|tablesample)$/i;
 const sqlName = String.raw`(?:only\s+)?(?:"?public"?\.)?"?(\w+)"?`;
 
 /**
@@ -219,8 +222,9 @@ function fileTableTouches(
       /\bfor\s+(?:no\s+key\s+)?update\b(?:\s+of\s+([\w\s,."]+))?/gi,
     )) {
       // The tables the query the lock ends names directly in FROM or JOIN,
-      // and the aliases they go by. A subquery's tables are not followed, so
-      // a lock OF a subquery's alias reads as no write.
+      // and the aliases they go by. OF names one of them, by alias when it
+      // has one; a subquery's tables are not followed, so a lock OF a
+      // subquery's alias reads as no write.
       const sources = [
         ...lockedQuery(sql, lock.index).matchAll(
           new RegExp(
@@ -228,13 +232,20 @@ function fileTableTouches(
             "gi",
           ),
         ),
-      ].map((match) => [match[1] ?? "", match[2] ?? ""] as const);
+      ].map((match) => {
+        const alias = match[2] ?? "";
+        return [match[1] ?? "", sqlWord.test(alias) ? "" : alias] as const;
+      });
       const locked =
         lock[1]
           ?.split(",")
           .map((part) => part.trim().replace(/"/g, "").split(/\s/)[0] ?? "")
           .map(
-            (name) => sources.find(([, alias]) => alias === name)?.[0] ?? name,
+            (name) =>
+              sources.find(
+                ([table, alias]) =>
+                  alias === name || (!alias && table === name),
+              )?.[0] ?? "",
           ) ?? sources.map(([table]) => table);
       for (const table of locked) writes.add(table);
     }
