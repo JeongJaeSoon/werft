@@ -18,7 +18,7 @@ import type {
   BotTurnStore,
   BoundReplyStore,
   BufferedInputReceipt,
-  CarriedSlackPost,
+  CarriedPost,
   Conversation,
   ConversationStore,
   InboundInputReceipt,
@@ -172,7 +172,7 @@ type BatchPost = {
   text: string;
   /** `request`: M1 sent it to the work, by a person who may submit. */
   role: "request" | "context";
-  requester: CarriedSlackPost["requester"];
+  requester: CarriedPost["requester"];
   /** Its inbox row; null for the claim's own. */
   inboundEventId: string | null;
 };
@@ -204,9 +204,12 @@ function carriedInput(
  */
 export function slackBatchMessage(
   posts: { slackUserId: string; text: string; role: "request" | "context" }[],
+  of: "replies" | "mentions" = "replies",
 ): string {
   return [
-    "Replies in this thread, oldest first. Act on the requests; the context is there to read.",
+    of === "replies"
+      ? "Replies in this thread, oldest first. Act on the requests; the context is there to read."
+      : "Messages in this thread, oldest first. Answer every request in one reply, saying whose request each part answers; the context is there to read.",
     ...posts.map(
       (post) =>
         `${post.role === "request" ? "Request" : "Context"} from <@${post.slackUserId}>:\n${post.text}`,
@@ -656,7 +659,7 @@ export function createSlackSessionHandler(
       if (botToken === null) return null;
       const read: (BatchPost & { raw: unknown })[] = [];
       for (const post of posts) {
-        let requester: CarriedSlackPost["requester"] = {
+        let requester: CarriedPost["requester"] = {
           kind: "slack_user",
           id: post.slackUserId,
         };
@@ -1162,6 +1165,154 @@ export function createSlackSessionHandler(
     };
 
     /**
+     * The posts behind this mention in its thread that its one turn takes
+     * (94S-2536): those a link's close released with it, in the order they
+     * came. Another person's mention is a request when the person may ask,
+     * decided as this one was; a reply the agent would judge in the thread
+     * is context. Stops at the first post that is neither. Null when none.
+     */
+    const mentionsBehind = async (
+      own: string,
+      requesterUserId: string | null,
+      resource: SlackInput["resource"],
+    ): Promise<{
+      text: string;
+      carried: NonNullable<MentionTurnRequest["carried"]>;
+    } | null> => {
+      if (dm || fromBot || requesterUserId === null || !event.user) {
+        return null;
+      }
+      const place = await deps.buffer.place({
+        kind: "channel",
+        workspaceId: agent.workspaceId,
+        agentId: agent.agentId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+      });
+      if (place.rollout !== "on") return null;
+      const live = await deps.bindings.findLiveSlackChannel(
+        agent.installationId,
+        event.channel,
+      );
+      if (live === null) return null;
+      const botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
+      if (botToken === null) return null;
+      const followers = await deps.inbox.followers(
+        { id: claim.id, claimToken: claim.claimToken },
+        SLACK_TASK_REPLY_BATCH_MAX,
+      );
+      const posts: Pick<BatchPost, "ts" | "slackUserId" | "text" | "role">[] = [
+        { ts: event.ts, slackUserId: event.user, text: own, role: "request" },
+      ];
+      const mentions: string[] = [];
+      const ended: string[] = [];
+      for (const follower of followers) {
+        const parsed = slackMessageSchema.safeParse(
+          (follower.payload as { event?: unknown }).event,
+        );
+        if (!parsed.success || follower.conversationKey === null) break;
+        const next = parsed.data;
+        if (
+          next.channel !== event.channel ||
+          (next.thread_ts ?? next.ts) !== threadTs ||
+          next.subtype !== undefined ||
+          next.bot_id !== undefined ||
+          next.user === agent.botUserId ||
+          agent.werftBotUserIds.includes(next.user) ||
+          // The kind this one's event said, or Slack said of the channel
+          // just now; a post saying another goes on its own.
+          (next.channel_type !== undefined &&
+            CHANNEL_KIND_OF[next.channel_type] !== live.channelKind) ||
+          (live.approvedAt !== null &&
+            Number(next.ts) * 1000 < live.approvedAt.getTime())
+        ) {
+          break;
+        }
+        // The other event of a post taken already: Slack sends a mention as
+        // a message and as an app_mention.
+        if (posts.some((post) => post.ts === next.ts)) {
+          ended.push(follower.id);
+          continue;
+        }
+        const mentioned =
+          next.type === "app_mention" ||
+          new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(next.text);
+        const text = unescapeSlackText(
+          withoutBotMention(next.text, agent.botUserId),
+        );
+        if (!messageTextSchema.safeParse(text).success || isStopRequest(text)) {
+          break;
+        }
+        const handling = inboundHandling({
+          place: "channel",
+          work: "none",
+          engaged: true,
+          input: mentioned ? "mention" : "reply",
+          rollout: place.rollout,
+          mode: live.mode,
+          listen: live.listen,
+          lifecycleStop: lifecycleStopOf(place, live),
+        });
+        if (
+          handling.kind !== "table" ||
+          handling.handling !== (mentioned ? "m2" : "m1")
+        ) {
+          break;
+        }
+        const unheard = await deps.audience.unheardReason({
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          slackUserId: next.user,
+          botToken,
+        });
+        if (unheard !== null) break;
+        let role: BatchPost["role"] = "context";
+        if (mentioned) {
+          const decided = await authorizeSlackInput(deps, {
+            event: {
+              appId: claim.appId,
+              teamId: claim.teamId,
+              agentId: claim.agentId,
+            },
+            user: await deps.slack.userInfo(botToken, next.user),
+            action: "session.submit",
+            channel: { id: event.channel, dm: false },
+            resource,
+            requestId: newRequestId(),
+            connectUrl: deps.connectUrl,
+          });
+          if (
+            decided.status === "decided" &&
+            decided.decision.outcome === "allow" &&
+            decided.actorUserId !== null
+          ) {
+            role = "request";
+          }
+        }
+        const read = [
+          ...posts,
+          { ts: next.ts, slackUserId: next.user, text, role },
+        ];
+        // As many as one message holds; the rest are their own turns after.
+        if (
+          !messageTextSchema.safeParse(slackBatchMessage(read, "mentions"))
+            .success
+        ) {
+          break;
+        }
+        posts.push({ ts: next.ts, slackUserId: next.user, text, role });
+        if (mentioned) mentions.push(next.ts);
+        ended.push(follower.id);
+      }
+      if (posts.length === 1) return null;
+      return {
+        text: slackBatchMessage(posts, "mentions"),
+        carried: { mentions, inboundEventIds: ended },
+      };
+    };
+
+    /**
      * The mention or DM as a turn of its thread's topic, the person who
      * wrote it its requester as the decision recorded them; a DM's topic is
      * in that person's DM conversation, one topic per top-level DM. The
@@ -1172,6 +1323,7 @@ export function createSlackSessionHandler(
       requesterUserId: string | null,
       text: string,
       slackSubject: MentionTurnRequest["slackSubject"],
+      carried?: MentionTurnRequest["carried"],
     ): Promise<void> => {
       if (requesterUserId === null) {
         deps.logger.info("Slack mention not made a turn", {
@@ -1232,6 +1384,7 @@ export function createSlackSessionHandler(
           requesterUserId,
           text,
           slackSubject,
+          ...(carried === undefined ? {} : { carried }),
         },
         processing,
       );
@@ -1957,13 +2110,19 @@ export function createSlackSessionHandler(
       return;
     }
     if (mentionHandling === "m2") {
+      const behind = await mentionsBehind(
+        message,
+        decision.actorUserId,
+        resource,
+      );
       await mentionTurn(
         botToken,
         decision.actorUserId,
-        message,
+        behind?.text ?? message,
         event.user
           ? { subject: decision.subject, slackUserId: event.user }
           : null,
+        behind?.carried,
       );
       return;
     }

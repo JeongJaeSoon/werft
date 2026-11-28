@@ -235,7 +235,7 @@ export function slackSessionHandler(deps: {
   leaseMs: number;
   notices: SlackNoticeSink;
   slackApiUrl?: string;
-  inbox?: Pick<SurfaceInboundEventStore, "renew">;
+  inbox?: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** The pass's catalog, already read. No timer reads it again. */
   catalog?: ReturnType<typeof slackCatalog>;
   /** Slack's answers about channels and people, kept across passes. */

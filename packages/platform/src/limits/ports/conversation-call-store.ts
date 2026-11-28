@@ -273,6 +273,15 @@ export type ConversationMentionTurnInput = Omit<
    * marked set back, held by this one; `duplicate` once it moved already.
    */
   retryOf?: ConversationTurnId;
+  /**
+   * Posts behind the mention in its thread, released with it and taken into
+   * its one turn (94S-2536): the mentions among them are engaged by this
+   * turn, and their inbox rows end with it. A try again carries none.
+   */
+  carried?: {
+    mentions: readonly string[];
+    inboundEventIds: readonly string[];
+  };
 };
 
 export type ConversationUnsolicitedTurnInput = Omit<

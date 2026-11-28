@@ -74,7 +74,7 @@ export type TurnInputTopic = {
    * turn (94S-2536), oldest first: each its topic's input beside the turn's
    * own, under its own poster.
    */
-  carried?: CarriedSlackPost[];
+  carried?: CarriedPost[];
   /**
    * The inbox row of the turn's own post when another event's claim made
    * the turn: it ends with the turn, as a carried post's does.
@@ -83,7 +83,7 @@ export type TurnInputTopic = {
 };
 
 /** A post a batched turn takes beside its own (94S-2536). */
-export type CarriedSlackPost = {
+export type CarriedPost = {
   ts: string;
   /**
    * `user`: a request, by a person the session lets submit; `slack_user`

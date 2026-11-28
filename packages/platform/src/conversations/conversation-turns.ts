@@ -283,6 +283,15 @@ export type MentionTurnRequest = {
   text: string;
   /** The Slack subject the mention was judged on, for a task it asks for. */
   slackSubject: ConversationTurnSurfaceSubject | null;
+  /**
+   * Posts behind the mention in its thread, released with it and taken into
+   * its one turn (94S-2536): the mentions among them are engaged by this
+   * turn, and their inbox rows end with it. A try again carries none.
+   */
+  carried?: {
+    mentions: readonly string[];
+    inboundEventIds: readonly string[];
+  };
 };
 
 export type MentionTurnStart =

@@ -494,7 +494,16 @@ function handler(
     leaseMs: 30_000,
     notices: sink ?? notices.sink,
     slackApiUrl: slack.url,
-    ...(inbox === undefined ? {} : { inbox }),
+    // A test's own inbox renews; the rows behind a claim are the database's.
+    ...(inbox === undefined
+      ? {}
+      : {
+          inbox: {
+            followers: (fence, limit) =>
+              createPostgresSlackInboundEventStore(db).followers(fence, limit),
+            ...inbox,
+          },
+        }),
     ...(audienceCache === undefined ? {} : { audienceCache }),
     ...(taskReplyWaitMs === undefined ? {} : { taskReplyWaitMs }),
   });
@@ -6899,6 +6908,217 @@ describe.each(ENGINES)(
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100").at(-1)).toBe("active");
+    });
+
+    // A second person of the workspace, linked to their Slack account.
+    const linkSecond = async (
+      fixture: Fixture,
+      slackUserId: string,
+      role: "admin" | "member",
+    ) => {
+      const userId = randomUUID();
+      await db.insert(users).values({
+        id: userId,
+        email: `${userId}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "second",
+      });
+      await db
+        .insert(memberships)
+        .values({ workspaceId: fixture.workspaceId, userId, role });
+      await db.insert(linkedAccounts).values({
+        id: randomUUID(),
+        workspaceId: fixture.workspaceId,
+        userId,
+        provider: "slack",
+        externalTenant: TEAM,
+        externalUserId: slackUserId,
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+    };
+    const SECOND = "U0SECOND";
+    // Two people's mentions and a reply waiting behind a closed task's open
+    // link, then the link's close lets them go at once (VL 2397 B).
+    // An admin may ask of the agent; a member outside its team may not.
+    const releasedTogether = async (role: "admin" | "member" = "admin") => {
+      slack.messages.length = 0;
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await linkSecond(fixture, SECOND, role);
+      const task = await openTask(fixture, "100.000100");
+      const [opened] = await sessionsOf(fixture);
+      expect(
+        await schema.createPostgresTaskCloses(db).close({
+          principal: { ownerId: opened?.ownerId ?? "" },
+          sessionId: task,
+          reason: "completed",
+        }),
+      ).toBe("closed");
+      const { handle } = outboxHandler();
+      const thread = { thread_ts: "100.000100" };
+      const build = `<@${BOT_USER}> check the build`;
+      const docs = `<@${BOT_USER}> and the docs`;
+      await deliver(fixture, mention("100.000300", { ...thread, text: build }));
+      await deliver(fixture, message("100.000300", { ...thread, text: build }));
+      await deliver(
+        fixture,
+        mention("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await deliver(
+        fixture,
+        message("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await deliver(
+        fixture,
+        message("100.000500", {
+          ...thread,
+          user: SECOND,
+          text: "the docs moved last week",
+        }),
+      );
+      expect(await drain(handle)).toMatchObject({ deferred: 1 });
+      expect(await closeLinks()).toBe(1);
+      await dueNow();
+      await drain(handle);
+      return fixture;
+    };
+    const RELEASED_TEXT = slackBatchMessage(
+      [
+        { slackUserId: PERSON, text: "check the build", role: "request" },
+        { slackUserId: SECOND, text: "and the docs", role: "request" },
+        {
+          slackUserId: SECOND,
+          text: "the docs moved last week",
+          role: "context",
+        },
+      ],
+      "mentions",
+    );
+    const waitingEvents = (fixture: Fixture) =>
+      db
+        .select({ id: slackInboundEvents.id })
+        .from(slackInboundEvents)
+        .where(
+          and(
+            eq(slackInboundEvents.agentId, fixture.agentId),
+            eq(slackInboundEvents.status, "received"),
+          ),
+        );
+    const answerOnce = async (
+      fixture: Fixture,
+      turn: Awaited<ReturnType<typeof leased>>,
+      turns = 2,
+    ) => {
+      const call = await callOn(turn);
+      expect(call.outcome).toBe("ok");
+      await call.settle();
+      // In the thread both posted in, which Slack tells each of them of.
+      const body = "For the build: it is green. For the docs: they are fixed.";
+      expect(await decide(turn, body)).toMatchObject({ outcome: "recorded" });
+      await report(turn, {
+        outcome: "completed",
+        text: body,
+        decision: { tool: "reply", body, reason: "asked" },
+      });
+      await endingsPastWait();
+      slack.messages.length = 0;
+      await sendOutbox();
+      const said = postsIn("100.000100").map((post) => post.text);
+      expect(said.filter((text) => text.includes(body))).toHaveLength(1);
+      expect(said.some((text) => text.includes(FAILED_LINE))).toBe(false);
+      expect(
+        said.some((text) =>
+          text.includes(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        ),
+      ).toBe(false);
+      // Each post's other event, looked at again, makes nothing more.
+      expect(await waitingEvents(fixture)).toEqual([]);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(turns);
+      // Both mentions are the answered try's, so neither is tried apart.
+      const engaged = await db
+        .select({
+          ts: schema.conversationEngagements.ts,
+          turnId: schema.conversationEngagements.conversationTurnId,
+        })
+        .from(schema.conversationEngagements)
+        .where(eq(schema.conversationEngagements.agentId, fixture.agentId));
+      expect(
+        engaged
+          .filter((row) => row.ts === "100.000300" || row.ts === "100.000400")
+          .map((row) => row.turnId),
+      ).toEqual([turn.turn_id, turn.turn_id]);
+    };
+
+    test("mentions and a reply a link's close lets go together are one turn of the first mention, in order under their posters, the second's author to be answered too (94S-2536 Q3)", async () => {
+      const fixture = await releasedTogether();
+      // The task's own turn, and one for all three posts.
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const turn = await leased();
+      expect(turn.input.text).toBe(RELEASED_TEXT);
+      expect(RELEASED_TEXT).toContain("saying whose request each part answers");
+      // The second mention is engaged by the same turn: no turn of its own.
+      const engaged = await db
+        .select({
+          ts: schema.conversationEngagements.ts,
+          turnId: schema.conversationEngagements.conversationTurnId,
+        })
+        .from(schema.conversationEngagements)
+        .where(eq(schema.conversationEngagements.agentId, fixture.agentId));
+      expect(
+        engaged
+          .filter((row) => row.ts === "100.000300" || row.ts === "100.000400")
+          .map((row) => row.turnId),
+      ).toEqual([turn.turn_id, turn.turn_id]);
+      await answerOnce(fixture, turn);
+    });
+
+    test("a released mention by someone who may not ask the agent goes with the first as context, not a request, and gets no refusal of its own (94S-2536 Q2)", async () => {
+      const fixture = await releasedTogether("member");
+      const turn = await leased();
+      expect(turn.input.text).toBe(
+        slackBatchMessage(
+          [
+            { slackUserId: PERSON, text: "check the build", role: "request" },
+            { slackUserId: SECOND, text: "and the docs", role: "context" },
+            {
+              slackUserId: SECOND,
+              text: "the docs moved last week",
+              role: "context",
+            },
+          ],
+          "mentions",
+        ),
+      );
+      await answerOnce(fixture, turn);
+    });
+
+    test("VL B: a slow M1 call holding the topic's one place while two mentions are let go: they wait for the place and each is answered once (94S-2536)", async () => {
+      const fixture = await releasedTogether();
+      let turn = await leased();
+      expect(turn.input.text).toBe(RELEASED_TEXT);
+      // The M1 call of 25 seconds, as on VL's stack, holds the topic.
+      const letGo = await holdPlaces(turn, "topic");
+      for (
+        let waited = 0;
+        waited < 25_000;
+        waited += MENTION_TURN_PLACE_RETRY_MS
+      ) {
+        expect(await callOn(turn)).toMatchObject({
+          outcome: "concurrency_limited",
+        });
+        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        expect(
+          await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
+        ).toMatchObject({ retried: 1, gaveUp: 0 });
+        turn = await leased();
+        expect(turn.input.text).toBe(RELEASED_TEXT);
+      }
+      await letGo();
+      // The task's turn, the slow call's, and the six tries: five refused,
+      // the one answered.
+      await answerOnce(fixture, turn, 8);
+      expect((await triesOf(fixture)).at(-1)?.attempt).toBe(6);
     });
 
     test("a try that left a Slack row is not tried again: the failure line at once, the thread active", async () => {

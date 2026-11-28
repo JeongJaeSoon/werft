@@ -54,6 +54,7 @@ import {
   CLOSED_WORK_ADMISSION_STATES,
   threadWorkAdmission,
 } from "./conversations/session-work.ts";
+import { endCarriedEvent } from "./conversations/slack-turn-inputs.ts";
 import { DB_NOW, dbNow, fromDbNow } from "./db-clock.ts";
 import { PROVIDER_EXCHANGE_LEASE_MS } from "./provider-exchanges.ts";
 import type { Database } from "./queries.ts";
@@ -788,7 +789,41 @@ export function createPostgresConversationCalls(
                   )
                   .returning({ ts: conversationEngagements.ts });
           if (engaged === undefined) throw new MentionEngaged();
+          // The posts released with the mention, its one turn's too
+          // (94S-2536): a mention among them is engaged by it, so its other
+          // event finds it taken.
+          if (input.retryOf === undefined && input.carried !== undefined) {
+            for (const ts of input.carried.mentions) {
+              await tx
+                .insert(conversationEngagements)
+                .values({
+                  workspaceId: input.workspaceId,
+                  agentId: input.agentId,
+                  teamId: message.teamId,
+                  channelId: message.channelId,
+                  ts,
+                  kind: "mention",
+                  conversationTurnId: input.turnId,
+                })
+                .onConflictDoNothing();
+            }
+            for (const id of input.carried.inboundEventIds) {
+              await endCarriedEvent(tx, input, id);
+            }
+          }
           if (input.retryOf !== undefined) {
+            // The posts the mention's first try carried go with each try
+            // (94S-2536): a turn that ended moves none.
+            await tx
+              .update(conversationEngagements)
+              .set({ conversationTurnId: input.turnId })
+              .where(
+                and(
+                  eq(conversationEngagements.agentId, input.agentId),
+                  eq(conversationEngagements.kind, "mention"),
+                  eq(conversationEngagements.conversationTurnId, input.retryOf),
+                ),
+              );
             // The try it follows no longer holds the thread's "processing":
             // this one does, until it ends.
             await tx

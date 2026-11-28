@@ -95,7 +95,11 @@ function slackTsOrder(a: string, b: string): number {
   return by(aSec, bSec) || by(aMicro.padEnd(6, "0"), bMicro.padEnd(6, "0"));
 }
 
-async function endCarriedEvent(
+/**
+ * Ends the inbox row of a post a turn carries, in the turn's transaction:
+ * throws when the row is no longer waiting, unleased, so the turn is undone.
+ */
+export async function endCarriedEvent(
   tx: Database,
   place: { agentId: string },
   id: string,
