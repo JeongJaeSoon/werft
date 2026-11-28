@@ -28,7 +28,7 @@ export const sessionListKo = {
   "session.takeover.notice":
     "요청자가 비활성화되어 이 세션은 인계를 기다립니다. 인계하면 내가 요청자가 되고, 쌓인 입력이 다시 실행됩니다.",
   "session.takeover.open": "세션 인계하기",
-  "session.workspaceRetained": "작업 공간은 {at}까지 보관해요",
+  "session.workspaceRetained": "작업 공간은 {at}까지 보관합니다",
   "session.workspaceRetainedTitle": "작업 공간 보관",
   "session.takeover.title": "이 세션을 인계할까요?",
   "session.takeover.description": "사유는 감사 기록에 남습니다.",

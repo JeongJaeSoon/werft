@@ -67,7 +67,7 @@ describe("a closed session's kept workspace", () => {
       }).format(until),
     );
     expect(box.textContent).toContain(`작업 공간은 ${month}월 `);
-    expect(box.textContent).toContain("까지 보관해요");
+    expect(box.textContent).toContain("까지 보관합니다");
   });
 
   test.each([
