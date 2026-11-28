@@ -3827,8 +3827,7 @@ const budgetTokensOk = (column: AnyPgColumn) =>
 
 // Budget limits an organization admin sets: one for every person in the
 // workspace, one person's own in its place, one per agent team. An absent row
-// is no limit, and so is a row with neither limit. Nothing sets them yet but
-// the store.
+// is no limit, and so is a row with neither limit.
 export const budgetLimits = pgTable(
   "budget_limits",
   {
@@ -8877,7 +8876,7 @@ export const memoryRevisions = pgTable(
   ],
 );
 
-// `derives_from`: a summary, translation, redaction or promotion keeps its
+// `derives_from_id`: a summary, translation, redaction or promotion keeps its
 // line back to what it was made from. Both ends are in one workspace.
 export const memoryDerivations = pgTable(
   "memory_derivations",

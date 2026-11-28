@@ -838,9 +838,9 @@ function MemberTable({
 }
 
 /**
- * 구성원 편집: the role, picked here and confirmed here by the one button that
- * names the change. When the server offers no other role, its reason shows and
- * every choice is disabled; a single role it withholds is disabled with its
+ * 구성원 편집 (v3): the role, picked here and confirmed here by the one button
+ * that names the change. When the server offers no other role, its reason shows
+ * and every choice is disabled; a single role it withholds is disabled with its
  * reason in place of the role's help.
  */
 function MemberEditDialog({

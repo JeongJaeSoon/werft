@@ -223,11 +223,12 @@ export interface SurfaceBindingStore {
   /**
    * Stops the agent in one of its channels at once, in one transaction that
    * re-reads the caller's right: the binding goes off and records who stopped
-   * it and why; every open task session of the channel is paused
-   * (`emergency_stopped`) with its running turn cut off and its worker fenced
-   * out; every running conversation turn there ends; every post to the channel
-   * not yet sent is cancelled; the channel's one line (`text`) is queued; an
-   * `emergency_stop_surface_binding` receipt keeps the reason and the counts.
+   * it and why; its open task sessions' running turns are cut off and their
+   * workers fenced out, and a running one with a restore point is paused
+   * (`emergency_stopped`); every running conversation turn there ends; every
+   * post to the channel not yet sent is cancelled; the channel's one line
+   * (`text`) is queued; an `emergency_stop_surface_binding` receipt keeps the
+   * reason and the counts.
    */
   emergencyStop(input: {
     principal: Principal;

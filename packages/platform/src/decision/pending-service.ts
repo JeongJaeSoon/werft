@@ -23,9 +23,8 @@ import type {
   PendingRequestStore,
 } from "../sessions/ports/pending-requests.ts";
 
-// Kept apart from the session service so the answer path owns its own error
-// vocabulary: REQUEST_EXPIRED and REQUEST_STALE mean nothing to any other
-// session command.
+// Kept apart from the session service so the answer path owns its own
+// error vocabulary.
 export function createPendingRequestService(deps: {
   authorization: AuthorizationPolicy;
   store: PendingRequestStore;

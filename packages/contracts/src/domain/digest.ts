@@ -104,8 +104,8 @@ export const sessionDigestSchema = sessionDigestRowSchema.superRefine(
   },
 );
 
-/** Layer 2: the row's view. Layer 3, the summarizer's own output, is not
- * fixed here. */
+/** Layer 2: the row's view. Layer 3, the summarizer's own output, belongs to I4
+ * and is not fixed here. */
 export const sessionDigestViewSchema = sessionDigestRowSchema
   .omit({
     source_session_revision: true,

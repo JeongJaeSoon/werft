@@ -91,8 +91,7 @@ export const interruptReceiptResultSchema = z.object({
   no_op: z.boolean(),
 });
 // The receipt result of a recovery decision. `resumable` is false whenever the
-// session has no committed checkpoint at all: a resume would then be
-// refused CHECKPOINT_UNAVAILABLE.
+// session has no committed checkpoint at all.
 export const recoveryDecisionResultSchema = z.object({
   resulting_admission_state: admissionStateSchema,
   checkpoint_revision: revisionSchema.nullable(),

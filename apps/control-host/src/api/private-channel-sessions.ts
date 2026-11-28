@@ -47,8 +47,7 @@ import {
 import { slackApiUrlFrom } from "./slack-config.ts";
 
 // Sessions from before private channel sessions were private_channel are moved
-// by the operator, whose `plan` shows how many members would stop seeing
-// each one.
+// by the operator.
 
 /** Part of the CLI contract: the docs and the verify skill branch on these. */
 export const PRIVATE_CHANNEL_SESSIONS_EXIT = {

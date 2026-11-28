@@ -835,8 +835,9 @@ export function HomeScreen() {
           <RecentSessionTable waitingSince={requests?.since} now={now} />
         </Section>
         <AdministeredAgents showEmpty={false} />
-        {/* Without member.manage there is no 구성원 item in the sidebar; this
-            is the way to the teams list, so it stays even with no team. */}
+        {/* Without member.manage there is no 구성원 item in the sidebar
+            (console v4); this is the way to the teams list, so it stays even
+            with no team. */}
         <MyTeams
           showEmpty={!managesMembers}
           action={
