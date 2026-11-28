@@ -25,6 +25,7 @@ import {
   BOT_SCOPES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
+  type ConversationCallId,
   type ConversationDecision,
   type ConversationId,
   type ConversationInputId,
@@ -94,6 +95,7 @@ import {
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
+  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   callerFor,
   conversationCallReserve,
   createAgentService,
@@ -106,6 +108,8 @@ import {
   type M1Speaker,
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_PLACE_RETRY_MS,
+  MENTION_TURN_PLACE_WAIT_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
   type MentionTurnStatusStore,
   placeSource,
@@ -6691,6 +6695,209 @@ describe.each(ENGINES)(
         nonce: null,
         keptUntil: null,
       });
+    });
+
+    /**
+     * Calls of other turns that fill the place a try's call needs: the
+     * try's topic (one call), its person (four), or its agent (eight).
+     * Each holds until let go.
+     */
+    const holdPlaces = async (
+      turn: Awaited<ReturnType<typeof leased>>,
+      limit: "topic" | "requester" | "agent",
+    ) => {
+      const [row] = await db
+        .select({
+          workspaceId: schema.conversationTurns.workspaceId,
+          agentId: schema.conversationTurns.agentId,
+          conversationId: schema.conversationTurns.conversationId,
+          topicId: schema.conversationTurns.topicId,
+          requesterUserId: schema.conversationTurnPermits.requesterUserId,
+        })
+        .from(schema.conversationTurns)
+        .innerJoin(
+          schema.conversationTurnPermits,
+          eq(
+            schema.conversationTurnPermits.turnId,
+            schema.conversationTurns.id,
+          ),
+        )
+        .where(eq(schema.conversationTurns.id, turn.turn_id));
+      if (row?.topicId == null || row.requesterUserId === null) {
+        throw new Error("the try has no topic or person");
+      }
+      const holds = { topic: 1, requester: 4, agent: 8 }[limit];
+      const calls = createPostgresConversationCalls(db);
+      const held: { callId: ConversationCallId; exchangeId: string }[] = [];
+      for (let n = 0; n < holds; n += 1) {
+        let topicId = row.topicId;
+        if (limit !== "topic") {
+          topicId = conversationTopicIdSchema.parse(randomUUID());
+          await db.execute(sql`
+            INSERT INTO conversation_topics (id, workspace_id, agent_id,
+              conversation_id, conversation_kind, slack_team_id,
+              slack_channel_id, slack_thread_ts)
+            VALUES (${topicId}::uuid, ${row.workspaceId}::uuid,
+              ${row.agentId}::uuid, ${row.conversationId}::uuid, 'channel',
+              ${TEAM}, ${CHANNEL}, ${`900.${String(n).padStart(6, "0")}`})`);
+        }
+        const turnId = conversationTurnIdSchema.parse(randomUUID());
+        const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
+        const issued = await calls.issueTurnPermitAtomic({
+          turnId,
+          tokenHash: hashConversationCallToken(token),
+          workspaceId: row.workspaceId,
+          agentId: row.agentId,
+          conversationId: row.conversationId,
+          topicId,
+          requester:
+            limit === "requester"
+              ? { kind: "user", id: row.requesterUserId }
+              : { kind: "operator", id: "ops@host" },
+          releaseId: null,
+          root:
+            limit === "requester"
+              ? { kind: "user", userId: row.requesterUserId }
+              : { kind: "key", keyKind: "operator", createdByUserId: null },
+          connectionId: "main",
+          path: "/v1/messages",
+          model: turn.model,
+          maxTokens: turn.call.max_tokens,
+          maxRequestBytes: 4_096,
+          callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+          ttlMs: 180_000,
+        });
+        if (issued.outcome !== "issued") throw new Error(issued.outcome);
+        const callId = conversationCallIdSchema.parse(randomUUID());
+        const exchangeId = randomUUID();
+        const granted = await calls.authorizeTurnCallAtomic({
+          tokenHash: hashConversationCallToken(token),
+          exchangeId,
+          callId,
+          reserveFor: () => ({
+            reserve: conversationCallReserve({
+              model: turn.model,
+              maxTokens: turn.call.max_tokens,
+              maxRequestBytes: 4_096,
+            }),
+            unmetered: false,
+            pricedBy: "table",
+          }),
+          unknownPriceTokenLimit: 5_000_000,
+        });
+        if (granted.outcome !== "ok") throw new Error(granted.outcome);
+        held.push({ callId, exchangeId });
+      }
+      return async () => {
+        for (const { callId, exchangeId } of held) {
+          await calls.settleAtomic({
+            callId,
+            exchangeId,
+            usage: {
+              model: turn.model,
+              inputTokens: 10,
+              outputTokens: 0,
+              cacheCreationInputTokens: 0,
+              cacheCreation1hInputTokens: 0,
+              cacheReadInputTokens: 0,
+              speed: "standard",
+              inferenceGeo: "unknown",
+              webSearchRequests: 0,
+              webFetchRequests: 0,
+              codeExecutionRequests: 0,
+              estimated: false,
+            },
+            priceFor: () => ({ costUsd: 0.0001, pricedBy: "table" }),
+          });
+        }
+      };
+    };
+
+    test.each(["topic", "requester", "agent"] as const)(
+      "a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered (94S-2536)",
+      async (limit) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        let letGo: (() => Promise<void>) | undefined;
+        // More refused tries than a mention has.
+        const refusedTries = MENTION_TURN_ATTEMPTS + 1;
+        for (let tried = 1; tried <= refusedTries; tried += 1) {
+          const turn = await leased();
+          letGo ??= await holdPlaces(turn, limit);
+          expect(await callOn(turn)).toMatchObject({
+            outcome: "concurrency_limited",
+          });
+          await report(turn, { outcome: "failed", reason: "engine_failed" });
+          // Not before its wait for a place.
+          expect(await endings()).toMatchObject({ retried: 0, gaveUp: 0 });
+          expect(
+            await endings(
+              new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1),
+            ),
+          ).toMatchObject({ retried: 1, gaveUp: 0 });
+        }
+        await letGo?.();
+        const turn = await leased();
+        const call = await callOn(turn);
+        expect(call.outcome).toBe("ok");
+        await call.settle();
+        expect(await decide(turn, "Here it is.")).toMatchObject({
+          outcome: "recorded",
+        });
+        await report(turn, {
+          outcome: "completed",
+          text: "Here it is.",
+          decision: { tool: "reply", body: "Here it is.", reason: "asked" },
+        });
+        await endingsPastWait();
+        expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual(
+          Array.from({ length: refusedTries + 1 }, (_, n) => n + 1),
+        );
+        expect((await mentionTurnsOf(fixture)).at(-1)?.state).toBe("decided");
+        slack.messages.length = 0;
+        await sendOutbox();
+        const posts = postsIn("100.000100").map((post) => post.text);
+        expect(posts).not.toContain(
+          line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        );
+        expect(posts.at(-1)).toContain("Here it is.");
+        expect(statusesOf("100.000100").at(-1)).toBe("active");
+      },
+    );
+
+    test("tries refused a place for five minutes from the first end on the failure line, the thread active (94S-2536)", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const first = await leased();
+      await holdPlaces(first, "topic");
+      expect(await callOn(first)).toMatchObject({
+        outcome: "concurrency_limited",
+      });
+      await report(first, { outcome: "failed", reason: "engine_failed" });
+      expect(
+        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
+      ).toMatchObject({ retried: 1, gaveUp: 0 });
+      const second = await leased();
+      expect(await callOn(second)).toMatchObject({
+        outcome: "concurrency_limited",
+      });
+      await report(second, { outcome: "failed", reason: "engine_failed" });
+      expect(
+        await endings(new Date(Date.now() + MENTION_TURN_PLACE_WAIT_MS + 1)),
+      ).toMatchObject({ retried: 0, gaveUp: 1 });
+      await endingsPastWait();
+      expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
+        1, 2,
+      ]);
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+      ]);
+      expect(statusesOf("100.000100").at(-1)).toBe("active");
     });
 
     test("a try that left a Slack row is not tried again: the failure line at once, the thread active", async () => {
