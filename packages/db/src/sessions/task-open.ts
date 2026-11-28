@@ -9,7 +9,7 @@ import { rowsOf } from "../statement-rows.ts";
  * open tasks its conversation or its agent may have: the scope it would go
  * over, or null. Takes the agent's task lock to the end of the caller's
  * transaction, so two acceptances count one after the other. A task is open
- * from its acceptance until its session closes (decision 35).
+ * from its acceptance until its session closes.
  */
 export async function openTaskLimit(
   tx: Database,
