@@ -130,17 +130,55 @@ describe("images.yml", () => {
     }
     const builds = steps("docker/build-push-action");
     expect(builds.length).toBe(3);
-    const common =
+    const common = (version: string) =>
       `BUN_IMAGE=${expression("env.BUN_IMAGE")}\n` +
       `BUILDKIT_SYNTAX=${expression("env.DOCKERFILE_FRONTEND_IMAGE")}\n` +
       `APT_UPGRADE_KEY=${expression("steps.meta.outputs.apt-upgrade-key")}\n` +
-      // The version the built-in MCP server reports and links its docs at.
-      `WERFT_VERSION=${expression("github.ref_type == 'tag' && github.ref_name || github.sha")}\n`;
+      // The version the built-in MCP server reports and links its docs at,
+      // and the image's version label. The publish jobs build as the release
+      // their run makes (release-auto.sh image-version); `build` ships nothing.
+      `WERFT_VERSION=${version}\n`;
     // Every job's matrix has the Codex worker image; its leg picks the engine
     // with the extra argument, which is empty on every other leg.
     const codex = `${expression("matrix.app == 'worker-codex' && 'WORKER_RUNTIME=codex_app_server' || ''")}\n`;
     const args = builds.map((build) => build.with?.["build-args"]);
-    expect(args.filter((value) => value === common + codex).length).toBe(3);
+    expect(
+      args.filter(
+        (value) =>
+          value ===
+          common(
+            expression(
+              "github.ref_type == 'tag' && github.ref_name || github.sha",
+            ),
+          ) +
+            codex,
+      ).length,
+    ).toBe(1);
+    expect(
+      args.filter(
+        (value) =>
+          value === common(expression("steps.meta.outputs.version")) + codex,
+      ).length,
+    ).toBe(2);
+  });
+
+  test("the shipped stage of every image labels its version as WERFT_VERSION, not the bun base's", () => {
+    const dockerfiles = [...new Bun.Glob("apps/*/Dockerfile").scanSync(root)];
+    expect(dockerfiles.length).toBe(3);
+    for (const dockerfile of dockerfiles) {
+      // The release stage is the runtime stage as it is (images.test.ts).
+      const runtime = read(dockerfile)
+        .split("\nFROM ${BUN_IMAGE} AS runtime\n")[1]
+        ?.split("\nFROM ")[0];
+      expect(runtime).toBeDefined();
+      const tail = runtime?.split("\nARG WERFT_VERSION=\n")[1];
+      expect(tail).toBeDefined();
+      expect(tail?.split("\n")).toContain(
+        "LABEL org.opencontainers.image.version=${WERFT_VERSION:-0.0.0-unknown}",
+      );
+      // A RUN after the ARG would miss its cached layer on every commit.
+      expect(tail).not.toMatch(/^RUN /m);
+    }
   });
 
   test("runs BuildKit from the mirror wherever buildx is set up", () => {

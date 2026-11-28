@@ -159,6 +159,9 @@ ENV WEB_DIST_DIR=/app/apps/web/dist
 # checks they are there.
 ARG WERFT_VERSION=
 ENV WERFT_VERSION=${WERFT_VERSION}
+# The image's version label: the bun base image's own would say bun's.
+# After every RUN, so a new commit misses no cached layer.
+LABEL org.opencontainers.image.version=${WERFT_VERSION:-0.0.0-unknown}
 EXPOSE 3000
 # An init as PID 1 wherever the image runs, not only under compose's
 # `init: true`: the checkpoint verifier kills a git that outlives its timeout

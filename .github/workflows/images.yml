@@ -416,11 +416,19 @@ jobs:
           APP: ${{ matrix.app }}
           ARCH: ${{ matrix.arch }}
           PREFIX: ${{ env.IMAGE_PREFIX }}
+          # image-version reads a main run's release as release-detect does,
+          # so the digest a release promotes is already built as its tag.
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           name="${REGISTRY}/$(echo "$PREFIX" | tr '[:upper:]' '[:lower:]')-${APP}"
           echo "name=${name}" >>"$GITHUB_OUTPUT"
           echo "staging=${name}:staging-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ARCH}" >>"$GITHUB_OUTPUT"
           echo "apt-upgrade-key=$(date -u +%F)" >>"$GITHUB_OUTPUT"
+          .github/scripts/release-auto.sh image-version
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -457,7 +465,7 @@ jobs:
             BUN_IMAGE=${{ env.BUN_IMAGE }}
             BUILDKIT_SYNTAX=${{ env.DOCKERFILE_FRONTEND_IMAGE }}
             APT_UPGRADE_KEY=${{ steps.meta.outputs.apt-upgrade-key }}
-            WERFT_VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+            WERFT_VERSION=${{ steps.meta.outputs.version }}
             ${{ matrix.app == 'worker-codex' && 'WORKER_RUNTIME=codex_app_server' || '' }}
       - name: Smoke the pushed digest
         env:
@@ -494,7 +502,21 @@ jobs:
           NAME: ${{ steps.meta.outputs.name }}
           DIGEST: ${{ steps.push.outputs.digest }}
           IMAGE_ID: ${{ steps.push.outputs.imageid }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
+          # The version the pushed digest says, not the one asked for:
+          # release-stage.sh holds a release to it.
+          config="$(docker image inspect --format '{{json .Config}}' "${NAME}@${DIGEST}")"
+          version="$(jq -r '.Labels["org.opencontainers.image.version"] // ""' <<<"$config")"
+          if [ "$version" != "$VERSION" ]; then
+            echo "::error::${APP}-${ARCH}@${DIGEST} is labelled version '${version}', not ${VERSION}"
+            exit 1
+          fi
+          if [ "$APP" = control-host ] &&
+            ! jq -e --arg env "WERFT_VERSION=${VERSION}" '.Env | index($env)' <<<"$config" >/dev/null; then
+            echo "::error::control-host@${DIGEST} does not run as WERFT_VERSION=${VERSION}"
+            exit 1
+          fi
           base="$(sed -n 's/^ARG BUN_IMAGE=//p' "apps/${APP%-codex}/Dockerfile")"
           runtime=null
           if [ "$APP" = worker ] || [ "$APP" = worker-codex ]; then
@@ -515,9 +537,11 @@ jobs:
             --arg digest "$DIGEST" --arg imageId "$IMAGE_ID" \
             --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
             --arg releasedAt "$released_at" --argjson runtime "$runtime" \
+            --arg version "$version" \
             '{app: $app, arch: $arch, image: $name, base: $base, pushed: true,
               promoted: false, digest: $digest, imageId: $imageId, commit: $sha,
-              ref: $ref, releasedAt: $releasedAt, runtime: $runtime}' \
+              ref: $ref, releasedAt: $releasedAt, runtime: $runtime,
+              version: $version}' \
             | tee "arch-staged/${APP}-${ARCH}.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

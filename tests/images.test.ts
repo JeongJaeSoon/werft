@@ -2675,6 +2675,17 @@ esac
       expect(result.record("worker").digest).toBe(indexOf("worker"));
     });
 
+    test("arches built as different versions are not joined", () => {
+      const result = run({}, (directory) => {
+        const file = join(directory, "arches", "control-host-arm64.json");
+        const record = JSON.parse(readFileSync(file, "utf8"));
+        writeFileSync(file, JSON.stringify({ ...record, version: "v0.6.1" }));
+      });
+      expect(result.code).toBe(1);
+      expect(result.out).toContain("amd64 and arm64 differ in version");
+      expect(result.creates).toBe("");
+    });
+
     test("each image gets one index on its staging tag, amd64 first", () => {
       const result = run();
       expect(result.code).toBe(0);
