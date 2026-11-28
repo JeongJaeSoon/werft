@@ -1614,6 +1614,71 @@ const WIDE: [string, string, string | null][] = [
     "a wrapper the line",
   ],
   ["a file named for run0", "cat notes/run0", null],
+  // Mutation: a redirect glued to a word hides the command from the split.
+  ...[
+    "run0>/dev/null ls",
+    "run0</dev/null ls",
+    "run0>>notes/o.txt ls",
+    "run0&>/dev/null ls",
+    "sudoedit</etc/hosts",
+    "sudo>/dev/null ls",
+    "run0>/dev/null cat /dev/null",
+    "run0>/dev/null ls | cat",
+    "true && run0>/dev/null ls",
+    "run0>/dev/null<notes/x.txt ls",
+    "'run0'>/dev/null ls | cat",
+    "$'run0'>/dev/null ls",
+    "env run0>/dev/null ls | cat",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a command run as another user",
+  ]),
+  ["git glued to a redirect", "git>/dev/null difftool -x sh", "runs a program"],
+  [
+    "git glued to a redirect, piped",
+    "git>/dev/null difftool -x sh | cat",
+    "runs a program",
+  ],
+  ["egrep glued to a redirect", "egrep>/dev/null -r x", "a tree the line"],
+  [
+    "a setting glued to a redirect",
+    "git>/dev/null -c core.pager=sh log | cat",
+    "a part an ask rule names",
+  ],
+  [
+    "gh glued to a redirect",
+    "gh>/dev/null gist create .mcp.json",
+    "goes to a person",
+  ],
+  [
+    "cd glued to a redirect",
+    "cd>/dev/null - | cat",
+    "a place the line does not say",
+  ],
+  ["cd by a $ quote", "$'cd' - | cat", "a place the line does not say"],
+  ["git by a $ quote", "$'git' difftool -x sh | cat", "runs a program"],
+  [
+    "run0 split by a line continuation",
+    "ru\\\nn0 ls",
+    "a command run as another user",
+  ],
+  [
+    "git split by a line continuation",
+    "gi\\\nt difftool -x sh | cat",
+    "runs a program",
+  ],
+  // The redirect is read as a redirect: the rest of the line still passes.
+  ["a plain command glued to a redirect", "ls>/dev/null", null],
+  ["git status glued to a redirect", "git>/dev/null status", null],
+  ["a number before a redirect", "git status 2>/dev/null", null],
+  ["a quoted > is text", "echo 'a>b' | cat", null],
+  [
+    "a written file stays checked",
+    "run0>.env ls",
+    "a command run as another user",
+  ],
+  ["a written file behind a plain command", "ls>.env", "a written path"],
   // What a wrapper runs meets the checks of that command alone as well.
   ["a read outside behind nice", "nice cat ../x", "outside the workspace"],
   [

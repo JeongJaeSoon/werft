@@ -2502,10 +2502,34 @@ function literalOf(word: string, written: string): string | undefined {
 }
 
 /**
+ * What a shell reads of words that hide a command from a split on blanks: a
+ * redirect glued to a word (`run0>/dev/null ls`) and a `$'…'` name. Undefined
+ * when the words read as they are written.
+ */
+function shellReading(written: readonly string[]): string[] | undefined {
+  const read = written
+    .flatMap((word) => {
+      const at = word.search(/[<>]/);
+      if (at === -1) return [word];
+      const name = word.slice(0, at).replace(/&$/, "");
+      // A redirect that starts the word (`2>&1`, `&>> out`) is read as before.
+      return name === "" || /^\d+$/.test(name) ? [word] : [name];
+    })
+    .map((word) => word.replace(/\$(?=['"])/g, ""));
+  return read.length !== written.length ||
+    read.some((word, i) => word !== written[i])
+    ? read
+    : undefined;
+}
+
+const unquoted = (word: string) => word.replace(/['"\\]/g, "");
+
+/**
  * A line that does not split: what the policy keeps for a person is looked
  * for in its text, and what cannot be seen passes. The text is cut at the
  * separators this knows, quoted or not, so a script inside a quote is read
- * as well.
+ * as well. A line continuation joins the words around it, so the text is
+ * read with and without it.
  */
 function unsplitKept(
   command: string,
@@ -2513,41 +2537,63 @@ function unsplitKept(
   from: readonly string[],
 ): string | null {
   const text = withoutHeredocBodies(command);
+  const joined = text.replace(/\\\n/g, "");
+  return (
+    unsplitScan(text, root, from) ??
+    (joined === text ? null : unsplitScan(joined, root, from))
+  );
+}
+
+function unsplitScan(
+  text: string,
+  root: string,
+  from: readonly string[],
+): string | null {
   let bases = [...from];
   for (const piece of text.split(/&&|\|\||[;|&\n()`]/)) {
-    const pairs = piece
+    const written = piece
       .trim()
       .split(/\s+/)
-      .map((word) => ({ written: word, word: word.replace(/['"\\]/g, "") }))
-      .filter((pair) => pair.word !== "");
-    const written = pairs.map((pair) => pair.written);
-    const words = pairs.map((pair) => pair.word);
-    if (words.length === 0) continue;
-    if (
-      namesAsked(words) ||
-      namesAsked(written) ||
-      // A brace expansion or `$IFS` spells the blanks between words.
-      namesAsked(spelledOut(words))
-    ) {
-      return "a part an ask rule names";
-    }
-    // Once the text is cut, what a printer is given in its piece is text.
-    // The redirect targets the scan below matches are read wherever they
-    // stand, inside a printed quote as well: a substitution in double
-    // quotes runs.
-    if (PRINTERS.includes(nameOf(words[0] as string))) continue;
-    const moved = movedTo(words, root, bases);
-    if (typeof moved === "string") return moved;
-    const lead = words.find(
-      (word) => !MOVER_PREFIXES.includes(word) && !ASSIGNMENT.test(word),
-    );
-    const mayWrite = !READ_ONLY.includes(nameOf(lead ?? ""));
-    for (const pair of pairs) {
-      const literal = literalOf(pair.word, pair.written);
-      if (literal === undefined) continue;
-      for (const base of bases) {
-        const kept = wordKept({ root, base }, literal, mayWrite);
-        if (kept !== null) return kept;
+      .filter((word) => unquoted(word) !== "");
+    if (written.length === 0) continue;
+    // The shell's reading is the one the line runs as; the other is kept so
+    // that nothing the plain split saw goes unseen.
+    const shell = shellReading(written);
+    const reads = shell === undefined ? [written] : [written, shell];
+    let moved: string[] | undefined;
+    for (const [at, spelled] of reads.entries()) {
+      const pairs = spelled
+        .map((word) => ({ written: word, word: unquoted(word) }))
+        .filter((pair) => pair.word !== "");
+      const words = pairs.map((pair) => pair.word);
+      if (words.length === 0) continue;
+      if (
+        namesAsked(words) ||
+        namesAsked(pairs.map((pair) => pair.written)) ||
+        // A brace expansion or `$IFS` spells the blanks between words.
+        namesAsked(spelledOut(words))
+      ) {
+        return "a part an ask rule names";
+      }
+      // Once the text is cut, what a printer is given in its piece is text.
+      // The redirect targets the scan below matches are read wherever they
+      // stand, inside a printed quote as well: a substitution in double
+      // quotes runs.
+      if (PRINTERS.includes(nameOf(words[0] as string))) continue;
+      const shifted = movedTo(words, root, bases);
+      if (typeof shifted === "string") return shifted;
+      if (at === reads.length - 1) moved = shifted;
+      const lead = words.find(
+        (word) => !MOVER_PREFIXES.includes(word) && !ASSIGNMENT.test(word),
+      );
+      const mayWrite = !READ_ONLY.includes(nameOf(lead ?? ""));
+      for (const pair of pairs) {
+        const literal = literalOf(pair.word, pair.written);
+        if (literal === undefined) continue;
+        for (const base of bases) {
+          const kept = wordKept({ root, base }, literal, mayWrite);
+          if (kept !== null) return kept;
+        }
       }
     }
     if (moved !== undefined) {
@@ -2565,11 +2611,14 @@ function unsplitKept(
     const written = piece
       .trim()
       .split(/\s+/)
-      .filter((word) => word.replace(/['"\\]/g, "") !== "");
-    const words = written.map((word) => word.replace(/['"\\]/g, ""));
-    for (const base of bases) {
-      const kept = wideKept(words, { root, base }, written);
-      if (kept !== null) return kept;
+      .filter((word) => unquoted(word) !== "");
+    const shell = shellReading(written);
+    for (const spelled of shell === undefined ? [written] : [written, shell]) {
+      const words = spelled.map(unquoted);
+      for (const base of bases) {
+        const kept = wideKept(words, { root, base }, spelled);
+        if (kept !== null) return kept;
+      }
     }
   }
   // Every base the line may have reached is tried for a redirect's target.
