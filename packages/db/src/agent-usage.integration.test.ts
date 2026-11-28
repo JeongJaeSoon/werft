@@ -22,7 +22,7 @@ import { createDatabaseAgentAuthority } from "./access-control/agent-authority.t
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
-import { createPostgresAgentStore } from "./agents.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";

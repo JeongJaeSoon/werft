@@ -19,7 +19,6 @@ import {
   purgeExpiredEnvStart,
   UNREADABLE_ENV_START,
 } from "./access-control/env-variables.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -36,6 +35,8 @@ import {
   workerLaunches,
   workspaces,
 } from "./schema.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
@@ -44,7 +45,6 @@ import {
   TEST_MODEL,
   testClaimCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

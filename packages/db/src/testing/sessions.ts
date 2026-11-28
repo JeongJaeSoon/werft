@@ -2,9 +2,9 @@
 // a worker gateway.
 import type { AcceptSessionInput, WorkerGateway } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
-import { createPostgresSessionUnitOfWork } from "../postgres-unit-of-work.ts";
 import type { Database } from "../queries.ts";
 import { sessions, unassignedSessions } from "../schema.ts";
+import { createPostgresSessionUnitOfWork } from "../sessions/postgres-unit-of-work.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL } from "./spec-pins.ts";

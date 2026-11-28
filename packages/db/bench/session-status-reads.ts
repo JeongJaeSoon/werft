@@ -13,7 +13,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
 import { drizzle as drizzleLite } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { createPostgresAgentStore } from "../src/agents.ts";
+import { createPostgresAgentStore } from "../src/agents/agents.ts";
 import * as schema from "../src/index.ts";
 import { createPostgresSessionReader } from "../src/index.ts";
 import { migrate } from "../src/migrate.ts";

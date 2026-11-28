@@ -6,6 +6,9 @@
  * shrinks: a PR that removes a violation deletes (or lowers) its entry, and a
  * violation missing from the list fails the test. Nothing is ever added.
  * A move PR that only changes a path rewrites the key; it does not add one.
+ * The one exception is a move that brings files a rule did not read into its
+ * view: what they already did is written down then, under a comment that
+ * says so.
  *
  * Keys are paths under packages/platform/src with "/" separators unless the
  * entry says otherwise. A pair is "<importing file> -> <imported file>". A
@@ -40,6 +43,85 @@ export type Baseline = {
 export const baseline: Baseline = {
   crossDomainImports: [
     "action/change-request/push-decision.ts -> decision/push-approvability.ts",
+    // Files that sat directly under packages/db/src, which A2 does not read,
+    // until they moved into the domain that owns them, and the domain files
+    // that imported them there.
+    "packages/db/src/access-control/action-notices.ts -> surface/link-posting.ts",
+    "packages/db/src/access-control/agent-admins.ts -> agents/agents.ts",
+    "packages/db/src/access-control/login-providers.ts -> sessions/installation-settings.ts",
+    "packages/db/src/access-control/login-settings.ts -> sessions/installation-settings.ts",
+    "packages/db/src/access-control/member-teams.ts -> limits/budget-accounts.ts",
+    "packages/db/src/access-control/slack-settings.ts -> sessions/installation-settings.ts",
+    "packages/db/src/access-control/surface-bindings.ts -> sessions/emergency-stop.ts",
+    "packages/db/src/action/pull-request-settings.ts -> agents/agents.ts",
+    "packages/db/src/action/push-requests.ts -> access-control/action-notices.ts",
+    "packages/db/src/action/push-requests.ts -> github/github-settings.ts",
+    "packages/db/src/action/push-requests.ts -> sessions/requester-locks.ts",
+    "packages/db/src/agents/agent-summaries.ts -> access-control/administers.ts",
+    "packages/db/src/agents/agent-summaries.ts -> access-control/session-shares.ts",
+    "packages/db/src/agents/agent-summaries.ts -> sessions/pending-status.ts",
+    "packages/db/src/agents/agents.ts -> access-control/administers.ts",
+    "packages/db/src/agents/agents.ts -> access-control/agent-admins.ts",
+    "packages/db/src/agents/agents.ts -> access-control/agent-identities.ts",
+    "packages/db/src/agents/agents.ts -> access-control/api-keys.ts",
+    "packages/db/src/agents/agents.ts -> surface/slack-apps.ts",
+    "packages/db/src/checkpoints/checkpoint-store.ts -> sessions/resume-control.ts",
+    "packages/db/src/checkpoints/checkpoint-store.ts -> sessions/worker-unit-of-work.ts",
+    "packages/db/src/conversations/judgment-buffer.ts -> agents/agents.ts",
+    "packages/db/src/extensions/bundles/extension-bundles.ts -> agents/agents.ts",
+    "packages/db/src/extensions/mcp/agent-workspace-mcp.ts -> agents/agents.ts",
+    "packages/db/src/github/agent-github.ts -> agents/agents.ts",
+    "packages/db/src/github/agent-github.ts -> sessions/postgres-unit-of-work.ts",
+    "packages/db/src/github/catalog-repositories.ts -> sessions/installation-settings.ts",
+    "packages/db/src/github/github-webhook-settings.ts -> sessions/installation-settings.ts",
+    "packages/db/src/limits/conversation-calls.ts -> conversations/deleted-sources.ts",
+    "packages/db/src/limits/conversation-calls.ts -> conversations/session-work.ts",
+    "packages/db/src/limits/conversation-calls.ts -> surface/conversation-replies.ts",
+    "packages/db/src/limits/exchange-budget.ts -> sessions/session-events.ts",
+    "packages/db/src/scheduler/launch-quarantine.ts -> sessions/resume-control.ts",
+    "packages/db/src/scheduler/scheduler-store.ts -> sessions/control-unit-of-work.ts",
+    "packages/db/src/scheduler/scheduler-store.ts -> sessions/worker-unit-of-work.ts",
+    "packages/db/src/sessions/control-unit-of-work.ts -> agents/rename-control.ts",
+    "packages/db/src/sessions/cut-off-input.ts -> action/push-follow-ups.ts",
+    "packages/db/src/sessions/cut-off-input.ts -> conversations/deleted-sources.ts",
+    "packages/db/src/sessions/cut-off-input.ts -> conversations/input-texts.ts",
+    "packages/db/src/sessions/emergency-stop.ts -> action/push-intents.ts",
+    "packages/db/src/sessions/emergency-stop.ts -> surface/slack-input-holds.ts",
+    "packages/db/src/sessions/installation-settings.ts -> secrets/secret-values.ts",
+    "packages/db/src/sessions/pending-requests.ts -> action/push-requests.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/administers.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/agent-caller-limits.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/credential-bindings.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/env-variables.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/session-shares.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> action/push-follow-ups.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> agents/agents.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> agents/release-labels.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> extensions/mcp/agent-workspace-mcp.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> github/github-settings.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/exchange-budget.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/workspace-limit.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> surface/emergency-stop-hold.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> surface/m1-judgments.ts",
+    "packages/db/src/sessions/recovery-control.ts -> surface/emergency-stop-hold.ts",
+    "packages/db/src/sessions/settings-document.ts -> github/catalog-repositories.ts",
+    "packages/db/src/sessions/settings-document.ts -> secrets/secret-values.ts",
+    "packages/db/src/sessions/stop-control.ts -> surface/slack-thread-status.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/agent-caller-limits.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/env-variables.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/model-cut-notices.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-follow-ups.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-intents.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> github/mcp-egress.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> limits/provider-exchanges.ts",
+    "packages/db/src/sessions/worker-unit-of-work.ts -> scheduler/launch-quarantine.ts",
+    "packages/db/src/surface/conversation-routes.ts -> sessions/postgres-unit-of-work.ts",
+    "packages/db/src/surface/slack-outbox.ts -> action/push-requests.ts",
+    "packages/db/src/surface/slack-outbox.ts -> agents/agents.ts",
+    "packages/db/src/usage/metrics-reader.ts -> sessions/input-limits.ts",
+    "packages/db/src/usage/usage-reader.ts -> sessions/input-limits.ts",
   ],
   contractsBehaviour: {},
   surfaceActionImports: [],
@@ -76,6 +158,34 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
 };
+
+/**
+ * The product files left directly under packages/db/src, which A2 does not
+ * read: the package entry, the schema drizzle-kit reads, the path-fixed
+ * exports and what they load, the migration tooling, and helpers every domain
+ * uses. Any other file goes into the domain that owns it
+ * (scripts/move-module-folders.ts). Paths are from the repository root.
+ */
+export const dbRootFiles: readonly string[] = [
+  "packages/db/src/control-shared.ts",
+  "packages/db/src/cursors.ts",
+  "packages/db/src/db-clock.ts",
+  "packages/db/src/index.ts",
+  "packages/db/src/migrate.ts",
+  "packages/db/src/migration-folder.ts",
+  "packages/db/src/migration-head.ts",
+  "packages/db/src/migration-journal.ts",
+  "packages/db/src/migration-safety.ts",
+  "packages/db/src/pool.ts",
+  "packages/db/src/queries.ts",
+  "packages/db/src/request-deadline.ts",
+  "packages/db/src/schema-drift.ts",
+  "packages/db/src/schema.ts",
+  "packages/db/src/soft-delete.ts",
+  "packages/db/src/sql-literals.ts",
+  "packages/db/src/statement-rows.ts",
+  "packages/db/src/succeeded-receipt.ts",
+];
 
 /**
  * Files that other things name by path, so a PR may edit them but not move or

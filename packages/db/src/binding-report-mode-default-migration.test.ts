@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { reportModeOf, reportsTurns } from "./link-posting.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
 import { rowsOf } from "./statement-rows.ts";
+import { reportModeOf, reportsTurns } from "./surface/link-posting.ts";
 import {
   BINDING_REPORT_MODE_DEFAULT,
   migrationsThrough,

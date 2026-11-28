@@ -15,7 +15,6 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -24,6 +23,11 @@ import {
   sessions,
   unassignedSessions,
 } from "./schema.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  moveSessionsToSuccessors,
+} from "./sessions/worker-unit-of-work.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
   makeFixtureRelease,
@@ -31,10 +35,6 @@ import {
   TEST_CONNECTION_ID,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
-import {
-  createPostgresWorkerUnitOfWork,
-  moveSessionsToSuccessors,
-} from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const TIMEOUT_MS = 30_000;
