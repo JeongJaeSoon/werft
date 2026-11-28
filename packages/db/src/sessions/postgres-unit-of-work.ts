@@ -216,6 +216,7 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { readSessionTask } from "./task-close.ts";
 import { openTaskLimit, writeTaskRequest } from "./task-open.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
 
@@ -2420,6 +2421,10 @@ export function createPostgresSessionReader(
               ),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
+            task:
+              row.taskClosing === null
+                ? null
+                : await readSessionTask(tx, sessionId),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

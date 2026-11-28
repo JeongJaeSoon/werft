@@ -56,6 +56,7 @@ import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionTakeover } from "./session-takeover.tsx";
+import { SessionTaskClosing } from "./session-task.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
   if (isApiError(error, "FORBIDDEN")) {
@@ -666,12 +667,15 @@ export function SessionDetailScreen() {
         )}
         timelineExtra={(session) => <SessionGitHubWork session={session} />}
         notice={(session) => (
-          <SessionTakeover
-            id={id}
-            session={session}
-            done={takenOver === id}
-            onDone={() => setTakenOver(id)}
-          />
+          <>
+            {session ? <SessionTaskClosing session={session} /> : null}
+            <SessionTakeover
+              id={id}
+              session={session}
+              done={takenOver === id}
+              onDone={() => setTakenOver(id)}
+            />
+          </>
         )}
         unavailable={unavailable}
         refusal={(error) => t(errorKey(error.code))}
