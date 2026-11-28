@@ -342,7 +342,7 @@ export function createAgentService(deps: {
   const TEAM_ASSIGNERS = MANAGEMENT_ROLES["agent.admin.manage"] ?? [];
 
   // An agent with a settings row takes its GitHub settings from `PUT
-  // …/github/settings`; a release no longer carries them (design 3.6).
+  // …/github/settings`; a release no longer carries them.
   const githubSettingsOwned = () =>
     new SessionServiceError(
       "ALREADY_EXISTS",
@@ -567,10 +567,10 @@ export function createAgentService(deps: {
     | { status: "retry" };
 
   /**
-   * The one way a release is made and activated for an agent (design 2.1):
-   * the checks of `createRelease`, then `activate` under the revisions the
-   * save was based on. Refusals are an outcome, not a throw, so the caller
-   * can keep them on the draft.
+   * The one way a release is made and activated for an agent: the checks of
+   * `createRelease`, then `activate` under the revisions the save was based on.
+   * Refusals are an outcome, not a throw, so the caller can keep them on the
+   * draft.
    */
   async function releaseAgent(
     caller: Principal,
@@ -614,9 +614,8 @@ export function createAgentService(deps: {
     if ((await extensionRefusal(caller.ownerId, input.agentId, run)) !== null) {
       return failed("release_refused");
     }
-    // An agent with a settings row has the row decide, and its release has
-    // no GitHub pin or repository. One without keeps the active release's
-    // (design 3.5).
+    // An agent with a settings row has the row decide, and its release has no
+    // GitHub pin or repository. One without keeps the active release's.
     const hasRow = await store.hasGitHubSettings(input.agentId);
     const carry = !hasRow;
     // Carrying nothing from an active release this build cannot read would
@@ -784,11 +783,11 @@ export function createAgentService(deps: {
   const MAX_SAVE_ATTEMPTS = 3;
 
   /**
-   * Z1, a card save (design 2.2). Saves what was sent, then, when it changes
-   * what the agent runs, asks `releaseAgent` for it. The card version is kept
-   * whatever the release does. What the request left out is read from the
-   * agent and checked again under its lock; if the agent moved, or the ground
-   * the release was judged on did, the save is judged again.
+   * A card save. Saves what was sent, then, when it changes what the agent
+   * runs, asks `releaseAgent` for it. The card version is kept whatever the
+   * release does. What the request left out is read from the agent and checked
+   * again under its lock; if the agent moved, or the ground the release was
+   * judged on did, the save is judged again.
    */
   async function saveAgent(
     caller: Caller,
@@ -1240,7 +1239,7 @@ export function createAgentService(deps: {
       caller: Caller,
       request: CreateAgentRequest,
     ): Promise<SaveAgentResponse> {
-      // Any member may; the store makes them the agent's admin (D3).
+      // Any member may; the store makes them the agent's admin.
       const userId = await onWorkspace(caller, "agent.create");
       assertCardWritable(request.card);
       const card = request.card;

@@ -12,11 +12,6 @@ import {
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
 import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
 import * as schema from "./schema.ts";
 import {
@@ -26,7 +21,12 @@ import {
   turns,
   unassignedSessions,
 } from "./schema.ts";
+import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "./sessions/postgres-unit-of-work.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RESTORE_FAILURE_LIMIT,

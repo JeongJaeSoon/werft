@@ -11,7 +11,6 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { receiptFromRow } from "../../postgres-unit-of-work.ts";
 import * as schema from "../../schema.ts";
 import {
   extensionBundles,
@@ -22,6 +21,7 @@ import {
   users,
   workspaces,
 } from "../../schema.ts";
+import { receiptFromRow } from "../../sessions/postgres-unit-of-work.ts";
 import { createPostgresSkillRepositoryStore } from "./skill-repositories.ts";
 
 // One connection: what two replicas do to each other's locks is in

@@ -1,7 +1,7 @@
 import type { TaskClosedReason } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
-/** The reasons a task's requester closes it with (v1-b/C1). */
+/** The reasons a task's requester closes it with. */
 export type RequesterCloseReason = Extract<
   TaskClosedReason,
   "completed" | "cancelled"

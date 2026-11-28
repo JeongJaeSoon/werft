@@ -22,8 +22,8 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { saveBudgetLimit } from "./budget-accounts.ts";
-import { createPostgresConversationCalls } from "./conversation-calls.ts";
+import { saveBudgetLimit } from "./limits/budget-accounts.ts";
+import { createPostgresConversationCalls } from "./limits/conversation-calls.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {

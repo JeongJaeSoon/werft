@@ -6,10 +6,10 @@ import {
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { closeSessionRow } from "../recovery-control.ts";
 import { sessions } from "../schema.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { closeSessionRow } from "./recovery-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 
 /** Who closed it, on the session_closed event and the status event. */

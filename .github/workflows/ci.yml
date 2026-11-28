@@ -64,6 +64,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      # The tree every job of this run checks out, in a step name the jobs API
+      # shows: ci-reuse.sh reuses a pull request run only for this exact tree
+      # (a PR run tests the merge into its base, another branch when stacked).
+      - id: tree
+        name: Read the tested tree
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "sha=$tree" >>"$GITHUB_OUTPUT"
+      - id: tested-tree
+        name: Tested tree ${{ steps.tree.outputs.sha }}
+        run: "true"
       - id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

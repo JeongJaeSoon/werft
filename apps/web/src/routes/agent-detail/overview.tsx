@@ -45,12 +45,14 @@ import { languageLabel } from "../../components/agent-card-form.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { PrivateChannelsPending } from "../../components/private-channels-pending.tsx";
+import { releaseLine } from "../../components/release-id.tsx";
 import { withNodes } from "../../components/with-nodes.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 import { usagePeriod } from "../operations.tsx";
 import { usageSummaryQuery } from "../usage.tsx";
 import { cardRefs, credentialBindingsQuery } from "./credentials.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";
+import { unreadableActiveRelease } from "./new-session.tsx";
 import { nextVersion, shownVersion } from "./versions.tsx";
 
 // KeyValueList's dd does not break a long unspaced value; this does.
@@ -211,9 +213,11 @@ type StepState = "done" | "todo" | "pending" | "unknown";
 export function AgentReadiness({
   detail,
   toRelease,
+  releaseLink,
 }: {
   readonly detail: AgentDetail;
   readonly toRelease: ReactNode;
+  readonly releaseLink: ReactNode;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -255,7 +259,9 @@ export function AgentReadiness({
               };
   const released = detail.releases.length > 0;
   const newer = nextVersion(detail);
+  const unreadable = unreadableActiveRelease(detail);
   const upToDate =
+    unreadable === null &&
     agent.active_release_id !== null &&
     active !== undefined &&
     newer === undefined;
@@ -286,18 +292,29 @@ export function AgentReadiness({
       key: "activate",
       title: t("agent.ready.activate"),
       state: upToDate && runnable ? "done" : "todo",
-      desc: !runnable
-        ? t("agent.ready.notRunnable", {
-            status: t(`agents.status.${agent.status}`),
-          })
-        : agent.active_release_id === null
-          ? t("agent.overview.notActive")
-          : newer && active
-            ? t("agent.overview.newerVersion", {
-                latest: newer.version_no,
-                active: active.version_no,
-              })
-            : t("agent.overview.upToDate"),
+      desc: !runnable ? (
+        t("agent.ready.notRunnable", {
+          status: t(`agents.status.${agent.status}`),
+        })
+      ) : agent.active_release_id === null ? (
+        t("agent.overview.notActive")
+      ) : unreadable !== null ? (
+        // The new-session button's reason, with the same way out.
+        <>
+          {releaseLine(
+            (vars) => t("newSession.releaseUnreadable", vars),
+            unreadable,
+          )}{" "}
+          {releaseLink}
+        </>
+      ) : newer && active ? (
+        t("agent.overview.newerVersion", {
+          latest: newer.version_no,
+          active: active.version_no,
+        })
+      ) : (
+        t("agent.overview.upToDate")
+      ),
     },
   ];
   const firstOpen = steps.findIndex((step) => step.state === "todo");
@@ -326,8 +343,10 @@ export function AgentReadiness({
             // Still loading is not unreadable: the step waits as an open one.
             state: step.state === "pending" ? "todo" : step.state,
             description: step.state === "unknown" ? undefined : step.desc,
+            // An unreadable release's step carries its own link there.
             action:
-              index === firstOpen && (step.key !== "activate" || runnable)
+              index === firstOpen &&
+              (step.key !== "activate" || (runnable && unreadable === null))
                 ? toRelease
                 : undefined,
           }))}

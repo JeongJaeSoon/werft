@@ -85,10 +85,10 @@ export type InboundInputReceipt = {
 };
 
 /**
- * An unmentioned message the receive path holds for the judgment (a0/D2):
- * its text and poster, kept in its topic until the buffer's lifetime ends.
- * Its row completes without it when a delete or edit mark of the message
- * came first, or the channel stopped listening meanwhile.
+ * An unmentioned message the receive path holds for the judgment: its text and
+ * poster, kept in its topic until the buffer's lifetime ends. Its row completes
+ * without it when a delete or edit mark of the message came first, or the
+ * channel stopped listening meanwhile.
  */
 export type BufferedInputReceipt = {
   topicId: ConversationTopicId;
@@ -96,11 +96,11 @@ export type BufferedInputReceipt = {
   ts: string;
   buffered: { body: string; slackUserId: string };
   /**
-   * Held for its own judgment, not a batch's: `m1_engaged`, a reply in a
-   * thread the agent took part in that has no session; or a reply in a
-   * thread bound to work, once the rollout is on (v1-b/U1), with what the
-   * current path's rule said: `m1` for work done, which no session takes,
-   * `m1_to_task` for work going on, which waits for the judgment first.
+   * Held for its own judgment, not a batch's: `m1_engaged`, a reply in a thread
+   * the agent took part in that has no session; or a reply in a thread bound to
+   * work, once the rollout is on, with what the current path's rule said: `m1`
+   * for work done, which no session takes, `m1_to_task` for work going on,
+   * which waits for the judgment first.
    */
   judgment?: "m1_engaged" | BoundReplyJudgment;
 };

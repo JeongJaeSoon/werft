@@ -21,7 +21,6 @@ import { createPostgresLinkedAccountStore } from "./access-control/linked-accoun
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresMemberStore } from "./access-control/members.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { findApiKey, touchApiKey } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -38,6 +37,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import {

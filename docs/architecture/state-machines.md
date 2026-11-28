@@ -59,7 +59,7 @@
 
 ### 멈춤(stop)이 일으키는 전이
 
-멈춤은 요청자의 Slack 멈춤 낱말 같은 stop 요청이다(`packages/db/src/stop-control.ts`). 기다리던 입력을 취소하고, 도는 턴이 있으면 그 턴을 중단하게 한다.
+멈춤은 요청자의 Slack 멈춤 낱말 같은 stop 요청이다(`packages/db/src/sessions/stop-control.ts`). 기다리던 입력을 취소하고, 도는 턴이 있으면 그 턴을 중단하게 한다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
@@ -80,7 +80,7 @@
 - 멈춤으로 닫힌 작업의 스레드 링크는 세션의 `task_closed_reason`(`cancelled`)으로 닫힌다(`closeFinishedLinks`). 작업 사유가 없는 세션만 close receipt로 `completed`·`abandoned`를 가른다.
 - 같은 멈춤을 같은 키로 다시 보내면 처음 결과를 돌려준다. 닫혔는지는 세션 행에서 다시 읽으므로, 이 변경 전에 요청이 취소된 채 열려 있던 작업을 나중 멈춤이 닫았다면 앞선 멈춤의 재시도도 닫힘으로 답한다.
 
-시험: `packages/db/src/stop-control.test.ts`, `apps/control-host/src/slack/session-handler.integration.test.ts`의 Slack stop 시험(재처리 두 경우는 `… after an outbox pass closed the link stops once …`, `… lost its lease after the stop …`, 다시 열린 스레드는 `… after the thread opened new work stops nothing there …`, 판정 버퍼는 `an unmentioned stop word retried after its link closed is held for no judgment …`, 비공개 전환은 `… in a channel turned private sends its binding to approval …`, 닫힌 스레드의 새 멈춤 낱말은 `a new stop word mentioned in a thread whose task the stop closed …`).
+시험: `packages/db/src/sessions/stop-control.test.ts`, `apps/control-host/src/slack/session-handler.integration.test.ts`의 Slack stop 시험(재처리 두 경우는 `… after an outbox pass closed the link stops once …`, `… lost its lease after the stop …`, 다시 열린 스레드는 `… after the thread opened new work stops nothing there …`, 판정 버퍼는 `an unmentioned stop word retried after its link closed is held for no judgment …`, 비공개 전환은 `… in a channel turned private sends its binding to approval …`, 닫힌 스레드의 새 멈춤 낱말은 `a new stop word mentioned in a thread whose task the stop closed …`).
 
 ### 작업 닫기(PR 사건, 요청자의 완료·취소)가 일으키는 전이
 
@@ -198,7 +198,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 ### terminate가 일으키는 전이
 
-terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/sessions/{id}/terminate`, 관리자 terminate, 웹의 '세션 종료'). 판정은 `packages/db/src/control-unit-of-work.ts`의 `terminateAtomic`이 한다.
+terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/sessions/{id}/terminate`, 관리자 terminate, 웹의 '세션 종료'). 판정은 `packages/db/src/sessions/control-unit-of-work.ts`의 `terminateAtomic`이 한다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
@@ -224,7 +224,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 - 같은 terminate를 같은 키로 다시 보내면 처음 receipt를 돌려준다. 새 키의 terminate는 `closed`로 거절되고 세션의 revision은 그대로다.
 - 웹 세션 상세는 `closed` 세션에 제어 버튼도 복구 결정도 그리지 않는다(`actionsFor`, `RecoveryDecisions`).
 
-시험: `packages/db/src/terminate-recovery.test.ts`, `packages/db/src/control-unit-of-work.integration.test.ts`의 terminate 시험, `apps/web/src/routes/sessions.test.tsx`의 복구 화면 terminate 시험.
+시험: `packages/db/src/terminate-recovery.test.ts`, `packages/db/src/sessions/control-unit-of-work.integration.test.ts`의 terminate 시험, `apps/web/src/routes/sessions.test.tsx`의 복구 화면 terminate 시험.
 
 ### Slack 멘션이 대화 계층에 들어가는 길
 
@@ -266,7 +266,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 ### 모델 호출의 예약이 일으키는 전이: 단가 미상 토큰 상한
 
-세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, **단가 미상 토큰 상한**(`INSTALLATION_CONFIG`의 `unknown_price_session_token_limit`)으로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못하고, 가격과 무관한 토큰 수로 막는다.
+세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/limits/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, **단가 미상 토큰 상한**(`INSTALLATION_CONFIG`의 `unknown_price_session_token_limit`)으로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못하고, 가격과 무관한 토큰 수로 막는다.
 
 세는 값(미상 토큰 합)은 그 세션에서 다음 셋을 더한 것이다. 정산된 호출 가운데 미상으로 표시된 것(`provider_usage.price_unknown`)의 토큰, 미상 모델로 열려 있는 예약의 토큰, 그리고 지금 여는 호출이 미상이면 그 예약의 토큰이다.
 
@@ -282,7 +282,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 | # | 막을 전이 | 거절하는 시험 |
 | --- | --- | --- |
-| UR1 | 미상 토큰 합이 상한 이상인데 예약이 열리는 것 | `packages/platform/src/limits/reservations.test.ts`의 `refuses the first call when its reserve alone reaches the limit`, `counts settled tokens marked unknown with every held reserve for an unpriced model`, `packages/db/src/provider-exchanges.test.ts`의 `the first call is refused when its reserve alone reaches the limit, and nothing is held`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED at the session's limit on such tokens; a priced model's does not` |
+| UR1 | 미상 토큰 합이 상한 이상인데 예약이 열리는 것 | `packages/platform/src/limits/reservations.test.ts`의 `refuses the first call when its reserve alone reaches the limit`, `counts settled tokens marked unknown with every held reserve for an unpriced model`, `packages/db/src/limits/provider-exchanges.test.ts`의 `the first call is refused when its reserve alone reaches the limit, and nothing is held`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED at the session's limit on such tokens; a priced model's does not` |
 | UR2 | 미상 토큰이 하나도 없는 세션이 이 상한으로 거절되는 것 | `never refuses a session with no tokens of unknown price, however low it is set`(두 파일에 같은 이름) |
 | UR3 | 요청은 단가를 아는 모델로 하고 답은 미상 모델로 받아 상한을 비켜 가는 것 | `once its settled tokens reach the limit, the session opens no further call, priced or not`, `a report is priced with the model its open reserved for, and the call is marked when either model is unpriced`, `calls opened for a priced model whose answers name an unpriced one are marked, and the open after them is refused` |
 | UR4 | 과금 없음(`billing: none`) 세션의 호출이 미상으로 세어지는 것 | `an unmetered session's reserves are not of unknown price` |
@@ -296,7 +296,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 | --- | --- | --- |
 | UP1 | 허용 전이마다 성공이 있다. 상한 아래의 미상 호출은 열리고, 풀린 예약은 자리를 돌려준다 | `its call opens while the reserve stays under the session's limit on such tokens`, `the limit counts the session's settled calls marked unknown with its held reserves, and a release gives room back` |
 | UP2 | 거절된 open은 exchange 행을 남기지 않는다 | `the first call is refused when its reserve alone reaches the limit, and nothing is held` |
-| UP3 | 정산은 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽이고, 하나라도 미상이면 금액이 없다. 자기 exchange 행을 찾지 못한 보고는 답 모델만으로 센다 | `packages/platform/src/workers/worker-gateway.test.ts`의 `a billed call settles at the dearer of two priced models, and with no amount when nothing prices either`, `packages/db/src/provider-exchanges.test.ts`의 `a report that finds no exchange row of its own is priced by the model that answered alone` |
+| UP3 | 정산은 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽이고, 하나라도 미상이면 금액이 없다. 자기 exchange 행을 찾지 못한 보고는 답 모델만으로 센다 | `packages/platform/src/workers/worker-gateway.test.ts`의 `a billed call settles at the dearer of two priced models, and with no amount when nothing prices either`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a report that finds no exchange row of its own is priced by the model that answered alone` |
 | UP4 | 단가 출처를 적지 않은 옛 API가 연 예약도 예약 내용으로 다시 판정한다 | `a reserve an older API opened, with no price source on its row, is judged from the reserve itself` |
 | UP5 | 미상 모델의 예약은 금액을 잡지 않는다. 금액 한도는 단가를 아는 호출의 몫으로 남는다 | `packages/platform/src/limits/reservations.test.ts`의 `a reserve for an unpriced model holds no amount: the cost limit is left to the priced calls` |
 
@@ -388,8 +388,8 @@ turn은 `queued → running → completed | failed | interrupted | outcome_unkno
 | R4 | blocking 사유(`mirror_error`)를 그 사유를 낸 attempt의 turn 밖 commit이 지우는 것 | commit은 되지만 사유는 남고, pointer는 복원 지점으로 믿지 않는다 | `does not clear the blocking reason of the attempt that raised it, so the pointer stays untrusted` |
 | R5 | revision이 pointer의 다음 번호가 아닌 commit | 409 `REVISION_CONFLICT` | `is refused when its revision is not the pointer's next` |
 | R6 | 다른 attempt가 끝낸 turn에 이벤트를 `after_turn`으로 붙이는 것 | 이벤트는 어느 turn에도 붙지 않는다 | `are never put on another attempt's turn` |
-| R7 | 긴급 정지가 fence한 worker의 turn 밖 commit(끊긴 turn은 `failed`라 상태만으로는 checkpoint를 받는다) | 409 `STALE_EPOCH`, pointer 그대로 | `packages/db/src/emergency-stop.test.ts`의 `the fenced worker puts no checkpoint outside a turn on the turn the stop cut off` |
-| R8 | 긴급 정지로 끊긴 turn의 입력이 다음 turn 앞에 저절로 붙는 것 | 붙지 않고 `prepended_turn`과 `prepend_skip_reason`이 적힌다 | `packages/db/src/emergency-stop.test.ts`의 `the next message is not given the stopped turn's input, and the skip is recorded`, `the next message after input the stop cancelled is not given the stopped turn's input either` |
+| R7 | 긴급 정지가 fence한 worker의 turn 밖 commit(끊긴 turn은 `failed`라 상태만으로는 checkpoint를 받는다) | 409 `STALE_EPOCH`, pointer 그대로 | `packages/db/src/sessions/emergency-stop.test.ts`의 `the fenced worker puts no checkpoint outside a turn on the turn the stop cut off` |
+| R8 | 긴급 정지로 끊긴 turn의 입력이 다음 turn 앞에 저절로 붙는 것 | 붙지 않고 `prepended_turn`과 `prepend_skip_reason`이 적힌다 | `packages/db/src/sessions/emergency-stop.test.ts`의 `the next message is not given the stopped turn's input, and the skip is recorded`, `the next message after input the stop cancelled is not given the stopped turn's input either` |
 | R9 | 덮인 turn 뒤의 drain이 캡처하는 것 | 캡처하지 않고 끝난다 | `apps/worker/src/worker-host-outside-turn.test.ts`의 `a drain after a covered turn takes no capture` |
 | R10 | T13의 캡처나 commit, idle 종료의 목록 읽기가 drain 예산을 넘어 종료를 붙잡는 것. 조용한지 묻는 질문 하나가 캡처 몫까지 쓰는 것 | 예산(질문은 settle 시간)에서 기다림을 그만두고 release한다 | 같은 파일의 `a drain capture that never returns is given up at the drain budget`, `a drain commit the gateway never answers is left at the drain budget, …`, `a process scan that stalls while the idle exit checks the work does not hold a drain past its budget`, `a scan that stalls after SIGTERM is cut at the signal window, …`, `a quiet probe that does not answer is cut at the settle window, …` |
 | R11 | 멈춤 알림이 한 attempt에서 두 번 나가는 것 | 한 번을 넘지 않는다 | 같은 파일의 `a drain that comes while the idle exit is stopping the work stops what is left and announces it once` |
@@ -414,7 +414,7 @@ turn은 `queued → running → completed | failed | interrupted | outcome_unkno
 | R30 | 한 turn의 상한이 세션이나 다음 turn을 끝내는 것, 다음 turn이 앞 turn의 호출 수를 이어 세는 것 | engine이 유예 안에 끝내면 그 turn만 failed. 세션은 닫히지 않고(admission `active`) 다음 입력을 받고, 다음 turn은 0부터 센다 | 같은 파일의 `the call past the limit ends only that turn tool_call_limit, and the next turn runs from zero`(claude scripted 엔진), `a Codex run is cut at the same call, and its next turn runs`(Codex 어댑터의 이벤트 꼴) |
 | R31 | 상한으로 끊긴 turn에서 뒤늦은 승인 요청이 등록·허용되는 것, 뒤에 온 사용자 interrupt가 두 번째 interrupt를 보내 끝(`tool_call_limit`)을 바꾸는 것 | 승인 요청은 바로 취소된다. worker는 사용자 interrupt를 실행하지 않고, turn은 `tool_call_limit`로 끝나며, 그 interrupt의 receipt는 turn이 확정될 때 `no_op`으로 `succeeded`가 된다 | 같은 파일의 `an approval asked after the cut is refused, not registered`, `a user's interrupt after the cut leaves the turn to the limit` |
 
-R7~R28을 빼면, 파일을 적지 않은 시험은 `packages/db/src/worker-unit-of-work.outside-turn.test.ts`에 있다.
+R7~R28을 빼면, 파일을 적지 않은 시험은 `packages/db/src/sessions/worker-unit-of-work.outside-turn.test.ts`에 있다.
 
 열린 turn, `outcome_unknown` turn, `cancelled` turn에 하는 commit도 409 `REQUEST_STALE`로 거절한다(`is refused on a turn that is %s`).
 
@@ -429,7 +429,7 @@ turn을 이름으로 가진 채 저장된 이벤트를 turn 없이 다시 보내
 | P1 | 덮이지 않은 turn이 있는 세션은 새 worker로 넘어가지 않는다 | `tests/context-gap-flow.integration.test.ts`의 `an idle exit without a covering checkpoint waits on an operator, …` |
 | P2 | 배경 작업을 남긴 turn 뒤에 idle 종료가 와도, 캡처가 성공하면 세션은 recovery_required가 되지 않는다 | 같은 파일의 `a turn that left background work running is checkpointed once the work ends, …`, `apps/worker/src/worker-host-outside-turn.test.ts`의 유예 안·밖 시험 |
 | P3 | turn 없는 checkpoint는 어느 turn도 덮지 않는다. turn 밖 commit은 언제나 turn id를 가진다 | `a checkpoint that names no turn covers none, …`, `a commit outside a turn always names the turn it is put on` |
-| P4 | turn 밖 출력과 비용은 언제나 한 turn에 속한다 | `go on the turn it ended last, marked as after it, …`, `packages/db/src/exchange-budget.test.ts`의 `a call between turns is charged as the turn the attempt ended last, …` |
+| P4 | turn 밖 출력과 비용은 언제나 한 turn에 속한다 | `go on the turn it ended last, marked as after it, …`, `packages/db/src/limits/exchange-budget.test.ts`의 `a call between turns is charged as the turn the attempt ended last, …` |
 | P5 | 인프라 실패 pending 동안 다음 turn은 시작하지 않는다. 결정적 거절은 다음 turn을 막지 않고, 보류는 상한에서 끝난다 | `apps/worker/src/worker-host-outside-turn.test.ts`의 `a publish the infrastructure failed is retried in the lease, …`, `a capture the workspace itself refuses does not hold the next turn, …`, `past the hold's limit input is asked for again …`, 업로드만 실패시킨 `an upload the store fails is retried in the lease on the backoff, …`와 commit만 실패시킨 `a commit the gateway fails is retried in the lease on the backoff, …`, 흐름 시험 `an upload the store failed is retried in the lease while the next message stays queued, …`, `a commit the gateway failed is retried in the lease while the next message stays queued, …`, D2 gate의 B-02 |
 | P6 | 배경 작업 유예 중에 종료 신호를 받아도, 캡처가 성공해 마지막 turn이 덮이면 세션은 recovery_required가 되지 않는다. 캡처가 실패해 마지막 turn이 덮이지 않은 채 남으면 지금처럼 recovery_required다 | 흐름 시험 `SIGTERM during the background grace stops the work, checkpoints the turn …`, `SIGTERM during the background grace whose capture fails still leaves the session to a recovery decision`, `apps/worker/src/worker-host-outside-turn.test.ts`의 `a drain during the background grace stops the work at once …`, `a drain whose capture fails leaves the turn uncovered and still drains` |
 | P7 | turn이 끝난 뒤 engine이 스스로 낸 답은 그 turn의 스레드에 답 하나당 후속 글 한 번, 본 글 뒤에 간다. 웹 대화에도 같은 답이 앞머리 없이 보인다 | `outbox.integration.test.ts`의 `goes once into the turn's thread, after its reply, under the line that says so`, `packages/adapters/chat/slack/src/slack-after-turn.test.ts`, `packages/react/src/blocks/session-chat.test.tsx`의 `shows it as the agent's next message in the turn, …` |
@@ -786,7 +786,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 | # | 막을 전이 | 거절하는 시험 |
 | --- | --- | --- |
-| CR1 | 합이 상한 이상인데 발급·승인되는 것 | `packages/db/src/conversation-calls-unknown-price.test.ts`의 `an account with only a cost limit: calls for a model nothing prices are issued under the limit and refused once their reserves reach it, with nothing held`, `a turn's calls for a model nothing prices are granted under the team account's limit and refused once it is reached, the permit keeping a budget refusal; a priced turn is refused too`, `packages/db/src/conversation-calls.integration.test.ts`의 `four issues at once for a model nothing prices on an account with only a cost limit: those under its limit on tokens of unknown price are issued, the rest refused with nothing held` |
+| CR1 | 합이 상한 이상인데 발급·승인되는 것 | `packages/db/src/conversation-calls-unknown-price.test.ts`의 `an account with only a cost limit: calls for a model nothing prices are issued under the limit and refused once their reserves reach it, with nothing held`, `a turn's calls for a model nothing prices are granted under the team account's limit and refused once it is reached, the permit keeping a budget refusal; a priced turn is refused too`, `packages/db/src/limits/conversation-calls.integration.test.ts`의 `four issues at once for a model nothing prices on an account with only a cost limit: those under its limit on tokens of unknown price are issued, the rest refused with nothing held` |
 | CR2 | 미상 토큰을 쓰지 않은 계정에서 단가를 아는 호출이 이 상한으로 거절되는 것 | `a priced model's calls are as before on an account with no tokens of unknown price, however low the limit`, `a priced turn on an account with no tokens of unknown price is granted as before, however low the limit` |
 | CR3 | 단가를 아는 모델로 요청하고 미상 모델 이름으로 답받아 상한을 비켜 가는 것 | `a priced call answered by a model nothing prices is marked at its settlement, and its tokens count`, `once the month's tokens of unknown price reach the limit, a priced call is refused too; an unmetered one is not judged`, `apps/control-host/src/api/egress-authorizer-turn.test.ts`의 `a priced call answered by a model nothing prices counts on the account's month of tokens of unknown price; at the limit the next turn's call is refused, saying why and when it lifts` |
 | CR4 | 과금 없음 호출이 세어지거나 막히는 것 | CR3의 둘째 시험 |

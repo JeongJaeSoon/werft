@@ -15,10 +15,10 @@ export type SlackEventsFinalizeTarget = Pick<
 >;
 
 /**
- * Finalize ①: sends the agent app's whole manifest again, now with its
- * event subscription. Idempotent, so the CLI can run it again for an app
- * installed before it existed. Without a public events address (the funnel
- * is the operator's), nothing is sent and the result says why.
+ * Finalize: sends the agent app's whole manifest again, now with its event
+ * subscription. Idempotent, so the CLI can run it again for an app installed
+ * before it existed. Without a public events address (the funnel is the
+ * operator's), nothing is sent and the result says why.
  */
 export function createSlackEventsFinalize(deps: {
   apps: Pick<SlackAppService, "updateAgentAppManifest">;

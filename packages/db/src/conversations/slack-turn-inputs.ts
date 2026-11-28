@@ -4,6 +4,7 @@ import type { InboundInputReceipt, TurnInputTopic } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { endCarriedEvent } from "../surface/index.ts";
 import { requestReplyJudgment } from "./conversation-judgments.ts";
 import { lockSessionForSources, recordSourceInput } from "./turn-sources.ts";
 
@@ -93,32 +94,6 @@ function slackTsOrder(a: string, b: string): number {
   const by = (x: string, y: string) =>
     BigInt(x) < BigInt(y) ? -1 : BigInt(x) > BigInt(y) ? 1 : 0;
   return by(aSec, bSec) || by(aMicro.padEnd(6, "0"), bMicro.padEnd(6, "0"));
-}
-
-/**
- * Ends the inbox row of a post a turn carries, in the turn's transaction:
- * throws when the row is no longer waiting, unleased, so the turn is undone.
- */
-export async function endCarriedEvent(
-  tx: Database,
-  place: { agentId: string },
-  id: string,
-): Promise<void> {
-  const ended = rowsOf(
-    await tx.execute(sql`
-      UPDATE slack_inbound_events
-      SET status = 'processed', payload = NULL,
-        claim_token = NULL, lease_expires_at = NULL
-      WHERE id = ${id}::uuid AND agent_id = ${place.agentId}::uuid
-        AND status = 'received'
-        AND (claim_token IS NULL OR lease_expires_at <= now())
-      RETURNING id`),
-  );
-  if (ended.length === 0) {
-    throw new Error(
-      `Slack inbox row ${id} a turn carries is no longer waiting`,
-    );
-  }
 }
 
 /** One post of the turn: its topic's input, its source, its engagement. */

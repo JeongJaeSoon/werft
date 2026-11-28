@@ -17,7 +17,6 @@ import { Pool } from "pg";
 import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresCheckpointStore } from "./checkpoints/checkpoint-store.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   pushIntents,
@@ -27,13 +26,14 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

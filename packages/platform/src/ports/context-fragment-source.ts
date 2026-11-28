@@ -88,7 +88,10 @@ export interface ContextFragmentSource {
     agentId: string;
     conversationId: ConversationId;
   }): Promise<Date | null>;
-  /** Whether Slack deleted any of these sources: check place ① for what a live session holds. */
+  /**
+   * Whether Slack deleted any of these sources, asked for what a live session
+   * holds.
+   */
   anyDeleted(
     workspaceId: string,
     sources: readonly SourceKey[],

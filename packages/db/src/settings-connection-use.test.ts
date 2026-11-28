@@ -4,7 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "./schema.ts";
-import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
+import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,

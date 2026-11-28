@@ -145,10 +145,10 @@ export function personLimitOf(
 export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 
 /**
- * The share of a limit, in percent, past which a reserve of root kind
- * `none` (no person and no key behind it) is refused (decision 31): the
- * agent's own work stops first and leaves the rest of the month to the
- * people and keys the account also serves.
+ * The share of a limit, in percent, past which a reserve of root kind `none`
+ * (no person and no key behind it) is refused: the agent's own work stops first
+ * and leaves the rest of the month to the people and keys the account also
+ * serves.
  */
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 

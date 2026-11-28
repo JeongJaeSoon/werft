@@ -25,10 +25,10 @@ export type SessionStopResult =
   | { outcome: "closed" };
 
 /**
- * Stopping a session's work, whichever way it was asked for (a Slack
- * message, a web button, Slack's stop button): queued input from before the
- * request is cancelled, then the running turn is interrupted. The session
- * stays open and takes the next input as usual (decision 35).
+ * Stopping a session's work, whichever way it was asked for (a Slack message, a
+ * web button, Slack's stop button): queued input from before the request is
+ * cancelled, then the running turn is interrupted. The session stays open and
+ * takes the next input as usual.
  */
 export function createSessionStop(deps: {
   authorization: AuthorizationPolicy;

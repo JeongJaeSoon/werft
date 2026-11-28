@@ -10,7 +10,15 @@ describe("conversation decision tools by requester (G2)", () => {
     for (const kind of ["user", "slack_user", "operator"]) {
       expect([...conversationDecisionTools(kind)]).toEqual([...all]);
     }
-    for (const kind of ["slack_bot", "agent", "api_key", "", "toString"]) {
+    for (const kind of [
+      "slack_bot",
+      "agent",
+      "api_key",
+      "robot",
+      "",
+      "toString",
+      "__proto__",
+    ]) {
       expect([...conversationDecisionTools(kind)]).toEqual([
         "reply",
         "no_reply",
