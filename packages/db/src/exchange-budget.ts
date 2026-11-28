@@ -194,9 +194,9 @@ function lastEndedTurnColumns(sessionId: string, attemptId: string) {
  * was, on the turn the call was chosen for (`turnId`, the public id
  * budgetChoiceOfCall read; null for a call no single turn serves), even if
  * that turn has ended since. The session's attention reads it, and so does
- * the turn's Slack notice (unansweredTurns). Written once per turn, or once
- * per attempt for calls no turn serves: the engine retrying the refused
- * call adds nothing. The agent's own work with no team to charge is the
+ * the turn's Slack notice (unansweredTurns). Written once per turn, or, for
+ * calls no turn serves, once per attempt since the session's last completed
+ * turn: the engine retrying the refused call adds nothing. The agent's own work with no team to charge is the
  * team's.
  */
 export async function recordBudgetAccountRefusal(
