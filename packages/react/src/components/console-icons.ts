@@ -2,7 +2,7 @@ import { createLucideIcon } from "lucide-react";
 
 /*
  * Nodes from Lucide 0.468.0, whose paths differ from the lucide-react this
- * package pins. The design's own nodes, so the icons match.
+ * package pins.
  */
 
 export const Sparkles = createLucideIcon("sparkles", [
