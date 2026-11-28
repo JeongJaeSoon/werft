@@ -1460,8 +1460,11 @@ const WRAPPERS: Readonly<
 const WRAPPERS_READ = 16;
 const DURATION = /^(\d+\.?\d*|\.\d+)[smhd]?$/;
 const NICENESS = /^[+-]?\d+$/;
-/** What `env -S` reads as more than a blank: a quote, an escape, a variable, a comment. */
-const SPLIT_SPECIAL = /[\\'"$#]/;
+/**
+ * What `env -S` reads as more than a blank (a quote, an escape, a variable,
+ * a comment), and what a shell it runs would (`env -S'sh -c :;pgrep'`).
+ */
+const SPLIT_SPECIAL = /[\\'"$#;&|<>()`]/;
 /** A git trace is written to a file its value names, unless the value is a switch or a descriptor. */
 const TRACE_ENV = /^GIT_TRACE\w*$/;
 const TRACE_SWITCH = /^(\d?|true|false)$/i;

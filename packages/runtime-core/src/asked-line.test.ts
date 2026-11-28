@@ -1135,6 +1135,11 @@ const WIDE: [string, string, string | null][] = [
   ],
   ["a split cut short, read", "env --spl=egrep -r x", "a tree the line"],
   [
+    "a split script for a shell",
+    "env -S'sh -c :;pgrep'",
+    "a wrapper the line does not read",
+  ],
+  [
     "a split in a line read as text",
     "env -S'true # x' | cat",
     "a wrapper the line does not read",
