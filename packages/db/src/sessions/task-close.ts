@@ -86,8 +86,9 @@ const SETTLED_AS_TASK = sql`(
  * A task's time rules (v1-b/C2), on the database clock, over sessions `s`
  * joined to their turns as `a` (`TURN_CLOCK`): no activity for the idle
  * days of its closing rules, or for the quiet days once its turns or their
- * working hours reached its limits. Never while a turn is queued or running,
- * but for input that waits on a recovery decision.
+ * working hours reached its limits; only the idle days for one waiting on a
+ * recovery decision. Never while a turn is queued or running, but for input
+ * that waits on that decision.
  * A session without closing rules is no task and is never due.
  */
 const TIME_RULE_DUE = sql`
@@ -100,8 +101,10 @@ const TIME_RULE_DUE = sql`
       OR (q.status = 'queued' AND s.admission_state <> 'recovery_required')))
   AND (
     a.at <= now() - make_interval(days => (s.task_closing ->> 'idleDays')::int)
+    -- One waiting on a recovery decision gets its full idle days to decide.
     OR (
-      a.at <= now() - make_interval(
+      s.admission_state <> 'recovery_required'
+      AND a.at <= now() - make_interval(
         days => (s.task_closing ->> 'quietAfterLimitDays')::int)
       AND (
         a.turns >= (s.task_interpretation -> 'limits' ->> 'turns')::int

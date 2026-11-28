@@ -478,6 +478,7 @@ describe("a task's time rules", () => {
           .select({ payload: events.payload })
           .from(events)
           .where(eq(events.sessionId, sessionId))
+          .orderBy(events.id)
       )
         .map(({ payload }) => payload as Record<string, unknown>)
         .filter(
@@ -580,8 +581,8 @@ describe("a task's time rules", () => {
       },
     );
 
-    test("a person's decision within the 14 days wins: nothing resumes, and its clock starts again", async () => {
-      const sessionId = await undecidedTask("1", 13);
+    /** A person's abandon of the unknown turn. */
+    async function abandonByPerson(sessionId: string) {
       const [row] = await db
         .select({ ownerId: sessions.ownerId, revision: sessions.revision })
         .from(sessions)
@@ -600,10 +601,16 @@ describe("a task's time rules", () => {
         now: new Date(),
       });
       expect(decided.outcome).toBe("accepted");
-      // Past 14 days from the turn's stop, short of 14 from the decision.
-      await db.execute(sql`
-        UPDATE sessions SET created_at = created_at - interval '2 days'
-        WHERE id = ${sessionId}::uuid`);
+      return row?.ownerId;
+    }
+
+    test("a person's decision within the 14 days wins: the system abandons nothing, nothing resumes, and the decision is the clock", async () => {
+      const sessionId = await undecidedTask("1", 13);
+      const decidedAt = Date.now();
+      const ownerId = await abandonByPerson(sessionId);
+      expect(
+        (await turnOf(sessionId))?.endedAt?.getTime() ?? 0,
+      ).toBeGreaterThanOrEqual(decidedAt - 1_000);
       expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
       expect(await taskOf(sessionId)).toEqual({
         admission: "stopped",
@@ -618,8 +625,66 @@ describe("a task's time rules", () => {
         ).map(({ status }) => status),
       ).toEqual(["cancelled"]);
       expect((await systemOf(sessionId)).map(({ actor }) => actor)).toEqual([
-        { owner_id: row?.ownerId },
+        { owner_id: ownerId },
       ]);
+    });
+
+    test("a person's abandon after the pass chose the task wins over its close", async () => {
+      const sessionId = await undecidedTask("1", 15);
+      let decided = false;
+      const sweep = createPostgresTaskCloses(
+        afterCandidates(async () => {
+          if (decided) return;
+          decided = true;
+          await abandonByPerson(sessionId);
+        }),
+      );
+      // The decision's time restarts the clock, so the stopped task is not due.
+      expect(await sweep.closeOnTimeRules(50)).toBe(0);
+      expect(decided).toBe(true);
+      expect(await taskOf(sessionId)).toEqual({
+        admission: "stopped",
+        reason: null,
+      });
+      expect((await turnOf(sessionId))?.status).toBe("cancelled");
+      expect(
+        (await systemOf(sessionId)).filter(
+          ({ actor }) => (actor as { kind?: string }).kind === "system",
+        ),
+      ).toEqual([]);
+    });
+
+    test("past its limits, 7 days quiet does not close it: it has its 14 days to decide", async () => {
+      const sessionId = await quietTask("1", 7.5, { count: 40 });
+      await db
+        .update(sessions)
+        .set({ admissionState: "recovery_required", status: "failed" })
+        .where(eq(sessions.id, sessionId));
+      await db
+        .update(turns)
+        .set({ status: "outcome_unknown", outcomeUnknown: true })
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 40)));
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
+      expect((await taskOf(sessionId))?.admission).toBe("recovery_required");
+    });
+
+    test("one left after a restore failure, no turn unknown, is abandoned with no turn named", async () => {
+      const sessionId = await quietTask("1", 14.01);
+      await db
+        .update(sessions)
+        .set({ admissionState: "recovery_required", status: "failed" })
+        .where(eq(sessions.id, sessionId));
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(1);
+      expect(await taskOf(sessionId)).toEqual({
+        admission: "closed",
+        reason: "abandoned",
+      });
+      expect((await systemOf(sessionId))[0]).toEqual({
+        subtype: "recovery_decision",
+        decision: "abandon",
+        target_turn_id: null,
+        actor: { kind: "system", by: "idle_rule" },
+      });
     });
 
     test("one whose exit is not seen yet is left, as a person's abandon is", async () => {

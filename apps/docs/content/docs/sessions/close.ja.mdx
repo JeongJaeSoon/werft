@@ -172,7 +172,7 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 | `retry_restore` | checkpoint の復元失敗の原因を直したうえで、同じ checkpoint からもう一度復元する |
 | `close` | セッションを終了する。元に戻せない |
 
-Slackで開いた作業セッションは、復旧の判断を待つ間も作業の終了ルールを受ける。結果のわからないturnが止まってから14日間、活動も判断もないとき、または作業のPRがmergeされるか、開いたPRがないままcloseされたとき、Werftはシステムとして`abandon`を記録し(ストリームの`recovery_decision`イベント、actor `{kind: system}`)、セッションを`closed`にする。そのturnは`outcome_unknown`のまま残る。Werftは作業の再開を選ばず、何も削除しない。それより前に人が判断すればその判断に従い、人が選んだ`abandon`は14日を数え直す。
+Slackで開いた作業セッションは、復旧の判断を待つ間も作業の終了ルールを受ける。結果のわからないturnが止まってから(そのturnの終了時刻から)14日間、活動も判断もないとき、または作業のPRがmergeされるか、開いたPRがないままcloseされたとき、Werftはシステムとして`abandon`を記録し(ストリームの`recovery_decision`イベント、actor `{kind: system}`)、セッションを`closed`にする。結果のわからないturnは`outcome_unknown`のまま残る。作業の上限に達していても7日では閉じず、14日待つ。実行が消えたことをまだ確認していないセッションは閉じない。Werftは作業の再開を選ばず、どの終了でも行う片付けのほかは何も削除しない。それより前に人が判断すればその判断に従い、人が選んだ`abandon`は14日を数え直す。判断のあとは、その状態の終了ルールに従う。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
