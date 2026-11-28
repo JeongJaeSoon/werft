@@ -665,7 +665,7 @@ describe("a task's time rules", () => {
       expect(await retainedUntilOf(sessionId)).toBeNull();
     });
 
-    test("a reclaim claim from before holds the close until it settles; a workspace it reclaimed is not shown as kept", async () => {
+    test("a reclaim claim from before does not hold the close; while it is pending, or once it removed the workspace, no keep is shown", async () => {
       const sessionId = await undecidedTask("1", 14.01);
       await db
         .update(sessions)
@@ -675,32 +675,40 @@ describe("a task's time rules", () => {
           workspaceReclaimWorkspaceId: "ap-ws-1",
         })
         .where(eq(sessions.id, sessionId));
-      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
-      expect((await taskOf(sessionId))?.admission).toBe("recovery_required");
-
-      // The removal returned: finishWorkspaceReclaim clears the claim.
-      await db
-        .update(sessions)
-        .set({
-          workspaceReclaimClaimedAt: null,
-          workspaceReclaimId: null,
-          workspaceReclaimWorkspaceId: null,
-          workspaceReclaimedAt: new Date(),
-        })
-        .where(eq(sessions.id, sessionId));
       expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(1);
       expect((await taskOf(sessionId))?.admission).toBe("closed");
-      // The mark the Slack line reads stays; the detail promises no keep.
-      expect(await retainedUntilOf(sessionId)).not.toBeNull();
+      // The mark the Slack line reads is written all the same.
+      const until = (await retainedUntilOf(sessionId))?.toISOString();
+      expect(until).toBeDefined();
       const [row] = await db
         .select({ ownerId: sessions.ownerId })
         .from(sessions)
         .where(eq(sessions.id, sessionId));
-      const detail = await createPostgresSessionReader(db).getSession(
-        row?.ownerId ?? "",
-        sessionId,
-      );
-      expect(detail?.workspace_retained_until).toBeNull();
+      const shown = async () =>
+        (
+          await createPostgresSessionReader(db).getSession(
+            row?.ownerId ?? "",
+            sessionId,
+          )
+        )?.workspace_retained_until;
+      expect(await shown()).toBeNull();
+
+      const settle = (removed: boolean) =>
+        db
+          .update(sessions)
+          .set({
+            workspaceReclaimClaimedAt: null,
+            workspaceReclaimId: null,
+            workspaceReclaimWorkspaceId: null,
+            workspaceReclaimedAt: removed ? new Date() : null,
+          })
+          .where(eq(sessions.id, sessionId));
+      // Released (the volume was in use): it is kept, and says so.
+      await settle(false);
+      expect(await shown()).toBe(until ?? "");
+      // Removed: nothing left to keep.
+      await settle(true);
+      expect(await shown()).toBeNull();
     });
 
     test("a person's recovery close keeps no workspace: it is reclaimed at once, as before", async () => {

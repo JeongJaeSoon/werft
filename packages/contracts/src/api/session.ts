@@ -600,7 +600,7 @@ export const sessionSummarySchema = z.object({
 export const sessionDetailSchema = sessionSummarySchema.extend({
   workspace_retained_until: timestampSchema.nullable().optional().meta({
     description:
-      "Until when the session's workspace volume is kept after the session closed: set when a task's closing rules closed it while it waited on a recovery decision nobody made, 14 days from that close. Null when no such time was set, and when the workspace was already reclaimed before the close; the workspace of a closed session is then reclaimed at once. Past it, the workspace is reclaimed as usual. Absent from a server older than the field.",
+      "Until when the session's workspace volume is kept after the session closed: set when a task's closing rules closed it while it waited on a recovery decision nobody made, 14 days from that close. Null when no such time was set, and while a removal begun before the close is pending or once one removed the workspace; the workspace of a closed session is then reclaimed at once. Past it, the workspace is reclaimed as usual. Absent from a server older than the field.",
   }),
   workspace_limit_mode: workspaceLimitModeSchema.optional().meta({
     description:

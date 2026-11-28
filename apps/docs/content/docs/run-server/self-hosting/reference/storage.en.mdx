@@ -302,7 +302,7 @@ What carries a session on is the checkpoint, not the volume. At the end of every
 <a id="닫힌-세션의-workspace에서-파일-꺼내기" />
 ## Copying files out of a closed session's workspace
 
-A session its task's closing rules closed with no recovery decision keeps its workspace for 14 days from the close ([Docker quotas and reclamation](#docker-quota와-회수)). The end is `workspace_retained_until` on the session detail and the "Workspace kept until …" line on the session screen of the web console. Files the turn of unknown outcome left may be in no checkpoint, so copy out what you need before then. The session does not reopen, and nothing continues it from the copied files; use them in a new task.
+A session its task's closing rules closed with no recovery decision keeps its workspace, if it still exists at the close, for 14 days from the close (when a reclaim begun while it was paused already removed it, the session detail's value is null; [Docker quotas and reclamation](#docker-quota와-회수)). The end is `workspace_retained_until` on the session detail and the "Workspace kept until …" line on the session screen of the web console. Files the turn of unknown outcome left may be in no checkpoint, so copy out what you need before then. The session does not reopen, and nothing continues it from the copied files; use them in a new task.
 
 Find a Kubernetes PVC by its `werft.session-id` label, and a Docker volume by `<EXECUTION_VOLUME_LABEL_NAMESPACE>.session-id` (by default `werft.session-id`). The commands below mount it read-only and copy it. Any image with `tar` will do.
 
