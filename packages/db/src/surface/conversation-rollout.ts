@@ -11,7 +11,7 @@ import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 
-// The Slack notice approval (a1/S5) is retired: nothing here reads or writes
+// The Slack notice approval is retired: nothing here reads or writes
 // `slack_notice_approvals`. Its rows stay until the table is dropped.
 
 type Place = { workspaceId: string; agentId: string };

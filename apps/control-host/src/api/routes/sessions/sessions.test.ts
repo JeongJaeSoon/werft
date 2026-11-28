@@ -1538,6 +1538,7 @@ describe("session titles (94S-804)", () => {
     auto_model_migration: true,
     holds_execution: false,
     budget_account_refused: null,
+    session_limit_refused: null,
   };
   const accepted = {
     session_id: sessionId,

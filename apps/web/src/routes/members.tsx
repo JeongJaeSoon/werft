@@ -141,9 +141,9 @@ function refusal(
 }
 
 /**
- * The 구성원 page: its head and the 구성원 · 팀 tabs (v3 M-01), each an
- * address of its own. A tab the viewer may not manage is not offered; 팀
- * always is, since anyone sees the teams they are in there.
+ * The 구성원 page: its head and the 구성원 · 팀 tabs, each an address of its own. A
+ * tab the viewer may not manage is not offered; 팀 always is, since anyone sees
+ * the teams they are in there.
  */
 export function MembersLayout() {
   const { t } = useI18n();
@@ -275,8 +275,8 @@ export function MembersScreen() {
     search.current?.focus();
   };
 
-  // Nothing to search in a list that is empty to begin with: its box holds
-  // only the empty state (R4).
+  // Nothing to search in a list that is empty to begin with: its box holds only
+  // the empty state.
   const listFailed = members.error !== null && items.length === 0;
   const invitesFailed =
     invites.error !== null && !isApiError(invites.error, "FORBIDDEN");
@@ -838,10 +838,10 @@ function MemberTable({
 }
 
 /**
- * 구성원 편집 (v3): the role, picked here and confirmed here by the one button
- * that names the change. When the server offers no other role, its reason shows
- * and every choice is disabled; a single role it withholds is disabled with its
- * reason in place of the role's help.
+ * 구성원 편집: the role, picked here and confirmed here by the one button that names
+ * the change. When the server offers no other role, its reason shows and every
+ * choice is disabled; a single role it withholds is disabled with its reason in
+ * place of the role's help.
  */
 function MemberEditDialog({
   member,

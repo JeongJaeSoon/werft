@@ -1,5 +1,5 @@
 {
-  "id": "05613797-3392-44b9-82a4-df1808bcac98",
+  "id": "2012eb5e-2196-43b3-9907-067eedf2d56c",
   "prevId": "58135a0a-7d1e-4e2e-9ea1-426b60f8b293",
   "version": "7",
   "dialect": "postgresql",
@@ -7254,6 +7254,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refused_by": {
+          "name": "refused_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7309,6 +7315,10 @@
         "conversation_turn_permits_refusal_check": {
           "name": "conversation_turn_permits_refusal_check",
           "value": "\"conversation_turn_permits\".\"refusal\" IN ('budget','concurrency','turn_limit')"
+        },
+        "conversation_turn_permits_refused_by_check": {
+          "name": "conversation_turn_permits_refused_by_check",
+          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens')"
         }
       },
       "isRLSEnabled": false
@@ -23607,12 +23617,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "oauth": {
           "name": "oauth",
           "type": "jsonb",
@@ -23721,10 +23725,6 @@
         "workspace_mcp_servers_auth_kind_check": {
           "name": "workspace_mcp_servers_auth_kind_check",
           "value": "\"workspace_mcp_servers\".\"auth_kind\" IN ('oauth', 'bearer', 'none')"
-        },
-        "workspace_mcp_servers_network_check": {
-          "name": "workspace_mcp_servers_network_check",
-          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private')"
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",

@@ -12,15 +12,15 @@ import { cn } from "../foundations/cn.ts";
 import { ItemCount, type ItemCountTone } from "./item-count.tsx";
 
 /*
- * shadcn/ui new-york Tabs. Changed from upstream: no `dark:` variants, the
- * idle trigger uses `text-muted-foreground` instead of `text-foreground/60`,
- * the default variant is the SegmentedControl's track and raised thumb at the
- * control height (one look for "pick one of a few"), and transitions,
- * the line variant's underline included, stop under reduced motion. The line
- * variant is console v4 `.tab`: 36px tabs 4px apart with 8px sides, and the
- * underline inset to the label, 1px below the list so it covers the bottom
- * rule. The rule itself (v4 `.tabs` border-bottom) is still the caller's,
- * drawn on a wrapper that also holds controls beside the tabs.
+ * shadcn/ui new-york Tabs. Changed from upstream: no `dark:` variants, the idle
+ * trigger uses `text-muted-foreground` instead of `text-foreground/60`, the
+ * default variant is the SegmentedControl's track and raised thumb at the
+ * control height (one look for "pick one of a few"), and transitions, the line
+ * variant's underline included, stop under reduced motion. The line variant has
+ * 36px tabs 4px apart with 8px sides, and, in a horizontal list, the underline
+ * inset to the label, 1px below the list so it covers the bottom rule. The rule
+ * itself is still the caller's, drawn on a wrapper that also holds controls
+ * beside the tabs.
  */
 export function Tabs({
   className,

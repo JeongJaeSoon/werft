@@ -8,11 +8,10 @@ export type PageFrameProps = ComponentProps<"div"> & {
 };
 
 /**
- * The one frame every console page sits in (V4-PAGE-FRAME): 16px on every
- * side, then 24px from 768px (`--werft-space-page-top` above and below), and
- * a column that grows to `--werft-w-page` and then centres. Lists, settings,
- * forms and details share it, so the content's edges and the title's y are
- * the same on every page.
+ * The one frame every console page sits in: 16px on every side, then 24px from
+ * 768px (`--werft-space-page-top` above and below), and a column that grows to
+ * `--werft-w-page` and then centres. Lists, settings, forms and details share
+ * it, so the content's edges and the title's y are the same on every page.
  */
 export function PageFrame({
   children,
@@ -43,10 +42,10 @@ export type PageProps = Omit<PageHeaderProps, "className"> & {
 };
 
 /**
- * A page's content inside the frame: its header, then its sections 32px
- * apart (console v35). `actions` takes several elements, such as a view
- * switch before the primary button. Every page, settings included, runs to
- * the frame's edge; a long field or paragraph caps its own width.
+ * A page's content inside the frame: its header, then its sections 32px apart.
+ * `actions` takes several elements, such as a view switch before the primary
+ * button. Every page, settings included, runs to the frame's edge; a long field
+ * or paragraph caps its own width.
  */
 export function Page({ children, ...header }: PageProps): JSX.Element {
   return (

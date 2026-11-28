@@ -20,7 +20,7 @@ export type StatCardProps = Omit<ComponentProps<"div">, "children"> & {
   readonly muted?: boolean | undefined;
 };
 
-/** One KPI card (mockup v4 `.kpi-label`, `.kpi-num`, `.meta`). */
+/** One KPI card. */
 export function StatCard({
   label,
   value,

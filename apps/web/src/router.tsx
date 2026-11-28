@@ -178,8 +178,7 @@ const home = createRoute({
   component: HomeScreen,
 });
 
-// 구성원 and 팀 are tabs of one page (v3 M-01); a team opens inside the 팀
-// tab (M-03).
+// 구성원 and 팀 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",

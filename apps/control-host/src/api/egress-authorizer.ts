@@ -3,6 +3,7 @@ import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
   type BudgetOwnerKind,
   mcpServerIdSchema,
+  type SessionRefusedLimit,
 } from "@werft-ai/contracts";
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -386,6 +387,16 @@ export function createEgressAuthorizer(deps: {
     /** The public id of the turn the call was chosen for, as logged. */
     turnId: string | null;
     owner: BudgetOwnerKind | null;
+  }) => Promise<string>;
+  /**
+   * Keeps an open one of the session's own limits refused on the session,
+   * where its attention reads it. Absent, the log alone.
+   */
+  recordSessionRefusal?: (refusal: {
+    sessionId: string;
+    attemptId: string;
+    turnId: string | null;
+    limit: SessionRefusedLimit;
   }) => Promise<string>;
   /** Absent when the API runs without an object store: the route refuses. */
   objectStore?: ObjectRouteSigner;
@@ -837,10 +848,33 @@ export function createEgressAuthorizer(deps: {
           attempt_id: body.attempt_id,
           turn_id: chosen?.turnId ?? undefined,
           refused_by: opened.by,
+          session_limit: opened.limit,
           budget_root_kind: budget?.rootKind,
           budget_account_id: opened.accountId ?? undefined,
         });
         if (opened.by === "session") {
+          // The refusal stands whether or not its record lands.
+          await deps
+            .recordSessionRefusal?.({
+              sessionId: body.session_id,
+              attemptId: body.attempt_id,
+              turnId: chosen?.turnId ?? null,
+              limit: opened.limit ?? "spend",
+            })
+            .then((result) =>
+              deps.logger.info("Session limit refusal kept", {
+                session_id: body.session_id,
+                attempt_id: body.attempt_id,
+                result,
+              }),
+            )
+            .catch((error: unknown) =>
+              deps.logger.warn("Session limit refusal not recorded", {
+                session_id: body.session_id,
+                attempt_id: body.attempt_id,
+                error: error instanceof Error ? error.name : "error",
+              }),
+            );
           throw new WorkerGatewayError(
             403,
             "BUDGET_EXCEEDED",

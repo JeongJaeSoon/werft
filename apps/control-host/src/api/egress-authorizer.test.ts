@@ -1401,6 +1401,9 @@ describe("the budget account an open holds its call on", () => {
     recordAccountRefusal?: Parameters<
       typeof createEgressAuthorizer
     >[0]["recordAccountRefusal"],
+    recordSessionRefusal?: Parameters<
+      typeof createEgressAuthorizer
+    >[0]["recordSessionRefusal"],
   ) {
     const seen: { op: string; input: ProviderExchangeInput }[] = [];
     const asked: {
@@ -1430,6 +1433,7 @@ describe("the budget account an open holds its call on", () => {
         return { choice, turnId: "3" };
       },
       ...(recordAccountRefusal === undefined ? {} : { recordAccountRefusal }),
+      ...(recordSessionRefusal === undefined ? {} : { recordSessionRefusal }),
       token: proxyAuth,
     });
     const send = (body: unknown, extra: Record<string, string> = {}) =>
@@ -1609,6 +1613,78 @@ describe("the budget account an open holds its call on", () => {
       "The session's spend with this call's reserve reaches its cost or token limit, or its limit on tokens of unknown price",
     );
     expect(kept).toEqual([]);
+  });
+
+  test("a session's own limit's refusal is kept on its session with the limit, the 403 as before, and stands when keeping it fails", async () => {
+    const kept: unknown[] = [];
+    const records: LogRecord[] = [];
+    const { send } = authorizerWith(
+      async () => ({
+        outcome: "budget_exceeded",
+        by: "session",
+        limit: "unknown_price_tokens",
+        accountId: null,
+        owner: null,
+      }),
+      records,
+      undefined,
+      async (input) => {
+        kept.push(input);
+        return "recorded";
+      },
+    );
+    const refused = await send({ op: "open", ...call });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({
+      code: "BUDGET_EXCEEDED",
+      message:
+        "The session's spend with this call's reserve reaches its cost or token limit, or its limit on tokens of unknown price",
+    });
+    expect(kept).toEqual([
+      {
+        sessionId: call.session_id,
+        attemptId: call.attempt_id,
+        turnId: "3",
+        limit: "unknown_price_tokens",
+      },
+    ]);
+    expect(
+      records.find(
+        (record) =>
+          record.message === "Provider exchange refused for the budget",
+      )?.fields,
+    ).toMatchObject({
+      refused_by: "session",
+      session_limit: "unknown_price_tokens",
+    });
+
+    const failed: LogRecord[] = [];
+    const failing = authorizerWith(
+      async () => ({
+        outcome: "budget_exceeded",
+        by: "session",
+        accountId: null,
+        owner: null,
+      }),
+      failed,
+      undefined,
+      async (input) => {
+        kept.push(input);
+        throw new Error("database gone");
+      },
+    );
+    expect((await failing.send({ op: "open", ...call })).status).toBe(403);
+    // A ledger that names no limit reads as the spend's.
+    expect(kept[1]).toMatchObject({ limit: "spend" });
+    expect(
+      failed.find(
+        (record) => record.message === "Session limit refusal not recorded",
+      )?.fields,
+    ).toEqual({
+      session_id: call.session_id,
+      attempt_id: call.attempt_id,
+      error: "Error",
+    });
   });
 
   test("a session's refusal names the session and no account", async () => {

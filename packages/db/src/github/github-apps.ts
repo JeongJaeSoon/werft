@@ -496,7 +496,7 @@ export function createPostgresGitHubAppStore(
           );
         }
         // Registering the console App is a workspace's first use of GitHub:
-        // write the default repository ceiling if none is there (design 3.2).
+        // write the default repository ceiling if none is there.
         await ensureRepositoryCeilingWhenUnset(tx, workspaceId);
         await tx.insert(receipts).values(
           workspaceReceiptRow(audit, workspaceId, "set_github_app", {

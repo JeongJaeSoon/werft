@@ -1,6 +1,6 @@
 import { Avatar, avatarInitials, avatarTone } from "@werft-ai/ui";
 
-/** The design's square initials mark, one colour per name. */
+/** A square initials mark, one colour per name. */
 export function AgentAvatar({
   name,
   size = "lg",

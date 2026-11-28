@@ -6,10 +6,10 @@ import type { ComponentProps, JSX, ReactNode } from "react";
 import { cn } from "../foundations/cn.ts";
 
 /*
- * shadcn/ui new-york Alert with mockup v4's `.banner` values. Unlike upstream
- * it has no default `role="alert"`: most banners are standing notes, and a
- * live region would be read out every time the page opens. The caller passes
- * `role="alert"` or `role="status"` when the box reports something new.
+ * shadcn/ui new-york Alert. Unlike upstream it has no default `role="alert"`:
+ * most banners are standing notes, and a live region would be read out every
+ * time the page opens. The caller passes `role="alert"` or `role="status"` when
+ * the box reports something new.
  */
 export const alertVariants = cva(
   "flex items-start gap-2 rounded-card border px-4 py-3 text-description text-muted-foreground",
@@ -29,7 +29,7 @@ export const alertVariants = cva(
 
 type AlertVariant = NonNullable<VariantProps<typeof alertVariants>["variant"]>;
 
-// Only the icon takes the tone's colour; the text stays text-2 and text.
+// Only the icon takes the tone's colour; the text keeps its own.
 const ICON: Record<AlertVariant, { Icon: typeof Info; color: string }> = {
   default: { Icon: Info, color: "" },
   blue: { Icon: Info, color: "text-(color:--werft-tone-progress-fg)" },
@@ -124,7 +124,7 @@ export function AlertDescription({
   );
 }
 
-/** Buttons under the text, 8px below it (mockup v4's new-key banner). */
+/** Buttons under the text, 8px below it. */
 export function AlertActions({
   className,
   ...props

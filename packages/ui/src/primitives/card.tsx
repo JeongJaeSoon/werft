@@ -4,8 +4,8 @@ import { cn } from "../foundations/cn.ts";
 
 export type CardProps = ComponentProps<"div"> & {
   /**
-   * No padding or gap (mockup v4 `.card.flush`): the body pads itself and a
-   * `CardFooter variant="form"` runs edge to edge.
+   * No padding or gap: the body pads itself and a `CardFooter variant="form"`
+   * runs edge to edge.
    */
   readonly flush?: boolean | undefined;
   /**
@@ -109,8 +109,8 @@ export function CardContent({
 
 export type CardFooterProps = ComponentProps<"div"> & {
   /**
-   * `form` is mockup v4's `.form-foot`: a sunken strip under a flush card,
-   * a note on the left and the save button on the right.
+   * `form` is a sunken strip under a flush card, a note on the left and the
+   * save button on the right.
    */
   readonly variant?: "default" | "form" | undefined;
 };

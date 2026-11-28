@@ -170,7 +170,7 @@ export function createPostgresContextFragmentSource(
         const fragments: ContextFragment[] = [];
         let summaryVersion: number | undefined;
 
-        // Every agent of the channel reads its one summary (9-2).
+        // Every agent of the channel reads its one summary.
         if (conversation.kind === "channel") {
           const place = {
             workspaceId: conversation.workspace_id,
@@ -379,10 +379,10 @@ export function createPostgresContextFragmentSource(
 }
 
 /**
- * Check place ① (6-3): drops each fragment with a source Slack deleted. The
- * first call takes every source's mark lock, in the one order
- * lockedDeletedSource keeps, and finds whether any is deleted at all; only
- * then is each fragment judged, under locks this transaction already holds.
+ * Drops each fragment with a source Slack deleted. The first call takes every
+ * source's mark lock, in the one order lockedDeletedSource keeps, and finds
+ * whether any is deleted at all; only then is each fragment judged, under locks
+ * this transaction already holds.
  */
 async function withoutDeletedSources(
   tx: Database,
