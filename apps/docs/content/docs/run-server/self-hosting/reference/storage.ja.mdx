@@ -182,7 +182,7 @@ resume は commit 済み checkpoint がある場合だけ受理し、worker は 
 
 二つの時間のどちらかを読めないとき（移せなかった env 値、DB 障害）、scheduler は `stopped`・`paused` セッションの workspace を新たに回収しません。終了したセッションの workspace と、前の pass が終えられなかった claim は回収を続けます。画面で値を保存すると、次の pass から期限をまた数えます。
 
-**タスクの規則が復旧の決定なしに閉じたセッションの workspace は 14 日残ります。** `recovery_required` のタスクを 14 日の規則か PR のイベントが閉じると（システムの `abandon`）、その close が `sessions.workspace_retained_until` に閉じた時から 14 日後を書きます。結果がわからなかった turn が volume にだけ残したファイルを人が取り出すための時間です。それまでは回収候補ではなく、過ぎると次の pass が終了したセッションと同じくすぐ回収します。回収はこの値だけを読みます。terminate、人の recovery `close`、そのほかの close はこの値を書かないので、これまでどおりすぐ回収します。取り出し方は[閉じたセッションの workspace からファイルを取り出す](#닫힌-세션의-workspace에서-파일-꺼내기)にあります。この値を読まない以前のイメージの scheduler は、そうした workspace もすぐ回収します（[アップグレードのリリース別作業](/run-server/self-hosting/upgrade-compose#복구-결정-없이-닫힌-작업의-작업-공간을-보관하는-릴리스)）。
+**タスクの規則が復旧の決定なしに閉じたセッションの workspace は、閉じる時に残っていれば 14 日残ります。** `recovery_required` のタスクを 14 日の規則か PR のイベントが閉じると（システムの `abandon`）、その close が `sessions.workspace_retained_until` に閉じた時から 14 日後を書きます。結果がわからなかった turn が volume にだけ残したファイルを人が取り出すための時間です。それまでは回収候補ではなく、過ぎると次の pass が終了したセッションと同じくすぐ回収します。回収はこの値だけを読みます。terminate、人の recovery `close`、そのほかの close はこの値を書かないので、これまでどおりすぐ回収します。取り出し方は[閉じたセッションの workspace からファイルを取り出す](#닫힌-세션의-workspace에서-파일-꺼내기)にあります。この値を読まない以前のイメージの scheduler は、そうした workspace もすぐ回収します（[アップグレードのリリース別作業](/run-server/self-hosting/upgrade-compose#복구-결정-없이-닫힌-작업의-작업-공간을-보관하는-릴리스)）。
 
 回収と resume は DB で直列化します。volume 一覧で候補が見つかると、pass はセッション row を resume と同じ順序（launch → session）で lock し、条件を再確認してから **claim**（`sessions.workspace_reclaim_id`・`workspace_reclaim_workspace_id`）を記録して commit します。その後 volume を削除し、同じ claim id で結果を記録します。
 
@@ -225,7 +225,7 @@ AWS での作成と最小権限は [bucket の準備](/run-server/self-hosting/p
 | 保存した秘密値 | PostgreSQL（master key で暗号化） | 無期限 | 人がその接続や App を削除したときだけ | なし |
 | transcript と checkpoint の object | bucket の `sessions/<id>/` | pointer とその親 3 個、開いている push リクエストが固定した revision | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc) だけが削除します | Helm `checkpointGc.*`、compose `CHECKPOINT_GC_DRY_RUN` |
 | 保管したセッションイベント | bucket の `session-archive/` | 無期限 | なし | なし |
-| 作業領域の volume | Docker volume、Kubernetes PVC | 停止したセッションは 24 時間、一時停止したセッションは 24 時間、タスクの規則が復旧の決定なしに閉じたセッションは閉じた時から 14 日 | scheduler が回収します。停止・一時停止したセッションは最後の checkpoint から再開します。閉じたセッションは再び開きません | コンソールの実行上限「停止したセッションの作業領域」・「一時停止したセッションの作業領域」 |
+| 作業領域の volume | Docker volume、Kubernetes PVC | 停止したセッションは 24 時間、一時停止したセッションは 24 時間、タスクの規則が復旧の決定なしに閉じたセッションは閉じる時に残っていれば閉じた時から 14 日 | scheduler が回収します。停止・一時停止したセッションは最後の checkpoint から再開します。閉じたセッションは再び開きません | コンソールの実行上限「停止したセッションの作業領域」・「一時停止したセッションの作業領域」 |
 | プロセスの stdout ログ | compose は json-file、それ以外は設置の log driver | compose のサービスはコンテナごとに 50 MB のファイル 5 個。scheduler が起動した worker コンテナは Docker daemon の既定値 | ローテーション | compose の `x-logging`、worker コンテナとそれ以外は Docker daemon・ノード・collector の設定 |
 | まだ精算されていない provider 呼び出しの使用量予約 | PostgreSQL | 使用量の報告が来るまで。課金されなかったとして解放された呼び出しは 7 日。解放されていない呼び出しは経過時間では削除しません | API と reconciler | なし |
 
