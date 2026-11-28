@@ -1684,17 +1684,29 @@ const WIDE: [string, string, string | null][] = [
     "cd 'a>b' && ls>../y | cat",
     "outside",
   ],
+  [
+    "a target holding a ;",
+    'egrep>"notes/out;file" -r needle',
+    "a tree the line",
+  ],
+  ["a target holding a |", "egrep>'notes/a|b' -r needle", "a tree the line"],
+  [
+    "a process substitution target",
+    "cd> >(cat > notes/out) -",
+    "a place the line does not say",
+  ],
+  [
+    "a ( in a quoted message",
+    "git commit -m 'docs: show (cd>out)' | cat",
+    null,
+  ],
   // The redirect is read as a redirect: the rest of the line still passes.
   ["a quoted > in a directory name", "cd '>notes' && ls | head", null],
   ["a plain command glued to a redirect", "ls>/dev/null", null],
   ["git status glued to a redirect", "git>/dev/null status", null],
   ["a number before a redirect", "git status 2>/dev/null", null],
   ["a quoted > is text", "echo 'a>b' | cat", null],
-  [
-    "a written file stays checked",
-    "run0>.env ls",
-    "a command run as another user",
-  ],
+  ["a written file stays checked", "run0>.env ls", "a written path"],
   ["a written file behind a plain command", "ls>.env", "a written path"],
   // What a wrapper runs meets the checks of that command alone as well.
   ["a read outside behind nice", "nice cat ../x", "outside the workspace"],
