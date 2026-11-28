@@ -1122,10 +1122,27 @@ const WIDE: [string, string, string | null][] = [
   ["a split search", "env -Sgrep -rn x notes", null],
   ["a quoted split search", "env -S'grep -rn x notes'", null],
   ["a quoted split egrep", "env -S'egrep -r x'", "a tree the line"],
+  ["a quoted split search after a flag", "env -iS'grep -rn x notes'", null],
   [
-    "a script given as an option's value",
-    "tool --run='egrep -r x'",
-    "a tree the line does not name",
+    "a script that starts like an option",
+    "find . -exec sh -c '-grep --version' ';'",
+    "a grep by a name",
+  ],
+  [
+    "a split cut short",
+    "env --split='$X -r x'",
+    "a wrapper the line does not read",
+  ],
+  ["a split cut short, read", "env --spl=egrep -r x", "a tree the line"],
+  [
+    "a split in a line read as text",
+    "env -S'true # x' | cat",
+    "a wrapper the line does not read",
+  ],
+  [
+    "a program named command looking up",
+    "./command -v grep",
+    "a wrapper the line does not read",
   ],
   [
     "a split value env would expand",
@@ -1162,8 +1179,8 @@ const WIDE: [string, string, string | null][] = [
     "a wrapper the line does not read",
   ],
   [
-    "env's long option shortened",
-    "env --split=egrep -r x",
+    "a long option cut short to more than one",
+    "sudo --pres egrep -r x",
     "a wrapper the line does not read",
   ],
   ["work behind env's directory", "env -C notes make", null],

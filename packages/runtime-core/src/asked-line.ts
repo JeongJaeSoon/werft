@@ -1479,6 +1479,8 @@ type Unwrapped = {
   words: string[];
   written: string[] | undefined;
   settings: string[];
+  /** The words `env -S` split on the way. */
+  split: string[];
 };
 
 /**
@@ -1496,6 +1498,8 @@ function unwrapped(
   let words = [...input];
   let written = spelled === undefined ? undefined : [...spelled];
   const settings: string[] = [];
+  /** The words `env -S` split, read from here on as the words they hold. */
+  const consumed: string[] = [];
   let wrapper: string | undefined;
   let read = 0;
   let at = 0;
@@ -1526,16 +1530,31 @@ function unwrapped(
       return "a wrapper the line does not read";
     }
     if (namesTool(word)) {
-      return { words: words.slice(at), written: written?.slice(at), settings };
+      return {
+        words: words.slice(at),
+        written: written?.slice(at),
+        settings,
+        split: consumed,
+      };
     }
     if (name === "xargs") {
       return words.slice(at + 1).some(mentionsTool)
         ? "a command given words the line does not show"
-        : { words: words.slice(at), written: written?.slice(at), settings };
+        : {
+            words: words.slice(at),
+            written: written?.slice(at),
+            settings,
+            split: consumed,
+          };
     }
     const options = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined;
     if (options === undefined) {
-      return { words: words.slice(at), written: written?.slice(at), settings };
+      return {
+        words: words.slice(at),
+        written: written?.slice(at),
+        settings,
+        split: consumed,
+      };
     }
     read += 1;
     if (read > WRAPPERS_READ) return "wrappers deeper than the line is read";
@@ -1567,19 +1586,24 @@ function unwrapped(
       let taken: number;
       if (option.startsWith("--")) {
         const cut = option.indexOf("=");
-        key = cut === -1 ? option : option.slice(0, cut);
+        const named = cut === -1 ? option : option.slice(0, cut);
+        // A long option may be cut short to any prefix only it has.
+        const known = [...longs, ...valuedLongs];
+        const matches = known.includes(named)
+          ? [named]
+          : known.filter((long) => long.startsWith(named));
+        if (matches.length !== 1) return unread(at + 1);
+        key = matches[0] as string;
         if (cut === -1 && longs.includes(key)) {
           next += 1;
           continue;
         }
-        if (cut !== -1 && (longs.includes(key) || valuedLongs.includes(key))) {
+        if (cut !== -1) {
           value = option.slice(cut + 1);
           taken = 1;
-        } else if (cut === -1 && valuedLongs.includes(key)) {
+        } else {
           value = words[next + 1];
           taken = 2;
-        } else {
-          return unread(at + 1);
         }
       } else {
         let letter = 1;
@@ -1610,9 +1634,17 @@ function unwrapped(
         read += 1;
         if (read > WRAPPERS_READ)
           return "wrappers deeper than the line is read";
-        // What it would expand (`${X}`) may name any command.
-        if (SPLIT_SPECIAL.test(value))
+        // What it would expand (`${X}`) may name any command. A line read
+        // as text has lost its quotes, so a quote or a backslash there means
+        // the value is not known.
+        if (
+          SPLIT_SPECIAL.test(value) ||
+          (written !== undefined &&
+            /[\\'"]/.test(written.slice(next, next + taken).join(" ")))
+        ) {
           return "a wrapper the line does not read";
+        }
+        consumed.push(...words.slice(next, next + taken));
         const split = value
           .split(/[ \t\n\v\f\r]+/)
           .filter((part) => part !== "");
@@ -1635,10 +1667,11 @@ function unwrapped(
     }
     if (name === "command") {
       // `command -v git` only looks names up. Only `command` as the line's
-      // first word is surely the builtin (`env command` and `time command`
-      // run a program of that name).
-      if (at === 0 && lookup) return null;
-      if (at !== 0 && next > at + 1) return unread(at + 1);
+      // first word is surely the builtin (`env command`, `time command` and
+      // `./command` run a program of that name).
+      const builtin = at === 0 && word === "command";
+      if (builtin && lookup) return null;
+      if (!builtin && next > at + 1) return unread(at + 1);
     }
     if (name === "timeout") {
       if (!DURATION.test(words[next] ?? "")) return unread(at + 1);
@@ -1981,6 +2014,9 @@ function partKept(
     ? narrowKept(part.words, place, false, part.written)
     : wideKept(part.words, place);
   if (tools !== null) return tools;
+  const inner = narrow ? null : unwrapped(part.words);
+  const splitWords =
+    inner !== null && typeof inner !== "string" ? inner.split : [];
   if (name === undefined) return null;
   // The command's own path is not judged: a program found by PATH lives
   // outside the workspace as well, and running one is not a path the policy
@@ -2024,25 +2060,19 @@ function partKept(
       const kept = wordKept(place, word, mayWrite);
       if (kept !== null) return kept;
       // A quoted word with blanks in it may also be a script (`sh -c '…'`,
-      // `eval "…"`, `ssh host '…'`), an option's value as well
-      // (`--exec='egrep -r x'`, `env -S'grep -n x a'`).
-      if (!refs && /\s/.test(word)) {
-        const script = /^--[^=\s]+=/.test(word)
-          ? word.slice(word.indexOf("=") + 1)
-          : /^-[^-\s]/.test(word)
-            ? word.slice(2)
-            : word;
+      // `eval "…"`, `ssh host '…'`). What `env -S` splits is read as words
+      // of the command behind it instead.
+      if (!refs && /\s/.test(word) && !splitWords.includes(word)) {
         const nested =
           depth >= NESTED_SCRIPTS
             ? "a script quoted too deep to read"
-            : keptIn(script, place.root, [place.base], depth + 1);
+            : keptIn(word, place.root, [place.base], depth + 1);
         if (nested !== null) return nested;
       }
     }
   }
   // The command behind a wrapper is judged as well, as if it stood alone
   // (`nice cat ../x` as `cat ../x`).
-  const inner = narrow ? null : unwrapped(part.words);
   if (
     inner !== null &&
     typeof inner !== "string" &&
