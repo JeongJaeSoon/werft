@@ -44,17 +44,14 @@ export {
 } from "./object-route.ts";
 export {
   BodyLimitError,
-  type BodyReadBounds,
   BodyStallError,
   BodyTruncatedError,
-  FreshAddressHttpHandler,
   isObjectStoreUnreachable,
   S3_METADATA_REQUEST_TIMEOUT_MS,
   S3_REQUEST_BOUNDS,
   type S3ClientLike,
   type S3RequestBounds,
   type S3TimeoutWarn,
-  transferBudgetMs,
 } from "./s3.ts";
 export { scopedCheckpointObjectStore } from "./scoped-objects.ts";
 

@@ -27,7 +27,6 @@ export {
   type SessionService,
   selfApproval,
   viewerFor,
-  viewerOf,
 } from "./session-service.ts";
 export {
   hashTitleToken,

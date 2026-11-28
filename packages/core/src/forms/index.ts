@@ -27,10 +27,7 @@ export const agentIdentityStep = z.object({
 });
 
 export {
-  credentialRefSchema,
   githubAppWarnings,
-  isMcpToolName,
-  mcpToolOfServer,
   RUNTIME_KIND_VALUES,
 } from "@werft-ai/contracts";
 

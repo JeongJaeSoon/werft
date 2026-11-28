@@ -32,11 +32,9 @@ export {
   type PricedBy,
   type ProviderUsage,
   priceJudgmentUsage,
-  priceProviderUsage,
   priceSettledUsage,
 } from "./model-prices.ts";
 export type {
-  ConversationCallPricedBy,
   ConversationCallRefusedBy,
   ConversationCallStore,
   ConversationTurnCallAuthorization,
