@@ -1078,21 +1078,44 @@ describe("a server on the internal network", () => {
     expect(context.remote.requests.length).toBeGreaterThan(0);
   });
 
-  test("a public server's own origin goes under the public rules, not the operator's lists", async () => {
+  test("a public server goes under the public rules, its own origin and every URL it names, not the operator's lists", async () => {
     const outside = fakeRemote({});
     const context = setup({ network: "public", publicRemote: outside });
     await context.service.create(admin, oauthBody);
-    const origin = new URL(FAKE_MCP_URL).origin;
+    const origins = new Set(
+      outside.requests.map((request) => new URL(request.url).origin),
+    );
+    expect(origins).toEqual(
+      new Set([new URL(FAKE_MCP_URL).origin, new URL(FAKE_ISSUER).origin]),
+    );
+    expect(context.remote.requests).toEqual([]);
+  });
+
+  test("what a private server names elsewhere goes under the public rules, never the operator's lists", async () => {
+    const inside = fakeRemote({});
+    const outside = fakeRemote({});
+    const context = setup({
+      network: "private",
+      privateRemote: inside,
+      publicRemote: outside,
+    });
+    await context.service.create(admin, {
+      ...oauthBody,
+      acknowledge_private: true,
+    });
+    expect(
+      inside.requests.every(
+        (request) =>
+          new URL(request.url).origin === new URL(FAKE_MCP_URL).origin,
+      ),
+    ).toBe(true);
     expect(outside.requests.length).toBeGreaterThan(0);
     expect(
       outside.requests.every(
-        (request) => new URL(request.url).origin === origin,
+        (request) =>
+          new URL(request.url).origin === new URL(FAKE_ISSUER).origin,
       ),
     ).toBe(true);
-    expect(
-      context.remote.requests.every(
-        (request) => new URL(request.url).origin !== origin,
-      ),
-    ).toBe(true);
+    expect(context.remote.requests).toEqual([]);
   });
 });

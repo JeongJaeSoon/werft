@@ -312,9 +312,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
 
   /**
    * What a server's requests go out with: its own origin under the policy
-   * of the network it was registered on, every other URL (an authorization
-   * server elsewhere) and a server from before the network column under
-   * `remote` as before.
+   * of the network it was registered on, and every other URL it names
+   * (metadata or an authorization server elsewhere) under the public one,
+   * since no one acknowledged an internal address there. A server from
+   * before the network column stays under `remote` as before.
    */
   function remoteFor(server: {
     url: string;
@@ -327,9 +328,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           ? deps.publicRemote
           : undefined;
     if (own === undefined) return remote;
+    const elsewhere = deps.publicRemote ?? remote;
     const origin = new URL(server.url).origin;
     const at = (url: string) =>
-      URL.canParse(url) && new URL(url).origin === origin ? own : remote;
+      URL.canParse(url) && new URL(url).origin === origin ? own : elsewhere;
     return {
       http: (request) => at(request.url).http(request),
       allowsUrl: (url) => at(url).allowsUrl(url),
