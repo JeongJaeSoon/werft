@@ -179,7 +179,6 @@ export async function takeSlackTurnInput(
       post.ts,
       post.requester,
       post.judgment ? input.judgment : undefined,
-      !post.judgment,
     );
     if (post.inboundEventId !== null) {
       await endCarriedEvent(tx, place, post.inboundEventId);
@@ -208,7 +207,6 @@ async function takePost(
   ts: string,
   requester: { kind: string; id: string },
   judgment: InboundInputReceipt["judgment"] | undefined,
-  carried: boolean,
 ): Promise<void> {
   // A reply held for its work's judgment (`m1_to_task`) before its turn: the
   // turn takes that row, the turn's text and requester now the post's own in
@@ -270,15 +268,12 @@ async function takePost(
         AND slack_channel_id = ${input.channelId}
         AND slack_ts = ${ts}`),
   );
-  // A post carried in that another turn took since (a claim that lost its
-  // lease, then came back): this turn is undone, not a second answer.
-  if (
-    carried &&
-    taken?.turn_id != null &&
-    String(taken.turn_id) !== String(turnId)
-  ) {
+  // A post another turn took since it was read (a claim that lost its lease,
+  // its post carried by another's turn meanwhile, then came back): this turn
+  // is undone, not a second answer.
+  if (taken?.turn_id != null && String(taken.turn_id) !== String(turnId)) {
     throw new CarriedInboundChanged(
-      `Slack post ${ts} a turn carries is another turn's`,
+      `Slack post ${ts} a turn takes is another turn's`,
     );
   }
   if (taken !== undefined && judgment !== undefined) {

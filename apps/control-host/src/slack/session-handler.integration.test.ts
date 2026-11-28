@@ -6878,7 +6878,7 @@ describe.each(ENGINES)(
       },
     );
 
-    test("tries refused a place for five minutes from the first end on the failure line, the thread active (94S-2536)", async () => {
+    test("tries refused a place for five minutes from the first try's queueing end on the failure line, the thread active (94S-2536)", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -10752,6 +10752,64 @@ describe.each(ENGINES)(
         expect(await messagesOf(sessionId)).toEqual([
           "summarize the thread",
           "first",
+        ]);
+      });
+
+      test("a reply whose pass stalled past its lease, carried meanwhile by an earlier reply's turn, makes no second turn when the pass goes on (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        const B = "100.000201";
+        await deliver(
+          fixture,
+          message(B, { thread_ts: THREAD, text: "second" }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await judgeReplies("speak");
+        await due();
+        const [claim] = await claimAll(30_000);
+        if (claim === undefined) throw new Error("nothing claimed");
+        let raced = false;
+        const stalled = handler({
+          renew: async (fence, leaseMs) => {
+            const held = await createPostgresSlackInboundEventStore(db).renew(
+              fence,
+              leaseMs,
+            );
+            if (raced) return held;
+            raced = true;
+            // Past its renewal the pass stalls, its lease runs out, and an
+            // earlier reply comes in late: its turn carries this one.
+            await db
+              .update(slackInboundEvents)
+              .set({ leaseExpiresAt: sql`now() - interval '1 second'` })
+              .where(eq(slackInboundEvents.id, claim.id));
+            await deliver(
+              fixture,
+              message("100.000200", { thread_ts: THREAD, text: "first" }),
+            );
+            await db
+              .update(slackInboundEvents)
+              .set({
+                eventTime: sql`${slackInboundEvents.eventTime} - interval '1 hour'`,
+              })
+              .where(
+                sql`${slackInboundEvents.payload}->'event'->>'ts' = '100.000200'`,
+              );
+            expect(await drain(handle)).toMatchObject({ deferred: 1 });
+            await judgeReplies("speak");
+            await due();
+            await drain(handle);
+            return held;
+          },
+        });
+        // The pass goes on: its turn is undone, its row no longer its own.
+        await stalled.handle(claim).catch(() => undefined);
+        expect(raced).toBe(true);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage([
+            { slackUserId: PERSON, text: "first", role: "request" },
+            { slackUserId: PERSON, text: "second", role: "request" },
+          ]),
         ]);
       });
 

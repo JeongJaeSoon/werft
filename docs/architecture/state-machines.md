@@ -125,7 +125,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | 작업 `closing`, 링크 열림 | 사람의 멘션(DM 아님, 링크를 연 글 아님) | 기다림: inbox가 이벤트를 `SLACK_CLOSED_WORK_MENTION_RECHECK_MS`(5초) 뒤 다시 보도록 미룬다(`SlackInboundDeferred`, 시도를 쓰지 않음, 상한 없음) | 그 닫기마다 스레드에 `taskClosingWait` 한 줄. 키는 닫기 receipt(없으면 세션) |
 | 작업 `closed`, 링크 열림(틈 가) | 같음 | 기다림(같음) | 새 줄 없음 |
 | 기다림 | 링크가 닫힘 | 위 처리표의 길(묶인 작업이 없는 스레드의 멘션): 대화 턴(`m2`). `spawn_task`면 새 세션과 새 링크, `reply`면 답만 | 턴 1개 |
-| 기다림 | 링크가 닫히고, 같은 스레드에 다른 멘션·답글이 이 멘션 뒤에 줄 서 있음 | 첫 멘션의 대화 턴 하나에 함께 넣는다(`mentionsBehind`). 물을 수 있는 사람의 멘션은 지시, 아닌 사람의 멘션과 M1이 판단했을 답글은 맥락이다. 글은 inbox에 들어온 순서대로 쓴 사람과 함께 넣고, 턴에는 "부탁마다 누구의 부탁인지 말하며 한 답으로 답하라"고 적는다. 답은 둘 다 쓴 그 스레드에 간다(Slack은 스레드에 쓴 사람에게 새 답을 알린다). 처리표가 다른 길을 내는 글(멈춤 낱말, 봇, 다른 채널 종류)에서 멈춘다. 그 사이 Slack이 지운 글은 건너뛰고, 그 글의 inbox 행이 스스로 끝낸다 | 턴 1개. 끌어온 멘션의 engagement는 이 턴과 그 다음 시도를 가리킨다. 끌어온 글과 그 글의 다른 이벤트(`message`·`app_mention`)의 inbox 행은 턴과 같은 transaction에서 끝난다 |
+| 기다림 | 링크가 닫히고, 같은 스레드에 다른 멘션·답글이 이 멘션 뒤에 줄 서 있음 | 첫 멘션의 대화 턴 하나에 함께 넣는다(`mentionsBehind`). 물을 수 있는 사람의 멘션은 지시, 아닌 사람의 멘션과 M1이 판단했을 답글은 맥락이다. 글은 inbox 줄의 순서(Slack `event_time`, 같으면 받은 때와 id)대로 쓴 사람과 함께 넣고, 턴에는 "부탁마다 누구의 부탁인지 말하며 한 답으로 답하라"고 적는다. 답은 둘 다 쓴 그 스레드에 간다(Slack은 스레드에 쓴 사람에게 새 답을 알린다). 처리표가 다른 길을 내는 글(멈춤 낱말, 봇, 다른 채널 종류)에서 멈춘다. 그 사이 Slack이 지운 글은 건너뛰고, 그 글의 inbox 행이 스스로 끝낸다 | 턴 1개. 끌어온 멘션의 engagement는 이 턴과 그 다음 시도를 가리킨다. 끌어온 글과 그 글의 다른 이벤트(`message`·`app_mention`)의 inbox 행은 턴과 같은 transaction에서 끝난다 |
 | 기다림 | close가 실패해 작업이 `active`로 돌아감 | 그 세션의 다음 턴 | 세션 턴 1개 |
 | 기다림 | rollout을 `shadow`·`off`로 내림 | 지금 길(세션). `closing`·`closed` 세션은 append를 거절한다 | 이 PR 전과 같음 |
 | 작업 `closing`·`closed`, 링크 열림 | 봇이 쓴 멘션 | 기다림 | 줄 없음 |
@@ -541,14 +541,14 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | MR17 | 다음 시도를 기다리는(10초) 동안 정지했다 다시 켠 채널에서 그 시도를 하는 것. 정지는 채널의 결정 없이 끝나 입력을 남긴 Slack 멘션 시도(운영자 turn은 빼고)도 `emergency_stopped`로 끝내고 사본을 놓는다 | `a try waiting out its delay when the channel is stopped is not tried again once it is on` |
 | MR18 | 다시 시도 요청이 rollout을 읽은 뒤 꺼진 rollout에서 다음 시도를 쓰는 것. 발급 transaction이 에이전트 줄을 공유 잠금으로 다시 읽는다 | `a rollout turned off after the try was read is not tried again` |
 | MR30 | 자리 거절(topic·요청자·에이전트 동시 한도)된 시도를 시도 수에 넣어 세 번 만에 실패 문구로 끝내는 것 | `a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered` |
-| MR31 | 자리를 끝없이 기다리는 것. 첫 시도가 끝난 뒤 5분이 지나면 실패 문구로 끝낸다 | `tries refused a place for five minutes from the first end on the failure line, the thread active` |
+| MR31 | 자리를 끝없이 기다리는 것. 첫 시도를 큐에 넣은 때부터 5분이 지나면 실패 문구로 끝낸다 | `tries refused a place for five minutes from the first try's queueing end on the failure line, the thread active` |
 | MR14 | 런타임이 끝을 보고한 뒤 pass가 끝내기 전에 긴급 정지가 끝낸 시도를, 채널을 다시 켠 뒤 다시 하는 것. 정지는 자기가 끝낸 turn의 이미 끝난 큐 줄을 사본이 있든 없든 `emergency_stopped`로 바꾸고 사본을 놓는다 | `a try its runtime reported before an emergency stop is not tried again once the channel is on` |
 
 M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 시험이, M6의 M1 갈래는 `a try whose call reports within the wait is tried again`이 본다.
 
 | # | 성질 | 시험 |
 | --- | --- | --- |
-| MP1 | 한 글의 시도는 같은 `input_id`에 attempt 1, 2, 3이고, 시도마다 자기 원장 줄을 잡는다(승인된 provider 호출마다 한 줄) | `a model that fails twice and answers the third time: …` |
+| MP1 | 한 글의 시도는 같은 `input_id`에 attempt 1, 2, 3이고(자리 거절된 시도도 attempt 번호를 하나 쓰므로, 끼면 3을 넘는다. 시도 수에는 들지 않는다), 시도마다 자기 원장 줄을 잡는다(승인된 provider 호출마다 한 줄) | `a model that fails twice and answers the third time: …` |
 | MP2 | 다시 시도 안내는 글 하나에 한 번, 다음 시도를 쓴 뒤에만 단다. 끝 문구는 마지막 시도에 한 번이다. 모든 줄은 turn의 출처를 실어, 보내기 시작하기 전에 글이 지워지면 나가지 않는다 | MR1, MR7, MR9, MR6의 시험 |
 | MP3 | 시도가 끝나는 모든 길에서 스레드는 active로 돌아간다 | M2, M3, M4, M7의 시험 |
 | MP4 | 다음 시도는 보관한 요청 사본으로 쓴다. 다시 시도하지 않는 turn의 사본은 그 자리에서 놓는다. 놓기 전에 pass가 멈추면 보관 기한(1시간)의 sweep이 놓는다 | MR2의 시험 |
@@ -729,7 +729,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | 머리가 기다림 | 같은 스레드에 줄 선 답글(멘션 없음, 봇 아님, 멈춤 낱말 아님, 들을 수 있는 사람, 처리표 `m1_to_task`) | 그 답글을 보류하고 판단을 연다. 머리와 함께 기다린다 | 답글마다 보류 행과 판단 기록 |
 | 머리가 기다림 | 줄 선 글이 위 조건에 맞지 않음(멘션, 봇, 멈춤 낱말 등) | 거기서 끌기를 멈춘다. 그 글과 그 뒤 글은 머리 뒤에 그대로 선다 | 없음 |
 | 머리의 판단이 남 | 끌어온 답글 가운데 판단이 아직인 것이 있음 | 다시 기다림 | 없음 |
-| 머리의 판단이 남 | 끌어온 답글의 판단이 모두 남 | 세션 턴 하나. 글은 inbox에 들어온 순서대로, 글마다 쓴 사람과 함께 넣는다(topic의 입력 번호는 Slack ts 순서로 매긴다). 지시는 `speak`, `failed`, `not_called`, 상한을 넘긴 판단, 상한 뒤의 `quiet`이다. 상한 안의 `quiet`은 맥락이다. 턴의 요청자는 지시 글을 처음 쓴 사람 가운데 세션에 넣을 권한이 있는 사람이다. 권한이 없는 사람의 지시 글은 맥락으로 넣는다 | 세션 턴 1개. 글마다 `conversation_inputs` 한 줄(쓴 사람이 요청자). 끌어온 글의 inbox 행은 턴과 같은 transaction에서 끝난다 |
+| 머리의 판단이 남 | 끌어온 답글의 판단이 모두 남 | 세션 턴 하나. 끌어오는 차례는 inbox 줄의 순서(Slack `event_time`, 같으면 받은 때와 id)이고, 턴 안의 글은 Slack ts 순서로 글마다 쓴 사람과 함께 넣는다. 새로 쓰는 입력 번호도 ts 순서이고, 이미 보류된 행은 제 번호를 지킨다. 지시는 `speak`, `failed`, `not_called`, 상한을 넘긴 판단, 상한 뒤의 `quiet`이다. 상한 안의 `quiet`은 맥락이다. 턴의 요청자는 지시 글을 처음 쓴 사람 가운데 세션에 넣을 권한이 있는 사람이다. 권한이 없는 사람의 지시 글은 맥락으로 넣는다 | 세션 턴 1개. 글마다 `conversation_inputs` 한 줄(쓴 사람이 요청자). 끌어온 글의 inbox 행은 턴과 같은 transaction에서 끝난다 |
 | 머리의 판단이 남 | 모든 글이 상한 안의 `quiet` | 턴 없음. 보류한 글을 지운다 | 없음 |
 | 머리의 판단이 남 | 지시 글을 쓸 권한 있는 사람이 없음 | 묶지 않는다. 머리는 혼자 지금 길(세션의 권한 판단과 거절 안내)로 가고, 뒤 글은 저마다 머리 뒤에서 처리된다 | 이 PR 전과 같음 |
 | 머리의 판단이 끝난 뒤 | 그 뒤에 온 답글 | 이 턴에 넣지 않는다. 다음 묶음의 머리가 된다 | 없음 |
@@ -743,10 +743,12 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 채널 종류가 바뀌었다고 말하는 뒤 글이 승인 검사를 건너뛰는 것("a reply behind the first that says its channel is private now is not carried: ...").
 - 끌어온 뒤 지워진 글이 턴에 들어가는 것("a reply pulled behind the first and deleted before the turn is left out: ...").
 - 끌어온 글이 다시 보여 한 번 더 세션에 들어가는 것. inbox 행은 턴과 같은 transaction에서 끝나고, 끝내지 못하면(다른 claim이 쥠) 턴 전체를 되돌린다.
+- lease가 끝난 뒤 다른 턴에 끌려간 글을 멈췄던 pass가 이어서 따로 넣는 것. 그 글의 입력 행이 다른 턴을 가리키면 턴을 되돌린다.
+- 이미 턴에 든 글(제 inbox 행이 아직 남음)을 다시 끄는 것. `takenByTurn`이면 건너뛰고, 그 글의 행이 스스로 끝낸다.
 
 알려진 한계:
 
-- Slack이 지운 글은 끌어오지 않는다(`followers`가 지운 표시가 있는 글을 뺀다). 끌어온 뒤 턴을 쓰기 전에 지워지면 턴을 되돌리고 머리를 다시 본다. 턴을 쓴 뒤 지워진 끌어온 글은 그 턴을 무효로 하지 않는다. 턴의 출처는 머리의 글이다.
+- Slack이 지운 글은 끌어오지 않는다. `followers`는 지운 표시를 함께 돌려주고, 채널 종류와 처리표 판단으로 멈출 글인지 본 뒤 지운 글만 건너뛴다. 끌어온 뒤 턴을 쓰기 전에 지워지면 턴을 되돌리고, 머리의 시도를 쓰지 않은 채 머리를 다시 본다. 턴의 출처인 대표 글(머리, 머리가 맥락이면 첫 지시 글)이 그 사이 지워져도 같다. 턴을 쓴 뒤 지워진 끌어온 글은 그 턴을 무효로 하지 않는다.
 - 뒤 글의 권한 판단이 실패하면(`reason_code: error`) 묶지 않는다. 글마다 따로 다시 판단한다.
 - 바인딩과 다른 채널 종류를 말하는 뒤 글에서 끌기를 멈춘다. 그 글은 혼자 처리되어 바인딩을 승인 대기로 보낸다.
 - 상한 안의 `quiet` 글이 판단 중 편집됐어도 맥락에는 처음 글이 들어간다.
