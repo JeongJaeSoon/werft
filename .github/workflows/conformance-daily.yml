@@ -1,0 +1,46 @@
+name: conformance daily
+
+# The conformance suite runs on a release commit and by hand (ci.yml
+# only=conformance), so a change that breaks it can sit on main unseen until a
+# release stops on it. Once a day this starts that same manual run on main's
+# head, unless a push or manual ci.yml run of that commit already passed the
+# suite on every engine (release-auto.sh conformance, the check a release
+# makes). It is no required check and holds no merge or queue: main-failure.yml
+# reports a red run in an issue.
+on:
+  schedule:
+    - cron: '53 21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: conformance-daily
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # Reads ci.yml's runs and starts one; nothing else.
+      actions: write
+      contents: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run ci.yml's conformance suite on main's head
+        # A lookup that fails reads as "not passed": running again is the safe side.
+        run: |
+          sha=$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)
+          if out=$(GITHUB_SHA=$sha bash .github/scripts/release-auto.sh conformance 2>&1); then
+            echo "${out}; not running it again on ${sha}"
+            exit 0
+          fi
+          echo "${out//::error::/}"
+          gh workflow run ci.yml --ref main -f only=conformance
+          echo "started ci.yml only=conformance on main (${sha} or newer)"
