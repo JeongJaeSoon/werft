@@ -632,3 +632,11 @@ DELETE FROM provider_connections WHERE definition->>'kind' = 'openai_decisions';
 
 - 이 응답을 읽는 스크립트나 응답을 엄격하게 검증하는 client는 control-host를 올리기 전에 행의 `cost_usd` null과 새 칸을 받도록 고친다.
 - 앞선 API로 되돌리면 새 칸이 없고 그런 행의 `cost_usd`는 전처럼 `"0.000000"`이다.
+
+### 끊긴 대화 판단 호출을 놓는 릴리스
+
+이 릴리스부터 세션 밖 대화 호출(M1 판단, 채널 요약 접기)이 답 없이 끝나면 그 호출은 `timed_out`이 되고 호출 수 제한의 자리를 놓는다. 부른 프로세스가 죽어 남은 호출은 reconciler가 시작 5분 뒤 놓고, 하나마다 경고 `Conversation call timed out: its caller never ended it`를 남긴다. 예약은 끝 모름으로 남아 늦은 보고나 [운영자 닫기](/run-server/self-hosting/reference/storage#끝을-모르는-예산-예약-풀기)를 기다린다. migration은 `conversation_calls`의 상태 CHECK 둘만 바꾸고 행을 다시 쓰지 않는다.
+
+- 올리는 동안 하지 않을 일: `budget-unknown resolve`(운영자 닫기)는 모든 API가 새 판이 된 뒤에 한다. 앞선 API가 `timed_out` 호출을 닫으면 호출 상태는 그대로 두고 예약만 닫는다. 그 뒤 늦은 보고가 앞선 API에만 닿으면 조정이 빠지고 운영자가 닫은 금액이 남는다.
+- 앞선 reconciler는 끊긴 호출을 놓지 않는다. reconciler까지 올려야 죽은 프로세스가 남긴 자리가 풀린다.
+- 앞선 이미지로 되돌려도 `timed_out` 행은 깨지지 않는다. 앞선 이미지는 그 행을 호출 수 제한에서 세지 않고, 늦은 보고는 전처럼 정산한다. 앞선 사용량 조회는 그 행을 미완으로 세지 않는다.
