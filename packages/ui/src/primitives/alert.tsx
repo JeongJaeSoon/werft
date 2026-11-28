@@ -29,7 +29,7 @@ export const alertVariants = cva(
 
 type AlertVariant = NonNullable<VariantProps<typeof alertVariants>["variant"]>;
 
-// Only the icon takes the tone's colour; the text stays text-2 and text.
+// Only the icon takes the tone's colour; the text keeps its own.
 const ICON: Record<AlertVariant, { Icon: typeof Info; color: string }> = {
   default: { Icon: Info, color: "" },
   blue: { Icon: Info, color: "text-(color:--werft-tone-progress-fg)" },
@@ -124,7 +124,7 @@ export function AlertDescription({
   );
 }
 
-/** Buttons under the text, 8px below it (the new-key banner). */
+/** Buttons under the text, 8px below it. */
 export function AlertActions({
   className,
   ...props

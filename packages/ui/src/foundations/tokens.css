@@ -30,7 +30,7 @@
      *
      * The sidebar sits on `sidebar`, the main column and its cards on one
      * `surface`. A sidebar nav row takes `sidebar-hover` under the pointer and
-     * `sidebar-accent` when it is the current page.
+     * `sidebar-selected` when it is the current page.
      */
     --werft-color-sidebar: #f5f7fa;
     --werft-color-sidebar-hover: #edf0f5;
@@ -82,8 +82,8 @@
     --werft-color-accent-foreground: #ffffff;
     /*
      * Icon tiles: one quiet ink tile for every card and section mark, so the
-     * session status dot stays the only small colour on a page (direction B).
-     * The glyph holds 3:1 on the tile (WCAG 1.4.11).
+     * session status dot stays the only small colour on a page. The glyph holds
+     * 3:1 on the tile (WCAG 1.4.11).
      */
     --werft-color-tile: #e4e8ef;
     --werft-color-tile-foreground: #454f60;

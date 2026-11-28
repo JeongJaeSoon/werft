@@ -6,21 +6,20 @@ import { withLeading } from "./leading.ts";
 // "body" here is 13px, which is Tailwind's `text-control`: the `text-body` key
 // is the 14px section size.
 const TEXT_VARIANT = {
-  // `.app`: 13px on a 20px line.
+  // 13px on a 20px line.
   body: { size: "text-control", leading: "leading-5", tone: "text-foreground" },
-  // `.sub` and `.page-desc`.
   sub: {
     size: "text-control",
     leading: "leading-5",
     tone: "text-muted-foreground",
   },
-  // `.meta`: 12px, line 1.5.
+  // 12px, line 1.5.
   meta: {
     size: "text-caption",
     leading: "leading-normal",
     tone: "text-subtle-foreground",
   },
-  // Counts and marks; the line comes from the parent, as in v4.
+  // Counts and marks; the line comes from the parent.
   "2xs": { size: "text-2xs", leading: "", tone: "text-subtle-foreground" },
 } as const;
 

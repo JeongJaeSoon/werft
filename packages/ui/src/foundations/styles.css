@@ -346,8 +346,7 @@
 
   /* Empty / Error / Skeleton ----------------------------------------------- */
 
-  /* The same centred stack,
-   no frame of its own. Only the error's red icon box tells them apart. */
+  /* EmptyState and ErrorState share this centred stack. */
   .werft-state {
     display: flex;
     flex-direction: column;
