@@ -1,10 +1,10 @@
 import { DisabledReason } from "@werft-ai/ui";
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 export interface ReasonButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Why the action is unavailable; the button is inert while it is set. */
-  readonly reason: string | undefined;
+  readonly reason: ReactNode | undefined;
 }
 
 /**
