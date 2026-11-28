@@ -41198,8 +41198,7 @@
                       "type": "object",
                       "properties": {
                         "kind": {
-                          "type": "string",
-                          "minLength": 1
+                          "type": "string"
                         }
                       },
                       "required": [

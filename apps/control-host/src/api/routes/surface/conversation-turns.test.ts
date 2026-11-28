@@ -82,6 +82,25 @@ describe("GET /v1/agents/{id}/conversation-turns", () => {
     expect(await response.json()).toEqual(later);
   });
 
+  test("answers a page whose requester kind is empty, the row kept on the list, a filter and the first page", async () => {
+    const [first] = PAGE.items;
+    if (first === undefined) throw new Error("no sample turn");
+    const empty = { ...first, requester: { kind: "" } };
+    const later = { ...first, requester: { kind: "robot" } };
+    const cases: [string, Awaited<ReturnType<List>>][] = [
+      ["", { items: [empty, later], next_cursor: null }],
+      ["?initiator=person", { items: [empty], next_cursor: null }],
+      ["?limit=1", { items: [empty], next_cursor: "eyJ4IjoxfQ" }],
+    ];
+    for (const [query, page] of cases) {
+      const response = await app(async () => page).request(`${path}${query}`, {
+        headers: owner,
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(page);
+    }
+  });
+
   test("defaults to 50 a page and every initiator", async () => {
     const asked: Parameters<List>[2][] = [];
     await app(async (_caller, _agent, query) => {

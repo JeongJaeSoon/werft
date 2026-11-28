@@ -195,6 +195,9 @@ describe("에이전트 상세의 대화 목록", () => {
               requester: { kind: "toString" },
             } as Partial<ConversationTurnItem>),
             turn(3, { requester: { kind: "operator" } }),
+            turn(4, {
+              requester: { kind: "" },
+            } as Partial<ConversationTurnItem>),
           ],
           next_cursor: null,
         }),
@@ -202,14 +205,16 @@ describe("에이전트 상세의 대화 목록", () => {
     const list = await table();
     const rows = await waitFor(() => {
       const found = within(list).getAllByRole("row").slice(1);
-      expect(found.length).toBe(3);
+      expect(found.length).toBe(4);
       return found;
     });
-    const [later, inherited, known] = rows as [
+    const [later, inherited, known, empty] = rows as [
+      HTMLElement,
       HTMLElement,
       HTMLElement,
       HTMLElement,
     ];
+    expect(empty.textContent).toContain("알 수 없음");
     expect(later.textContent).toContain("알 수 없음");
     // A name the label table inherits is no label of its own.
     expect(inherited.textContent).toContain("알 수 없음");

@@ -274,6 +274,50 @@ test("a conversation turn of a requester kind this release does not know is no m
   ).toBeGreaterThan(0);
 });
 
+test("a conversation turn of an empty requester kind passes the validator and a strict client", async () => {
+  const turn = {
+    id: "019a0000-0000-7000-8000-0000000000c1",
+    started_at: "2026-11-24T00:00:00.000Z",
+    ended_at: null,
+    state: "decided",
+    limit: null,
+    refusal: null,
+    requester: { kind: "" },
+    decision: "reply",
+    models: [],
+    input_tokens: 0,
+    output_tokens: 0,
+    cost_usd: "0",
+    unpriced_calls: 0,
+    slack_thread: null,
+    thread_task_session_id: null,
+  };
+  const body = { items: [turn], next_cursor: null };
+  expect(
+    contractValidators.responses?.["GET /v1/agents/{id}/conversation-turns"]?.(
+      body,
+    ),
+  ).toEqual([]);
+  const client = createApiClient({
+    baseUrl: "https://console.test",
+    fetch: (async () =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch,
+    validate: "strict",
+    validators: contractValidators,
+  });
+  const { data, error } = await client.GET(
+    "/v1/agents/{id}/conversation-turns",
+    {
+      params: { path: { id: "019a0000-0000-7000-8000-0000000000b2" } },
+    },
+  );
+  expect(error).toBeUndefined();
+  expect(data).toEqual(body as typeof data);
+});
+
 test("issues in many rows of a list collapse to one path", () => {
   const rows = Array.from({ length: 3 }, () => ({ ...createdKey().key, x: 1 }));
   const issues = contractValidators.responses?.["GET /v1/api-keys"]?.({

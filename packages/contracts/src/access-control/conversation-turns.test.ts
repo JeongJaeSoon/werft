@@ -39,6 +39,16 @@ describe("a conversation turn's requester as the list reads it", () => {
     ]);
   });
 
+  test("an empty requester kind is one this release does not know, not a reason to fail the page", () => {
+    expect(conversationTurnRequesterSchema.parse({ kind: "" })).toEqual({
+      kind: "",
+    });
+    expect(
+      conversationTurnRequesterSchema.safeParse({ kind: "", id: "R0SECRET" })
+        .success,
+    ).toBe(false);
+  });
+
   test("the kinds it knows keep their own shape", () => {
     for (const kind of ["slack_user", "slack_bot", "operator", "agent"]) {
       expect(conversationTurnRequesterSchema.parse({ kind })).toEqual({ kind });
@@ -50,7 +60,6 @@ describe("a conversation turn's requester as the list reads it", () => {
       // A known kind carries nothing else; an unknown one never an id.
       { kind: "slack_user", id: "U0SECRET" },
       { kind: "robot", id: "R0SECRET" },
-      { kind: "" },
       { kind: 1 },
       {},
     ]) {
