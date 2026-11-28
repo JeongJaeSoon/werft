@@ -1091,7 +1091,7 @@ describe("a server on the internal network", () => {
     expect(context.remote.requests).toEqual([]);
   });
 
-  test("what a private server names elsewhere goes under the public rules, never the operator's lists", async () => {
+  test("what a private server names elsewhere stays under the operator's lists, as a carried server's authorization server may", async () => {
     const inside = fakeRemote({});
     const outside = fakeRemote({});
     const context = setup({
@@ -1109,13 +1109,13 @@ describe("a server on the internal network", () => {
           new URL(request.url).origin === new URL(FAKE_MCP_URL).origin,
       ),
     ).toBe(true);
-    expect(outside.requests.length).toBeGreaterThan(0);
+    expect(outside.requests).toEqual([]);
+    expect(context.remote.requests.length).toBeGreaterThan(0);
     expect(
-      outside.requests.every(
+      context.remote.requests.every(
         (request) =>
           new URL(request.url).origin === new URL(FAKE_ISSUER).origin,
       ),
     ).toBe(true);
-    expect(context.remote.requests).toEqual([]);
   });
 });
