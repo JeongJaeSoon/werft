@@ -220,11 +220,14 @@ export function closeAtomic(
         break;
       case "recovery_required":
         // Only a task's own rules close it undecided (systemAbandon); as a
-        // person's abandon, once its exit is seen.
+        // person's abandon, once its exit is seen. A reclaim claim from before
+        // (taken while it was paused) settles first: the claim is held until
+        // its removal returns, so a keep written now would be outrun by it.
         if (
           systemBy === null ||
           input.taskClosedReason === undefined ||
-          session.executionId !== null
+          session.executionId !== null ||
+          session.workspaceReclaimId !== null
         ) {
           return { outcome: "recovery_required" };
         }

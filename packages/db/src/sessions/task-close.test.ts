@@ -5,6 +5,7 @@ import { TASK_CLOSING_DEFAULT, TASK_LIMITS_DEFAULT } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionReader } from "../postgres-unit-of-work.ts";
 import type { Database } from "../queries.ts";
 import { decideRecoveryAtomic } from "../recovery-control.ts";
 import * as schema from "../schema.ts";
@@ -527,6 +528,18 @@ describe("a task's time rules", () => {
       const closedFrom = Date.now();
       expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(1);
       await expectRetainedFrom(sessionId, closedFrom);
+      const [owner] = await db
+        .select({ ownerId: sessions.ownerId })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      expect(
+        (
+          await createPostgresSessionReader(db).getSession(
+            owner?.ownerId ?? "",
+            sessionId,
+          )
+        )?.workspace_retained_until,
+      ).toBe((await retainedUntilOf(sessionId))?.toISOString() ?? "");
       expect(await taskOf(sessionId)).toEqual({
         admission: "closed",
         reason: "abandoned",
@@ -650,6 +663,44 @@ describe("a task's time rules", () => {
         { owner_id: ownerId },
       ]);
       expect(await retainedUntilOf(sessionId)).toBeNull();
+    });
+
+    test("a reclaim claim from before holds the close until it settles; a workspace it reclaimed is not shown as kept", async () => {
+      const sessionId = await undecidedTask("1", 14.01);
+      await db
+        .update(sessions)
+        .set({
+          workspaceReclaimClaimedAt: new Date(),
+          workspaceReclaimId: randomUUID(),
+          workspaceReclaimWorkspaceId: "ap-ws-1",
+        })
+        .where(eq(sessions.id, sessionId));
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
+      expect((await taskOf(sessionId))?.admission).toBe("recovery_required");
+
+      // The removal returned: finishWorkspaceReclaim clears the claim.
+      await db
+        .update(sessions)
+        .set({
+          workspaceReclaimClaimedAt: null,
+          workspaceReclaimId: null,
+          workspaceReclaimWorkspaceId: null,
+          workspaceReclaimedAt: new Date(),
+        })
+        .where(eq(sessions.id, sessionId));
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(1);
+      expect((await taskOf(sessionId))?.admission).toBe("closed");
+      // The mark the Slack line reads stays; the detail promises no keep.
+      expect(await retainedUntilOf(sessionId)).not.toBeNull();
+      const [row] = await db
+        .select({ ownerId: sessions.ownerId })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      const detail = await createPostgresSessionReader(db).getSession(
+        row?.ownerId ?? "",
+        sessionId,
+      );
+      expect(detail?.workspace_retained_until).toBeNull();
     });
 
     test("a person's recovery close keeps no workspace: it is reclaimed at once, as before", async () => {
