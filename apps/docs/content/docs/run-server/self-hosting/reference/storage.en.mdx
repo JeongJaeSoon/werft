@@ -304,14 +304,16 @@ What carries a session on is the checkpoint, not the volume. At the end of every
 
 A session its task's closing rules closed with no recovery decision keeps its workspace for 14 days from the close ([Docker quotas and reclamation](#docker-quota와-회수)). The end is `workspace_retained_until` on the session detail and the "Workspace kept until …" line on the session screen of the web console. Files the turn of unknown outcome left may be in no checkpoint, so copy out what you need before then. The session does not reopen, and nothing continues it from the copied files; use them in a new task.
 
-Find the volume or PVC by its `werft.session-id` label. The commands below mount it read-only and copy it. Any image with `tar` will do.
+Find a Kubernetes PVC by its `werft.session-id` label, and a Docker volume by `<EXECUTION_VOLUME_LABEL_NAMESPACE>.session-id` (by default `werft.session-id`). The commands below mount it read-only and copy it. Any image with `tar` will do.
 
 Compose:
 
 ```sh
 SESSION_ID=<session-id>
+# EXECUTION_VOLUME_LABEL_NAMESPACE, if the installation sets one
+NS=werft
 # the session's workspace volume
-docker volume ls --filter "label=werft.session-id=$SESSION_ID" --format '{{.Name}}'
+docker volume ls --filter "label=$NS.session-id=$SESSION_ID" --format '{{.Name}}'
 # copy it out read-only into the current directory
 docker run --rm -v <volume>:/workspace:ro -v "$PWD":/out alpine \
   tar -C /workspace -czf "/out/workspace-$SESSION_ID.tar.gz" .

@@ -1502,6 +1502,12 @@ export function createPostgresSchedulerStore(
           and(
             isNotNull(sessions.workspaceReclaimId),
             isNotNull(sessions.workspaceReclaimWorkspaceId),
+            // A claim left from before a close that keeps the workspace waits
+            // out the keep, then settles as any other.
+            or(
+              isNull(sessions.workspaceRetainedUntil),
+              sql`${sessions.workspaceRetainedUntil} <= ${DB_NOW}`,
+            ),
           ),
         )
         .orderBy(asc(sessions.workspaceReclaimClaimedAt));

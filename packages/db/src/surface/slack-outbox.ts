@@ -2103,21 +2103,12 @@ export function createPostgresSlackOutboxStore(
                   WHERE ct.session_id = session_links.session_id
                 ) || CASE sessions.task_closed_reason
                   WHEN 'cancelled' THEN ':cancelled'
-                  -- Abandoned by the system for want of a recovery decision
-                  -- (systemAbandon in close-control.ts). Its unknown turn keeps
-                  -- the session's events from archiving; with none, the event
-                  -- is read while it is still in the table.
-                  WHEN 'abandoned' THEN CASE WHEN EXISTS (
-                    SELECT 1 FROM turns ut
-                    WHERE ut.session_id = session_links.session_id
-                      AND ut.status = 'outcome_unknown'
-                  ) OR EXISTS (
-                    SELECT 1 FROM events ev
-                    WHERE ev.session_id = session_links.session_id
-                      AND ev.type = 'system'
-                      AND ev.payload ->> 'subtype' = 'recovery_decision'
-                      AND ev.payload -> 'actor' ->> 'kind' = 'system'
-                  ) THEN ':undecided' ELSE ':abandoned' END ELSE '' END END,
+                  -- Abandoned by the system for want of a recovery decision:
+                  -- only that close keeps the workspace (close-control.ts), and
+                  -- the mark stays on the row whatever archival moves.
+                  WHEN 'abandoned' THEN CASE
+                    WHEN sessions.workspace_retained_until IS NOT NULL
+                    THEN ':undecided' ELSE ':abandoned' END ELSE '' END END,
                 -- A worker waiting for room, as the session's wait_reason reads it.
                 (SELECT 'capacity_wait:' || wl.execution_id || ':' || wl.generation
                  FROM worker_launches wl

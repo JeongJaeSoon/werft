@@ -290,14 +290,16 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts
 
 작업의 닫기 규칙이 복구 결정 없이 닫은 세션은 workspace를 닫은 때부터 14일 남긴다([Docker quota와 회수](#docker-quota와-회수)). 끝은 세션 상세의 `workspace_retained_until`과 웹 콘솔 세션 화면의 "작업 공간은 …까지 보관해요" 줄로 본다. 결과를 알 수 없던 turn이 남긴 파일은 checkpoint에 없을 수 있으므로, 필요하면 그 전에 꺼낸다. 세션은 다시 열리지 않고, 꺼낸 파일로 세션을 이어 가는 길도 없다. 새 작업에서 쓴다.
 
-volume과 PVC는 `werft.session-id` label로 찾는다. 아래는 읽기 전용으로 붙여 복사한다. 이미지는 `tar`가 든 아무 이미지나 된다.
+Kubernetes PVC는 `werft.session-id` label로, Docker volume은 `<EXECUTION_VOLUME_LABEL_NAMESPACE>.session-id`(기본 `werft.session-id`) label로 찾는다. 아래는 읽기 전용으로 붙여 복사한다. 이미지는 `tar`가 든 아무 이미지나 된다.
 
 Compose:
 
 ```sh
 SESSION_ID=<session-id>
+# EXECUTION_VOLUME_LABEL_NAMESPACE, if the installation sets one
+NS=werft
 # the session's workspace volume
-docker volume ls --filter "label=werft.session-id=$SESSION_ID" --format '{{.Name}}'
+docker volume ls --filter "label=$NS.session-id=$SESSION_ID" --format '{{.Name}}'
 # copy it out read-only into the current directory
 docker run --rm -v <volume>:/workspace:ro -v "$PWD":/out alpine \
   tar -C /workspace -czf "/out/workspace-$SESSION_ID.tar.gz" .

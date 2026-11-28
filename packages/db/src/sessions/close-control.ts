@@ -21,7 +21,7 @@ import {
   openControl,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
-import { dbNow } from "../db-clock.ts";
+import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   cancelQueuedInput,
@@ -295,8 +295,8 @@ export function closeAtomic(
         // The unknown turn's files may be only on the volume.
         ...(undecided
           ? {
-              workspaceRetainedUntil: new Date(
-                now.getTime() + UNDECIDED_WORKSPACE_RETENTION_MS,
+              workspaceRetainedUntil: fromDbNow(
+                UNDECIDED_WORKSPACE_RETENTION_MS,
               ),
             }
           : {}),

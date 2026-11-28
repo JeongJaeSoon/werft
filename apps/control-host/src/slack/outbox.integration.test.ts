@@ -9200,11 +9200,12 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
   });
 
   test.each([
-    ["its turn's outcome unknown", true],
-    ["after a restore failure, no turn unknown", false],
+    ["its turn's outcome unknown", true, false],
+    ["after a restore failure, no turn unknown", false, false],
+    ["no turn unknown, its events archived before the report", false, true],
   ] as const)(
     "14 days left to a recovery decision no person made (%s): it closes as abandoned, and its last report says no decision came",
-    async (_, unknown) => {
+    async (_, unknown, archived) => {
       const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
       if (unknown) {
         await db
@@ -9228,6 +9229,10 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         admission: "closed",
         reason: "abandoned",
       });
+      // Archival takes the system's recovery decision out of the table.
+      if (archived) {
+        await db.delete(events).where(eq(events.sessionId, sessionId));
+      }
       expect(await lastWords()).toEqual([ko.progressUndecided]);
       const [link] = await db
         .select({ closedReason: sessionLinks.closedReason })

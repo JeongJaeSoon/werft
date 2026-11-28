@@ -304,14 +304,16 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts
 
 タスクの閉じる規則が復旧の決定なしに閉じたセッションは、閉じた時から 14 日 workspace を残します（[Docker quota と回収](#docker-quota와-회수)）。期限はセッション詳細の `workspace_retained_until` と、Web コンソールのセッション画面の「作業スペースは…まで保管します」の行で確認します。結果がわからなかった turn が残したファイルは checkpoint にないことがあるので、必要ならその前に取り出します。セッションは再び開かず、取り出したファイルでセッションを続ける方法もありません。新しいタスクで使います。
 
-volume と PVC は `werft.session-id` label で探します。以下は読み取り専用で付けてコピーします。イメージは `tar` が入ったものなら何でも構いません。
+Kubernetes の PVC は `werft.session-id` label で、Docker volume は `<EXECUTION_VOLUME_LABEL_NAMESPACE>.session-id`（既定は `werft.session-id`）label で探します。以下は読み取り専用で付けてコピーします。イメージは `tar` が入ったものなら何でも構いません。
 
 Compose:
 
 ```sh
 SESSION_ID=<session-id>
+# EXECUTION_VOLUME_LABEL_NAMESPACE, if the installation sets one
+NS=werft
 # the session's workspace volume
-docker volume ls --filter "label=werft.session-id=$SESSION_ID" --format '{{.Name}}'
+docker volume ls --filter "label=$NS.session-id=$SESSION_ID" --format '{{.Name}}'
 # copy it out read-only into the current directory
 docker run --rm -v <volume>:/workspace:ro -v "$PWD":/out alpine \
   tar -C /workspace -czf "/out/workspace-$SESSION_ID.tar.gz" .

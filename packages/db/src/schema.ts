@@ -1788,7 +1788,9 @@ export const sessions = pgTable(
       withTimezone: true,
     }),
     // A closed session's workspace is kept until then; reclaim reads only
-    // this. Set when a task's rules close it undecided from recovery_required.
+    // this. Set when a task's rules close it undecided from recovery_required,
+    // the one close that sets it, which is how the Slack closing line tells
+    // that close apart once archival has moved its events.
     workspaceRetainedUntil: timestamp("workspace_retained_until", {
       withTimezone: true,
     }),
