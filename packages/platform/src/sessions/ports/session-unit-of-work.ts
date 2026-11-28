@@ -72,11 +72,12 @@ export type TurnInputTopic = {
 };
 
 /**
- * A task session's server part, written with the session: the requester's
- * message (its input is the one turn 1 takes), the agent's reading of it, the
- * closing rules in force, and turn 1's sources as the conversation turn that
- * decided it holds them. Refused, with no session, when the conversation or the
- * agent already has its most open tasks.
+ * A task session's server part (v1-b/E3), written with the session: the
+ * requester's message (its input is the one turn 1 takes), the agent's
+ * reading of it, the closing rules in force, and turn 1's sources as the
+ * conversation turn that decided it holds them (decision 37). Refused,
+ * with no session, when the conversation or the agent already has its most
+ * open tasks.
  */
 export type AcceptSessionTask = {
   requestText: string;
@@ -149,8 +150,8 @@ export type AcceptSessionInput = {
   // with the session. Left out or empty, the session takes none and nothing
   // about its acceptance changes.
   envNames?: readonly string[];
-  // A Slack DM's session starts seen by its creator alone; left out, by the
-  // whole workspace.
+  // A Slack DM's session starts seen by its creator alone (design 4.6);
+  // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
   // The main conversation a Slack session belongs to; left out, none (a
   // standalone session).
@@ -218,13 +219,13 @@ export type AppendMessageInput = {
   callerSubject?: AuthorizationSubject;
   /**
    * The sources of the conversation turn that hands this message to the
-   * session, carried into the new turn's with its own.
+   * session (v1-b/E4), carried into the new turn's with its own.
    */
   carriedSources?: StoredSourceSet | null;
   /**
-   * The conversation turn that hands this message to the session: the turn is
-   * the request's key, in a scope of its own that no key a caller sends for a
-   * message can name, so `idempotencyKey` is not used.
+   * The conversation turn that hands this message to the session (v1-b/E4):
+   * the turn is the request's key, in a scope of its own that no key a
+   * caller sends for a message can name, so `idempotencyKey` is not used.
    */
   conversationTurnId?: string;
   /**
@@ -328,7 +329,7 @@ export class InvalidCursorError extends Error {
 }
 
 export interface SessionReader {
-  // Only the sessions shared with `viewer`.
+  // Only the sessions shared with `viewer` (design 4.6).
   listSessions(
     ownerId: string,
     query: ListSessionsQuery,
