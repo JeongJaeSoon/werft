@@ -606,11 +606,12 @@ integration("skill repositories against fake GitHub", () => {
     expect(on.check).toBe("checked");
     expect(on.receipt_id).not.toBeNull();
     const [shown] = on.skills;
+    const versionId = shown?.current_version_id ?? "";
     expect(shown).toMatchObject({
       enabled: true,
       status: "on",
       name_owner: "github",
-      current_version_id: expect.any(String),
+      current_version_id: versionId,
       last_check: {
         trigger: { kind: "enable", user_id: userId },
         commit: await repo.head(),
@@ -618,7 +619,6 @@ integration("skill repositories against fake GitHub", () => {
         blocks: [],
       },
     });
-    const versionId = shown?.current_version_id ?? "";
     expect(await versions()).toEqual([
       {
         id: versionId,
