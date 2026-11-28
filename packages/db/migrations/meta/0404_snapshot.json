@@ -1,6 +1,6 @@
 {
-  "id": "520d7c22-8d80-441b-b2e1-40d0d78326d6",
-  "prevId": "58135a0a-7d1e-4e2e-9ea1-426b60f8b293",
+  "id": "6a2543dd-729d-4175-b155-0ca2fb61a090",
+  "prevId": "2012eb5e-2196-43b3-9907-067eedf2d56c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7254,6 +7254,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refused_by": {
+          "name": "refused_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7309,6 +7315,10 @@
         "conversation_turn_permits_refusal_check": {
           "name": "conversation_turn_permits_refusal_check",
           "value": "\"conversation_turn_permits\".\"refusal\" IN ('budget','concurrency','turn_limit')"
+        },
+        "conversation_turn_permits_refused_by_check": {
+          "name": "conversation_turn_permits_refused_by_check",
+          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens')"
         }
       },
       "isRLSEnabled": false
