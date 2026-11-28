@@ -1245,6 +1245,55 @@ async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
 }
 
 /**
+ * L1: the layers point one way. Wache (the always-on layer) may use Kiel (the
+ * session runtime); a Kiel domain never imports a Wache domain, through its
+ * ports/ and index.ts included, in contracts, platform or db. Which folder is
+ * which comes from the domain table of docs/architecture/modules.md: Kiel is
+ * every folder whose module is Kiel, Wache every folder whose module is
+ * Wache. Left out of the judgement: the side modules (Kollegium, Musterrolle,
+ * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
+ * (github, usage), whose files belong to more than one module; and the shared
+ * folders (공용). Returns "<file> -> <target>" pairs from the repository root,
+ * tests excluded.
+ */
+export async function kielToWacheImports(repo: string): Promise<string[]> {
+  const modules = mapDomainModules(
+    await readFile(join(repo, "docs", "architecture", "modules.md"), "utf8"),
+  );
+  const found = new Set<string>();
+  for (const layer of ["contracts", "platform", "db"]) {
+    const src = join(repo, "packages", layer, "src");
+    for (const file of await productSourcesIn(src)) {
+      const [domain, ...rest] = slashed(relative(src, file)).split("/");
+      if (rest.length === 0 || modules.get(domain ?? "") !== "Kiel") continue;
+      for (const target of await relativeTargets(file, src)) {
+        const [other, ...below] = target.split("/");
+        if (below.length > 0 && modules.get(other ?? "") === "Wache")
+          found.add(
+            `${slashed(relative(repo, file))} -> packages/${layer}/src/${target}`,
+          );
+      }
+    }
+  }
+  return [...found].sort();
+}
+
+/** The module of each domain folder, as the map's domain table gives it. */
+export function mapDomainModules(markdown: string): Map<string, string> {
+  const table =
+    /<!-- domains:begin -->\n([\s\S]*?)<!-- domains:end -->/.exec(
+      markdown,
+    )?.[1] ?? "";
+  const modules = new Map<string, string>();
+  for (const line of table.split("\n")) {
+    const cells = line.split("|").map((cell) => cell.trim());
+    const name = /^`([^`]+)`$/.exec(cells[1] ?? "")?.[1];
+    if (name && cells[2]) modules.set(name, cells[2]);
+  }
+  return modules;
+}
+
+/**
  * Product files directly under packages/db/src that `listed` does not name,
  * and listed ones that are gone, as paths from the repository root.
  */
@@ -3747,6 +3796,71 @@ describe("architecture", () => {
       "alpha/service.ts -> beta/policy.ts",
       "packages/db/src/alpha/store.ts -> beta/inner.ts",
       "ports/shared.ts -> beta/policy.ts",
+    ]);
+  });
+
+  test("L1: no Kiel domain imports a Wache domain in contracts, platform or db, and the pairs only shrink", async () => {
+    expect(
+      baselineRatchet(
+        "L1",
+        tally(await kielToWacheImports(root)),
+        baselineCounts("kielToWacheImports"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("L1 catches a Kiel domain importing a Wache domain's internals, ports/ or index.ts, in each layer, and leaves Wache to Kiel, side modules, 걸침, shared folders and tests alone", async () => {
+    const map = [
+      "<!-- domains:begin -->",
+      "| 도메인 폴더 | 모듈 | 있는 코드 층 | 비고 |",
+      "| --- | --- | --- | --- |",
+      "| `sessions` | Kiel | contracts · platform · db |  |",
+      "| `access-control` | Musterrolle | db |  |",
+      "| `conversations` | Wache | platform · db |  |",
+      "| `surface` | Wache | contracts |  |",
+      "| `github` | 걸침 | db |  |",
+      "| `ports` | 공용 | platform |  |",
+      "<!-- domains:end -->",
+      "",
+    ].join("\n");
+    expect(
+      await inFixture(
+        {
+          "docs/architecture/modules.md": map,
+          "packages/contracts/src/sessions/session.ts":
+            'import "../surface/binding.ts";',
+          "packages/contracts/src/surface/binding.ts": stub,
+          [platformFile("sessions/service.ts")]: [
+            'import "../conversations/ports/store.ts";',
+            'import "../conversations/index.ts";',
+            'import "../ports/shared.ts";',
+          ].join("\n"),
+          [platformFile("sessions/service.test.ts")]:
+            'import "../conversations/inner.ts";',
+          [platformFile("conversations/ports/store.ts")]: stub,
+          [platformFile("conversations/index.ts")]: stub,
+          [platformFile("conversations/inner.ts")]:
+            'import "../sessions/service.ts";',
+          [platformFile("ports/shared.ts")]:
+            'import "../conversations/inner.ts";',
+          "packages/db/src/sessions/store.ts": [
+            'import "../conversations/inner.ts";',
+            'import type { T } from "../conversations/inner.ts";',
+          ].join("\n"),
+          "packages/db/src/conversations/inner.ts": stub,
+          "packages/db/src/access-control/rules.ts":
+            'import "../conversations/inner.ts";',
+          "packages/db/src/github/settings.ts":
+            'import "../conversations/inner.ts";',
+          "packages/db/src/top.ts": 'import "./conversations/inner.ts";',
+        },
+        kielToWacheImports,
+      ),
+    ).toEqual([
+      "packages/contracts/src/sessions/session.ts -> packages/contracts/src/surface/binding.ts",
+      "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts",
+      "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/index.ts",
+      "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/ports/store.ts",
     ]);
   });
 
