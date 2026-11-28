@@ -119,8 +119,31 @@ async function openDialog() {
   return { user, dialog: await screen.findByRole("dialog") };
 }
 
+/**
+ * What a screen reader is given as the line: no visual-only text, and not the
+ * button after it.
+ */
+function spoken(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  for (const node of copy.querySelectorAll(
+    '[aria-hidden="true"], [data-slot="copy-button"], [hidden], output',
+  ))
+    node.remove();
+  return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** The innermost element that says this, alone or before the tab link. */
+const saying = (text: string) => {
+  const says = (element: Element) =>
+    [text, `${text} ${agentsKo["agent.tabs.toRelease"]}`].includes(
+      spoken(element),
+    );
+  return (_: string, element: Element | null) =>
+    element !== null && says(element) && ![...element.children].some(says);
+};
+
 async function expectBlocked(reason: string) {
-  const lines = await screen.findAllByText(reason);
+  const lines = await screen.findAllByText(saying(reason));
   expect(
     lines.some((line) => line.closest("[hidden], [role=tooltip]") === null),
   ).toBe(true);
@@ -926,7 +949,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         }),
     });
     const line = await screen.findByText(
-      agentsKo["agent.releases.unreadable"].replace("{release}", OLDER),
+      saying(agentsKo["agent.releases.unreadable"].replace("{release}", OLDER)),
     );
     expect(line.getAttribute("data-unreadable-release")).toBe(OLDER);
     expect(
@@ -960,9 +983,11 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     });
     expect(
       await screen.findByText(
-        agentsKo["agent.releases.unreadableActive"].replace(
-          "{release}",
-          activeId,
+        saying(
+          agentsKo["agent.releases.unreadableActive"].replace(
+            "{release}",
+            activeId,
+          ),
         ),
       ),
     ).toBeTruthy();
@@ -983,7 +1008,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect(spoken(await within(dialog).findByRole("alert"))).toBe(
       agentsKo["newSession.releaseUnreadable"].replace("{release}", OLDER),
     );
   });
@@ -1022,11 +1047,20 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         [`GET ${PATH}`]: () => json(200, detail),
       });
       await expectBlocked(reasonFor(id));
-      const link = screen.getByRole("link", { name: TO_RELEASE });
-      expect(link.parentElement?.textContent).toBe(
-        `${reasonFor(id)} ${TO_RELEASE}`,
+      // The line under the button, then the overview's activation step.
+      const links = screen.getAllByRole("link", { name: TO_RELEASE });
+      expect(links).toHaveLength(2);
+      for (const found of links) {
+        // The step's container also holds the step's title.
+        expect(spoken(found.closest("p, div") as Element)).toEndWith(
+          `${reasonFor(id)} ${TO_RELEASE}`,
+        );
+        expect(found.getAttribute("href")).toBe(`${DETAIL}?tab=release`);
+      }
+      expect(document.body.textContent).not.toContain(
+        agentsKo["agent.overview.upToDate"],
       );
-      expect(link.getAttribute("href")).toBe(`${DETAIL}?tab=release`);
+      const link = links[1] as HTMLElement;
       await (await setupUser()).click(link);
       await waitFor(() =>
         expect(history.location.search).toContain("tab=release"),
@@ -1049,24 +1083,22 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         json(200, { ...detail, agent: { ...detail.agent, status } }),
     });
     // Not expectBlocked: its tap leaves the tooltip open for the next step.
-    const onlyReason = async (reason: string, linked: boolean) => {
-      await screen.findAllByText(reason);
+    const onlyReason = async (reason: string, linked: number) => {
+      await screen.findAllByText(saying(reason));
       expect((await button()).getAttribute("aria-disabled")).toBe("true");
-      expect(screen.queryByRole("link", { name: TO_RELEASE }) !== null).toBe(
+      // Two once the reason is due: under the button and in the activation step.
+      expect(screen.queryAllByRole("link", { name: TO_RELEASE })).toHaveLength(
         linked,
       );
-      expect(document.body.textContent?.includes(reasonFor(id))).toBe(linked);
+      expect(spoken(document.body).includes(reasonFor(id))).toBe(linked > 0);
     };
-    await onlyReason("sessions:write 권한이 있어야 할 수 있습니다.", false);
+    await onlyReason("sessions:write 권한이 있어야 할 수 있습니다.", 0);
     who = me();
     await services.queryClient.invalidateQueries();
-    await onlyReason(
-      "일시 정지된 에이전트라 세션을 시작할 수 없습니다.",
-      false,
-    );
+    await onlyReason("일시 정지된 에이전트라 세션을 시작할 수 없습니다.", 0);
     status = "active";
     await services.queryClient.invalidateQueries();
-    await onlyReason(reasonFor(id), true);
+    await onlyReason(reasonFor(id), 2);
   });
 
   test("읽지 못한 행이 활성 릴리스가 아니면 아무것도 막지 않는다", async () => {
@@ -1161,6 +1193,64 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       sent[0]?.headers.get("Idempotency-Key") ?? "",
     );
   });
+
+  test.each([
+    ["받으면", true],
+    ["거절하면", false],
+  ] as const)(
+    "릴리스 id는 앞 12자리만 보이고 전체는 읽히며, 클립보드가 복사를 %s 원문을 잃지 않는다",
+    async (_, accepts) => {
+      const server = await released();
+      const detail = server.detail();
+      renderAt(`${DETAIL}?tab=release`, {
+        ...meAs(me()),
+        ...server.routes,
+        [`GET ${PATH}`]: () =>
+          json(200, {
+            ...detail,
+            unreadable_releases: [
+              { id: OLDER, reason_code: "policy_pins_unreadable" },
+            ],
+          }),
+      });
+      const user = await setupUser();
+      const written: string[] = [];
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            if (!accepts) throw new Error("denied");
+            written.push(text);
+          },
+        },
+      });
+      try {
+        const copy = await screen.findByRole("button", {
+          name: agentsKo["release.copyId"],
+        });
+        const line = copy.closest("[data-unreadable-release]") as Element;
+        const visible = line.querySelector('[aria-hidden="true"][title]');
+        expect(visible?.textContent).toBe(
+          OLDER.slice(0, "sha256:".length + 12),
+        );
+        expect(spoken(line)).toContain(OLDER);
+        await user.click(copy);
+        if (accepts) {
+          await waitFor(() => expect(written).toEqual([OLDER]));
+        } else {
+          // Nothing hides the id any more: it is there to select.
+          await waitFor(() =>
+            expect(
+              line.querySelector('[aria-hidden="true"][title]'),
+            ).toBeNull(),
+          );
+          expect(spoken(line)).toContain(OLDER);
+        }
+      } finally {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    },
+  );
 
   test("안내는 세 언어 모두 고치는 법을 담는다", () => {
     for (const table of [agentsKo, agentsEn, agentsJa]) {
