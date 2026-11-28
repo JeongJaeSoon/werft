@@ -753,7 +753,8 @@ describe("module map", () => {
       // The lock ends the inner query; the outer one and the literal only read.
       "packages/db/src/checkpoints/nested.ts":
         "await db.execute(sql`SELECT (SELECT 1 FROM sessions s FOR UPDATE SKIP LOCKED), 'DELETE FROM agents' FROM agents`);",
-      // OF a subquery named like a table locks no table; OF a bare table does.
+      // M5 counts a lock only on a table the locked query names directly: OF
+      // a subquery named like a table counts nothing, OF a bare table does.
       "packages/db/src/checkpoints/derived.ts": [
         "await db.execute(sql`SELECT * FROM (SELECT * FROM agents) AS agents FOR UPDATE OF agents`);",
         "await db.execute(sql`SELECT * FROM sessions WHERE true FOR UPDATE OF sessions`);",
