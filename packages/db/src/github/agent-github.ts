@@ -301,8 +301,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           return { outcome: "conflict" as const, revision: heldRevision };
         }
         // First use of a workspace without a ceiling writes the default one,
-        // after the agent and its settings are locked (design 3.2). Judged
-        // against what is stored now, in this transaction.
+        // after the agent and its settings are locked. Judged against what is
+        // stored now, in this transaction.
         const ceiling = await ensureRepositoryCeilingWhenUnset(
           tx,
           input.workspaceId,
@@ -322,7 +322,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             (held === undefined ? "allow" : held.pushAttached),
         };
         // A row a migration wrote has no `updated_by`; saving it, even
-        // unchanged, is what makes it a person's (design 3.7), so it counts.
+        // unchanged, is what makes it a person's, so it counts.
         if (
           held !== undefined &&
           held.updatedBy !== null &&

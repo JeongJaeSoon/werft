@@ -24,8 +24,8 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { conversationJudgments, surfaceBindings } from "../schema.ts";
 
-// A voided record (a1/J6) has no result to show: its decision went with the
-// message it read.
+// A voided record has no result to show: its decision went with the message it
+// read.
 const resultReason = (
   reason: JudgmentRecordReason | null,
 ): reason is JudgmentReason =>

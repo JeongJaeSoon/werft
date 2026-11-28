@@ -2,8 +2,8 @@ import type { ToolAuditBasis } from "@werft-ai/contracts";
 
 /**
  * What a runtime tells its host about one judgment on one tool call, for the
- * audit record (observability design 7.6). The host decides what to do with
- * it; the runtime only says what it saw.
+ * audit record. The host decides what to do with it; the runtime only says what
+ * it saw.
  */
 export type ObservedToolDecision = {
   toolUseId: string | undefined;

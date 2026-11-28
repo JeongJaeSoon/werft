@@ -136,9 +136,9 @@ export function createPostgresSlackThreadStatusStore(
     );
   };
 
-  // Design §4 rule 6, one statement whatever holds the lease: the bound is
-  // computed from the columns before the update, and never moves next_at
-  // earlier than a Retry-After or an earlier bound.
+  // One statement whatever holds the lease: the bound is computed from the
+  // columns before the update, and never moves next_at earlier than a
+  // Retry-After or an earlier bound.
   const recordUncertain = (start: SQL, windowMs: number) => sql`
     uncertain_rev = uncertain_rev + 1,
     uncertain_latest_at = greatest(uncertain_latest_at, ${start}),

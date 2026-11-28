@@ -181,11 +181,10 @@ async function liveRepositoryIds(
 
 /**
  * The limit that reaches the caller, merged from the agent's rules. With
- * `lock`, after callerLimitsOf's agent_usage share lock come the live teams
- * the rules name (id order) and then the caller's member rows of them, FOR
- * SHARE: the order of P1.6c, so a team's archive (agent_usage first) and a
- * member's removal (team, then member rows) either wait for this transaction
- * or are seen by it.
+ * `lock`, after callerLimitsOf's agent_usage share lock come the live teams the
+ * rules name (id order) and then the caller's member rows of them, FOR SHARE,
+ * in that order, so a team's archive (agent_usage first) and a member's removal
+ * (team, then member rows) either wait for this transaction or are seen by it.
  */
 async function callerLimitOf(
   tx: Reader,

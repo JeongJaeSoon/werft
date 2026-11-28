@@ -157,7 +157,7 @@ export async function parkTurnRequests(
 
 /**
  * The `lost` stage for the waits closeWorkerRequests ended: the question or
- * approval went with its worker unanswered (design D-12).
+ * approval went with its worker unanswered.
  */
 export async function recordLostInputWait(
   tx: Database,

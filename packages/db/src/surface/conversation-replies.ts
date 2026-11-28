@@ -14,11 +14,10 @@ export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
   `conversation_reply:${turnId}`;
 
 /**
- * The effect of a conversation turn's "reply" decision (v1-b/E1): its
- * answer as an outbox row of no session. Everything the row holds is the
- * server's: the answer the decision recorded, the topic's channel and
- * thread, the turn's sources (delete check ③ at send), and the requester
- * the turn was written with.
+ * The effect of a conversation turn's "reply" decision: its answer as an outbox
+ * row of no session. Everything the row holds is the server's: the answer the
+ * decision recorded, the topic's channel and thread, the turn's sources
+ * (checked for deletes at send), and the requester the turn was written with.
  */
 export function createPostgresConversationReplies(
   db: Database,
