@@ -818,6 +818,49 @@ describe("a version a person approved on a host from before repositories", () =>
     expect(await ws.versions()).toMatchObject([
       { version: 1, review: "approved", current: true },
     ]);
+    // No gate judged it at that commit, and the last check does not say one did.
+    expect(await ws.lastCheck()).toMatchObject({ commit: COMMIT_A });
+  });
+
+  test("is given to an agent by its version id only while it is the current version", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.");
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    await approvedByPerson(ws.owner.userId, two.bundle.id);
+    await approvedByPerson(ws.owner.userId, three.bundle.id);
+    await fixtureRelease(db, ws.workspaceId);
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(eq(agents.workspaceId, ws.workspaceId));
+    if (!agent) throw new Error("no fixture agent");
+    const pin = async (bundleId: string, mode: "required" | "forbidden") =>
+      (
+        await ws.store.recordAttachment({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId,
+          scope: "agent",
+          agentId: agent.id,
+          mode,
+          kind: "attach",
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        })
+      ).outcome;
+    // Version 2 was never judged and is not current; version 1 was judged.
+    expect(await pin(two.bundle.id, "required")).toBe("not_approved");
+    expect(await pin(two.bundle.id, "forbidden")).toBe("recorded");
+    expect(await pin(one.bundle.id, "required")).toBe("recorded");
+    expect(await pin(three.bundle.id, "required")).toBe("recorded");
   });
 });
 

@@ -553,7 +553,11 @@ async function registerRepositoryVersion(
       const bundle = existing.current
         ? existing
         : await promote(existing, "approved");
-      await checked("passed", existing.id);
+      // One kept as the current version with no gate's pass behind it: the
+      // skill's last check is not made to say it passed.
+      if (existing.reviewedBy === null || basis.gate !== null) {
+        await checked("passed", existing.id);
+      }
       await sourceChecked("unchanged", existing.id);
       return { outcome: "already_registered", bundle: bundleOf(bundle) };
     }
@@ -1291,10 +1295,12 @@ export function createPostgresExtensionBundleStore(
         if (follow && (bundle.version === null || mode === "forbidden")) {
           return { outcome: "bundle_not_found" };
         }
+        let ofRepository = false;
         if (input.kind === "attach") {
           const availability = (
             await repositorySkills(tx, input.workspaceId, bundle.name)
           ).get(bundle.name);
+          ofRepository = availability !== undefined;
           // Every agent would get it, chosen by no one who sets them up.
           if (scope === "workspace" && availability !== undefined) {
             return { outcome: "repository_skill_workspace" };
@@ -1311,6 +1317,18 @@ export function createPostgresExtensionBundleStore(
           if (bundle.archivedAt !== null) return { outcome: "archived" };
           // Forbidding a name needs no approved content behind it.
           if (mode !== "forbidden" && bundle.review !== "approved") {
+            return { outcome: "not_approved" };
+          }
+          // A registered repository's version a person approved passed no
+          // gate (a host from before repositories let a person approve). Its
+          // current version is left as that host made it; any other is not
+          // handed to an agent anew.
+          if (
+            mode !== "forbidden" &&
+            ofRepository &&
+            bundle.reviewedBy !== null &&
+            !bundle.current
+          ) {
             return { outcome: "not_approved" };
           }
         }
