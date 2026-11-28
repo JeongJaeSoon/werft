@@ -86,10 +86,10 @@ export const deleteTeamResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
 
-// A team's monthly budget limit (the agent team's budget account, 94S-1995):
-// what the agent's own work (root none) is held to, months cut in UTC. Each
-// part may be unset; with neither the team has no limit, and the agent's own
-// work is refused. The cost fits the ledger's numeric(14, 6).
+// A team's monthly budget limit (the agent team's budget account): what the
+// agent's own work (root none) is held to, months cut in UTC. Each part may be
+// unset; with neither the team has no limit, and the agent's own work is
+// refused. The cost fits the ledger's numeric(14, 6).
 export const TEAM_BUDGET_COST_USD_MAX = 99_999_999;
 export const teamBudgetLimitSchema = z
   .object({

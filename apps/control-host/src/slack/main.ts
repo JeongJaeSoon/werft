@@ -559,7 +559,7 @@ export function slackMentionTurnEndings(deps: {
   });
 }
 
-/** The card's label and the policy ask the same question (answer 15). */
+/** The card's label and the policy ask the same question. */
 function slackRequesterLeft(
   db: Database,
   secretKey: SecretKey,

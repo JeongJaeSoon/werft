@@ -354,9 +354,9 @@ export type JudgmentVoidedReason =
   (typeof JUDGMENT_VOIDED_REASON_VALUES)[number];
 
 /**
- * Why an answered batch judgment that spoke is kept quiet: its `speak` named
- * no message of the batch to answer, or one it did not judge (Architect Q1,
- * v1-b/U1). Recorded as the judgment's own reason, never the model's.
+ * Why an answered batch judgment that spoke is kept quiet: its `speak` named no
+ * message of the batch to answer, or one it did not judge (v1-b/U1). Recorded
+ * as the judgment's own reason, never the model's.
  */
 export const JUDGMENT_TARGET_REASON_VALUES = ["invalid_target"] as const;
 export type JudgmentTargetReason =

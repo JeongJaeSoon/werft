@@ -136,8 +136,8 @@ export async function finishClose(
     .where(eq(unassignedSessions.sessionId, session.id));
   const result: CloseReceiptResult = {
     resulting_admission_state: "closed",
-    // Null only when the session never ran a turn (closeBlocker allows no
-    // other session without a restore point).
+    // Null only when no turn counts as run (`contextCoverage`): a close allows
+    // no other session without a restore point.
     checkpoint_revision: hasRestorePoint(session)
       ? restoreBaseRevision(session)
       : null,

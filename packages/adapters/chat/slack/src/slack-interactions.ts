@@ -194,7 +194,7 @@ type Pressed = {
 type Allowed = { caller: Caller; pressed: Pressed };
 
 // A card's text shown again on a press, in its session's conversation as the
-// server reads it; with none, every Slack channel is outside (94S-2213).
+// server reads it; with none, every Slack channel is outside.
 const cardGuard = (
   pressed: Pressed,
   scope: SurfaceConversationScope | null | undefined,

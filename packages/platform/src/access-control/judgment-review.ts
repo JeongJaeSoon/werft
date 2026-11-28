@@ -69,9 +69,9 @@ const channelKey = (teamId: string, channelId: string) =>
   `${teamId}:${channelId}`;
 
 /**
- * Who sees M1's shadow records (a1/S3, Architect Q15): owners, admins and
- * the agent's admins, every channel's, a private channel's included. Codes
- * and links only; no message text is stored here to show.
+ * Who sees M1's shadow records (a1/S3): owners, admins and the agent's admins,
+ * every channel's, a private channel's included. Codes and links only; no
+ * message text is stored here to show.
  */
 export function createJudgmentReviewService(deps: {
   authorization: AuthorizationPolicy;

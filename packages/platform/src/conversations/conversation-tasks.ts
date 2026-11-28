@@ -107,8 +107,8 @@ export interface ConversationTaskStore {
 /** What a turn's spawn_task decision did, or `none` when it holds none. */
 export type ConversationTaskOutcome = "none" | ConversationTaskEffect;
 
-// What a refused requester is told, by the policy's reason: never which
-// right was missing (Architect, v1-b/E3).
+// What a refused requester is told, by the policy's reason: never which right
+// was missing (v1-b/E3).
 export const CONNECT_REASONS: ReadonlySet<AuthorizationReason> = new Set([
   "unlinked",
   "stale_link",

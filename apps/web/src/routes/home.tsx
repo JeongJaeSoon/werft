@@ -721,9 +721,8 @@ export function HomeScreen() {
       />
     );
   };
-  // Every reader leads with the member's three (Console.dc.html homeCards
-  // requester), then the cards of their role; the waiting count shows once,
-  // on the progress card.
+  // Every reader leads with the member's three, then the cards of their role;
+  // the waiting count shows once, on the progress card.
   const glance = [mineCard, progressCard, accountsCard];
   const cards =
     reader === "owner"
@@ -837,8 +836,8 @@ export function HomeScreen() {
         </Section>
         <AdministeredAgents showEmpty={false} />
         {/* Without member.manage there is no 구성원 item in the sidebar
-            (console v4 navWs); this is the way to the teams list, so it
-            stays even with no team. */}
+            (console v4); this is the way to the teams list, so it stays even
+            with no team. */}
         <MyTeams
           showEmpty={!managesMembers}
           action={

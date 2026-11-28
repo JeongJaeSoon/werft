@@ -304,11 +304,10 @@ export type CardRequestRef =
   | { pendingRequestId: string };
 
 /**
- * Answer 15, second part (94S-2000), and Q5 for permission and question
- * cards (94S-2175): whether a request's requester has left the private
- * channel its session belongs to, so the channel's members decide it. Only
- * a confirmed absence counts; a check that cannot tell, or a session that is
- * no private channel's, keeps the usual rule.
+ * Whether a request's requester has left the private channel its session
+ * belongs to, so the channel's members decide it. Only a confirmed absence
+ * counts; a check that cannot tell, or a session that is no private channel's,
+ * keeps the usual rule.
  */
 export async function requesterLeft(
   deps: {

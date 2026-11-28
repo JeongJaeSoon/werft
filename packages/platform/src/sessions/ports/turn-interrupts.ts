@@ -25,9 +25,9 @@ export type InterruptTurnResult =
   | { outcome: "workspace_reclaiming" };
 
 /**
- * api.md § 승인·중단·강제 종료: an interrupt is bound to its target turn and
- * the attempt running it, and it reaches nothing else. It is settled by the
- * transaction that gives that turn its terminal.
+ * An interrupt is bound to its target turn and the attempt running it, and it
+ * reaches nothing else. It is settled by the transaction that gives that turn
+ * its terminal.
  */
 export interface TurnInterrupts {
   interruptAtomic(input: InterruptTurnInput): Promise<InterruptTurnResult>;

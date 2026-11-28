@@ -592,8 +592,8 @@ export async function lockSessionReach(
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
-  // A current member answers for a requester who left (answer 15, Q5); the
-  // door below still asks that they see the session.
+  // A current member answers for a requester who left; the door below still
+  // asks that they see the session.
   if (options.requesterLeft === true && door?.behind === true) answerer = true;
   const targets =
     scope === "people" || scope === "team"

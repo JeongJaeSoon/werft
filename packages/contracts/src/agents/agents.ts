@@ -733,8 +733,8 @@ export function meetPushAttached(a: PushAttached, b: PushAttached) {
 
 /**
  * A stored value as it applies. A row saved before the column has none, and
- * nobody chose to be asked, so it allows (owner decision, Orchestrator item
- * 147); a value this image does not know is refused, never guessed at.
+ * nobody chose to be asked, so it allows; a value this image does not know is
+ * refused, never guessed at.
  */
 export function pushAttachedOf(stored: unknown): PushAttached {
   if (stored === null || stored === undefined) return "allow";
@@ -907,10 +907,10 @@ const UNSET = {
 } as const;
 
 /**
- * A release pin where no person saved the agent's switches (94S-2406). Its
- * `actions` once also read CI, so it turns on workflow edits and CI reads as
- * the migration did for saved rows; it never runs workflows directly, which
- * only a saved row turns on.
+ * A release pin where no person saved the agent's switches. Its `actions` once
+ * also read CI, so it turns on workflow edits and CI reads as the migration did
+ * for saved rows; it never runs workflows directly, which only a saved row
+ * turns on.
  */
 export function pinUnderSwitches<T extends AgentGitHub>(pin: T): T {
   const { features } = pin;

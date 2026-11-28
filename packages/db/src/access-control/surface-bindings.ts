@@ -1404,8 +1404,8 @@ async function reopenGone(tx: Database, current: LockedBinding): Promise<void> {
 // waiting, one the bot left. A revoked, gone or legacy row stays.
 const ACTIVE_OR_LEFT = new Set(["ready", "pending_approval", "left"]);
 
-// Answer 15 (94S-2001): a channel's binding and its sessions follow what
-// Slack says the channel is now, in one transaction.
+// A channel's binding and its sessions follow what Slack says the channel is
+// now, in one transaction.
 async function channelKindChanged(
   db: Database,
   place: ChannelSessionPlace,

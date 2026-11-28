@@ -1432,8 +1432,8 @@ export function createWorkerGateway(deps: {
       const legacy = mcp.filter((server) => server.name !== GITHUB_MCP_SERVER);
       const attached = legacy.length !== mcp.length;
       const github = mcp.find((server) => server.name === GITHUB_MCP_SERVER);
-      // Checkpoints made while an old pin's `actions` still ran workflows
-      // name the tools that pin exposed then (94S-2406).
+      // Checkpoints made while an old pin's `actions` still ran workflows name
+      // the tools that pin exposed then.
       const pinTools = binding.githubMcp?.pinTools;
       const pinned =
         github === undefined || pinTools === undefined
