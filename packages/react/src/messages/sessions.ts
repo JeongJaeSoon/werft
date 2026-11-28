@@ -291,6 +291,10 @@ export const sessionsKo = {
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetAccountTeam":
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.sessionSpend":
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 한도의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
+  "session.event.error.sessionUnknownPriceTokens":
+    "이 세션의 단가 미상 토큰이 한도에 닿아 모델을 부르지 못했습니다. 관리자가 실행 한도의 '단가 미상 토큰 한도'를 올리면 다음 호출부터 적용됩니다.",
   "session.event.noCapacity":
     "자리가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다.",
   "session.event.noCapacityPaused":
@@ -640,6 +644,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetAccountTeam":
     "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+  "session.event.error.sessionSpend":
+    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution limits.",
+  "session.event.error.sessionUnknownPriceTokens":
+    "This session's tokens of unknown price reached their limit, so the model could not be called. An admin can raise “Limit on tokens of unknown price” under Execution limits; it applies from the next call.",
   "session.event.noCapacity":
     "There was no room to start. The waiting input failed.",
   "session.event.noCapacityPaused":
@@ -980,6 +988,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetAccountTeam":
     "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.sessionSpend":
+    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の上限」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
+  "session.event.error.sessionUnknownPriceTokens":
+    "このセッションの単価不明トークンが上限に達したため、モデルを呼び出せませんでした。管理者が「実行の上限」の「単価不明トークンの上限」を上げると、次の呼び出しから適用されます。",
   "session.event.noCapacity":
     "空きがなく開始できませんでした。待っていた入力は失敗しました。",
   "session.event.noCapacityPaused":

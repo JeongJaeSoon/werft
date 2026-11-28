@@ -40,6 +40,10 @@ export const agentConversationsKo = {
   "agent.conversations.limitBy.runner": "런타임",
   "agent.conversations.limitBy.server": "서버",
   "agent.conversations.limitReached": "{limit}에 닿음 ({by})",
+  "agent.conversations.refusal.budget":
+    "이번 달 예산 한도에 닿아 모델을 부르지 못함",
+  "agent.conversations.refusal.unknown_price_tokens":
+    "단가 미상 모델 사용량이 이번 달 상한에 닿아 모델을 부르지 못함",
   "agent.conversations.noModel": "없음",
   "agent.conversations.tokensIn": "입력 {count}",
   "agent.conversations.tokensOut": "출력 {count}",
@@ -93,6 +97,10 @@ export const agentConversationsEn: Record<
   "agent.conversations.limitBy.runner": "runtime",
   "agent.conversations.limitBy.server": "server",
   "agent.conversations.limitReached": "Reached the {limit} ({by})",
+  "agent.conversations.refusal.budget":
+    "The model wasn't called: this month's budget limit was reached",
+  "agent.conversations.refusal.unknown_price_tokens":
+    "The model wasn't called: usage of models with no known price reached this month's limit",
   "agent.conversations.noModel": "None",
   "agent.conversations.tokensIn": "In {count}",
   "agent.conversations.tokensOut": "Out {count}",
@@ -146,6 +154,10 @@ export const agentConversationsJa: Record<
   "agent.conversations.limitBy.runner": "ランタイム",
   "agent.conversations.limitBy.server": "サーバー",
   "agent.conversations.limitReached": "{limit}に到達（{by}）",
+  "agent.conversations.refusal.budget":
+    "今月の予算上限に達したため、モデルを呼び出せませんでした",
+  "agent.conversations.refusal.unknown_price_tokens":
+    "単価不明のモデルの使用量が今月の上限に達したため、モデルを呼び出せませんでした",
   "agent.conversations.noModel": "なし",
   "agent.conversations.tokensIn": "入力 {count}",
   "agent.conversations.tokensOut": "出力 {count}",

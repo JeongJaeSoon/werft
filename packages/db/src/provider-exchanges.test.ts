@@ -269,6 +269,7 @@ describe("judging a session's budget at the open", () => {
     ).toEqual({
       outcome: "budget_exceeded",
       by: "session",
+      limit: "spend",
       accountId: null,
       owner: null,
     });
@@ -782,6 +783,7 @@ describe("holding a call on a budget account beside its session", () => {
     ).toEqual({
       outcome: "budget_exceeded",
       by: "session",
+      limit: "spend",
       accountId: null,
       owner: null,
     });
@@ -1304,6 +1306,7 @@ describe("a model nothing prices", () => {
     ).toEqual({
       outcome: "budget_exceeded",
       by: "session",
+      limit: "unknown_price_tokens",
       accountId: null,
       owner: null,
     });

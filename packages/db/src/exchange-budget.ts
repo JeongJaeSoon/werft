@@ -2,6 +2,8 @@ import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
   type BudgetOwnerKind,
+  SESSION_REFUSED_LIMIT_VALUES,
+  type SessionRefusedLimit,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
@@ -207,6 +209,51 @@ export async function recordBudgetAccountRefusal(
   },
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   const owner = input.owner ?? "team";
+  return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
+    message:
+      SLACK_NOTICE_MESSAGES.en[
+        owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
+      ],
+    budget_owner: owner,
+  });
+}
+
+const SESSION_LIMIT_REFUSED_MESSAGES: Record<SessionRefusedLimit, string> = {
+  spend:
+    "With this call's expected usage the session would pass its cost or token limit, so the model was not called",
+  unknown_price_tokens:
+    "The session's tokens of unknown price reached their limit, so the model was not called",
+};
+
+/**
+ * The session's record that one of its own limits refused a provider call
+ * at its open, where the proxy's 403 alone would leave the session no
+ * reason: an `error` event with code BUDGET_EXCEEDED and the limit
+ * (`session_limit`), kept as recordBudgetAccountRefusal keeps its own. The
+ * session's attention reads it; a turn's Slack notice reads only an
+ * account's.
+ */
+export async function recordSessionLimitRefusal(
+  db: Database,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    turnId: string | null;
+    limit: SessionRefusedLimit;
+  },
+): Promise<"recorded" | "recorded_before" | "no_session"> {
+  return recordRefusalEvent(db, input, sessionLimitRefusalEvent(), {
+    message: SESSION_LIMIT_REFUSED_MESSAGES[input.limit],
+    session_limit: input.limit,
+  });
+}
+
+async function recordRefusalEvent(
+  db: Database,
+  input: { sessionId: string; attemptId: string; turnId: string | null },
+  kind: SQL | undefined,
+  payload: Record<string, string>,
+): Promise<"recorded" | "recorded_before" | "no_session"> {
   return db.transaction(async (tx) => {
     const [session] = await tx
       .select({ id: sessions.id })
@@ -235,7 +282,7 @@ export async function recordBudgetAccountRefusal(
       .where(
         and(
           eq(events.sessionId, input.sessionId),
-          budgetAccountRefusalEvent(),
+          kind,
           turnRowId === null
             ? and(isNull(events.turnId), eq(events.attemptId, input.attemptId))
             : eq(events.turnId, turnRowId),
@@ -246,14 +293,7 @@ export async function recordBudgetAccountRefusal(
     await recordEvent(tx, {
       sessionId: input.sessionId,
       type: "error",
-      payload: {
-        code: BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
-        message:
-          SLACK_NOTICE_MESSAGES.en[
-            owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-          ],
-        budget_owner: owner,
-      },
+      payload: { code: BUDGET_ACCOUNT_REFUSED_EVENT_CODE, ...payload },
       turnRowId,
       attemptId: input.attemptId,
       now: await dbNow(tx),
@@ -268,6 +308,15 @@ function budgetAccountRefusalEvent(): SQL | undefined {
     eq(events.type, "error"),
     sql`${events.payload}->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}`,
     sql`${events.payload} ? 'budget_owner'`,
+  );
+}
+
+/** An `error` event recordSessionLimitRefusal wrote. */
+function sessionLimitRefusalEvent(): SQL | undefined {
+  return and(
+    eq(events.type, "error"),
+    sql`${events.payload}->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}`,
+    sql`${events.payload} ? 'session_limit'`,
   );
 }
 
@@ -314,5 +363,35 @@ export async function budgetAccountRefused(
   const owner = row?.owner ?? null;
   return owner !== null && BUDGET_OWNERS.has(owner)
     ? (owner as BudgetOwnerKind)
+    : null;
+}
+
+const SESSION_LIMITS: ReadonlySet<string> = new Set(
+  SESSION_REFUSED_LIMIT_VALUES,
+);
+
+/**
+ * Which of the session's own limits refused its latest recorded call since
+ * its last completed turn, or null, bounded as budgetAccountRefused is.
+ */
+export async function sessionLimitRefused(
+  tx: Database,
+  sessionId: string,
+): Promise<SessionRefusedLimit | null> {
+  const [row] = await tx
+    .select({ limit: sql<string | null>`${events.payload}->>'session_limit'` })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, sessionId),
+        sql`${events.id} > ${lastCompletedTurnEventId(sessionId)}`,
+        sessionLimitRefusalEvent(),
+      ),
+    )
+    .orderBy(desc(events.id))
+    .limit(1);
+  const limit = row?.limit ?? null;
+  return limit !== null && SESSION_LIMITS.has(limit)
+    ? (limit as SessionRefusedLimit)
     : null;
 }

@@ -39,6 +39,7 @@ type PageRow = {
   state: ConversationTurnItem["state"];
   limit_reached: NonNullable<ConversationTurnItem["limit"]>["reached"] | null;
   limit_reached_by: NonNullable<ConversationTurnItem["limit"]>["by"] | null;
+  refusal: ConversationTurnItem["refusal"];
   requester_kind: ConversationTurnRequester["kind"];
   requester_id: string;
   decision: ConversationTurnItem["decision"];
@@ -73,6 +74,12 @@ export function createPostgresConversationTurnListStore(
             sql`
             SELECT ct.id, ct.created_at::text AS cursor_at, ct.created_at,
               ct.ended_at, ct.state, ct.limit_reached, ct.limit_reached_by,
+              -- An older image keeps no refused_by: its budget refusal was
+              -- the account's.
+              (SELECT COALESCE(p.refused_by, 'budget')
+                FROM conversation_turn_permits p
+                WHERE p.turn_id = ct.id AND p.refusal = 'budget'
+                  AND ct.state = 'no_decision') AS refusal,
               ct.requester_kind, ct.requester_id, ct.decision,
               place.team_id, place.channel_id, tp.slack_thread_ts AS thread_ts,
               calls.models, calls.input_tokens, calls.output_tokens,
@@ -147,6 +154,7 @@ export function createPostgresConversationTurnListStore(
             row.limit_reached === null || row.limit_reached_by === null
               ? null
               : { reached: row.limit_reached, by: row.limit_reached_by },
+          refusal: row.refusal,
           requester: requesterOf(row),
           decision: row.decision,
           models: row.models ?? [],

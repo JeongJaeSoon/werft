@@ -541,6 +541,7 @@ describe("an agent's conversation turns, for its admins", () => {
         "limit",
         "models",
         "output_tokens",
+        "refusal",
         "requester",
         "slack_thread",
         "started_at",
@@ -682,5 +683,44 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(person).toEqual(of("user", "key"));
     expect(agent).toEqual(of("slack_bot", "none"));
     expect([...person, ...agent].sort()).toEqual(await ids(null));
+  });
+
+  test("names what refused an undecided turn's call for its budget, an older image's budget refusal as the account's", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const cases = [
+      // [refusal, refused_by, state, listed]
+      ["budget", "unknown_price_tokens", "no_decision", "unknown_price_tokens"],
+      ["budget", "budget", "no_decision", "budget"],
+      ["budget", null, "no_decision", "budget"],
+      ["concurrency", null, "no_decision", null],
+      [null, null, "no_decision", null],
+      ["budget", "unknown_price_tokens", "decided", null],
+    ] as const;
+    const want = new Map<string, (typeof cases)[number][3]>();
+    let second = 0;
+    for (const [refusal, refusedBy, state, listed] of cases) {
+      second += 1;
+      const id = await turn({
+        conversationId,
+        topicId: place.id,
+        at: `2026-11-25 10:00:${String(second).padStart(2, "0")}+00`,
+      });
+      await client.query(
+        `UPDATE conversation_turns SET state = $2,
+          decision = CASE WHEN $2 = 'decided' THEN decision END
+         WHERE id = $1`,
+        [id, state],
+      );
+      await client.query(
+        "UPDATE conversation_turn_permits SET refusal = $2, refused_by = $3 WHERE turn_id = $1",
+        [id, refusal, refusedBy],
+      );
+      want.set(id, listed);
+    }
+    const page = await read(null);
+    expect(
+      new Map(page.items.map((item) => [item.id as string, item.refusal])),
+    ).toEqual(want);
   });
 });

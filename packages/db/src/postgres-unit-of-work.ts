@@ -150,7 +150,10 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "./cursors.ts";
-import { budgetAccountRefused } from "./exchange-budget.ts";
+import {
+  budgetAccountRefused,
+  sessionLimitRefused,
+} from "./exchange-budget.ts";
 import { captureWorkspaceMcpStart } from "./extensions/mcp/agent-workspace-mcp.ts";
 import { captureGitHubPolicyStart } from "./github/github-settings.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
@@ -2353,6 +2356,7 @@ export function createPostgresSessionReader(
             auto_model_migration: optedOut === undefined,
             holds_execution: row.executionId !== null,
             budget_account_refused: await budgetAccountRefused(tx, sessionId),
+            session_limit_refused: await sessionLimitRefused(tx, sessionId),
             ...(workspaceLimitMode === undefined
               ? {}
               : { workspace_limit_mode: workspaceLimitMode }),

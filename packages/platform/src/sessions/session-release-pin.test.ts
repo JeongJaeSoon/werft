@@ -778,6 +778,33 @@ describe("a session pinned to an agent release", () => {
     );
   });
 
+  test("a call its own limit refused at its open is attention, naming the limit, below an account's refusal", async () => {
+    const attentionOf = async (session: Partial<SessionDetailRecord>) => {
+      const s = setup({ session: { ...sessionOn(), ...session } });
+      return (await s.service.getSession(s.caller, SESSION)).attention;
+    };
+    expect(
+      await attentionOf({ session_limit_refused: "unknown_price_tokens" }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason:
+        "The session's tokens of unknown price reached their limit, so a model call was refused",
+      session_limit: "unknown_price_tokens",
+    });
+    expect(await attentionOf({ session_limit_refused: "spend" })).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason:
+        "With a model call's expected usage the session would pass its cost or token limit, so the call was refused",
+      session_limit: "spend",
+    });
+    const both = await attentionOf({
+      budget_account_refused: "team",
+      session_limit_refused: "spend",
+    });
+    expect(both).toMatchObject({ budget_owner: "team" });
+    expect(both).not.toHaveProperty("session_limit");
+  });
+
   test("a session whose version string only an image of another engine ships says the images no longer ship its runtime", async () => {
     const spec = testSpecSource();
     const { kind, version } = spec.runtime;
@@ -1329,6 +1356,7 @@ function sessionOn(): SessionDetailRecord {
     auto_model_migration: true,
     holds_execution: false,
     budget_account_refused: null,
+    session_limit_refused: null,
   };
 }
 

@@ -2129,6 +2129,36 @@ describe("session detail", () => {
     ).toBeNull();
   });
 
+  for (const [session_limit, words] of [
+    [
+      "unknown_price_tokens",
+      "이 세션의 단가 미상 토큰이 한도에 닿아 모델을 부르지 못했습니다. 관리자가 실행 한도의 '단가 미상 토큰 한도'를 올리면 다음 호출부터 적용됩니다.",
+    ],
+    [
+      "spend",
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 한도의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
+    ],
+  ] as const) {
+    test(`a call the session's ${session_limit} limit refused at its open says which limit, and the setting that lifts it`, async () => {
+      const refused = {
+        ...detail,
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "refused at its open",
+          session_limit,
+        },
+      };
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+        [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+          json(200, { ...usage, budget_exceeded: false }),
+      });
+      expect(await screen.findByText(words)).toBeTruthy();
+      expect(screen.queryByText(/이번 달 예산 한도/)).toBeNull();
+    });
+  }
+
   test("a session over its own limit keeps its words over an account's refusal", async () => {
     const refused = {
       ...detail,

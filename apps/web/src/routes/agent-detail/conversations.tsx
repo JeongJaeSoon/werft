@@ -95,6 +95,11 @@ const LIMIT_SIDE_LABEL = {
   server: "agent.conversations.limitBy.server",
 } as const satisfies Record<NonNullable<Turn["limit"]>["by"], MessageKey>;
 
+const REFUSAL_LABEL = {
+  budget: "agent.conversations.refusal.budget",
+  unknown_price_tokens: "agent.conversations.refusal.unknown_price_tokens",
+} as const satisfies Record<NonNullable<Turn["refusal"]>, MessageKey>;
+
 function turnPagesQuery(
   client: ApiClient,
   agentId: string,
@@ -327,6 +332,10 @@ function TurnTable({ rows }: { readonly rows: readonly Turn[] }) {
                     limit: t(LIMIT_LABEL[row.limit.reached]),
                     by: t(LIMIT_SIDE_LABEL[row.limit.by]),
                   })}
+                </Text>
+              ) : row.refusal ? (
+                <Text variant="meta" className="whitespace-normal">
+                  {t(REFUSAL_LABEL[row.refusal])}
                 </Text>
               ) : row.decision && row.state !== "decided" ? (
                 <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>

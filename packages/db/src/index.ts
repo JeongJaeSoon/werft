@@ -76,6 +76,7 @@ export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
 export {
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
 } from "./exchange-budget.ts";
 export * from "./extensions/builtin/status.ts";
 export * from "./extensions/bundles/extension-bundles.ts";

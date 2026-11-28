@@ -1,4 +1,4 @@
-import type { BudgetAccountId } from "@werft-ai/contracts";
+import type { BudgetAccountId, SessionRefusedLimit } from "@werft-ai/contracts";
 import type {
   BudgetChoice,
   BudgetReserveInput,
@@ -271,7 +271,7 @@ export function createProviderExchangeLedger(
      * Asked before each open's transaction, so a saved limit applies to the
      * next call; a failed read fails that open.
      */
-    admits: () => Promise<(held: HeldSpend) => boolean>;
+    admits: () => Promise<(held: HeldSpend) => boolean | SessionRefusedLimit>;
   },
 ): ProviderExchangeLedger {
   return {
@@ -357,18 +357,18 @@ export function createProviderExchangeLedger(
           .where(eq(sessions.id, input.sessionId));
         if (!held) return { outcome: "unknown_attempt" };
         if ("error" in admission) throw admission.error;
-        if (
-          !admission.admits({
-            costUsd: held.costUsd,
-            providerTokens: held.providerTokens,
-            unknownPriceTokens: held.unknownPriceTokens,
-            unmetered: held.unmetered,
-            reserves: [...held.reserves, input.reserve],
-          })
-        ) {
+        const admitted = admission.admits({
+          costUsd: held.costUsd,
+          providerTokens: held.providerTokens,
+          unknownPriceTokens: held.unknownPriceTokens,
+          unmetered: held.unmetered,
+          reserves: [...held.reserves, input.reserve],
+        });
+        if (admitted !== true) {
           return {
             outcome: "budget_exceeded",
             by: "session",
+            limit: admitted === false ? "spend" : admitted,
             accountId: null,
             owner: null,
           };
