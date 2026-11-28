@@ -534,7 +534,7 @@ function SlackAccounts({
           <RowLines>
             <SlackAccountName account={account} />
             {account.status === "stale" ? (
-              // A status line keeps its own colour (B-24).
+              // A status line keeps its own colour.
               <span className="block text-muted-foreground text-xs [overflow-wrap:anywhere]">
                 {t("linked.stale")}
               </span>
