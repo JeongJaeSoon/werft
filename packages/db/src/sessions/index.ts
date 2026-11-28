@@ -19,7 +19,6 @@ export {
   lockChannelSessions,
   moveChannelSessionScope,
 } from "./private-channel-scope.ts";
-export { lockPreviewFeed, lockRequester } from "./requester-locks.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,

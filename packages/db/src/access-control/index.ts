@@ -16,6 +16,16 @@ export {
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
 export {
+  keyReaches,
+  lockAgentUsage,
+  lockAgentUse,
+  lockPreviewFeed,
+  lockPreviewManager,
+  lockRequester,
+  lockSessionReach,
+  type Requester,
+} from "./requester-locks.ts";
+export {
   behindPrivateChannel,
   channelKindOf,
   sessionVisibleTo,
