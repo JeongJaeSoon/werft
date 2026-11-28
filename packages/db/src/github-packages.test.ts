@@ -13,10 +13,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresGitHubPackagesStore } from "./github/github-packages.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { memberships, receipts, users, workspaces } from "./schema.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 const BOT = "fake-bot-credential-for-tests";

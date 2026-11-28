@@ -322,6 +322,13 @@ describe("createConversationReadTools", () => {
     expect(s.seen.viewers).toEqual([null]);
   });
 
+  test("a requester of a kind it does not know sees only tasks not shared with people", async () => {
+    const s = setup(turnOf({ requester: { kind: "robot", id: "r1" } }));
+    s.state.member = "member";
+    await s.call("list_open_tasks");
+    expect(s.seen.viewers).toEqual([null]);
+  });
+
   test("a member's open tasks are those the member sees, the conversation's channel among them", async () => {
     const place = {
       kind: "channel",
@@ -506,7 +513,7 @@ describe("the decision tools as the control host answers them", () => {
       );
     }
     // A kind it does not know is held to the fewest.
-    const unknown = setup(turnOf({ requester: { kind: "agent", id: "a1" } }));
+    const unknown = setup(turnOf({ requester: { kind: "robot", id: "r1" } }));
     expect(await unknown.decide(ALL[2] as ConversationDecision)).toEqual({
       outcome: "refused",
       reason: "tool_not_allowed",

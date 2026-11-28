@@ -195,8 +195,8 @@ export function createGitHubGate(deps: {
             : "repository_none",
         );
       }
-      // Reading a pull request the platform recorded is not the agent's
-      // work: no switch, scope, feature or ceiling applies (§10).
+      // Reading a pull request the platform recorded is not the agent's work:
+      // no switch, scope, feature or ceiling applies.
       const platformRead = work.purpose === "outcome_refresh";
       const listed = Object.hasOwn(catalog.repositories, repositoryId)
         ? catalog.repositories[repositoryId]

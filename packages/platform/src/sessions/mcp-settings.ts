@@ -42,9 +42,9 @@ export function mcpDenyOf(snapshot: unknown): string[] {
  * row both allow, so a change narrows it at once and widens only the next
  * session. A row that is gone or names another server closes it.
  *
- * A session without one follows its release. A row a person saved still
- * narrows it the same way (design 3.7); a row copied from a release does not,
- * since it says what the release already does.
+ * A session without one follows its release. A row a person saved still narrows
+ * it the same way; a row copied from a release does not, since it says what the
+ * release already does.
  */
 export function effectiveMcp(input: {
   start: unknown;

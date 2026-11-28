@@ -13,7 +13,7 @@ import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
-import { createPostgresWorkerUnitOfWork } from "../worker-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 import { readPlatformMetrics } from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 

@@ -19,9 +19,8 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresAgentStore } from "./agents.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresExtensionBundleStore } from "./extensions/bundles/extension-bundles.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   agents,
@@ -32,6 +31,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { fixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 

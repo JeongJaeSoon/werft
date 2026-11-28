@@ -26,7 +26,6 @@ import { enqueueEndedIntentNotices } from "../access-control/index.ts";
 import { newTurnSources } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { moveToResuming } from "../resume-control.ts";
 import {
   pendingRequests,
   permissionGrants,
@@ -38,6 +37,7 @@ import {
 } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
+import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
 
 type SessionRow = typeof sessions.$inferSelect;

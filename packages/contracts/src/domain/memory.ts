@@ -39,7 +39,7 @@ export const MEMORY_STATE_VALUES = [
 ] as const;
 export const memoryStateSchema = z.enum(MEMORY_STATE_VALUES);
 
-/** Only `clean` reaches search, injection or revision history (§9). */
+/** Only `clean` reaches search, injection or revision history. */
 export const MEMORY_SCAN_STATUS_VALUES = [
   "clean",
   "quarantined",
@@ -48,7 +48,7 @@ export const MEMORY_SCAN_STATUS_VALUES = [
 ] as const;
 export const memoryScanStatusSchema = z.enum(MEMORY_SCAN_STATUS_VALUES);
 
-/** `contaminated` also stops the sessions that saw the document (§9). */
+/** `contaminated` also stops the sessions that saw the document. */
 export const MEMORY_TOMBSTONE_KIND_VALUES = ["normal", "contaminated"] as const;
 export const memoryTombstoneKindSchema = z.enum(MEMORY_TOMBSTONE_KIND_VALUES);
 
@@ -66,7 +66,7 @@ export const MEMORY_REFUSAL_REASON_VALUES = [
 ] as const;
 export const memoryRefusalReasonSchema = z.enum(MEMORY_REFUSAL_REASON_VALUES);
 
-/** The operations whose per-document filter differs (§5 step 4). */
+/** The operations whose per-document filter differs. */
 export const MEMORY_OPERATION_VALUES = [
   "retrieve",
   "candidate_queue",
@@ -87,7 +87,7 @@ const memoryDocumentShape = {
   current_revision: revisionSchema.nullable(),
   /** Every document this one derives from, roots included. */
   ancestor_ids: z.array(memoryIdSchema),
-  /** People whose personal memory reached this document (taint, §4). */
+  /** People whose personal memory reached this document (taint). */
   personal_subjects: z.array(userIdSchema),
   expires_at: timestampSchema.nullable(),
   created_at: timestampSchema,
@@ -164,8 +164,8 @@ export const memoryRevisionSchema = z
  * The adoption request on a candidate document. The source's owner
  * (`releaser_user_id`) releases it first, deciding whether its content may
  * reach the wider target scope; then every person in the document's
- * `personal_subjects` must release it too (taint, §4). Only then may anyone
- * adopt it. An expired candidate leaves the queue.
+ * `personal_subjects` must release it too (taint). Only then may anyone adopt
+ * it. An expired candidate leaves the queue.
  */
 export const memoryCandidateSchema = z
   .object({

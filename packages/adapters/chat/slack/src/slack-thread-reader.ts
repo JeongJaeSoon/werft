@@ -27,10 +27,9 @@ const NOT_WRITTEN = new Set([
 
 /**
  * A conversation turn's thread read, with the agent's bot token. A channel
- * another organization shares is not read, nor one whose sharing Slack
- * would not tell; then the thread's posts by a guest or a stranger, or by
- * someone the audience could not judge, are left out before anything goes
- * to the model (a1/S7's judgment, one place for both).
+ * another organization shares is not read, nor one whose sharing Slack would
+ * not tell; then the thread's posts by a guest or a stranger, or by someone the
+ * audience could not judge, are left out before anything goes to the model.
  */
 export function createSlackThreadReader(deps: {
   slack: SlackThreadApi;

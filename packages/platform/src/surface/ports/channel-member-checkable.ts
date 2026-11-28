@@ -1,9 +1,9 @@
 /**
- * Whether a Werft user is, right now, a member of a channel the agent's
- * Slack install can see (design 9-3). False whenever that cannot be told:
- * no live install or Slack link, no bot token, the bot out of the channel,
- * Slack failing or rate limiting, a channel past the member limit. Never
- * throws, so a caller hides what it cannot confirm.
+ * Whether a Werft user is, right now, a member of a channel the agent's Slack
+ * install can see. False whenever that cannot be told: no live install or Slack
+ * link, no bot token, the bot out of the channel, Slack failing or rate
+ * limiting, a channel past the member limit. Never throws, so a caller hides
+ * what it cannot confirm.
  */
 export interface ChannelMemberCheckable {
   isMember(input: ChannelMemberQuestion): Promise<boolean>;

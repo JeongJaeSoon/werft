@@ -64,7 +64,7 @@ export const API_ERROR_CODE_VALUES = [
   "LINK_TEAM_MISMATCH",
   "LINK_TAKEN",
   "LINK_EXISTS",
-  // The Slack app is already pinned to another agent (M8).
+  // The Slack app is already pinned to another agent.
   "AGENT_IDENTITY_TAKEN",
   // Slack apps: the workspace's App Configuration Token is unset
   // or Slack no longer takes it; an app for the agent is being created, or
@@ -164,9 +164,9 @@ export const API_ERROR_CODE_VALUES = [
   // Archiving a team that is still an agent's managing team;
   // `details.agent_ids` names those agents.
   "TEAM_MANAGES_AGENTS",
-  // User variables (E-41). A name that is not an upper-case variable name, or
-  // one the platform sets itself; a value with NUL or invalid UTF-8, or over
-  // the byte limit.
+  // User variables. A name that is not an upper-case variable name, or one the
+  // platform sets itself; a value with NUL or invalid UTF-8, or over the byte
+  // limit.
   "VARIABLE_NAME_INVALID",
   "VARIABLE_NAME_RESERVED",
   "VARIABLE_VALUE_INVALID",

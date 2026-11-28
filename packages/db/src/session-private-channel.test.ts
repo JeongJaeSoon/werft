@@ -7,7 +7,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
-import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -23,6 +22,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { createPostgresSessionReader } from "./sessions/postgres-unit-of-work.ts";
 import { lockSessionReach } from "./sessions/requester-locks.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { createPostgresUsageReader } from "./usage/usage-reader.ts";

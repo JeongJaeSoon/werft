@@ -1502,10 +1502,18 @@ const LEADS: Readonly<Record<string, RegExp>> = {
   flock: /^[^-]/,
 };
 /**
- * These run the command as another user, which the wide reading leaves to a
- * person whatever the command is.
+ * These act as another user, which the wide reading leaves to a person
+ * whatever follows them.
  */
-const ELEVATORS = ["sudo", "doas", "su", "pkexec", "runuser"];
+const ELEVATORS = [
+  "sudo",
+  "sudoedit",
+  "doas",
+  "su",
+  "pkexec",
+  "runuser",
+  "run0",
+];
 /** These give their command to a shell. */
 const SHELLED = ["script", "flock", "watch"];
 /** They look a name up and run nothing. */

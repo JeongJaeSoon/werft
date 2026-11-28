@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -218,6 +218,8 @@ test("static checks write no bun cache and report independent failures", () => {
     workflow.jobs.changes?.steps.map((step) => step.id ?? step.uses),
   ).toEqual([
     expect.stringContaining("actions/checkout@"),
+    "tree",
+    "tested-tree",
     "plan",
     "sdk",
     "conformance",
@@ -227,6 +229,15 @@ test("static checks write no bun cache and report independent failures", () => {
     "reused-k8s",
     "units",
   ]);
+  // The record ci-reuse.sh holds a reused PR run to: every run writes it.
+  const record = (id: string) =>
+    workflow.jobs.changes?.steps.find((step) => step.id === id);
+  expect(record("tree")?.if).toBeUndefined();
+  expect(record("tree")?.run).toContain("git rev-parse 'HEAD^{tree}'");
+  expect(record("tested-tree")?.if).toBeUndefined();
+  expect(record("tested-tree")?.name).toBe(
+    `Tested tree \${{ steps.tree.outputs.sha }}`,
+  );
   const job = workflow.jobs.static;
   expect(job?.name).toBe("check (static)");
   // A main push that reuses the PR run of its tree skips it.
@@ -1042,7 +1053,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     },
   });
   expect(permissions).toEqual({ contents: "read" });
-  expect(Object.keys(jobs)).toEqual(["report"]);
+  expect(Object.keys(jobs)).toEqual(["report", "conformance-daily"]);
   const report = jobs.report;
   expect(report?.if).toBe(
     `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)`,
@@ -1065,6 +1076,191 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md',
   );
   expect(step?.run).toContain("upsert-ci-issue.sh ci-main-failure");
+
+  // The daily conformance run: a manual CI run the bot started, its own issue.
+  const daily = jobs["conformance-daily"];
+  expect(daily?.if).toBe(
+    [
+      "github.event.workflow_run.name == 'CI'",
+      "&& github.event.workflow_run.event == 'workflow_dispatch'",
+      "&& github.event.workflow_run.actor.login == 'github-actions[bot]'",
+      `&& contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)`,
+    ].join(" "),
+  );
+  expect(daily?.permissions).toEqual(report?.permissions);
+  const dailyStep = daily?.steps.at(-1);
+  expect(dailyStep?.env).toEqual(step?.env);
+  expect(dailyStep?.run).not.toContain("${{");
+  expect(dailyStep?.run).toContain(
+    'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md',
+  );
+  expect(dailyStep?.run).toContain(
+    'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: daily conformance failed on main" body.md',
+  );
+});
+
+describe("the daily conformance run", () => {
+  const file = join(
+    import.meta.dir,
+    "../.github/workflows/conformance-daily.yml",
+  );
+  const daily = Bun.YAML.parse(readFileSync(file, "utf8")) as {
+    on: Record<string, unknown>;
+    permissions: Record<string, string>;
+    concurrency: unknown;
+    jobs: Record<string, Job>;
+  };
+  const dispatch = daily.jobs.dispatch;
+  const step = dispatch?.steps.at(-1);
+
+  test("runs once a day and by hand, with only the permission it uses", () => {
+    expect(daily.on).toEqual({
+      schedule: [{ cron: "53 21 * * *" }],
+      workflow_dispatch: null,
+    });
+    expect(daily.permissions).toEqual({});
+    expect(daily.concurrency).toEqual({
+      group: "conformance-daily",
+      "cancel-in-progress": false,
+    });
+    expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report-failure"]);
+    expect(dispatch?.permissions).toEqual({
+      actions: "write",
+      contents: "read",
+    });
+    // A dispatch that failed leaves no CI run to report, so this job does.
+    const report = daily.jobs["report-failure"];
+    expect(report?.needs).toBe("dispatch");
+    expect(report?.if).toBe("always() && needs.dispatch.result != 'success'");
+    expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
+    expect(report?.steps.at(-1)?.run).not.toContain("${{");
+    expect(report?.steps.at(-1)?.run).toContain(
+      'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: daily conformance failed on main" body.md',
+    );
+    expect(readFileSync(file, "utf8")).not.toMatch(
+      /packages:|id-token:|docker login|ghcr\.io/,
+    );
+    expect(dispatch?.steps[0]?.with?.["persist-credentials"]).toBe(false);
+  });
+
+  test("is no required check: the manual conformance run starts no gate", () => {
+    const required = [
+      "check",
+      "integration",
+      "e2e",
+      "quickstart",
+      "supply-chain",
+      "gitleaks",
+    ];
+    const names = Object.entries(workflow.jobs).map(
+      ([id, job]) => job.name ?? id,
+    );
+    for (const [id, job] of Object.entries(daily.jobs)) {
+      expect(required).not.toContain(job.name ?? id);
+    }
+    // ci.yml's jobs that carry the required names run for `only` values that
+    // never include conformance: their whole conditions, so a clause added
+    // beside the list cannot start one.
+    const only = (list: string) =>
+      `always() && contains(fromJSON('${list}'), github.event.inputs.only || 'all')`;
+    expect(
+      Object.fromEntries(
+        ["check", "integration", "e2e-gate", "quickstart-gate"].map((id) => [
+          id,
+          workflow.jobs[id]?.if,
+        ]),
+      ),
+    ).toEqual({
+      check: only('["all","check"]'),
+      integration: only('["all","integration"]'),
+      "e2e-gate": only('["all","e2e"]'),
+      "quickstart-gate":
+        "always() && (github.event.inputs.only || 'all') == 'all'",
+    });
+    expect(names).toContain(`conformance (\${{ matrix.engine }})`);
+  });
+
+  // The step against a fake `gh` whose ci.yml runs come from a file.
+  function dispatchWith(runs: unknown, jobs: string[], fail = false) {
+    const dir = mkdtempSync(join(tmpdir(), "conformance-daily-"));
+    try {
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "runs.json"), JSON.stringify(runs));
+      writeFileSync(
+        join(dir, "jobs.json"),
+        JSON.stringify({
+          jobs: jobs.map((name) => ({ name, conclusion: "success" })),
+        }),
+      );
+      writeFileSync(
+        join(dir, "bin/gh"),
+        `#!/usr/bin/env bash
+echo "$*" >>"$FAKE/calls"
+[ "$1" = workflow ] && exit 0
+shift
+q=.
+while [ $# -gt 0 ]; do
+  case "$1" in --paginate) ;; --jq) q=$2; shift ;; *) path=$1 ;; esac
+  shift
+done
+case "$path" in
+  */commits/main) echo '{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' | jq -r "$q" ;;
+  */workflows/ci.yml/runs*) [ -e "$FAKE/fail" ] && exit 1; jq -r "$q" "$FAKE/runs.json" ;;
+  */jobs*) jq -r "$q" "$FAKE/jobs.json" ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      if (fail) writeFileSync(join(dir, "fail"), "");
+      const run = Bun.spawnSync(["bash", "-e", "-c", step?.run ?? "exit 9"], {
+        cwd: join(import.meta.dir, ".."),
+        env: {
+          ...Bun.env,
+          PATH: `${dir}/bin:${Bun.env.PATH}`,
+          FAKE: dir,
+          GH_REPO: "o/r",
+          GH_TOKEN: "x",
+        },
+      });
+      let calls = "";
+      try {
+        calls = readFileSync(join(dir, "calls"), "utf8");
+      } catch {}
+      return { code: run.exitCode, out: run.stdout.toString(), calls };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const started =
+    "workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true";
+  const run = { id: 5, head_sha: "a".repeat(40), event: "workflow_dispatch" };
+  const all = ["claude_agent_sdk", "codex_app_server", "two_engines"].map(
+    (e) => `conformance (${e})`,
+  );
+
+  test("starts ci.yml only=conformance on main when the head has not passed it", () => {
+    const r = dispatchWith({ workflow_runs: [] }, []);
+    expect(r.code).toBe(0);
+    expect(r.calls).toContain(started);
+    expect(r.out).not.toContain("::error::");
+  });
+
+  test("does not run again where the head passed on every engine", () => {
+    const r = dispatchWith({ workflow_runs: [run] }, all);
+    expect(r.code).toBe(0);
+    expect(r.calls).not.toContain("workflow run");
+    expect(r.out).toContain("conformance: passed in ci.yml run 5");
+  });
+
+  test("an engine missing, or a lookup that fails, runs it", () => {
+    expect(
+      dispatchWith({ workflow_runs: [run] }, all.slice(0, 2)).calls,
+    ).toContain(started);
+    expect(dispatchWith({ workflow_runs: [run] }, all, true).calls).toContain(
+      started,
+    );
+  });
 });
 
 test("every e2e shard runs, and the required e2e check waits for all of them", () => {

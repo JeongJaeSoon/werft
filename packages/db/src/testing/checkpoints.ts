@@ -4,7 +4,7 @@ import type {
 } from "@werft-ai/platform/testing/checkpoints";
 import type { Database } from "../queries.ts";
 import { acquireFence } from "../sessions/fence.ts";
-import { advanceCheckpointPointer } from "../worker-unit-of-work.ts";
+import { advanceCheckpointPointer } from "../sessions/worker-unit-of-work.ts";
 
 /**
  * The fenced pointer advance a turn's finalize makes, with no turn: what

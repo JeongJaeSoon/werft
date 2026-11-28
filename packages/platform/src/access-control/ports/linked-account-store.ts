@@ -35,8 +35,8 @@ export type ExternalAccountNames = {
 export type LinkedAccountRef = { id: string; revision: number };
 
 /**
- * The external account as it resolves now (design A.7). Only `linked` names
- * someone to act as; the rest say why not.
+ * The external account as it resolves now. Only `linked` names someone to act
+ * as; the rest say why not.
  */
 export type LinkedSubject =
   | {

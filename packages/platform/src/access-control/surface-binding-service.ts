@@ -32,8 +32,8 @@ import {
 import { requirePermitted } from "./require-permitted.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
-// Design 4.1's "Slack 앱 설치·채널 설정" row: `binding.manage` on the
-// agent, which owner, admin and that agent's admins hold.
+// `binding.manage` on the agent, which owner, admin and that agent's admins
+// hold.
 const ACTION = "binding.manage";
 const MANAGERS: readonly WorkspaceRole[] = MANAGEMENT_ROLES[ACTION] ?? [];
 const APPROVE_ACTION = "binding.approve";
