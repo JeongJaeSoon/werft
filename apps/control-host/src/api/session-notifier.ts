@@ -2,7 +2,7 @@ import { lookupEveryTimeStream } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { Client } from "pg";
 
-// The channel every writer of session events raises with the session id as
+// The channel the writers of new session events raise with the session id as
 // payload, inside the inserting transaction so it is delivered on commit.
 export const SESSION_EVENTS_CHANNEL = "session_events";
 

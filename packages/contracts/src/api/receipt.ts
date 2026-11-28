@@ -331,9 +331,7 @@ export const receiptSessionTargetSchema = z
   })
   .strict();
 // Mutations outside a session — invites, agents, releases, dispatches, memory,
-// routines — name their resource instead. Each route adds its own
-// `operation` value in its own ticket; the vocabulary here stays session-only
-// until one does.
+// routines — name their resource instead.
 export const receiptResourceTargetSchema = z
   .object({
     resource: resourceRefSchema,

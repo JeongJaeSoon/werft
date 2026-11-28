@@ -9,10 +9,10 @@ import type {
 import type { NativeSdkMessage } from "./driver.ts";
 
 /**
- * Bookkeeping for ClaudeSdkRun: which SDK session a checkpoint would resume,
- * which sent input uuids no `result` has consumed yet, and whether frames are
- * mid-turn. A checkpoint taken while anything is outstanding would point at a
- * transcript the SDK has not flushed.
+ * Bookkeeping ClaudeSdkRun shares with the fake adapter: which SDK session a
+ * checkpoint would resume, which sent input uuids no `result` has consumed yet,
+ * and whether frames are mid-turn. A checkpoint taken while anything is
+ * outstanding would point at a transcript the SDK has not flushed.
  *
  * The SDK may fold several queued sends into one turn. A result names the
  * batch's last input in `user_message_uuid` and up to 64 members in

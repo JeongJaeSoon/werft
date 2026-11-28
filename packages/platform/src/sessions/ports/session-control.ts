@@ -219,10 +219,9 @@ export interface SessionControl {
    */
   closeAtomic(input: CloseSessionInput): Promise<CloseSessionResult>;
   /**
-   * Abandon, confirm_completed or close, decided under the session lock against
-   * the operator's expected_revision, with the receipt and audit event in the
-   * same transaction. No decision dispatches anything: the operator resumes
-   * explicitly afterwards.
+   * A recovery decision, decided under the session lock against the
+   * operator's expected_revision, with the receipt and audit event in the
+   * same transaction.
    */
   decideRecoveryAtomic(
     input: RecoveryDecisionInput,

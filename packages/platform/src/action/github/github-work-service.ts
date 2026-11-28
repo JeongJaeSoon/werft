@@ -106,8 +106,9 @@ export function createGitHubWorkService(deps: {
 
   /**
    * `read` after `setup`, again until `done` or until `waitMs`, counted from
-   * the start of the call, has passed; the last value read is answered. A
-   * read still running at the deadline is dropped.
+   * the start of the call, has passed; the last value read is answered. A read
+   * still running at the deadline is dropped; with none read by then, the call
+   * fails as unavailable.
    */
   async function readUntil<S, T>(
     waitMs: number | undefined,
@@ -285,7 +286,8 @@ export function createGitHubWorkService(deps: {
     /**
      * With `waitMs`, reads again until the run is `completed` or that long,
      * counted from the start of the call, has passed; the last run read is
-     * answered. A read still running at the deadline is dropped.
+     * answered. A read still running at the deadline is dropped; with none read
+     * by then, the call fails as unavailable.
      */
     async getRun(
       actor: PushActor,

@@ -1659,10 +1659,10 @@ export function createPostgresSessionReader(
     return archiveCache;
   }
   // Ordered by row id, which is commit order within one session: every writer
-  // (the worker's appendEvents among them) inserts under the session row lock,
-  // so a lower id can never become visible after a higher one and a reader that
-  // resumes from the last id it saw misses nothing. A new writer must take the
-  // same lock.
+  // of a new event (the worker's appendEvents among them) inserts under the
+  // session row lock, so a lower id can never become visible after a higher one
+  // and a reader that resumes from the last id it saw misses nothing. A new
+  // writer must take the same lock.
   //
   // The byte bound is applied in SQL over a running sum of payload sizes
   // so that Postgres, not this process, holds whatever falls past it.
