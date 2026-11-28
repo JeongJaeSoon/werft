@@ -171,7 +171,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | --- | --- | --- | --- |
 | `active` (살아 있는 worker가 drain함) | `closing` 뒤 `closed` (status `stopped`) | 위 조건 하나를 채운 작업. queued·running turn이 없다. 사유는 `closed`가 될 때 쓴다(C1과 같음) | reconciler(system, `idle_rule`) |
 | `active` (drain할 worker 없음), `paused`, 이어 갈 수 있는 `stopped` | `closed` (status `stopped`) | 같음 | 같음 |
-| `recovery_required` (묶인 execution 없음) | `closed` (status `stopped`) | 14일 방치 조건을 채운 작업. 시계는 위와 같고, 결과를 알 수 없는 turn은 그 `ended_at`(실행이 멈춘 것을 확인하며 쓴 때)으로 센다. 복구 결정을 기다리는 대기 입력(queued turn)은 막지 않는다(결정 전에는 돌지 않는다). 대기 입력이 들어온 때는 여느 turn처럼 활동으로 센다. 상한 뒤 7일 규칙도 같은 조건으로 건다. 같은 트랜잭션에서 시스템이 `abandon`을 기록하고(actor `{kind: system, by: idle_rule}`, 나머지는 PR 사건과 같음) 사유 `abandoned`로 닫는다. turn은 `outcome_unknown`, `ended_at`은 그대로다 | reconciler(system, `idle_rule`) |
+| `recovery_required` (묶인 execution 없음) | `closed` (status `stopped`) | 14일 방치 조건을 채운 작업. 시계는 위와 같고, 결과를 알 수 없는 turn은 그 `ended_at`(실행이 멈춘 것을 확인하며 쓴 때)으로 센다. 복구 결정을 기다리는 대기 입력(queued turn)은 막지 않는다(결정 전에는 돌지 않는다). 대기 입력이 들어온 때는 여느 turn처럼 활동으로 센다. 상한 뒤 7일 규칙은 걸지 않는다. 같은 트랜잭션에서 시스템이 `abandon`을 기록하고(actor `{kind: system, by: idle_rule}`, 나머지는 PR 사건과 같음) 사유 `abandoned`로 닫는다. turn은 `outcome_unknown`, `ended_at`은 그대로다 | reconciler(system, `idle_rule`) |
 | `recovery_required` (묶인 execution 있음) | 그대로 | 실행이 사라진 것이 확인되면(`confirmExecutionGone`) 다음 pass가 다시 판단한다 | — |
 | `pausing`, `stopping`, `resuming` | 그대로 | 고르지 않는다. 전이가 가라앉아 `active`·`paused`·`stopped`가 되면 다음 pass가 같은 조건으로 다시 판단한다 | — |
 | 이어 갈 수 없는 `stopped`, checkpoint가 덮지 못한 `active`, 레거시 pod | 그대로 | `closeAtomic`이 거절한다. 다음 pass에 다시 시도한다 | — |
@@ -195,7 +195,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - sweep은 pass마다 새로 만들어지고(`reconcileOnce`) pass child도 바뀔 수 있어 커서가 이어지지 않는다. 그래서 고르는 순서는 무작위다. `closeAtomic`이 계속 거절하는 작업이 50개를 넘어도 다른 작업이 늘 밀려나지는 않는다. 다만 기다리는 pass 수에 상한은 없다(한 pass에 뽑힐 확률 min(1, 50/N)).
 - 닫힘 갱신의 문구는 '오래 답이 없어 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.'(`progressAbandoned`)이고, 스레드 링크는 `abandoned`로 닫힌다. 시스템이 `abandon`을 기록하고 닫은 작업(스트림에 actor `kind: system`인 `recovery_decision`이 있음)은 '복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.'(`progressUndecided`)다. 갱신은 그 스레드에 앞선 진행 메시지 행이 있을 때만 나가고, 철회된(revoked) link는 닫는 대상이 아니다.
 - dry run에서는 닫지 않는다.
-- 닫힌 세션의 `outcome_unknown` turn을 Slack이 뒤늦게 알릴 때는 [새로 시작] 버튼을 붙이지 않는다(닫힌 세션은 복구 결정을 받지 않는다).
+- 닫힌 세션의 `outcome_unknown` turn을 Slack이 뒤늦게 알릴 때는 [새로 시작] 버튼을 붙이지 않는다(닫힌 세션은 복구 결정을 받지 않는다). 알려진 한계: 닫기 전에 outbox에 이미 들어간 안내는 버튼을 단 채 나갈 수 있고, 누르면 `SESSION_CLOSED`로 거절된다. terminate와 사람의 복구 `close`도 이 PR 전부터 같다.
 - 시스템은 복구 결정 가운데 `abandon`만 기록한다. resume·`start_fresh`·`retry_restore`를 고르지 않고, turn·checkpoint·입력 행을 지우지 않는다(닫기가 늘 하는 정리, 곧 대기 입력 취소·디스패치 대기열에서 빼기·닫힌 세션의 작업 공간 회수는 그대로 한다). 시스템이 기록한 `abandon`은 turn을 `cancelled`로 바꾸지 않고 `ended_at`을 다시 쓰지 않는다(사람이 고른 `abandon`은 `ended_at`을 그때로 다시 써 시계를 다시 시작한다).
 - `recovery_required` 작업도 pass당 상한(50)에 든다.
 - 사람의 복구 결정과 시스템의 닫기는 같은 세션 잠금 아래에서 판단한다. 먼저 잠근 쪽이 이기고, 뒤의 쪽은 바뀐 admission을 읽는다(시스템은 `stopped`·`active`에 평소 규칙을 쓴다).

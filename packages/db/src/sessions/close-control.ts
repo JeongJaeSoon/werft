@@ -138,7 +138,7 @@ export async function finishClose(
   const result: CloseReceiptResult = {
     resulting_admission_state: "closed",
     // Null only when no turn counts as run (`contextCoverage`), or for a task
-    // its rules closed undecided before any checkpoint (systemAbandon).
+    // its rules closed undecided with no usable restore point (systemAbandon).
     checkpoint_revision: hasRestorePoint(session)
       ? restoreBaseRevision(session)
       : null,

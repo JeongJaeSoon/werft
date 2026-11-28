@@ -107,7 +107,7 @@ export const pauseReceiptResultSchema = z.object({
 });
 // What a close settles with once the session is closed. checkpoint_revision
 // is null only for a session that never ran a turn, or a task its rules
-// closed while it waited on a recovery decision with no checkpoint yet;
+// closed while it waited on a recovery decision with no usable restore point;
 // cancelled_turn_count is
 // the queued input the close cancelled.
 export const closeReceiptResultSchema = z.object({

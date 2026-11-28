@@ -15,6 +15,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresTaskCloses } from "./task-close.ts";
@@ -109,7 +110,9 @@ test("a task the close keeps refusing does not hold the ones after it out of eve
 });
 
 /** The database, with `then` run right after the pass reads its candidates. */
-function afterCandidates(then: () => Promise<void>): Database {
+function afterCandidates(
+  then: (candidates: { id: string }[]) => Promise<void>,
+): Database {
   return new Proxy(db, {
     get(target, key) {
       const value = Reflect.get(target, key, target);
@@ -118,7 +121,7 @@ function afterCandidates(then: () => Promise<void>): Database {
       }
       return async (...args: Parameters<Database["execute"]>) => {
         const rows = await target.execute(...args);
-        await then();
+        await then(rowsOf<{ id: string }>(rows));
         return rows;
       };
     },
@@ -629,12 +632,13 @@ describe("a task's time rules", () => {
       ]);
     });
 
-    test("a person's abandon after the pass chose the task wins over its close", async () => {
+    test("a person's abandon committed after the pass chose the task stands: the system records no abandon", async () => {
       const sessionId = await undecidedTask("1", 15);
       let decided = false;
       const sweep = createPostgresTaskCloses(
-        afterCandidates(async () => {
+        afterCandidates(async (candidates) => {
           if (decided) return;
+          expect(candidates.map(({ id }) => id)).toEqual([sessionId]);
           decided = true;
           await abandonByPerson(sessionId);
         }),
