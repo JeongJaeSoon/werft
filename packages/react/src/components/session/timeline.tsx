@@ -117,8 +117,8 @@ export function timelineKind(
   }
 }
 
-// Console v4 `.ev .who`: the agent and its tools blue, what waits on a person
-// amber, the rest neutral. A failure stays red, where v4 draws it amber.
+// The agent and its tools blue, what waits on a person amber, the rest neutral.
+// A failure stays red.
 const AGENT_TONE =
   "bg-[var(--werft-tone-progress-bg)] text-[var(--werft-tone-progress-fg)]";
 const KIND_TONE = {
@@ -594,7 +594,7 @@ export function Timeline({
   return (
     <div data-slot="timeline" className={cn("flex flex-col", className)}>
       {/* One layer inside the screen's card: alone, the line stands where
-          the list would (console v4 `.empty.sm`); above rows, it is the
+          the list would; above rows, it is the
           first line of the list. */}
       {state === "open" ? null : (
         <output

@@ -11,7 +11,7 @@ export type CodeProps = ComponentProps<"code"> & {
   readonly size?: "caption" | "inherit" | undefined;
 };
 
-/** Code inside a line of text: the mono face at 12px, with no fill (v4). */
+/** Code inside a line of text: the mono face at 12px, with no fill. */
 export function Code({
   size = "caption",
   className,
@@ -35,8 +35,8 @@ export function Code({
 export type CodeBlockProps = ComponentProps<"pre">;
 
 /**
- * Mockup v4's `.code`: lines of code or tool output, wrapped rather than
- * scrolled, so a long line never widens a 390px page.
+ * Lines of code or tool output, wrapped rather than scrolled, so a long line
+ * never widens a 390px page.
  */
 export function CodeBlock({
   className,
