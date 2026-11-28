@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The release steps of a main Images run (a push, or a manual retry), one subcommand each, in the
-# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|free|tag`.
+# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|free|tag`,
+# and `image-version` for the publish jobs.
 #
 #   detect  EVENT push: BEFORE and AFTER (the push's two commits): the one
 #           CHANGELOG.md heading `## vX.Y.Z` that AFTER has and BEFORE lacks is
@@ -25,9 +26,16 @@
 #           here; none found stops the release, it is not run in its place
 #   free    TAG has no tag ref and no Release (also run again right before tagging)
 #   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back
+#   image-version  the WERFT_VERSION a run's images are built as, written to
+#           GITHUB_OUTPUT as `version=`: a pushed tag's name; on a main push or
+#           retry, the tag `detect` reads, so the digest a release promotes
+#           already says its version; otherwise GITHUB_SHA. A detect that
+#           fails builds as the commit and fails nothing: release-stage.sh
+#           refuses to release a digest built as anything but the tag.
 #
 # env: GH_REPO, GH_TOKEN, GITHUB_SHA; TAG for free/tag; EVENT, AFTER and (push)
-# BEFORE for detect;
+# BEFORE for detect and image-version, which also reads GITHUB_REF and
+# GITHUB_REF_TYPE/GITHUB_REF_NAME;
 # GITHUB_RUN_ID for tag and (push) main-chain; EVENT for main-chain.
 # CI_WAIT_SECONDS (default 5400) bounds the wait in `ci`, MAIN_CHAIN_WAIT_SECONDS
 # (default 3600) the one in `main-chain`; CI_POLL_SECONDS (default 60) is the
@@ -312,8 +320,30 @@ tag() {
   echo "tagged ${tag} at ${sha}"
 }
 
+image_version() {
+  local version="${GITHUB_SHA:?}" out found
+  if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+    version="${GITHUB_REF_NAME:?}"
+  elif [ "${GITHUB_REF:-}" = refs/heads/main ] &&
+    { [ "${EVENT:-}" = push ] || [ "${EVENT:-}" = workflow_dispatch ]; }; then
+    # Its own process: errexit does not hold inside an `if` condition, and
+    # detect's checks rely on it.
+    if out="$(GITHUB_OUTPUT="" bash "${BASH_SOURCE[0]}" detect 2>&1)"; then
+      found="$(sed -n 's/^release tag: //p' <<<"$out")"
+      [ "$found" = none ] || [ -z "$found" ] || version="$found"
+    else
+      echo "::warning::no release could be read, so the images are built as the commit: ${out//::error::/}" >&2
+    fi
+  fi
+  echo "image version: ${version}"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "version=${version}" >>"$GITHUB_OUTPUT"
+  fi
+}
+
 case "${1:-}" in
   detect) detect ;;
+  image-version) image_version ;;
   ci) ci ;;
   main-chain) main_chain ;;
   conformance) conformance ;;
@@ -321,7 +351,7 @@ case "${1:-}" in
   free) free ;;
   tag) tag ;;
   *)
-    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|free|tag" >&2
+    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|free|tag|image-version" >&2
     exit 2
     ;;
 esac
