@@ -341,3 +341,4 @@ kubectl -n werft delete pod ws-copy
 - While the copying container or pod is attached, reclamation waits: Docker cannot remove a mounted volume and leaves it, and Kubernetes PVC protection keeps the PVC until the pod is gone. Remove it as soon as you are done.
 - A `ReadWriteOnce` PVC attaches to one node only. A closed session has no worker, so it usually attaches at once. Add a `securityContext` if the installation's pod security policy requires one.
 - These Kubernetes commands have not been run to confirm them.
+- Known limit: when a session whose reclaim (begun while it was paused) failed to delete and left its claim goes `recovery_required` and is then closed by its task's rules, and that close overlaps the scheduler pass retrying the claim, that pass can remove the workspace. While the claim is left, such a session's `workspace_retained_until` on the session detail is null, so it is not shown as kept.

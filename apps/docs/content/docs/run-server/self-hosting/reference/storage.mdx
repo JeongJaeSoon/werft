@@ -327,3 +327,4 @@ kubectl -n werft delete pod ws-copy
 - 꺼내는 컨테이너나 Pod가 붙어 있는 동안에는 회수가 미뤄진다. Docker는 붙은 volume을 지우지 못해 남기고, Kubernetes는 PVC 보호로 Pod가 없어질 때까지 지우지 않는다. 끝나면 바로 지운다.
 - `ReadWriteOnce` PVC는 한 노드에만 붙는다. 닫힌 세션에는 worker가 없으므로 보통 바로 붙는다. 설치의 Pod 보안 정책이 요구하면 `securityContext`를 더한다.
 - 이 Kubernetes 명령은 실행 확인하지 않았다.
+- 알려진 한계: 일시 정지 중에 시작된 회수의 삭제가 실패해 claim이 남은 세션이 `recovery_required`가 된 뒤 작업 규칙으로 닫히고, 그 닫기가 claim을 다시 시도하는 scheduler pass와 겹치면, 그 pass가 workspace를 지울 수 있다. 그런 세션은 claim이 남은 동안 세션 상세의 `workspace_retained_until`이 null이므로 보관된다고 보이지 않는다.

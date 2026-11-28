@@ -341,3 +341,4 @@ kubectl -n werft delete pod ws-copy
 - 取り出すコンテナや Pod が付いている間は回収が延びます。Docker は付いた volume を削除できずに残し、Kubernetes は PVC 保護により Pod がなくなるまで削除しません。終わったらすぐ削除します。
 - `ReadWriteOnce` の PVC は一つのノードにだけ付きます。閉じたセッションには worker がないので、通常はすぐ付きます。インストールの Pod セキュリティポリシーが求めるなら `securityContext` を加えます。
 - この Kubernetes のコマンドは実行して確認していません。
+- 既知の制限: 一時停止中に始まった回収の削除が失敗して claim が残ったセッションが `recovery_required` になった後にタスクの規則で閉じられ、その close が claim を再試行する scheduler の pass と重なると、その pass が workspace を削除することがあります。claim が残っている間、そうしたセッションのセッション詳細の `workspace_retained_until` は null なので、保管されているとは表示されません。
