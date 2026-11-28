@@ -19,10 +19,10 @@ const toPerson = and(
 );
 
 /**
- * The person a release before 94S-2040 wrote a model notice to is the end of
- * its dedupe key (`:<installation>:<Slack user>`, or `:<Slack user>` from
- * before installations were in it); what is left names the notice, and with
- * the thread's link it is the key a writer now gives it.
+ * The person an earlier release wrote a model notice to is the end of its
+ * dedupe key (`:<installation>:<Slack user>`, or `:<Slack user>` from before
+ * installations were in it); what is left names the notice, and with the
+ * thread's link it is the key a writer now gives it.
  */
 function noticeOf(row: {
   dedupeKey: string;

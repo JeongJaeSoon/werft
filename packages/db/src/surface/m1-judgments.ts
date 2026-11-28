@@ -225,8 +225,7 @@ type Unjudged =
 /**
  * Drops a waiting reply's row, its held text first when it has one. A reply
  * of work going on keeps its row (keepsWorkRecord), ended `unjudged`: the
- * record keeps the held row from M1's batches until the work's turn takes
- * it (PM Q2).
+ * record keeps the held row from M1's batches until the work's turn takes it.
  */
 async function dropReply(
   tx: Database,
@@ -670,11 +669,11 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         }
         if (voided !== null) {
           // A held reply still there is judged once more: on the buffer's
-          // new text when it was edited, else on the text read when only
-          // its context went. A bound reply's is not (Architect, J6), but a
-          // held reply of work going on is judged once more too, its wait
-          // still counted from its hold; voided again, it could not be
-          // judged and its work takes it (PM Q2), its record kept.
+          // new text when it was edited, else on the text read when only its
+          // context went. A bound reply's is not (J6), but a held reply of work
+          // going on is judged once more too, its wait still counted from its
+          // hold; voided again, it could not be judged and its work takes it,
+          // its record kept.
           const [edit] = voided.changes.edited;
           const replyLeft =
             voided.changes.deleted.length > 0 || voided.changes.gone.length > 0;

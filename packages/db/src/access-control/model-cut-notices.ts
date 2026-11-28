@@ -60,7 +60,7 @@ export async function writeModelCut(
  * attempts are cut. Each writer below tells the thread
  * (`sessionNoticeThread`) and no one person: a session with no thread is
  * told on the web only, by the event its writer records (design v3 decision
- * 45, 94S-2040). Each returns the rows it wrote, 0 or 1.
+ * 45). Each returns the rows it wrote, 0 or 1.
  */
 export function enqueueModelCutNotices(
   tx: Database,

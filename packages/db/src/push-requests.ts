@@ -933,8 +933,9 @@ export function createPostgresPushRequests(
             input.latest?.revision === session.checkpointRevision &&
             input.latest.gitCommit === row.gitCommit;
           // An intent request is pinned to a past revision on purpose; the
-          // service checks that revision (`pinnedSourceValid`) before this
-          // runs, and the pointer moving is not a reason to refuse.
+          // service checks that revision (refusing with
+          // `pinned_source_invalid`) before this runs, and the pointer moving
+          // is not a reason to refuse.
           if (
             row.origin !== "intent" &&
             session.checkpointRevision !== row.checkpointRevision &&

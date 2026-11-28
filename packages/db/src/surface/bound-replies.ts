@@ -65,7 +65,7 @@ const endUnjudged = (where: SQL) => sql`
 
 /**
  * Only a judgment that kept quiet within the wait keeps the reply from its
- * work (PM Q2): a verdict past it, or any other, is the work's.
+ * work: a verdict past it, or any other, is the work's.
  */
 const kept = (ended: Ended) =>
   ended.outcome === "judged" &&
@@ -188,8 +188,8 @@ export function createPostgresBoundReplyStore(
         // one event never hold or give up its post at once; the work's
         // append after this is outside it.
         if (!(await claimHeld(tx, reply.fence))) return "waiting";
-        // An unasked turn answered it, the work closed when M1 spoke
-        // (94S-2506): one post, one answer, whatever the rollout is now.
+        // An unasked turn answered it, the work closed when M1 spoke: one post,
+        // one answer, whatever the rollout is now.
         if (rowsOf(await tx.execute(answeredOf(reply))).length > 0) {
           return "quiet";
         }
