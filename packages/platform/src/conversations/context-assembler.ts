@@ -79,7 +79,7 @@ async function readContext(
   };
 }
 
-/** The cut's start value: design v3's 8k tokens, as UTF-8 request bytes. */
+/** The cut's start value: 8k tokens, as UTF-8 request bytes. */
 export const CONTEXT_CAP_BYTES = 24_576;
 /** A post goes in at most this many characters (graphemes). */
 export const POST_CHAR_LIMIT = 2_000;
@@ -298,9 +298,9 @@ export function fitContext(input: {
 }
 
 /**
- * What one call reads: the conversation's fragments past G1 and check
- * place ① (assembleContext), laid out and cut to the cap (fitContext), and
- * how many the source could not read again.
+ * What one call reads: the conversation's fragments past G1 (assembleContext),
+ * laid out and cut to the cap (fitContext), and how many the source could not
+ * read again.
  */
 export async function assembleCallContext(
   source: ContextFragmentSource,
@@ -348,10 +348,10 @@ export function judgmentContexts(source: ContextFragmentSource) {
 export type JudgmentContexts = ReturnType<typeof judgmentContexts>;
 
 /**
- * What a summary fold reads (a1/J10), through the fragment source: the
- * lines of its conversation's channel summary past G1, every one and uncut,
- * in the summary's order, and the version they are of. Null when the
- * conversation is not the agent's.
+ * What a summary fold reads, through the fragment source: the lines of its
+ * conversation's channel summary past G1, every one and uncut, in the summary's
+ * order, and the version they are of. Null when the conversation is not the
+ * agent's.
  */
 export function summaryFoldContexts(source: ContextFragmentSource) {
   return {
@@ -394,7 +394,7 @@ const PIECE_LABEL: Record<ContextFragment["kind"], string> = {
  */
 export function renderContext(
   fitted: Extract<FittedContext, { outcome: "fitted" }>,
-  /** A current post's tag, `now` unless M1 names its ts (v1-b/U1). */
+  /** A current post's tag, `now` unless M1 names its ts. */
   nowTag: (post: CurrentPost) => string = () => "now",
 ): string {
   const lines: string[] = [];

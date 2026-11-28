@@ -25,8 +25,8 @@ import type {
 import type { StoredSourceSet } from "./source-sets.ts";
 
 /**
- * A spawn_task decision's goal, end and repository, as the turn records
- * them: the model's reading of the request, never the request (G6).
+ * A spawn_task decision's goal, end and repository, as the turn records them:
+ * the model's reading of the request, never the request.
  */
 export type ConversationTaskDraft = {
   goal: string;
@@ -37,8 +37,8 @@ export type ConversationTaskDraft = {
 
 /**
  * The Slack decision subject a mention's message was judged on, kept on its
- * turn so the task it asks for is judged on it again (v1-b/E3), with the
- * Slack account an ephemeral line reaches.
+ * turn so the task it asks for is judged on it again, with the Slack account an
+ * ephemeral line reaches.
  */
 export type ConversationTurnSurfaceSubject = {
   subject: AuthorizationSubject;
@@ -81,7 +81,7 @@ export type PendingConversationTask = {
 export interface ConversationTaskStore {
   /** The turn's spawn_task decision with no effect yet; null for none. */
   pending(turnId: ConversationTurnId): Promise<PendingConversationTask | null>;
-  /** Check spot ④: a message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted. */
   sourceDeleted(task: PendingConversationTask): Promise<boolean>;
   /** The request as the turn's runtime was given it; null once it is gone. */
   requestText(turnId: ConversationTurnId): Promise<string | null>;
@@ -108,7 +108,7 @@ export interface ConversationTaskStore {
 export type ConversationTaskOutcome = "none" | ConversationTaskEffect;
 
 // What a refused requester is told, by the policy's reason: never which right
-// was missing (v1-b/E3).
+// was missing.
 export const CONNECT_REASONS: ReadonlySet<AuthorizationReason> = new Set([
   "unlinked",
   "stale_link",
@@ -147,14 +147,14 @@ export const reasonCodeOf = (details: unknown): string | undefined =>
     : undefined;
 
 /**
- * The effect of a mention turn's spawn_task decision (v1-b/E3): a task
- * session, its parent the turn's conversation, bound to the turn's thread
- * by its primary link. The requester's message is the server's copy (G6),
- * the repository the agent's to allow (G3), the person judged again on the
- * subject their message was (S1's task.spawn), and the requester is the
- * budget root. Nothing the model wrote is posted: the new session's own
- * message is the notice, and a refusal is the server's line. Run again for
- * the same turn, it makes one link, one session and one line.
+ * The effect of a mention turn's spawn_task decision: a task session, its
+ * parent the turn's conversation, bound to the turn's thread by its primary
+ * link. The requester's message is the server's copy, the repository the
+ * agent's to allow, the person judged again on the subject their message was
+ * (`task.spawn`), and the requester is the budget root. Nothing the model wrote
+ * is posted: the new session's own message is the notice, and a refusal is the
+ * server's line. Run again for the same turn, it makes one link, one session
+ * and one line.
  */
 export async function spawnConversationTask(
   deps: {

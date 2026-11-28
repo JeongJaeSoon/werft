@@ -1284,7 +1284,7 @@ export function createSessionService(deps: {
         slackMessage?: SlackMessageRef;
         slackInput?: TurnInputTopic;
         traceContext?: string;
-        /** A conversation turn's sources, handed on with its message (v1-b/E4). */
+        /** A conversation turn's sources, handed on with its message. */
         carriedSources?: StoredSourceSet | null;
         /** As `AppendMessageInput.conversationTurnId`. */
         conversationTurnId?: string;

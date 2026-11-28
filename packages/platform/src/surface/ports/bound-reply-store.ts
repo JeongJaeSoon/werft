@@ -3,11 +3,11 @@ import type { ChannelConversationKey } from "../../ports/conversation-store.ts";
 import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 
 /**
- * Where a person's unmentioned reply in a thread bound to work goes, once
- * the agent's rollout is `on` (v1-b/U1): `waiting` for M1's judgment, held
- * with its text; `session`, the work's turn, as M1 spoke or could not judge it
- * within the wait; `quiet`, nowhere, as M1 kept quiet within it. `edited`: the
- * work's turn on the held text, which an edit changed since the post.
+ * Where a person's unmentioned reply in a thread bound to work goes, once the
+ * agent's rollout is `on`: `waiting` for M1's judgment, held with its text;
+ * `session`, the work's turn, as M1 spoke or could not judge it within the
+ * wait; `quiet`, nowhere, as M1 kept quiet within it. `edited`: the work's turn
+ * on the held text, which an edit changed since the post.
  */
 export type TaskReplyRoute =
   | "waiting"
@@ -39,7 +39,7 @@ export type BoundReplyPost = {
   ts: string;
 };
 
-/** Work that is closed (decision 35), as a mention in its thread waits on it. */
+/** Work that is closed, as a mention in its thread waits on it. */
 export type ClosedWork =
   // receiptIdSchema parsed.
   | { admission: "closing"; closeReceiptId: string | null }
@@ -48,8 +48,8 @@ export type ClosedWork =
 /** The receive path's reads and holds of a bound thread's replies. */
 export interface BoundReplyStore {
   /**
-   * Whether the session's work is going on (`open`) or done (`closed`:
-   * closing or closed, decision 35), as a reply's judgment grades it.
+   * Whether the session's work is going on (`open`) or done (`closed`: closing
+   * or closed), as a reply's judgment grades it.
    */
   work(sessionId: string): Promise<"open" | "closed">;
   /**
