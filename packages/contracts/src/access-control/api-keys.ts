@@ -33,8 +33,8 @@ export const apiKeyIdSchema = z.uuid();
 export const apiKeyIdParamsSchema = z.object({ id: apiKeyIdSchema }).strict();
 
 /**
- * The key behind an approval, in that receipt's result: an agent key's
- * receipt actor names no person, so the issuer is only found here (GA-8).
+ * The key behind an approval, in that receipt's result: an agent key's receipt
+ * actor names no person, so the issuer is only found here.
  */
 export const deciderKeySchema = z.object({
   id: apiKeyIdSchema,

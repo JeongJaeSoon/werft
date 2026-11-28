@@ -13,11 +13,11 @@ export const githubAppRoleSchema = z.enum(GITHUB_APP_ROLE_VALUES);
 
 /**
  * The optional permissions an agent may be given, beyond writing a PR. The
- * console shows two switches over three keys: `workflows` edits workflow
- * files and reads CI results; `actions` dispatches, reruns and cancels runs.
- * `checks` is written with `workflows` and read by nothing, kept so images
- * before the two switches read the row (a0: drop it two releases after the
- * last image that reads it).
+ * console shows two switches over three keys: `workflows` edits workflow files
+ * and reads CI results; `actions` dispatches, reruns and cancels runs. `checks`
+ * is written with `workflows` and read by nothing, kept so images before the
+ * two switches read the row (drop it two releases after the last image that
+ * reads it).
  */
 const githubFeatureFields = {
   workflows: z.boolean(),
@@ -100,10 +100,9 @@ export const GITHUB_CEILING_DEFAULT: GitHubCeiling = {
 };
 
 /**
- * How the platform lays out a pull request body (design pr-template 6).
- * `on` fills a template with the agent's fields; `off` keeps the repository's
- * and the workspace's templates out of it, so the fields land on the
- * platform's default layout.
+ * How the platform lays out a pull request body. `on` fills a template with the
+ * agent's fields; `off` keeps the repository's and the workspace's templates
+ * out of it, so the fields land on the platform's default layout.
  */
 export const PULL_REQUEST_FORMATTING_VALUES = ["on", "off"] as const;
 /**
@@ -216,7 +215,7 @@ export const GITHUB_PURPOSE_VALUES = [
   "dispatch",
   "rerun",
   "review",
-  // GA-4b: the platform reading a pull request it recorded.
+  // The platform reading a pull request it recorded.
   "outcome_refresh",
   "merge",
   // The agent reading the pull request of its own push request.

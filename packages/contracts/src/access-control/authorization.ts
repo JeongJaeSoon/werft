@@ -349,8 +349,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // An agent's information (name, slug, description, managing team, status,
   // active release id): its list row. On the workspace, listing at all.
   "agent.read",
-  // An agent's settings (card, versions, releases, admins, credential
-  // bindings, GitHub, Slack) read without changing them (agent-rbac (b)).
+  // An agent's settings (card, versions, releases, admins, credential bindings,
+  // GitHub, Slack) read without changing them.
   "agent.settings_read",
   "agent.manage",
   // Bringing an archived agent back is the owner's alone.
@@ -359,7 +359,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
   "credential.bind",
-  // User variables (E-41): a workspace's own, and one agent's.
+  // User variables: a workspace's own, and one agent's.
   "variable.workspace.manage",
   "variable.agent.manage",
   "binding.manage",
@@ -380,7 +380,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.audit_read",
   // Every session's metadata, none of its content.
   "session.admin_list",
-  // A conversation's topics, threads, summary and turns (design 9-3).
+  // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
   "conversation.post",
@@ -392,15 +392,15 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // One agent's summed usage: its workspace's managers and its admins,
   // recorded under its own name rather than agent.manage.
   "usage.agent_read",
-  // What each person's own conversation calls cost (v1-b/V1b), no text: the
-  // workspace's owner and admins for all of it, an agent's admins for that
-  // agent's share. Apart from installation_read so its readers can move alone.
+  // What each person's own conversation calls cost, no text: the workspace's
+  // owner and admins for all of it, an agent's admins for that agent's share.
+  // Apart from installation_read so its readers can move alone.
   "usage.people_read",
-  // One agent's M1 judgment records in its Slack channels (a1/S3): its
-  // workspace's managers and its admins, private channels' included.
+  // One agent's M1 judgment records in its Slack channels: its workspace's
+  // managers and its admins, private channels' included.
   "judgment.read",
-  // One agent's conversation turns, no text (v1-b/V2): the same readers as
-  // judgment.read, every place's turns alike.
+  // One agent's conversation turns, no text: the same readers as judgment.read,
+  // every place's turns alike.
   "conversation_turn.read",
   // The installation's connections, repositories and remote MCP servers,
   // and the settings document that exports and imports them: the owner.
@@ -586,7 +586,7 @@ export const AUTHORIZATION_REASON_VALUES = [
   "ok",
   "not_found",
   "unlinked",
-  // An agent starting work with no person or key asking: v1 has no
+  // An agent starting work with no person or key asking: there are no
   // autonomous runs, so this is always a refusal.
   "no_requester",
   "role",
@@ -609,7 +609,7 @@ export const AUTHORIZATION_REASON_VALUES = [
   // An audit read, or a manager's action on a session outside its share,
   // that gave no reason.
   "justification_required",
-  // An approval by the very key that started the session (GA-8).
+  // An approval by the very key that started the session.
   "self_approval",
   // A key, a person's or an agent's, on a private_channel session: only
   // the channel's current members see it, and a key is no member. Answered

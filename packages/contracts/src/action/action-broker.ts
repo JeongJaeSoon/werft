@@ -55,11 +55,11 @@ const byPolicy = actionRefusalSpec("policy");
 const byGitHub = actionRefusalSpec("github");
 
 /**
- * Every refusal code a tool may carry, with the `by` and `retryable` the
- * code fixes (catalog 5.5 to 5.7). A tool lists the codes it can produce; a
- * tool that needs another value for a code overrides it there.
- * `PUSH_REFUSAL_VALUES` and `PULL_REQUEST_REFUSAL_VALUES` keep their names:
- * a new value there needs a row here (the contracts test fails without one).
+ * Every refusal code a tool may carry, with the `by` and `retryable` the code
+ * fixes. A tool lists the codes it can produce; a tool that needs another value
+ * for a code overrides it there. `PUSH_REFUSAL_VALUES` and
+ * `PULL_REQUEST_REFUSAL_VALUES` keep their names: a new value there needs a row
+ * here (the contracts test fails without one).
  */
 export const ACTION_REFUSAL_CODES = {
   validation_error: byPlatform,
