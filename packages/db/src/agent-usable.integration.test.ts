@@ -17,11 +17,7 @@ import { Pool } from "pg";
 import { agentUsable } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
-import { createPostgresAgentStore } from "./agents.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -34,6 +30,10 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "./sessions/postgres-unit-of-work.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,

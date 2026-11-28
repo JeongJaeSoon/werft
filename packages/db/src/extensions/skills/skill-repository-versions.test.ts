@@ -20,7 +20,6 @@ import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { receiptFromRow } from "../../postgres-unit-of-work.ts";
 import * as schema from "../../schema.ts";
 import {
   agents,
@@ -33,6 +32,7 @@ import {
   users,
   workspaces,
 } from "../../schema.ts";
+import { receiptFromRow } from "../../sessions/postgres-unit-of-work.ts";
 import { fixtureRelease } from "../../testing/spec-pins.ts";
 import { createPostgresExtensionBundleStore } from "../bundles/extension-bundles.ts";
 import { createPostgresSkillGitSourceStore } from "./skill-git-sources.ts";

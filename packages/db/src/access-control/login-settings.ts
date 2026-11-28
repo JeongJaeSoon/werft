@@ -19,7 +19,6 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
-import { secretOwnerWorkspace } from "../installation-settings.ts";
 import type { Database } from "../queries.ts";
 import {
   loginMethods,
@@ -30,6 +29,7 @@ import {
   users,
   webSessions,
 } from "../schema.ts";
+import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
 
 const olderMembership = alias(memberships, "older_membership");

@@ -132,8 +132,8 @@ export function parseM1Answer(text: string): M1Answer | null {
 
 /**
  * A post M1 judges: an input of the agent, with its Slack ts for the record
- * and, when its body is an edit's text, the edit's time; its edit mark as
- * its text was read (null for none), which the write compares (a1/J6).
+ * and, when its body is an edit's text, the edit's time; its edit mark as its
+ * text was read (null for none), which the write compares.
  */
 export type M1Post = CurrentPost & {
   inputId: ConversationInputId;
@@ -176,8 +176,8 @@ export type M1Record = {
   /** The ts of each post judged, oldest first. */
   refs: string[];
   /**
-   * The one post a `speak` answers, of `refs` (v1-b/U1): the one the model
-   * named for a batch, the reply itself for a reply. Null otherwise.
+   * The one post a `speak` answers, of `refs`: the one the model named for a
+   * batch, the reply itself for a reply. Null otherwise.
    */
   target: string | null;
   sources: { keys: SourceKey[]; overflow: boolean };
@@ -191,8 +191,8 @@ export type M1Record = {
 
 /**
  * The summary line an answered judgment gave, as its writer needs it: the
- * version of the summary the call read, everything the call read (decision
- * 37), and the messages' text the line must not copy.
+ * version of the summary the call read, everything the call read, and the
+ * messages' text the line must not copy.
  */
 export type M1SummaryDraft = {
   text: string;
@@ -256,8 +256,8 @@ type Deps = {
 
 /**
  * A judgment's call key: the subject's key, and for the one judgment again
- * after a result was voided (a1/J6) a key of its own, so its calls are
- * reserved and settled apart from the voided ones.
+ * after a result was voided a key of its own, so its calls are reserved and
+ * settled apart from the voided ones.
  */
 export function m1CallKey(key: string, rejudge = false): ConversationCallKey {
   return conversationCallKeySchema.parse(
@@ -298,10 +298,10 @@ const RETRYABLE_FAILED: Record<string, JudgmentFailedReason> = {
 };
 
 /**
- * M1's judge (a1/J5): one model call, tried once more when it failed in a
- * way worth it, on the agent's team as nobody's request. It records only:
- * what becomes of the result is the caller's, who checks the gate again
- * when it writes. Throws when a reservation could not be written.
+ * M1's judge: one model call, tried once more when it failed in a way worth it,
+ * on the agent's team as nobody's request. It records only: what becomes of the
+ * result is the caller's, who checks the gate again when it writes. Throws when
+ * a reservation could not be written.
  */
 export function createM1Judge(deps: Deps) {
   return {

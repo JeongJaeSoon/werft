@@ -4,7 +4,7 @@ import type {
   AgentWorkspaceMcpStore,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
-import { lockAgentToChange } from "../../agents.ts";
+import { lockAgentToChange } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentReleases,

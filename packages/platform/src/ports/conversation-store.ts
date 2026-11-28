@@ -18,7 +18,10 @@ export type JudgmentBufferPlace = {
   channelState: ConversationChannelState;
 };
 
-/** An unbound thread's replies are judged while the agent took part in it this lately (a1/J5). */
+/**
+ * An unbound thread's replies are judged while the agent took part in it this
+ * lately.
+ */
 export const ENGAGED_THREAD_WINDOW_MS = 14 * 24 * 60 * 60_000;
 
 /** Reads `JudgmentBufferPlace` for the receive path. */

@@ -33,9 +33,9 @@ function linkedAccountView(record: LinkedAccountRecord): LinkedAccount {
 }
 
 /**
- * A person linking their own accounts (design 3.1). Every call goes through
- * `account.link`, which only a person's web session holds: an API key, even
- * a personal one, cannot link or unlink on its holder's behalf.
+ * A person linking their own accounts. Every call goes through `account.link`,
+ * which only a person's web session holds: an API key, even a personal one,
+ * cannot link or unlink on its holder's behalf.
  */
 export function createLinkedAccountService(deps: {
   authorization: AuthorizationPolicy;

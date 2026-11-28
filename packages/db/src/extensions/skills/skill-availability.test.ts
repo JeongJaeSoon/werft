@@ -14,7 +14,6 @@ import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionUnitOfWork } from "../../postgres-unit-of-work.ts";
 import * as schema from "../../schema.ts";
 import {
   agents,
@@ -27,6 +26,7 @@ import {
   users,
   workspaces,
 } from "../../schema.ts";
+import { createPostgresSessionUnitOfWork } from "../../sessions/postgres-unit-of-work.ts";
 import { testWorkerGateway, workerOf } from "../../testing/gateway.ts";
 import { launchSession } from "../../testing/launches.ts";
 import {

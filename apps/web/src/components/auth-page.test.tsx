@@ -9,7 +9,13 @@ describe("FormError", () => {
     expect(html.startsWith("<p")).toBe(true);
     expect(html).toContain('role="alert"');
     expect(html).toContain(">실패<");
-    for (const name of ["text-control", "leading-5", "text-destructive"])
+    // wrap-anywhere: an unbroken id must not widen the dialog around it.
+    for (const name of [
+      "text-control",
+      "leading-5",
+      "text-destructive",
+      "wrap-anywhere",
+    ])
       expect(classes).toContain(name);
     expect(classes).not.toContain("text-foreground");
   });

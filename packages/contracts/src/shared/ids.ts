@@ -19,9 +19,9 @@ export const requiredUnknownSchema = z
   .unknown()
   .refine((value) => value !== undefined, "Required");
 
-// Interface track identifiers (I0). Rows the platform creates are uuids;
-// `opaqueIdSchema` covers identifiers minted elsewhere — API key ids, owner
-// partitions, external surface ids — which are not uuids.
+// Identifiers. Rows the platform creates are uuids; `opaqueIdSchema` covers
+// identifiers minted elsewhere — API key ids, owner partitions, external
+// surface ids — which are not uuids.
 export const OPAQUE_ID_MAX_LENGTH = 128;
 export const opaqueIdSchema = z.string().min(1).max(OPAQUE_ID_MAX_LENGTH);
 /**

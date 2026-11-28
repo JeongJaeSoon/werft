@@ -26,10 +26,10 @@ export interface BranchHeadReadable {
 }
 
 /**
- * Whether the active release's instruction snapshot is behind its
- * repository's branch, for the agent's Slack tab (a1/S3). Read when asked,
- * never on a schedule; it makes no release. Who may ask is who sees the
- * tab's judgments: owners, admins and the agent's admins.
+ * Whether the active release's instruction snapshot is behind its repository's
+ * branch, for the agent's Slack tab. Read when asked, never on a schedule; it
+ * makes no release. Who may ask is who sees the tab's judgments: owners, admins
+ * and the agent's admins.
  */
 export function createInstructionsHeadService(deps: {
   authorization: AuthorizationPolicy;

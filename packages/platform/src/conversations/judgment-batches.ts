@@ -6,7 +6,7 @@ import {
   M1_JUDGMENTS_PER_HOUR_DEFAULT,
 } from "@werft-ai/contracts";
 
-/** A batch closes once its channel has been quiet this long (decision 24). */
+/** A batch closes once its channel has been quiet this long. */
 export const JUDGMENT_BATCH_QUIET_MS = 15_000;
 /** ...or once its oldest message has waited this long, however the talk goes on. */
 export const JUDGMENT_BATCH_MAX_WAIT_MS = 60_000;
@@ -20,8 +20,8 @@ export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
  * M1's cap per agent and channel: at most this many batch judgments in the
  * sliding window just past. What counts is in `countsAgainstM1Cap` of
  * packages/db judgment-batches.ts: a batch that called the model, or may have
- * (judging, or failed), and the `m1_engaged` replies' judgments that did (J5).
- * Those of bound threads' replies do not count (Q2).
+ * (judging, or failed), and the `m1_engaged` replies' judgments that did. Those
+ * of bound threads' replies do not count.
  */
 export const M1_CHANNEL_WINDOW_MS = 60 * 60_000;
 /** A channel whose binding is gone has the starting cap. */
@@ -53,9 +53,9 @@ export type JudgmentBatch = {
   /** Oldest first. */
   inputs: JudgmentBatchInput[];
   /**
-   * The database's time once the channel's marks in progress at the close
-   * were done: a context message marked since is one the judgment may not
-   * have read (a1/J6). The close's time when not given.
+   * The database's time once the channel's marks in progress at the close were
+   * done: a context message marked since is one the judgment may not have read.
+   * The close's time when not given.
    */
   readAt?: string;
 };
@@ -110,7 +110,7 @@ export interface JudgmentBatchStore {
   fail(id: JudgmentBatchId, options?: { now?: Date }): Promise<void>;
 }
 
-/** M1's judge (a1/J5). */
+/** M1's judge. */
 export interface JudgmentBatchJudge {
   judge(batch: JudgmentBatch): Promise<JudgmentBatchResult>;
   /** A batch past the cap, for its record; no model call. */

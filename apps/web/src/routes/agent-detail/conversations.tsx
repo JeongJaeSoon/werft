@@ -7,6 +7,7 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   ConversationTurnItem,
+  ConversationTurnRequesterKind,
   Initiator,
   ListConversationTurnsResponse,
 } from "@werft-ai/contracts";
@@ -59,7 +60,7 @@ const REQUESTER_LABEL = {
   operator: "agent.conversations.requester.operator",
   agent: "agent.conversations.initiator.agent",
 } as const satisfies Record<
-  Exclude<Turn["requester"]["kind"], "user">,
+  Exclude<ConversationTurnRequesterKind, "user">,
   MessageKey
 >;
 
@@ -240,7 +241,7 @@ function TurnTable({ rows }: { readonly rows: readonly Turn[] }) {
   const userIds = [
     ...new Set(
       rows.flatMap((row) =>
-        row.requester.kind === "user" ? [row.requester.user_id] : [],
+        "user_id" in row.requester ? [row.requester.user_id] : [],
       ),
     ),
   ].sort();
@@ -408,7 +409,14 @@ function requesterLabel(
   nameOf: ReadonlyMap<string, string>,
 ): string {
   const { requester } = row;
-  if (requester.kind !== "user") return t(REQUESTER_LABEL[requester.kind]);
+  if (!("user_id" in requester)) {
+    // A kind a later release added still lists, as unknown.
+    return t(
+      Object.hasOwn(REQUESTER_LABEL, requester.kind)
+        ? REQUESTER_LABEL[requester.kind as keyof typeof REQUESTER_LABEL]
+        : "agent.conversations.requester.unknown",
+    );
+  }
   return (
     nameOf.get(requester.user_id) ??
     t("agent.conversations.requester.user", { id: short(requester.user_id) })

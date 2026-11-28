@@ -31,7 +31,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { lockedRole } from "../../access-control/index.ts";
-import { lockAgentToChange } from "../../agents.ts";
+import { lockAgentToChange } from "../../agents/agents.ts";
 import { UUID } from "../../control-shared.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";

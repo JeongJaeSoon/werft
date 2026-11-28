@@ -32,8 +32,8 @@ const NO_LONGER_ADMIN = () =>
     { reason_code: "role" },
   );
 
-// Who administers an agent (design 4.1): people and teams, named by an owner,
-// an admin or one of the agent's admins (`agent.admin.manage`).
+// Who administers an agent: people and teams, named by an owner, an admin or
+// one of the agent's admins (`agent.admin.manage`).
 
 function adminsView(admins: AgentAdmins): AgentAdminsView {
   return {

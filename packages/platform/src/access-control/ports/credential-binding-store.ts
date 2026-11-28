@@ -20,7 +20,7 @@ export type BindCredentialResult =
         | "actor_inactive"
         | "agent_not_found"
         | "outranked"
-        /** An agent identity holds this name (M8). */
+        /** An agent identity holds this name. */
         | "ref_in_use";
     };
 

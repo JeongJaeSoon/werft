@@ -35,7 +35,7 @@ import { createPostgresCredentialBindingStore } from "./access-control/credentia
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
-import { createPostgresAgentStore } from "./agents.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
 import { createPostgresCatalogRepositoryStore } from "./github/catalog-repositories.ts";
 import { migrate } from "./migrate.ts";

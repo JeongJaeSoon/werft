@@ -31,14 +31,14 @@ import {
 } from "./schema.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
 import {
+  createPostgresWorkerUnitOfWork,
+  moveSessionsToSuccessors,
+} from "./sessions/worker-unit-of-work.ts";
+import {
   releaseSpecColumns,
   sessionPinColumns,
   TEST_CONNECTION_ID,
 } from "./testing/spec-pins.ts";
-import {
-  createPostgresWorkerUnitOfWork,
-  moveSessionsToSuccessors,
-} from "./worker-unit-of-work.ts";
 
 let client: PGlite;
 let db: Database;

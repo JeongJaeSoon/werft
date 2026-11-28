@@ -4,7 +4,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { INPUT_RECEIPT_OPERATIONS } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { failResume, returnResumeToPaused } from "../resume-control.ts";
 import {
   executions,
   queueMessages,
@@ -14,6 +13,10 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { recordStatus } from "../sessions/index.ts";
+import {
+  failResume,
+  returnResumeToPaused,
+} from "../sessions/resume-control.ts";
 
 /** Why a launch was given up on, as the session's reader will see it. */
 export type LaunchGiveUpCause = {

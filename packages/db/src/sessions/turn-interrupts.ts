@@ -5,16 +5,16 @@ import type {
 import type { StructuredLogger } from "@werft-ai/observability";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import {
-  type ControlResultEvent,
-  logControlResult,
-} from "../control-observability.ts";
-import {
   expireOverdueReceipts,
   OPEN_TURN_STATUSES,
 } from "../control-shared.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { controlIntents, receipts, turns } from "../schema.ts";
+import {
+  type ControlResultEvent,
+  logControlResult,
+} from "./control-observability.ts";
 
 const INTERRUPT = "interrupt";
 

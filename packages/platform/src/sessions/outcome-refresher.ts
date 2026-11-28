@@ -35,7 +35,7 @@ export const OUTCOME_LEASE_MS = 120_000;
 export const OUTCOME_CLAIM_MAX = 50;
 /** Rows of earlier images' pull requests given an outcome per pass. */
 const FILL_PER_PASS = 500;
-/** Tasks closed on their settled pull requests per pass (v1-b/C1). */
+/** Tasks closed on their settled pull requests per pass. */
 const TASK_CLOSES_PER_PASS = 100;
 /** Below this share of the limit left, the unit pauses until its reset. */
 const PAUSE_BELOW_SHARE = 0.2;
@@ -138,8 +138,8 @@ export function createOutcomeRefresher(deps: {
           repository_id: id,
           error: error instanceof Error ? error.name : "error",
         });
-        // A PAT whose user is unknown waits out its hour unread (§10); an
-        // App's installation lookup failing is the read's own failure.
+        // A PAT whose user is unknown waits out its hour unread; an App's
+        // installation lookup failing is the read's own failure.
         if (connection.kind === "app") {
           fail(id, await appFailure(id, repo));
         }

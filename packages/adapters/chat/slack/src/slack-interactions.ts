@@ -126,7 +126,7 @@ export type SlackInteractionDeps = {
     "queuePushFollowUp" | "continueTurn" | "startFreshTurn"
   >;
   followUps: PushFollowUpStore;
-  /** Closes a task from its progress message's buttons (v1-b/C1). */
+  /** Closes a task from its progress message's buttons. */
   tasks?: Pick<TaskClose, "close">;
   slack: Pick<SlackBotApi, "userInfo"> &
     Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
