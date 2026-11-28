@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Compare `browser.mjs measure` output with the console v35 layout rules and
-// write one Markdown and one CSV table per measured set.
+// Compare `browser.mjs measure` output with the console layout rules and write
+// one Markdown and one CSV table per measured set.
 //
 //   layout-report.mjs <layout dir> <out dir> <prefix> [<prefix> ...]
 //
@@ -18,9 +18,9 @@ if (!dir || !outDir || prefixes.length === 0) {
   process.exit(2);
 }
 
-// Console v35: 4/8/12/16/24/32 only; page top 32, page head 24, section 32,
-// block 16, card padding 16, list row 12 16, top bar 52. At 390 the gutter
-// and the page top are 16; the vertical rhythm below the head is the same.
+// The rules: 4/8/12/16/24/32 only; page top 32, page head 24, section 32, block
+// 16, card padding 16, list row 12 16, top bar 52. At 390 the gutter and the
+// page top are 16; the vertical rhythm below the head is the same.
 const SCALE = new Set([0, 4, 8, 12, 16, 24, 32]);
 const RULE = {
   1440: { top: 32, head: 24, section: 32, block: 16, gutter: 32 },
