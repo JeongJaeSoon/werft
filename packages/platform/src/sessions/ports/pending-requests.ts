@@ -151,7 +151,7 @@ export interface PendingRequestStore {
   ): Promise<PendingRequestOutcome | null>;
   /**
    * Writes the failed `answer` receipt of a key refused for answering the
-   * session it started (GA-8) and returns its id.
+   * session it started and returns its id.
    */
   recordSelfApproval(input: {
     principal: Principal;

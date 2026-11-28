@@ -14,7 +14,7 @@ import type { Principal } from "../../access-control/index.ts";
 export type SessionViewer = {
   userId: string | null;
   apiKeyId: string | null;
-  /** The agent an agent key reaches; inside that agent (agent-rbac (b)). */
+  /** The agent an agent key reaches; inside that agent. */
   keyAgentId?: string | null;
   /**
    * The conversations of the private channels whose sessions the viewer

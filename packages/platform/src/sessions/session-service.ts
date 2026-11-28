@@ -290,11 +290,10 @@ export function payloadHash(payload: unknown): string {
 }
 
 /**
- * The agent whose settings a receipt records: a change to the agent itself
- * or to one of its Slack bindings, read as agent.settings_read
- * (agent-rbac (b)). Null for any other receipt. A start refused for unbound
- * credentials also targets the agent, but records only what its caller
- * asked for, so it stays readable as before.
+ * The agent whose settings a receipt records: a change to the agent itself or
+ * to one of its Slack bindings, read as agent.settings_read. Null for any other
+ * receipt. A start refused for unbound credentials also targets the agent, but
+ * records only what its caller asked for, so it stays readable as before.
  */
 export function settingsAgentOf(receipt: ReceiptRead): string | null {
   const target = receipt.target_ref;

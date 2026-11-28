@@ -17,9 +17,9 @@ import type { ConversationKey } from "../ports/conversation-store.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
 
 /**
- * The scopes a conversation may read (9-2): a channel conversation its
- * channel's, a DM its person's, and either its agent's. Another channel,
- * another person's DM and a person scope in a channel are never in it.
+ * The scopes a conversation may read: a channel conversation its channel's, a
+ * DM its person's, and either its agent's. Another channel, another person's DM
+ * and a person scope in a channel are never in it.
  */
 export function readableScopes(conversation: ConversationKey): ScopeKey[] {
   const own =
