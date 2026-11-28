@@ -47,9 +47,11 @@ jobs:
           .github/scripts/upsert-ci-issue.sh ci-main-failure \
             "CI: a push run on main failed" body.md
 
-  # The daily conformance run (conformance-daily.yml): a manual CI run that
-  # github-actions[bot] started (the run's actor stays the bot when a person
-  # re-runs it) and no person watches. Its own issue; it holds no merge or queue.
+  # The daily conformance run (conformance-daily.yml): a manual CI run whose
+  # actor is github-actions[bot], also when a person re-runs it or starts the
+  # scheduler by hand. The actor does not name the workflow that dispatched:
+  # conformance-daily.yml is the only one that dispatches CI with the token, and
+  # another would land in this issue too. Its own issue; it holds no merge or queue.
   conformance-daily:
     if: >-
       github.event.workflow_run.name == 'CI'

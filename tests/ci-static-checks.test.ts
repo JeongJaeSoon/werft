@@ -1249,7 +1249,7 @@ esac
   test("does not run again where the head passed on every engine", () => {
     const r = dispatchWith({ workflow_runs: [run] }, all);
     expect(r.code).toBe(0);
-    expect(r.calls).not.toContain(started);
+    expect(r.calls).not.toContain("workflow run");
     expect(r.out).toContain("conformance: passed in ci.yml run 5");
   });
 
