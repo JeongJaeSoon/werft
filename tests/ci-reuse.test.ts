@@ -343,7 +343,7 @@ describe("ci-reuse.sh", () => {
     expect(r.why).toContain(why);
   };
 
-  test("a branch merged behind main was never tested as merged", () => {
+  test("a branch merged behind main is not reused", () => {
     hit();
     answer({ compare: { status: "diverged" } });
     refused(run(), "diverged");
