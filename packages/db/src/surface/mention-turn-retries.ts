@@ -1,4 +1,5 @@
 import {
+  type ConversationCallRefusedBy,
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
@@ -102,6 +103,7 @@ export function createPostgresMentionTurnRetries(
         locale: UserLocale | null;
         input_id: ConversationInputId | null;
         user_root: boolean | null;
+        refused_by: ConversationCallRefusedBy | null;
         stopped: boolean;
         engaged: boolean;
       }>(
@@ -116,6 +118,7 @@ export function createPostgresMentionTurnRetries(
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             u.locale, q.input_id,
             p.requester_user_id IS NOT NULL AS user_root,
+            CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.
@@ -153,15 +156,18 @@ export function createPostgresMentionTurnRetries(
       if (turn.stopped || (line !== "retrying" && !turn.engaged)) {
         return "silent";
       }
-      // Whose account refused, as the call's grant chose it (v1-b/F2).
+      // The month's tokens of unknown price, which no budget limit lifts,
+      // else whose account refused, as the call's grant chose it (v1-b/F2).
       const text: SlackNoticeMessage =
         line === "retrying"
           ? "mentionRetrying"
           : line === "failed"
             ? "mentionFailed"
-            : turn.user_root === false
-              ? "budgetAccountTeam"
-              : "budgetAccountUser";
+            : turn.refused_by === "unknown_price_tokens"
+              ? "unknownPriceTokens"
+              : turn.user_root === false
+                ? "budgetAccountTeam"
+                : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,

@@ -486,7 +486,7 @@ export function SlackChannels({
         description={
           <>
             {homeStep ? <p className="m-0">{t("slack.homeStepHint")}</p> : null}
-            {/* A channel's replies follow no session sharing (agent-rbac (b)). */}
+            {/* A channel's replies follow no session sharing. */}
             <p className="m-0">{t("slack.channelsAudience")}</p>
             {switchOff ? <p className="m-0">{t("slack.listenHint")}</p> : null}
           </>

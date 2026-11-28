@@ -100,8 +100,8 @@ const anyOf = (branches: SQL[]): SQL =>
 // and member_teams have ids of their own.
 const managedAgentSession = sql`EXISTS (SELECT 1 FROM ${agentReleases} mar JOIN ${agents} ma ON ma.id = mar.agent_id JOIN ${memberTeams} mt ON mt.id = ma.managing_team_id WHERE mar.id = ${sessions}.agent_release_id AND NOT mt.holds_unassigned)`;
 
-// The viewer is inside the session's agent (agent-rbac (b)): an agent key
-// of that agent, or a person inside it, read at this decision.
+// The viewer is inside the session's agent: an agent key of that agent, or a
+// person inside it, read at this decision.
 function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const keyAgentId = uuidOrNull(viewer.keyAgentId ?? null);
@@ -132,9 +132,9 @@ export const channelKindOf = (conversation: SQL) =>
 
 /**
  * The session the enclosing query reads from `sessions` sits behind a private
- * channel's door (decision 26): its share says so, or its parent conversation
- * is a channel no binding calls public. A kind not known counts as private,
- * so it hides rather than leaks. The one test of it, for every read and act.
+ * channel's door: its share says so, or its parent conversation is a channel no
+ * binding calls public. A kind not known counts as private, so it hides rather
+ * than leaks. The one test of it, for every read and act.
  */
 export const behindPrivateChannel = sql`(coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace') = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
 
@@ -144,9 +144,9 @@ export const behindPrivateChannel = sql`(coalesce((SELECT ${sessionShares.scope}
  * so what a list shows and what a detail answers never disagree.
  *
  * `workspace` reaches every member, save that a session of an agent with a
- * managing team reaches only those inside the agent (agent-rbac (c)). Read
- * at this decision, so a new managing team or a member leaving the team
- * applies to sessions already made.
+ * managing team reaches only those inside the agent. Read at this decision, so
+ * a new managing team or a member leaving the team applies to sessions already
+ * made.
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   const workspaceWide = anyOf([

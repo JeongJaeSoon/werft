@@ -152,9 +152,9 @@ async function takePost(
   judgment: InboundInputReceipt["judgment"] | undefined,
   carried: boolean,
 ): Promise<void> {
-  // A reply held for its work's judgment (`m1_to_task`, v1-b/U1) before
-  // its turn: the turn takes that row, the turn's text, its requester the post's
-  // own in the turn (the turn's for its own post). Any other held row, or one a batch has, stays the buffer's.
+  // A reply held for its work's judgment (`m1_to_task`) before its turn: the
+  // turn takes that row, the turn's text and requester now the post's own in
+  // the turn. Any other held row, or one a batch has, stays the buffer's.
   await tx.execute(sql`
     UPDATE conversation_inputs SET turn_id = ${turnId}::bigint,
       requester_kind = ${requester.kind},

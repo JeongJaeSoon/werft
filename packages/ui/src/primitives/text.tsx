@@ -3,37 +3,36 @@ import type { ComponentProps, JSX } from "react";
 import { cn } from "../foundations/cn.ts";
 import { withLeading } from "./leading.ts";
 
-// Mockup v4's names. Its "body" is 13px, which is Tailwind's `text-control`
-// here: the `text-body` key is v4's 14px section size.
+// "body" here is 13px, which is Tailwind's `text-control`: the `text-body` key
+// is the 14px section size.
 const TEXT_VARIANT = {
-  // `.app`: 13px on a 20px line.
+  // 13px on a 20px line.
   body: { size: "text-control", leading: "leading-5", tone: "text-foreground" },
-  // `.sub` and `.page-desc`.
   sub: {
     size: "text-control",
     leading: "leading-5",
     tone: "text-muted-foreground",
   },
-  // `.meta`: 12px, line 1.5.
+  // 12px, line 1.5.
   meta: {
     size: "text-caption",
     leading: "leading-normal",
     tone: "text-subtle-foreground",
   },
-  // Counts and marks; the line comes from the parent, as in v4.
+  // Counts and marks; the line comes from the parent.
   "2xs": { size: "text-2xs", leading: "", tone: "text-subtle-foreground" },
 } as const;
 
 export type TextProps = ComponentProps<"p"> & {
   readonly as?: "p" | "span" | "div" | undefined;
   readonly variant?: keyof typeof TEXT_VARIANT | undefined;
-  /** v4 `.strong`: 500 in the foreground colour. */
+  /** 500 in the foreground colour. */
   readonly weight?: "medium" | undefined;
-  /** v4 `.mono`: the mono face at 12px, on the variant's line. */
+  /** The mono face at 12px, on the variant's line. */
   readonly mono?: boolean | undefined;
-  /** v4 `.num`: figures of one width, for columns of numbers. */
+  /** Figures of one width, for columns of numbers. */
   readonly numeric?: boolean | undefined;
-  /** v4 `.truncate`: one line, cut with an ellipsis. */
+  /** One line, cut with an ellipsis. */
   readonly truncate?: boolean | undefined;
 };
 

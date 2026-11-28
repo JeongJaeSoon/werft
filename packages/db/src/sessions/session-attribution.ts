@@ -134,8 +134,8 @@ export function createPostgresSessionAttributionStore(
           ? await activeGitHubLink(db, row.workspaceId, row.startedBy)
           : null;
       // The App the primary repository is pinned to, the one that opens its
-      // pull requests (decision D11). A pin whose connection is gone or now
-      // holds another App names none: no other App stands in for it.
+      // pull requests. A pin whose connection is gone or now holds another App
+      // names none: no other App stands in for it.
       let authorApp: { slug: string; apiBase: string } | null = null;
       let authorPinned = false;
       if (row.workspaceId !== null && row.repositoryId !== null) {

@@ -81,7 +81,7 @@ import {
 } from "../i18n/i18n.tsx";
 
 const ICON = "size-3.5 shrink-0";
-// v4 `.key-copy`: 24px, pulled into the meta gaps.
+// 24px, pulled into the meta gaps.
 const KEY_COPY = "-my-1 -mr-1 -ml-1.5 h-6 min-w-6 gap-1 px-1 text-xs";
 
 type IssueRequest = Pick<CreateApiKeyRequest, "kind" | "scopes"> & {

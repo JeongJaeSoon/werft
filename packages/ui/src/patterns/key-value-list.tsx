@@ -16,8 +16,8 @@ export interface KeyValueItem {
 }
 
 /**
- * `list` (mockup v4 `.kv-list`): label left, value right, 4px apart, for a
- * card's summary. `grid` (`.dl`): a 140px label column, for a detail page.
+ * `list`: label left, value right, 4px apart, for a card's summary. `grid`: a
+ * 140px label column, for a detail page.
  */
 type KeyValueListLayout =
   | {
@@ -35,7 +35,7 @@ export type KeyValueListProps = Omit<ComponentProps<"dl">, "children"> &
     readonly items: readonly KeyValueItem[];
   };
 
-/** Labelled values as a `<dl>`, in either of mockup v4's two layouts. */
+/** Labelled values as a `<dl>`, in either of two layouts. */
 export function KeyValueList({
   items,
   variant = "list",

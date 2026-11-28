@@ -104,7 +104,6 @@ jobs:
       - run: npm publish ./pkg/*.tgz
         env:
           # The scope belongs to the Werft-ai organization, and this
-          # repository's token may not write there (design F6, decision
-          # D-7b). If an organization PAT is chosen, a person registers it
-          # and changes this one line.
+          # repository's token may not write there. If an organization PAT is
+          # chosen, a person registers it and changes this one line.
           NODE_AUTH_TOKEN: ${{ github.token }}

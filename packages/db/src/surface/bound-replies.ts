@@ -85,11 +85,10 @@ async function claimHeld(tx: Database, fence: SurfaceInboundFence) {
 }
 
 /**
- * A bound thread's replies once the rollout is on (v1-b/U1) over
- * PostgreSQL. A reply of work going on is held in the buffer for its
- * `m1_to_task` judgment; the turn that takes it then takes the held row.
- * The held row keeps a judgment record until then, ended or not, so M1's
- * batches never take it.
+ * A bound thread's replies once the rollout is on, over PostgreSQL. A reply of
+ * work going on is held in the buffer for its `m1_to_task` judgment; the turn
+ * that takes it then takes the held row. The held row keeps a judgment record
+ * until then, ended or not, so M1's batches never take it.
  */
 export function createPostgresBoundReplyStore(
   db: Database,

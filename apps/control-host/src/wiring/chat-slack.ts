@@ -1,6 +1,6 @@
-// The only place product code reaches the Slack chat adapter (R3). Roles
-// import the factories and their types from here and receive the built
-// services as arguments.
+// The only place product code reaches the Slack chat adapter. Roles import the
+// factories and their types from here and receive the built services as
+// arguments.
 export {
   agentSlackBotToken,
   composeSlackFinalize,

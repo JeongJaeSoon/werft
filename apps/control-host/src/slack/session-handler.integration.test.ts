@@ -7217,6 +7217,29 @@ describe.each(ENGINES)(
       expect((await triesOf(fixture)).at(-1)?.attempt).toBe(6);
     });
 
+    test("a try the month's tokens of unknown price refused says so, and never that a raised limit lifts it", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const turn = await leased();
+      await db
+        .update(schema.conversationTurnPermits)
+        .set({ refusal: "budget", refusedBy: "unknown_price_tokens" })
+        .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
+      await report(turn, { outcome: "failed", reason: "engine_failed" });
+      expect(await endings()).toMatchObject({ budgetRefused: 1, retried: 0 });
+      await endingsPastWait();
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
+      slack.messages.length = 0;
+      await sendOutbox();
+      const texts = postsIn("100.000100").map((post) => post.text);
+      expect(texts).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
+      ]);
+      expect(texts[0]).not.toContain("raises the limit");
+      expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+    });
+
     test("a try that left a Slack row is not tried again: the failure line at once, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));

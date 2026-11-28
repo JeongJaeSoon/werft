@@ -178,12 +178,12 @@ const within = (inner: readonly string[], outer: readonly string[]) => {
 };
 
 /**
- * An admin's delete of one channel conversation's records (C8): the agent's
- * engagement rows in the channel, the channel's summary with its history,
- * the conversation's turns of the conversation runtime, and the agent's
- * buffered messages of the conversation. Sessions, their
- * turns, inputs, events, transcripts and checkpoints stay; so does the
- * conversation row, which takes who and when.
+ * An admin's delete of one channel conversation's records: the agent's
+ * engagement rows in the channel, the channel's summary with its history, the
+ * conversation's turns of the conversation runtime, and the agent's buffered
+ * messages of the conversation. Sessions, their turns, inputs, events,
+ * transcripts and checkpoints stay; so does the conversation row, which takes
+ * who and when.
  *
  * Before anything goes, every message the records name that no turn or web
  * input holds is marked deleted (reason `admin_deleted`): a send or a turn

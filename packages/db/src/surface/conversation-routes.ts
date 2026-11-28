@@ -85,9 +85,9 @@ const handedInput = (route: PendingConversationRoute) => sql`
       AND key = ${route.turnId})`;
 
 /**
- * The task's thread while it is an open task of the turn's own conversation
- * (G3); null otherwise. In a transaction the session row is held against a
- * close until it ends.
+ * The task's thread while it is an open task of the turn's own conversation;
+ * null otherwise. In a transaction the session row is held against a close
+ * until it ends.
  */
 async function openTaskThread(
   executor: Database,
@@ -123,7 +123,7 @@ async function openTaskThread(
       };
 }
 
-// The DM's own person, when the turn's requester is them (v1-b/DM3).
+// The DM's own person, when the turn's requester is them.
 const dmPersonOf = (route: PendingConversationRoute) =>
   route.dm !== null && route.dm.personUserId === route.requesterUserId
     ? route.dm.personUserId
@@ -207,9 +207,9 @@ class BindRefused extends Error {
 }
 
 /**
- * What a mention turn's route_to_task decision reads and writes (v1-b/E4).
- * The thread, the requester, the request and the task are the server's
- * records; the model named the task alone, which is checked again here.
+ * What a mention turn's route_to_task decision reads and writes. The thread,
+ * the requester, the request and the task are the server's records; the model
+ * named the task alone, which is checked again here.
  */
 export function createPostgresConversationRoutes(
   db: Database,
@@ -519,7 +519,7 @@ export function createPostgresConversationRoutes(
             ...(post.link === undefined ? {} : { link_url: post.link }),
           },
           dedupeKey: post.dedupeKey,
-          // The turn's whole set: a delete of any of it stops the line (③).
+          // The turn's whole set: a delete of any of it stops the line.
           sources: route.sources,
           conversationTurnId: route.turnId,
         });

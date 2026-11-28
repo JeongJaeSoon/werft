@@ -187,8 +187,8 @@ egress_proxy_smoke() {
 
 # A published image holds no test source, testkit or demo tool.
 # Two counts: scripts/image-prune.sh's own list run inside the image, and the
-# names the release checklist is written in, spelled out here so a list that
-# is too narrow cannot vouch for itself. Neither may print anything.
+# names a published image must not hold, spelled out here so a list that is
+# too narrow cannot vouch for itself. Neither may print anything.
 assert_published_tree() {
   local image="$1" listed named
   listed="$(docker run --rm --entrypoint sh \
@@ -210,7 +210,7 @@ assert_published_tree "$image"
 
 case "$app" in
   worker|worker-codex)
-    # The ticket's check: the bundled executable resolves and is the version
+    # The bundled executable resolves and is the version
     # the engine pin promises. Also non-root, git, git-lfs and gh present,
     # workspace mount point.
     if [ "$app" = worker ]; then

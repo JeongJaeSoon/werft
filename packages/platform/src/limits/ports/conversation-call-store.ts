@@ -4,6 +4,7 @@ import type {
   ConversationCallClass,
   ConversationCallId,
   ConversationCallKey,
+  ConversationCallRefusedBy,
   ConversationId,
   ConversationJudgmentId,
   ConversationKind,
@@ -199,12 +200,7 @@ export type ConversationCallIssueInput = {
 /** What priced a conversation call; no call is given `fallback`. */
 export type ConversationCallPricedBy = Exclude<PricedBy, "fallback">;
 
-/**
- * Why a call's reserve was refused: its account cannot hold it, or the
- * account (with none, the agent) has used its tokens of unknown price this
- * month.
- */
-export type ConversationCallRefusedBy = "budget" | "unknown_price_tokens";
+export type { ConversationCallRefusedBy };
 
 export type ConversationCallIssue =
   | { outcome: "issued"; expiresAt: Date }

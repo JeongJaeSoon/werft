@@ -53,11 +53,11 @@ export function m1ChannelCap(channel: { agentId: SQL; channelId: SQL }): SQL {
 }
 
 /**
- * Writes the waiting judgment of an unmentioned reply, in the transaction
- * that takes it: `m1_to_task` while its session's work is open, `m1` once it
- * is closed (decision 35, `sessionWorkClosed`),
- * `m1_engaged` for one held with no session, or the bound thread's grade
- * a held one names (`heldAs`). A reply already waiting or judged adds none.
+ * Writes the waiting judgment of an unmentioned reply, in the transaction that
+ * takes it: `m1_to_task` while its session's work is open, `m1` once it is
+ * closed (`sessionWorkClosed`), `m1_engaged` for one held with no session, or
+ * the bound thread's grade a held one names (`heldAs`). A reply already waiting
+ * or judged adds none.
  */
 export async function requestReplyJudgment(
   tx: Database,
@@ -71,7 +71,7 @@ export async function requestReplyJudgment(
     inputId: ConversationInputId;
     /** The session the reply became a turn of; none for one held. */
     sessionId: string | null;
-    /** A held reply of a thread bound to work (v1-b/U1). */
+    /** A held reply of a thread bound to work. */
     heldAs?: "m1" | "m1_to_task";
     /** Of one held `m1_to_task`: the session whose work it waits on. */
     workSessionId?: string;

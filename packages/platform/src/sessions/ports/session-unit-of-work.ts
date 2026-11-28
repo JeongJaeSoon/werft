@@ -18,6 +18,7 @@ import type {
   ReceiptRead,
   SessionDetail,
   SessionExtension,
+  SessionRefusedLimit,
   SessionSummary,
   SlackMessageRef,
   SpecSource,
@@ -333,6 +334,9 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it.
   budget_account_refused: BudgetOwnerKind | null;
+  // Which of the session's own limits refused a call at its open since its
+  // last completed turn; null when none did. Never exposed as is.
+  session_limit_refused: SessionRefusedLimit | null;
 };
 
 export interface SessionUnitOfWork {

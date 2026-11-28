@@ -394,9 +394,9 @@ function slackSessionServices(deps: {
 }
 
 /**
- * What a mention turn that decided spawn_task opens (v1-b/E3), or hands to
- * an open task when it decided route_to_task (v1-b/E4): judged again here,
- * as the turn ends, on the Slack subject the mention was judged on.
+ * What a mention turn that decided spawn_task opens, or hands to an open task
+ * when it decided route_to_task: judged again here, as the turn ends, on the
+ * Slack subject the mention was judged on.
  */
 export function slackConversationTasks(deps: {
   db: Database;
@@ -490,9 +490,9 @@ export function slackConversationTasks(deps: {
 }
 
 /**
- * The pass's step that ends mention turns (v1-b/D1) and sets their threads
- * back from "processing", each once: also the one that ends a turn out of
- * time, so the time limit holds as long as the passes run.
+ * The pass's step that ends mention turns and sets their threads back from
+ * "processing", each once: also the one that ends a turn out of time, so the
+ * time limit holds as long as the passes run.
  */
 export function slackMentionTurnEndings(deps: {
   db: Database;

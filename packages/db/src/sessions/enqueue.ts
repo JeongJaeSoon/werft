@@ -24,7 +24,7 @@ function validatePayload(payload: unknown) {
 }
 
 // Runs inside the caller's transaction so input, receipt and queue rows commit
-// together (module-design: queue SQL shares the db transaction handle).
+// together (queue SQL shares the db transaction handle).
 export async function enqueueWithin(
   tx: Database,
   input: EnqueueInput,

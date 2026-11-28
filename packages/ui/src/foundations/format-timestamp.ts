@@ -1,6 +1,6 @@
 /*
  * The zone is fixed to Asia/Seoul — the product is Korean-facing. Swap it for
- * the user's profile timezone when 설정 gains one (I0 설정 화면).
+ * the user's profile timezone when 설정 gains one.
  *
  * The *pattern* is assembled by hand rather than left to `dateStyle: "short"`,
  * which is not stable across platforms: the same instant rendered

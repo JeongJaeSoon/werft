@@ -35,7 +35,7 @@ export function ReceiptLink({
         {children ?? "접수 내역"}
       </span>
       {/* Visible, not hidden: the dot's colour is the same signal, and colour
-          alone is not a signal for everyone (§4·§6). */}
+          alone is not a signal for everyone. */}
       <span className="werft-receipt-link__status">{descriptor.label}</span>
       <span className="werft-visually-hidden">, 접수 번호 </span>
       <span className="werft-receipt-link__id">{receiptId}</span>
