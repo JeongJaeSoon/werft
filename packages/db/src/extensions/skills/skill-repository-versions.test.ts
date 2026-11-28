@@ -856,7 +856,7 @@ describe("a version a person approved on a host from before repositories", () =>
           managerRoles: EXTENSION_MANAGER_ROLES,
         })
       ).outcome;
-    // Version 2 was never judged and is not current; version 1 was judged.
+    // Version 2 stands for one a person approved, and is not current; version 1 is the gate's.
     expect(await pin(two.bundle.id, "required")).toBe("not_approved");
     expect(await pin(two.bundle.id, "forbidden")).toBe("recorded");
     expect(await pin(one.bundle.id, "required")).toBe("recorded");
