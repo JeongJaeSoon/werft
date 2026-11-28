@@ -2,7 +2,7 @@
 
 `packages/db/src/schema.ts`의 표마다 주인 폴더를 하나 적습니다. 주인은 `packages/db/src`의 도메인 폴더이고, 비고 칸의 첫 낱말은 그 폴더가 속한 모듈입니다([모듈 지도](modules.md)).
 
-- 표에 쓰는 것(insert, update, delete, `FOR UPDATE` 잠금)은 주인 폴더만 합니다.
+- 표에 쓰는 것(insert, update, delete, `FOR UPDATE`·`FOR NO KEY UPDATE` 잠금)은 주인 폴더만 합니다.
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
 - `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞추고, 주인이 아닌 폴더의 쓰기와 읽기를 찾습니다. 지금 있는 것은 `tests/table-owners.baseline.ts`에 적혀 있고, 그 목록은 줄어들기만 합니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.

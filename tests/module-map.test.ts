@@ -750,6 +750,9 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/checkpoints/locked.ts":
         "await db.execute(sql`SELECT 1 FROM agents a JOIN sessions s ON true FOR UPDATE OF a`);",
+      // The lock ends the inner query; the outer one and the literal only read.
+      "packages/db/src/checkpoints/nested.ts":
+        "await db.execute(sql`SELECT (SELECT 1 FROM sessions s FOR UPDATE SKIP LOCKED), 'DELETE FROM agents' FROM agents`);",
       "packages/db/src/queries.ts": [
         'import { sessions } from "./schema.ts";',
         "export const all = () => db.select().from(sessions);",
@@ -766,6 +769,7 @@ describe("module map", () => {
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
         "packages/db/src/checkpoints/locked.ts -> agents",
+        "packages/db/src/checkpoints/nested.ts -> sessions",
         "packages/db/src/limits/budget.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
@@ -777,6 +781,8 @@ describe("module map", () => {
       reads: [
         "packages/db/src/checkpoints/locked.ts -> agents",
         "packages/db/src/checkpoints/locked.ts -> sessions",
+        "packages/db/src/checkpoints/nested.ts -> agents",
+        "packages/db/src/checkpoints/nested.ts -> sessions",
         "packages/db/src/limits/budget.ts -> agents",
         "packages/db/src/limits/budget.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
@@ -809,7 +815,7 @@ describe("module map", () => {
         owners,
       ),
     ).toEqual([
-      "packages/db/src/limits/budget.ts -> sessions: writes a table outside its owner folder; call an entrance function in packages/db/src/sessions/index.ts or move the write there",
+      "packages/db/src/limits/budget.ts -> sessions: writes a table outside its owner folder; call an entrance function in packages/db/src/sessions/index.ts (add one if there is none) or move the write there",
       "packages/db/src/limits/old.ts -> agents: tests/table-owners.baseline.ts lists it under reads, the code no longer does it; drop the line",
     ]);
   });

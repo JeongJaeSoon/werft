@@ -204,7 +204,9 @@ function fileTableTouches(
       queried(node.expression.expression, into, depth + 1);
     }
   };
-  const readSql = (sql: string) => {
+  const readSql = (text: string) => {
+    // A comment or a quoted literal is not SQL.
+    const sql = text.replace(/--[^\n]*/g, "").replace(/'(?:[^']|'')*'/g, "''");
     const writes = new Set<string>();
     for (const match of sql.matchAll(
       new RegExp(
@@ -213,12 +215,13 @@ function fileTableTouches(
       ),
     ))
       writes.add(match[1] ?? "");
-    const lock =
-      /\bfor\s+(?:no\s+key\s+)?update\b(?:\s+of\s+([\w\s,."]+))?/i.exec(sql);
-    if (lock) {
-      // A FROM or JOIN table and the alias it goes by, if any.
+    for (const lock of sql.matchAll(
+      /\bfor\s+(?:no\s+key\s+)?update\b(?:\s+of\s+([\w\s,."]+))?/gi,
+    )) {
+      // A FROM or JOIN table of the query the lock ends, and the alias it
+      // goes by: subqueries inside it lock nothing.
       const sources = [
-        ...sql.matchAll(
+        ...lockedQuery(sql, lock.index).matchAll(
           new RegExp(
             `\\b(?:from|join)\\s+${sqlName}(?:\\s+(?:as\\s+)?(\\w+))?`,
             "gi",
@@ -320,6 +323,39 @@ function fileTableTouches(
   return touched;
 }
 
+/**
+ * The query a lock at `at` belongs to: the parenthesised level around it,
+ * with the subqueries inside that level emptied.
+ */
+function lockedQuery(sql: string, at: number): string {
+  let start = 0;
+  for (let i = at - 1, depth = 0; i >= 0; i--) {
+    if (sql[i] === ")") depth++;
+    else if (sql[i] === "(") {
+      if (depth === 0) {
+        start = i + 1;
+        break;
+      }
+      depth--;
+    }
+  }
+  let end = sql.length;
+  for (let i = at, depth = 0; i < sql.length; i++) {
+    if (sql[i] === "(") depth++;
+    else if (sql[i] === ")") {
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+      depth--;
+    }
+  }
+  let query = sql.slice(start, end);
+  for (let flat = query.replace(/\([^()]*\)/g, "()"); flat !== query; )
+    [query, flat] = [flat, flat.replace(/\([^()]*\)/g, "()")];
+  return query;
+}
+
 export type TableTouches = {
   writes: readonly string[];
   reads: readonly string[];
@@ -367,7 +403,7 @@ export function tableTouchProblems(
       if (before.has(pair)) continue;
       const owner = owners.get(pair.split(" -> ")[1] ?? "");
       problems.push(
-        `${pair}: ${kind === "writes" ? "writes" : "reads"} a table outside its owner folder; call an entrance function in ${dbSource}${owner}/index.ts${kind === "writes" ? " or move the write there" : ""}`,
+        `${pair}: ${kind === "writes" ? "writes" : "reads"} a table outside its owner folder; call an entrance function in ${dbSource}${owner}/index.ts (add one if there is none)${kind === "writes" ? " or move the write there" : ""}`,
       );
     }
     for (const pair of before)
