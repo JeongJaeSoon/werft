@@ -1,5 +1,5 @@
 {
-  "id": "6de8804b-cf7d-4d17-ba25-dedebcde3ca1",
+  "id": "6a2543dd-729d-4175-b155-0ca2fb61a090",
   "prevId": "2012eb5e-2196-43b3-9907-067eedf2d56c",
   "version": "7",
   "dialect": "postgresql",
@@ -6108,7 +6108,7 @@
         },
         "conversation_calls_state_check": {
           "name": "conversation_calls_state_check",
-          "value": "\"conversation_calls\".\"state\" IN ('reserved','in_flight','settled','released','resolved')"
+          "value": "\"conversation_calls\".\"state\" IN ('reserved','in_flight','settled','released','resolved','timed_out')"
         },
         "conversation_calls_limits_check": {
           "name": "conversation_calls_limits_check",
@@ -6116,7 +6116,7 @@
         },
         "conversation_calls_state_columns_check": {
           "name": "conversation_calls_state_columns_check",
-          "value": "CASE \"conversation_calls\".\"state\"\n        WHEN 'reserved' THEN \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'in_flight' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'settled' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NOT NULL\n        WHEN 'resolved' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n        ELSE \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n      END"
+          "value": "CASE \"conversation_calls\".\"state\"\n        WHEN 'reserved' THEN \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'in_flight' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'settled' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NOT NULL\n        WHEN 'resolved' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'timed_out' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n        ELSE \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n      END"
         },
         "conversation_calls_settled_check": {
           "name": "conversation_calls_settled_check",
@@ -18627,10 +18627,6 @@
         "skill_git_sources_access_check": {
           "name": "skill_git_sources_access_check",
           "value": "\"skill_git_sources\".\"access\" IN ('installation', 'public')"
-        },
-        "skill_git_sources_repository_sync_check": {
-          "name": "skill_git_sources_repository_sync_check",
-          "value": "\"skill_git_sources\".\"repository_source_id\" IS NULL OR NOT \"skill_git_sources\".\"sync_enabled\""
         },
         "skill_git_sources_auto_approve_check": {
           "name": "skill_git_sources_auto_approve_check",
