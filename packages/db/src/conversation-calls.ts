@@ -899,12 +899,11 @@ export function createPostgresConversationCalls(
           // The admission of the work the reply was held for (its session as
           // the receive path read it; on a record from before that was kept,
           // the thread's latest link by the time it was held), read unlocked:
-          // a close that fails back to open work after this is 94S-2519's,
-          // and a session taking the reply then is refused by its answered
-          // judgment (takeSlackTurnInput). The receive path waits out a
-          // closing, so a close failing back before this leaves the reply to
-          // the work. No session there is closed work, as sessionWorkClosed
-          // reads it.
+          // should a close fail back to open work after this, a session taking
+          // the reply then is refused by its answered judgment
+          // (takeSlackTurnInput). The receive path waits out a closing, so a
+          // close failing back before this leaves the reply to the work. No
+          // session there is closed work, as sessionWorkClosed reads it.
           const workClosed = sql`COALESCE(CASE
             WHEN conversation_judgments.work_session_id IS NOT NULL THEN (
               SELECT s.admission_state FROM sessions s

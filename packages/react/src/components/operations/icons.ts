@@ -1,7 +1,7 @@
 import { createLucideIcon } from "lucide-react";
 
-// The operations design's own nodes (ccdeck-features-design.html), so the
-// finding icons match it stroke for stroke.
+// The operations design's own nodes, so the finding icons match it stroke
+// for stroke.
 
 export const FindingClock = createLucideIcon("finding-clock", [
   ["circle", { cx: "12", cy: "12", r: "10", key: "finding-clock-0" }],

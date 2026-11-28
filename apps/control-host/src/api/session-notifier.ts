@@ -2,9 +2,8 @@ import { lookupEveryTimeStream } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { Client } from "pg";
 
-// The channel the worker gateway (appendEvents) and PostgresQueue.publish
-// raise with the session id as payload, inside the inserting transaction so
-// it is delivered on commit.
+// The channel the writers of new session events raise with the session id as
+// payload, inside the inserting transaction so it is delivered on commit.
 export const SESSION_EVENTS_CHANNEL = "session_events";
 
 export interface SessionEventWakeup {

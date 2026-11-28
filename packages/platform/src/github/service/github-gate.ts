@@ -203,9 +203,9 @@ export function createGitHubGate(deps: {
         : undefined;
       // Another repository is fetched, pushed to, given pull requests and has
       // its CI read; running its workflows and reviews stay with the
-      // session's own. A pull request the session opened there is merged
-      // with both switches on (PM, 94S-2556), judged switches first, then
-      // the repository lists, then the record of who opened it.
+      // session's own. A pull request the session opened there is merged with
+      // both switches on, judged switches first, then the repository lists,
+      // then the record of who opened it.
       const attachedMerge = !own && work.purpose === "merge";
       if (attachedMerge) {
         // Before the switches, as for the session's own repository and the
@@ -643,8 +643,8 @@ const isGitHubCom = (url: string): boolean => {
  * that one, else the first other repository the session may work on. A
  * GitHub Enterprise host is never matched by name, so a same-named
  * repository there cannot stand in for one on github.com. A read may name a
- * repository besides the session's own one (PM, 94S-2465); null for one it
- * may not, which is refused as `repository_not_allowed`.
+ * repository besides the session's own one; null for one it may not, which is
+ * refused as `repository_not_allowed`.
  */
 function namedReadRepositoryOf(
   catalog: SessionCatalog,

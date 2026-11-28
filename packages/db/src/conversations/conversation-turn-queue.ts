@@ -67,8 +67,8 @@ const notTaken = { outcome: "failed", reason: "not_taken" } as const;
 /**
  * How long a turn that ended on spawn_task, or on route_to_task (v1-b/E4),
  * keeps its request for its task's effect: the effect pass's window to try
- * again (Architect, v1-b/E3). Past it the request is let go, and the effect
- * fails without it.
+ * again (v1-b/E3). Past it the request is let go, and the effect fails
+ * without it.
  */
 export const SPAWN_INPUT_KEPT_MS = 60 * 60_000;
 

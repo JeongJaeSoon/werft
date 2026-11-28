@@ -586,7 +586,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "git behind a wrapper's option",
     "env -u X git config core.editor vi",
-    "a wrapper the line does not read",
+    "a git setting",
   ],
   [
     "git in a line that does not split",
@@ -904,14 +904,10 @@ const WIDE: [string, string, string | null][] = [
   [
     "grep behind an env option holding =",
     "env --unset=LANG grep needle README.md",
-    "a wrapper the line does not read",
+    null,
   ],
   ["a look-up of several names", "command -v bash git", null],
-  [
-    "git run by command with a default path",
-    "command -p git log",
-    "a wrapper the line does not read",
-  ],
+  ["git run by command with a default path", "command -p git log", null],
   [
     "a tool by a path that starts with -",
     "env LC_ALL=C -tools/grep -r needle",
@@ -930,7 +926,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a command given as env's option value",
     "env -u command -v git status",
-    "a wrapper the line does not read",
+    null,
   ],
   [
     "a program by a path that looks like an option",
@@ -978,11 +974,7 @@ const WIDE: [string, string, string | null][] = [
     "a wrapper the line does not read",
   ],
   ["a look-up of several names, long", "command -V bash git", null],
-  [
-    "git right after a wrapper's option",
-    "env -i git log",
-    "a wrapper the line does not read",
-  ],
+  ["git right after a wrapper's option", "env -i git log", null],
   ["a message after clustered flags", "git commit -aq -m .claude", null],
   ["a gh body after a flag", "gh pr create --draft --body .claude", null],
   [
@@ -1008,6 +1000,617 @@ const WIDE: [string, string, string | null][] = [
     "a commit message from a heredoc",
     "git add -A && git commit -m \"$(cat <<'EOF'\nfeat: x\nEOF\n)\"",
     null,
+  ],
+  [
+    "a recursive egrep with no tree",
+    "egrep -r x",
+    "a tree the line does not name",
+  ],
+  [
+    "a recursive egrep of the workspace",
+    "egrep -R x .",
+    "a search of the workspace",
+  ],
+  [
+    "a recursive fgrep with no tree",
+    "fgrep -r x",
+    "a tree the line does not name",
+  ],
+  [
+    "a recursive egrep by its path",
+    "/usr/bin/egrep -r x",
+    "a tree the line does not name",
+  ],
+  ["a recursive zgrep", "zgrep -r x", "a tree the line does not name"],
+  ["a recursive zegrep", "zegrep -r x", "a tree the line does not name"],
+  ["a recursive zfgrep", "zfgrep -r x", "a tree the line does not name"],
+  ["a recursive ggrep", "ggrep -r x", "a tree the line does not name"],
+  ["an alias of grep quoted", "'egrep' -r x", "a tree the line does not name"],
+  ["an alias of grep escaped", "\\fgrep -r x", "a tree the line does not name"],
+  ["a process search that ends in grep", "pgrep -af node", "a grep by a name"],
+  [
+    "a file named like an alias of grep",
+    "ls egrep notes/x.pem",
+    "an ask rule names",
+  ],
+  [
+    "an alias of grep behind env and its path",
+    "/usr/bin/env X=1 /bin/fgrep -r x",
+    "a tree the line does not name",
+  ],
+  [
+    "an alias of grep behind a wrapper's option",
+    "env -u X egrep -r x",
+    "a tree the line does not name",
+  ],
+  [
+    "an alias of grep by a path that starts with -",
+    "env X=1 -tools/egrep x",
+    "a wrapper the line does not read",
+  ],
+  [
+    "an alias of grep in a line that does not split",
+    "egrep -r x || true",
+    "a tree the line does not name",
+  ],
+  [
+    "an alias of grep in a quoted script",
+    "bash -c 'fgrep -r x'",
+    "a tree the line does not name",
+  ],
+  [
+    "an alias of grep given a pattern file that is kept",
+    "egrep -rnf.env notes",
+    "goes to a person",
+  ],
+  [
+    "an alias of grep read by the ask rules",
+    "egrep -n 'in .env' notes/sample.txt",
+    "an ask rule names",
+  ],
+  ["a plain egrep after a pipe", "ps aux | egrep -v grep", null],
+  ["a plain egrep of a file", "egrep -rn 'a|b' notes", null],
+  ["a look-up of a grep not known", "command -v pgrep", null],
+  ["a grep not known by its name", "rgrep x notes", "a grep by a name"],
+  [
+    "a grep not known by its path",
+    "/usr/bin/bzgrep x notes/sample.txt",
+    "a grep by a name",
+  ],
+  [
+    "a grep not known behind a setting",
+    "LC_ALL=C ugrep x notes",
+    "a grep by a name",
+  ],
+  [
+    "a grep not known in a line that does not split",
+    "xzgrep x notes || true",
+    "a grep by a name",
+  ],
+  [
+    "a grep not known behind a wrapper's option",
+    "env -u X rgrep x",
+    "a grep by a name",
+  ],
+  [
+    "a program of git's that ends in grep",
+    "/usr/lib/git-core/git-grep x",
+    "a grep by a name",
+  ],
+  [
+    "git by its path reading a kept file",
+    "/usr/bin/git show HEAD:.claude/settings.json",
+    "goes to a person",
+  ],
+  [
+    "git by its path running a program",
+    "/usr/bin/git difftool -x sh",
+    "a git option that runs a program",
+  ],
+  [
+    "gh by its path sending a kept file",
+    "/usr/bin/gh gist create .mcp.json",
+    "goes to a person",
+  ],
+  // Each wrapper is read to the command behind it, which is judged as if it
+  // stood alone; an option not read sends a tool behind it to a person.
+  ["a search behind env", "env -i LC_ALL=C grep -rn x notes", null],
+  ["a recursive egrep behind env", "env -i egrep -r x", "a tree the line"],
+  ["a search behind env -", "env - grep -rn x notes", null],
+  ["git behind env's cluster", "env -iu X git log", null],
+  ["a split git", "env -S'git log -n 1'", null],
+  ["a split search", "env -Sgrep -rn x notes", null],
+  ["a quoted split search", "env -S'grep -rn x notes'", null],
+  ["a quoted split egrep", "env -S'egrep -r x'", "a tree the line"],
+  ["a quoted split search after a flag", "env -iS'grep -rn x notes'", null],
+  [
+    "a script that starts like an option",
+    "find . -exec sh -c '-grep --version' ';'",
+    "a grep by a name",
+  ],
+  [
+    "a split cut short",
+    "env --split='$X -r x'",
+    "a wrapper the line does not read",
+  ],
+  ["a split cut short, read", "env --spl=egrep -r x", "a tree the line"],
+  [
+    "a split script for a shell",
+    "env -S'sh -c :;pgrep'",
+    "a wrapper the line does not read",
+  ],
+  [
+    "a split in a line read as text",
+    "env -S'true # x' | cat",
+    "a wrapper the line does not read",
+  ],
+  [
+    "a program named command looking up",
+    "./command -v grep",
+    "a wrapper the line does not read",
+  ],
+  [
+    "a split value env would expand",
+    "env -S'$X -r x'",
+    "a wrapper the line does not read",
+  ],
+  ["a split egrep", "env -Segrep -r x", "a tree the line does not name"],
+  ["a split egrep, long", "env --split-string=egrep -r x", "a tree the line"],
+  ["a split egrep, apart", "env -S 'egrep -r x'", "a tree the line"],
+  ["a split egrep after a flag", "env -iS'egrep -r x'", "a tree the line"],
+  [
+    "a split setting for git",
+    "env -S'GIT_PAGER=sh git log'",
+    "a setting that may make git or gh run a program",
+  ],
+  [
+    "a split value env reads more of",
+    "env -S'egrep\\_-r x'",
+    "a wrapper the line does not read",
+  ],
+  [
+    "a split value with a variable",
+    "env -S'$X egrep -r x'",
+    "a wrapper the line does not read",
+  ],
+  [
+    "env given a directory",
+    "env -C notes grep -rn x .",
+    "a wrapper the line does not read",
+  ],
+  [
+    "env given another path",
+    "env -P /tmp grep -rn x notes",
+    "a wrapper the line does not read",
+  ],
+  [
+    "a long option cut short to more than one",
+    "watch --no egrep -r x",
+    "a wrapper the line does not read",
+  ],
+  ["work behind env's directory", "env -C notes make", null],
+  ["a search behind nice", "nice -n 5 grep -rn x notes", null],
+  ["a search behind nice, old style", "nice -5 grep -rn x notes", null],
+  ["git behind nice, long", "nice --adjustment=5 git status", null],
+  ["a recursive fgrep behind nice", "nice -n 5 fgrep -r x", "a tree the line"],
+  ["a recursive egrep behind nice", "nice egrep -r x", "a tree the line"],
+  [
+    "git behind nice running a program",
+    "nice git difftool -x sh",
+    "a git option that runs a program",
+  ],
+  [
+    "nice given what is no adjustment",
+    "nice -n x grep -rn x notes",
+    "a wrapper the line does not read",
+  ],
+  ["a search behind timeout", "timeout 5 grep -rn x notes", null],
+  ["git behind timeout's options", "timeout -k 1s -s KILL 5m git status", null],
+  [
+    "a recursive egrep behind timeout",
+    "timeout 5 egrep -r x",
+    "a tree the line",
+  ],
+  [
+    "timeout given what is no duration",
+    "timeout soon grep -rn x notes",
+    "a wrapper the line does not read",
+  ],
+  ["work behind xargs", "git ls-files | xargs wc -l", null],
+  [
+    "a recursive egrep behind xargs",
+    "xargs egrep -r x",
+    "a command given words the line does not show",
+  ],
+  [
+    "a search behind xargs",
+    "git ls-files | xargs grep -n x",
+    "a command given words the line does not show",
+  ],
+  [
+    "git behind xargs",
+    "xargs -n1 git show",
+    "a command given words the line does not show",
+  ],
+  ["a search behind sudo", "sudo -u root grep -rn x notes", "another user"],
+  ["a recursive egrep behind sudo", "sudo egrep -r x", "another user"],
+  [
+    "a setting for git behind sudo",
+    "sudo GIT_PAGER=sh git log",
+    "a command run as another user",
+  ],
+  [
+    "a login shell behind sudo",
+    "sudo -i grep -rn x notes",
+    "a command run as another user",
+  ],
+  [
+    "a directory behind sudo",
+    "sudo -D / grep -rn x notes",
+    "a command run as another user",
+  ],
+  ["a search behind command", "command grep -rn x notes", null],
+  ["a recursive egrep behind command", "command egrep -r x", "a tree the line"],
+  [
+    "a path holding = behind command",
+    "command tools=/egrep -r x",
+    "a tree the line does not name",
+  ],
+  [
+    "a path holding = searching a file",
+    "command tools=/egrep -n x notes",
+    null,
+  ],
+  [
+    "a path holding = behind exec",
+    "exec tools=/fgrep -r x",
+    "a tree the line does not name",
+  ],
+  ["git behind exec", "exec -c git status", null],
+  ["a recursive egrep behind exec", "exec egrep -r x", "a tree the line"],
+  [
+    "exec giving a name",
+    "exec -a x git status",
+    "a wrapper the line does not read",
+  ],
+  ["a search behind stdbuf", "stdbuf -oL grep -rn x notes", null],
+  [
+    "a recursive zgrep behind stdbuf",
+    "stdbuf -oL zgrep -r x",
+    "a tree the line",
+  ],
+  ["git behind stdbuf, long", "stdbuf --output=L git log", null],
+  ["git behind time", "time -p git status", null],
+  [
+    "time writing a file",
+    "time -o notes/t grep -rn x notes",
+    "a wrapper the line does not read",
+  ],
+  ["git behind nohup", "nohup git fetch", null],
+  ["a recursive egrep behind nohup", "nohup egrep -r x", "a tree the line"],
+  [
+    "wrappers in a row",
+    "setsid -w nice -n 5 timeout 5 env -i stdbuf -oL ionice -c3 egrep -r x",
+    "a tree the line does not name",
+  ],
+  [
+    "wrappers in a row searching a file",
+    "setsid nice timeout 5 grep -n x notes",
+    null,
+  ],
+  [
+    "wrappers deeper than read",
+    `${"env ".repeat(17)}git status`,
+    "wrappers deeper than the line is read",
+  ],
+  ["wrappers as deep as read", `${"env ".repeat(16)}git status`, null],
+  [
+    "splits of options deeper than read",
+    `env ${"-S-i ".repeat(16)}git status`,
+    "wrappers deeper than the line is read",
+  ],
+  [
+    "splits of options as deep as read",
+    `env ${"-S-i ".repeat(15)}git status`,
+    null,
+  ],
+  // A name an object has of its own is no wrapper, but one not read.
+  ["a command named like an object's key", "constructor x", null],
+  [
+    "git behind a name an object has",
+    "toString git difftool -x sh",
+    "a wrapper the line does not read",
+  ],
+  ["a proto name", "__proto__ egrep -r x", "a wrapper the line does not read"],
+  [
+    "splits deeper than read",
+    `env ${"-Senv ".repeat(16)}git status`,
+    "wrappers deeper than the line is read",
+  ],
+  // Wrappers added for 94S-2645: each reads, and goes to a person when it
+  // runs a search that would alone.
+  ["git behind ionice", "ionice -c3 git log", null],
+  [
+    "a recursive egrep behind ionice",
+    "ionice -c3 egrep -r x",
+    "a tree the line",
+  ],
+  [
+    "ionice given a process",
+    "ionice -p 1 git log",
+    "a wrapper the line does not read",
+  ],
+  ["git behind setsid", "setsid -w git status", null],
+  ["a recursive egrep behind setsid", "setsid egrep -r x", "a tree the line"],
+  ["git behind chrt", "chrt -b 0 git log", null],
+  ["a recursive egrep behind chrt", "chrt -r 5 egrep -r x", "a tree the line"],
+  [
+    "chrt without a priority",
+    "chrt -o egrep -r x",
+    "a wrapper the line does not read",
+  ],
+  ["git behind taskset", "taskset -c 0-3 git log", null],
+  [
+    "a recursive egrep behind taskset",
+    "taskset 0x3 egrep -r x",
+    "a tree the line",
+  ],
+  [
+    "taskset given a process",
+    "taskset -p 3 1 git log",
+    "a wrapper the line does not read",
+  ],
+  ["git behind unbuffer", "unbuffer -p git log", null],
+  [
+    "a recursive egrep behind unbuffer",
+    "unbuffer egrep -r x",
+    "a tree the line",
+  ],
+  ["git behind flock", "flock -w 5 notes/l git log", null],
+  [
+    "a recursive egrep behind flock",
+    "flock notes/l egrep -r x",
+    "a tree the line",
+  ],
+  ["git in flock's script", "flock notes/l -c 'git status'", null],
+  ["git in flock's long script", "flock notes/l --command 'git status'", null],
+  [
+    "a recursive egrep in flock's long script",
+    "flock notes/l --command 'egrep -r x'",
+    "a tree the line",
+  ],
+  [
+    "a recursive egrep in flock's script",
+    "flock notes/l -c 'egrep -r x'",
+    "a tree the line",
+  ],
+  [
+    "a shell mark in flock's script",
+    "flock notes/l -c 'git log; rm x'",
+    "a wrapper the line does not read",
+  ],
+  ["git behind watch", "watch -n 5 git status", null],
+  // Only nice's adjustment is a whole number.
+  ["git behind watch every half second", "watch -n 0.5 git status", null],
+  ["git behind watch's long interval", "watch --interval 0.5 git status", null],
+  ["git behind ionice's level", "ionice -c2 -n 4 git log", null],
+  ["a recursive egrep behind watch", "watch egrep -r x", "a tree the line"],
+  // watch gives its words to `sh -c`, which reads the `>` a quote kept.
+  [
+    "a write behind watch",
+    "watch cat '>' .claude/settings.json",
+    "a wrapper the line does not read",
+  ],
+  [
+    "a script behind watch",
+    "watch 'git log'",
+    "a wrapper the line does not read",
+  ],
+  ["git in script's command", "script -qc 'git status' notes/t", null],
+  ["git in script's long command", "script --command='git status'", null],
+  [
+    "a recursive egrep in script's long command",
+    "script --command='egrep -r x'",
+    "a tree the line",
+  ],
+  // The command behind a wrapper moves its shell as it would alone.
+  [
+    "a move back behind script",
+    "script -c 'cd -'",
+    "a place the line does not say",
+  ],
+  [
+    "a move home behind script",
+    "script -c 'cd'",
+    "a place the line does not say",
+  ],
+  [
+    "a move by CDPATH behind script",
+    "script -c 'CDPATH=x cd notes'",
+    "a place the line does not say",
+  ],
+  [
+    "a move out behind flock",
+    "flock notes/l -c 'cd ..'",
+    "outside the workspace",
+  ],
+  [
+    "a recursive egrep in script's command",
+    "script -c 'egrep -r x'",
+    "a tree the line",
+  ],
+  [
+    "a shell mark in script's command",
+    "script -c 'git log > x'",
+    "a wrapper the line does not read",
+  ],
+  [
+    "script without a command",
+    "script notes/t git log",
+    "a wrapper the line does not read",
+  ],
+  // A shell ends a command at a line break, where `env -S` sees a blank.
+  // script takes the last of its commands, and its options anywhere.
+  [
+    "script given two commands",
+    "script -c : --command=cd",
+    "a wrapper the line",
+  ],
+  [
+    "script given two glued commands",
+    "script -c : -ccd notes/t",
+    "a wrapper the line",
+  ],
+  [
+    "script given its command last as sudo",
+    "script -c : --command=sudo",
+    "a wrapper the line",
+  ],
+  [
+    "script with a log option not read",
+    "script -O notes/t -c cd",
+    "a wrapper the line",
+  ],
+  [
+    "script with a long log option not read",
+    "script --log-out=notes/t --command=cd",
+    "a wrapper the line",
+  ],
+  [
+    "script's command after its file",
+    "script notes/t -c cd",
+    "a wrapper the line",
+  ],
+  ["script without a command, to a file", "script notes/t", null],
+  [
+    "flock with an option not read",
+    "flock -u notes/l cd",
+    "a wrapper the line",
+  ],
+  ["watch with an option not read", "watch -Z cd -", "a wrapper the line"],
+  [
+    "a line break in script's command",
+    "script -c 'git log\negrep -r x'",
+    "a wrapper the line does not read",
+  ],
+  [
+    "flock's script and more words",
+    "flock notes/l -c 'git status' egrep -r x",
+    "a wrapper the line does not read",
+  ],
+  // A command not read here may run what it is given.
+  ["git behind a wrapper not known", "strace -f git log", "a wrapper the line"],
+  [
+    "a recursive egrep behind a wrapper not known",
+    "firejail egrep -r x",
+    "a wrapper the line",
+  ],
+  ["git run by find", "find . -exec git log {} +", "a wrapper the line"],
+  ["a script behind a wrapper not known", "strace sh -c 'git status'", null],
+  [
+    "a recursive egrep in a script behind a wrapper not known",
+    "strace sh -c 'egrep -r x'",
+    "a tree the line",
+  ],
+  ["a reader of a file named for grep", "cat notes/grep.txt", null],
+  ["a search for a tool's name", "rg -n 'git push' notes", null],
+  [
+    "a search with a preprocessor",
+    "rg --pre git x notes",
+    "a wrapper the line",
+  ],
+  [
+    "a search with a preprocessor glued",
+    "rg --pre=git x notes",
+    "a wrapper the line",
+  ],
+  ["a pretty search for a tool's name", "rg --pretty git notes", null],
+  [
+    "a search that runs a program for its host name",
+    "rg --hostname-bin=git x notes",
+    "a wrapper the line",
+  ],
+  ["a reader by its path", "./cat egrep -r x", "a wrapper the line"],
+  [
+    "a reader by its path of a file named for grep",
+    "/bin/cat notes/grep.txt",
+    "a wrapper the line",
+  ],
+  ["a lookup of a tool", "which egrep", null],
+  // Mutation X13: a tool in a piece of a word behind an option not read.
+  [
+    "a tool in a script behind an option not read",
+    "env -P /x sh -c 'echo; git push'",
+    "a wrapper the line does not read",
+  ],
+  // A command run as another user goes to a person, whatever it is.
+  ["git as root", "sudo -u root git log", "a command run as another user"],
+  ["a command behind doas", "doas git status", "a command run as another user"],
+  [
+    "a script behind su",
+    "su -c 'git log' root",
+    "a command run as another user",
+  ],
+  ["a command behind pkexec", "pkexec ls", "a command run as another user"],
+  [
+    "a command behind runuser",
+    "runuser -u x -- ls",
+    "a command run as another user",
+  ],
+  [
+    "sudo behind a wrapper",
+    "nice -n 5 sudo ls",
+    "a command run as another user",
+  ],
+  ["sudo by its path", "/usr/bin/sudo ls", "a command run as another user"],
+  ["sudo in capitals", "SUDO ls", "a command run as another user"],
+  [
+    "sudo in a nested shell",
+    "sh -c 'sudo ls'",
+    "a command run as another user",
+  ],
+  [
+    "sudo behind an option not read",
+    "env -C notes sudo ls",
+    "a wrapper the line",
+  ],
+  ["sudo behind xargs", "xargs sudo rm", "a command given words"],
+  ["sudo run by find", "find . -exec sudo rm {} +", "a wrapper the line"],
+  [
+    "sudo in a piece of an option",
+    "strace --exec=sudo ls",
+    "a wrapper the line",
+  ],
+  [
+    "sudo as a program path",
+    "command tools=/sudo ls",
+    "a command run as another user",
+  ],
+  // What a wrapper runs meets the checks of that command alone as well.
+  ["a read outside behind nice", "nice cat ../x", "outside the workspace"],
+  [
+    "an egrep of /dev/null",
+    "egrep x /dev/null",
+    "a path outside the workspace",
+  ],
+  ["a grep of /dev/null behind nice", "nice grep x /dev/null", "outside"],
+  [
+    "gh behind a wrapper sending a kept file",
+    "nice gh issue create -F.mcp.json",
+    "goes to a person",
+  ],
+  // Names are read in any case, and a name that holds grep is not grep.
+  ["a recursive egrep in capitals", "EGREP -r x", "a tree the line"],
+  ["a grep in mixed case", "Grep -rn x notes", null],
+  ["git in capitals running a program", "GIT difftool -x sh", "runs a program"],
+  ["a name that holds grep", "mygrep2 -r x", "a grep by a name"],
+  ["a script named for grep", "egrep.sh -r x", "a grep by a name"],
+  ["a name that holds grep in capitals", "MyGrep x notes", "a grep by a name"],
+  ["a look-up of a name that holds grep", "command -v mygrep2", null],
+  [
+    "a capital wrapper",
+    "NICE -n 5 EGREP -r x",
+    "a tree the line does not name",
   ],
 ];
 
@@ -1917,6 +2520,16 @@ const NARROW: [string, string, string | null][] = [
     "git svn fetch --authors-prog=sh",
     "a git option that runs a program",
   ],
+  ["an alias of grep", "egrep -n x notes/sample.txt", "egrep is not a command"],
+  [
+    "grep by its path",
+    "/usr/bin/grep -n x notes/sample.txt",
+    "is not a command",
+  ],
+  ["git by its path", "/usr/bin/git status", "is not a command"],
+  ["gh by its path", "/usr/bin/gh pr view 1", "is not a command"],
+  // Names are matched as written here: a file named GIT is no git.
+  ["files named like git in capitals", "cat GIT clone", null],
 ];
 
 describe("the wide reading", () => {

@@ -137,6 +137,33 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
         run: bash .github/scripts/test-ops-bundle-plan.sh >>"$GITHUB_OUTPUT"
 
+  # The WERFT_VERSION the publish jobs build every image as, read once per run:
+  # each of their eight legs reading it alone could split one image's two
+  # arches when a lookup fails in one (image-index.sh then refuses the pair).
+  # A main run reads the release it makes as release-detect does
+  # (release-auto.sh image-version), so the digest a release promotes says its
+  # tag; reading none is no failure. Not release-detect itself: when that fails
+  # it must not stop main's chain.
+  image-version:
+    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh image-version
+
   # A main push builds each image once, in publish-main: it pushes, smokes,
   # license-checks and scans the digest main-<12> promotes, and writes the
   # layer cache pull requests read. Here a main push has one stand-in leg
@@ -185,9 +212,9 @@ jobs:
           # Debian fixes rather than the first build's.
           echo "apt-upgrade-key=$(date -u +%F)" >>"$GITHUB_OUTPUT"
 
-      # The first build of a UTC day writes the layer cache; later ones only
-      # read it (.github/scripts/image-cache-to.sh). A failed step writes
-      # nothing and fails nothing.
+      # Whether this build writes the layer cache or only reads it:
+      # .github/scripts/image-cache-to.sh. A failed step writes nothing and
+      # fails nothing.
       - id: cache-to
         name: Layer cache to write
         if: matrix.app != 'none' && github.event_name != 'pull_request'
@@ -370,7 +397,7 @@ jobs:
   # `workflow_dispatch` can name any ref, so the event is checked as well as
   # the ref. The commit must be on main — a tag is not a review.
   publish:
-    needs: [build, supply-chain, tag-conformance]
+    needs: [build, supply-chain, tag-conformance, image-version]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -416,19 +443,25 @@ jobs:
           APP: ${{ matrix.app }}
           ARCH: ${{ matrix.arch }}
           PREFIX: ${{ env.IMAGE_PREFIX }}
+          VERSION: ${{ needs.image-version.outputs.version }}
         run: |
           name="${REGISTRY}/$(echo "$PREFIX" | tr '[:upper:]' '[:lower:]')-${APP}"
           echo "name=${name}" >>"$GITHUB_OUTPUT"
           echo "staging=${name}:staging-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ARCH}" >>"$GITHUB_OUTPUT"
           echo "apt-upgrade-key=$(date -u +%F)" >>"$GITHUB_OUTPUT"
+          if [ -z "$VERSION" ]; then
+            echo "::error::the image-version job gave no version"
+            exit 1
+          fi
+          echo "version=${VERSION}" >>"$GITHUB_OUTPUT"
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The first build of a UTC day writes the layer cache; later ones only
-      # read it (.github/scripts/image-cache-to.sh). A failed step writes
-      # nothing and fails nothing.
+      # Whether this build writes the layer cache or only reads it:
+      # .github/scripts/image-cache-to.sh. A failed step writes nothing and
+      # fails nothing.
       - id: cache-to
         name: Layer cache to write
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -457,7 +490,7 @@ jobs:
             BUN_IMAGE=${{ env.BUN_IMAGE }}
             BUILDKIT_SYNTAX=${{ env.DOCKERFILE_FRONTEND_IMAGE }}
             APT_UPGRADE_KEY=${{ steps.meta.outputs.apt-upgrade-key }}
-            WERFT_VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+            WERFT_VERSION=${{ steps.meta.outputs.version }}
             ${{ matrix.app == 'worker-codex' && 'WORKER_RUNTIME=codex_app_server' || '' }}
       - name: Smoke the pushed digest
         env:
@@ -494,7 +527,21 @@ jobs:
           NAME: ${{ steps.meta.outputs.name }}
           DIGEST: ${{ steps.push.outputs.digest }}
           IMAGE_ID: ${{ steps.push.outputs.imageid }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
+          # The version the pushed digest says, not the one asked for:
+          # release-stage.sh holds a release to it.
+          config="$(docker image inspect --format '{{json .Config}}' "${NAME}@${DIGEST}")"
+          version="$(jq -r '.Labels["org.opencontainers.image.version"] // ""' <<<"$config")"
+          if [ "$version" != "$VERSION" ]; then
+            echo "::error::${APP}-${ARCH}@${DIGEST} is labelled version '${version}', not ${VERSION}"
+            exit 1
+          fi
+          if [ "$APP" = control-host ] &&
+            ! jq -e --arg env "WERFT_VERSION=${VERSION}" '.Env | index($env)' <<<"$config" >/dev/null; then
+            echo "::error::control-host@${DIGEST} does not run as WERFT_VERSION=${VERSION}"
+            exit 1
+          fi
           base="$(sed -n 's/^ARG BUN_IMAGE=//p' "apps/${APP%-codex}/Dockerfile")"
           runtime=null
           if [ "$APP" = worker ] || [ "$APP" = worker-codex ]; then
@@ -515,9 +562,11 @@ jobs:
             --arg digest "$DIGEST" --arg imageId "$IMAGE_ID" \
             --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
             --arg releasedAt "$released_at" --argjson runtime "$runtime" \
+            --arg version "$version" \
             '{app: $app, arch: $arch, image: $name, base: $base, pushed: true,
               promoted: false, digest: $digest, imageId: $imageId, commit: $sha,
-              ref: $ref, releasedAt: $releasedAt, runtime: $runtime}' \
+              ref: $ref, releasedAt: $releasedAt, runtime: $runtime,
+              version: $version}' \
             | tee "arch-staged/${APP}-${ARCH}.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -693,7 +742,7 @@ jobs:
   # needs release-detect: a skipped or failed ancestor skips every job after
   # it (actions/runner#491), and a push's chain must not wait on a release.
   publish-main:
-    needs: [build, supply-chain]
+    needs: [build, supply-chain, image-version]
     if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20

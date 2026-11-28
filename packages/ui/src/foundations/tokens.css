@@ -23,10 +23,10 @@
     color-scheme: light dark;
 
     /*
-     * Greys lean towards blueprint ink (direction B "설계실", owner
-     * 2026-11-15): a white surface, slate-tinted sidebar, lines and text, and
-     * the blue accent unchanged. Every text grey holds 4.5:1 on every surface
-     * and tone background it can sit on (styles.test.ts measures them).
+     * Greys lean towards blueprint ink (direction B "설계실"): a white surface,
+     * slate-tinted sidebar, lines and text, and the blue accent unchanged.
+     * Every text grey holds 4.5:1 on every surface and tone background it can
+     * sit on (styles.test.ts measures them).
      *
      * Console v35: the sidebar sits on `sidebar`, the main column and its
      * cards on one `surface`. A sidebar nav row takes `sidebar-hover` under
@@ -73,9 +73,9 @@
     --werft-color-subtle-foreground: #5c6576;
 
     /*
-     * The single primary action, in the blue of links and checked controls,
-     * not near-black: the console read as black and grey (owner, 2026-10-31).
-     * White holds 4.5:1 on it and on its hover.
+     * The single primary action, in the blue of links and checked controls, not
+     * near-black: the console read as black and grey. White holds 4.5:1 on it
+     * and on its hover.
      */
     --werft-color-accent: #0060d1;
     --werft-color-accent-hover: #0050b0;
@@ -228,7 +228,7 @@
     --werft-size-icon-tile: 1.5rem;
     /*
      * A tile beside two stacked lines (a 20px line, the row line gap, a 16px
-     * line) spans both, so its top and bottom meet theirs (owner, 2026-11-02).
+     * line) spans both, so its top and bottom meet theirs.
      */
     --werft-leading-caption: 1rem;
     --werft-size-tile-two-line: calc(
@@ -270,9 +270,9 @@
     --werft-layout-sidebar-width: 14.75rem;
     /*
      * Table and list rows (console design v30): a row is at least 48px and a
-     * header row 40px. Lines stacked in one cell sit 2px apart. A GridTable
-     * row is denser (owner, 2026-11-16): with a 28px row button it stays at
-     * the 48px floor, so the one-line rows of a table share one height.
+     * header row 40px. Lines stacked in one cell sit 2px apart. A GridTable row
+     * is denser: with a 28px row button it stays at the 48px floor, so the
+     * one-line rows of a table share one height.
      */
     --werft-row-padding-x: var(--werft-space-4);
     --werft-row-padding-y: var(--werft-space-4);

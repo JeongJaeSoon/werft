@@ -69,7 +69,7 @@ function prefixed<T extends Record<string, PgColumn>>(
 // Locks the session and attempt rows and judges the fence on them; an
 // unknown binding is STALE_EPOCH. One statement: the clock is read in the
 // outer SELECT, above the CTE's row lock, so it is taken after any lock wait
-// and judges the rows the lock returned (94S-2244).
+// and judges the rows the lock returned.
 export async function acquireFence(
   tx: Database,
   fence: WorkerFence,

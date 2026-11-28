@@ -7,7 +7,6 @@ export {
   type CatalogConnectionView,
   CatalogCredentialError,
   type CatalogMcpServer,
-  type CatalogMcpServerConfig,
   type CatalogProvider,
   type CatalogProviderConfig,
   type CatalogRepository,
@@ -36,7 +35,6 @@ export {
   modelFamiliesSchema,
   modelMoves,
   modelSuccessor,
-  pinnedMcpTools,
   providerPathAllowed,
   providerUpstreamOf,
   REMOVED_CREDENTIAL_FIELDS,
@@ -74,10 +72,6 @@ export {
   type ClaimCatalog,
   claimCatalogOf,
   type ModelMove,
-  type PlacementRefusal,
   placementRefusal,
-  runnableOfEngine,
-  runtimeShipped,
-  type SessionPlacement,
 } from "./placement.ts";
 export type { ToolCatalogs } from "./tool-names.ts";

@@ -159,9 +159,9 @@ export function useNavGroups(): readonly NavGroup[] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
   const memberManage = useHasPermission("member.manage");
-  // Console v4 navWs: members and settings are the workspace managers'. A
-  // member's own settings open from the account menu; the screens and the
-  // server keep the rights.
+  // Console v4: members and settings are the workspace managers'. A member's
+  // own settings open from the account menu; the screens and the server keep
+  // the rights.
   const workspace: NavItem[] = [
     { to: "/operations", label: "nav.operations", icon: Gauge },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },

@@ -198,9 +198,9 @@ export function assertStartable(
  * instructions come only as the bundle says (the engine's own reading of
  * AGENTS.md is off), so a profile that keeps them out is believed.
  *
- * `config.responseLanguage` is deliberately not used: the owner ruled out
- * appending it to the prompt, and this engine has no setting for it, so a
- * Codex session answers in whatever language the person writes in.
+ * `config.responseLanguage` is deliberately not used: it is not appended to the
+ * prompt, and this engine has no setting for it, so a Codex session answers in
+ * whatever language the person writes in.
  */
 export function developerInstructionsOf(
   start: Pick<RuntimeStart, "bundle">,

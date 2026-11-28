@@ -163,14 +163,14 @@ export function withoutBotMention(text: string, botUserId: string): string {
     .trim();
 }
 
-/** How long a reply of work going on waits for its judgment (PM Q2). */
+/** How long a reply of work going on waits for its judgment. */
 export const SLACK_TASK_REPLY_WAIT_MS = 30_000;
 /** How soon a reply waiting for its judgment is looked at again. */
 export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
 /**
- * How often a mention looks again at work in its thread that is closing,
- * or closed with its link still open (94S-2537, 94S-2506): it waits until
- * the link closes or the close fails, however long the drain takes.
+ * How often a mention looks again at work in its thread that is closing, or
+ * closed with its link still open: it waits until the link closes or the close
+ * fails, however long the drain takes.
  */
 export const SLACK_CLOSED_WORK_MENTION_RECHECK_MS = 5_000;
 
@@ -441,16 +441,15 @@ export function createSlackSessionHandler(
      * What becomes of a person's unmentioned reply in a thread bound to work
      * once the agent's rollout is on (v1-b/U1): `current_path` before then,
      * or where the handling table leaves it to the work; for work done, the
-     * post held for an `m1` judgment whose speak alone answers it (B); for
-     * work going on, `session` once M1 spoke or could not judge it in time
-     * (PM Q2); null: nothing more. A reply still waiting for its judgment
-     * defers the event.
+     * post held for an `m1` judgment whose speak alone answers it (B); for work
+     * going on, `session` once M1 spoke or could not judge it in time; null:
+     * nothing more. A reply still waiting for its judgment defers the event.
      */
     const boundReplyRoute = async (
       sessionId: string,
     ): Promise<BufferedInputReceipt | null | "current_path" | "session"> => {
-      // An unasked turn answered it as a reply held for its work (94S-2506):
-      // no session takes it, whatever the rollout has become since.
+      // An unasked turn answered it as a reply held for its work: no session
+      // takes it, whatever the rollout has become since.
       if (
         await deps.boundReplies.answeredUnasked({
           agentId: agent.agentId,
@@ -609,9 +608,9 @@ export function createSlackSessionHandler(
       });
       if (typeof route === "object") editedText = route.edited;
       if (route === "quiet") return null;
-      // Closed since it was held (94S-2506): as a closed work's reply, it
-      // goes to no session. M1's speak answered it with an unasked turn as
-      // it was written, and a reply M1 could not judge is left.
+      // Closed since it was held: as a closed work's reply, it goes to no
+      // session. M1's speak answered it with an unasked turn as it was written,
+      // and a reply M1 could not judge is left.
       // Closing, the close may fail back to open work, which takes the reply
       // then: it waits the drain out, as a mention does. The work is the one
       // it was held for, whatever the thread is bound to now.
@@ -645,8 +644,8 @@ export function createSlackSessionHandler(
         ) {
           // M1 spoke, but its unasked turn was not made (the work open as
           // it was written, or its write lost to a deadlock), and the work
-          // closed before taking the reply: nothing answers it (94S-2558).
-          // Said per look; the metric counts the post once.
+          // closed before taking the reply: nothing answers it. Said per look;
+          // the metric counts the post once.
           deps.logger.warn("Slack reply M1 spoke to is left unanswered", {
             ...ids,
             session_id: heldWork,
@@ -670,12 +669,12 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * A mention in a thread bound to work that is closed (decision 35) with
-     * its link still open, once the rollout is on (94S-2537, 94S-2506): it
-     * waits out the work's drain (closing) and its link's close, to be the
-     * conversation turn a closed thread's mention is, or the work's turn
-     * again should the close fail. Whoever mentioned is told once a
-     * closing. Returns when the work is open, or the rollout is not on.
+     * A mention in a thread bound to work that is closed (decision 35) with its
+     * link still open, once the rollout is on: it waits out the work's drain
+     * (closing) and its link's close, to be the conversation turn a closed
+     * thread's mention is, or the work's turn again should the close fail.
+     * Whoever mentioned is told once a closing. Returns when the work is open,
+     * or the rollout is not on.
      */
     /**
      * `refused`: the session just refused this mention as closing or
@@ -987,8 +986,8 @@ export function createSlackSessionHandler(
         return false;
       }
       if (stopped.outcome === "nothing_running") {
-        // Nothing to stop (94S-2472): the word is no input, and only whoever
-        // wrote it is told, once per post.
+        // Nothing to stop: the word is no input, and only whoever wrote it is
+        // told, once per post.
         await deps.notices.record({
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,

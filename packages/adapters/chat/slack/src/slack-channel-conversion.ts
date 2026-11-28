@@ -18,10 +18,10 @@ const conversionSchema = z.object({
 /**
  * The `slack` role's handler for a channel made private or public, which
  * Slack tells as a message in it (`channel_convert_to_private`,
- * `channel_convert_to_public`): the channel's binding and its sessions
- * follow the new kind (answer 15, 94S-2001), each session moved with a
- * `share_session` receipt naming the event. The message itself is no one's
- * request and goes no further. Every other event goes to `next`.
+ * `channel_convert_to_public`): the channel's binding and its sessions follow
+ * the new kind, each session moved with a `share_session` receipt naming the
+ * event. The message itself is no one's request and goes no further. Every
+ * other event goes to `next`.
  *
  * Conversions can arrive out of order, so the kind applied is the one Slack
  * reports now, not the one the message names. Without a bot token only a
