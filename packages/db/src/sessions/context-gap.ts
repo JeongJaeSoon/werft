@@ -5,7 +5,6 @@ import {
 import { WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/platform";
 import { and, eq, gt, inArray, isNotNull, max, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { openResumeReceipt } from "../resume-control.ts";
 import {
   checkpoints,
   receipts,
@@ -14,6 +13,7 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
+import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 
 type SessionRow = typeof sessions.$inferSelect;

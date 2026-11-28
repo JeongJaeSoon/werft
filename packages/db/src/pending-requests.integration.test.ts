@@ -28,12 +28,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresDecisionLog } from "./access-control/authz-decisions.ts";
 import { createPostgresPushIntents } from "./action/push-intents.ts";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
-import { createPostgresPushRequests } from "./push-requests.ts";
+import { createPostgresPushRequests } from "./action/push-requests.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
@@ -46,11 +41,17 @@ import {
   turns,
   unassignedSessions,
 } from "./schema.ts";
+import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "./sessions/postgres-unit-of-work.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,
@@ -58,7 +59,6 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

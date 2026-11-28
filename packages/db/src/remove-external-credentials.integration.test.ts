@@ -17,7 +17,6 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresInstallationSettingsStore } from "./installation-settings.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
@@ -30,7 +29,8 @@ import {
   workspaces,
 } from "./schema.ts";
 import { writeSecretInTx } from "./secrets/secret-values.ts";
-import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
+import { createPostgresInstallationSettingsStore } from "./sessions/installation-settings.ts";
+import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;

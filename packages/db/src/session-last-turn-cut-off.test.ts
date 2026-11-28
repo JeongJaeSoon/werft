@@ -13,13 +13,13 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
+import * as schema from "./schema.ts";
+import { sessions, turns } from "./schema.ts";
+import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
-import * as schema from "./schema.ts";
-import { sessions, turns } from "./schema.ts";
+} from "./sessions/postgres-unit-of-work.ts";
 import {
   fixtureRelease,
   TEST_MODEL,

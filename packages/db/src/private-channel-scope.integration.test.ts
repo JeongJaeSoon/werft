@@ -12,13 +12,13 @@ import { sessionVisibleTo } from "./access-control/session-shares.ts";
 import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
-import { createPostgresSessionLinkStore } from "./session-links.ts";
 import {
   channelSessionPlaces,
   lockChannelSessions,
   moveChannelSessionScope,
   readChannelScopePlan,
 } from "./sessions/private-channel-scope.ts";
+import { createPostgresSessionLinkStore } from "./sessions/session-links.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;

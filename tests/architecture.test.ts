@@ -13,7 +13,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { GITHUB_MCP_TOOL_ARGUMENTS } from "@werft-ai/contracts";
 import * as ts from "typescript";
-import { type Baseline, baseline, pathFixed } from "./architecture.baseline.ts";
+import {
+  type Baseline,
+  baseline,
+  dbRootFiles,
+  pathFixed,
+} from "./architecture.baseline.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 import { webUiAllowlist } from "./web-ui-allowlist.ts";
 
@@ -1237,6 +1242,26 @@ async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
   // A pair, not an import statement: a type import and a value import of the
   // same file are one dependency.
   return [...new Set(found)];
+}
+
+/**
+ * Product files directly under packages/db/src that `listed` does not name,
+ * and listed ones that are gone, as paths from the repository root.
+ */
+export async function unlistedDbRootFiles(
+  repo: string,
+  listed: readonly string[],
+): Promise<string[]> {
+  const src = join(repo, "packages", "db", "src");
+  const present = (await productSourcesIn(src))
+    .map((file) => slashed(relative(repo, file)))
+    .filter((path) => !path.slice(`packages/db/src/`.length).includes("/"));
+  return [
+    ...present.filter((path) => !listed.includes(path)),
+    ...listed
+      .filter((path) => !present.includes(path))
+      .map((path) => `${path} (listed, gone)`),
+  ].sort();
 }
 
 /**
@@ -3722,6 +3747,31 @@ describe("architecture", () => {
       "alpha/service.ts -> beta/policy.ts",
       "packages/db/src/alpha/store.ts -> beta/inner.ts",
       "ports/shared.ts -> beta/policy.ts",
+    ]);
+  });
+
+  test("only the files tests/architecture.baseline.ts lists sit directly under packages/db/src, where A2 does not read", async () => {
+    expect(await unlistedDbRootFiles(root, dbRootFiles)).toEqual([]);
+  });
+
+  test("the db top-level check catches an unlisted file and a listed one that is gone, and skips tests and domain folders", async () => {
+    expect(
+      await inFixture(
+        {
+          "packages/db/src/index.ts": stub,
+          "packages/db/src/loose.ts": stub,
+          "packages/db/src/loose.test.ts": stub,
+          "packages/db/src/alpha/store.ts": stub,
+        },
+        (repo) =>
+          unlistedDbRootFiles(repo, [
+            "packages/db/src/index.ts",
+            "packages/db/src/gone.ts",
+          ]),
+      ),
+    ).toEqual([
+      "packages/db/src/gone.ts (listed, gone)",
+      "packages/db/src/loose.ts",
     ]);
   });
 

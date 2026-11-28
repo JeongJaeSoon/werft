@@ -28,7 +28,6 @@ import {
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { openResumeReceipt } from "../resume-control.ts";
 import {
   attempts,
   checkpointBundleVerdicts,
@@ -48,8 +47,9 @@ import {
   recordEvent,
   recordStatus,
 } from "../sessions/index.ts";
+import { openResumeReceipt } from "../sessions/resume-control.ts";
+import { readCheckpointPointer } from "../sessions/worker-unit-of-work.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { readCheckpointPointer } from "../worker-unit-of-work.ts";
 
 /**
  * The checkpoint rows a bundle verdict depends on: its own and those of the

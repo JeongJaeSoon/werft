@@ -7,7 +7,6 @@ import {
   intentNoticeDedupeKey,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { reportsTurns } from "../link-posting.ts";
 import type { Database } from "../queries.ts";
 import {
   pushIntents,
@@ -16,6 +15,7 @@ import {
   slackInstallations,
   slackOutbox,
 } from "../schema.ts";
+import { reportsTurns } from "../surface/link-posting.ts";
 
 /**
  * Writes the `action_notice` row of a push or pull request result in the

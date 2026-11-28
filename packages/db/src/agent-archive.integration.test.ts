@@ -27,8 +27,7 @@ import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts"
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import { agentDeleted, createPostgresAgentStore } from "./agents.ts";
-import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
+import { agentDeleted, createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
 import {
   agentIdentities,
@@ -46,6 +45,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { writeSecretInTx } from "./secrets/secret-values.ts";
+import { createPostgresSessionReader } from "./sessions/postgres-unit-of-work.ts";
 import { createPostgresSlackAppStore } from "./surface/slack-apps.ts";
 import { allowOf } from "./testing/member-manage-allow.ts";
 import {
