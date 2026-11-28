@@ -8,7 +8,7 @@ export const sessionTaskKo = {
     "상한에 닿아서, 활동 없이 {days}일이 지나면 닫혀요.",
   "session.task.limits": "상한 {turns}턴·{hours}시간 · 지금 {used}턴·{worked}",
   "session.task.rule.events":
-    "PR이 병합되면, 또는 열린 PR 없이 병합되지 않고 닫히면 함께 닫혀요.",
+    "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫혀요.",
   "session.task.closed.completed": "작업을 마쳤어요.",
   "session.task.closed.cancelled": "작업을 취소했어요.",
   "session.task.closed.failed": "작업이 실패로 닫혔어요.",
@@ -32,7 +32,7 @@ export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.limits":
     "上限 {turns} ターン・{hours} 時間 ・ 現在 {used} ターン・{worked}",
   "session.task.rule.events":
-    "PR がマージされるか、開いている PR がないままマージされずに閉じられると、あわせて閉じます。",
+    "作業になったあとに PR がマージされるか、マージされずに閉じられて開いている PR がなくなると、あわせて閉じます。",
   "session.task.closed.completed": "作業を終えました。",
   "session.task.closed.cancelled": "作業を取り消しました。",
   "session.task.closed.failed": "作業は失敗として閉じました。",
@@ -58,7 +58,7 @@ export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.limits":
     "Limits {turns} turns · {hours} h — now {used} turns · {worked}",
   "session.task.rule.events":
-    "Closes when a pull request merges, or when its pull requests close unmerged with none left open.",
+    "Closes when a pull request merges after this became a task, or closes unmerged after that with none left open.",
   "session.task.closed.completed": "This task is done.",
   "session.task.closed.cancelled": "This task was cancelled.",
   "session.task.closed.failed": "This task closed as failed.",

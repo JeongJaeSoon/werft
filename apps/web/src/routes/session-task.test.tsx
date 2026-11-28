@@ -87,7 +87,7 @@ describe("a task's closing rules and closed reason", () => {
     expect(box.textContent).toContain("활동 없이 10일이 지나면 닫혀요.");
     expect(box.textContent).toContain("상한 40턴·2시간 · 지금 12턴·35분");
     expect(box.textContent).toContain(
-      "PR이 병합되면, 또는 열린 PR 없이 병합되지 않고 닫히면 함께 닫혀요.",
+      "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫혀요.",
     );
     // Short of its limits, the quiet rule does not apply yet.
     expect(box.textContent).not.toContain("상한에 닿아서");
