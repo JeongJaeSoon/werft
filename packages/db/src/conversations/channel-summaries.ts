@@ -395,8 +395,8 @@ async function resolveSources(
 /**
  * Adds lines to the channel's summary as one version, if it is at
  * `expectedVersion`, in the caller's transaction. Each line's sources are
- * everything its call read, resolved by the server (G8). A line with a
- * source deleted, or edited after the text read, is not added.
+ * everything its call read, resolved by the server. A line with a source
+ * deleted, or edited after the text read, is not added.
  */
 export async function appendChannelSummaryLines(
   tx: Database,
@@ -549,11 +549,10 @@ export type ChannelSummaryHistoryPrune = {
 };
 
 /**
- * Replaces current lines of the channel's summary with one line whose
- * sources are all of theirs (decision 37), as one version, if it is at
- * `expectedVersion`, in the caller's transaction. A line no longer current
- * (folded, reverted, or removed for a deleted or edited source) is
- * `line_not_found`.
+ * Replaces current lines of the channel's summary with one line whose sources
+ * are all of theirs, as one version, if it is at `expectedVersion`, in the
+ * caller's transaction. A line no longer current (folded, reverted, or removed
+ * for a deleted or edited source) is `line_not_found`.
  */
 export async function foldChannelSummaryLines(
   tx: Database,
@@ -659,10 +658,10 @@ export async function releaseChannelSummaryFold(
 class FoldChannelGone extends Error {}
 
 /**
- * Where a fold (a1/J10) holds and writes one channel's summary; it reads
- * it through the context assembler. Its write asks `gateOpen` under the
- * agent's row, then holds the summary's row and asks `channelThere`, as a
- * line's write does; false, it writes nothing.
+ * Where a fold holds and writes one channel's summary; it reads it through the
+ * context assembler. Its write asks `gateOpen` under the agent's row, then
+ * holds the summary's row and asks `channelThere`, as a line's write does;
+ * false, it writes nothing.
  */
 export function createChannelSummaryFoldStore(
   db: Database,

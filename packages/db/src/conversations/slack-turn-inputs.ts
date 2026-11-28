@@ -56,9 +56,9 @@ export async function takeSlackTurnInput(
   ) {
     throw new Error(`turn ${turn.id} has no Slack requester`);
   }
-  // A reply held for its work's judgment (`m1_to_task`, v1-b/U1) before
-  // its turn: the turn takes that row, the turn's text and requester now its
-  // own. Any other held row, or one a batch has, stays the buffer's.
+  // A reply held for its work's judgment (`m1_to_task`) before its turn: the
+  // turn takes that row, the turn's text and requester now its own. Any other
+  // held row, or one a batch has, stays the buffer's.
   await tx.execute(sql`
     UPDATE conversation_inputs SET turn_id = ${turn.id}::bigint,
       requester_kind = ${turn.requester_kind},

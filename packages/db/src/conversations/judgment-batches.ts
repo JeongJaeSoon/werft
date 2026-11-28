@@ -347,7 +347,7 @@ export function createPostgresJudgmentBatchStore(
         return null;
       });
       if (closed?.outcome !== "judging") return closed;
-      // Before the judgment reads its context (a1/J6).
+      // Before the judgment reads its context.
       return {
         ...closed,
         batch: {

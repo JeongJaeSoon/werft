@@ -251,9 +251,9 @@ function TeamPage({ id }: { readonly id: string }) {
   // A team's own members read it; only managers see what changes it.
   const manages = useHasPermission("team.manage");
   if (team.isPending) return <StatusScreen kind="loading" />;
-  // Inside the 팀 tab (v3 M-03): the page head stays 구성원 and the team's
-  // name heads the tab. The way back is the 팀 tab above, which stays current
-  // on a team's address, or the browser's back.
+  // Inside the 팀 tab: the page head stays 구성원 and the team's name heads the
+  // tab. The way back is the 팀 tab above, which stays current on a team's
+  // address, or the browser's back.
   return (
     <div className="flex flex-col gap-[var(--werft-space-section)]">
       <div className="flex min-w-0 items-center gap-1">
@@ -579,8 +579,8 @@ function TeamMembers({
   const [roleFilter, setRoleFilter] = useState<TeamRoleFilter>("all");
   const search = useRef<HTMLInputElement>(null);
 
-  // A lead administers every agent the team manages from the next request on
-  // (agent-rbac (d)), so promotion asks first; demotion does not.
+  // A lead administers every agent the team manages from the next request on,
+  // so promotion asks first; demotion does not.
   const changeRole = useMutation<
     TeamChangeResponse,
     ApiError,

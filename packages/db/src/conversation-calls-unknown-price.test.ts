@@ -535,10 +535,16 @@ describe("a conversation turn's calls on the limit on tokens of unknown price", 
       by: "unknown_price_tokens",
     });
     const [permit] = await db
-      .select({ refusal: conversationTurnPermits.refusal })
+      .select({
+        refusal: conversationTurnPermits.refusal,
+        refusedBy: conversationTurnPermits.refusedBy,
+      })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
-    expect(permit?.refusal).toBe("budget");
+    expect(permit).toEqual({
+      refusal: "budget",
+      refusedBy: "unknown_price_tokens",
+    });
     expect(await callCount()).toBe(2);
     // The account's month, not the turn: the next turn starts refused, a
     // priced one too.
@@ -550,6 +556,29 @@ describe("a conversation turn's calls on the limit on tokens of unknown price", 
     });
     // Under a higher limit the priced turn's call is granted as before.
     expect((await priced.call(5_000_000)).outcome).toBe("ok");
+  });
+
+  test("a turn's call its account's own limit refused keeps that beside the budget refusal", async () => {
+    const { agentId, teamId, conversationId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: 0.000001, tokens: null },
+    );
+    const turn = await permitOf(agentId, conversationId, PRICED);
+    expect(await turn.call(5_000_000)).toMatchObject({
+      outcome: "refused",
+      by: "budget",
+    });
+    const [permit] = await db
+      .select({
+        refusal: conversationTurnPermits.refusal,
+        refusedBy: conversationTurnPermits.refusedBy,
+      })
+      .from(conversationTurnPermits)
+      .where(eq(conversationTurnPermits.turnId, turn.turnId));
+    expect(permit).toEqual({ refusal: "budget", refusedBy: "budget" });
   });
 
   test("a priced turn on an account with no tokens of unknown price is granted as before, however low the limit", async () => {

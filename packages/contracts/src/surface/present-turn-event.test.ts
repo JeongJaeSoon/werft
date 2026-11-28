@@ -355,6 +355,29 @@ describe("presentTurnEvent", () => {
     ).not.toContainEqual({ key: "session.event.error.budgetAccountUser" });
   });
 
+  test("a session's own limit's refusal names the limit by key; an unknown one keeps its text", () => {
+    const refused = (session_limit: string) => ({
+      code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+      message: "refused",
+      session_limit,
+    });
+    for (const [limit, key] of [
+      ["spend", "session.event.error.sessionSpend"],
+      ["unknown_price_tokens", "session.event.error.sessionUnknownPriceTokens"],
+    ] as const) {
+      expect(
+        presentTurnEvent({ event: "error", data: refused(limit) }),
+      ).toEqual({
+        label: { key: "session.event.kind.error" },
+        summary: [{ key }],
+        error: true,
+      });
+    }
+    expect(
+      presentTurnEvent({ event: "error", data: refused("later") }).summary,
+    ).toEqual([{ text: "refused" }]);
+  });
+
   test("an attempt cut for a removed model says so by key, other errors keep their text", () => {
     const cut = {
       code: contracts.MODEL_NOT_ALLOWED_EVENT_CODE,

@@ -25,8 +25,7 @@ export interface DestructiveActionDialogProps {
 
 /**
  * Archiving, deleting and other actions too heavy for one click. Typing the
- * name is the gate (§3 에이전트 카드 "이름 입력 확인"); everything else is
- * `ConfirmDialog`.
+ * name is the gate; everything else is `ConfirmDialog`.
  */
 export function DestructiveActionDialog({
   open,

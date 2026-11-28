@@ -1,6 +1,6 @@
 /*
- * The single source of design tokens (02 UX 설계 §6). Light is the default and
- * dark is derived here; no other file in the repo may define a colour.
+ * The single source of design tokens. Light is the default and dark is derived
+ * here; no other file in the repo may define a colour.
  *
  * Tokens are plain custom properties under `--werft-*` rather than a Tailwind 4
  * `@theme` block, because `@theme` only survives Tailwind's compiler and this
@@ -23,14 +23,14 @@
     color-scheme: light dark;
 
     /*
-     * Greys lean towards blueprint ink (direction B "설계실"): a white surface,
-     * slate-tinted sidebar, lines and text, and the blue accent unchanged.
-     * Every text grey holds 4.5:1 on every surface and tone background it can
-     * sit on (styles.test.ts measures them).
+     * Greys lean towards blueprint ink: a white surface, slate-tinted sidebar,
+     * lines and text, and the blue accent unchanged. Every text grey holds
+     * 4.5:1 on every surface and tone background it can sit on (styles.test.ts
+     * measures them).
      *
-     * Console v35: the sidebar sits on `sidebar`, the main column and its
-     * cards on one `surface`. A sidebar nav row takes `sidebar-hover` under
-     * the pointer and `sidebar-accent` when it is the current page.
+     * The sidebar sits on `sidebar`, the main column and its cards on one
+     * `surface`. A sidebar nav row takes `sidebar-hover` under the pointer and
+     * `sidebar-selected` when it is the current page.
      */
     --werft-color-sidebar: #f5f7fa;
     --werft-color-sidebar-hover: #edf0f5;
@@ -68,7 +68,7 @@
     --werft-color-border-input: #cdd3dd;
     --werft-color-foreground: #111827;
     --werft-color-muted-foreground: #454f60;
-    /* The faintest text (v35 text-3), still 4.5:1 on sidebar and surface
+    /* The faintest text, still 4.5:1 on sidebar and surface
      and on the selected row (sidebar-accent, 4.78:1). */
     --werft-color-subtle-foreground: #5c6576;
 
@@ -82,8 +82,8 @@
     --werft-color-accent-foreground: #ffffff;
     /*
      * Icon tiles: one quiet ink tile for every card and section mark, so the
-     * session status dot stays the only small colour on a page (direction B).
-     * The glyph holds 3:1 on the tile (WCAG 1.4.11).
+     * session status dot stays the only small colour on a page. The glyph holds
+     * 3:1 on the tile (WCAG 1.4.11).
      */
     --werft-color-tile: #e4e8ef;
     --werft-color-tile-foreground: #454f60;
@@ -100,15 +100,15 @@
      every surface while control edges (border-input) are lighter. */
     --werft-color-control-unchecked: #838a97;
     /*
-     * A filled destructive button, white text on red, the same in dark: v4's
-     * dark #e5484d holds white at only 3.9:1.
+     * A filled destructive button, white text on red, the same in dark: a
+     * lighter dark red such as #e5484d holds white at only 3.9:1.
      */
     --werft-color-destructive-solid: #c4282d;
     --werft-color-destructive-foreground: #ffffff;
 
     /*
-     * Status dots, one per session state (v4). Only the dot is coloured; the
-     * label beside it keeps the text colour. 3:1 on surface as a graphic.
+     * Status dots, one per session state. Only the dot is coloured; the label
+     * beside it keeps the text colour. 3:1 on surface as a graphic.
      */
     --werft-color-status-dot-wait: #9a4f00;
     --werft-color-status-dot-run: #0060d1;
@@ -186,8 +186,8 @@
       "Pretendard Variable", monospace;
 
     /*
-     * Console v35 sizes only: 12 meta, 13 body, 14 section, 20 page title,
-     * 24 figures. v4 adds 11 for counts, avatars and kbd.
+     * These sizes only: 11 counts and avatars, 12 meta, 13 body, 14 section, 20
+     * page title, 24 figures.
      */
     --werft-text-2xs: 0.6875rem;
     --werft-text-xs: 0.75rem;
@@ -203,7 +203,7 @@
     --werft-weight-regular: 400;
     --werft-weight-medium: 500;
 
-    /* Spacing — 4, 8, 12, 16, 24 and 32 only (console v35). */
+    /* Spacing — 4, 8, 12, 16, 24 and 32 only. */
     --werft-space-0: 0;
     --werft-space-1: 0.25rem;
     --werft-space-2: 0.5rem;
@@ -255,8 +255,8 @@
     --werft-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
     /*
-     * Layout: every page's column grows to --werft-w-page and centres
-     * (V4-PAGE-FRAME), settings pages included.
+     * Layout: every page's column grows to --werft-w-page and centres, settings
+     * pages included.
      */
     --werft-w-page: 101.25rem;
     --werft-w-wide: 75rem;
@@ -265,14 +265,14 @@
     --werft-topbar-h: 3.25rem;
     /* What the console shell shows between the top bar and the page, measured. */
     --werft-shell-notice-h: 0px;
-    /* The 768px reading column of 02 UX 설계 §6. */
+    /* The 768px reading column. */
     --werft-layout-reading-width: 48rem;
     --werft-layout-sidebar-width: 14.75rem;
     /*
-     * Table and list rows (console design v30): a row is at least 48px and a
-     * header row 40px. Lines stacked in one cell sit 2px apart. A GridTable row
-     * is denser: with a 28px row button it stays at the 48px floor, so the
-     * one-line rows of a table share one height.
+     * Table and list rows: a row is at least 48px and a header row 40px. Lines
+     * stacked in one cell sit 2px apart. A GridTable row is denser: with a 28px
+     * row button it stays at the 48px floor, so the one-line rows of a table
+     * share one height.
      */
     --werft-row-padding-x: var(--werft-space-4);
     --werft-row-padding-y: var(--werft-space-4);

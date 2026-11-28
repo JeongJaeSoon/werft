@@ -13,6 +13,8 @@ import {
   budgetAccountRefused,
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
+  sessionLimitRefused,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
@@ -518,5 +520,115 @@ describe("budgetAccountRefused", () => {
       payload: { code: "BUDGET_EXCEEDED", message: "no owner" },
     });
     expect(await budgetAccountRefused(db, who.sessionId)).toBeNull();
+  });
+});
+
+describe("a session's own limit refusing a call at its open", () => {
+  test("names the limit on the turn the call was chosen for, once, and is no account's refusal", async () => {
+    const who = await threaded();
+    const first = await who.run();
+    const record = (limit: "spend" | "unknown_price_tokens") =>
+      recordSessionLimitRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        turnId: "1",
+        limit,
+      });
+    expect(await record("unknown_price_tokens")).toBe("recorded");
+    // The engine retrying the refused call within the same turn.
+    expect(await record("unknown_price_tokens")).toBe("recorded_before");
+    const recorded = await refusalEvents(who.sessionId);
+    expect(recorded).toEqual([
+      {
+        turnId: first,
+        payload: {
+          code: "BUDGET_EXCEEDED",
+          message:
+            "The session's tokens of unknown price reached their limit, so the model was not called",
+          session_limit: "unknown_price_tokens",
+        },
+      },
+    ]);
+    expect(
+      sessionEventPayloadSchema.safeParse({
+        event: "error",
+        data: recorded[0]?.payload,
+      }).success,
+    ).toBe(true);
+    expect(await sessionLimitRefused(db, who.sessionId)).toBe(
+      "unknown_price_tokens",
+    );
+    // Neither the session's attention nor its thread reads it as an
+    // account's.
+    expect(await budgetAccountRefused(db, who.sessionId)).toBeNull();
+    await db.update(turns).set({ status: "failed" }).where(eq(turns.id, first));
+    expect(await owed(who.sessionId)).toMatchObject([
+      { state: "failed", budgetRefusal: null },
+    ]);
+  });
+
+  test("is told until a turn of the session completes after it, the latest limit first", async () => {
+    const who = await threaded({ link: false });
+    expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();
+    const refused = await who.run();
+    await recordSessionLimitRefusal(db, {
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      turnId: "1",
+      limit: "spend",
+    });
+    expect(await sessionLimitRefused(db, who.sessionId)).toBe("spend");
+    await db
+      .update(turns)
+      .set({ status: "failed" })
+      .where(eq(turns.id, refused));
+    const next = await who.run();
+    await recordSessionLimitRefusal(db, {
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      turnId: "2",
+      limit: "unknown_price_tokens",
+    });
+    expect(await sessionLimitRefused(db, who.sessionId)).toBe(
+      "unknown_price_tokens",
+    );
+    await db.insert(events).values({
+      sessionId: who.sessionId,
+      type: "assistant",
+      payload: { type: "assistant" },
+      turnId: next,
+    });
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.id, next));
+    expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();
+  });
+
+  test("a refusal on no turn after a turn completes is a new one for the same attempt", async () => {
+    const who = await threaded({ link: false });
+    const record = (limit: "spend" | "unknown_price_tokens") =>
+      recordSessionLimitRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        turnId: null,
+        limit,
+      });
+    expect(await record("unknown_price_tokens")).toBe("recorded");
+    expect(await record("unknown_price_tokens")).toBe("recorded_before");
+    const done = await who.run();
+    await db.insert(events).values({
+      sessionId: who.sessionId,
+      type: "assistant",
+      payload: { type: "assistant" },
+      turnId: done,
+    });
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.id, done));
+    expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();
+    expect(await record("spend")).toBe("recorded");
+    expect(await sessionLimitRefused(db, who.sessionId)).toBe("spend");
   });
 });

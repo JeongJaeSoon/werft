@@ -5,6 +5,7 @@ import {
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationCallClass,
   type ConversationCallId,
+  type ConversationCallRefusedBy,
   type ConversationId,
   type ConversationKind,
   type ConversationTopicId,
@@ -1106,8 +1107,14 @@ export function createPostgresConversationCalls(
             .where(eq(conversations.id, permit.conversationId));
           if (!conversation) return { outcome: "invalid_token" };
           await lockBudgetCall(tx, input.callId);
-          const refuse = (refusal: ConversationTurnCallRefusal) =>
-            tx.update(p).set({ refusal }).where(eq(p.turnId, permit.turnId));
+          const refuse = (
+            refusal: ConversationTurnCallRefusal,
+            refusedBy: ConversationCallRefusedBy | null = null,
+          ) =>
+            tx
+              .update(p)
+              .set({ refusal, refusedBy })
+              .where(eq(p.turnId, permit.turnId));
           const limited = await holdConversationCallLimitsIn(tx, {
             workspaceId: permit.workspaceId,
             agentId: permit.agentId,
@@ -1163,8 +1170,9 @@ export function createPostgresConversationCalls(
           );
           if (reserved.outcome === "refused") {
             // Kept as a budget refusal: the permit's refusal values are
-            // what an older image reads and its CHECK holds.
-            await refuse("budget");
+            // what an older image reads and its CHECK holds. What refused
+            // it goes beside, for the thread's notice and the turn list.
+            await refuse("budget", reserved.by ?? "budget");
             return {
               outcome: "refused",
               turnId: permit.turnId,

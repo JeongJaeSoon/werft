@@ -242,10 +242,10 @@ async function unlink(
 }
 
 /**
- * Who the external account is now (design A.7): link, then user, then
- * membership, each read at the time of the call. The Slack channel calls
- * this for every event it processes, so an input that waited in the inbox
- * while its sender unlinked resolves to no one.
+ * Who the external account is now: link, then user, then membership, each read
+ * at the time of the call. The Slack channel calls this for every event it
+ * processes, so an input that waited in the inbox while its sender unlinked
+ * resolves to no one.
  */
 export async function resolveLinkedSubject(
   db: Database,

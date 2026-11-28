@@ -275,8 +275,8 @@ function usePathname() {
 
 /**
  * What a screen under a sidebar item is called after it, when it is not the
- * item's own list: a session by its title, an agent by its name (console v4
- * crumb). Read from the cache the screen fills, so the bar asks for nothing.
+ * item's own list: a session by its title, an agent by its name. Read from the
+ * cache the screen fills, so the bar asks for nothing.
  */
 function useLeafTitle(pathname: string): string | undefined {
   const { t } = useI18n();
@@ -352,7 +352,7 @@ function PageTrail({
     );
   }
   // The same words as the sidebar item and the page title; a screen under an
-  // item leads with the item, a link back to its list (console v4 `.crumbs`).
+  // item leads with the item, a link back to its list.
   return (
     // Named apart from a page's own breadcrumb under its title.
     <PageBreadcrumb label={t("shell.menuTrail")}>

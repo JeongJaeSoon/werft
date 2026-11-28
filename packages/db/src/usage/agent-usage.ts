@@ -23,11 +23,11 @@ import {
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
-// The edit takes rows in the order the notes' P1.6c gives (see also the list
-// in requester-locks.ts): user → membership → agent → agent_usage → admin rows
-// → every team it reads (id order) → relation rows → the actor's member rows.
-// A team's archive takes agent_usage before the team, so the two meet in that
-// order and one waits for the other.
+// The edit takes rows in this order (see also the list in requester-locks.ts):
+// user → membership → agent → agent_usage → admin rows → every team it reads
+// (id order) → relation rows → the actor's member rows. A team's archive takes
+// agent_usage before the team, so the two meet in that order and one waits for
+// the other.
 
 type Reader = Pick<Database, "select">;
 
@@ -38,15 +38,14 @@ type Lockable<R> = PromiseLike<R> & {
 const MANAGERS: readonly string[] = WORKSPACE_MANAGER_ROLES;
 
 /**
- * Whether `who` may use the agent, as of this read, or as of these locks.
- * One function for both so the policy's answer and the store's
- * re-decision cannot differ. With `lock`, rows are taken FOR SHARE in the
- * order of the notes' P1.6c, in one pass and never through another helper:
- * agent → agent_usage → admin rows → every team it reads (id order) →
- * relation rows → the requester's member rows. The caller holds the user,
- * membership, key and session rows already, which come before the agent.
- * A team's archive and an edit of the usage take the agent_usage row first,
- * so each waits for this transaction or is seen by it.
+ * Whether `who` may use the agent, as of this read, or as of these locks. One
+ * function for both so the policy's answer and the store's re-decision cannot
+ * differ. With `lock`, rows are taken FOR SHARE in this order, in one pass and
+ * never through another helper: agent → agent_usage → admin rows → every team
+ * it reads (id order) → relation rows → the requester's member rows. The caller
+ * holds the user, membership, key and session rows already, which come before
+ * the agent. A team's archive and an edit of the usage take the agent_usage row
+ * first, so each waits for this transaction or is seen by it.
  */
 export async function usageOf(
   tx: Reader,

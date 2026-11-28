@@ -17,8 +17,7 @@
 @source "../../../packages/react/src";
 
 /* Pages centre in what the scrollbar leaves; holding its room keeps every
-   page's edges at the same x whether the page scrolls or not
-   (V4-PAGE-FRAME). */
+   page's edges at the same x whether the page scrolls or not. */
 html {
   scrollbar-gutter: stable;
 }

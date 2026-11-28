@@ -42,15 +42,15 @@ function noticeOf(row: {
 
 /**
  * Takes model notices off people: a release before this one wrote each as a
- * direct message, one row per person told, with the person's Slack user id
- * as the channel (design v3 decision 45). A row still waiting whose session
- * has a thread (`sessionNoticeThread`) goes there, once per notice: the
- * first row of a notice is moved, its copies for other people are deleted.
- * Every other such row is deleted: sent and failed ones, and waiting ones
- * with no thread to go to, whose session's history on the web keeps the same
- * notice as an event. Each row in a transaction of its own; one being sent
- * is left for the next start. Run at each host start, it finds nothing once
- * done, but rows an earlier image beside this one writes.
+ * direct message, one row per person told, with the person's Slack user id as
+ * the channel. A row still waiting whose session has a thread
+ * (`sessionNoticeThread`) goes there, once per notice: the first row of a
+ * notice is moved, its copies for other people are deleted. Every other such
+ * row is deleted: sent and failed ones, and waiting ones with no thread to go
+ * to, whose session's history on the web keeps the same notice as an event.
+ * Each row in a transaction of its own; one being sent is left for the next
+ * start. Run at each host start, it finds nothing once done, but rows an
+ * earlier image beside this one writes.
  */
 export async function moveModelNoticesOffPeople(
   db: Database,
