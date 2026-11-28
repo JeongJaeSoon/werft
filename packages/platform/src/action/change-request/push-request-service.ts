@@ -33,11 +33,10 @@ import {
 } from "./push-decision.ts";
 
 /**
- * Push requests: a human asks for the session's latest checkpoint
- * to be pushed to `agent/<session-id>`, and a holder of sessions:approve other
- * than the key that started the session approves or rejects exactly that
- * commit (GA-8). The push itself is the platform's
- * (push-executor.ts).
+ * Push requests: a human asks for the session's latest checkpoint to be pushed
+ * to `agent/<session-id>`, and a holder of sessions:approve other than the key
+ * that started the session approves or rejects exactly that commit. The push
+ * itself is the platform's (push-executor.ts).
  */
 export function createPushRequestService(deps: {
   authorization: AuthorizationPolicy;

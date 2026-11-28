@@ -130,8 +130,8 @@ export function settled(result: PushWriteResult): PushRequest {
 }
 
 /**
- * The decision side of push requests (GA-8): the verdict the decision check
- * would give now, and the approve or reject that check guards.
+ * The decision side of push requests: the verdict the decision check would give
+ * now, and the approve or reject that check guards.
  */
 export function createPushDecision(deps: {
   authorization: AuthorizationPolicy;

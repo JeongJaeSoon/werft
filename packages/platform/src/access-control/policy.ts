@@ -163,8 +163,8 @@ export type IdentityReading =
       >;
     };
 
-// The first step of a decision: the identity as it stands now, read for every
-// decision and never cached across requests.
+// The identity as it stands now, read for every decision and never cached
+// across requests.
 export interface IdentityReader {
   reread(
     subject: AuthorizationSubject & { principal: AuthenticatedPrincipal },
@@ -198,9 +198,9 @@ export interface AgentAuthority {
     userId: string,
   ): Promise<boolean>;
   /**
-   * A live member who is a workspace manager, administers the agent, or is
-   * a live member of its live managing team (agent-rbac (b), "inside").
-   * Without it nobody is inside but managers and the agent's admins.
+   * A live member who is a workspace manager, administers the agent, or is a
+   * live member of its live managing team ("inside"). Without it nobody is
+   * inside but managers and the agent's admins.
    */
   isInside?(
     workspaceId: string,
@@ -466,8 +466,7 @@ export function scopeOf(action: AuthorizationAction): SessionScope | undefined {
   return action === "session.rename" ? "sessions:write" : ACTION_SCOPES[action];
 }
 
-// The workspace and agent actions. An API key never holds one of these,
-// whatever its scopes.
+// An API key never holds one of these, whatever its scopes.
 export const MANAGEMENT_ROLES: Partial<
   Record<AuthorizationAction, readonly WorkspaceRole[]>
 > = {
@@ -1146,8 +1145,8 @@ export function createAuthorizationPolicy(
         return ["role", scopes];
       }
     } else if (AGENT_READ_ACTIONS.has(action)) {
-      // A person, or a personal key as its creator (agent-rbac (b)); an
-      // agent key reads its own agent's row through session.submit instead.
+      // A person, or a personal key as its creator; an agent key reads its own
+      // agent's row through session.submit instead.
       const reader =
         principal.kind === "user"
           ? { userId: principal.id, role: principal.role }
@@ -1280,10 +1279,10 @@ export function createAuthorizationPolicy(
     if (resource.release_id !== undefined && action !== "session.submit") {
       return ["error", []];
     }
-    // A start on web, api and Slack alike: only those inside the agent run
-    // it (agent-rbac (b)). An agent key is inside its own agent, the only
-    // one the ceiling above lets it reach. A Slack start on an agent with no
-    // release is judged too, so only those inside learn it has none.
+    // A start on web, api and Slack alike: only those inside the agent run it.
+    // An agent key is inside its own agent, the only one the ceiling above lets
+    // it reach. A Slack start on an agent with no release is judged too, so
+    // only those inside learn it has none.
     if (
       (resource.release_id !== undefined ||
         (action === "session.submit" && resource.kind === "surface_binding")) &&
