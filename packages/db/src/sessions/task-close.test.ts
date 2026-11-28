@@ -6,6 +6,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
+import { decideRecoveryAtomic } from "../recovery-control.ts";
 import * as schema from "../schema.ts";
 import {
   events,
@@ -14,6 +15,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresTaskCloses } from "./task-close.ts";
 
@@ -188,9 +190,21 @@ describe("a task's time rules", () => {
   async function quietTask(
     name: string,
     days: number,
-    options: { count?: number; minutes?: number; task?: boolean } = {},
+    options: {
+      count?: number;
+      minutes?: number;
+      task?: boolean;
+      launched?: boolean;
+    } = {},
   ): Promise<string> {
     const { sessionId } = await newPartitionedSession(db, name);
+    if (options.launched === true) {
+      const { executionId } = await launchSession(db, { sessionId });
+      await db
+        .update(sessions)
+        .set({ executionId })
+        .where(eq(sessions.id, sessionId));
+    }
     const at = new Date(Date.now() - days * DAY);
     const minutes = options.minutes ?? 1;
     await db
@@ -409,7 +423,7 @@ describe("a task's time rules", () => {
     });
   });
 
-  test.each(["pausing", "stopping", "resuming", "recovery_required"] as const)(
+  test.each(["pausing", "stopping", "resuming"] as const)(
     "a task %s is left until it settles; once paused, the same rules close it",
     async (state) => {
       const sessionId = await quietTask("1", 15);
@@ -430,6 +444,225 @@ describe("a task's time rules", () => {
       });
     },
   );
+
+  describe("a task left to a recovery decision no person made", () => {
+    /** A quiet task whose one turn stopped `days` ago, its outcome unknown. */
+    async function undecidedTask(
+      name: string,
+      days: number,
+      options: { launched?: boolean } = {},
+    ) {
+      const sessionId = await quietTask(name, days, options);
+      await db
+        .update(sessions)
+        .set({ admissionState: "recovery_required", status: "failed" })
+        .where(eq(sessions.id, sessionId));
+      await db
+        .update(turns)
+        .set({ status: "outcome_unknown", outcomeUnknown: true })
+        .where(eq(turns.sessionId, sessionId));
+      return sessionId;
+    }
+
+    const turnOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ status: turns.status, endedAt: turns.endedAt })
+          .from(turns)
+          .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
+      )[0];
+
+    const systemOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ payload: events.payload })
+          .from(events)
+          .where(eq(events.sessionId, sessionId))
+      )
+        .map(({ payload }) => payload as Record<string, unknown>)
+        .filter(
+          (payload) =>
+            payload.subtype === "recovery_decision" ||
+            payload.subtype === "session_closed" ||
+            payload.admission_state === "closed",
+        )
+        .map(({ subtype, decision, target_turn_id, actor }) => ({
+          subtype,
+          decision,
+          target_turn_id,
+          actor,
+        }));
+
+    test("13 days 23 hours after its turn stopped, it is still open", async () => {
+      const sessionId = await undecidedTask("1", 13 + 23 / 24);
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
+      expect(await taskOf(sessionId)).toEqual({
+        admission: "recovery_required",
+        reason: null,
+      });
+    });
+
+    test("14 days after its turn stopped, the system abandons it and closes it, the turn left unknown and its end kept", async () => {
+      const sessionId = await undecidedTask("1", 14.01);
+      const before = await turnOf(sessionId);
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(1);
+      expect(await taskOf(sessionId)).toEqual({
+        admission: "closed",
+        reason: "abandoned",
+      });
+      expect(await turnOf(sessionId)).toEqual({
+        status: "outcome_unknown",
+        endedAt: before?.endedAt ?? null,
+      });
+      const system = { kind: "system", by: "idle_rule" };
+      expect(await systemOf(sessionId)).toEqual([
+        {
+          subtype: "recovery_decision",
+          decision: "abandon",
+          target_turn_id: "1",
+          actor: system,
+        },
+        {
+          subtype: undefined,
+          decision: undefined,
+          target_turn_id: undefined,
+          actor: system,
+        },
+        {
+          subtype: "session_closed",
+          decision: undefined,
+          target_turn_id: undefined,
+          actor: undefined,
+        },
+      ]);
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
+    });
+
+    test("input queued behind the decision does not hold it open, and the close cancels it", async () => {
+      const sessionId = await undecidedTask("1", 14.01);
+      await db.insert(turns).values({
+        sessionId,
+        sequence: 2,
+        message: "and then?",
+        status: "queued",
+        createdAt: new Date(Date.now() - 15 * DAY),
+      });
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(1);
+      const [queued] = await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+      expect(queued).toEqual({ status: "cancelled" });
+    });
+
+    test.each([
+      ["merged", "completed"],
+      ["closed", "cancelled"],
+    ] as const)(
+      "a pull request %s abandons it as its event and closes it %s",
+      async (state, reason) => {
+        const sessionId = await undecidedTask("1", 1);
+        await pullRequest(sessionId, "7", state);
+        expect(await createPostgresTaskCloses(db).closeOnPullRequests(10)).toBe(
+          1,
+        );
+        expect(await taskOf(sessionId)).toEqual({
+          admission: "closed",
+          reason,
+        });
+        expect((await turnOf(sessionId))?.status).toBe("outcome_unknown");
+        expect((await systemOf(sessionId))[0]).toEqual({
+          subtype: "recovery_decision",
+          decision: "abandon",
+          target_turn_id: "1",
+          actor: { kind: "system", by: "pull_request_event" },
+        });
+      },
+    );
+
+    test("a person's decision within the 14 days wins: nothing resumes, and its clock starts again", async () => {
+      const sessionId = await undecidedTask("1", 13);
+      const [row] = await db
+        .select({ ownerId: sessions.ownerId, revision: sessions.revision })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      const decided = await decideRecoveryAtomic(db, {
+        principal: { ownerId: row?.ownerId ?? "" },
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        decision: {
+          decision: "abandon",
+          expected_revision: row?.revision ?? 0,
+          target_turn_id: "1",
+          reason: "Not worth going on",
+        },
+        now: new Date(),
+      });
+      expect(decided.outcome).toBe("accepted");
+      // Past 14 days from the turn's stop, short of 14 from the decision.
+      await db.execute(sql`
+        UPDATE sessions SET created_at = created_at - interval '2 days'
+        WHERE id = ${sessionId}::uuid`);
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
+      expect(await taskOf(sessionId)).toEqual({
+        admission: "stopped",
+        reason: null,
+      });
+      expect(
+        (
+          await db
+            .select({ status: turns.status })
+            .from(turns)
+            .where(eq(turns.sessionId, sessionId))
+        ).map(({ status }) => status),
+      ).toEqual(["cancelled"]);
+      expect((await systemOf(sessionId)).map(({ actor }) => actor)).toEqual([
+        { owner_id: row?.ownerId },
+      ]);
+    });
+
+    test("one whose exit is not seen yet is left, as a person's abandon is", async () => {
+      const sessionId = await undecidedTask("1", 15, { launched: true });
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
+      expect((await taskOf(sessionId))?.admission).toBe("recovery_required");
+    });
+
+    test("a requester's close still leaves it to a recovery decision", async () => {
+      const sessionId = await undecidedTask("1", 15);
+      const [row] = await db
+        .select({ ownerId: sessions.ownerId })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      expect(
+        await createPostgresTaskCloses(db).close({
+          principal: { ownerId: row?.ownerId ?? "" },
+          sessionId,
+          reason: "completed",
+        }),
+      ).toBe("refused");
+      expect((await taskOf(sessionId))?.admission).toBe("recovery_required");
+    });
+
+    test("one that is no task stays left to a decision however long", async () => {
+      const sessionId = await undecidedTask("1", 60);
+      await db
+        .update(sessions)
+        .set({ taskClosing: null })
+        .where(eq(sessions.id, sessionId));
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
+      expect((await taskOf(sessionId))?.admission).toBe("recovery_required");
+    });
+
+    test("they count in a pass's limit", async () => {
+      await undecidedTask("1", 15);
+      await undecidedTask("2", 15);
+      await quietTask("3", 15);
+      const sweep = createPostgresTaskCloses(db);
+      expect(await sweep.closeOnTimeRules(2)).toBe(2);
+      expect(await sweep.closeOnTimeRules(2)).toBe(1);
+    });
+  });
 });
 
 test("a close of a session no longer there is not_found, not closed work", async () => {

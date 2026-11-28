@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
+  earliestUnknownTurn,
   type IdempotencyScope,
   liveDrainer,
   openControl,
@@ -201,6 +202,10 @@ export function closeAtomic(
     });
     if ("done" in opened) return opened.done;
     const { session, now } = opened;
+    const systemBy =
+      input.by === PULL_REQUEST_EVENT || input.by === IDLE_RULE
+        ? input.by
+        : null;
     switch (session.admissionState) {
       case "active":
       case "paused":
@@ -211,7 +216,16 @@ export function closeAtomic(
         }
         break;
       case "recovery_required":
-        return { outcome: "recovery_required" };
+        // Only a task's own rules close it undecided (systemAbandon); as a
+        // person's abandon, once its exit is seen.
+        if (
+          systemBy === null ||
+          input.taskClosedReason === undefined ||
+          session.executionId !== null
+        ) {
+          return { outcome: "recovery_required" };
+        }
+        break;
       default:
         return { outcome: "rejected", admissionState: session.admissionState };
     }
@@ -261,6 +275,9 @@ export function closeAtomic(
       }
     }
     const into = drainer === undefined ? "closed" : "closing";
+    if (session.admissionState === "recovery_required" && systemBy !== null) {
+      await systemAbandon(tx, sessionId, systemBy, now);
+    }
     await tx
       .update(sessions)
       .set({
@@ -343,5 +360,34 @@ export function closeAtomic(
       receiptId,
     });
     return { outcome: "accepted", response, into };
+  });
+}
+
+/**
+ * The abandon a task's rules record for a session left to a recovery
+ * decision no person made: on its stream only, as the system.
+ * Its unknown turn stays unknown and keeps its end time, the clock the rules
+ * count from; nothing is resumed or deleted.
+ */
+async function systemAbandon(
+  tx: Database,
+  sessionId: string,
+  by: typeof PULL_REQUEST_EVENT | typeof IDLE_RULE,
+  now: Date,
+): Promise<void> {
+  await recordEvent(tx, {
+    sessionId,
+    type: "system",
+    payload: {
+      type: "system",
+      subtype: "recovery_decision",
+      decision: "abandon",
+      target_turn_id: await earliestUnknownTurn(tx, sessionId),
+      evidence_ref: null,
+      reason: "no recovery decision before the task's close",
+      actor: { kind: "system", by },
+    },
+    turnRowId: null,
+    now,
   });
 }

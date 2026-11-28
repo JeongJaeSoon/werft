@@ -9178,6 +9178,35 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     expect(await closeIdle()).toBe(0);
   });
 
+  test("14 days left to a recovery decision no person made: it closes as abandoned, and its last report says no decision came", async () => {
+    const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await db
+      .update(turns)
+      .set({ status: "outcome_unknown", outcomeUnknown: true })
+      .where(eq(turns.sessionId, sessionId));
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "recovery_required",
+        status: "failed",
+        executionId: null,
+      })
+      .where(eq(sessions.id, sessionId));
+    await daysPass(sessionId, 13);
+    expect(await closeIdle()).toBe(0);
+    await daysPass(sessionId, 1);
+    expect(await closeIdle()).toBe(1);
+    expect(await stateOf(sessionId)).toEqual({
+      admission: "closed",
+      reason: "abandoned",
+    });
+    expect(await lastWords()).toEqual([ko.progressUndecided]);
+    const [link] = await db
+      .select({ closedReason: sessionLinks.closedReason })
+      .from(sessionLinks);
+    expect(link).toEqual({ closedReason: "abandoned" });
+  });
+
   test("a reply held for M1's judgment in its thread keeps it open, though no turn took it yet", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
     await daysPass(sessionId, 15);

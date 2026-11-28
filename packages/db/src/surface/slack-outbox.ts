@@ -2102,7 +2102,12 @@ export function createPostgresSlackOutboxStore(
                   WHERE ct.session_id = session_links.session_id
                 ) || CASE sessions.task_closed_reason
                   WHEN 'cancelled' THEN ':cancelled'
-                  WHEN 'abandoned' THEN ':abandoned' ELSE '' END END,
+                  -- An unknown turn left at the close: no recovery was decided.
+                  WHEN 'abandoned' THEN CASE WHEN EXISTS (
+                    SELECT 1 FROM turns ut
+                    WHERE ut.session_id = session_links.session_id
+                      AND ut.status = 'outcome_unknown'
+                  ) THEN ':undecided' ELSE ':abandoned' END ELSE '' END END,
                 -- A worker waiting for room, as the session's wait_reason reads it.
                 (SELECT 'capacity_wait:' || wl.execution_id || ':' || wl.generation
                  FROM worker_launches wl

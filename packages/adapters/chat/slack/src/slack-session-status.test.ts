@@ -188,6 +188,18 @@ describe("slackProgressMessage", () => {
       expect(abandoned.blocks).toEqual([
         { type: "section", text: { type: "mrkdwn", text: abandoned.text } },
       ]);
+      const undecided = slackProgressMessage({
+        locale,
+        state: "closed:3:undecided",
+        startedAt: null,
+        closes,
+      });
+      expect(undecided.text).toBe(
+        SLACK_NOTICE_MESSAGES[locale].progressUndecided,
+      );
+      expect(undecided.blocks).toEqual([
+        { type: "section", text: { type: "mrkdwn", text: undecided.text } },
+      ]);
     }
   });
 
