@@ -59,8 +59,8 @@ export class ProviderLoginError extends Error {
 }
 
 /**
- * What a real sign-in by the account that passed a test would end in
- * (design 6.1), read without making anything.
+ * What a real sign-in by the account that passed a test would end in, read
+ * without making anything.
  */
 function entryOf(
   admission: Admission | null,
@@ -220,7 +220,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
     responseIssuer: string | undefined;
   };
 
-  /** The flow the callback belongs to (design 4.3 step 1). */
+  /** The flow the callback belongs to. */
   const flowOf = (input: CallbackInput, purpose: FlowPurpose): LoginFlow => {
     const flow = sealer.open(input.cookieValue);
     if (flow === null) {

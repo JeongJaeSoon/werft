@@ -217,13 +217,13 @@ export function endConversationTurn(
 }
 
 /**
- * Check spot ② for a conversation turn's decision, with a1/J6's lock and
- * check: the mark lock of every message the turn read, held to the end of
- * the caller's transaction, and whether one was deleted. A turn whose
- * sources overflowed is held to every delete in its channel since it began;
- * one with no channel to hold that to is void. Takes no row lock: a caller
- * locks the turn after, as a delete takes marks before the rows holding
- * them. `sources` is the set as checked, for a caller to see it unchanged.
+ * The check of a conversation turn's decision against deletes: the mark lock of
+ * every message the turn read, held to the end of the caller's transaction, and
+ * whether one was deleted. A turn whose sources overflowed is held to every
+ * delete in its channel since it began; one with no channel to hold that to is
+ * void. Takes no row lock: a caller locks the turn after, as a delete takes
+ * marks before the rows holding them. `sources` is the set as checked, for a
+ * caller to see it unchanged.
  */
 export async function lockedTurnReadDeleted(
   tx: Database,

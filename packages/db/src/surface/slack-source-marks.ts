@@ -75,10 +75,10 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
 } {
   const key = (mark: SlackSourceMark) =>
     sql`${mark.workspaceId}::uuid, ${mark.teamId}, ${mark.channelId}, ${mark.ts}`;
-  // A judgment over the message compares this time with when it read its
-  // input (a1/J6), so it is taken last before the commit, not at the
-  // transaction's start: a mark that waited on a lock is not dated before
-  // a read that could not see it.
+  // A judgment over the message compares this time with when it read its input,
+  // so it is taken last before the commit, not at the transaction's start: a
+  // mark that waited on a lock is not dated before a read that could not see
+  // it.
   const stampedLast = (
     table: "deleted_sources" | "edited_sources",
     mark: SlackSourceMark,
@@ -140,9 +140,9 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
           mark,
           stored === undefined ? undefined : new Date(stored.edited_at),
         );
-        // A buffered message is judged by its latest text, kept only there;
-        // an edit Slack gave with no text leaves none to judge (a1/J6), as a
-        // marked message is never held.
+        // A buffered message is judged by its latest text, kept only there; an
+        // edit Slack gave with no text leaves none to judge, as a marked
+        // message is never held.
         if (stored !== undefined) {
           if (body !== undefined) {
             await editBufferedMessage(tx, { ...mark, body });

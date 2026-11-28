@@ -18,10 +18,10 @@ export const conversationReactionDedupeKey = (target: {
 }) => `reaction:${target.teamId}:${target.channelId}:${target.ts}`;
 
 /**
- * The 👀 of a conversation turn that took the message on (v1-b/E2): a
- * `reaction` outbox row for the message that called the turn, which its
- * engagement names. Which message it is, and whether the app may react, are
- * the server's records, never the model's text.
+ * The 👀 of a conversation turn that took the message on: a `reaction` outbox
+ * row for the message that called the turn, which its engagement names. Which
+ * message it is, and whether the app may react, are the server's records, never
+ * the model's text.
  */
 export function createPostgresConversationReactions(
   db: Database,

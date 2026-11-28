@@ -8,11 +8,11 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
- * Whether `session` (a sessions row) is a standalone session of `person`
- * that their DM with the agent sees as an open task (v1-b/DM3): of the
- * agent's releases, made by the person themselves (never by a key), with no
- * parent conversation and no link ever, not a preview and not
- * ended. Read for the DM's own person alone; a channel turn never reads it.
+ * Whether `session` (a sessions row) is a standalone session of `person` that
+ * their DM with the agent sees as an open task: of the agent's releases, made
+ * by the person themselves (never by a key), with no parent conversation and no
+ * link ever, not a preview and not ended. Read for the DM's own person alone; a
+ * channel turn never reads it.
  */
 export const standaloneTaskOf = (
   session: SQL,
@@ -43,16 +43,15 @@ export const handOffClosing = () =>
   sql`${JSON.stringify(taskClosingSchema.parse(TASK_CLOSING_DEFAULT))}::jsonb`;
 
 /**
- * Brings the closing rules of DM hand-offs (v1-b/DM3) in line with them, at
- * most `limit` sessions each way. A session handed to by an image that did
- * not write them gets them: still open, its open primary link opened by
- * the message of a DM's route_to_task turn that named it and ended. Ended,
- * whatever its effect: the end takes an unused bind back in the same
- * transaction, so a link still there is a kept one (an input went in by
- * it); a bind still in flight writes its own. A session a hand-off was
- * taken back from without them (no parent and no link left) loses them.
- * Neither has an interpretation, which a task opened as one always has,
- * and rules already there stay.
+ * Brings the closing rules of DM hand-offs in line with them, at most `limit`
+ * sessions each way. A session handed to by an image that did not write them
+ * gets them: still open, its open primary link opened by the message of a DM's
+ * route_to_task turn that named it and ended. Ended, whatever its effect: the
+ * end takes an unused bind back in the same transaction, so a link still there
+ * is a kept one (an input went in by it); a bind still in flight writes its
+ * own. A session a hand-off was taken back from without them (no parent and no
+ * link left) loses them. Neither has an interpretation, which a task opened as
+ * one always has, and rules already there stay.
  */
 export async function syncHandOffClosing(
   db: Database,

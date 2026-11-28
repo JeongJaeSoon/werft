@@ -312,11 +312,10 @@ export function createOperatorConversationTurns(deps: {
 }
 
 /**
- * Starts the conversation turn of a person's mention of the agent (v1-b/D1):
- * writes the turn, its permit and the mention's engagement, then queues the
- * turn for the runtime. It does not wait: the Slack role's pass ends it
- * (`endMentionTurns`). Sized as an operator's turn is. Its decision is
- * recorded only.
+ * Starts the conversation turn of a person's mention of the agent: writes the
+ * turn, its permit and the mention's engagement, then queues the turn for the
+ * runtime. It does not wait: the Slack role's pass ends it (`endMentionTurns`).
+ * Sized as an operator's turn is. Its decision is recorded only.
  */
 export function createMentionConversationTurns(deps: {
   calls: Pick<ConversationCalls, "issueMentionTurn" | "endTurn">;
@@ -457,10 +456,10 @@ export function createMentionConversationTurns(deps: {
       return begin(request, { inputId, attempt: 1 }, queuing);
     },
     /**
-     * The next try of a mention turn's input that ended with no decision
-     * (v1-b/F1): the same input id under the next attempt, a permit of its
-     * own, the release and connection the agent has now. `queuing` is the
-     * ending pass's word to the thread, said once the try is written.
+     * The next try of a mention turn's input that ended with no decision: the
+     * same input id under the next attempt, a permit of its own, the release
+     * and connection the agent has now. `queuing` is the ending pass's word to
+     * the thread, said once the try is written.
      */
     async retry(
       turnId: ConversationTurnId,
@@ -484,11 +483,11 @@ export function createMentionConversationTurns(deps: {
 }
 
 /**
- * Starts the agent's unasked turn of an M1 judgment that spoke (v1-b/U1):
- * writes the turn, its permit (root none, the agent's team) and the turn on
- * the judgment, then queues it under the named post's input, attempt 1, so
- * the queue holds one turn of it. It does not wait: the Slack role's pass
- * ends it. Sized as a mention's turn; it may only answer or stay quiet.
+ * Starts the agent's unasked turn of an M1 judgment that spoke: writes the
+ * turn, its permit (root none, the agent's team) and the turn on the judgment,
+ * then queues it under the named post's input, attempt 1, so the queue holds
+ * one turn of it. It does not wait: the Slack role's pass ends it. Sized as a
+ * mention's turn; it may only answer or stay quiet.
  */
 export function createUnsolicitedConversationTurns(deps: {
   calls: Pick<ConversationCalls, "issueUnsolicitedTurn" | "endTurn">;

@@ -250,6 +250,7 @@ test("a conversation turn of a requester kind this release does not know is no m
     ended_at: null,
     state: "decided",
     limit: null,
+    refusal: null,
     requester: { kind: "robot" },
     decision: "no_reply",
     models: [],

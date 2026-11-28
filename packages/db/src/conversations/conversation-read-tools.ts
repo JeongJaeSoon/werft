@@ -180,7 +180,7 @@ export function createPostgresConversationReadToolStore(
       // Each read is a counted tool call, so the sources settle.
       for (let attempt = 0; ; attempt++) {
         const recorded = await db.transaction(async (tx) => {
-          // Check spot ②, its mark locks before any row's.
+          // The deleted-read check, its mark locks before any row's.
           const read = await lockedTurnReadDeleted(tx, turnId);
           // The permit before the turn, as the turn's end takes them.
           await tx.execute(sql`
@@ -359,7 +359,7 @@ export function createPostgresConversationReadToolStore(
         viewer === null
           ? sql`coalesce((SELECT ss.scope FROM session_shares ss WHERE ss.session_id = sessions.id), 'workspace') IN ('workspace', 'private_channel')`
           : sessionVisibleTo(db, viewer);
-      // A DM's person also sees their standalone sessions there (v1-b/DM3).
+      // A DM's person also sees their standalone sessions there.
       const person =
         turn.place.kind === "dm" &&
         turn.requester.kind === "user" &&

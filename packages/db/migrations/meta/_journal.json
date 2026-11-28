@@ -2185,6 +2185,13 @@
       "when": 1795860322859,
       "tag": "0402_workspace_mcp_auth_none",
       "breakpoints": true
+    },
+    {
+      "idx": 403,
+      "version": "7",
+      "when": 1795897333881,
+      "tag": "0403_conversation_turn_refused_by",
+      "breakpoints": true
     }
   ]
 }

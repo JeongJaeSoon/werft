@@ -28,9 +28,8 @@ import { RELEASE_CARD_REFS, SESSION_REFS } from "./release-card-refs.ts";
 // Bindings made from the web or the API. Lock order follows the
 // key store: the actor's membership, the agent, then the credential name.
 
-// Sessions on this agent's releases whose card names the credential and
-// that can still take a turn: until they close they keep what they started
-// with (D11).
+// Sessions on this agent's releases whose card names the credential and that
+// can still take a turn: until they close they keep what they started with.
 function runningSessions(workspaceId: string, agentId: SQL, ref: SQL) {
   return sql<number>`(
     SELECT count(*)::int FROM sessions s

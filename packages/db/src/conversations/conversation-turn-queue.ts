@@ -65,17 +65,16 @@ const told = (payload: unknown) =>
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
 
 /**
- * How long a turn that ended on spawn_task, or on route_to_task (v1-b/E4),
- * keeps its request for its task's effect: the effect pass's window to try
- * again (v1-b/E3). Past it the request is let go, and the effect fails
- * without it.
+ * How long a turn that ended on spawn_task, or on route_to_task, keeps its
+ * request for its task's effect: the effect pass's window to try again. Past it
+ * the request is let go, and the effect fails without it.
  */
 export const SPAWN_INPUT_KEPT_MS = 60 * 60_000;
 
 // A turn ending keeps its sealed input only when what is sealed is the input
-// alone (a lease seals it so; an end before one reseals it right after) and it decided a task with no
-// effect yet, or it is a mention's try with no decision that may be tried
-// again (v1-b/F1), whose next try takes the input from here.
+// alone (a lease seals it so; an end before one reseals it right after) and it
+// decided a task with no effect yet, or it is a mention's try with no decision
+// that may be tried again, whose next try takes the input from here.
 const keepsInput = sql`((${queue.leaseId} IS NOT NULL AND EXISTS (
   SELECT 1 FROM conversation_turns t
   WHERE t.id = ${queue.turnId}

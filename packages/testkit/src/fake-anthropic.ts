@@ -291,9 +291,8 @@ function toResolver(replies: ReplyScript): ReplyResolver {
 /**
  * The auto mode safety check's verdict, allowing every tool call. The Claude
  * engine in auto mode asks the API to run the check with a top-level
- * `safeguards` field and reads this from the reply (the pinned CLI's gateway
- * notes); a reply without it makes the engine refuse the calls the check
- * would judge.
+ * `safeguards` field and reads this from the reply; a reply without it makes
+ * the engine refuse the calls the check would judge.
  */
 function allowAllSafeguards(reply: FakeReply) {
   return [

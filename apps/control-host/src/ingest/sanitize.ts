@@ -39,12 +39,11 @@ export interface SanitizeContext {
   readonly masker: ValueMasker;
 }
 
-// Without content, only keys known to describe the work (not its payload)
-// pass: a list of what to remove can never be complete, since a worker may
-// name its content anything (`output.value`). Values are short for the same
-// reason. This narrows the channel; it cannot close it for a worker that
-// hides text in a `werft.*` value, which the same-session limit in the design
-// (2.2) already accepts.
+// Without content, only keys known to describe the work (not its payload) pass:
+// a list of what to remove can never be complete, since a worker may name its
+// content anything (`output.value`). Values are short for the same reason. This
+// narrows the channel; it cannot close it for a worker that hides text in a
+// `werft.*` value, which the same-session limit already accepts.
 const METADATA_PREFIXES = [
   "werft.",
   "gen_ai.",
