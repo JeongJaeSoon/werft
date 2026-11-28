@@ -724,6 +724,103 @@ describe("a version left waiting by a host from before repositories", () => {
   });
 });
 
+describe("a version a person approved on a host from before repositories", () => {
+  /** Stamps the version as that host's review does: no gate ran. */
+  const approvedByPerson = (userId: string, bundleId: string) =>
+    db
+      .update(extensionBundles)
+      .set({ reviewedBy: userId })
+      .where(eq(extensionBundles.id, bundleId));
+
+  test("comes back as the current version only by this gate's pass", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    await approvedByPerson(ws.owner.userId, one.bundle.id);
+    // Upstream goes back to it and the gate refuses it: version 2 stays.
+    ws.state.secrets = [{ rule: "generic-api-key", path: "x", line: 1 }];
+    expect(await ws.check("First.")).toMatchObject({
+      outcome: "blocked",
+      blocks: [{ rule: "secret" }],
+    });
+    expect(ws.state.gateRuns).toBe(3);
+    expect(await ws.versions()).toMatchObject([
+      { version: 1, review: "approved", current: false },
+      { version: 2, current: true },
+    ]);
+    ws.state.secrets = [];
+    expect(await ws.check("First.")).toMatchObject({
+      outcome: "already_registered",
+      bundle: { id: one.bundle.id, current: true },
+    });
+    expect(ws.state.gateRuns).toBe(4);
+  });
+
+  test("is not what a rejection of the current version falls back to", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.");
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    await approvedByPerson(ws.owner.userId, two.bundle.id);
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: three.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    // Past version 2, to the one the gate approved.
+    expect(await ws.versions()).toMatchObject([
+      { version: 1, review: "approved", current: true },
+      { version: 2, review: "approved", current: false },
+      { version: 3, review: "rejected", current: false },
+    ]);
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+  });
+
+  test("is not made current by a check that read it as the current version, once another has taken its place", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    if (one.outcome !== "registered") throw new Error(one.outcome);
+    await approvedByPerson(ws.owner.userId, one.bundle.id);
+    // Read as the current version, so not judged; then no longer current
+    // when the write comes.
+    ws.state.meanwhile = () => ws.check("Second.", { commit: COMMIT_B });
+    expect(await ws.check("First.")).toEqual({ outcome: "baseline_changed" });
+    expect(await ws.versions()).toMatchObject([
+      { version: 1, review: "approved", current: false },
+      { version: 2, current: true },
+    ]);
+  });
+
+  test("is left as it is while it is the current version", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    if (one.outcome !== "registered") throw new Error(one.outcome);
+    await approvedByPerson(ws.owner.userId, one.bundle.id);
+    expect(await ws.check("First.", { commit: COMMIT_B })).toMatchObject({
+      outcome: "already_registered",
+      bundle: { id: one.bundle.id, current: true },
+    });
+    expect(ws.state.gateRuns).toBe(1);
+    expect(await ws.versions()).toMatchObject([
+      { version: 1, review: "approved", current: true },
+    ]);
+  });
+});
+
 describe("what changed between the gate's answer and the write", () => {
   test("the last approved version: nothing is written, and the next check judges again", async () => {
     const ws = await switchedOn();

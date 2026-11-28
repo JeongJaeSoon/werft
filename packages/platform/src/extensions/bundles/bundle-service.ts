@@ -220,14 +220,18 @@ export function createExtensionBundleService(deps: {
               );
             }
             const { rootFiles, ...approval } = repository;
-            // A version already approved passed the gate of its day and one
-            // a manager rejected or archived stays out: neither is judged
-            // again. One still waiting is, like new content.
+            // A version the gate approved passed it in its day, and one a
+            // manager rejected or archived stays out: neither is judged
+            // again. One still waiting is, like new content. So is one a
+            // person approved, which a host from before repositories let
+            // happen with no gate, unless it is the current version: that
+            // one is left as that host made it.
             if (
               same !== undefined &&
-              (same.review === "approved" ||
-                same.review === "rejected" ||
-                same.archivedAt !== null)
+              (same.review === "rejected" ||
+                same.archivedAt !== null ||
+                (same.review === "approved" &&
+                  (same.reviewedBy === null || same.current)))
             ) {
               git.repository = { ...approval, gate: null };
             } else {

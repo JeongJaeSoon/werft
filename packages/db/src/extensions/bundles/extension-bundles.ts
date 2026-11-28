@@ -107,12 +107,17 @@ async function currentOf(
   return row;
 }
 
-/** The highest approved, not archived version below `below`. */
+/**
+ * The highest approved, not archived version below `below`. `byGateOnly`,
+ * for a registered repository's skill: not one a person approved, which no
+ * gate passed (a host from before repositories let a person approve).
+ */
 async function previousApproved(
   tx: Database,
   workspaceId: string,
   name: string,
   below: number,
+  byGateOnly = false,
 ): Promise<Row | undefined> {
   const [row] = await tx
     .select()
@@ -123,6 +128,7 @@ async function previousApproved(
         eq(extensionBundles.review, "approved"),
         isNull(extensionBundles.archivedAt),
         lt(extensionBundles.version, below),
+        byGateOnly ? isNull(extensionBundles.reviewedBy) : undefined,
       ),
     )
     .orderBy(desc(extensionBundles.version))
@@ -530,6 +536,19 @@ async function registerRepositoryVersion(
       return { outcome: "withheld", bundle: bundleOf(existing) };
     }
     if (existing.review === "approved") {
+      // One a person approved never passed a gate (a host from before
+      // repositories let a person approve). While it is the current version
+      // it is left alone; it comes back as the current one only by this
+      // gate's pass against the same baseline, as one still waiting does.
+      if (
+        !existing.current &&
+        existing.reviewedBy !== null &&
+        (basis.gate === null ||
+          !(await baselineIs(existing.version, basis.gate.baselineId)))
+      ) {
+        await checked("baseline_changed", null);
+        return { outcome: "baseline_changed" };
+      }
       // Already current, or an earlier version upstream went back to.
       const bundle = existing.current
         ? existing
@@ -1159,6 +1178,7 @@ export function createPostgresExtensionBundleStore(
               input.workspaceId,
               row.name,
               row.version,
+              locked.repositorySkill,
             );
           }
           if (after !== null) {
