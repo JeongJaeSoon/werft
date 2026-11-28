@@ -19,9 +19,9 @@ export type ChannelSummaryPlace = {
 export type ChannelSummarySourceKey = SourceKey & { editedAt?: Date | null };
 
 /**
- * A line an agent adds: its own text and everything the call that made it
- * read (decision 37). Who spoke is the input row's, or the summary source
- * row's, to say, never the writer's (G8), so it is not taken here.
+ * A line an agent adds: its own text and everything the call that made it read.
+ * Who spoke is the input row's, or the summary source row's, to say, never the
+ * writer's, so it is not taken here.
  */
 export type NewChannelSummaryLine = {
   text: string;
