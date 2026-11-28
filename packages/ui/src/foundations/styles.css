@@ -1,8 +1,7 @@
 /*
  * Component styles for packages/ui. Every value comes from tokens.css; there
  * are no literal colours below, and no fixed pixel widths — 360px is the
- * narrowest supported viewport (02 UX 설계 §6), so widths are fluid or capped
- * with `min()`.
+ * narrowest supported viewport, so widths are fluid or capped with `min()`.
  */
 
 @import "./fonts.css";
@@ -148,7 +147,7 @@
     font-size: var(--werft-text-xs);
     font-weight: var(--werft-weight-medium);
     line-height: var(--werft-leading-tight);
-    /* Korean micro labels must never be uppercased (argo 러너명 왜곡 교훈, §6). */
+    /* Korean micro labels must never be uppercased (argo 러너명 왜곡 교훈). */
     text-transform: none;
   }
 
@@ -347,7 +346,7 @@
 
   /* Empty / Error / Skeleton ----------------------------------------------- */
 
-  /* Console v4 `.empty` and `.state-err` (L325-331): the same centred stack,
+  /* The same centred stack,
    no frame of its own. Only the error's red icon box tells them apart. */
   .werft-state {
     display: flex;
@@ -435,7 +434,7 @@
     display: block;
     width: 100%;
     height: 0.75rem;
-    /* Console v4 `.sk` (L332); no radius token is this small. */
+    /* No radius token is this small. */
     border-radius: 0.25rem;
     background: var(--werft-color-skeleton);
   }

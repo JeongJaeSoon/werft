@@ -18,8 +18,8 @@ export interface EmptyStateProps {
 }
 
 /**
- * Nothing here yet — calm, not alarming. `ErrorState` is the one that raises its
- * voice; the two must never look alike (§5 "보고할 것이 없으면 조용하다").
+ * Nothing here yet — calm, not alarming. `ErrorState` is the one that raises
+ * its voice; the two must never look alike ("보고할 것이 없으면 조용하다").
  */
 export function EmptyState({
   title,

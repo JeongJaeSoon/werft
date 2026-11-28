@@ -38,8 +38,8 @@ const MONTHS = [
   "December",
 ];
 
-// The v4 console's catalog, with the future and the waited time added in the
-// same voice.
+// The console's catalog, with the future and the waited time added in the same
+// voice.
 const PHRASES: Record<
   TimestampLocale,
   {

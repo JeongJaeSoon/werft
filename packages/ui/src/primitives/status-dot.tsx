@@ -47,8 +47,8 @@ export function StatusText({
 }
 
 /**
- * Mockup v4's `.dot`: colour only, hidden from screen readers. The caller
- * puts the status's name beside it, as text or `sr-only`.
+ * Colour only, hidden from screen readers. The caller puts the status's name
+ * beside it, as text or `sr-only`.
  */
 export function StatusDot({
   status,
@@ -66,7 +66,7 @@ export function StatusDot({
         STATUS_DOT[status],
         className,
       )}
-      // Tailwind's spin turns once a second; v4 turns in 0.9s.
+      // Tailwind's spin turns once a second; this one turns in 0.9s.
       style={status === "run" ? { animationDuration: "0.9s", ...style } : style}
       {...props}
     />

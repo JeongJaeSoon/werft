@@ -6,9 +6,9 @@ import type { ComponentProps, JSX, ReactNode } from "react";
 import { cn } from "../foundations/cn.ts";
 
 /*
- * shadcn/ui new-york Alert with mockup v4's `.banner` values. Unlike upstream
- * it has no default `role="alert"`: most banners are standing notes, and a
- * live region would be read out every time the page opens. The caller passes
+ * shadcn/ui new-york Alert with the console's banner values. Unlike upstream it
+ * has no default `role="alert"`: most banners are standing notes, and a live
+ * region would be read out every time the page opens. The caller passes
  * `role="alert"` or `role="status"` when the box reports something new.
  */
 export const alertVariants = cva(
@@ -124,7 +124,7 @@ export function AlertDescription({
   );
 }
 
-/** Buttons under the text, 8px below it (mockup v4's new-key banner). */
+/** Buttons under the text, 8px below it (the new-key banner). */
 export function AlertActions({
   className,
   ...props
