@@ -333,11 +333,16 @@ function TurnTable({ rows }: { readonly rows: readonly Turn[] }) {
                     by: t(LIMIT_SIDE_LABEL[row.limit.by]),
                   })}
                 </Text>
-              ) : row.refusal ? (
+              ) : null}
+              {row.refusal ? (
                 <Text variant="meta" className="whitespace-normal">
                   {t(REFUSAL_LABEL[row.refusal])}
                 </Text>
-              ) : row.decision && row.state !== "decided" ? (
+              ) : null}
+              {!row.limit &&
+              !row.refusal &&
+              row.decision &&
+              row.state !== "decided" ? (
                 <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>
               ) : null}
             </RowLines>

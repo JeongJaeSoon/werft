@@ -142,6 +142,13 @@ describe("에이전트 상세의 대화 목록", () => {
               models: [],
             }),
             turn(3, { state: "no_decision", decision: null, models: [] }),
+            turn(4, {
+              state: "no_decision",
+              decision: null,
+              limit: { reached: "time_limit", by: "server" },
+              refusal: "unknown_price_tokens",
+              models: [],
+            }),
           ],
           next_cursor: null,
         }),
@@ -149,14 +156,21 @@ describe("에이전트 상세의 대화 목록", () => {
     const list = await table();
     const rows = await waitFor(() => {
       const found = within(list).getAllByRole("row").slice(1);
-      expect(found.length).toBe(3);
+      expect(found.length).toBe(4);
       return found;
     });
-    const [unknown, budget, plain] = rows as [
+    const [unknown, budget, plain, both] = rows as [
+      HTMLElement,
       HTMLElement,
       HTMLElement,
       HTMLElement,
     ];
+    // A refused call the runner did not end in time: the limit that ended
+    // the turn and the refusal behind it both show.
+    expect(both.textContent).toContain("시간 한도에 닿음 (서버)");
+    expect(both.textContent).toContain(
+      "단가 미상 모델 사용량이 이번 달 상한에 닿아 모델을 부르지 못함",
+    );
     expect(unknown.textContent).toContain(
       "단가 미상 모델 사용량이 이번 달 상한에 닿아 모델을 부르지 못함",
     );
