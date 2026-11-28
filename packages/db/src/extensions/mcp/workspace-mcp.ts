@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { SecretPurpose, WorkspaceRole } from "@werft-ai/contracts";
 import {
   MANAGEMENT_ROLES,
@@ -20,7 +19,6 @@ import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentWorkspaceMcpServers,
-  receipts,
   secretValues,
   users,
   workspaceMcpConnections,
@@ -31,6 +29,7 @@ import {
   readSecretInTx,
   writeSecretInTx,
 } from "../../secrets/index.ts";
+import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 
@@ -1065,10 +1064,8 @@ export function createPostgresWorkspaceMcpStore(
             authKind: workspaceMcpServers.authKind,
           });
         if (row === undefined) return { outcome: "unchanged" as const };
-        await tx.insert(receipts).values({
-          id: randomUUID(),
+        await writeSystemReceipt(tx, {
           ownerId: ws,
-          actor: null,
           operation: "create_workspace_mcp_server",
           targetRef: {
             resource: { kind: "workspace", id: ws },
@@ -1082,8 +1079,6 @@ export function createPostgresWorkspaceMcpStore(
             network: "private",
             by: "env_import",
           },
-          status: "succeeded",
-          requestId: null,
         });
         return { outcome: "carried" as const };
       });
