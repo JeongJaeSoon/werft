@@ -1450,6 +1450,44 @@ const WIDE: [string, string, string | null][] = [
     "a wrapper the line does not read",
   ],
   // A shell ends a command at a line break, where `env -S` sees a blank.
+  // script takes the last of its commands, and its options anywhere.
+  [
+    "script given two commands",
+    "script -c : --command=cd",
+    "a wrapper the line",
+  ],
+  [
+    "script given two glued commands",
+    "script -c : -ccd notes/t",
+    "a wrapper the line",
+  ],
+  [
+    "script given its command last as sudo",
+    "script -c : --command=sudo",
+    "a wrapper the line",
+  ],
+  [
+    "script with a log option not read",
+    "script -O notes/t -c cd",
+    "a wrapper the line",
+  ],
+  [
+    "script with a long log option not read",
+    "script --log-out=notes/t --command=cd",
+    "a wrapper the line",
+  ],
+  [
+    "script's command after its file",
+    "script notes/t -c cd",
+    "a wrapper the line",
+  ],
+  ["script without a command, to a file", "script notes/t", null],
+  [
+    "flock with an option not read",
+    "flock -u notes/l cd",
+    "a wrapper the line",
+  ],
+  ["watch with an option not read", "watch -Z cd -", "a wrapper the line"],
   [
     "a line break in script's command",
     "script -c 'git log\negrep -r x'",

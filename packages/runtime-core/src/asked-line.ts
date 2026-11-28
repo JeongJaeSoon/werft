@@ -1506,6 +1506,8 @@ const LEADS: Readonly<Record<string, RegExp>> = {
  * person whatever the command is.
  */
 const ELEVATORS = ["sudo", "doas", "su", "pkexec", "runuser"];
+/** These give their command to a shell. */
+const SHELLED = ["script", "flock", "watch"];
 /** They look a name up and run nothing. */
 const LOOKUPS = ["which", "whereis", "type"];
 /**
@@ -1638,6 +1640,12 @@ function unwrapped(
     read += 1;
     if (read > WRAPPERS_READ) return "wrappers deeper than the line is read";
     const [flags, valued, longs, valuedLongs] = options;
+    // A shell runs what these are given, a builtin as well (`script -c cd`),
+    // so what is not read goes to a person whatever it names.
+    const notRead = () =>
+      SHELLED.includes(name)
+        ? "a wrapper the line does not read"
+        : unread(at + 1);
     let lookup = false;
     /** Where a command a shell runs as one string is given: its first word, how many words, the string. */
     let shell: [number, number, string] | undefined;
@@ -1673,7 +1681,7 @@ function unwrapped(
         const matches = known.includes(named)
           ? [named]
           : known.filter((long) => long.startsWith(named));
-        if (matches.length !== 1) return unread(at + 1);
+        if (matches.length !== 1) return notRead();
         key = matches[0] as string;
         if (cut === -1 && longs.includes(key)) {
           next += 1;
@@ -1699,7 +1707,7 @@ function unwrapped(
           continue;
         }
         key = option[letter] as string;
-        if (!valued.includes(key)) return unread(at + 1);
+        if (!valued.includes(key)) return notRead();
         value = option.slice(letter + 1) || words[next + 1];
         taken = letter + 1 < option.length ? 1 : 2;
       }
@@ -1710,11 +1718,14 @@ function unwrapped(
           (key === "k" || key === "--kill-after") &&
           !DURATION.test(value))
       ) {
-        return unread(at + 1);
+        return notRead();
       }
+      // script takes the last of its commands; more than one is not read.
       if (name === "script" && (key === "c" || key === "--command")) {
+        if (shell !== undefined) return notRead();
         shell = [next, taken, value];
-        break;
+        next += taken;
+        continue;
       }
       if (key === "S" || key === "--split-string") {
         // `env -S` splits its value at blanks into more of env's words.
@@ -1758,18 +1769,24 @@ function unwrapped(
       // `./command` run a program of that name).
       const builtin = at === 0 && word === "command";
       if (builtin && lookup) return null;
-      if (!builtin && next > at + 1) return unread(at + 1);
+      if (!builtin && next > at + 1) return notRead();
+    }
+    // script reads its options among its words, and a file then a command
+    // elsewhere: past one file nothing is read.
+    if (name === "script") {
+      if (words.length > next + 1) return notRead();
+      if (shell === undefined) return null;
     }
     const lead = Object.hasOwn(LEADS, name) ? LEADS[name] : undefined;
     if (lead !== undefined) {
-      if (!lead.test(words[next] ?? "")) return unread(at + 1);
+      if (!lead.test(words[next] ?? "")) return notRead();
       next += 1;
     }
     if (
       name === "flock" &&
       (words[next] === "-c" || words[next] === "--command")
     ) {
-      if (words.length !== next + 2) return unread(at + 1);
+      if (words.length !== next + 2) return notRead();
       shell = [next, 2, words[next + 1] as string];
     }
     // `watch` joins its words for `sh -c`: read only what that shell
