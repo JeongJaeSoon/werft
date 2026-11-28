@@ -44,7 +44,7 @@ import {
   userLinkReady,
 } from "./workspace-github-user-link.tsx";
 
-// One row per service (console v35): 64px tall, its button as wide as a row action.
+// One row per service: 64px tall, its button as wide as a row action.
 const SERVICE_ROW =
   "flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]";
 // Lines under a service start where its name does: inset, mark, gap.

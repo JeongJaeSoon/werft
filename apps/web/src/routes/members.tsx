@@ -141,9 +141,9 @@ function refusal(
 }
 
 /**
- * The 구성원 page: its head and the 구성원 · 팀 tabs (v3 M-01), each an
- * address of its own. A tab the viewer may not manage is not offered; 팀
- * always is, since anyone sees the teams they are in there.
+ * The 구성원 page: its head and the 구성원 · 팀 tabs, each an address of its own. A
+ * tab the viewer may not manage is not offered; 팀 always is, since anyone sees
+ * the teams they are in there.
  */
 export function MembersLayout() {
   const { t } = useI18n();

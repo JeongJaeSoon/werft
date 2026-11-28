@@ -21,8 +21,8 @@ import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { generatePasswordResetToken, hashWebSessionToken } from "./auth.ts";
 
-// The way back in when sign-in is broken (design 9.3): for whoever can run a
-// command in the API container, which is whoever holds the database.
+// The way back in when sign-in is broken: for whoever can run a command in the
+// API container, which is whoever holds the database.
 
 export const LOGIN_RECOVERY_EXIT = {
   ok: 0,
