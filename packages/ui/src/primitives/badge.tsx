@@ -8,8 +8,8 @@ import { StatusDot, type StatusDotStatus } from "./status-dot.tsx";
 /*
  * shadcn/ui new-york Badge, without `dark:` variants (see button.tsx). A badge
  * names a category; a status with meaning (running, paused…) is StatusLabel.
- * The colour variants are the console's badge tones, plus violet for the owner
- * role and teal for the Codex engine.
+ * The colour variants include violet for the owner role and teal for the Codex
+ * engine.
  */
 export const badgeVariants = cva(
   "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap h-5 rounded-full border px-2 font-medium text-caption transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none [&>svg]:pointer-events-none [&>svg]:size-3",
@@ -38,8 +38,8 @@ export type BadgeProps = ComponentProps<"span"> &
   VariantProps<typeof badgeVariants> & {
     readonly asChild?: boolean;
     /**
-     * A status dot before the label, as in the session head. Not drawn with
-     * `asChild`, whose one child is the badge.
+     * A status dot before the label. Not drawn with `asChild`, whose one child
+     * is the badge.
      */
     readonly dot?: StatusDotStatus | undefined;
   };

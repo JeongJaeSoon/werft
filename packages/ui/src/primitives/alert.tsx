@@ -6,10 +6,10 @@ import type { ComponentProps, JSX, ReactNode } from "react";
 import { cn } from "../foundations/cn.ts";
 
 /*
- * shadcn/ui new-york Alert with the console's banner values. Unlike upstream it
- * has no default `role="alert"`: most banners are standing notes, and a live
- * region would be read out every time the page opens. The caller passes
- * `role="alert"` or `role="status"` when the box reports something new.
+ * shadcn/ui new-york Alert. Unlike upstream it has no default `role="alert"`:
+ * most banners are standing notes, and a live region would be read out every
+ * time the page opens. The caller passes `role="alert"` or `role="status"` when
+ * the box reports something new.
  */
 export const alertVariants = cva(
   "flex items-start gap-2 rounded-card border px-4 py-3 text-description text-muted-foreground",

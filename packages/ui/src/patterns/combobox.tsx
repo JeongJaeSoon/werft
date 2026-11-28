@@ -23,9 +23,8 @@ import {
  * input: arrows move `aria-activedescendant` through the enabled options and,
  * last, the "load more" row. That row is an option of the listbox because
  * `aria-activedescendant` may only point into it, but it carries no
- * `aria-selected` and choosing it loads the next page instead. The list takes
- * the command palette's values. The kit has no words of its own, so every
- * message is a prop.
+ * `aria-selected` and choosing it loads the next page instead. The kit has no
+ * words of its own, so every message is a prop.
  */
 
 export interface ComboboxOption {

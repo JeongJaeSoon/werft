@@ -38,8 +38,7 @@ const MONTHS = [
   "December",
 ];
 
-// The console's catalog, with the future and the waited time added in the same
-// voice.
+// Past, future and waited time are worded in one voice.
 const PHRASES: Record<
   TimestampLocale,
   {
