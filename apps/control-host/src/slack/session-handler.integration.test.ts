@@ -10653,6 +10653,108 @@ describe.each(ENGINES)(
         expect(await messagesOf(sessionId)).toHaveLength(2);
       });
 
+      test("a reply that would lead the turn, deleted after it was read, is no lost context: the first is looked at again and goes with the next request (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        for (const [ts, text] of [
+          ["100.000200", "nice weather"],
+          ["100.000201", "now run the tests"],
+          ["100.000202", "and the docs"],
+        ] as const) {
+          await deliver(fixture, message(ts, { thread_ts: THREAD, text }));
+          await due();
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        }
+        let n = 0;
+        await runReplyJudgments({
+          store: createPostgresM1JudgmentStore(db),
+          judge: {
+            judge: async (subject) => {
+              const said = n++ === 0 ? judge("quiet") : judge("speak");
+              return said.judge(subject);
+            },
+          },
+          logger,
+          deadline: Number.POSITIVE_INFINITY,
+        });
+        // Slack deletes the second, the turn's lead, once it was read.
+        const racing = handler({
+          followers: async (fence, limit) => {
+            const rows = await createPostgresSlackInboundEventStore(
+              db,
+            ).followers(fence, limit);
+            await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+              workspaceId: fixture.workspaceId,
+              teamId: TEAM,
+              channelId: CHANNEL,
+              ts: "100.000201",
+              at: new Date(),
+            });
+            return rows;
+          },
+        });
+        await due();
+        expect(await drain(racing.handle)).toMatchObject({ deferred: 1 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage([
+            { slackUserId: PERSON, text: "nice weather", role: "context" },
+            { slackUserId: PERSON, text: "and the docs", role: "request" },
+          ]),
+        ]);
+      });
+
+      test("a reply behind the first that a turn took before its own row ended is not carried again: the first is its turn alone (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", { thread_ts: THREAD, text: "first" }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", { thread_ts: THREAD, text: "second" }),
+        );
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        // The second went into a turn, and its pass stopped before its row
+        // ended.
+        const [first] = await db
+          .select({ id: turns.id })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId));
+        // Its held row went to the buffer's limit first, its judgment kept.
+        const [secondInput] = await db
+          .select({ id: schema.conversationInputs.id })
+          .from(schema.conversationInputs)
+          .where(eq(schema.conversationInputs.slackTs, "100.000201"));
+        await db
+          .update(schema.conversationJudgments)
+          .set({ inputId: null })
+          .where(
+            eq(schema.conversationJudgments.inputId, secondInput?.id as never),
+          );
+        await db
+          .update(schema.conversationInputs)
+          .set({
+            turnId: first?.id as never,
+            bufferExpiresAt: null,
+            body: null,
+          })
+          .where(eq(schema.conversationInputs.slackTs, "100.000201"));
+        await due();
+        expect(await drain(handle)).toMatchObject({ failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+      });
+
       test("a reply behind the first that says its channel is private now is not carried: it sends the binding to approval on its own (94S-2536)", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await deliver(

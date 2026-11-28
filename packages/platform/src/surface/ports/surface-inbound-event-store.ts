@@ -131,18 +131,6 @@ export type SurfaceInboundFollower = {
 };
 
 /**
- * What a turn carries of the rows behind its own changed under it (94S-2536):
- * one was deleted, taken by another turn, or claimed. The turn is undone, and
- * its own row is looked at again soon, its try not spent.
- */
-export class CarriedInboundChanged extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "CarriedInboundChanged";
-  }
-}
-
-/**
  * The Slack inbox. `(app_id, event_id)` is unique: Slack keeps `event_id`
  * across its retries, so a retry finds the row already there.
  *

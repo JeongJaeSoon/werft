@@ -376,3 +376,15 @@ export type ConversationCallSettle =
   | { outcome: "unknown_call" }
   // Another exchange's call, or the same exchange reported other usage.
   | { outcome: "conflict" };
+
+/**
+ * What a turn carries of the rows behind its own changed under it: one was
+ * deleted, taken by another turn, or claimed. The turn is undone, and its own
+ * row is looked at again soon, its try not spent.
+ */
+export class CarriedInboundChanged extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CarriedInboundChanged";
+  }
+}

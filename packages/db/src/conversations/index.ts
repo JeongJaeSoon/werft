@@ -30,6 +30,7 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
+export { postEngaged } from "./engagements.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
 export {
@@ -49,7 +50,7 @@ export {
   threadWorkSession,
 } from "./session-work.ts";
 export {
-  refuseDeletedCarried,
+  takeMentionCarried,
   takeSlackTurnInput,
 } from "./slack-turn-inputs.ts";
 export {

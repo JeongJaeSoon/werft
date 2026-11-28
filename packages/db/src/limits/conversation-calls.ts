@@ -14,7 +14,6 @@ import {
 import {
   type BudgetChoice,
   type BudgetRoot,
-  CarriedInboundChanged,
   CHANNEL_LIMITED_CLASS,
   CONVERSATION_CALL_LIMIT_VALUES,
   CONVERSATION_CALL_LIMITS,
@@ -45,7 +44,6 @@ import {
   sql,
 } from "drizzle-orm";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
-import { refuseDeletedCarried } from "../conversations/index.ts";
 import {
   CLOSED_WORK_ADMISSION_STATES,
   threadWorkAdmission,
@@ -66,7 +64,6 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "../surface/conversation-replies.ts";
-import { endCarriedEvent } from "../surface/index.ts";
 import {
   lockBudgetCall,
   markBudgetUnknownIn,
@@ -596,8 +593,29 @@ async function insertTurnPermitIn(
   };
 }
 
+/**
+ * The posts a mention's turn carries beside its own, taken in the turn's
+ * transaction by the domain that owns them: what a first try carried, or
+ * those a try again moves from the try it follows.
+ */
+export type MentionTurnCarried = (
+  tx: Database,
+  turn: {
+    workspaceId: string;
+    agentId: string;
+    teamId: string;
+    channelId: string;
+    turnId: ConversationTurnId;
+    carried?: NonNullable<
+      Parameters<ConversationCallStore["issueMentionTurnAtomic"]>[0]["carried"]
+    >;
+    retryOf?: ConversationTurnId;
+  },
+) => Promise<void>;
+
 export function createPostgresConversationCalls(
   db: Database,
+  options: { mentionCarried?: MentionTurnCarried } = {},
 ): ConversationCallStore {
   return {
     issueAtomic: (input) => issueIn(db, input),
@@ -796,54 +814,28 @@ export function createPostgresConversationCalls(
           // (94S-2536): a mention among them is engaged by it, so its other
           // event finds it taken. As a reply: the turn's mention, which its
           // readers take it by, stays the one it was written for.
-          if (input.retryOf === undefined && input.carried !== undefined) {
-            await refuseDeletedCarried(
-              tx,
-              { workspaceId: input.workspaceId, teamId: message.teamId },
-              message.channelId,
-              input.carried.posts,
-            );
-            for (const ts of input.carried.mentions) {
-              await tx
-                .insert(conversationEngagements)
-                .values({
-                  workspaceId: input.workspaceId,
-                  agentId: input.agentId,
-                  teamId: message.teamId,
-                  channelId: message.channelId,
-                  ts,
-                  kind: "reply",
-                  conversationTurnId: input.turnId,
-                })
-                .onConflictDoNothing()
-                .returning({ ts: conversationEngagements.ts })
-                .then((rows) => {
-                  // Another turn took it since it was read: undone, not
-                  // answered twice.
-                  if (rows.length === 0) {
-                    throw new CarriedInboundChanged(
-                      `Slack post ${ts} a turn carries is another turn's`,
-                    );
-                  }
-                });
-            }
-            for (const id of input.carried.inboundEventIds) {
-              await endCarriedEvent(tx, input, id);
+          // Their owner takes them, in this transaction (94S-2536).
+          if (input.carried !== undefined || input.retryOf !== undefined) {
+            if (options.mentionCarried === undefined) {
+              if (input.carried !== undefined) {
+                throw new Error("this store takes no posts a mention carries");
+              }
+            } else {
+              await options.mentionCarried(tx, {
+                workspaceId: input.workspaceId,
+                agentId: input.agentId,
+                teamId: message.teamId,
+                channelId: message.channelId,
+                turnId: input.turnId,
+                ...(input.retryOf !== undefined
+                  ? { retryOf: input.retryOf }
+                  : input.carried === undefined
+                    ? {}
+                    : { carried: input.carried }),
+              });
             }
           }
           if (input.retryOf !== undefined) {
-            // The posts the mention's first try carried go with each try
-            // (94S-2536): a turn that ended moves none.
-            await tx
-              .update(conversationEngagements)
-              .set({ conversationTurnId: input.turnId })
-              .where(
-                and(
-                  eq(conversationEngagements.agentId, input.agentId),
-                  eq(conversationEngagements.kind, "reply"),
-                  eq(conversationEngagements.conversationTurnId, input.retryOf),
-                ),
-              );
             // The try it follows no longer holds the thread's "processing":
             // this one does, until it ends.
             await tx

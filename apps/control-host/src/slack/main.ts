@@ -49,6 +49,7 @@ import {
   type Database,
   getSlackAppSettings,
   newSessionGitHubReaders,
+  takeMentionCarried,
 } from "@werft-ai/db";
 import {
   createEnforcedPool,
@@ -291,7 +292,9 @@ export function slackSessionHandler(deps: {
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
     mentionTurns: createMentionConversationTurns({
       calls: createConversationCalls({
-        store: createPostgresConversationCalls(db),
+        store: createPostgresConversationCalls(db, {
+          mentionCarried: takeMentionCarried,
+        }),
         catalog,
         unknownPriceTokenLimit: () =>
           installationConfigOf(db, logger).get(
@@ -513,7 +516,9 @@ export function slackMentionTurnEndings(deps: {
   const statuses = deps.statuses ?? createPostgresMentionTurnStatuses(db);
   const queue = createPostgresConversationTurnQueue(db, deps.secretKey);
   const calls = createConversationCalls({
-    store: createPostgresConversationCalls(db),
+    store: createPostgresConversationCalls(db, {
+      mentionCarried: takeMentionCarried,
+    }),
     catalog: deps.catalog,
   });
   const retries = createPostgresMentionTurnRetries(db, deps.secretKey);

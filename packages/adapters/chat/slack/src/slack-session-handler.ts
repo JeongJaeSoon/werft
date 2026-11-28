@@ -629,6 +629,9 @@ export function createSlackSessionHandler(
           channelId: event.channel,
           ts: reply.ts,
         };
+        // A turn took it already, its own row not ended yet (a pass that
+        // stopped between the two): its row ends it, nothing carries it.
+        if (await deps.boundReplies.takenByTurn(post)) continue;
         if (!pull && !(await deps.boundReplies.heldForWork(post))) break;
         const route = await deps.boundReplies.taskReply({
           kind: "channel",
@@ -2365,6 +2368,13 @@ export function createSlackSessionHandler(
         code: error.code,
         reason_code: reasonCodeOf(error.details),
       });
+      // A reply behind the claim's own that led its turn, deleted since it
+      // was read: the claim's reply is looked at again without it.
+      if (error.code === "SOURCE_DELETED" && carried !== undefined) {
+        throw new CarriedInboundChanged(
+          `the Slack post leading a turn was deleted: ${event.ts}`,
+        );
+      }
       // Slack deleted what the turn would come from, or the poster was already
       // told of the stop's refusal: nothing is said, the warning above is the
       // record.

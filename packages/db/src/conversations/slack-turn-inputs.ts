@@ -53,6 +53,64 @@ export async function refuseDeletedCarried(
   }
 }
 
+/**
+ * The posts a mention's turn carries beside its own (94S-2536), taken in the
+ * turn's transaction: a mention among them engaged by the turn as a reply, so
+ * its other event finds it taken and the turn's readers keep the mention it
+ * was written for; each inbox row ended with it. A try again moves them from
+ * the try it follows: a turn that ended moves none. Something another turn
+ * took, or Slack deleted, since it was read undoes the turn.
+ */
+export async function takeMentionCarried(
+  tx: Database,
+  turn: {
+    workspaceId: string;
+    agentId: string;
+    teamId: string;
+    channelId: string;
+    turnId: string;
+    carried?: {
+      posts: readonly string[];
+      mentions: readonly string[];
+      inboundEventIds: readonly string[];
+    };
+    retryOf?: string;
+  },
+): Promise<void> {
+  if (turn.retryOf !== undefined) {
+    await tx.execute(sql`
+      UPDATE conversation_engagements SET conversation_turn_id = ${turn.turnId}::uuid
+      WHERE agent_id = ${turn.agentId}::uuid
+        AND kind = 'reply'
+        AND conversation_turn_id = ${turn.retryOf}::uuid`);
+    return;
+  }
+  if (turn.carried === undefined) return;
+  await refuseDeletedCarried(tx, turn, turn.channelId, turn.carried.posts);
+  for (const ts of turn.carried.mentions) {
+    const engaged = rowsOf(
+      await tx.execute(sql`
+        INSERT INTO conversation_engagements (
+          workspace_id, agent_id, team_id, channel_id, ts, kind,
+          conversation_turn_id
+        ) VALUES (
+          ${turn.workspaceId}::uuid, ${turn.agentId}::uuid, ${turn.teamId},
+          ${turn.channelId}, ${ts}, 'reply', ${turn.turnId}::uuid
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING ts`),
+    );
+    if (engaged.length === 0) {
+      throw new CarriedInboundChanged(
+        `Slack post ${ts} a turn carries is another turn's`,
+      );
+    }
+  }
+  for (const id of turn.carried.inboundEventIds) {
+    await endCarriedEvent(tx, turn, id);
+  }
+}
+
 export async function takeSlackTurnInput(
   tx: Database,
   place: { workspaceId: string; agentId: string; teamId: string },
