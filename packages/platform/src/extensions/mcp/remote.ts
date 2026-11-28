@@ -666,8 +666,8 @@ function rpcResultOf(
 
 /**
  * initialize, notifications/initialized and tools/list, with the credential the
- * agents will use. Names that fail the MCP tool name check, and any past the
- * limit, are counted and left out.
+ * agents will use. Of the pages read, names that fail the MCP tool name check,
+ * repeat an earlier name or fall past the limit are counted and left out.
  */
 export async function listTools(
   deps: WorkspaceMcpRemoteDeps,
