@@ -1123,11 +1123,20 @@ describe("the daily conformance run", () => {
       group: "conformance-daily",
       "cancel-in-progress": false,
     });
-    expect(Object.keys(daily.jobs)).toEqual(["dispatch"]);
+    expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report-failure"]);
     expect(dispatch?.permissions).toEqual({
       actions: "write",
       contents: "read",
     });
+    // A dispatch that failed leaves no CI run to report, so this job does.
+    const report = daily.jobs["report-failure"];
+    expect(report?.needs).toBe("dispatch");
+    expect(report?.if).toBe("always() && needs.dispatch.result != 'success'");
+    expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
+    expect(report?.steps.at(-1)?.run).not.toContain("${{");
+    expect(report?.steps.at(-1)?.run).toContain(
+      'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: daily conformance failed on main" body.md',
+    );
     expect(readFileSync(file, "utf8")).not.toMatch(
       /packages:|id-token:|docker login|ghcr\.io/,
     );
@@ -1150,18 +1159,24 @@ describe("the daily conformance run", () => {
       expect(required).not.toContain(job.name ?? id);
     }
     // ci.yml's jobs that carry the required names run for `only` values that
-    // never include conformance.
-    for (const id of ["check", "integration", "e2e-gate", "quickstart-gate"]) {
-      const gate = workflow.jobs[id];
-      const only = gate?.if?.match(
-        /fromJSON\('(\[[^\]]*\])'\), github\.event\.inputs\.only \|\| 'all'\)/,
-      )?.[1];
-      const allOnly = gate?.if?.includes(
-        "(github.event.inputs.only || 'all') == 'all'",
-      );
-      expect(Boolean(only) || allOnly).toBe(true);
-      if (only) expect(JSON.parse(only)).not.toContain("conformance");
-    }
+    // never include conformance: their whole conditions, so a clause added
+    // beside the list cannot start one.
+    const only = (list: string) =>
+      `always() && contains(fromJSON('${list}'), github.event.inputs.only || 'all')`;
+    expect(
+      Object.fromEntries(
+        ["check", "integration", "e2e-gate", "quickstart-gate"].map((id) => [
+          id,
+          workflow.jobs[id]?.if,
+        ]),
+      ),
+    ).toEqual({
+      check: only('["all","check"]'),
+      integration: only('["all","integration"]'),
+      "e2e-gate": only('["all","e2e"]'),
+      "quickstart-gate":
+        "always() && (github.event.inputs.only || 'all') == 'all'",
+    });
     expect(names).toContain(`conformance (\${{ matrix.engine }})`);
   });
 
@@ -1217,7 +1232,8 @@ esac
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const started = "workflow run ci.yml --ref main -f only=conformance";
+  const started =
+    "workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true";
   const run = { id: 5, head_sha: "a".repeat(40), event: "workflow_dispatch" };
   const all = ["claude_agent_sdk", "codex_app_server", "two_engines"].map(
     (e) => `conformance (${e})`,

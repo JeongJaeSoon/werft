@@ -42,5 +42,36 @@ jobs:
             exit 0
           fi
           echo "${out//::error::/}"
-          gh workflow run ci.yml --ref main -f only=conformance
+          # allow_parallel gives the run a concurrency group of its own: a
+          # person's manual run on the same commit neither cancels it nor is
+          # cancelled by it.
+          gh workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true
           echo "started ci.yml only=conformance on main (${sha} or newer)"
+
+  # A day whose run never started (a failed lookup or dispatch) leaves no CI run
+  # for main-failure.yml to see, so it lands in the same issue from here.
+  report-failure:
+    needs: dispatch
+    if: always() && needs.dispatch.result != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or update the daily conformance failure issue
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.dispatch.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "<!-- ci-conformance-daily-failure -->"
+            echo "The daily conformance run did not start: its dispatch ended \`${RESULT}\` ([run ${GITHUB_RUN_ID}](${RUN_URL})). Start it by hand with \`gh workflow run ci.yml --ref main -f only=conformance\`."
+          } >body.md
+          .github/scripts/upsert-ci-issue.sh ci-conformance-daily-failure \
+            "CI: daily conformance failed on main" body.md
