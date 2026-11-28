@@ -119,6 +119,34 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(within(second).queryAllByRole("link")).toEqual([]);
   });
 
+  test("a requester kind this release does not know keeps its row, the requester unknown", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${TURNS}`]: () =>
+        json(200, {
+          items: [
+            turn(1, {
+              requester: { kind: "robot" },
+            } as Partial<ConversationTurnItem>),
+            turn(2, { requester: { kind: "operator" } }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await table();
+    const rows = await waitFor(() => {
+      const found = within(list).getAllByRole("row").slice(1);
+      expect(found.length).toBe(2);
+      return found;
+    });
+    const [later, known] = rows as [HTMLElement, HTMLElement];
+    expect(later.textContent).toContain("알 수 없음");
+    expect(later.textContent).toContain("답하기");
+    expect(later.textContent).not.toContain("robot");
+    expect(known.textContent).toContain("운영자");
+  });
+
   test("the initiator filter asks the server for one side", async () => {
     const { api } = renderAt(TAB, {
       ...agentServer().routes,

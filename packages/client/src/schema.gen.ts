@@ -13928,7 +13928,7 @@ export interface components {
                     /** @enum {string} */
                     by: "runner" | "server";
                 } | null;
-                requester: {
+                requester: ({
                     /** @constant */
                     kind: "user";
                     /** Format: uuid */
@@ -13945,6 +13945,8 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "agent";
+                }) | {
+                    kind: string;
                 };
                 decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply") | null;
                 models: string[];
