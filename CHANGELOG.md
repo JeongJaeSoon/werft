@@ -16,6 +16,10 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 
 `v0.6.0` 이미지는 `werft.version`이 태그 판이 아니라 commit sha로 나왔고, 이 판부터 태그 판(`v0.6.1`)으로 나온다(JeongJaeSoon/werft#2425).
 
+이 판(패치)은 `v0.3.0` 이하 직행 업그레이드와 `v0.4.0` 이전 세션의 체크포인트 복원을 그대로 지원한다. 예고는 `v0.7.0`에 적용된다.
+
+`werft.version`은 릴리스 이미지에서 태그 이름(예: `v0.6.1`), main CI 이미지에서 commit sha다. 소스에서 직접 빌드하면 `0.0.0-unknown`이다.
+
 ## v0.6.0
 
 `v0.5.0` 뒤 `main`에 들어간 변경이다. Slack 카드와 작업 진행 메시지의 버튼이 누른 메시지와 맞지 않는 값을 거절하고, Slack 채널 듣기의 고지 승인이 없어져 API 계약이 바뀐다. 이미 설치한 에이전트 Slack 앱은 bot scope `reactions:write` 때문에 Slack 관리자가 다시 승인해야 하고, `SLACK_ROLE_CLOSE_LINKS`의 기본이 `true`로 바뀌며, 워크스페이스에서 자기 PR 머지를 켜 둔 설치는 머지할 에이전트마다 켜고 저장해야 한다. migration `0357_drop_engine_settings`는 쓰지 않는 표 `agent_engine_settings`·`workspace_engine_settings`를 행째 지운다. 올리기 전에 DB를 백업하고 아래 "운영자가 할 일"을 모두 읽는다. 다음 판은 `v0.3.0` 이하에서 바로 올리는 업그레이드와, `v0.4.0` 이전에 만든 세션의 체크포인트 복원을 더 지원하지 않는다.
