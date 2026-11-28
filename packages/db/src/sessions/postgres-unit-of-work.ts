@@ -115,6 +115,15 @@ import {
   recordEnvResolution,
 } from "../access-control/env-variables.ts";
 import {
+  keyReaches,
+  lockAgentUsage,
+  lockAgentUse,
+  lockPreviewManager,
+  lockRequester,
+  lockSessionReach,
+  type Requester,
+} from "../access-control/index.ts";
+import {
   sessionRelationIs,
   sessionVisibleTo,
 } from "../access-control/session-shares.ts";
@@ -195,15 +204,6 @@ import {
   sessionNeedsInput,
 } from "./pending-status.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
-import {
-  keyReaches,
-  lockAgentUsage,
-  lockAgentUse,
-  lockPreviewManager,
-  lockRequester,
-  lockSessionReach,
-  type Requester,
-} from "./requester-locks.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
   type ArchivedEventCache,

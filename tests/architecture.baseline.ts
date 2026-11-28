@@ -61,7 +61,6 @@ export const baseline: Baseline = {
     "packages/db/src/action/pull-request-settings.ts -> agents/agents.ts",
     "packages/db/src/action/push-requests.ts -> access-control/action-notices.ts",
     "packages/db/src/action/push-requests.ts -> github/github-settings.ts",
-    "packages/db/src/action/push-requests.ts -> sessions/requester-locks.ts",
     "packages/db/src/agents/agent-summaries.ts -> access-control/administers.ts",
     "packages/db/src/agents/agent-summaries.ts -> access-control/session-shares.ts",
     "packages/db/src/agents/agent-summaries.ts -> sessions/pending-status.ts",

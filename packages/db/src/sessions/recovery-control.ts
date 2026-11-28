@@ -14,6 +14,7 @@ import type {
 import { publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
 import {
   controlClock,
   controlReplay,
@@ -49,7 +50,6 @@ import { closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { lockPreviewFeed, lockRequester } from "./requester-locks.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RESTORE_FAILURE_LIMIT,
