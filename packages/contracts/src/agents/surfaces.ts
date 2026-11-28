@@ -162,8 +162,8 @@ export const surfaceCeilingSchema = z
   .strict();
 
 /**
- * A binding stored without a ceiling of its own: every Slack action, shown
- * in full. The person's role still bounds what they may do (d40).
+ * A binding stored without a ceiling of its own: every Slack action, shown in
+ * full. The person's role still bounds what they may do.
  */
 export const DEFAULT_SURFACE_CEILING = {
   actions: [...SLACK_SURFACE_ACTION_VALUES],

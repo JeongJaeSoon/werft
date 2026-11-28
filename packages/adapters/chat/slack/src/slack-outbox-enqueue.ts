@@ -635,8 +635,8 @@ export async function enqueueSlackPrompts(deps: {
   for (const row of pending) {
     const locale = row.locale ?? DEFAULT_USER_LOCALE;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
-    // A card is the agent's words, never a person's own: group mentions and
-    // out-of-scope links are both taken out.
+    // A card is the agent's words, never a person's own, so the outbox guard
+    // applies to it.
     const { guard } = slackOutboxGuard({
       kind: "input_notice",
       channelId: row.channelId,

@@ -217,7 +217,7 @@ export type SlackSessionHandlerDeps = {
     ): Promise<MentionTurnStart>;
   };
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
-  /** Stops a thread's work when its requester asks (handling table row 12). */
+  /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
   agentDetails: Pick<AgentStore, "get">;
@@ -740,10 +740,10 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * What the handling table makes of a mention or a DM with no work bound
-     * to its thread (rows 1, 7 and 14), or `current_path` while the agent's
-     * rollout is not on: `off` and `shadow` take it as before. `notice`:
-     * the line a channel mention the agent does not hear gets.
+     * What the handling table makes of a mention or a DM with no work bound to
+     * its thread, or `current_path` while the agent's rollout is not on: `off`
+     * and `shadow` take it as before. `notice`: the line a channel mention the
+     * agent does not hear gets.
      */
     const mentionTableHandling = async (): Promise<{
       handling: TableHandling | "current_path" | "no_binding";
@@ -894,8 +894,8 @@ export function createSlackSessionHandler(
 
     /**
      * What the handling table makes of a stop word in a thread bound to open
-     * work (row 12): `stop_session` once the agent's rollout is on, whatever
-     * the channel listens to.
+     * work: `stop_session` once the agent's rollout is on, whatever the channel
+     * listens to.
      */
     const stopHandling = async (): Promise<TableHandling | null> => {
       const place = await deps.buffer.place({
@@ -1343,9 +1343,9 @@ export function createSlackSessionHandler(
         throw new SlackInboundDropped("channel_gone");
     };
 
-    // A channel whose kind Slack now reports otherwise than the binding was
-    // set for is not the place the binding allowed (DECIDED 11).
-    // `app_mention` carries no `channel_type`: Slack is asked instead.
+    // A channel whose kind Slack now reports otherwise than the binding was set
+    // for is not the place the binding allowed. `app_mention` carries no
+    // `channel_type`: Slack is asked instead.
     const eventKind =
       event.channel_type !== undefined
         ? CHANNEL_KIND_OF[event.channel_type]

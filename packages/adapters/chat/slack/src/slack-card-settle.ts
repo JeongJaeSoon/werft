@@ -30,7 +30,7 @@ import {
   slackSettledResult,
 } from "./slack-prompts.ts";
 
-/** Lease 60s, takeover grace 30s, W 5 min. */
+/** Lease 60s, takeover grace 30s, window 5 min. */
 export const SLACK_CARD_SETTLE_TIMING = {
   leaseMs: 60_000,
   graceMs: 30_000,
