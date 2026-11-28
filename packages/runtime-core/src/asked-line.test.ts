@@ -1390,6 +1390,10 @@ const WIDE: [string, string, string | null][] = [
     "a wrapper the line does not read",
   ],
   ["git behind watch", "watch -n 5 git status", null],
+  // Only nice's adjustment is a whole number.
+  ["git behind watch every half second", "watch -n 0.5 git status", null],
+  ["git behind watch's long interval", "watch --interval 0.5 git status", null],
+  ["git behind ionice's level", "ionice -c2 -n 4 git log", null],
   ["a recursive egrep behind watch", "watch egrep -r x", "a tree the line"],
   // watch gives its words to `sh -c`, which reads the `>` a quote kept.
   [

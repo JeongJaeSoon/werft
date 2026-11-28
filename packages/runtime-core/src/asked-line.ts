@@ -1705,8 +1705,10 @@ function unwrapped(
       }
       if (
         value === undefined ||
-        ((key === "n" || key === "--adjustment") && !NICENESS.test(value)) ||
-        ((key === "k" || key === "--kill-after") && !DURATION.test(value))
+        (name === "nice" && !NICENESS.test(value)) ||
+        (name === "timeout" &&
+          (key === "k" || key === "--kill-after") &&
+          !DURATION.test(value))
       ) {
         return unread(at + 1);
       }
