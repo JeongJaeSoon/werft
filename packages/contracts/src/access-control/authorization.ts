@@ -586,7 +586,7 @@ export const AUTHORIZATION_REASON_VALUES = [
   "ok",
   "not_found",
   "unlinked",
-  // An agent starting work with no person or key asking: v1 has no
+  // An agent starting work with no person or key asking: there are no
   // autonomous runs, so this is always a refusal.
   "no_requester",
   "role",
