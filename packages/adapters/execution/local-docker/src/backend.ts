@@ -98,7 +98,7 @@ export function volumeLabelsOf(config: {
     installation: `${ns}.installation`,
     managed: `${ns}.managed`,
     /**
-     * On a workspace `migrateWorkspace` made: the volume it copied. While that
+     * On a workspace `migrate-workspace` made: the volume it copied. While that
      * volume still exists the copy is unfinished, and this label is what lets
      * a re-run remove the copy as its own rather than someone else's.
      */
@@ -621,8 +621,8 @@ export class LocalDockerBackend implements ExecutionBackend {
     ]);
     const youngerThan = Date.now() - this.config.workspaceGcMinAgeMs;
     // A migration that has not removed its source yet: the copy is not
-    // known to be whole and the source is the only tree that is, so neither
-    // is anyone's to reclaim until `migrateWorkspace` finishes.
+    // known to be whole and the source is the only tree that is, so neither is
+    // anyone's to reclaim until `migrate-workspace` finishes.
     const present = new Set(labelled.map((volume) => volume.Name));
     const migrating = new Set<string>();
     for (const volume of labelled) {

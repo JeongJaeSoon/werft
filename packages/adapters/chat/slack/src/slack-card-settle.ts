@@ -118,7 +118,7 @@ async function drawChoice(
   claim: SurfaceCardClaim,
   pushSource: PushSource | undefined,
 ): Promise<DrawnCard | null> {
-  // Redrawn in the scope the card was first drawn in (94S-2213).
+  // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
     kind: "input_notice",
     channelId: claim.channelId,
