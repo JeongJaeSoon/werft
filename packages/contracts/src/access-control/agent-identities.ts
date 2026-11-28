@@ -9,9 +9,9 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 
-// "This Slack app and bot is this agent". An identity row
-// pins one agent to one Slack install; v1 has the Slack bot only. Rows are
-// revoked, never deleted or reopened: linking again makes a new row.
+// "This Slack app and bot is this agent". An identity row pins one agent to one
+// Slack install; the Slack bot is the only provider. Rows are revoked, never
+// deleted or reopened: linking again makes a new row.
 
 export const AGENT_IDENTITY_PROVIDER_VALUES = ["slack_bot"] as const;
 export const agentIdentityProviderSchema = z.enum(

@@ -307,9 +307,9 @@ export const updateAuthMeRequestSchema = z
   .strict();
 
 /**
- * Redeeming an invite. It never touches an existing account's password: a
- * known email proves it and joins the workspace, an unknown one gets an
- * account with it (A02).
+ * Redeeming an invite. It never touches an existing account's password: a known
+ * email proves it and joins the workspace, an unknown one gets an account with
+ * it.
  */
 export const acceptInviteRequestSchema = z
   .object({

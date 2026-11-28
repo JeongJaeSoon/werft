@@ -9,8 +9,8 @@ export type ConversationPlaceFacts = { agentId: string } & (
 export type ConversationListening = BindingListen;
 
 /**
- * What a conversation decision reads (design 9-3), each part from the store
- * that owns it. Read for every decision, never cached across requests.
+ * What a conversation decision reads, each part from the store that owns it.
+ * Read for every decision, never cached across requests.
  */
 export interface ConversationAccess {
   /** Null when the conversation is not in this workspace. */

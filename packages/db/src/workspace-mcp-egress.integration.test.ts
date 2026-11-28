@@ -13,7 +13,6 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -27,6 +26,8 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "./schema.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore,
   sessionWorkspaceMcpOf,
@@ -39,7 +40,6 @@ import {
   TEST_MODEL,
   testClaimCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };

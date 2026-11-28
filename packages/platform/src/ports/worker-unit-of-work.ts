@@ -517,9 +517,9 @@ export type CheckpointStateResult =
       // The pointer from the same snapshot as the fence; the protocol works
       // from this rather than re-reading it unfenced.
       pointer: CheckpointPointer | null;
-      // Whether that pointer may be restored from (hasRestorePoint): not
-      // under a blocking reason, and not retired by a start_fresh decision
-      // . The next revision still counts from `pointer` either way.
+      // Whether that pointer may be restored from (hasRestorePoint): not under
+      // a blocking reason, and not retired by a start_fresh decision. The next
+      // revision still counts from `pointer` either way.
       restorable: boolean;
       pendingReason: CheckpointBlockReason | null;
     }

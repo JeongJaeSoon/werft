@@ -10,7 +10,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentAdminStore } from "../src/access-control/agent-admins.ts";
 import { createPostgresCredentialBindingStore } from "../src/access-control/credential-bindings.ts";
-import { createPostgresAgentStore } from "../src/agents.ts";
+import { createPostgresAgentStore } from "../src/agents/agents.ts";
 import * as schema from "../src/index.ts";
 import { migrate } from "../src/migrate.ts";
 import type { Database } from "../src/queries.ts";

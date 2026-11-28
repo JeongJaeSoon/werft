@@ -268,8 +268,8 @@ export type ConversationRuntimeTurns = ReturnType<
 
 /**
  * A person's mention of the agent, to become a conversation turn of its
- * thread's topic (v1-b/D1). The requester is the server's value for who
- * mentioned the agent, never one read off the text.
+ * thread's topic. The requester is the server's value for who mentioned the
+ * agent, never one read off the text.
  */
 export type MentionTurnRequest = {
   workspaceId: string;
@@ -302,10 +302,10 @@ export type MentionTurnStart =
   | { outcome: "too_long" };
 
 /**
- * The agent's own turn of a judgment that spoke (v1-b/U1): no one asked,
- * so it has no requester, its calls are the agent's team's (root none),
- * and it may only answer or stay quiet. It answers in the thread of the
- * post the judgment named, whose text alone is its instruction.
+ * The agent's own turn of a judgment that spoke: no one asked, so it has no
+ * requester, its calls are the agent's team's (root none), and it may only
+ * answer or stay quiet. It answers in the thread of the post the judgment
+ * named, whose text alone is its instruction.
  */
 export type UnsolicitedTurnRequest = {
   judgmentId: ConversationJudgmentId;
@@ -393,10 +393,9 @@ export function unaskedTurnText(
 }
 
 /**
- * The speaker of M1's judgments that spoke (v1-b/U1): each made the
- * agent's unasked turn, once its rollout is on. A turn not made, but for
- * the rollout, says why on the judgment's record; nothing is said in
- * Slack.
+ * The speaker of M1's judgments that spoke: each made the agent's unasked turn,
+ * once its rollout is on. A turn not made, but for the rollout, says why on the
+ * judgment's record; nothing is said in Slack.
  */
 export function createUnsolicitedTurnSpeaker(deps: {
   start(request: UnsolicitedTurnRequest): Promise<UnsolicitedTurnStart>;
@@ -457,9 +456,8 @@ export type MentionTurnDue = {
   /** The agent's Slack app; null when it is gone. */
   slackAppId: string | null;
   /**
-   * The agent's own turn of a judgment that spoke (v1-b/U1): its thread
-   * was never set to "processing", no 👀 marks it, and it is not tried
-   * again.
+   * The agent's own turn of a judgment that spoke: its thread was never set to
+   * "processing", no 👀 marks it, and it is not tried again.
    */
   unsolicited?: true;
 };
@@ -523,11 +521,10 @@ export interface MentionTurnStatusStore {
 }
 
 /**
- * What a turn's "reply" decision did (v1-b/E1): `enqueued` its answer's
- * outbox row; `duplicate` when an earlier run did; `none` when the turn
- * holds no reply decision (another one, none, or voided by a delete);
- * `no_thread` when its topic has no Slack thread, or the agent no Slack
- * app, to answer in.
+ * What a turn's "reply" decision did: `enqueued` its answer's outbox row;
+ * `duplicate` when an earlier run did; `none` when the turn holds no reply
+ * decision (another one, none, or voided by a delete); `no_thread` when its
+ * topic has no Slack thread, or the agent no Slack app, to answer in.
  */
 export type ConversationReplyEffect =
   | "enqueued"
@@ -544,9 +541,8 @@ export interface ConversationReplyStore {
 }
 
 /**
- * The decisions that mean "the agent took this message on" (v1-b/E2):
- * answering, making a new task, handing it to an open one. Staying quiet is
- * not one.
+ * The decisions that mean "the agent took this message on": answering, making a
+ * new task, handing it to an open one. Staying quiet is not one.
  */
 export const CONVERSATION_ANSWERING_DECISIONS = [
   "reply",
@@ -575,9 +571,9 @@ export interface ConversationReactionStore {
 }
 
 /**
- * How many times a mention's turn is tried, the first included (v1-b/F1):
- * one that ends with no decision and nothing out of it is tried again with
- * the same input under the next attempt number, up to this.
+ * How many times a mention's turn is tried, the first included: one that ends
+ * with no decision and nothing out of it is tried again with the same input
+ * under the next attempt number, up to this.
  */
 export const MENTION_TURN_ATTEMPTS = 3;
 /**
@@ -610,8 +606,8 @@ export type MentionTurnAttempt = {
 
 /**
  * A thread line a mention's try ends on: `retrying` once per input, as it is
- * tried again; `failed` once its last try ended with no decision; `budget`,
- * the account's refusal (v1-b/F2), with no try again.
+ * tried again; `failed` once its last try ended with no decision; `budget`, the
+ * account's refusal, with no try again.
  */
 export type MentionTurnLine = "retrying" | "failed" | "budget";
 
@@ -673,7 +669,7 @@ export type MentionTurnEndings = {
   gaveUp: number;
   /** Mention turns a budget account refused, told so once. */
   budgetRefused: number;
-  /** Unasked turns (v1-b/U1) ended, their end written on their judgment. */
+  /** Unasked turns ended, their end written on their judgment. */
   unasked: number;
   reset: number;
   superseded: number;
@@ -697,7 +693,7 @@ export async function endMentionTurns(deps: {
   queue: Pick<ConversationTurnQueue, "outcome">;
   replies: ConversationReplyStore;
   reactions: ConversationReactionStore;
-  /** The effects of a spawn_task (v1-b/E3) and a route_to_task (v1-b/E4) decision. */
+  /** The effects of a spawn_task and a route_to_task decision. */
   tasks: {
     spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
     route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
@@ -711,9 +707,9 @@ export async function endMentionTurns(deps: {
       refusal: ConversationTurnCallRefusal | null;
     }>;
   };
-  /** A mention's tries (v1-b/F1): what each left, and its thread lines. */
+  /** A mention's tries: what each left, and its thread lines. */
   retries: MentionTurnRetryStore;
-  /** Where an unasked turn's end is written on its judgment (v1-b/U1). */
+  /** Where an unasked turn's end is written on its judgment. */
   answers: Pick<JudgmentAnswerStore, "ended">;
   /** Writes and queues the next try of the turn's input. */
   /** `queuing` runs once the next try is written, before a runtime can take it. */
@@ -764,9 +760,9 @@ export async function endMentionTurns(deps: {
     threads: 0,
     failed: 0,
   };
-  // What a mention turn that ended with no decision goes on to (v1-b/F1):
-  // its next try, a line in its thread, or nothing. Run again on a later
-  // pass, it does what is left: each line is keyed, and a try is written once.
+  // What a mention turn that ended with no decision goes on to: its next try, a
+  // line in its thread, or nothing. Run again on a later pass, it does what is
+  // left: each line is keyed, and a try is written once.
   async function triedAgain(
     turnId: ConversationTurnId,
     outcome: ConversationTurnOutcome | undefined,

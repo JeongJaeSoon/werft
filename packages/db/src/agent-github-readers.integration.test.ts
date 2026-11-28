@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresPushRequests } from "./action/push-requests.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
 import {
   agentGitHubSettingsOf,
@@ -29,7 +30,6 @@ import {
   createPostgresGitHubMcpStore,
   sessionGitHubMcpOf,
 } from "./github/mcp-egress.ts";
-import { createPostgresPushRequests } from "./push-requests.ts";
 import * as schema from "./schema.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,

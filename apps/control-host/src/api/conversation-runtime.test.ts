@@ -591,7 +591,7 @@ describe("an operator's call is the operator command's alone", () => {
     // by issueOperatorTurn only. beginConversationTurn, every other path's,
     // refuses the kind.
     expect(naming("issueTurnPermitAtomic")).toEqual([
-      "packages/db/src/conversation-calls.ts",
+      "packages/db/src/limits/conversation-calls.ts",
       "packages/platform/src/limits/conversation-calls.ts",
       "packages/platform/src/limits/ports/conversation-call-store.ts",
     ]);

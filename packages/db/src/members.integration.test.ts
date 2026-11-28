@@ -19,7 +19,6 @@ import { Pool } from "pg";
 import { issuePasswordReset } from "./access-control/identity.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresMemberStore } from "./access-control/members.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
 import * as schema from "./schema.ts";
 import {
@@ -35,6 +34,8 @@ import {
   webSessions,
   workspaces,
 } from "./schema.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
 import { memberManageAllow } from "./testing/member-manage-allow.ts";
@@ -45,7 +46,6 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

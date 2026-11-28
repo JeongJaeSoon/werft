@@ -25,7 +25,7 @@ import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresInviteStore } from "./access-control/invites.ts";
-import { createPostgresAgentStore } from "./agents.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,

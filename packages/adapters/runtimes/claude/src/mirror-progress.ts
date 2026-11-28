@@ -1,11 +1,11 @@
 import type { TranscriptEntry, TranscriptMirror } from "@werft-ai/runtime-core";
 
 /**
- * Which tool calls the transcript mirror has durably written on this run:
- * the tool_use ids of assistant entries and the tool_result ids of user
- * ones, counted once their append resolved. The engine hands the batch that
- * holds a waiting call to the mirror only after it asked about that call
- * (T-7: 26-109ms later), so an approval-wait checkpoint waits on this.
+ * Which tool calls the transcript mirror has durably written on this run: the
+ * tool_use ids of assistant entries and the tool_result ids of user ones,
+ * counted once their append resolved. The engine hands the batch that holds a
+ * waiting call to the mirror only after it asked about that call (26-109ms
+ * later when measured), so an approval-wait checkpoint waits on this.
  */
 export class MirrorProgress {
   readonly uses = new Set<string>();

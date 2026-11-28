@@ -27,9 +27,9 @@ export interface ConversationTurnListStore {
 }
 
 /**
- * Who reads an agent's conversation turns (v1-b/V2): owners, admins and the
- * agent's admins, every place's alike, a DM's and a private channel's too
- * (the owner's call): what is shown is metadata, never anyone's text.
+ * Who reads an agent's conversation turns: owners, admins and the agent's
+ * admins, every place's alike, a DM's and a private channel's too (the owner's
+ * call): what is shown is metadata, never anyone's text.
  */
 export function createConversationTurnListService(deps: {
   authorization: AuthorizationPolicy;

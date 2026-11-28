@@ -927,10 +927,9 @@ export function pinUnderSwitches<T extends AgentGitHub>(pin: T): T {
 }
 
 /**
- * The one answer to what GitHub work a session may do (design
- * github 4.2). Everything that judges a session's GitHub work reads
- * this. A value this image cannot read is "invalid", which every reader
- * refuses.
+ * The one answer to what GitHub work a session may do. Everything that judges a
+ * session's GitHub work reads this. A value this image cannot read is
+ * "invalid", which every reader refuses.
  *
  * - `release`: the pin it started on, under `pinUnderSwitches`. A row a
  *   person saved narrows it further (meet; with no pin only

@@ -7,8 +7,8 @@ import {
 } from "./tool-names.ts";
 
 /**
- * The deny rules a workspace or an agent may write, in the engine's own
- * rule spelling. v1 takes the narrow set the engine documents and the
+ * The deny rules a workspace or an agent may write, in the engine's own rule
+ * spelling. Only a narrow set is taken: what the engine documents and the
  * platform can explain to a person (`parsePermissionRule`).
  *
  * Other tool-name globs (`B*`, `mcp__*`) are refused: the engine takes those out

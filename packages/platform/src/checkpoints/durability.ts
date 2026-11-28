@@ -14,17 +14,17 @@ import {
 /** What each refusal means for the session, once the runtime reports it. */
 export type CheckpointReasonKind =
   /**
-   * The run was not quiescent — a tool still running, a background task (a
-   * dev server may run for hours, §1.1), or another checkpoint holding the
-   * lease. The previous generation stays the one to resume from and the
-   * reason is recorded so it is visible, but work goes on: holding turns back
-   * for a server the agent was asked to keep running would stall the session.
-   * Any later commit clears it, from this attempt or another.
-   * `publish_failed` is the same for a run that was ready but whose
-   * checkpoint could not be written — a workspace the capture refused, a
-   * manifest over the limits, a store that failed. The ones that persist (a
-   * workspace too large to capture) are not fixed by holding turns back, and
-   * a replaced worker still refuses to go on past turns no checkpoint covers.
+   * The run was not quiescent — a tool still running, a background task (a dev
+   * server may run for hours), or another checkpoint holding the lease. The
+   * previous generation stays the one to resume from and the reason is recorded
+   * so it is visible, but work goes on: holding turns back for a server the
+   * agent was asked to keep running would stall the session. Any later commit
+   * clears it, from this attempt or another. `publish_failed` is the same for a
+   * run that was ready but whose checkpoint could not be written — a workspace
+   * the capture refused, a manifest over the limits, a store that failed. The
+   * ones that persist (a workspace too large to capture) are not fixed by
+   * holding turns back, and a replaced worker still refuses to go on past turns
+   * no checkpoint covers.
    */
   | "advisory"
   /**
