@@ -93,4 +93,6 @@ export interface BoundReplyStore {
    * post's turn (94S-2536) is not the work's again.
    */
   takenByTurn(post: BoundReplyPost): Promise<boolean>;
+  /** Whether the agent took part in the post already: a turn of it, or of one it went with. */
+  engagedBefore(post: BoundReplyPost): Promise<boolean>;
 }

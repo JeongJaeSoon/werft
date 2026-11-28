@@ -289,6 +289,8 @@ export type MentionTurnRequest = {
    * turn, and their inbox rows end with it. A try again carries none.
    */
   carried?: {
+    /** Every post it carries; the mentions among them. */
+    posts: readonly string[];
     mentions: readonly string[];
     inboundEventIds: readonly string[];
   };

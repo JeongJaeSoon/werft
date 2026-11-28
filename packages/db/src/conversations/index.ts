@@ -48,7 +48,10 @@ export {
   threadWorkAdmission,
   threadWorkSession,
 } from "./session-work.ts";
-export { takeSlackTurnInput } from "./slack-turn-inputs.ts";
+export {
+  refuseDeletedCarried,
+  takeSlackTurnInput,
+} from "./slack-turn-inputs.ts";
 export {
   lockSlackChannelMarks,
   lockSlackSourceMark,

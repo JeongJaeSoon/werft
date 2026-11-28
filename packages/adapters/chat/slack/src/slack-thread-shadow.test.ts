@@ -106,6 +106,7 @@ async function run(
     boundReplies: {
       answeredUnasked: () => Promise.resolve(false),
       takenByTurn: () => Promise.resolve(false),
+      engagedBefore: () => Promise.resolve(false),
     },
     sessionLinks: {
       slackTurn: () => Promise.resolve(null),

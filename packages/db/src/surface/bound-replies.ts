@@ -190,6 +190,18 @@ export function createPostgresBoundReplyStore(
       return rows.length > 0;
     },
 
+    async engagedBefore(post) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM conversation_engagements e
+          WHERE e.agent_id = ${post.agentId}::uuid
+            AND e.team_id = ${post.teamId}
+            AND e.channel_id = ${post.channelId}
+            AND e.ts = ${post.ts}`),
+      );
+      return rows.length > 0;
+    },
+
     async taskReply(reply) {
       const limit = await bufferLimit();
       return db.transaction(async (tx): Promise<TaskReplyRoute> => {

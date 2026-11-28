@@ -377,6 +377,7 @@ export function createConversationCalls(deps: {
       /** The mention's earlier try this turn tries again. */
       retryOf?: ConversationTurnId;
       carried?: {
+        posts: readonly string[];
         mentions: readonly string[];
         inboundEventIds: readonly string[];
       };

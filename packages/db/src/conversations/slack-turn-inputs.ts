@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationInputId } from "@werft-ai/contracts";
-import type { InboundInputReceipt, TurnInputTopic } from "@werft-ai/platform";
+import {
+  type InboundInputReceipt,
+  placeSource,
+  storedSourceSet,
+  type TurnInputTopic,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endCarriedEvent } from "../surface/index.ts";
 import { requestReplyJudgment } from "./conversation-judgments.ts";
+import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockSessionForSources, recordSourceInput } from "./turn-sources.ts";
 
 /**
@@ -15,6 +21,35 @@ import { lockSessionForSources, recordSourceInput } from "./turn-sources.ts";
  * the turn, so the two exist together or not at all; the inbox completion
  * runs it again only for a turn made before that.
  */
+/**
+ * Throws when Slack deleted a post a turn carries, taking its mark lock as
+ * the head's own check does: the turn is undone, and the head, looked at
+ * again, leaves the post out (94S-2536).
+ */
+export async function refuseDeletedCarried(
+  tx: Database,
+  place: { workspaceId: string; teamId: string },
+  channelId: string,
+  tss: readonly string[],
+): Promise<void> {
+  if (tss.length === 0) return;
+  const deleted = await lockedDeletedSource(tx, {
+    workspaceId: place.workspaceId,
+    sessionId: null,
+    sources: storedSourceSet({
+      direct: tss.map((ts) =>
+        placeSource({ teamId: place.teamId, channelId, ts }),
+      ),
+      inherited: [],
+      overflow: false,
+    }),
+    throughTurn: null,
+  });
+  if (deleted !== null) {
+    throw new Error(`Slack post ${deleted.ts} a turn carries was deleted`);
+  }
+}
+
 export async function takeSlackTurnInput(
   tx: Database,
   place: { workspaceId: string; agentId: string; teamId: string },
@@ -59,6 +94,12 @@ export async function takeSlackTurnInput(
     throw new Error(`turn ${turn.id} has no Slack requester`);
   }
   const own = { kind: turn.requester_kind, id: turn.requester_id };
+  await refuseDeletedCarried(
+    tx,
+    place,
+    input.channelId,
+    (input.carried ?? []).map((post) => post.ts),
+  );
   // The rest of a bound thread's replies taken as this one turn (94S-2536),
   // each under its own poster, all in the order they were posted, so the
   // topic numbers them so. Each inbox row ends with the turn: a row another

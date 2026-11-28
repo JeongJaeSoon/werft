@@ -1,4 +1,5 @@
 import {
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationTopicId,
   type EngagementKind,
   formatSurfaceRef,
@@ -536,6 +537,10 @@ export function createSlackSessionHandler(
         // Slack would be asked its channel's kind first, as this reply's was.
         (next.channel_type === undefined &&
           live.channelKind === "public_channel") ||
+        // One saying another kind than the binding's goes on its own, to
+        // send the binding to approval.
+        (next.channel_type !== undefined &&
+          CHANNEL_KIND_OF[next.channel_type] !== live.channelKind) ||
         (live.approvedAt !== null &&
           Number(next.ts) * 1000 < live.approvedAt.getTime())
       ) {
@@ -677,6 +682,15 @@ export function createSlackSessionHandler(
             requestId: newRequestId(),
             connectUrl: deps.connectUrl,
           });
+          // A decision that failed is no refusal: nothing is taken together,
+          // and each reply is decided again on its own.
+          if (
+            decided.status === "decided" &&
+            decided.decision.outcome !== "allow" &&
+            decided.decision.reason_code === "error"
+          ) {
+            return null;
+          }
           if (
             decided.status === "decided" &&
             decided.decision.outcome === "allow" &&
@@ -1229,8 +1243,17 @@ export function createSlackSessionHandler(
           break;
         }
         // The other event of a post taken already: Slack sends a mention as
-        // a message and as an app_mention.
-        if (posts.some((post) => post.ts === next.ts)) {
+        // a message and as an app_mention. One a turn answered before is
+        // done too: it is no request of this turn.
+        if (
+          posts.some((post) => post.ts === next.ts) ||
+          (await deps.boundReplies.engagedBefore({
+            agentId: agent.agentId,
+            teamId: claim.teamId,
+            channelId: event.channel,
+            ts: next.ts,
+          }))
+        ) {
           ended.push(follower.id);
           continue;
         }
@@ -1282,6 +1305,15 @@ export function createSlackSessionHandler(
             requestId: newRequestId(),
             connectUrl: deps.connectUrl,
           });
+          // A decision that failed is no refusal: that post goes on its own,
+          // to be decided again.
+          if (
+            decided.status === "decided" &&
+            decided.decision.outcome !== "allow" &&
+            decided.decision.reason_code === "error"
+          ) {
+            break;
+          }
           if (
             decided.status === "decided" &&
             decided.decision.outcome === "allow" &&
@@ -1294,7 +1326,10 @@ export function createSlackSessionHandler(
           ...posts,
           { ts: next.ts, slackUserId: next.user, text, role },
         ];
-        // As many as one message holds; the rest are their own turns after.
+        // As many as one message and one mention's turn hold; the rest are
+        // their own turns after.
+        const joined = slackBatchMessage(read, "mentions");
+        if (joined.length > CONVERSATION_TURN_TEXT_MAX) break;
         if (
           !messageTextSchema.safeParse(slackBatchMessage(read, "mentions"))
             .success
@@ -1308,7 +1343,11 @@ export function createSlackSessionHandler(
       if (posts.length === 1) return null;
       return {
         text: slackBatchMessage(posts, "mentions"),
-        carried: { mentions, inboundEventIds: ended },
+        carried: {
+          posts: posts.slice(1).map((post) => post.ts),
+          mentions,
+          inboundEventIds: ended,
+        },
       };
     };
 

@@ -43,6 +43,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
+import { refuseDeletedCarried } from "../conversations/index.ts";
 import {
   CLOSED_WORK_ADMISSION_STATES,
   threadWorkAdmission,
@@ -791,8 +792,15 @@ export function createPostgresConversationCalls(
           if (engaged === undefined) throw new MentionEngaged();
           // The posts released with the mention, its one turn's too
           // (94S-2536): a mention among them is engaged by it, so its other
-          // event finds it taken.
+          // event finds it taken. As a reply: the turn's mention, which its
+          // readers take it by, stays the one it was written for.
           if (input.retryOf === undefined && input.carried !== undefined) {
+            await refuseDeletedCarried(
+              tx,
+              { workspaceId: input.workspaceId, teamId: message.teamId },
+              message.channelId,
+              input.carried.posts,
+            );
             for (const ts of input.carried.mentions) {
               await tx
                 .insert(conversationEngagements)
@@ -802,7 +810,7 @@ export function createPostgresConversationCalls(
                   teamId: message.teamId,
                   channelId: message.channelId,
                   ts,
-                  kind: "mention",
+                  kind: "reply",
                   conversationTurnId: input.turnId,
                 })
                 .onConflictDoNothing();
@@ -820,7 +828,7 @@ export function createPostgresConversationCalls(
               .where(
                 and(
                   eq(conversationEngagements.agentId, input.agentId),
-                  eq(conversationEngagements.kind, "mention"),
+                  eq(conversationEngagements.kind, "reply"),
                   eq(conversationEngagements.conversationTurnId, input.retryOf),
                 ),
               );

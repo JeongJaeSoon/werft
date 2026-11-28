@@ -120,6 +120,7 @@ async function receive(options: {
       heldForWork: async () => options.held ?? false,
       answeredUnasked: async () => false,
       takenByTurn: async () => false,
+      engagedBefore: async () => false,
       heldWorkSession: async () =>
         options.held === true
           ? { sessionId: "sess", spokeUnanswered: false }

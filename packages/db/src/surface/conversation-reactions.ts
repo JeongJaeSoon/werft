@@ -57,7 +57,7 @@ export function createPostgresConversationReactions(
           LEFT JOIN slack_apps sa
             ON sa.app_id = i.app_id AND sa.agent_id = t.agent_id
           LEFT JOIN conversation_engagements e
-            ON e.conversation_turn_id = t.id
+            ON e.conversation_turn_id = t.id AND e.kind = 'mention'
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'`),
       );
       if (

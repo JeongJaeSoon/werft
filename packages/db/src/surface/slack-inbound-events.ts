@@ -369,6 +369,12 @@ export function createPostgresSlackInboundEventStore(
             AND (f.conversation_key = h.conversation_key
               OR f.conversation_key IS NULL)
             AND ${order("f")} > ${order("h")}
+            -- A post Slack deleted since is no follower: its own event ends
+            -- it with nothing said.
+            AND NOT EXISTS (SELECT 1 FROM deleted_sources d
+              WHERE d.workspace_id = f.workspace_id AND d.team_id = f.team_id
+                AND d.channel_id = f.payload -> 'event' ->> 'channel'
+                AND d.ts = f.payload -> 'event' ->> 'ts')
           WHERE h.id = ${fence.id}::uuid
             AND h.claim_token = ${fence.claimToken}::uuid
             AND h.lease_expires_at > now()

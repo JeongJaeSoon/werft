@@ -6938,10 +6938,17 @@ describe.each(ENGINES)(
       });
     };
     const SECOND = "U0SECOND";
+    // Each one turn's text alone, too long for one together.
+    const LONG_BUILD = "b".repeat(9_000);
+    const LONG_DOCS = "d".repeat(9_000);
     // Two people's mentions and a reply waiting behind a closed task's open
     // link, then the link's close lets them go at once (VL 2397 B).
     // An admin may ask of the agent; a member outside its team may not.
-    const releasedTogether = async (role: "admin" | "member" = "admin") => {
+    const releasedTogether = async (
+      role: "admin" | "member" = "admin",
+      long = false,
+      beforeRelease: (fixture: Fixture) => Promise<void> = async () => {},
+    ) => {
       slack.messages.length = 0;
       const fixture = await agentInSlack("main", { rollout: "on" });
       await linkSecond(fixture, SECOND, role);
@@ -6956,8 +6963,8 @@ describe.each(ENGINES)(
       ).toBe("closed");
       const { handle } = outboxHandler();
       const thread = { thread_ts: "100.000100" };
-      const build = `<@${BOT_USER}> check the build`;
-      const docs = `<@${BOT_USER}> and the docs`;
+      const build = `<@${BOT_USER}> ${long ? LONG_BUILD : "check the build"}`;
+      const docs = `<@${BOT_USER}> ${long ? LONG_DOCS : "and the docs"}`;
       await deliver(fixture, mention("100.000300", { ...thread, text: build }));
       await deliver(fixture, message("100.000300", { ...thread, text: build }));
       await deliver(
@@ -6977,6 +6984,7 @@ describe.each(ENGINES)(
         }),
       );
       expect(await drain(handle)).toMatchObject({ deferred: 1 });
+      await beforeRelease(fixture);
       expect(await closeLinks()).toBe(1);
       await dueNow();
       await drain(handle);
@@ -7058,9 +7066,11 @@ describe.each(ENGINES)(
       expect(turn.input.text).toBe(RELEASED_TEXT);
       expect(RELEASED_TEXT).toContain("saying whose request each part answers");
       // The second mention is engaged by the same turn: no turn of its own.
+      // As a reply, so the turn's mention its readers take is the first.
       const engaged = await db
         .select({
           ts: schema.conversationEngagements.ts,
+          kind: schema.conversationEngagements.kind,
           turnId: schema.conversationEngagements.conversationTurnId,
         })
         .from(schema.conversationEngagements)
@@ -7070,6 +7080,12 @@ describe.each(ENGINES)(
           .filter((row) => row.ts === "100.000300" || row.ts === "100.000400")
           .map((row) => row.turnId),
       ).toEqual([turn.turn_id, turn.turn_id]);
+      expect(
+        engaged
+          .filter((row) => row.ts === "100.000300" || row.ts === "100.000400")
+          .map((row) => row.kind)
+          .sort(),
+      ).toEqual(["mention", "reply"]);
       await answerOnce(fixture, turn);
     });
 
@@ -7091,6 +7107,84 @@ describe.each(ENGINES)(
         ),
       );
       await answerOnce(fixture, turn);
+    });
+
+    test("a released mention Slack deleted before the link closed is not taken with the first: its own event ends it (94S-2536)", async () => {
+      const fixture = await releasedTogether("admin", false, (fixture) =>
+        schema
+          .createPostgresSlackSourceMarkStore(db)
+          .markDeleted({
+            workspaceId: fixture.workspaceId,
+            teamId: TEAM,
+            channelId: CHANNEL,
+            ts: "100.000400",
+            at: new Date(),
+          })
+          .then(() => undefined),
+      );
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const turn = await leased();
+      expect(turn.input.text).toBe(
+        slackBatchMessage(
+          [
+            { slackUserId: PERSON, text: "check the build", role: "request" },
+            {
+              slackUserId: SECOND,
+              text: "the docs moved last week",
+              role: "context",
+            },
+          ],
+          "mentions",
+        ),
+      );
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+    });
+
+    test("released mentions too long for one turn together: the first is its own turn, the second its own after it (94S-2536)", async () => {
+      const fixture = await releasedTogether("admin", true);
+      // The task's, the first mention's, and the second's with the reply.
+      expect(await mentionTurnsOf(fixture)).toHaveLength(3);
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const first = await leased();
+      expect(first.input.text).toBe(LONG_BUILD);
+    });
+
+    test("a mention's other event after its own turn took it is not taken again by the next mention (94S-2536)", async () => {
+      slack.messages.length = 0;
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await linkSecond(fixture, SECOND, "admin");
+      const { handle } = outboxHandler();
+      const thread = { thread_ts: "100.000100" };
+      const docs = `<@${BOT_USER}> and the docs`;
+      await deliver(
+        fixture,
+        mention("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await drain(handle);
+      await deliver(
+        fixture,
+        mention("100.000500", {
+          ...thread,
+          text: `<@${BOT_USER}> check the build`,
+        }),
+      );
+      await deliver(
+        fixture,
+        message("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const own = await leased();
+      expect(own.input.text).toBe("and the docs");
+      expect(await decide(own, "Done.")).toMatchObject({ outcome: "recorded" });
+      await report(own, {
+        outcome: "completed",
+        text: "Done.",
+        decision: { tool: "reply", body: "Done.", reason: "asked" },
+      });
+      const next = await leased();
+      expect(next.input.text).toBe("check the build");
     });
 
     test("VL B: a slow M1 call holding the topic's one place while two mentions are let go: they wait for the place and each is answered once (94S-2536)", async () => {
@@ -10532,6 +10626,75 @@ describe.each(ENGINES)(
         await due();
         await drain(handle);
         expect(await messagesOf(sessionId)).toHaveLength(2);
+      });
+
+      test("a reply behind the first that says its channel is private now is not carried: it sends the binding to approval on its own (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+            channel_type: "group",
+          }),
+        );
+        // Looked at again while it waits: what came behind is pulled.
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+        const [row] = await db.select().from(surfaceBindings);
+        expect(row?.status).toBe("pending_approval");
+      });
+
+      test("a reply pulled behind the first and deleted before the turn is left out: the turn is written again without it (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+          }),
+        );
+        await due();
+        await drain(handle);
+        await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: fixture.workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: "100.000201",
+          at: new Date(),
+        });
+        await judgeReplies("speak");
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
       });
 
       test("a reply after the first was judged is the next turn, not this one (94S-2536)", async () => {
