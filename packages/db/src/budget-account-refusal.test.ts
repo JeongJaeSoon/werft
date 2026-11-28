@@ -604,4 +604,31 @@ describe("a session's own limit refusing a call at its open", () => {
       .where(eq(turns.id, next));
     expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();
   });
+
+  test("a refusal on no turn after a turn completes is a new one for the same attempt", async () => {
+    const who = await threaded({ link: false });
+    const record = (limit: "spend" | "unknown_price_tokens") =>
+      recordSessionLimitRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        turnId: null,
+        limit,
+      });
+    expect(await record("unknown_price_tokens")).toBe("recorded");
+    expect(await record("unknown_price_tokens")).toBe("recorded_before");
+    const done = await who.run();
+    await db.insert(events).values({
+      sessionId: who.sessionId,
+      type: "assistant",
+      payload: { type: "assistant" },
+      turnId: done,
+    });
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.id, done));
+    expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();
+    expect(await record("spend")).toBe("recorded");
+    expect(await sessionLimitRefused(db, who.sessionId)).toBe("spend");
+  });
 });

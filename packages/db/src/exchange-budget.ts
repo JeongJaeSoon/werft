@@ -284,7 +284,13 @@ async function recordRefusalEvent(
           eq(events.sessionId, input.sessionId),
           kind,
           turnRowId === null
-            ? and(isNull(events.turnId), eq(events.attemptId, input.attemptId))
+            ? and(
+                isNull(events.turnId),
+                eq(events.attemptId, input.attemptId),
+                // A turn completed since is read as calls going through
+                // again, so a refusal after it is a new one.
+                sql`${events.id} > ${lastCompletedTurnEventId(input.sessionId)}`,
+              )
             : eq(events.turnId, turnRowId),
         ),
       )
