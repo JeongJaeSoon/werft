@@ -697,3 +697,12 @@ DELETE FROM provider_connections WHERE definition->>'kind' = 'openai_decisions';
 
 - この応答を読むスクリプトや、応答を厳密に検証する client は、control-host を更新する前に、行の `cost_usd` の null と新しい欄を受け付けるように直します。
 - 以前の API に戻すと新しい欄はなく、そのような行の `cost_usd` は従来どおり `"0.000000"` です。
+
+<a id="끊긴-대화-판단-호출을-놓는-릴리스" />
+### 途切れた会話呼び出しを解放するリリース
+
+このリリースから、セッション外の会話呼び出し（M1 判断、チャンネル要約の折りたたみ）が応答なしで終わると、その呼び出しは `timed_out` になり、呼び出し数の制限の枠を解放します。呼び出したプロセスが落ちて残った呼び出しは、reconciler が開始の 5 分後に解放し、1 件ごとに警告 `Conversation call timed out: its caller never ended it` を残します。予約は終わり不明のまま残り、遅れた報告か[運用者による解決](/run-server/self-hosting/reference/storage#끝을-모르는-예산-예약-풀기)を待ちます。migration は `conversation_calls` の状態 CHECK 二つだけを変え、行は書き直しません。
+
+- 更新中にしないこと: `budget-unknown resolve`（運用者による解決）は、すべての API が新しいリリースになってから行います。以前の API が `timed_out` の呼び出しを解決すると、呼び出しの状態はそのままで予約だけを閉じます。その後、遅れた報告が以前の API にだけ届くと調整が抜け、運用者が決めた金額が残ります。
+- 以前の reconciler は途切れた呼び出しを解放しません。reconciler も更新しないと、落ちたプロセスが残した枠は解放されません。
+- 以前のイメージに戻しても `timed_out` の行は壊れません。以前のイメージはその行を呼び出し数の制限に数えず、遅れた報告を従来どおり精算します。以前の使用量の照会は、その行を未完了として数えません。

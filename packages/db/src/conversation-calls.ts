@@ -599,7 +599,8 @@ async function insertTurnPermitIn(
  * and gives the call up itself. The proxy refuses a regrant once the token
  * expired (2 min from the issue); a regrant starts 30 s after the last one
  * ended and waits up to 12 s for the authorizer, so by its defaults an
- * exchange is cut by about 251 s from its start. The provider exchange lease
+ * exchange is cut by about 258 s from the issue (120 s, the last grant's
+ * 12 s, three 30 + 12 s regrants of the grace). The provider exchange lease
  * (5 min) is past that, and is when markUnknown marks the end unknown too.
  */
 export const CONVERSATION_CALL_STALE_MS = PROVIDER_EXCHANGE_LEASE_MS;
