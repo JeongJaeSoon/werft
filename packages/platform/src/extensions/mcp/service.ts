@@ -69,8 +69,8 @@ export type WorkspaceMcpServiceDeps = {
   remote: WorkspaceMcpRemoteDeps;
   /**
    * Why a server URL may not be registered before anything is resolved
-   * (https unless the host is on the operator's private list, an https host
-   * named rather than an address), or null when it may.
+   * (a scheme other than http or https, an https host named rather than an
+   * address), or null when it may.
    */
   serverUrlProblem: (url: string) => string | null;
   /**
@@ -88,6 +88,11 @@ export type WorkspaceMcpServiceDeps = {
    * operator's private list names it.
    */
   privateRemote?: WorkspaceMcpRemoteDeps;
+  /**
+   * The same for a server registered as public: https, every address
+   * public, whatever the operator's lists name. Absent, `remote`.
+   */
+  publicRemote?: WorkspaceMcpRemoteDeps;
   /** The console callback for a server; null when the console origin is unset. */
   redirectUriFor: (serverId: string) => string | null;
   now?: () => Date;
@@ -306,19 +311,25 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   }
 
   /**
-   * What a server's requests go out with: a private one's own origin under
-   * `privateRemote`, every other URL (an authorization server elsewhere)
-   * under `remote` as before.
+   * What a server's requests go out with: its own origin under the policy
+   * of the network it was registered on, every other URL (an authorization
+   * server elsewhere) and a server from before the network column under
+   * `remote` as before.
    */
   function remoteFor(server: {
     url: string;
     network: WorkspaceMcpNetwork | null;
   }): WorkspaceMcpRemoteDeps {
-    const inside = deps.privateRemote;
-    if (server.network !== "private" || inside === undefined) return remote;
+    const own =
+      server.network === "private"
+        ? deps.privateRemote
+        : server.network === "public"
+          ? deps.publicRemote
+          : undefined;
+    if (own === undefined) return remote;
     const origin = new URL(server.url).origin;
     const at = (url: string) =>
-      URL.canParse(url) && new URL(url).origin === origin ? inside : remote;
+      URL.canParse(url) && new URL(url).origin === origin ? own : remote;
     return {
       http: (request) => at(request.url).http(request),
       allowsUrl: (url) => at(url).allowsUrl(url),

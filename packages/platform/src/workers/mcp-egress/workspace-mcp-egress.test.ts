@@ -478,4 +478,42 @@ describe("a server registered as private", () => {
       upstream: { allow: "public_https" },
     });
   });
+
+  test("a public server on the operator's private list is still held to public https", async () => {
+    const gate = { deny: async () => ["api"], operatorListed: () => true };
+    const { decide } = egress(
+      { network: "public" },
+      { listed: "private", gate },
+    );
+    expect(
+      await decide(fenced, { ...marked, registeredUpstream: true }),
+    ).toMatchObject({
+      kind: "granted",
+      upstream: { allow: "public_https" },
+    });
+    // A proxy that does not keep to the mark would hold it to that list.
+    const old = egress({ network: "public" }, { listed: "private", gate });
+    expect(
+      await old.decide(fenced, {
+        ...call("search"),
+        registeredUpstream: false,
+      }),
+    ).toMatchObject({ kind: "refused" });
+    expect(old.recorded.map((record) => record.result.reason)).toEqual([
+      "egress_proxy_outdated",
+    ]);
+    expect(old.credentialCalls).toEqual([]);
+  });
+
+  test("an empty deny list leaves no private grant", async () => {
+    const { decide, recorded, credentialCalls } = egress(lan, {
+      gate: { deny: async () => [], operatorListed: () => false },
+    });
+    expect(await decide(fenced, marked)).toMatchObject({
+      kind: "unavailable",
+      reasonCode: "private_deny_unavailable",
+    });
+    expect(recorded).toEqual([]);
+    expect(credentialCalls).toEqual([]);
+  });
 });

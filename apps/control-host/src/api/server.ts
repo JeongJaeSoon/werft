@@ -333,7 +333,7 @@ import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
-import { oneHostOutbound } from "./outbound-http.ts";
+import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -1114,6 +1114,11 @@ const workspaceMcp = createWorkspaceMcpService({
   serverUrlProblem: workspaceMcpServerUrlProblem,
   // The one judgment a model connection's endpoint has too.
   serverNetwork: connectionNetwork,
+  publicRemote: {
+    http: outboundUnder({ plainHttp: "refuse", privateHosts: [] }),
+    allowsUrl: (url) =>
+      endpointProblem(url, { plainHttp: "refuse", privateHosts: [] }) === null,
+  },
   privateRemote: {
     http: privateConnectionOutbound(installationHosts),
     allowsUrl: (url) => {

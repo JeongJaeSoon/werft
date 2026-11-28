@@ -67,6 +67,7 @@ function setup(
     network?: "public" | "private";
     /** Requests a private server's own origin is sent under. */
     privateRemote?: WorkspaceMcpRemoteDeps;
+    publicRemote?: WorkspaceMcpRemoteDeps;
     /** Runs before each outbound request reaches the fake, to change things mid-call. */
     beforeSend?: (request: OutboundRequest) => Promise<void> | void;
   } = {},
@@ -101,6 +102,9 @@ function setup(
     ...(options.privateRemote === undefined
       ? {}
       : { privateRemote: options.privateRemote }),
+    ...(options.publicRemote === undefined
+      ? {}
+      : { publicRemote: options.publicRemote }),
     redirectUriFor: (id) =>
       options.redirect === false
         ? null
@@ -1072,5 +1076,23 @@ describe("a server on the internal network", () => {
     await context.service.create(admin, bearer);
     expect(inside.requests).toEqual([]);
     expect(context.remote.requests.length).toBeGreaterThan(0);
+  });
+
+  test("a public server's own origin goes under the public rules, not the operator's lists", async () => {
+    const outside = fakeRemote({});
+    const context = setup({ network: "public", publicRemote: outside });
+    await context.service.create(admin, oauthBody);
+    const origin = new URL(FAKE_MCP_URL).origin;
+    expect(outside.requests.length).toBeGreaterThan(0);
+    expect(
+      outside.requests.every(
+        (request) => new URL(request.url).origin === origin,
+      ),
+    ).toBe(true);
+    expect(
+      context.remote.requests.every(
+        (request) => new URL(request.url).origin !== origin,
+      ),
+    ).toBe(true);
   });
 });

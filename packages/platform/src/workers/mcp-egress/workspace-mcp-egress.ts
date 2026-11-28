@@ -168,9 +168,13 @@ export function createWorkspaceMcpEgress(deps: {
       if (out !== null && out.allow === "private") {
         mark = { allow: "private", deny: out.deny ?? [] };
       }
-    } else if (listed === null && request.registeredUpstream !== true) {
+    } else if (
+      request.registeredUpstream !== true &&
+      (state.network === "public" ? listed !== "public" : listed === null)
+    ) {
       // A proxy from before the mark holds the upstream to its own lists,
-      // which do not name this host: refused here instead, with a reason the
+      // which do not name this host, or (for a server registered as public)
+      // may name it as private: refused here instead, with a reason the
       // operator reads in the receipt.
       return refuse("egress_proxy_outdated");
     }
@@ -216,13 +220,15 @@ export function createWorkspaceMcpEgress(deps: {
         // A server that takes no credential gets no Authorization at all; the
         // proxy drops the one the worker sent it.
         headers: token === null ? [] : [["authorization", `Bearer ${token}`]],
-        // The operator's private host stays under the proxy's lists; a
-        // private server's mark is the one it was registered with.
+        // A server keeps the mark of the network it was registered on; one
+        // from before the column on the operator's private list stays under
+        // the proxy's lists.
         ...(mark !== null
           ? mark
-          : listed !== "private" &&
-              state.network !== "private" &&
-              at.protocol === "https:"
+          : state.network === "public" ||
+              (state.network === null &&
+                listed !== "private" &&
+                at.protocol === "https:")
             ? { allow: "public_https" as const }
             : {}),
       },
