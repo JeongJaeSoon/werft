@@ -218,8 +218,9 @@ function fileTableTouches(
     for (const lock of sql.matchAll(
       /\bfor\s+(?:no\s+key\s+)?update\b(?:\s+of\s+([\w\s,."]+))?/gi,
     )) {
-      // A FROM or JOIN table of the query the lock ends, and the alias it
-      // goes by: subqueries inside it lock nothing.
+      // The tables the query the lock ends names directly in FROM or JOIN,
+      // and the aliases they go by. A subquery's tables are not followed, so
+      // a lock OF a subquery's alias reads as no write.
       const sources = [
         ...lockedQuery(sql, lock.index).matchAll(
           new RegExp(
