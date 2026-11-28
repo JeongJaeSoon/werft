@@ -59,9 +59,9 @@ export const storedAgentGitHubFeaturesSchema = z.object(
 );
 
 /**
- * What a workspace lets its agents do; no settings row reads all false.
- * `merge` needs the agent's own `merge` as well (94S-2492); a stored ceiling
- * without the key reads as off.
+ * What a workspace lets its agents do; no settings row reads all false. `merge`
+ * needs the agent's own `merge` as well; a stored ceiling without the key reads
+ * as off.
  */
 export const githubCeilingSchema = z
   .object({
@@ -85,8 +85,8 @@ export const GITHUB_CEILING_NONE: GitHubCeiling = {
 };
 
 /**
- * What a new workspace and a new agent start from: workflow edits and CI
- * reads on, running workflows directly off (owner decision, 94S-2406).
+ * What a new workspace and a new agent start from: workflow edits and CI reads
+ * on, running workflows directly off.
  */
 export const GITHUB_FEATURES_DEFAULT: GitHubFeatures = {
   ...GITHUB_FEATURES_NONE,

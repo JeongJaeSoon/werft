@@ -195,20 +195,19 @@ export type RenameSessionResult =
   | { outcome: "renamed"; changed: boolean };
 
 /**
- * api.md § 승인·중단·강제 종료: the terminate transaction blocks dispatch,
- * discards the epoch, cancels queued input, invalidates pending requests and
- * records the generation-specific kill intent. The kill itself happens
- * outside, and the receipt only succeeds once the execution is seen gone.
+ * The terminate transaction blocks dispatch, discards the epoch, cancels queued
+ * input, invalidates pending requests and records the generation-specific kill
+ * intent. The kill itself happens outside, and the receipt only succeeds once
+ * the execution is seen gone.
  */
 export interface SessionControl {
   terminateAtomic(
     input: TerminateSessionInput,
   ): Promise<TerminateSessionResult>;
   /**
-   * api.md § 일시 중지와 저장 상태: admission goes pausing and the bound
-   * worker is asked to drain. Queued input and open questions stay. The
-   * receipt succeeds only once the execution is seen gone with a committed
-   * checkpoint covering every turn that ran.
+   * Admission goes pausing and the bound worker is asked to drain. Queued input
+   * and open questions stay. The receipt succeeds only once the execution is
+   * seen gone with a committed checkpoint covering every turn that ran.
    */
   pauseAtomic(input: PauseSessionInput): Promise<PauseSessionResult>;
   /**
@@ -220,10 +219,10 @@ export interface SessionControl {
    */
   closeAtomic(input: CloseSessionInput): Promise<CloseSessionResult>;
   /**
-   * api.md § 최소 운영 복구: abandon, confirm_completed or close, decided
-   * under the session lock against the operator's expected_revision, with
-   * the receipt and audit event in the same transaction. No decision
-   * dispatches anything: the operator resumes explicitly afterwards.
+   * Abandon, confirm_completed or close, decided under the session lock against
+   * the operator's expected_revision, with the receipt and audit event in the
+   * same transaction. No decision dispatches anything: the operator resumes
+   * explicitly afterwards.
    */
   decideRecoveryAtomic(
     input: RecoveryDecisionInput,

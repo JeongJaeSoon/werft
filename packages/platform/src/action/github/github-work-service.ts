@@ -283,9 +283,9 @@ export function createGitHubWorkService(deps: {
     },
 
     /**
-     * With `waitSeconds`, reads again until the run is `completed` or the
-     * seconds, counted from the start of the call, have passed; the last run
-     * read is answered. A read still running at the deadline is dropped.
+     * With `waitMs`, reads again until the run is `completed` or that long,
+     * counted from the start of the call, has passed; the last run read is
+     * answered. A read still running at the deadline is dropped.
      */
     async getRun(
       actor: PushActor,

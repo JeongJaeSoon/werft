@@ -94,12 +94,9 @@ const workspaceSettingsFields = (
     | typeof achievementJudgeSettingsSchema
     | typeof storedAchievementJudgeSettingsSchema,
 ) => ({
-  /** Model the dispatch classifier uses; null falls back to the deployment default. */
   dispatch_model: z.string().min(1).max(128).nullable().default(null),
-  /** Workspace-wide stop: new dispatches become needs_confirm only. */
   kill_switch: z.boolean().default(false),
   daily_cost_limit_usd: z.number().nonnegative().nullable().default(null),
-  /** Minutes of silence before the reconciler pauses a session. */
   idle_pause_minutes: z.number().int().positive().default(30),
   /** How long `authz_decisions` rows are kept before the reconciler deletes them. */
   audit_retention_days: auditRetentionDaysSchema.default(

@@ -112,7 +112,7 @@ export interface ChannelSummaryStore {
 }
 
 /**
- * How long an old version stays: one current at any time in this window
- * can be read and reverted to; an older one is removed (Architect, 94S-2107).
+ * How long an old version stays: one current at any time in this window can be
+ * read and reverted to; an older one is removed.
  */
 export const CHANNEL_SUMMARY_HISTORY_MS = 7 * 24 * 60 * 60_000;

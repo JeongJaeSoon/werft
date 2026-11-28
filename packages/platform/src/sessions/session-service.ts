@@ -183,8 +183,8 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
-// api.md: pausing/paused, resuming and closed each have their own code;
-// stopped requires an explicit resume; recovery_required blocks all input.
+// Pausing/paused, resuming and closed each have their own code; stopped
+// requires an explicit resume; recovery_required blocks all input.
 const ADMISSION_REJECTIONS: Record<
   Exclude<AdmissionState, "active">,
   { code: ApiErrorCode; message: string }

@@ -5,10 +5,9 @@ import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 /**
  * Where a person's unmentioned reply in a thread bound to work goes, once
  * the agent's rollout is `on` (v1-b/U1): `waiting` for M1's judgment, held
- * with its text; `session`, the work's turn, as M1 spoke or could not judge
- * it within the wait (PM Q2); `quiet`, nowhere, as M1 kept quiet within it.
- * `edited`: the work's turn on the held text, which an edit changed since
- * the post.
+ * with its text; `session`, the work's turn, as M1 spoke or could not judge it
+ * within the wait; `quiet`, nowhere, as M1 kept quiet within it. `edited`: the
+ * work's turn on the held text, which an edit changed since the post.
  */
 export type TaskReplyRoute =
   | "waiting"
@@ -54,9 +53,9 @@ export interface BoundReplyStore {
    */
   work(sessionId: string): Promise<"open" | "closed">;
   /**
-   * The session's work as a mention in its thread sees it (94S-2537): null
-   * while it is open; `closing` with the close receipt its drain waits on
-   * (null when none is found), or `closed`.
+   * The session's work as a mention in its thread sees it: null while it is
+   * open; `closing` with the close receipt its drain waits on (null when none
+   * is found), or `closed`.
    */
   closedWork(sessionId: string): Promise<ClosedWork | null>;
   /**
@@ -65,8 +64,8 @@ export interface BoundReplyStore {
    */
   heldForWork(post: BoundReplyPost): Promise<boolean>;
   /**
-   * Whether an unasked turn answered the post as a reply held for its work
-   * (94S-2506), its held row gone since or not: no session takes it then.
+   * Whether an unasked turn answered the post as a reply held for its work, its
+   * held row gone since or not: no session takes it then.
    */
   answeredUnasked(post: BoundReplyPost): Promise<boolean>;
   /**

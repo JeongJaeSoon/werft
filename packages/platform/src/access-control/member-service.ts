@@ -163,9 +163,8 @@ export function createMemberService(deps: {
       // share; it then rides on the decision and the receipt.
       justification: string | null = null,
     ): Promise<TakeOverSessionResponse> {
-      // A private channel's session goes to whoever in its channel may
-      // write to it; anyone else, an owner included, finds no such session
-      // (answer 15).
+      // A private channel's session goes to whoever in its channel may write to
+      // it; anyone else, an owner included, finds no such session.
       const inChannel =
         (await deps.sessions.privateChannels(caller.ownerId, sessionId))
           .length > 0;

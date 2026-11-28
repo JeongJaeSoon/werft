@@ -626,7 +626,7 @@ export type SessionGitHubMcp = {
   tools: string[];
   /**
    * The names the release pin exposed before its `actions` stopped running
-   * workflows (94S-2406), when they differ: checkpoints made then name them.
+   * workflows, when they differ: checkpoints made then name them.
    */
   pinTools?: string[];
 };
