@@ -1415,7 +1415,7 @@ function narrowKept(
  * ones that take a value, long ones alone, long ones that take a value. Each
  * runs the command after its options with the words given. An option not
  * here is not read: one may change where the command runs or what it is
- * (`env -C`, `env -P`, `exec -a`, `sudo -i`, `sudo -D`, `time -o`).
+ * (`env -C`, `env -P`, `exec -a`, `time -o`, `ionice -p`).
  */
 const WRAPPERS: Readonly<
   Record<
@@ -1442,29 +1442,93 @@ const WRAPPERS: Readonly<
     ["--kill-after", "--signal"],
   ],
   stdbuf: ["", "ioe", [], ["--input", "--output", "--error"]],
-  sudo: [
-    "nEHkSP",
-    "ug",
+  ionice: ["t", "cn", ["--ignore"], ["--class", "--classdata"]],
+  setsid: ["cfw", "", ["--ctty", "--fork", "--wait"], []],
+  chrt: [
+    "bdfiorRv",
+    "TPD",
     [
-      "--non-interactive",
-      "--preserve-env",
-      "--set-home",
-      "--reset-timestamp",
-      "--stdin",
-      "--preserve-groups",
+      "--batch",
+      "--deadline",
+      "--fifo",
+      "--idle",
+      "--other",
+      "--rr",
+      "--reset-on-fork",
+      "--verbose",
     ],
-    ["--user", "--group"],
+    ["--sched-runtime", "--sched-period", "--sched-deadline"],
+  ],
+  taskset: ["ac", "", ["--all-tasks", "--cpu-list"], []],
+  unbuffer: ["p", "", [], []],
+  flock: [
+    "sexnoF",
+    "wE",
+    ["--shared", "--exclusive", "--nonblock", "--nb", "--close", "--no-fork"],
+    ["--wait", "--timeout", "--conflict-exit-code"],
+  ],
+  // `watch` gives its words to `sh -c`, `script` its `-c`.
+  watch: [
+    "bcCdegprtwx",
+    "nq",
+    [
+      "--beep",
+      "--color",
+      "--no-color",
+      "--differences",
+      "--errexit",
+      "--chgexit",
+      "--precise",
+      "--no-rerun",
+      "--no-title",
+      "--no-wrap",
+      "--exec",
+    ],
+    ["--interval", "--equexit"],
+  ],
+  script: [
+    "aefq",
+    "cE",
+    ["--append", "--return", "--flush", "--quiet"],
+    ["--command", "--echo"],
   ],
 };
+const DURATION = /^(\d+\.?\d*|\.\d+)[smhd]?$/;
+/** The word some wrappers take before the command, by its shape: a duration, a priority, a CPU mask or list, a lock file. */
+const LEADS: Readonly<Record<string, RegExp>> = {
+  timeout: DURATION,
+  chrt: /^\d+$/,
+  taskset: /^(0x)?[\da-f,:-]+$/i,
+  flock: /^[^-]/,
+};
+/**
+ * These run the command as another user, which the wide reading leaves to a
+ * person whatever the command is.
+ */
+const ELEVATORS = ["sudo", "doas", "su", "pkexec", "runuser"];
+/** They look a name up and run nothing. */
+const LOOKUPS = ["which", "whereis", "type"];
+/**
+ * Commands that run none of the words they are given. Any other command not
+ * read here may (`setsid egrep`, `find -exec git`), so a tool named after
+ * it is not read either. `rg --pre` runs a program.
+ */
+const RUN_NOTHING = (name: string, rest: readonly string[]) =>
+  name === "rg"
+    ? !rest.some((word) => word.startsWith("--pre"))
+    : [...PRINTERS, ...READ_ONLY, ...policy.fs.allow, ...LOOKUPS].includes(
+        name,
+      );
 /** More wrappers than this, `env -S` splits among them, are not read. */
 const WRAPPERS_READ = 16;
-const DURATION = /^(\d+\.?\d*|\.\d+)[smhd]?$/;
 const NICENESS = /^[+-]?\d+$/;
 /**
  * What `env -S` reads as more than a blank (a quote, an escape, a variable,
  * a comment), and what a shell it runs would (`env -S'sh -c :;pgrep'`).
  */
 const SPLIT_SPECIAL = /[\\'"$#;&|<>()`]/;
+/** What a shell reads as more than words between blanks: those, a glob, a tilde, a brace, a history mark, a line break. */
+const SHELL_SPECIAL = /[\\'"$#;&|<>()`*?[\]~{}!\n\r\v\f]/;
 /** A git trace is written to a file its value names, unless the value is a switch or a descriptor. */
 const TRACE_ENV = /^GIT_TRACE\w*$/;
 const TRACE_SWITCH = /^(\d?|true|false)$/i;
@@ -1473,9 +1537,13 @@ const namesTool = (word: string) => {
   const name = nameOf(word).toLowerCase();
   return TOOLS.includes(name) || name.includes("grep");
 };
-/** Whether a word or any piece of it may name a tool (`-S'x egrep'`, `-u/x/grep`). */
+const elevates = (word: string) =>
+  ELEVATORS.includes(nameOf(word).toLowerCase());
+/** A tool, or a command that runs another as another user. */
+const namesRunner = (word: string) => namesTool(word) || elevates(word);
+/** Whether a word or any piece of it may name a tool or a command run as another user (`-S'x egrep'`, `-u/x/grep`, `-u/x/sudo`). */
 const mentionsTool = (word: string) =>
-  namesTool(word) || word.split(/[\s/='"\\$`]+/).some(namesTool);
+  namesRunner(word) || word.split(/[\s/='"\\$`]+/).some(namesRunner);
 
 /** The command behind its settings and wrappers, and the settings it runs with. */
 type Unwrapped = {
@@ -1513,25 +1581,24 @@ function unwrapped(
   while (at < words.length) {
     const word = words[at] as string;
     const name = nameOf(word).toLowerCase();
-    // The shell, `env` and `sudo` take a `NAME=VALUE` before the command
-    // as a setting (`env` and `sudo` any word with `=`: `env '>X=1' grep`).
-    // After another wrapper the word is a program; read as a setting it only
-    // parks more, unless it names a tool (`command tools=/egrep`).
+    // The shell and `env` take a `NAME=VALUE` before the command as a
+    // setting (`env` any word with `=`: `env '>X=1' grep`). After another
+    // wrapper the word is a program; read as a setting it only parks more,
+    // unless it names a tool (`command tools=/egrep`).
     const setting =
-      ASSIGNMENT.test(word) ||
-      ((wrapper === "env" || wrapper === "sudo") && word.includes("="));
-    const surely =
-      wrapper === undefined || wrapper === "env" || wrapper === "sudo";
-    if (setting && (surely || !namesTool(word))) {
+      ASSIGNMENT.test(word) || (wrapper === "env" && word.includes("="));
+    const surely = wrapper === undefined || wrapper === "env";
+    if (setting && (surely || !namesRunner(word))) {
       settings.push(word);
       at += 1;
       continue;
     }
     // A tool's path that starts with `-` (`env X=1 -tools/grep`) and an
     // option with its value glued on (`env -u/x/grep`) look alike.
-    if (wrapper !== undefined && word.startsWith("-") && namesTool(word)) {
+    if (wrapper !== undefined && word.startsWith("-") && namesRunner(word)) {
       return "a wrapper the line does not read";
     }
+    if (elevates(word)) return "a command run as another user";
     if (namesTool(word)) {
       return {
         words: words.slice(at),
@@ -1552,6 +1619,15 @@ function unwrapped(
     }
     const options = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined;
     if (options === undefined) {
+      // A word with blanks is read as a script of its own (`sh -c '…'`).
+      if (
+        !RUN_NOTHING(name, words.slice(at + 1)) &&
+        words
+          .slice(at + 1)
+          .some((later) => !/\s/.test(later) && mentionsTool(later))
+      ) {
+        return "a wrapper the line does not read";
+      }
       return {
         words: words.slice(at),
         written: written?.slice(at),
@@ -1563,6 +1639,8 @@ function unwrapped(
     if (read > WRAPPERS_READ) return "wrappers deeper than the line is read";
     const [flags, valued, longs, valuedLongs] = options;
     let lookup = false;
+    /** Where a command a shell runs as one string is given: its first word, how many words, the string. */
+    let shell: [number, number, string] | undefined;
     let next = at + 1;
     while (next < words.length) {
       const option = words[next] as string;
@@ -1576,7 +1654,7 @@ function unwrapped(
         continue;
       }
       if (!option.startsWith("-") || option === "-") break;
-      if (option.includes("/") && namesTool(option)) {
+      if (option.includes("/") && namesRunner(option)) {
         return "a wrapper the line does not read";
       }
       // `nice -5` and `nice --5` are the old way to give an adjustment.
@@ -1632,6 +1710,10 @@ function unwrapped(
       ) {
         return unread(at + 1);
       }
+      if (name === "script" && (key === "c" || key === "--command")) {
+        shell = [next, taken, value];
+        break;
+      }
       if (key === "S" || key === "--split-string") {
         // `env -S` splits its value at blanks into more of env's words.
         read += 1;
@@ -1676,9 +1758,48 @@ function unwrapped(
       if (builtin && lookup) return null;
       if (!builtin && next > at + 1) return unread(at + 1);
     }
-    if (name === "timeout") {
-      if (!DURATION.test(words[next] ?? "")) return unread(at + 1);
+    const lead = Object.hasOwn(LEADS, name) ? LEADS[name] : undefined;
+    if (lead !== undefined) {
+      if (!lead.test(words[next] ?? "")) return unread(at + 1);
       next += 1;
+    }
+    if (
+      name === "flock" &&
+      (words[next] === "-c" || words[next] === "--command")
+    ) {
+      if (words.length !== next + 2) return unread(at + 1);
+      shell = [next, 2, words[next + 1] as string];
+    }
+    // `watch` joins its words for `sh -c`: read only what that shell
+    // would split the same way.
+    if (
+      name === "watch" &&
+      [...words.slice(next), ...(written?.slice(next) ?? [])].some(
+        (word) => SHELL_SPECIAL.test(word) || /\s/.test(word),
+      )
+    ) {
+      return "a wrapper the line does not read";
+    }
+    if (shell !== undefined) {
+      const [from, taken, value] = shell;
+      if (
+        SHELL_SPECIAL.test(value) ||
+        (written !== undefined &&
+          /[\\'"]/.test(written.slice(from, from + taken).join(" ")))
+      ) {
+        return "a wrapper the line does not read";
+      }
+      // The shell reads the string as its command; nothing after it is.
+      consumed.push(...words.slice(from, from + taken));
+      const split = value.split(/[ \t]+/).filter((part) => part !== "");
+      words = [...words.slice(0, from), ...split];
+      written =
+        written === undefined
+          ? undefined
+          : [...written.slice(0, from), ...split];
+      wrapper = undefined;
+      at = from;
+      continue;
     }
     wrapper = name;
     at = next;
