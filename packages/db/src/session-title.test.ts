@@ -12,11 +12,6 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
@@ -26,7 +21,13 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionTitleStore } from "./session-titles.ts";
+import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionTitleStore } from "./sessions/session-titles.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import {
   fixtureRelease,
   TEST_CONNECTION_ID,
@@ -34,7 +35,6 @@ import {
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
 import { createPostgresUsageReader } from "./usage/usage-reader.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const OTHER = testCaller("00000000-0000-4000-8000-00000000000b");

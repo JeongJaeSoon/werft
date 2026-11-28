@@ -11,10 +11,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
@@ -29,6 +25,10 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "./sessions/postgres-unit-of-work.ts";
 import {
   lockSessionReach,
   type Requester,

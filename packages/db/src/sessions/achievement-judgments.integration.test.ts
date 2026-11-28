@@ -31,9 +31,9 @@ import {
   createPostgresPullRequests,
   insertPullRequestOutcome,
 } from "../action/pull-requests.ts";
+import { createPostgresPushRequests } from "../action/push-requests.ts";
 import { findPgError } from "../control-shared.ts";
 import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
-import { createPostgresPushRequests } from "../push-requests.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -59,7 +59,6 @@ import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { backendPid, waitsOn } from "../testing/lock-wait.ts";
-import { advanceCheckpointPointer } from "../worker-unit-of-work.ts";
 import {
   createPostgresAchievementJudgments,
   createPostgresJudgmentEgress,
@@ -72,6 +71,7 @@ import {
 } from "./achievement-rules.ts";
 import { acquireFence } from "./fence.ts";
 import { createPostgresSessionOutcomes } from "./session-outcomes.ts";
+import { advanceCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

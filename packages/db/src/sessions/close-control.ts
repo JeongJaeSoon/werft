@@ -24,10 +24,6 @@ import {
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  cancelQueuedInput,
-  resumableFromStopped,
-} from "../recovery-control.ts";
-import {
   executions,
   idempotencyKeys,
   pendingRequests,
@@ -41,6 +37,7 @@ import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { cancelQueuedInput, resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 

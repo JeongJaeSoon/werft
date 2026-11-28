@@ -15,7 +15,7 @@ type ExternalAccount = {
   vouchedEmail: string | null;
 };
 
-/** A sign-up by invite token through a provider (design 6.5). */
+/** A sign-up by invite token through a provider. */
 export type InviteSignUpInput = ExternalAccount & {
   provider: FlowProvider;
   /** The one invite the flow was started with. */
@@ -59,7 +59,7 @@ export type InviteSignUpResult =
   | { outcome: "link_required" }
   | { outcome: "provider_off" };
 
-/** Linking an external account to the user of a live session (design 6.4). */
+/** Linking an external account to the user of a live session. */
 export type LinkLoginMethodInput = ExternalAccount & {
   provider: FlowProvider;
   userId: string;

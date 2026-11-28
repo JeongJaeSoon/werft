@@ -24,7 +24,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import { createPostgresAgentStore } from "./agents.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
 import {
   agentGitHubSettings,

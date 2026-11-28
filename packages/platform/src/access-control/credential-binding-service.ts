@@ -23,8 +23,8 @@ import {
   SessionServiceError,
 } from "./service-errors.ts";
 
-// Binding a credential name to an agent (design 4.4, D11): owners, admins
-// and that agent's admins, never a key. The value never reaches Werft.
+// Binding a credential name to an agent: owners, admins and that agent's
+// admins, never a key. The value never reaches Werft.
 
 const BINDERS = MANAGEMENT_ROLES["credential.bind"] ?? [];
 

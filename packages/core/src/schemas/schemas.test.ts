@@ -243,6 +243,36 @@ test("a record key outside the contract is masked too", () => {
   expect(issues?.map((issue) => issue.path)).toContain("checks.*");
 });
 
+test("a conversation turn of a requester kind this release does not know is no mismatch", () => {
+  const turn = {
+    id: "019a0000-0000-7000-8000-0000000000c1",
+    started_at: "2026-11-24T00:00:00.000Z",
+    ended_at: null,
+    state: "decided",
+    limit: null,
+    requester: { kind: "robot" },
+    decision: "no_reply",
+    models: [],
+    input_tokens: 0,
+    output_tokens: 0,
+    cost_usd: "0",
+    unpriced_calls: 0,
+    slack_thread: null,
+    thread_task_session_id: null,
+  };
+  const validate =
+    contractValidators.responses?.["GET /v1/agents/{id}/conversation-turns"];
+  expect(validate).toBeDefined();
+  expect(validate?.({ items: [turn], next_cursor: null })).toEqual([]);
+  // An id beside an unknown kind is still outside the contract.
+  expect(
+    validate?.({
+      items: [{ ...turn, requester: { kind: "robot", id: "R0SECRET" } }],
+      next_cursor: null,
+    })?.length,
+  ).toBeGreaterThan(0);
+});
+
 test("issues in many rows of a list collapse to one path", () => {
   const rows = Array.from({ length: 3 }, () => ({ ...createdKey().key, x: 1 }));
   const issues = contractValidators.responses?.["GET /v1/api-keys"]?.({

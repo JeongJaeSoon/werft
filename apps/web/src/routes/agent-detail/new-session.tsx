@@ -42,6 +42,7 @@ import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
 import { FormError } from "../../components/auth-page.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
+import { releaseLine } from "../../components/release-id.tsx";
 import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { agentSkillsQuery, versionLabel } from "../skills-data.ts";
 
@@ -90,7 +91,7 @@ function useScopeReason(): string | undefined {
  * The active release this build cannot read: the detail still names it, but
  * carries no release or lists it among the unreadable rows.
  */
-function unreadableActiveRelease(detail: AgentDetail): string | null {
+export function unreadableActiveRelease(detail: AgentDetail): string | null {
   const id = detail.agent.active_release_id;
   if (id === null) return null;
   // `?? false`: an API from before the field omits it mid-rollout.
@@ -102,7 +103,9 @@ function unreadableActiveRelease(detail: AgentDetail): string | null {
 export interface NewSessionStart {
   /** The release a start would send; null while there is none to send. */
   readonly releaseId: string | null;
-  readonly reason: string | undefined;
+  readonly reason: ReactNode | undefined;
+  /** The same reason where a button may sit in it: a release id is copyable. */
+  readonly line: ReactNode | undefined;
   /** The Release tab is where the reason is fixed. */
   readonly fixedOnReleaseTab: boolean;
 }
@@ -122,17 +125,26 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   const blocked = (reason: string | undefined) => ({
     releaseId,
     reason,
+    line: reason,
     fixedOnReleaseTab: false,
   });
   // One reason at a time, in this order: the next shows once it is lifted.
   if (scopeReason !== undefined) return blocked(scopeReason);
   if (stopped !== null) return blocked(t(AGENT_REASONS[stopped]));
-  if (unreadable !== null)
+  if (unreadable !== null) {
+    const say = (copy: boolean) =>
+      releaseLine(
+        (vars) => t("newSession.releaseUnreadable", vars),
+        unreadable,
+        { copy },
+      );
     return {
       releaseId,
-      reason: t("newSession.releaseUnreadable", { release: unreadable }),
+      reason: say(false),
+      line: say(true),
       fixedOnReleaseTab: true,
     };
+  }
   const refused = release
     ? foreseenServerRefusal(release, connections.data?.items)
     : null;
@@ -153,7 +165,7 @@ export function NewSessionReason({
   reason,
   action,
 }: {
-  readonly reason: string | undefined;
+  readonly reason: ReactNode | undefined;
   readonly action?: ReactNode;
 }) {
   return reason === undefined ? null : (
@@ -261,13 +273,12 @@ function unreadableReleaseOf(error: ApiError): string | null {
 
 export function NewSessionButton({
   agentId,
-  releaseId,
-  reason,
+  start,
 }: {
   readonly agentId: string;
-  readonly releaseId: string | null;
-  readonly reason: string | undefined;
+  readonly start: NewSessionStart;
 }) {
+  const { releaseId, reason, line } = start;
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -332,7 +343,7 @@ export function NewSessionButton({
         });
     },
   });
-  const refusal = (error: ApiError) => {
+  const refusal = (error: ApiError): ReactNode => {
     const skill = skillRefusalOf(error);
     if (skill !== null)
       return skill.reason === "feature_unsupported"
@@ -342,7 +353,10 @@ export function NewSessionButton({
           : t("newSession.skillRefused", { name: skill.bundle });
     const unreadable = unreadableReleaseOf(error);
     if (unreadable !== null)
-      return t("newSession.releaseUnreadable", { release: unreadable });
+      return releaseLine(
+        (vars) => t("newSession.releaseUnreadable", vars),
+        unreadable,
+      );
     const key = errorKey(error.code);
     return key === "error.UNKNOWN"
       ? (guidanceFor(error.code, locale) ?? t(key))
@@ -363,7 +377,7 @@ export function NewSessionButton({
   const nothingToSend = releaseId === null && sameAsUnanswered() === null;
   const error =
     nothingToSend && !create.isPending
-      ? reason
+      ? line
       : create.error
         ? refusal(create.error)
         : undefined;

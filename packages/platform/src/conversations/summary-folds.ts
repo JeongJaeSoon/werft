@@ -18,8 +18,8 @@ import type { M1Place } from "./m1-judgments.ts";
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
 /**
- * A summary past this many UTF-8 bytes of line text is folded: design v3's
- * 1.5k tokens at the context cap's 3 bytes a token (CONTEXT_CAP_BYTES).
+ * A summary past this many UTF-8 bytes of line text is folded: 1.5k tokens at
+ * the context cap's 3 bytes a token (CONTEXT_CAP_BYTES).
  */
 export const CHANNEL_SUMMARY_FOLD_BYTES = 4_608;
 /** The newest lines a fold leaves as they are, at most. */
@@ -40,9 +40,8 @@ const FOLDED_LINE_CHARS = 350;
 /**
  * The oldest lines to fold, so the newest ones left come to at most
  * CHANNEL_SUMMARY_FOLD_KEEP_BYTES; none while the summary is within
- * CHANNEL_SUMMARY_FOLD_BYTES. A fold leaves new lines as they are, so a
- * deleted message takes the folded line alone (decision 37), not the
- * whole summary.
+ * CHANNEL_SUMMARY_FOLD_BYTES. A fold leaves new lines as they are, so a deleted
+ * message takes the folded line alone, not the whole summary.
  */
 export function linesToFold<L extends Pick<ChannelSummaryLine, "text">>(
   lines: readonly L[],
@@ -75,7 +74,7 @@ export function foldData(lines: readonly Pick<ChannelSummaryLine, "text">[]) {
   return dataBlock(lines.map((line) => line.text).join("\n"));
 }
 
-// Only the line: who said it and where it came from are the server's (G8).
+// Only the line: who said it and where it came from are the server's.
 const answerSchema = z.object({ summary: z.string() }).strict();
 
 /** The folded line, or null for an answer in any other shape. */
@@ -144,13 +143,12 @@ export type SummaryFold =
   | "channel_gone";
 
 /**
- * Folds a channel summary past CHANNEL_SUMMARY_FOLD_BYTES (a1/J10): one
- * call of the agent's judgment model, a summary call on its team as
- * nobody's request, with the channel's summary held so one fold runs at a
- * time and none more often than CHANNEL_SUMMARY_FOLD_INTERVAL_MS. The gate
- * is asked before the call and again where the result is written. A failed
- * or refused call leaves the summary as it is, which the context assembler
- * keeps within its cap meanwhile.
+ * Folds a channel summary past CHANNEL_SUMMARY_FOLD_BYTES: one call of the
+ * agent's judgment model, a summary call on its team as nobody's request, with
+ * the channel's summary held so one fold runs at a time and none more often
+ * than CHANNEL_SUMMARY_FOLD_INTERVAL_MS. The gate is asked before the call and
+ * again where the result is written. A failed or refused call leaves the
+ * summary as it is, which the context assembler keeps within its cap meanwhile.
  */
 export function createSummaryFolder(deps: {
   gate(subject: M1Place): Promise<boolean>;

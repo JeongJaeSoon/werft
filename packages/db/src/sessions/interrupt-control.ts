@@ -12,10 +12,6 @@ import type {
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, eq, isNull } from "drizzle-orm";
 import {
-  type ControlResultEvent,
-  logControlResult,
-} from "../control-observability.ts";
-import {
   controlReplay,
   findIdempotent,
   type IdempotencyScope,
@@ -34,6 +30,10 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import {
+  type ControlResultEvent,
+  logControlResult,
+} from "./control-observability.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { announceInputWaitEnded, inputWaitBefore } from "./session-events.ts";

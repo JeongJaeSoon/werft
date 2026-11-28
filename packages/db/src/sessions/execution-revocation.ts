@@ -6,15 +6,15 @@ import {
   lockSessionForControl,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
 import {
   announceStopped,
   REVOKE_EXECUTION,
   stopExecution,
   stoppedAdmission,
   terminateReceiptResult,
-} from "../control-unit-of-work.ts";
-import type { Database } from "../queries.ts";
-import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
+} from "./control-unit-of-work.ts";
 import { deleteSessionEgressDenials } from "./egress-denials.ts";
 import { recordEvent } from "./session-events.ts";
 

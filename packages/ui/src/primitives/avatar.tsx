@@ -3,7 +3,7 @@ import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
 
-/** Mockup v4's `.avatar`: initials on a fill, no image. */
+/** Initials on a fill, no image. */
 export const avatarVariants = cva(
   "inline-grid flex-none select-none place-items-center font-medium",
   {

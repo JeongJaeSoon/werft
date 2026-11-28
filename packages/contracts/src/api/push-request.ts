@@ -347,7 +347,7 @@ export const PUSH_REFUSAL_VALUES = [
   // The pinned checkpoint commit is the platform's snapshot of tracked files
   // the agent left uncommitted, not a commit of the session's.
   "uncommitted_changes",
-  // The deciding key is the key that started the session (GA-8).
+  // The deciding key is the key that started the session.
   "self_approval",
   // A policy's approval the agent's settings no longer give: it went back to
   // a person before anything was pushed.

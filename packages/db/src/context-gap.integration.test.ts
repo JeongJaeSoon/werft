@@ -19,11 +19,6 @@ import {
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   checkpoints,
@@ -35,13 +30,18 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
+import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

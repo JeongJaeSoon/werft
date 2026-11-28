@@ -61,7 +61,6 @@ import {
   UUID,
   withinBudget,
 } from "../control-shared.ts";
-import { expireOverdueTerminations } from "../control-unit-of-work.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -73,6 +72,7 @@ import {
   workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
+import { expireOverdueTerminations } from "../sessions/control-unit-of-work.ts";
 import {
   contextCoverage,
   contextGap,
@@ -81,7 +81,7 @@ import {
   recordEvent,
   restoreRetryDue,
 } from "../sessions/index.ts";
-import { createPostgresWorkerUnitOfWork } from "../worker-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 import {
   codexSandboxNotInstalledCause,
   launchFailedCause,

@@ -9,6 +9,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   INITIATOR_ROOT_KINDS,
+  listConversationTurnsResponseSchema,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
@@ -19,8 +20,8 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { saveBudgetLimit } from "../budget-accounts.ts";
-import { createPostgresConversationCalls } from "../conversation-calls.ts";
+import { saveBudgetLimit } from "../limits/budget-accounts.ts";
+import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agents, memberTeams } from "../schema.ts";
@@ -550,6 +551,35 @@ describe("an agent's conversation turns, for its admins", () => {
       ]);
     }
     expect(JSON.stringify(page)).not.toContain("SECRET");
+  });
+
+  test("a turn whose requester kind this release does not know still lists, its kind as stored and no id", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const later = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:02+00",
+      requester: { kind: "robot", id: "R0SECRET" },
+    });
+    const known = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+    });
+    const page = await read();
+    expect(page.items.map((item): string => item.id)).toEqual([later, known]);
+    expect(page.items.map((item) => item.requester)).toEqual([
+      { kind: "robot" },
+      { kind: "user", user_id: USER },
+    ]);
+    expect(
+      listConversationTurnsResponseSchema.parse({
+        items: page.items,
+        next_cursor: page.nextCursor,
+      }).items,
+    ).toHaveLength(2);
+    expect(JSON.stringify(page)).not.toContain("R0SECRET");
   });
 
   test("sums every settled call, counts the unpriced, leaves released ones out, and names the limit", async () => {

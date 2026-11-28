@@ -108,14 +108,13 @@ function canAdopt(document: MemoryDocumentFacts, viewer: MemoryViewer) {
 }
 
 /**
- * The visibility step of memory enforcement for one document. Search, read and injection
- * see only active, clean documents whose whole lineage is alive and
+ * The visibility step of memory enforcement for one document. Search, read and
+ * injection see only active, clean documents whose whole lineage is alive and
  * unexpired. The candidate queue shows an unexpired candidate to its source's
  * owner until they release it, then to them and the people in its
  * `personal_subjects` until all of those have, and only then to the target
- * scope's adopters (taint, §4). Quarantine is for
- * the adopters' review only. The db package's `memoryDocumentVisibleSql` is
- * the same rule as a query condition.
+ * scope's adopters (taint). Quarantine is for the adopters' review only. The db
+ * package's `memoryDocumentVisibleSql` is the same rule as a query condition.
  */
 export function memoryDocumentVisible(
   operation: MemoryDocumentOperation,

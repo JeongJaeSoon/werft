@@ -7,7 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { SecretAudit } from "../../secrets/ports/secret-store.ts";
 
-/** What a GA-1 image answered for a release with GitHub settings. */
+/** What an older image answered for a release with GitHub settings. */
 export const GITHUB_SETTINGS_UNSUPPORTED: {
   code: ApiErrorCode;
   message: string;

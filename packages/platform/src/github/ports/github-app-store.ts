@@ -388,9 +388,9 @@ export type GitHubInstallationLink = {
 };
 
 /**
- * What the platform keeps of a connection's installations (design GHUI-v3
- * §8): the last list GitHub gave, and who connected an installation from the
- * console. Neither decides access.
+ * What the platform keeps of a connection's installations: the last list GitHub
+ * gave, and who connected an installation from the console. Neither decides
+ * access.
  */
 export interface GitHubInstallationStore {
   /** Kept while the row `connectionId` names still holds App `appId`. */

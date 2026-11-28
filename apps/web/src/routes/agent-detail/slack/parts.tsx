@@ -9,6 +9,7 @@ import {
   Link,
 } from "@werft-ai/ui";
 import { useHasPermission, useMe } from "../../../auth/guard.tsx";
+import { releaseLine } from "../../../components/release-id.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
 import { SLACK_WARNING_KEY, slackFailure } from "./shared.ts";
@@ -22,19 +23,24 @@ export function SlackWarnings({
   readonly warnings: readonly Warning[];
 }) {
   const { t } = useI18n();
-  return warnings.map((warning) => (
-    <Alert key={warning.code} variant="amber">
-      <AlertTitle>{t(SLACK_WARNING_KEY[warning.code].title)}</AlertTitle>
-      <AlertDescription>
-        {t(SLACK_WARNING_KEY[warning.code].body, {
-          release: "release_id" in warning ? warning.release_id : "",
-          previous:
-            "previous_user_id" in warning ? warning.previous_user_id : "",
-          user: "user_id" in warning ? warning.user_id : "",
-        })}
-      </AlertDescription>
-    </Alert>
-  ));
+  return warnings.map((warning) => {
+    const body = (vars: { release: string }) =>
+      t(SLACK_WARNING_KEY[warning.code].body, {
+        ...vars,
+        previous: "previous_user_id" in warning ? warning.previous_user_id : "",
+        user: "user_id" in warning ? warning.user_id : "",
+      });
+    return (
+      <Alert key={warning.code} variant="amber">
+        <AlertTitle>{t(SLACK_WARNING_KEY[warning.code].title)}</AlertTitle>
+        <AlertDescription className="wrap-anywhere">
+          {"release_id" in warning
+            ? releaseLine(body, warning.release_id)
+            : body({ release: "" })}
+        </AlertDescription>
+      </Alert>
+    );
+  });
 }
 
 /** Why the create button is off: the workspace's token is missing or unusable. */

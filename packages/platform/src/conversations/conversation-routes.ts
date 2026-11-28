@@ -57,8 +57,8 @@ export type ConversationRouteTaskThread = {
 
 /**
  * The named task as the effect finds it: open in a thread, with the message
- * that opened that thread's link, or a standalone session of the DM's
- * person, which the hand-off binds to the turn's DM thread (v1-b/DM3).
+ * that opened that thread's link, or a standalone session of the DM's person,
+ * which the hand-off binds to the turn's DM thread.
  */
 export type ConversationRouteTask =
   | (ConversationRouteTaskThread & { kind: "linked"; openedByTs: string })
@@ -81,15 +81,14 @@ export interface ConversationRouteStore {
    * running beside this one, whatever has changed since.
    */
   handed(route: PendingConversationRoute): Promise<boolean>;
-  /** Check spot ④: a message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted. */
   sourceDeleted(route: PendingConversationRoute): Promise<boolean>;
   /** The request as the turn's runtime was given it; null once it is gone. */
   requestText(turnId: ConversationTurnId): Promise<string | null>;
   /**
    * The named task when it is still an open task of the turn's own
-   * conversation (G3), never one of another channel or another person's DM,
-   * or for a DM turn, a standalone session of the DM's own person. Null
-   * otherwise.
+   * conversation, never one of another channel or another person's DM, or for a
+   * DM turn, a standalone session of the DM's own person. Null otherwise.
    */
   openTask(
     route: PendingConversationRoute,
@@ -138,22 +137,20 @@ export const conversationRouteInputKey = (turnId: ConversationTurnId) =>
   `conversation_route:${turnId}`;
 
 /**
- * The effect of a mention turn's route_to_task decision (v1-b/E4): the
- * requester's message, the server's copy (G6), becomes an input of the open
- * task the turn named, queued behind its running turn when it has one, and
- * no task is made. The task is checked again here: an open task of the
- * turn's conversation (G3), and the requester's `session.submit` on it
- * (G5), who is the input's requester. Handed from another thread, that
- * thread is pointed at the task and told once where the work goes on; the
- * task's reports stay in its own thread. Run again for the same turn, it
- * writes one input, one mirror row and one line.
+ * The effect of a mention turn's route_to_task decision: the requester's
+ * message, the server's copy, becomes an input of the open task the turn named,
+ * queued behind its running turn when it has one, and no task is made. The task
+ * is checked again here: an open task of the turn's conversation, and the
+ * requester's `session.submit` on it, who is the input's requester. Handed from
+ * another thread, that thread is pointed at the task and told once where the
+ * work goes on; the task's reports stay in its own thread. Run again for the
+ * same turn, it writes one input, one mirror row and one line.
  *
- * From a DM, the named task may be the person's standalone session
- * (v1-b/DM3): it is bound to the DM thread before its input is written, so
- * the input's turn reports there, and the thread is told once it is a task
- * now. A hand-off that does not go through takes the binding back, unless
- * an input or a Slack row went in by it, or a writer holds it then: kept, the
- * thread stays the session's.
+ * From a DM, the named task may be the person's standalone session: it is bound
+ * to the DM thread before its input is written, so the input's turn reports
+ * there, and the thread is told once it is a task now. A hand-off that does not
+ * go through takes the binding back, unless an input or a Slack row went in by
+ * it, or a writer holds it then: kept, the thread stays the session's.
  */
 export async function routeConversationTurn(
   deps: {
@@ -246,7 +243,7 @@ export async function routeConversationTurn(
   if (route.sources?.overflow === true) {
     return told("failed", "routeFailed", "sources_overflow");
   }
-  // Closed since, or never this conversation's (G3).
+  // Closed since, or never this conversation's.
   if (task === null) return told("failed", "routeFailed", "task_not_open");
 
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();

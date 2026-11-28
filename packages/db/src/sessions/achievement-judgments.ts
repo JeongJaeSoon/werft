@@ -57,11 +57,11 @@ import {
   turns,
   workspaces,
 } from "../schema.ts";
-import { resultTextOf } from "../session-titles.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { managing } from "./achievement-rules.ts";
 import { lockSessionReach } from "./requester-locks.ts";
+import { resultTextOf } from "./session-titles.ts";
 
 /** What queued a judgment, with what its workspace setting is judged on. */
 export type JudgmentCause =

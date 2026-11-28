@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 /**
- * Moves the code-named folders to feature-named ones and repairs everything
- * that names a moved file by path. The names it moves from and to are the
- * "rules" table below; docs/architecture/modules.md is the map it keeps.
+ * Moves the code-named folders to feature-named ones, and the files directly
+ * under packages/db/src into the domain folder that owns them, and repairs
+ * everything that names a moved file by path. The names it moves from and to
+ * are the "rules" table below; docs/architecture/modules.md is the map it
+ * keeps.
  *
  *   bun scripts/move-module-folders.ts          move, rewrite, regenerate the map
  *   bun scripts/move-module-folders.ts --check  change nothing; exit 1 when a run would change something
@@ -161,7 +163,56 @@ const rules: readonly Rule[] = [
     from: "musterrolle.md",
     to: "access-control.md",
   },
+
+  // A db file directly under src moves with its tests ("<stem>.*") into the
+  // domain that owns it: the domain of the domain port it implements when
+  // there is one, else the domain whose work it does, whoever calls it
+  // (worker-unit-of-work implements a port in the shared ports/ and writes
+  // session rows; emergency-stop stops a channel's sessions though the count
+  // it returns is a surface/ type). The product source files that stay
+  // directly under src are listed in dbRootFiles (tests/architecture.baseline.ts).
+  ...dbRootMoves("sessions/", [
+    "control-observability",
+    "control-unit-of-work",
+    "cut-off-input",
+    "emergency-stop",
+    "input-limits",
+    "installation-config",
+    "installation-settings",
+    "postgres-unit-of-work",
+    "recovery-control",
+    "resume-control",
+    "session-links",
+    "session-spec-pin",
+    "session-titles",
+    "settings-document",
+    "stop-control",
+    "storage-counter-check",
+    "telemetry-ingest-store",
+    "worker-unit-of-work",
+  ]),
+  ...dbRootMoves("limits/", [
+    "budget-accounts",
+    "budget-unknown",
+    "conversation-calls",
+    "exchange-budget",
+    "provider-exchanges",
+  ]),
+  ...dbRootMoves("action/", ["push-requests"]),
+  ...dbRootMoves("agents/", ["agent-summaries", "agents"]),
+  ...dbRootMoves("surface/", ["link-posting"]),
 ];
+
+function dbRootMoves(to: string, stems: readonly string[]): Rule[] {
+  return [
+    {
+      root: db,
+      from: "",
+      to,
+      only: new RegExp(`^(${stems.join("|")})(\\.[^/]+)?$`),
+    },
+  ];
+}
 
 /** Where a path goes. A path no rule matches, a moved one included, comes back as it is. */
 function mapPath(path: string): string {

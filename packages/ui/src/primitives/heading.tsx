@@ -3,8 +3,8 @@ import type { ComponentProps, JSX } from "react";
 import { cn } from "../foundations/cn.ts";
 import { withLeading } from "./leading.ts";
 
-// v4 `.page-title`: 20px on a 28px line, -0.4px tracking. `.section-title`
-// and `.card-title`: 14px on a 20px line.
+// A page title: 20px on a 28px line, -0.4px tracking. Section and card titles:
+// 14px on a 20px line.
 const HEADING_SIZE = {
   title: { size: "text-title", leading: "leading-7" },
   section: { size: "text-body", leading: "leading-5" },

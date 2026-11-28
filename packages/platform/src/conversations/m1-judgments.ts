@@ -53,11 +53,11 @@ export type ClaimedReplyJudgment = {
 export type M1ReadPost = Pick<M1Post, "inputId" | "ts" | "body" | "editMark">;
 
 /**
- * What a batch's write found. `voided`: a post the model read was deleted
- * or edited while it ran (check spot ②, a1/J6), so a voided row was written
- * in place of the result; `remaining` are the judged posts still there,
- * with their text now, for the one judgment again (none once it was `final`,
- * when their buffered rows went too).
+ * What a batch's write found. `voided`: a post the model read was deleted or
+ * edited while it ran, so a voided row was written in place of the result;
+ * `remaining` are the judged posts still there, with their text now, for the
+ * one judgment again (none once it was `final`, when their buffered rows went
+ * too).
  */
 export type M1BatchWrite =
   | { outcome: "written"; judgmentId: ConversationJudgmentId }
@@ -85,10 +85,9 @@ export type M1ReplyWrite =
     };
 
 /**
- * Where M1's records go. Each write asks the switch and the channel's
- * sharing again, under the agent's row: closed, nothing is
- * written. A judged result is written only if no message it read was
- * deleted or edited since (check spot ②).
+ * Where M1's records go. Each write asks the switch and the channel's sharing
+ * again, under the agent's row: closed, nothing is written. A judged result is
+ * written only if no message it read was deleted or edited since.
  */
 export interface M1JudgmentStore {
   /** Asked right before each call. */
@@ -125,9 +124,9 @@ export interface M1JudgmentStore {
    */
   claimReply(options?: { now?: Date }): Promise<ClaimedReplyJudgment | null>;
   /**
-   * Whether the work of a reply held for its judgment (`m1_to_task`) is
-   * closed now (decision 35): its speak is then the unasked turn a closed
-   * work's reply gets. False for any other record.
+   * Whether the work of a reply held for its judgment (`m1_to_task`) is closed
+   * now: its speak is then the unasked turn a closed work's reply gets. False
+   * for any other record.
    */
   heldWorkClosed(id: ConversationJudgmentId): Promise<boolean>;
   /**
@@ -179,10 +178,10 @@ const subjectOfBatch = (batch: JudgmentBatch): M1Subject => ({
 });
 
 /**
- * A judgment that spoke, as its record was written (v1-b/U1): the post it
- * answers, whose text is the unasked turn's instruction and whose thread is
- * where the turn answers, and the other posts it judged, given to the turn
- * as reference alone. Texts as the judgment read them.
+ * A judgment that spoke, as its record was written: the post it answers, whose
+ * text is the unasked turn's instruction and whose thread is where the turn
+ * answers, and the other posts it judged, given to the turn as reference alone.
+ * Texts as the judgment read them.
  */
 export type M1Spoken = {
   judgmentId: ConversationJudgmentId;
@@ -209,15 +208,15 @@ export interface M1Speaker {
   speak(spoken: M1Spoken): Promise<void>;
 }
 
-/** Writes a summary line tries at most this many times (a1/J8). */
+/** Writes a summary line tries at most this many times. */
 export const M1_SUMMARY_WRITE_ATTEMPTS = 3;
 
 /**
- * Adds a batch judgment's summary line (a1/J8): not one that copies a
- * message the call read; on a lost version compare, again on the version
- * the loss names, adding only this line, up to M1_SUMMARY_WRITE_ATTEMPTS.
- * Its sources are resolved off rows the batch's buffer drop has not yet
- * removed, as the record is written after it. Null: the gate closed.
+ * Adds a batch judgment's summary line: not one that copies a message the call
+ * read; on a lost version compare, again on the version the loss names, adding
+ * only this line, up to M1_SUMMARY_WRITE_ATTEMPTS. Its sources are resolved off
+ * rows the batch's buffer drop has not yet removed, as the record is written
+ * after it. Null: the gate closed.
  */
 export async function writeM1SummaryLine(
   store: Pick<M1JudgmentStore, "writeSummaryLine">,
@@ -262,13 +261,13 @@ const logVoided = (
 ) => logger?.info?.("M1 judgment voided", { call_key: record.callKey, reason });
 
 /**
- * J4's batches judged by M1: each summary line written, then each record,
+ * Closed batches judged by M1: each summary line written, then each record,
  * then the messages it judged removed. One the channel's concurrency cap
- * stopped keeps its messages for the next batch (J7). A result voided
- * because a message it read was deleted or edited meanwhile is judged once
- * more on what is left, with the new text (J6); none left, nothing is called
- * again. A batch that added a line folds the summary, once its record is
- * written, if the line took it past its cap (a1/J10).
+ * stopped keeps its messages for the next batch. A result voided because a
+ * message it read was deleted or edited meanwhile is judged once more on what
+ * is left, with the new text; none left, nothing is called again. A batch that
+ * added a line folds the summary, once its record is written, if the line took
+ * it past its cap.
  */
 export function createM1BatchJudge(deps: {
   judge: M1Judge;
@@ -440,7 +439,7 @@ async function speakSafely(
 export type ReplyJudgmentRun = {
   judged: number;
   dropped: number;
-  /** Results voided by a delete or an edit of the reply (J6). */
+  /** Results voided by a delete or an edit of the reply. */
   voided: number;
 };
 
@@ -449,12 +448,12 @@ export async function runReplyJudgments(deps: {
   store: Pick<M1JudgmentStore, "claimReply" | "finishReply" | "heldWorkClosed">;
   judge: M1Judge;
   /**
-   * Makes a turn of a reply that spoke and no session took: one in a thread
-   * the agent took part in (`m1_engaged`), or one held in a thread of work
-   * done (`m1`, v1-b/U1 B). A reply a session took is the session's to
-   * answer, and a reply of work going on (`m1_to_task`) goes to its work;
-   * one whose work closed while it waited is offered too, and the write makes
-   * its turn only if the work is closed then.
+   * Makes a turn of a reply that spoke and no session took: one in a thread the
+   * agent took part in (`m1_engaged`), or one held in a thread of work done
+   * (`m1`). A reply a session took is the session's to answer, and a reply of
+   * work going on (`m1_to_task`) goes to its work; one whose work closed while
+   * it waited is offered too, and the write makes its turn only if the work is
+   * closed then.
    */
   speaker?: M1Speaker;
   logger: {
@@ -562,7 +561,7 @@ export function createM1JudgmentRunner(deps: {
   store: M1JudgmentStore;
   judge: M1Judge;
   folder?: Pick<SummaryFolder, "fold">;
-  /** Unset: judgments are recorded and nothing more (a1/J5). */
+  /** Unset: judgments are recorded and nothing more. */
   speaker?: M1Speaker;
   logger: {
     info(message: string, fields?: Readonly<Record<string, unknown>>): void;

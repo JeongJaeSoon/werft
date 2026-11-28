@@ -1,9 +1,9 @@
-/** Who may sign in with a password (design 9.1). */
+/** Who may sign in with a password. */
 export type PasswordLogin = "on" | "emergency_only";
 
 export type LoginSettingsRecord = {
   passwordLogin: PasswordLogin;
-  /** Null only on an installation that has never had one (design 9.2). */
+  /** Null only on an installation that has never had one. */
   emergencyAdmin: {
     userId: string;
     email: string;

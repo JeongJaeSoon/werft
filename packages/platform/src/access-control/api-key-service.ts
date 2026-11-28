@@ -25,9 +25,8 @@ import {
   SessionServiceError,
 } from "./service-errors.ts";
 
-// Keys issued by a person (design 4.1): their own personal key, or the key
-// of an agent they administer. An API key is never a person, so the policy
-// refuses it here.
+// Keys issued by a person: their own personal key, or the key of an agent they
+// administer. An API key is never a person, so the policy refuses it here.
 
 export function viewOf(key: WorkspaceKey): ApiKeyView {
   return {
@@ -122,8 +121,8 @@ export function createApiKeyService(deps: {
       const receiptId = newId();
       const userId = await personFor(caller, action, resource);
       // From here the store keeps the decision, whatever it answers. It caps
-      // the key by the scopes held at this decision and by the role held
-      // under its lock (design 4.1: never more than the issuer holds now).
+      // the key by the scopes held at this decision and by the role held under
+      // its lock (never more than the issuer holds now).
       const decision = await requireAllowedUnrecorded(
         authorization,
         caller,

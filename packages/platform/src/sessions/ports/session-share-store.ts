@@ -14,7 +14,7 @@ import type { Principal } from "../../access-control/index.ts";
 export type SessionViewer = {
   userId: string | null;
   apiKeyId: string | null;
-  /** The agent an agent key reaches; inside that agent (agent-rbac (b)). */
+  /** The agent an agent key reaches; inside that agent. */
   keyAgentId?: string | null;
   /**
    * The conversations of the private channels whose sessions the viewer
@@ -25,7 +25,7 @@ export type SessionViewer = {
   privateChannels?: readonly string[];
 };
 
-/** The private channel a session behind its door came from (decision 26). */
+/** The private channel a session behind its door came from. */
 export type PrivateChannelPlace = {
   conversationId: string;
   agentId: string;
@@ -34,7 +34,7 @@ export type PrivateChannelPlace = {
   kindUnknown?: true;
 };
 
-/** Who made a session. A null user is a key's session (D21). */
+/** Who made a session. A null user is a key's session. */
 export type SessionOrigin = {
   creatorUserId: string | null;
   creatorApiKeyId: string | null;

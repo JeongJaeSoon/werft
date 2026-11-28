@@ -18,13 +18,13 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import * as schema from "./schema.ts";
+import { memberships, users, workspaces } from "./schema.ts";
 import {
   createPostgresInstallationSettingsStore,
   readSettingsGeneration,
-} from "./installation-settings.ts";
-import * as schema from "./schema.ts";
-import { memberships, users, workspaces } from "./schema.ts";
-import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
+} from "./sessions/installation-settings.ts";
+import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
