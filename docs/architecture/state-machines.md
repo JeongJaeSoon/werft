@@ -125,6 +125,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 | 작업 `closing`, 링크 열림 | 사람의 멘션(DM 아님, 링크를 연 글 아님) | 기다림: inbox가 이벤트를 `SLACK_CLOSED_WORK_MENTION_RECHECK_MS`(5초) 뒤 다시 보도록 미룬다(`SlackInboundDeferred`, 시도를 쓰지 않음, 상한 없음) | 그 닫기마다 스레드에 `taskClosingWait` 한 줄. 키는 닫기 receipt(없으면 세션) |
 | 작업 `closed`, 링크 열림(틈 가) | 같음 | 기다림(같음) | 새 줄 없음 |
 | 기다림 | 링크가 닫힘 | 위 처리표의 길(묶인 작업이 없는 스레드의 멘션): 대화 턴(`m2`). `spawn_task`면 새 세션과 새 링크, `reply`면 답만 | 턴 1개 |
+| 기다림 | 링크가 닫히고, 같은 스레드에 다른 멘션·답글이 이 멘션 뒤에 줄 서 있음 | 첫 멘션의 대화 턴 하나에 함께 넣는다(`mentionsBehind`). 물을 수 있는 사람의 멘션은 지시, 아닌 사람의 멘션과 M1이 판단했을 답글은 맥락이다. 글은 올린 순서대로 쓴 사람과 함께 넣고, 턴에는 "부탁마다 누구의 부탁인지 말하며 한 답으로 답하라"고 적는다. 답은 둘 다 쓴 그 스레드에 간다(Slack은 스레드에 쓴 사람에게 새 답을 알린다). 처리표가 다른 길을 내는 글(멈춤 낱말, 봇, 다른 채널 종류)에서 멈춘다 | 턴 1개. 끌어온 멘션의 engagement는 이 턴과 그 다음 시도를 가리킨다. 끌어온 글과 그 글의 다른 이벤트(`message`·`app_mention`)의 inbox 행은 턴과 같은 transaction에서 끝난다 |
 | 기다림 | close가 실패해 작업이 `active`로 돌아감 | 그 세션의 다음 턴 | 세션 턴 1개 |
 | 기다림 | rollout을 `shadow`·`off`로 내림 | 지금 길(세션). `closing`·`closed` 세션은 append를 거절한다 | 이 PR 전과 같음 |
 | 작업 `closing`·`closed`, 링크 열림 | 봇이 쓴 멘션 | 기다림 | 줄 없음 |
@@ -138,6 +139,9 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - close가 실패해 열린 작업에 온 멘션이 새 세션을 여는 것("a close that fails back to open work: the waiting mention is that work's next turn").
 - `shadow`·`off`에서 기다리는 것("rollout %s: a mention while its task closes goes the current way, no wait").
 - 열린 작업(`active`·`stopped`·`paused`)의 멘션이 기다리는 것("Slack replies in a work's thread once the rollout is on"의 멘션 시험).
+- 링크가 닫히며 함께 풀린 멘션 둘이 턴 둘이 되는 것, 또는 한 멘션이 두 번 답을 받는 것("mentions and a reply a link's close lets go together are one turn of the first mention, ..."). 묶인 턴의 다시 시도는 끌어온 멘션의 engagement도 옮긴다("VL B: a slow M1 call holding the topic's one place while two mentions are let go: ...").
+- 물을 수 없는 사람의 멘션이 지시가 되거나 따로 거절 안내를 받는 것("a released mention by someone who may not ask the agent goes with the first as context, ...").
+- 함께 풀린 멘션의 턴이 다른 호출(M1 등)이 topic 한도를 쥔 동안 시도 셋으로 끝나는 것. 자리 거절은 시도로 세지 않는다(아래 "멘션 턴의 시도" M8).
 
 알려진 한계:
 
@@ -146,6 +150,9 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - append가 `SESSION_CLOSING`·`SESSION_CLOSED`로 거절했는데 다시 읽은 작업이 열려 있으면(그 사이 close가 `active`로 돌아감) `failed`를 달지 않고 같은 간격으로 다시 본다. 다음 봄이 그 세션에 넣는다.
 - 기다린 멘션이 C1 `reply`로 답한 뒤, 같은 스레드에 다른 멘션이 새 작업을 열고 나서야 같은 글의 다른 이벤트(`message`와 `app_mention`)가 처리되면 새 세션이 그 글을 한 번 더 받을 수 있다. 링크가 닫힌 스레드의 C1 멘션에 이 PR 전부터 있던 길이다.
 - DM은 이 길을 타지 않는다.
+- 묶기는 첫 멘션의 턴을 쓰기 전에만 한다. 첫 멘션의 턴이 큐에 들어간 뒤(아직 시작 전이어도) 온 멘션은 자기 턴을 따로 연다. 그 턴도 자리를 기다린다(M8).
+- 모델이 쓴 `<@사용자>`는 지금 규칙대로 글자로 나가므로, 답이 두 번째 멘션의 작성자를 멘션하지는 않는다. 같은 스레드에 쓴 사람이라 Slack이 알린다.
+- `app_mention`처럼 채널 종류를 싣지 않은 뒤 글은 첫 멘션이 막 확인한 채널 종류로 본다.
 - `closedWork`를 읽은 뒤 미루기 전에 close가 `active`로 돌아가면, 다음 봄(5초 뒤)에 세션 턴이 된다. 그 사이 늦어질 뿐 턴을 잃지 않는다. 읽기와 미룸 사이의 close 되돌림 경쟁은 이 PR 밖이다.
 
 ### 작업 닫기(시간 규칙: 14일 방치, 상한 뒤 7일 답 없음)가 일으키는 전이
@@ -475,6 +482,8 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | M5 | 다시 시도할 수 있는 시도(마지막 시도가 아님)가 끝났고 그 호출이 `in_flight` | 그대로(기다림) | 끝난 때부터 30초 안 | 턴 끝내기 pass |
 | M6 | M5의 기다림 | M1(호출이 보고됨) 또는 M4(30초가 지남) | — | 턴 끝내기 pass |
 | M7 | 시도가 `emergency_stopped`로 끝남, 또는 다음 시도를 쓰기 전에 글이 지워지거나 대화 rollout이 `on`이 아니게 됨 | 아무 말 없이 스레드 active | — | 턴 끝내기 pass |
+| M8 | 시도가 `no_decision`으로 끝남, permit의 거절이 `concurrency`(topic 1, 요청자 4, 에이전트 8 가운데 하나에 자리가 없음) | 자리 기다림: 같은 글의 다음 시도를 `MENTION_TURN_PLACE_RETRY_MS`(5초) 뒤에 쓴다. 이 시도는 시도 수에 넣지 않는다(`countedTries`). 다시 시도 안내는 M1과 같이 글 하나에 한 번 | 첫 시도가 끝난 때부터 `MENTION_TURN_PLACE_WAIT_MS`(5분) 안. 나간 것이 없음 | 턴 끝내기 pass |
+| M9 | M8의 기다림이 5분을 넘음 | 실패 문구 한 줄, 스레드 active | — | 턴 끝내기 pass |
 
 ### 멘션 턴의 시도: 값
 
@@ -484,6 +493,8 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | --- | --- | --- |
 | `MENTION_TURN_ATTEMPTS` | 3 | 첫 시도를 포함한 시도 수 |
 | `MENTION_TURN_RETRY_DELAYS_MS` | 0, 10초 | 2번째, 3번째 시도 전 간격 |
+| `MENTION_TURN_PLACE_RETRY_MS` | 5초 | M8에서 자리를 기다리는 시도의 간격 |
+| `MENTION_TURN_PLACE_WAIT_MS` | 5분 | M8의 기다림 상한. 첫 시도가 끝난 때부터 센다 |
 | `MENTION_TURN_CALL_SETTLE_WAIT_MS` | 30초 | M5의 기다림 상한. 주제는 호출을 하나만 받으므로, 앞 호출이 남은 채 다시 시도하면 동시성 거절이 난다 |
 
 ### 멘션 턴의 시도: 막을 전이와 성질
@@ -520,6 +531,8 @@ provider 호출과 예산 원장 줄만으로는 나간 것으로 보지 않는�
 | MR29 | 다음 시도를 큐에 넣은 뒤 스레드 상태 잡기를 놓다 실패해 그 시도를 세지 않는 것. 큐에 넣은 시도는 놓기가 실패해도 `queued`로 돌려준다(놓지 못한 잡기는 기한이 지나면 풀린다) | `a next try queued before its thread claim could not go is counted` |
 | MR17 | 다음 시도를 기다리는(10초) 동안 정지했다 다시 켠 채널에서 그 시도를 하는 것. 정지는 채널의 결정 없이 끝나 입력을 남긴 Slack 멘션 시도(운영자 turn은 빼고)도 `emergency_stopped`로 끝내고 사본을 놓는다 | `a try waiting out its delay when the channel is stopped is not tried again once it is on` |
 | MR18 | 다시 시도 요청이 rollout을 읽은 뒤 꺼진 rollout에서 다음 시도를 쓰는 것. 발급 transaction이 에이전트 줄을 공유 잠금으로 다시 읽는다 | `a rollout turned off after the try was read is not tried again` |
+| MR30 | 자리 거절(topic·요청자·에이전트 동시 한도)된 시도를 시도 수에 넣어 세 번 만에 실패 문구로 끝내는 것 | `a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered` |
+| MR31 | 자리를 끝없이 기다리는 것. 첫 시도가 끝난 뒤 5분이 지나면 실패 문구로 끝낸다 | `tries refused a place for five minutes from the first end on the failure line, the thread active` |
 | MR14 | 런타임이 끝을 보고한 뒤 pass가 끝내기 전에 긴급 정지가 끝낸 시도를, 채널을 다시 켠 뒤 다시 하는 것. 정지는 자기가 끝낸 turn의 이미 끝난 큐 줄을 사본이 있든 없든 `emergency_stopped`로 바꾸고 사본을 놓는다 | `a try its runtime reported before an emergency stop is not tried again once the channel is on` |
 
 M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 시험이, M6의 M1 갈래는 `a try whose call reports within the wait is tried again`이 본다.
@@ -696,6 +709,35 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 같은 글이 다른 이벤트 ID로 다시 들어오고 그 사이 스레드가 새 작업에 다시 묶이면, 닫힌 작업의 판단과 새 작업의 세션이 한 글에 둘 다 답하거나, 새 보류와 청하지 않은 턴 발행이 교착할 수 있다(Slack은 한 앱에 한 글을 한 이벤트로 보내고, 재시도는 같은 이벤트 ID다).
 - 버퍼 시간(10분)보다 오래 그 이벤트를 다시 보지 못하면(긴 장애) 예전 기록을 찾지 못해 다시 보류한다.
 - 세션이 글을 넘겨받은 뒤(`{edited}`를 읽은 뒤 append 전) 온 편집은 세션에 가지 않는다. 세션이 바로 받은 글의 편집과 같다.
+
+#### 한 턴에 묶는 답글
+
+열린 작업 스레드에서 판단을 기다리는 답글(머리) 뒤에 같은 스레드의 답글이 줄 서 있으면, 머리가 판단을 기다리는 동안 그 답글들을 끌어와 세션 턴 하나로 넣는다. 끌어오는 일은 머리의 이벤트를 보는 slack 역할 inbox pass가 한다(`slack-session-handler.ts`의 `repliesBehind`). 줄 선 답글마다 위 표대로 보류하고 따로 판단한다. M1의 판단 단위와 기록 모양은 바뀌지 않는다.
+
+| 지금 상태 | 입력·조건 | 다음 상태 | 남는 것 |
+| --- | --- | --- | --- |
+| 머리가 기다림 | 같은 스레드에 줄 선 답글(멘션 없음, 봇 아님, 멈춤 낱말 아님, 들을 수 있는 사람, 처리표 `m1_to_task`) | 그 답글을 보류하고 판단을 연다. 머리와 함께 기다린다 | 답글마다 보류 행과 판단 기록 |
+| 머리가 기다림 | 줄 선 글이 위 조건에 맞지 않음(멘션, 봇, 멈춤 낱말 등) | 거기서 끌기를 멈춘다. 그 글과 그 뒤 글은 머리 뒤에 그대로 선다 | 없음 |
+| 머리의 판단이 남 | 끌어온 답글 가운데 판단이 아직인 것이 있음 | 다시 기다림 | 없음 |
+| 머리의 판단이 남 | 끌어온 답글의 판단이 모두 남 | 세션 턴 하나. 글은 올린 순서대로, 글마다 쓴 사람과 함께 넣는다. 지시는 `speak`, `failed`, `not_called`, 상한을 넘긴 판단, 상한 뒤의 `quiet`이다. 상한 안의 `quiet`은 맥락이다. 턴의 요청자는 지시 글을 처음 쓴 사람 가운데 세션에 넣을 권한이 있는 사람이다. 권한이 없는 사람의 지시 글은 맥락으로 넣는다 | 세션 턴 1개. 글마다 `conversation_inputs` 한 줄(쓴 사람이 요청자). 끌어온 글의 inbox 행은 턴과 같은 transaction에서 끝난다 |
+| 머리의 판단이 남 | 모든 글이 상한 안의 `quiet` | 턴 없음. 보류한 글을 지운다 | 없음 |
+| 머리의 판단이 남 | 지시 글을 쓸 권한 있는 사람이 없음 | 묶지 않는다. 머리는 혼자 지금 길(세션의 권한 판단과 거절 안내)로 가고, 뒤 글은 저마다 머리 뒤에서 처리된다 | 이 PR 전과 같음 |
+| 머리의 판단이 끝난 뒤 | 그 뒤에 온 답글 | 이 턴에 넣지 않는다. 다음 묶음의 머리가 된다 | 없음 |
+| 끌어온 글 | 그 글의 이벤트가 다시 보임(다른 claim, 장애 뒤 다시 봄) | 끝. 이미 턴이 가져갔다(`takenByTurn`) | 없음 |
+
+막을 전이(시험은 `apps/control-host/src/slack/session-handler.integration.test.ts`의 "Slack replies in a work's thread once the rollout is on"):
+
+- 1.5초 안에 온 답글 다섯이 턴 다섯이 되는 것("five replies within 1.5 seconds are one turn of the work, in order under their posters").
+- 상한 안의 `quiet` 글이 턴을 여는 것, 그리고 다음 글의 지시에서 빠지는 것("a quiet first reply goes with the next one's request as context, the turn that one's, each input under its poster").
+- 판단이 끝난 뒤 온 답글이 그 턴에 끼는 것("a reply after the first was judged is the next turn, not this one").
+- 끌어온 글이 다시 보여 한 번 더 세션에 들어가는 것. inbox 행은 턴과 같은 transaction에서 끝나고, 끝내지 못하면(다른 claim이 쥠) 턴 전체를 되돌린다.
+
+알려진 한계:
+
+- 끌어온 글은 쓰기 전에 지워졌는지 따로 보지 않는다. 머리의 글만 본다.
+- 상한 안의 `quiet` 글이 판단 중 편집됐어도 맥락에는 처음 글이 들어간다.
+- 판단 기록이 지워져 다시 넣은 맥락 글은 topic 번호가 지시 글보다 뒤에 붙는다. 턴의 글 순서는 Slack ts 순서다.
+- 예전 image가 장애 뒤 맥락으로 끌려간 머리의 이벤트를 다시 보면, `takenByTurn`을 모르므로 그 글을 한 번 더 넣을 수 있다.
 
 ### mirror 스레드: 가리키는 작업
 
