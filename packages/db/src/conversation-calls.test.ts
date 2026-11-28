@@ -1102,3 +1102,198 @@ describe("a conversation call's concurrency limits", () => {
     await issued(agentId, person(crypto.randomUUID()));
   });
 });
+
+describe("a conversation call that ended with no report", () => {
+  const backdate = (callId: string, seconds: number) =>
+    db
+      .update(conversationCalls)
+      .set({
+        startedAt: sql`clock_timestamp() - make_interval(secs => ${seconds})`,
+      })
+      .where(eq(conversationCalls.id, callId as never));
+
+  test("an M1 its caller gave up on in flight is timed out: the channel's next M1 is issued, and a late report settles it once", async () => {
+    const { agentId } = await agentOf();
+    const userId = crypto.randomUUID();
+    const first = await issued(agentId, person(userId), { callClass: "m1" });
+    const exchange = crypto.randomUUID();
+    expect((await grant(first.token, exchange)).outcome).toBe("ok");
+    expect(
+      await issue(agentId, person(crypto.randomUUID()), CONNECTION, {
+        callClass: "m1",
+      }),
+    ).toMatchObject({ outcome: "concurrency_limited", limit: "channel" });
+
+    expect(await store().giveUpAtomic({ callId: first.callId })).toEqual({
+      outcome: "timed_out",
+    });
+    expect(await callOf(first.callId)).toMatchObject({
+      state: "timed_out",
+      endedAt: expect.any(Date),
+      unknownAt: expect.any(Date),
+    });
+    // Held as of unknown end: what it used is not known yet.
+    expect(await reservationOf(first.callId)).toMatchObject({
+      state: "reserved",
+      unknownAt: expect.any(Date),
+    });
+    expect(await accountOf(userId)).toMatchObject({
+      reservedTokens: RESERVE.tokens,
+      spentTokens: 0,
+    });
+    await issued(agentId, person(crypto.randomUUID()), { callClass: "m1" });
+    // Never in flight again: the proxy's regrant is refused.
+    expect((await grant(first.token, exchange)).outcome).toBe("invalid_token");
+
+    expect((await settle(first.callId, exchange)).outcome).toBe("settled");
+    expect(await callOf(first.callId)).toMatchObject({
+      state: "settled",
+      unknownAt: null,
+    });
+    expect(await reservationOf(first.callId)).toMatchObject({
+      state: "settled",
+      unknownAt: null,
+    });
+    expect(await accountOf(userId)).toMatchObject({
+      reservedTokens: 0,
+      spentTokens: reservationTokens(USED),
+    });
+    expect((await settle(first.callId, exchange)).outcome).toBe(
+      "already_settled",
+    );
+    expect(await accountOf(userId)).toMatchObject({
+      reservedTokens: 0,
+      spentTokens: reservationTokens(USED),
+    });
+    // Given up after its report: left as it is.
+    expect(await store().giveUpAtomic({ callId: first.callId })).toEqual({
+      outcome: "ended",
+    });
+    expect((await callOf(first.callId))?.state).toBe("settled");
+  });
+
+  test("a call no grant bound yet, given up, is released and its token refused", async () => {
+    const { agentId } = await agentOf();
+    const userId = crypto.randomUUID();
+    const call = await issued(agentId, person(userId), { callClass: "m1" });
+    expect(await store().giveUpAtomic({ callId: call.callId })).toEqual({
+      outcome: "released",
+    });
+    expect((await callOf(call.callId))?.state).toBe("released");
+    expect((await reservationOf(call.callId))?.state).toBe("released");
+    expect(await accountOf(userId)).toMatchObject({ reservedTokens: 0 });
+    expect((await grant(call.token, crypto.randomUUID())).outcome).toBe(
+      "invalid_token",
+    );
+    await issued(agentId, person(crypto.randomUUID()), { callClass: "m1" });
+    expect(await store().giveUpAtomic({ callId: call.callId })).toEqual({
+      outcome: "ended",
+    });
+  });
+
+  test("the sweep times out calls of no turn in flight past the lease, the oldest first and at most its limit; a dry run writes nothing", async () => {
+    const { agentId } = await agentOf();
+    const oldest = await issued(agentId, person(crypto.randomUUID()), {
+      callClass: "m1",
+    });
+    const older = await issued(agentId, person(crypto.randomUUID()));
+    const fresh = await issued(agentId, person(crypto.randomUUID()));
+    const exchanges = new Map<string, string>();
+    for (const call of [oldest, older, fresh]) {
+      const exchange = crypto.randomUUID();
+      exchanges.set(call.callId, exchange);
+      await grant(call.token, exchange);
+    }
+    // A process that died mid-call: nothing gave these up.
+    await backdate(oldest.callId, 400);
+    await backdate(older.callId, 301);
+    expect(
+      await issue(agentId, person(crypto.randomUUID()), CONNECTION, {
+        callClass: "m1",
+      }),
+    ).toMatchObject({ outcome: "concurrency_limited", limit: "channel" });
+
+    const dry = await store().timeOutStale({ limit: 10, dryRun: true });
+    expect(dry.timedOut.map((call) => call.callId)).toEqual([
+      oldest.callId,
+      older.callId,
+    ]);
+    expect(dry.timedOut[0]).toEqual({
+      callId: oldest.callId,
+      workspaceId: WORKSPACE,
+      agentId,
+      startedAt: expect.any(Date),
+    });
+    expect((await callOf(oldest.callId))?.state).toBe("in_flight");
+
+    expect(
+      (await store().timeOutStale({ limit: 1, dryRun: false })).timedOut.map(
+        (call) => call.callId,
+      ),
+    ).toEqual([oldest.callId]);
+    expect((await callOf(oldest.callId))?.state).toBe("timed_out");
+    expect((await callOf(older.callId))?.state).toBe("in_flight");
+    await issued(agentId, person(crypto.randomUUID()), { callClass: "m1" });
+
+    expect(
+      (await store().timeOutStale({ limit: 1, dryRun: false })).timedOut.map(
+        (call) => call.callId,
+      ),
+    ).toEqual([older.callId]);
+    expect(await store().timeOutStale({ limit: 10, dryRun: false })).toEqual({
+      timedOut: [],
+    });
+    expect((await callOf(fresh.callId))?.state).toBe("in_flight");
+    // A late report settles a swept call once.
+    expect(
+      (await settle(older.callId, exchanges.get(older.callId) as string))
+        .outcome,
+    ).toBe("settled");
+    expect(
+      (await settle(older.callId, exchanges.get(older.callId) as string))
+        .outcome,
+    ).toBe("already_settled");
+    expect((await callOf(older.callId))?.state).toBe("settled");
+  });
+
+  test("the sweep leaves a call settled since it was listed, and times out one already marked unknown", async () => {
+    const { agentId } = await agentOf();
+    const reported = await issued(agentId, person(crypto.randomUUID()));
+    const marked = await issued(agentId, person(crypto.randomUUID()));
+    const exchange = crypto.randomUUID();
+    await grant(reported.token, exchange);
+    await grant(marked.token, crypto.randomUUID());
+    await backdate(reported.callId, 400);
+    await backdate(marked.callId, 400);
+    // An older image's reconciler marks it unknown and leaves it in flight.
+    expect(
+      (await store().markUnknown({ limit: 10, dryRun: false })).unknown,
+    ).toBe(2);
+    await settle(reported.callId, exchange);
+    expect(
+      (await store().timeOutStale({ limit: 10, dryRun: false })).timedOut.map(
+        (call) => call.callId,
+      ),
+    ).toEqual([marked.callId]);
+    expect((await callOf(reported.callId))?.state).toBe("settled");
+    expect(await callOf(marked.callId)).toMatchObject({
+      state: "timed_out",
+      unknownAt: expect.any(Date),
+    });
+  });
+
+  test("a turn's call in flight past the lease is not swept: it streams as long as its turn runs", async () => {
+    const { agentId } = await agentOf();
+    const call = await issued(agentId, person(crypto.randomUUID()));
+    await grant(call.token, crypto.randomUUID());
+    await backdate(call.callId, 400);
+    await db
+      .update(conversationCalls)
+      .set({ conversationTurnId: crypto.randomUUID() as never })
+      .where(eq(conversationCalls.id, call.callId));
+    expect(await store().timeOutStale({ limit: 10, dryRun: false })).toEqual({
+      timedOut: [],
+    });
+    expect((await callOf(call.callId))?.state).toBe("in_flight");
+  });
+});

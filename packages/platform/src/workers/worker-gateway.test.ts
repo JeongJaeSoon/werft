@@ -3278,6 +3278,8 @@ describe("a conversation call's usage report", () => {
       boundTurnPermitAtomic: unused,
       releaseExpired: unused,
       markUnknown: unused,
+      giveUpAtomic: unused,
+      timeOutStale: unused,
       unknownByAgent: unused,
       settleAtomic: async (input) => ({
         outcome: replay ? "already_settled" : "settled",

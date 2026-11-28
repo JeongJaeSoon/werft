@@ -38,11 +38,15 @@ const messagesAnswer = (text: string) => ({
   stop_reason: "end_turn",
 });
 
+type GiveUp = Awaited<ReturnType<ConversationCalls["giveUp"]>>;
+
 function harness(options: {
   issue?: () => Issue | Promise<Issue>;
   answer?: () => OutboundResponse | Promise<OutboundResponse>;
+  giveUp?: () => GiveUp | Promise<GiveUp>;
 }) {
   const issues: Parameters<ConversationCalls["issue"]>[0][] = [];
+  const givenUp: string[] = [];
   const requests: OutboundRequest[] = [];
   const logs: unknown[] = [];
   const executor = createConversationCallExecutor({
@@ -58,6 +62,12 @@ function harness(options: {
               expiresAt: new Date(Date.now() + 120_000),
             };
       },
+      async giveUp(callId) {
+        givenUp.push(callId);
+        return options.giveUp
+          ? options.giveUp()
+          : { outcome: "timed_out" as const };
+      },
     },
     egressUrl: "http://egress-proxy:3129/",
     http: async (request) => {
@@ -68,7 +78,7 @@ function harness(options: {
     },
     logger: { warn: (message, fields) => logs.push({ message, fields }) },
   });
-  return { executor, issues, requests, logs };
+  return { executor, issues, requests, logs, givenUp };
 }
 
 const request: ConversationCallRequest<string> = {
@@ -91,7 +101,7 @@ const request: ConversationCallRequest<string> = {
 
 describe("createConversationCallExecutor", () => {
   test("an answered call returns the parsed answer, sent once with its token to the proxy's provider route", async () => {
-    const { executor, issues, requests, logs } = harness({});
+    const { executor, issues, requests, logs, givenUp } = harness({});
     expect(await executor.run(request)).toEqual({
       outcome: "answered",
       callId: CALL_ID,
@@ -128,6 +138,7 @@ describe("createConversationCallExecutor", () => {
       },
     ]);
     expect(logs).toEqual([]);
+    expect(givenUp).toEqual([]);
   });
 
   test("a refused reservation never calls the provider", async () => {
@@ -192,6 +203,8 @@ describe("createConversationCallExecutor", () => {
     const cases: Array<{
       answer: () => OutboundResponse;
       result: Record<string, unknown>;
+      // An answer was read: the proxy reports what the call used.
+      givesUp?: false;
     }> = [
       {
         answer: () => {
@@ -231,18 +244,21 @@ describe("createConversationCallExecutor", () => {
         answer: () =>
           answered(200, `{"content":[{"type":"text","text":"${ANSWER}`),
         result: { outcome: "malformed", retryable: false },
+        givesUp: false,
       },
       {
         answer: () => answered(200, { content: [{ type: "tool_use" }] }),
         result: { outcome: "malformed", retryable: false },
+        givesUp: false,
       },
       {
         answer: () => answered(200, messagesAnswer(`no tag: ${ANSWER}`)),
         result: { outcome: "malformed", retryable: false },
+        givesUp: false,
       },
     ];
-    for (const { answer, result } of cases) {
-      const { executor, requests, logs } = harness({ answer });
+    for (const { answer, result, givesUp } of cases) {
+      const { executor, requests, logs, givenUp } = harness({ answer });
       expect(await executor.run(request)).toEqual({
         ...result,
         callId: CALL_ID,
@@ -253,6 +269,53 @@ describe("createConversationCallExecutor", () => {
       expect(logged).not.toContain(ANSWER);
       expect(logged).not.toContain(PROMPT);
       expect(logged).not.toContain(TOKEN);
+      expect(givenUp).toEqual(givesUp === false ? [] : [CALL_ID]);
     }
+  });
+
+  test("a call that ends with no answer gives its place up, and says how; a give-up that throws still returns the result", async () => {
+    const timedOut = () => {
+      throw new OutboundRefusedError("unreachable", "Request failed", {
+        timedOut: true,
+      });
+    };
+    const ended = harness({ answer: timedOut });
+    expect(await ended.executor.run(request)).toEqual({
+      outcome: "timed_out",
+      callId: CALL_ID,
+      retryable: true,
+    });
+    expect(ended.givenUp).toEqual([CALL_ID]);
+    expect(ended.logs).toEqual([
+      {
+        message: "Conversation call failed",
+        fields: {
+          call_id: CALL_ID,
+          outcome: "timed_out",
+          given_up: "timed_out",
+        },
+      },
+    ]);
+    const broken = harness({
+      answer: timedOut,
+      giveUp: () => {
+        throw new TypeError("database gone");
+      },
+    });
+    expect(await broken.executor.run(request)).toEqual({
+      outcome: "timed_out",
+      callId: CALL_ID,
+      retryable: true,
+    });
+    expect(broken.logs).toEqual([
+      {
+        message: "Conversation call failed",
+        fields: {
+          call_id: CALL_ID,
+          outcome: "timed_out",
+          given_up: "failed:TypeError",
+        },
+      },
+    ]);
   });
 });

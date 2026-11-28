@@ -737,7 +737,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | permit의 새 exchange | 거절(403 `BUDGET_EXCEEDED`), permit의 `refusal`은 `budget`. 아직 판단을 내지 않은 턴은 `no_decision`으로 끝나고, 이미 판단한 턴의 추가 호출이면 판단은 그대로다 | 발급과 같은 거절 조건. 안내 문구는 "이번 달 단가 미상 토큰이 상한에 닿았거나 이 호출로 넘는다. 닿으면 다음 달 1일(UTC)까지, 또는 잡혀 있는 호출이 풀리거나 잡은 것보다 적게 정산되어 합이 상한 밑으로 내려갈 때까지 열리지 않는다"이다. proxy는 엔진에 이 문구 대신 자기 일반 거절을 보낸다 | 같음 |
 | 예약됨·진행 중 | 정산됨 | usage 보고. 요청 모델과 답 모델이 둘 다 단가를 알면 비싼 쪽, 하나라도 미상이면 금액 없이 `unknown`으로 표시하고 정산 토큰이 합에 든다 | proxy의 usage 보고 |
 | 예약됨 | 풀림 | 토큰이 쓰이지 않고 끝났다. 합에서 빠진다 | reconciler |
-| 진행 중(끝 모름) | 닫힘(`resolved`) | 운영자가 닫았다. 늦은 보고가 오면 그 보고로 표시와 토큰을 고친다 | 운영자, 늦은 보고 |
+| 진행 중(끝 모름)·시간 초과(`timed_out`) | 닫힘(`resolved`) | 운영자가 닫았다. 늦은 보고가 오면 그 보고로 표시와 토큰을 고친다 | 운영자, 늦은 보고 |
 | 이번 달의 합 | 0 | UTC 월이 바뀌어 새 계정 행이 생긴다(계정 없는 호출은 그 달에 만든 호출만 센다) | 없음(시간) |
 
 막을 전이:
@@ -767,6 +767,44 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 단가를 아는 모델로 요청하고 미상 모델이 답한 호출의 보고가 끝내 오지 않으면, reconciler가 요청 때 예약(금액 있음)으로 닫는다. 그 토큰은 이 합에 들지 않지만 예약 금액이 금액 한도에 든다.
 - 세션의 미상 호출은 이 합에 들지 않는다. 세션 축 상한이 따로 막는다.
 - 풀린 호출은 자리를 돌려주고, 잡은 것보다 적게 정산된 호출은 그 차이를 돌려준다. 그래서 상한에 닿은 달이라도 합이 다시 상한 밑으로 내려가면 열릴 수 있다.
+
+### 턴 없는 대화 호출의 끝: 끊김과 제한 시간
+
+턴 없는 대화 호출(M1 판정, 채널 요약 접기)은 호출 수 제한(채널 M1 하나, topic 하나, 사람 넷, 에이전트 여덟)에 예약됨(만료 전)·진행 중일 때만 든다. 부른 쪽이 답을 읽지 못하고 끝낸 호출(제한 시간 `CONVERSATION_CALL_TIMEOUT_MS` 25초 초과, 닿지 못함, provider 오류)은 그 자리에서 놓는다. 부른 프로세스가 죽어 아무도 놓지 않은 호출은 reconciler가 시작 뒤 `CONVERSATION_CALL_STALE_MS`(= provider exchange lease 5분)가 지나면 놓는다. 놓인 호출은 `timed_out`이다. 호출 수 제한에서 빠지고, 예약은 끝 모름(`unknown_at`)으로 계정에 잡힌 채 남는다. 쓴 양을 아직 모르기 때문이다.
+
+| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
+| --- | --- | --- | --- |
+| 진행 중(`in_flight`) | 시간 초과(`timed_out`), 예약은 끝 모름으로 잡힌 채 | 답을 읽지 못하고 끝났다(`timed_out`·`unreachable`·`provider_error`). 답을 읽었는데 모양이 틀린 `malformed`는 놓지 않는다(proxy가 보고한다) | 실행기의 giveUp |
+| 예약됨(`reserved`) | 풀림(`released`), 예약도 풀림 | 같음. grant가 아직 묶지 않았다 | 실행기의 giveUp |
+| 진행 중, 턴 없음 | 시간 초과, 예약은 끝 모름으로 잡힌 채 | 시작 뒤 5분이 지났다. 오래된 것부터 한 pass에 `RECONCILER_BATCH_SIZE`(기본 100)까지. 하나마다 warn `Conversation call timed out: its caller never ended it` | reconciler의 timeOutStale |
+| 시간 초과 | 정산됨(`settled`) | 늦은 usage 보고. 한 번만 정산한다. 같은 보고가 다시 오면 `already_settled` | proxy의 usage 보고 |
+| 시간 초과 | 닫힘(`resolved`) | 운영자가 닫았다(위 표) | 운영자 |
+| 정산됨·풀림·닫힘 | 그대로 | giveUp이 와도 `ended`로 답하고 쓰지 않는다 | 실행기의 giveUp |
+
+막을 전이:
+
+| # | 막을 전이 | 거절하는 시험 |
+| --- | --- | --- |
+| CT1 | 시간 초과 호출이 진행 중으로 돌아가는 것(proxy의 regrant) | `packages/db/src/conversation-calls.test.ts`의 `an M1 its caller gave up on in flight is timed out: the channel's next M1 is issued, and a late report settles it once` |
+| CT2 | 늦은 보고가 시간 초과 호출을 두 번 정산하는 것 | 같은 시험, `the sweep times out calls of no turn in flight past the lease, the oldest first and at most its limit; a dry run writes nothing` |
+| CT3 | 놓은 예약됨 호출을 grant가 묶는 것 | `a call no grant bound yet, given up, is released and its token refused` |
+| CT4 | 턴의 호출을 sweep이 놓는 것(턴이 도는 동안 스트리밍한다) | `a turn's call in flight past the lease is not swept: it streams as long as its turn runs` |
+| CT5 | 목록을 뽑은 뒤 정산된 호출을 sweep이 놓는 것 | `the sweep leaves a call settled since it was listed, and times out one already marked unknown` |
+
+지킬 성질:
+
+| # | 성질 | 시험 |
+| --- | --- | --- |
+| CTP1 | 끊긴 M1은 같은 채널의 다음 M1을 막지 않는다 | CT1의 시험, CT2의 둘째 시험(죽은 프로세스가 남긴 행) |
+| CTP2 | 놓아도 쓴 양을 잃지 않는다: 예약은 늦은 보고나 운영자가 닫을 때까지 계정에 잡혀 있다 | CT1의 시험 |
+| CTP3 | sweep은 한 pass에 상한까지만 놓고, dry run은 쓰지 않는다 | CT2의 둘째 시험, `apps/control-host/src/reconciler/budget-unknown.test.ts`의 `the conversation call pass releases unused tokens, times out stale calls, marks unknown ends and warns of the agents they hold, in a dry run too` |
+| CTP4 | giveUp이 실패해도 실행기는 결과를 돌려준다(행은 sweep이 놓는다) | `packages/platform/src/conversations/conversation-call-executor.test.ts`의 `a call that ends with no answer gives its place up, and says how; a give-up that throws still returns the result` |
+
+알려진 한계:
+
+- 옛 image(API·slack)는 giveUp을 하지 않는다. 섞여 도는 동안 옛 image의 끊긴 호출은 새 reconciler의 sweep이 5분 뒤 놓는다.
+- 옛 image가 운영자 닫기를 하면 `timed_out` 호출의 상태는 그대로 두고 예약만 닫는다. 새 image의 늦은 보고는 이 행을 닫힌 호출로 읽어 조정만 한다.
+- 옛 image의 사용량 읽기는 `timed_out`을 미완으로 세지 않는다(금액 없는 호출로 읽는다).
 
 ## 4. rollout 스위치
 
