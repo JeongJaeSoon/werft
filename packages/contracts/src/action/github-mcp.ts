@@ -451,9 +451,9 @@ type GitHubMcpToolDefinition = {
    */
   description: string;
   /**
-   * The codes the tool can refuse with (catalog 5.5 to 5.7). A refusal
-   * carries the `by` and `retryable` its code fixes in `ACTION_REFUSAL_CODES`,
-   * unless `refusalOverrides` says otherwise for this tool.
+   * The codes the tool can refuse with. A refusal carries the `by` and
+   * `retryable` its code fixes in `ACTION_REFUSAL_CODES`, unless
+   * `refusalOverrides` says otherwise for this tool.
    */
   refusals: readonly ActionRefusalCode[];
   refusalOverrides?: Partial<Record<ActionRefusalCode, ActionRefusalSpec>>;
@@ -627,8 +627,8 @@ export const GITHUB_MCP_TOOLS = {
       "merge_blocked",
       "pull_request_closed",
     ],
-    // A pull request tool reads a push request that failed as final (catalog
-    // 5.6); the same code on `request_push` is a push that can be tried again.
+    // A pull request tool reads a push request that failed as final; the same
+    // code on `request_push` is a push that can be tried again.
     refusalOverrides: { push_failed: actionRefusalSpec("platform") },
   },
   dispatch_workflow: {
@@ -786,15 +786,15 @@ export const GITHUB_MCP_TOOL_DESCRIPTIONS: Record<GitHubMcpTool, string> =
 /** The envelope each tool answers with, as `outputSchema` states it. */
 export const GITHUB_MCP_TOOL_OUTPUTS = column("output");
 
-/** The codes each tool can refuse with (catalog 5.5 to 5.7). */
+/** The codes each tool can refuse with. */
 export const GITHUB_MCP_TOOL_REFUSALS: Record<
   GitHubMcpTool,
   readonly ActionRefusalCode[]
 > = column("refusals");
 
 /**
- * A pull request tool reads a push request that failed as final (catalog
- * 5.6); the same code on `request_push` is a push that can be tried again.
+ * A pull request tool reads a push request that failed as final; the same code
+ * on `request_push` is a push that can be tried again.
  */
 export const GITHUB_MCP_REFUSAL_OVERRIDES: Partial<
   Record<GitHubMcpTool, Partial<Record<ActionRefusalCode, ActionRefusalSpec>>>

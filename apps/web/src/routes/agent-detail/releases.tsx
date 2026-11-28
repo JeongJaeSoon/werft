@@ -23,6 +23,7 @@ import { useHasPermission } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { PreviewDialog } from "../../components/agent-preview.tsx";
 import { PrivateChannelsPending } from "../../components/private-channels-pending.tsx";
+import { releaseLine } from "../../components/release-id.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { withNodes } from "../../components/with-nodes.tsx";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
@@ -187,11 +188,15 @@ export function Releases({
             className="wrap-anywhere"
             data-unreadable-release={item.id}
           >
-            {t(
-              item.id === detail.agent.active_release_id
-                ? "agent.releases.unreadableActive"
-                : "agent.releases.unreadable",
-              { release: item.id },
+            {releaseLine(
+              (vars) =>
+                t(
+                  item.id === detail.agent.active_release_id
+                    ? "agent.releases.unreadableActive"
+                    : "agent.releases.unreadable",
+                  vars,
+                ),
+              item.id,
             )}
           </Text>
         ))}

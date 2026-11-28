@@ -49,7 +49,7 @@ import type {
  * message. Slack's `already_reacted` counts as sent; `slack_ts` is the
  * message reacted to.
  * `conversation_reply`: a conversation turn's answer, the effect of its
- * "reply" decision (v1-b/E1), with no session: its turn (`conversationTurnId`)
+ * "reply" decision, with no session: its turn (`conversationTurnId`)
  * names it, keyed once per turn. It goes in the turn's topic thread, never at
  * the top of a channel (`threadTs` is never ""), and ends with the AI line.
  * `emergency_stop_notice`: the one line telling a channel its agent was
@@ -587,7 +587,7 @@ export type SurfaceThreadStatusReconcile = SurfaceThreadStatusTarget & {
 export interface SurfaceThreadStatusStore {
   /**
    * Rows whose send outlived the lease and its grace become uncertain from
-   * the send's start (design §4 rule 6), so they wait out the window first.
+   * the send's start, so they wait out the window first.
    */
   expireInflight(input: { graceMs: number; windowMs: number }): Promise<number>;
   /**
@@ -713,9 +713,9 @@ export type SurfaceOpenPushCard = {
 };
 
 /**
- * The `slack` role's redraws of posted cards (design slack-approval-ui §4).
- * Every write after `claim` is fenced by its token except `uncertain`,
- * which must land even when the lease is lost.
+ * The `slack` role's redraws of posted cards. Every write after `claim` is
+ * fenced by its token except `uncertain`, which must land even when the lease
+ * is lost.
  */
 export interface SurfaceCardSettleStore {
   /**

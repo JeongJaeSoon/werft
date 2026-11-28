@@ -12,7 +12,6 @@ import {
 import type { PushIntentStore, PushIntentTransition } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { enqueueEndedIntentNotices } from "../access-control/index.ts";
-import { createPostgresPushRequests } from "../push-requests.ts";
 import type { Database } from "../queries.ts";
 import {
   pendingRequests,
@@ -24,6 +23,7 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { createPostgresPushRequests } from "./push-requests.ts";
 
 type Row = typeof pushIntents.$inferSelect;
 

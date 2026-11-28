@@ -5,7 +5,6 @@ import { TASK_CLOSING_DEFAULT, TASK_LIMITS_DEFAULT } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionReader } from "../postgres-unit-of-work.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -16,6 +15,7 @@ import {
   turns,
 } from "../schema.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
 import { createPostgresTaskCloses, readSessionTask } from "./task-close.ts";
 
 let client: PGlite;

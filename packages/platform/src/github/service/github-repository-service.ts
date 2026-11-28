@@ -561,8 +561,8 @@ export function createGitHubRepositoryService(deps: {
   }
 
   /**
-   * An agent's repositories may be picked among the App's when the
-   * workspace's ceiling says `installed` (design 3.2).
+   * An agent's repositories may be picked among the App's when the workspace's
+   * ceiling says `installed`.
    */
   async function installedCeiling(workspaceId: string, agentId: string) {
     const detail = await deps.agents.get(workspaceId, agentId);

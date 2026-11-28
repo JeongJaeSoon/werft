@@ -27,7 +27,6 @@ import {
 } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
-import { INSTALLATION_STORAGE_SCOPE } from "../input-limits.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementCategories,
@@ -58,6 +57,7 @@ import {
   toolCallTotals,
   toolDescriptionsOf,
 } from "../sessions/index.ts";
+import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 

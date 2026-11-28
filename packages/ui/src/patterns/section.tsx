@@ -19,8 +19,8 @@ export type SectionProps = Omit<ComponentProps<"section">, "title"> & {
 };
 
 /**
- * A titled block of a page (mockup v4 `.section-head`): head 32px tall like
- * SettingsSection's, 12px above the content. The space between sections is the page's.
+ * A titled block of a page: head 32px tall like SettingsSection's, 12px above
+ * the content. The space between sections is the page's.
  */
 export function Section({
   title,

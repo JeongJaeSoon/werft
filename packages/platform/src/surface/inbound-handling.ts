@@ -5,10 +5,10 @@ import type {
 } from "@werft-ai/contracts";
 
 // The conversation layer's handling table: what becomes of one input, by the
-// channel's listen setting, the place, the thread's work and the input's
-// kind. Pure; the receive path asks it and does the work (a0/D2 on).
+// channel's listen setting, the place, the thread's work and the input's kind.
+// Pure; the receive path asks it and does the work.
 
-/** Section 10's stops, checked before anything else. */
+/** The lifecycle stops, checked before anything else. */
 export const LIFECYCLE_STOP_VALUES = [
   "channel_archived",
   "bot_removed",
@@ -56,9 +56,9 @@ export type InboundContext = InboundCase & {
 };
 
 /**
- * `m2`: answer as a new message. `m1`: judge whether to step in.
- * `buffer_m1`: hold in the buffer for that judgment. `to_task`: a turn of
- * the bound work (M0). `m1_to_task`: judged, then the work's turn or silence.
+ * `m2`: answer as a new message. `m1`: judge whether to step in. `buffer_m1`:
+ * hold in the buffer for that judgment. `to_task`: a turn of the bound work.
+ * `m1_to_task`: judged, then the work's turn or silence.
  */
 export const TABLE_HANDLING_VALUES = [
   "not_received",
@@ -107,9 +107,9 @@ export function inboundHandling(context: InboundContext): InboundHandling {
     : { kind: "table", handling };
 }
 
-// v2.4 5-6, with row 4 changed by decision 48: under `free` a reply in a
-// thread the agent is not part of goes to the buffer too. Checked in order:
-// lifecycle, direct instruction and stop, bound thread, listen setting.
+// Under `free` a reply in a thread the agent is not part of goes to the buffer
+// too. Checked in order: lifecycle, direct instruction and stop, bound thread,
+// listen setting.
 export function tableHandling(
   context: Omit<InboundContext, "rollout" | "mode">,
 ): TableHandling {
@@ -117,40 +117,40 @@ export function tableHandling(
   if (lifecycleStop !== null) return "lifecycle_stopped";
 
   switch (input) {
-    case "direct_instruction": // 10, 11
+    case "direct_instruction":
       return work === "open" ? "to_task" : "reject_closed_session";
-    case "stop_request": // 12; with no open work it is a plain reply
+    case "stop_request": // with no open work it is a plain reply
       if (work === "open") return "stop_session";
       break;
-    case "report": // 18
+    case "report":
       return "post_report";
-    case "allowed_bot_mention": // 16
+    case "allowed_bot_mention":
       return "outside_layer";
-    case "other_bot": // 17
+    case "other_bot":
       return "drop";
-    case "start_button": // 13
+    case "start_button":
       return listen === "off" ? "expire_start" : "start_task";
   }
 
-  // 14, 15: a DM has no listen setting.
+  // A DM has no listen setting.
   if (place === "dm") return work === "open" ? "to_task" : "m2";
 
   const off = listen === "off";
   if (input === "web_write") {
-    // 9: as a mention (1, 5, 7), refused where the channel listens to nothing.
+    // As a mention, refused where the channel listens to nothing.
     if (off) return "reject_write";
     return work === "open" ? "to_task" : "m2";
   }
   if (input === "mention") {
-    if (work === "open") return "to_task"; // 5
-    return off ? "drop_with_off_notice" : "m2"; // 1, 7
+    if (work === "open") return "to_task";
+    return off ? "drop_with_off_notice" : "m2";
   }
   if (input === "top_level") {
-    return listen === "free" ? "buffer_m1" : "drop"; // 2
+    return listen === "free" ? "buffer_m1" : "drop";
   }
   // An unmentioned reply.
-  if (off) return "drop"; // 3, 4, 6, 8
-  if (work === "open") return "m1_to_task"; // 6
-  if (work === "closed" || engaged) return "m1"; // 8, 3
-  return listen === "free" ? "buffer_m1" : "drop"; // 4
+  if (off) return "drop";
+  if (work === "open") return "m1_to_task";
+  if (work === "closed" || engaged) return "m1";
+  return listen === "free" ? "buffer_m1" : "drop";
 }

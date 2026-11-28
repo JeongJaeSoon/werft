@@ -27,6 +27,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { insertUnreservedLaunch } from "./testing/launches.ts";
 import {
@@ -36,7 +37,6 @@ import {
   TEST_MODEL,
   testClaimCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 /**
  * The claim lifecycle end to end, on the real store and the real claim:

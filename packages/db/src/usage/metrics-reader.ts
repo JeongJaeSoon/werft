@@ -10,7 +10,6 @@ import {
   lte,
   sql,
 } from "drizzle-orm";
-import { INSTALLATION_STORAGE_SCOPE } from "../input-limits.ts";
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
@@ -24,6 +23,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { actionableOfSession } from "../sessions/index.ts";
+import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // Endings a turn keeps. outcome_unknown is left out: an operator's recovery

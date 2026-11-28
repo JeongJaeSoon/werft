@@ -32,7 +32,7 @@ export interface ConfirmDialogProps {
   readonly cancelLabel?: string | undefined;
   /**
    * The request is in flight. The owner keeps the dialog open until the server
-   * answers: 승인·활성화·취소에 optimistic 성공을 쓰지 않는다 (§1).
+   * answers: 승인·활성화·취소에 optimistic 성공을 쓰지 않는다.
    */
   readonly busy?: boolean | undefined;
   readonly confirmDisabled?: boolean | undefined;

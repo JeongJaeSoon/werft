@@ -18,8 +18,8 @@ const WORDS: Readonly<
 const NAME_MAX = 80;
 
 /**
- * The line an agent's post ends with: written by AI, and for whom when a
- * person asked (terms 15). The one place it is worded.
+ * The line an agent's post ends with: written by AI, and for whom when a person
+ * asked. The one place it is worded.
  */
 export function slackAiLabelText(
   locale: UserLocale | undefined,

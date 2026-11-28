@@ -2,12 +2,11 @@
 export const SLACK_USER_CHANNEL_CODE = "user_channel";
 
 /**
- * A Slack user id (`U…`, or `W…` on Enterprise Grid) as an outbox row's
- * channel would have chat.postMessage open a direct message the person never
- * started, and the agent opens none first (design v3 decision 45). No kind
- * goes that way: a model notice goes to its session's thread. The
- * `slack_outbox_channel_check` constraint still lets a model notice in, for
- * the image before this one; such a row fails at send.
+ * A Slack user id (`U…`, or `W…` on Enterprise Grid) as an outbox row's channel
+ * would have chat.postMessage open a direct message the person never started,
+ * and the agent opens none first. No kind goes that way: a model notice goes to
+ * its session's thread. The `slack_outbox_channel_check` constraint still lets
+ * a model notice in, for the image before this one; such a row fails at send.
  */
 export function slackOutboxChannelRefused(channelId: string): boolean {
   return /^[UW]/.test(channelId);
@@ -26,8 +25,8 @@ const DM_TOP_LEVEL_KINDS: ReadonlySet<string> = new Set([
 
 /**
  * A row for a direct message (`D…`) with no thread: every answer, progress
- * message and report in a DM goes in the thread of the person's DM post
- * (v1-b/DM2), as Slack shows and streams a bot's DM answers there alone.
+ * message and report in a DM goes in the thread of the person's DM post as
+ * Slack shows and streams a bot's DM answers there alone.
  */
 export function slackOutboxDmThreadRefused(row: {
   kind: string;

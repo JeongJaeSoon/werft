@@ -12,10 +12,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresMemberStore } from "./access-control/members.ts";
-import {
-  createPostgresSessionUnitOfWork,
-  lockedNotRunnable,
-} from "./postgres-unit-of-work.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -27,6 +23,10 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import {
+  createPostgresSessionUnitOfWork,
+  lockedNotRunnable,
+} from "./sessions/postgres-unit-of-work.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
 import {

@@ -18,7 +18,6 @@ import { sessionWorkClosed } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { STOP_BEFORE_START } from "../stop-control.ts";
 import {
   closeAtomic,
   IDLE_RULE,
@@ -26,6 +25,7 @@ import {
   PULL_REQUEST_EVENT,
   taskClosePayloadHash,
 } from "./close-control.ts";
+import { STOP_BEFORE_START } from "./stop-control.ts";
 
 // A session that moves between the read and the close is read again.
 const REVISION_ATTEMPTS = 3;

@@ -27,13 +27,13 @@ const SKIPPED = new Set([
 
 const SITES: Record<string, "input" | "platform"> = {
   // Input a person or a caller sent: refused at commit past the limit.
-  "packages/db/src/postgres-unit-of-work.ts#insertQueuedTurn": "input",
+  "packages/db/src/sessions/postgres-unit-of-work.ts#insertQueuedTurn": "input",
   // The platform's own turns: charged, never refused. Refusing one would
   // fail the commit that ends a turn or records an answer.
   "packages/db/src/action/push-follow-ups.ts#queuePushFollowUps": "platform",
   "packages/db/src/sessions/parked-group.ts#continueParkedTurn": "platform",
   // start_fresh queues again an input the limit already admitted.
-  "packages/db/src/recovery-control.ts#rerunUnknownTurn": "platform",
+  "packages/db/src/sessions/recovery-control.ts#rerunUnknownTurn": "platform",
 };
 
 function sources(directory: string): string[] {
@@ -224,8 +224,8 @@ describe("turn insert sites and the storage limit", () => {
   test("an input turn is written only after admitInput, in a transaction that answers the refusal at commit", () => {
     // A new session and an added message.
     expect(found.inputCalls.map((call) => call.at).sort()).toEqual([
-      "packages/db/src/postgres-unit-of-work.ts#acceptInputAtomic",
-      "packages/db/src/postgres-unit-of-work.ts#appendInputAtomic",
+      "packages/db/src/sessions/postgres-unit-of-work.ts#acceptInputAtomic",
+      "packages/db/src/sessions/postgres-unit-of-work.ts#appendInputAtomic",
     ]);
     expect(found.inputCalls.filter((call) => call.problems.length > 0)).toEqual(
       [],
