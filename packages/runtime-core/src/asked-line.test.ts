@@ -1373,6 +1373,12 @@ const WIDE: [string, string, string | null][] = [
     "a tree the line",
   ],
   ["git in flock's script", "flock notes/l -c 'git status'", null],
+  ["git in flock's long script", "flock notes/l --command 'git status'", null],
+  [
+    "a recursive egrep in flock's long script",
+    "flock notes/l --command 'egrep -r x'",
+    "a tree the line",
+  ],
   [
     "a recursive egrep in flock's script",
     "flock notes/l -c 'egrep -r x'",
@@ -1397,6 +1403,33 @@ const WIDE: [string, string, string | null][] = [
     "a wrapper the line does not read",
   ],
   ["git in script's command", "script -qc 'git status' notes/t", null],
+  ["git in script's long command", "script --command='git status'", null],
+  [
+    "a recursive egrep in script's long command",
+    "script --command='egrep -r x'",
+    "a tree the line",
+  ],
+  // The command behind a wrapper moves its shell as it would alone.
+  [
+    "a move back behind script",
+    "script -c 'cd -'",
+    "a place the line does not say",
+  ],
+  [
+    "a move home behind script",
+    "script -c 'cd'",
+    "a place the line does not say",
+  ],
+  [
+    "a move by CDPATH behind script",
+    "script -c 'CDPATH=x cd notes'",
+    "a place the line does not say",
+  ],
+  [
+    "a move out behind flock",
+    "flock notes/l -c 'cd ..'",
+    "outside the workspace",
+  ],
   [
     "a recursive egrep in script's command",
     "script -c 'egrep -r x'",
@@ -1444,6 +1477,12 @@ const WIDE: [string, string, string | null][] = [
     "rg --pre git x notes",
     "a wrapper the line",
   ],
+  [
+    "a search with a preprocessor glued",
+    "rg --pre=git x notes",
+    "a wrapper the line",
+  ],
+  ["a pretty search for a tool's name", "rg --pretty git notes", null],
   ["a lookup of a tool", "which egrep", null],
   // Mutation X13: a tool in a piece of a word behind an option not read.
   [

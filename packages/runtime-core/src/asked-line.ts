@@ -1515,7 +1515,7 @@ const LOOKUPS = ["which", "whereis", "type"];
  */
 const RUN_NOTHING = (name: string, rest: readonly string[]) =>
   name === "rg"
-    ? !rest.some((word) => word.startsWith("--pre"))
+    ? !rest.some((word) => word === "--pre" || word.startsWith("--pre="))
     : [...PRINTERS, ...READ_ONLY, ...policy.fs.allow, ...LOOKUPS].includes(
         name,
       );
@@ -2196,12 +2196,17 @@ function partKept(
     }
   }
   // The command behind a wrapper is judged as well, as if it stood alone
-  // (`nice cat ../x` as `cat ../x`).
+  // (`nice cat ../x` as `cat ../x`), where it moves the shell as well
+  // (`script -c 'cd -'`). The move ends with the wrapper.
   if (
     inner !== null &&
     typeof inner !== "string" &&
     inner.words.join("\0") !== part.words.join("\0")
   ) {
+    const moved = movedTo([...inner.settings, ...inner.words], place.root, [
+      place.base,
+    ]);
+    if (typeof moved === "string") return moved;
     const { redirect: _redirect, ...alone } = part;
     return partKept(
       { ...alone, words: inner.words, written: inner.written ?? inner.words },
