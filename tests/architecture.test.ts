@@ -1254,8 +1254,9 @@ async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
  * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
  * (github, usage), whose files belong to more than one module; and the shared
  * folders (공용). A relative import counts by the file it reaches, in any of
- * the three packages; a name imported through a package entry
- * (`@werft-ai/platform`) counts by the file that declares it; an import() or
+ * the three packages; a name taken from a package entry
+ * (`@werft-ai/platform`), by name, default, namespace member, import type or
+ * destructured import(), counts by the file that declares it; an import() or
  * require() whose path is not a literal counts as "(computed specifier)",
  * since nothing here can tell where it goes. Returns "<file> -> <target>"
  * pairs from the repository root, tests excluded.
@@ -1270,8 +1271,7 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
       "docs/architecture/modules.md: the domain table names no Kiel or no Wache folder",
     );
   const layers = ["contracts", "platform", "db"];
-  const entries = await packageEntries(repo, layers);
-  const read = sourceCache();
+  const exportsOf = await exportGraph(repo, layers);
   const wache = (target: string) => {
     const path = slashed(relative(repo, target));
     const domain = /^packages\/(?:contracts|platform|db)\/src\/([^/]+)\/./.exec(
@@ -1286,19 +1286,21 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
       const [domain, ...rest] = slashed(relative(src, file)).split("/");
       if (rest.length === 0 || modules.get(domain ?? "") !== "Kiel") continue;
       const from = slashed(relative(repo, file));
-      const source = await read(file);
+      const source = await exportsOf.read(file);
       const targets: string[] = [];
       const reach = async (specifier: string, names: readonly string[]) => {
-        if (specifier.startsWith("."))
-          targets.push(resolveImport(file, specifier));
-        const entry = entries.get(specifier);
-        if (!entry) return;
-        targets.push(entry);
+        const target = exportsOf.resolve(file, specifier);
+        if (!target) return;
+        targets.push(target);
+        // A relative import already names the file it reaches.
+        if (specifier.startsWith(".")) return;
         for (const name of names) {
-          const declared = await declaringFile(entry, name, read);
+          const declared = await exportsOf.declaring(target, name);
           if (declared) targets.push(declared);
         }
       };
+      // import * as p from "x" and import p = require("x"): p.name is a name of x.
+      const spaces = new Map<string, string>();
       for (const { specifier } of moduleReferences(source))
         await reach(specifier, []);
       for (const node of nodesOf(source)) {
@@ -1306,14 +1308,45 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
           (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
           node.moduleSpecifier &&
           ts.isStringLiteral(node.moduleSpecifier)
-        )
+        ) {
           await reach(node.moduleSpecifier.text, boundNames(node));
+          const bindings = ts.isImportDeclaration(node)
+            ? node.importClause?.namedBindings
+            : undefined;
+          if (bindings && ts.isNamespaceImport(bindings))
+            spaces.set(bindings.name.text, node.moduleSpecifier.text);
+        } else if (
+          ts.isImportEqualsDeclaration(node) &&
+          ts.isExternalModuleReference(node.moduleReference) &&
+          ts.isStringLiteral(node.moduleReference.expression)
+        )
+          spaces.set(node.name.text, node.moduleReference.expression.text);
         else if (ts.isCallExpression(node) && loadsModule(node.expression)) {
           const first = unwrapped(node.arguments[0]);
           if (first && ts.isStringLiteralLike(first))
-            await reach(first.text, []);
+            await reach(first.text, takenNames(node));
           else found.add(`${from} -> (computed specifier)`);
+        } else if (
+          ts.isImportTypeNode(node) &&
+          ts.isLiteralTypeNode(node.argument) &&
+          ts.isStringLiteral(node.argument.literal) &&
+          node.qualifier
+        ) {
+          let first: ts.EntityName = node.qualifier;
+          while (ts.isQualifiedName(first)) first = first.left;
+          await reach(node.argument.literal.text, [first.text]);
         }
+      }
+      for (const node of nodesOf(source)) {
+        const space =
+          ts.isPropertyAccessExpression(node) &&
+          ts.isIdentifier(node.expression)
+            ? [node.expression.text, node.name.text]
+            : ts.isQualifiedName(node) && ts.isIdentifier(node.left)
+              ? [node.left.text, node.right.text]
+              : undefined;
+        const specifier = space && spaces.get(space[0] ?? "");
+        if (specifier) await reach(specifier, [space[1] ?? ""]);
       }
       for (const target of targets) {
         const path = wache(target);
@@ -1344,12 +1377,18 @@ function unwrapped(node: ts.Expression | undefined): ts.Expression | undefined {
   return inner;
 }
 
-/** import(), require() and x.require(). */
-function loadsModule(callee: ts.Expression): boolean {
+/** import(), require(), x.require() and x["require"](), parentheses or not. */
+function loadsModule(node: ts.Expression): boolean {
+  const callee = unwrapped(node);
+  if (!callee) return false;
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
+  if (ts.isIdentifier(callee)) return callee.text === "require";
+  if (ts.isPropertyAccessExpression(callee))
+    return callee.name.text === "require";
   return (
-    callee.kind === ts.SyntaxKind.ImportKeyword ||
-    (ts.isIdentifier(callee) && callee.text === "require") ||
-    (ts.isPropertyAccessExpression(callee) && callee.name.text === "require")
+    ts.isElementAccessExpression(callee) &&
+    ts.isStringLiteralLike(callee.argumentExpression) &&
+    callee.argumentExpression.text === "require"
   );
 }
 
@@ -1357,33 +1396,54 @@ function loadsModule(callee: ts.Expression): boolean {
 function boundNames(
   node: ts.ImportDeclaration | ts.ExportDeclaration,
 ): string[] {
+  const names: string[] = [];
+  if (ts.isImportDeclaration(node) && node.importClause?.name)
+    names.push("default");
   const bindings = ts.isImportDeclaration(node)
     ? node.importClause?.namedBindings
     : node.exportClause;
-  return bindings &&
-    (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))
-    ? bindings.elements.map(
-        (element) => (element.propertyName ?? element.name).text,
-      )
-    : [];
+  if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)))
+    for (const element of bindings.elements)
+      names.push((element.propertyName ?? element.name).text);
+  return names;
 }
 
-function sourceCache(): (file: string) => Promise<ts.SourceFile> {
-  const sources = new Map<string, Promise<ts.SourceFile>>();
-  return (file) => {
-    const known = sources.get(file);
-    if (known) return known;
-    const source = parse(file);
-    sources.set(file, source);
-    return source;
-  };
+/**
+ * The names read off what a module load gives: `const { a, b: c } = await
+ * import("x")` takes a and b, `(await import("x")).a` takes a.
+ */
+function takenNames(call: ts.CallExpression): string[] {
+  let value: ts.Node = call;
+  while (
+    ts.isAwaitExpression(value.parent) ||
+    ts.isParenthesizedExpression(value.parent) ||
+    ts.isAsExpression(value.parent) ||
+    ts.isNonNullExpression(value.parent)
+  )
+    value = value.parent;
+  const parent = value.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === value)
+    return [parent.name.text];
+  if (
+    ts.isVariableDeclaration(parent) &&
+    parent.initializer === value &&
+    ts.isObjectBindingPattern(parent.name)
+  )
+    return parent.name.elements.flatMap((element) => {
+      const key = element.propertyName ?? element.name;
+      return ts.isIdentifier(key) || ts.isStringLiteral(key) ? [key.text] : [];
+    });
+  return [];
 }
 
-/** Each package's import specifiers ("@werft-ai/platform", its subpaths) and the file each one loads. */
-async function packageEntries(
-  repo: string,
-  layers: readonly string[],
-): Promise<Map<string, string>> {
+/**
+ * The files the three packages export from: `resolve` gives the file a
+ * specifier loads (relative, a package entry such as "@werft-ai/platform", or
+ * one of its subpaths), `declaring` the file that declares a name a file
+ * exports, through export-from, export * (after the file's own exports, as
+ * TypeScript reads them) and the imports a file exports again.
+ */
+async function exportGraph(repo: string, layers: readonly string[]) {
   const entries = new Map<string, string>();
   for (const layer of layers) {
     const dir = join(repo, "packages", layer);
@@ -1395,95 +1455,104 @@ async function packageEntries(
       if (name && typeof target === "string")
         entries.set(posix.join(name, subpath), join(dir, target));
   }
-  return entries;
-}
-
-/**
- * The file that declares `name` as `file` exports it, following export-from,
- * export * and the imports a file exports again; undefined when no file does.
- */
-async function declaringFile(
-  file: string,
-  name: string,
-  read: (file: string) => Promise<ts.SourceFile>,
-  seen = new Set<string>(),
-): Promise<string | undefined> {
-  const key = `${file}#${name}`;
-  if (seen.has(key) || !existsSync(file)) return undefined;
-  seen.add(key);
-  const source = await read(file);
-  const relativeTo = (specifier: ts.Expression | undefined) =>
-    specifier && ts.isStringLiteral(specifier) && specifier.text.startsWith(".")
-      ? resolveImport(file, specifier.text)
-      : undefined;
-  for (const statement of source.statements) {
-    if (ts.isExportDeclaration(statement)) {
-      const from = relativeTo(statement.moduleSpecifier);
-      const clause = statement.exportClause;
-      if (!clause) {
-        const found = from && (await declaringFile(from, name, read, seen));
-        if (found) return found;
-      } else if (ts.isNamespaceExport(clause)) {
-        if (clause.name.text === name) return from;
-      } else
-        for (const element of clause.elements) {
-          if (element.name.text !== name) continue;
-          const local = (element.propertyName ?? element.name).text;
-          return from
-            ? declaringFile(from, local, read, seen)
-            : ((await importedDeclaration(source, file, local, read, seen)) ??
-                file);
-        }
-    } else if (exportsDeclaration(statement, name)) return file;
-  }
-  return undefined;
-}
-
-async function importedDeclaration(
-  source: ts.SourceFile,
-  file: string,
-  local: string,
-  read: (file: string) => Promise<ts.SourceFile>,
-  seen: Set<string>,
-): Promise<string | undefined> {
-  for (const statement of source.statements) {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      !statement.moduleSpecifier.text.startsWith(".")
-    )
-      continue;
-    const from = resolveImport(file, statement.moduleSpecifier.text);
-    const clause = statement.importClause;
-    if (clause?.name?.text === local) return from;
-    const bindings = clause?.namedBindings;
-    if (
-      bindings &&
-      ts.isNamespaceImport(bindings) &&
-      bindings.name.text === local
-    )
-      return from;
-    if (bindings && ts.isNamedImports(bindings))
-      for (const element of bindings.elements)
-        if (element.name.text === local)
-          return declaringFile(
-            from,
-            (element.propertyName ?? element.name).text,
-            read,
-            seen,
-          );
-  }
-  return undefined;
+  const sources = new Map<string, Promise<ts.SourceFile>>();
+  const read = (file: string) => {
+    const known = sources.get(file);
+    if (known) return known;
+    const source = parse(file);
+    sources.set(file, source);
+    return source;
+  };
+  const resolve = (from: string, specifier: string) =>
+    specifier.startsWith(".")
+      ? resolveImport(from, specifier)
+      : entries.get(specifier);
+  const specifierOf = (from: string, node: ts.Expression | undefined) =>
+    node && ts.isStringLiteral(node) ? resolve(from, node.text) : undefined;
+  const declaring = async (
+    file: string,
+    name: string,
+    seen = new Set<string>(),
+  ): Promise<string | undefined> => {
+    const key = `${file}#${name}`;
+    if (seen.has(key) || !existsSync(file)) return undefined;
+    seen.add(key);
+    const source = await read(file);
+    const stars: string[] = [];
+    for (const statement of source.statements) {
+      if (ts.isExportDeclaration(statement)) {
+        const from = specifierOf(file, statement.moduleSpecifier);
+        const clause = statement.exportClause;
+        if (!clause) {
+          if (from) stars.push(from);
+        } else if (ts.isNamespaceExport(clause)) {
+          if (clause.name.text === name) return from;
+        } else
+          for (const element of clause.elements) {
+            if (element.name.text !== name) continue;
+            const local = (element.propertyName ?? element.name).text;
+            if (from) return declaring(from, local, seen);
+            return (await imported(source, file, local, seen)) ?? file;
+          }
+      } else if (ts.isExportAssignment(statement)) {
+        if (name === "default") return file;
+      } else if (exportsDeclaration(statement, name)) return file;
+    }
+    for (const from of stars) {
+      const found = await declaring(from, name, seen);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const imported = async (
+    source: ts.SourceFile,
+    file: string,
+    local: string,
+    seen: Set<string>,
+  ): Promise<string | undefined> => {
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement)) continue;
+      const from = specifierOf(file, statement.moduleSpecifier);
+      if (!from) continue;
+      const clause = statement.importClause;
+      if (clause?.name?.text === local) return declaring(from, "default", seen);
+      const bindings = clause?.namedBindings;
+      if (
+        bindings &&
+        ts.isNamespaceImport(bindings) &&
+        bindings.name.text === local
+      )
+        return from;
+      if (bindings && ts.isNamedImports(bindings))
+        for (const element of bindings.elements)
+          if (element.name.text === local)
+            return declaring(
+              from,
+              (element.propertyName ?? element.name).text,
+              seen,
+            );
+    }
+    return undefined;
+  };
+  return {
+    read,
+    resolve,
+    declaring: (file: string, name: string) => declaring(file, name),
+  };
 }
 
 function exportsDeclaration(statement: ts.Statement, name: string): boolean {
+  const modifiers = ts.canHaveModifiers(statement)
+    ? (ts.getModifiers(statement) ?? [])
+    : [];
   if (
-    !ts.canHaveModifiers(statement) ||
-    !ts
-      .getModifiers(statement)
-      ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+    !modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
   )
     return false;
+  if (
+    modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)
+  )
+    return name === "default";
   if (ts.isVariableStatement(statement))
     return statement.declarationList.declarations.some(
       (declaration) =>
@@ -1494,7 +1563,8 @@ function exportsDeclaration(statement: ts.Statement, name: string): boolean {
       ts.isClassDeclaration(statement) ||
       ts.isInterfaceDeclaration(statement) ||
       ts.isTypeAliasDeclaration(statement) ||
-      ts.isEnumDeclaration(statement)) &&
+      ts.isEnumDeclaration(statement) ||
+      ts.isModuleDeclaration(statement)) &&
     statement.name?.text === name
   );
 }
@@ -4073,12 +4143,25 @@ describe("architecture", () => {
           "packages/db/src/top.ts": 'import "./conversations/inner.ts";',
           "packages/platform/package.json": JSON.stringify({
             name: "@werft-ai/platform",
+            exports: { ".": "./src/index.ts", "./heading": "./src/heading.ts" },
+          }),
+          "packages/contracts/package.json": JSON.stringify({
+            name: "@werft-ai/contracts",
             exports: { ".": "./src/index.ts" },
           }),
+          "packages/contracts/src/index.ts":
+            'export { card } from "./surface/card.ts";',
+          "packages/contracts/src/surface/card.ts": "export const card = 1;",
+          // The star comes first; the explicit export still wins.
           [platformFile("index.ts")]: [
-            'export { sourceOf } from "./conversations/index.ts";',
             'export * from "./ports/shared.ts";',
+            'export { sourceOf } from "./conversations/index.ts";',
+            'export { card } from "@werft-ai/contracts";',
           ].join("\n"),
+          [platformFile("heading.ts")]:
+            'export { default } from "./conversations/heading.ts";',
+          [platformFile("conversations/heading.ts")]:
+            "export default function heading() {}",
           [platformFile("conversations/index.ts")]:
             'export { sourceOf } from "./source.ts";',
           [platformFile("conversations/source.ts")]:
@@ -4086,9 +4169,24 @@ describe("architecture", () => {
           [platformFile("ports/shared.ts")]: [
             'import "../conversations/inner.ts";',
             "export const shared = 1;",
+            "export const sourceOf = 2;",
           ].join("\n"),
           "packages/db/src/sessions/entry.ts":
             'import { shared, sourceOf } from "@werft-ai/platform";',
+          "packages/db/src/sessions/card.ts":
+            'import { card } from "@werft-ai/platform";',
+          "packages/db/src/sessions/heading.ts":
+            'import heading from "@werft-ai/platform/heading";',
+          "packages/db/src/sessions/space.ts": [
+            'import * as platform from "@werft-ai/platform";',
+            "platform.sourceOf();",
+          ].join("\n"),
+          "packages/db/src/sessions/destructured.ts":
+            'const { sourceOf } = await import("@werft-ai/platform");',
+          "packages/db/src/sessions/typeof.ts":
+            'type Source = typeof import("@werft-ai/platform").sourceOf;',
+          "packages/db/src/sessions/paren.ts":
+            '(require)("../conversations/inner.ts");',
           "packages/db/src/sessions/reach.ts":
             'import "../../../platform/src/conversations/inner.ts";',
           "packages/db/src/sessions/lazy.ts": [
@@ -4105,12 +4203,18 @@ describe("architecture", () => {
       ),
     ).toEqual([
       "packages/contracts/src/sessions/session.ts -> packages/contracts/src/surface/binding.ts",
+      "packages/db/src/sessions/card.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/destructured.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/entry.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/heading.ts -> packages/platform/src/conversations/heading.ts",
       "packages/db/src/sessions/lazy.ts -> (computed specifier)",
       "packages/db/src/sessions/lazy.ts -> packages/db/src/surface/inner.ts",
+      "packages/db/src/sessions/paren.ts -> packages/db/src/conversations/inner.ts",
       "packages/db/src/sessions/reach.ts -> packages/platform/src/conversations/inner.ts",
+      "packages/db/src/sessions/space.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts",
       "packages/db/src/sessions/typed.ts -> packages/db/src/conversations/typed.ts",
+      "packages/db/src/sessions/typeof.ts -> packages/platform/src/conversations/source.ts",
       "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/index.ts",
       "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/ports/store.ts",
     ]);
