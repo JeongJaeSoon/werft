@@ -19,6 +19,7 @@ import {
   memoryWorkspaceMcpStore,
 } from "../../testing/workspace-mcp-fakes.ts";
 import type { OutboundRequest } from "../ports/workspace-mcp-store.ts";
+import type { WorkspaceMcpRemoteDeps } from "./remote.ts";
 import { createWorkspaceMcpService } from "./service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
@@ -57,7 +58,15 @@ function setup(
     secretStoreOn?: boolean;
     redirect?: boolean;
     urlProblem?: string | null;
-    addressProblem?: "address_not_allowed" | "unreachable" | null;
+    addressProblem?:
+      | "address_not_allowed"
+      | "unreachable"
+      | "installation_hosts_unavailable"
+      | null;
+    /** What a URL that resolves is judged; public unless set. */
+    network?: "public" | "private";
+    /** Requests a private server's own origin is sent under. */
+    privateRemote?: WorkspaceMcpRemoteDeps;
     /** Runs before each outbound request reaches the fake, to change things mid-call. */
     beforeSend?: (request: OutboundRequest) => Promise<void> | void;
   } = {},
@@ -82,10 +91,16 @@ function setup(
       allowsUrl: remote.allowsUrl,
     },
     serverUrlProblem: () => options.urlProblem ?? null,
-    serverAddressProblem: async (url) => {
+    serverNetwork: async (url) => {
       addressAsked.push(url);
-      return options.addressProblem ?? null;
+      const problem = options.addressProblem ?? null;
+      return problem === null
+        ? { network: options.network ?? "public" }
+        : { problem };
     },
+    ...(options.privateRemote === undefined
+      ? {}
+      : { privateRemote: options.privateRemote }),
     redirectUriFor: (id) =>
       options.redirect === false
         ? null
@@ -713,11 +728,17 @@ describe("the address check before a server is stored", () => {
     expect((await context.service.list(admin)).items).toEqual([]);
   });
 
-  test("an OAuth server and discovery are judged by the pinned discovery, not a second lookup", async () => {
+  test("an OAuth server is judged before discovery sends it anything, and so is discovery alone", async () => {
     const context = setup({ addressProblem: "address_not_allowed" });
-    await context.service.discover(admin, FAKE_MCP_URL);
-    await context.service.create(admin, oauthBody);
-    expect(context.addressAsked).toEqual([]);
+    expect(
+      await refusal(context.service.discover(admin, FAKE_MCP_URL)),
+    ).toEqual({ code: "BAD_REQUEST", reason: "address_not_allowed" });
+    expect(await refusal(context.service.create(admin, oauthBody))).toEqual({
+      code: "BAD_REQUEST",
+      reason: "address_not_allowed",
+    });
+    expect(context.addressAsked).toEqual([FAKE_MCP_URL, FAKE_MCP_URL]);
+    expect(context.remote.requests).toEqual([]);
   });
 
   test("an empty fragment is refused as discovery refuses it", async () => {
@@ -926,5 +947,130 @@ describe("the address check before a server is stored", () => {
     const created = await context.service.create(admin, bearerBody);
     expect(created.name).toBe("tracker");
     expect(context.addressAsked).toEqual([FAKE_MCP_URL]);
+  });
+});
+
+describe("a server on the internal network", () => {
+  const none = {
+    name: "lan",
+    url: "http://mcp.lan:8080/mcp",
+    auth_kind: "none" as const,
+  };
+  const bearer = {
+    name: "tracker",
+    url: FAKE_MCP_URL,
+    auth_kind: "bearer" as const,
+    token: FAKE_TOKEN,
+  };
+
+  test("is neither discovered nor registered, by any sign-in, without the acknowledgement; nothing is sent", async () => {
+    const context = setup({
+      network: "private",
+      remote: { oauth: false, accepted: [FAKE_TOKEN] },
+    });
+    for (const run of [
+      context.service.discover(admin, FAKE_MCP_URL),
+      context.service.create(admin, none),
+      context.service.create(admin, bearer),
+      context.service.create(admin, oauthBody),
+      context.service.create(owner, { ...none, acknowledge_private: false }),
+    ]) {
+      expect(await refusal(run)).toEqual({
+        code: "BAD_REQUEST",
+        reason: "private_address_unacknowledged",
+      });
+    }
+    expect(context.remote.requests).toEqual([]);
+    expect((await context.service.list(admin)).items).toEqual([]);
+  });
+
+  test("an admin or the owner who acknowledges it registers it as private; a member never does", async () => {
+    const context = setup({ network: "private" });
+    expect(
+      await refusal(
+        context.service.create(member, { ...none, acknowledge_private: true }),
+      ),
+    ).toMatchObject({ code: "FORBIDDEN" });
+    await context.service.create(admin, { ...none, acknowledge_private: true });
+    await context.service.create(owner, {
+      ...none,
+      name: "lan2",
+      acknowledge_private: true,
+    });
+    const stored = await context.memory.store.list(WORKSPACE);
+    expect(stored.map((record) => [record.name, record.network])).toEqual([
+      ["lan", "private"],
+      ["lan2", "private"],
+    ]);
+  });
+
+  test("plain http is refused for a public server, and a refused address stays refused with the acknowledgement", async () => {
+    const context = setup({ network: "public" });
+    expect(
+      await refusal(
+        context.service.create(admin, { ...none, acknowledge_private: true }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "url_insecure" });
+    const refusedAddress = setup({ addressProblem: "address_not_allowed" });
+    expect(
+      await refusal(
+        refusedAddress.service.create(admin, {
+          ...none,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "address_not_allowed" });
+    expect((await context.service.list(admin)).items).toEqual([]);
+  });
+
+  test("is not registered while the installation's own addresses cannot be told", async () => {
+    const context = setup({ addressProblem: "installation_hosts_unavailable" });
+    expect(
+      await refusal(
+        context.service.create(admin, { ...none, acknowledge_private: true }),
+      ),
+    ).toEqual({
+      code: "BACKEND_UNAVAILABLE",
+      reason: "installation_hosts_unavailable",
+    });
+    expect((await context.service.list(admin)).items).toEqual([]);
+  });
+
+  test("only its own origin goes under the private rules; an authorization server elsewhere stays under the others", async () => {
+    const inside = fakeRemote({});
+    const context = setup({
+      network: "private",
+      privateRemote: inside,
+    });
+    await context.service.create(admin, {
+      ...oauthBody,
+      acknowledge_private: true,
+    });
+    const origin = new URL(FAKE_MCP_URL).origin;
+    expect(inside.requests.length).toBeGreaterThan(0);
+    expect(
+      inside.requests.every(
+        (request) => new URL(request.url).origin === origin,
+      ),
+    ).toBe(true);
+    expect(context.remote.requests.length).toBeGreaterThan(0);
+    expect(
+      context.remote.requests.every(
+        (request) =>
+          new URL(request.url).origin === new URL(FAKE_ISSUER).origin,
+      ),
+    ).toBe(true);
+  });
+
+  test("a public server never uses the private rules", async () => {
+    const inside = fakeRemote({ oauth: false, accepted: [FAKE_TOKEN] });
+    const context = setup({
+      network: "public",
+      privateRemote: inside,
+      remote: { oauth: false, accepted: [FAKE_TOKEN] },
+    });
+    await context.service.create(admin, bearer);
+    expect(inside.requests).toEqual([]);
+    expect(context.remote.requests.length).toBeGreaterThan(0);
   });
 });

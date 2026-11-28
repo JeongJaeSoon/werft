@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SecretPurpose, WorkspaceRole } from "@werft-ai/contracts";
 import {
   MANAGEMENT_ROLES,
@@ -12,13 +13,14 @@ import {
   type WorkspaceMcpServerRecord,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
-import { and, asc, count, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { lockedRole } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentWorkspaceMcpServers,
+  receipts,
   secretValues,
   users,
   workspaceMcpConnections,
@@ -163,6 +165,7 @@ async function readRecords(
     url: server.url,
     authKind: server.authKind,
     oauth: server.oauth,
+    network: server.network ?? null,
     tools: server.tools,
     toolsSkipped: server.toolsSkipped,
     toolsReadAt: server.toolsReadAt,
@@ -434,6 +437,7 @@ export function createPostgresWorkspaceMcpStore(
           name: input.name,
           url: input.url,
           authKind: input.authKind,
+          network: input.network,
           oauth: input.oauth,
           createdByUserId: input.actorUserId,
         });
@@ -472,6 +476,11 @@ export function createPostgresWorkspaceMcpStore(
             name: input.name,
             url: input.url,
             auth_kind: input.authKind,
+            network: input.network,
+            // The actor is the person who acknowledged it.
+            ...(input.network === "private"
+              ? { acknowledged_private: true }
+              : {}),
           },
         );
         const record = await readRecord(tx, workspaceId, id);
@@ -1010,6 +1019,73 @@ export function createPostgresWorkspaceMcpStore(
           }
         }
         return readRecord(tx, ws, server.id);
+      });
+    },
+
+    async unjudged() {
+      return (
+        await db
+          .select({
+            workspaceId: workspaceMcpServers.workspaceId,
+            serverId: workspaceMcpServers.id,
+            url: workspaceMcpServers.url,
+          })
+          .from(workspaceMcpServers)
+          .where(
+            and(
+              isNull(workspaceMcpServers.network),
+              notDeleted(workspaceMcpServers),
+            ),
+          )
+          .orderBy(asc(workspaceMcpServers.id))
+      ).map((row) => ({ ...row }));
+    },
+
+    carryOperatorPrivate(workspaceId, serverId) {
+      const ws = workspaceId.toLowerCase();
+      return db.transaction(async (tx) => {
+        // Only a row with no network yet: one a person registered, or one
+        // another replica carried a moment ago, stays as it is and gets no
+        // second receipt.
+        const [row] = await tx
+          .update(workspaceMcpServers)
+          .set({ network: "private" })
+          .where(
+            and(
+              eq(workspaceMcpServers.workspaceId, ws),
+              eq(workspaceMcpServers.id, serverId.toLowerCase()),
+              isNull(workspaceMcpServers.network),
+              notDeleted(workspaceMcpServers),
+            ),
+          )
+          .returning({
+            id: workspaceMcpServers.id,
+            name: workspaceMcpServers.name,
+            url: workspaceMcpServers.url,
+            authKind: workspaceMcpServers.authKind,
+          });
+        if (row === undefined) return { outcome: "unchanged" as const };
+        await tx.insert(receipts).values({
+          id: randomUUID(),
+          ownerId: ws,
+          actor: null,
+          operation: "create_workspace_mcp_server",
+          targetRef: {
+            resource: { kind: "workspace", id: ws },
+            workspace_id: ws,
+          },
+          result: {
+            server_id: row.id,
+            name: row.name,
+            url: row.url,
+            auth_kind: row.authKind,
+            network: "private",
+            by: "env_import",
+          },
+          status: "succeeded",
+          requestId: null,
+        });
+        return { outcome: "carried" as const };
       });
     },
 

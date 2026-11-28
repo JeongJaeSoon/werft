@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { mcpToolPermitted } from "../../catalog/index.ts";
+import { type EgressUpstream, mcpToolPermitted } from "../../catalog/index.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
 } from "../ports/workspace-mcp-egress.ts";
+import {
+  PRIVATE_UPSTREAM_REFUSALS,
+  type PrivateUpstreamGate,
+  registeredUpstream,
+} from "../private-upstream.ts";
 import {
   forbidden,
   type McpEgressDecision,
@@ -52,6 +57,11 @@ export function createWorkspaceMcpEgress(deps: {
    * neither. A private one is left to the proxy's lists; absent, on neither.
    */
   operatorListed?: (url: string) => "public" | "private" | null;
+  /**
+   * The installation's own hosts for a server registered as private. Absent,
+   * such a server is reached only where the operator's private list names it.
+   */
+  privateUpstream?: PrivateUpstreamGate;
   onReceiptError?: (error: unknown) => void;
 }) {
   const { store } = deps;
@@ -130,10 +140,38 @@ export function createWorkspaceMcpEgress(deps: {
     }
     const at = new URL(state.url);
     const listed = deps.operatorListed?.(state.url) ?? null;
-    // A proxy from before the mark holds the upstream to its own lists,
-    // which do not name this host: refused here instead, with a reason the
-    // operator reads in the receipt.
-    if (listed === null && request.registeredUpstream !== true) {
+    let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
+    if (state.network === "private") {
+      // Marked, with the installation's own hosts to deny, for a proxy that
+      // keeps to it; else only where the operator's private list names the
+      // host, as before. Told before the credential is read or a call
+      // recorded.
+      const out =
+        deps.privateUpstream === undefined
+          ? listed === "private"
+            ? null
+            : "egress_proxy_outdated"
+          : await registeredUpstream(
+              { url: state.url, headers: [] },
+              "private",
+              request.registeredPrivateUpstream === true,
+              deps.privateUpstream,
+            );
+      if (out === "egress_proxy_outdated") return refuse(out);
+      if (out === "private_deny_unavailable") {
+        return {
+          kind: "unavailable",
+          reasonCode: out,
+          message: PRIVATE_UPSTREAM_REFUSALS[out],
+        };
+      }
+      if (out !== null && out.allow === "private") {
+        mark = { allow: "private", deny: out.deny ?? [] };
+      }
+    } else if (listed === null && request.registeredUpstream !== true) {
+      // A proxy from before the mark holds the upstream to its own lists,
+      // which do not name this host: refused here instead, with a reason the
+      // operator reads in the receipt.
       return refuse("egress_proxy_outdated");
     }
     const credential = await deps.credentialFor(
@@ -178,10 +216,15 @@ export function createWorkspaceMcpEgress(deps: {
         // A server that takes no credential gets no Authorization at all; the
         // proxy drops the one the worker sent it.
         headers: token === null ? [] : [["authorization", `Bearer ${token}`]],
-        // The operator's private host stays under the proxy's lists.
-        ...(listed !== "private" && at.protocol === "https:"
-          ? { allow: "public_https" as const }
-          : {}),
+        // The operator's private host stays under the proxy's lists; a
+        // private server's mark is the one it was registered with.
+        ...(mark !== null
+          ? mark
+          : listed !== "private" &&
+              state.network !== "private" &&
+              at.protocol === "https:"
+            ? { allow: "public_https" as const }
+            : {}),
       },
     };
   };

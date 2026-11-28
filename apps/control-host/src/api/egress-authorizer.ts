@@ -536,6 +536,10 @@ export function createEgressAuthorizer(deps: {
             return deps.gateway.authorizeMcpEgress({
               ...body,
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
+              registeredPrivateUpstream: proxyKeepsTo(
+                request,
+                "registered-private-upstream",
+              ),
             });
           case "packages":
             return deps.gateway.authorizePackagesEgress(body);

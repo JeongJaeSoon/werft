@@ -5,6 +5,7 @@ import type {
   WorkspaceMcpRefusalRecord,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
+import type { PrivateUpstreamGate } from "../private-upstream.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
@@ -20,6 +21,7 @@ const state: WorkspaceMcpSessionState = {
   available: true,
   url: "https://docs.example.test/mcp",
   connection: { state: "active", generation: 3 },
+  network: null,
   tools: ["mcp__docs__search"],
   turnId: "7",
   actor: null,
@@ -41,6 +43,7 @@ function egress(
     moved?: boolean;
     failCall?: boolean;
     listed?: "public" | "private" | null;
+    gate?: PrivateUpstreamGate;
   } = {},
 ) {
   const recorded: WorkspaceMcpRefusalRecord[] = [];
@@ -73,6 +76,7 @@ function egress(
         : options.credential;
     },
     operatorListed: () => options.listed ?? null,
+    ...(options.gate === undefined ? {} : { privateUpstream: options.gate }),
     onReceiptError: (error) => errors.push(error),
   });
   return { decide, recorded, calls, asked, credentialCalls, errors };
@@ -374,5 +378,104 @@ describe("the registered-upstream mark", () => {
     expect(recorded.map((record) => record.result.reason)).toEqual([
       "workspace_server_unavailable",
     ]);
+  });
+});
+
+describe("a server registered as private", () => {
+  const lan = {
+    url: "http://mcp.lan:8080/mcp",
+    network: "private" as const,
+  };
+  const marked = { ...call("search"), registeredPrivateUpstream: true };
+
+  test("goes marked, with the installation's own hosts to deny, to a proxy that keeps to the mark", async () => {
+    let asked = 0;
+    const { decide, calls } = egress(lan, {
+      gate: {
+        deny: async () => {
+          asked += 1;
+          return ["api", "postgres", "10.0.0.3"];
+        },
+        operatorListed: () => false,
+      },
+    });
+    const decision = await decide(fenced, marked);
+    expect(decision).toMatchObject({
+      kind: "granted",
+      upstream: {
+        url: "http://mcp.lan:8080/mcp",
+        allow: "private",
+        deny: ["api", "postgres", "10.0.0.3"],
+      },
+    });
+    expect(asked).toBe(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a proxy that does not keep to the private mark is refused it, before the credential is read or a call recorded", async () => {
+    const { decide, recorded, calls, credentialCalls } = egress(lan, {
+      gate: { deny: async () => ["api"], operatorListed: () => false },
+    });
+    // It may still keep to the public mark.
+    expect(await decide(fenced, call("search"))).toMatchObject({
+      kind: "refused",
+      code: "CREDENTIAL_UNBOUND",
+    });
+    expect(recorded.map((record) => record.result.reason)).toEqual([
+      "egress_proxy_outdated",
+    ]);
+    expect(credentialCalls).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  test("a proxy from before still reaches it where the operator's private list names it, unmarked", async () => {
+    const { decide } = egress(lan, {
+      listed: "private",
+      gate: { deny: async () => ["api"], operatorListed: () => true },
+    });
+    const decision = await decide(fenced, call("search"));
+    expect(decision).toMatchObject({ kind: "granted" });
+    expect(
+      decision?.kind === "granted" ? decision.upstream.allow : "none",
+    ).toBeUndefined();
+  });
+
+  test("is not granted when the deny list cannot be told, and asks again; nothing is read or recorded", async () => {
+    const { decide, recorded, calls, credentialCalls } = egress(lan, {
+      gate: { deny: async () => null, operatorListed: () => false },
+    });
+    expect(await decide(fenced, marked)).toEqual({
+      kind: "unavailable",
+      reasonCode: "private_deny_unavailable",
+      message: expect.any(String),
+    });
+    expect(recorded).toEqual([]);
+    expect(credentialCalls).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  test("with no gate it is reached only where the operator lists it", async () => {
+    const refused = egress(lan);
+    expect(await refused.decide(fenced, marked)).toMatchObject({
+      kind: "refused",
+    });
+    expect(refused.recorded.map((record) => record.result.reason)).toEqual([
+      "egress_proxy_outdated",
+    ]);
+    const listed = egress(lan, { listed: "private" });
+    expect(await listed.decide(fenced, marked)).toMatchObject({
+      kind: "granted",
+    });
+  });
+
+  test("a public server is never marked private, whatever the proxy reads", async () => {
+    const { decide } = egress(
+      { network: "public" },
+      { gate: { deny: async () => ["api"], operatorListed: () => false } },
+    );
+    expect(await decide(fenced, marked)).toMatchObject({
+      kind: "granted",
+      upstream: { allow: "public_https" },
+    });
   });
 });
