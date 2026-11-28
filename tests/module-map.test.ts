@@ -2,6 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
+import { tableTouchBaseline } from "./table-owners.baseline.ts";
+import {
+  isDbProductFile,
+  nonOwnerTouches,
+  ownersFile,
+  schemaFile,
+  tableOwnerGaps,
+  tableTouchProblems,
+} from "./table-owners.ts";
 
 /**
  * The rules that keep code names out of the code (docs/architecture/modules.md):
@@ -13,6 +22,8 @@ import * as ts from "typescript";
  *      SDK README, Slack copy, what the model reads) carries one
  *   M4 a domain has one folder name on every layer, and a module's files do
  *      not sit in another module's folder
+ *   M5 every table has one owner folder (docs/architecture/table-owners.md),
+ *      and no other db folder writes or reads it beyond tests/table-owners.baseline.ts
  *
  * Each rule is a function of paths and text, so the cases below break it on
  * purpose without touching the tree.
@@ -447,6 +458,28 @@ describe("module map", () => {
     slow,
   );
 
+  test(
+    "M5: every schema.ts table has one owner folder, and the other db folders touch it no more than the baseline says",
+    () => {
+      const files = repositoryFiles();
+      const owners = read(ownersFile);
+      const schema = read(schemaFile);
+      expect(tableOwnerGaps(owners, schema, files)).toEqual([]);
+      const sources: Record<string, string> = {};
+      for (const file of files)
+        if (isDbProductFile(file)) sources[file] = read(file);
+      expect(Object.keys(sources).length).toBeGreaterThan(100);
+      expect(
+        tableTouchProblems(
+          nonOwnerTouches(sources, schema, owners),
+          tableTouchBaseline,
+          owners,
+        ),
+      ).toEqual([]);
+    },
+    slow,
+  );
+
   const map = [
     "<!-- packages:begin -->",
     "| 패키지 | 모듈 |",
@@ -636,6 +669,148 @@ describe("module map", () => {
       "packages/platform/src/sessions/agent-mcp-service.ts: named like an extensions/ file, in sessions/",
       "packages/platform/src/workers/github-mcp-egress.ts: an MCP relay belongs to workers/mcp-egress/, its port to workers/ports/",
       "sessions: the map says platform · db, the tree has platform · db · route",
+    ]);
+  });
+  const schema = [
+    'export const sessions = pgTable("sessions", {});',
+    'export const agents = pgTable("agents", {});',
+    'export const sessionTypes = pgEnum("session_type", []);',
+  ].join("\n");
+  const owners = [
+    "<!-- table-owners:begin -->",
+    "| 표 | 주인 폴더 | 비고 |",
+    "| --- | --- | --- |",
+    "| `sessions` | `sessions` | Kiel |",
+    "| `agents` | `agents` | Kollegium |",
+    "<!-- table-owners:end -->",
+  ].join("\r\n");
+  const dbTree = [
+    "packages/db/src/sessions/store.ts",
+    "packages/db/src/agents/store.ts",
+  ];
+
+  test("M5 catches a table the owner list lacks, a row with no table, a row written twice and an owner that is no db folder", () => {
+    expect(tableOwnerGaps(owners, schema, dbTree)).toEqual([]);
+    expect(
+      tableOwnerGaps(
+        owners.replace(
+          "| `agents` | `agents` | Kollegium |",
+          [
+            "| `agents` | `billing` | Kollegium |",
+            "| `agents` | `agents` | Kollegium |",
+            "| `gone` | `sessions` | Kiel |",
+          ].join("\n"),
+        ),
+        `${schema}\nexport const turns = pgTable("turns", {});`,
+        dbTree,
+      ),
+    ).toEqual([
+      "agents: docs/architecture/table-owners.md has it twice",
+      "agents: its owner billing is no folder of packages/db/src/",
+      "gone: in docs/architecture/table-owners.md, not a table of packages/db/src/schema.ts",
+      "turns: a table of packages/db/src/schema.ts docs/architecture/table-owners.md does not list",
+    ]);
+  });
+
+  test("M5 catches writes and locks through imports, aliases, consts and SQL text outside the owner, counts the rest as reads, and leaves the owner, tests and testing/ alone", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/sessions/store.ts": [
+        'import { sessions } from "../schema.ts";',
+        "await db.insert(sessions).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/budget.ts": [
+        'import { alias } from "drizzle-orm/pg-core";',
+        'import { agents, sessions as session } from "../schema.ts";',
+        'const held = alias(session, "held");',
+        "await db.update(held).set({});",
+        "await db.select().from(agents);",
+      ].join("\n"),
+      "packages/db/src/limits/lock.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        "const query = db.select().from(agents).innerJoin(sessions, on);",
+        'await query.for("no key update");',
+      ].join("\n"),
+      "packages/db/src/limits/lock-of.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        'await db.select().from(agents).innerJoin(sessions, on).for("update", { of: agents });',
+      ].join("\n"),
+      "packages/db/src/limits/share.ts": [
+        'import { agents } from "../schema.ts";',
+        'await db.select().from(agents).for("share");',
+      ].join("\n"),
+      "packages/db/src/limits/spaced.ts": [
+        'import * as schema from "../schema.ts";',
+        "await db.delete(schema.agents);",
+      ].join("\n"),
+      "packages/db/src/limits/raw.ts": [
+        'import { sessions } from "../schema.ts";',
+        "await db.execute(sql`UPDATE ${sessions} SET title = ''`);",
+        'await client.query("INSERT INTO agents (id) VALUES ($1)", [id]);',
+        'throw new Error("could not update agents");',
+      ].join("\n"),
+      "packages/db/src/checkpoints/locked.ts":
+        "await db.execute(sql`SELECT 1 FROM agents a JOIN sessions s ON true FOR UPDATE OF a`);",
+      "packages/db/src/queries.ts": [
+        'import { sessions } from "./schema.ts";',
+        "export const all = () => db.select().from(sessions);",
+      ].join("\n"),
+      "packages/db/src/limits/budget.test.ts": [
+        'import { agents } from "../schema.ts";',
+        "await db.delete(agents);",
+      ].join("\n"),
+      "packages/db/src/testing/seed.ts": [
+        'import { agents } from "../schema.ts";',
+        "await db.insert(agents).values({});",
+      ].join("\n"),
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/checkpoints/locked.ts -> agents",
+        "packages/db/src/limits/budget.ts -> sessions",
+        "packages/db/src/limits/lock-of.ts -> agents",
+        "packages/db/src/limits/lock.ts -> agents",
+        "packages/db/src/limits/lock.ts -> sessions",
+        "packages/db/src/limits/raw.ts -> agents",
+        "packages/db/src/limits/raw.ts -> sessions",
+        "packages/db/src/limits/spaced.ts -> agents",
+      ],
+      reads: [
+        "packages/db/src/checkpoints/locked.ts -> agents",
+        "packages/db/src/checkpoints/locked.ts -> sessions",
+        "packages/db/src/limits/budget.ts -> agents",
+        "packages/db/src/limits/budget.ts -> sessions",
+        "packages/db/src/limits/lock-of.ts -> agents",
+        "packages/db/src/limits/lock-of.ts -> sessions",
+        "packages/db/src/limits/lock.ts -> agents",
+        "packages/db/src/limits/lock.ts -> sessions",
+        "packages/db/src/limits/raw.ts -> agents",
+        "packages/db/src/limits/raw.ts -> sessions",
+        "packages/db/src/limits/share.ts -> agents",
+        "packages/db/src/limits/spaced.ts -> agents",
+        "packages/db/src/queries.ts -> sessions",
+      ],
+    });
+  });
+
+  test("M5 fails a pair the baseline lacks, naming the owner's index.ts, and a baseline line the code no longer needs", () => {
+    expect(
+      tableTouchProblems(
+        {
+          writes: ["packages/db/src/limits/budget.ts -> sessions"],
+          reads: ["packages/db/src/limits/budget.ts -> sessions"],
+        },
+        {
+          writes: [],
+          reads: [
+            "packages/db/src/limits/budget.ts -> sessions",
+            "packages/db/src/limits/old.ts -> agents",
+          ],
+        },
+        owners,
+      ),
+    ).toEqual([
+      "packages/db/src/limits/budget.ts -> sessions: writes a table outside its owner folder; call an entrance function in packages/db/src/sessions/index.ts or move the write there",
+      "packages/db/src/limits/old.ts -> agents: tests/table-owners.baseline.ts lists it under reads, the code no longer does it; drop the line",
     ]);
   });
 });
