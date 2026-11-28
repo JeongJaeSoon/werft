@@ -81,13 +81,13 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).toContain(
-      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 닫혀요.",
+      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 닫힙니다.",
     );
     // The task's own days, not today's defaults.
-    expect(box.textContent).toContain("활동 없이 10일이 지나면 닫혀요.");
+    expect(box.textContent).toContain("활동 없이 10일이 지나면 닫힙니다.");
     expect(box.textContent).toContain("상한 40턴·2시간 · 지금 12턴·35분");
     expect(box.textContent).toContain(
-      "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫혀요.",
+      "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫힙니다.",
     );
     // Short of its limits, the quiet rule does not apply yet.
     expect(box.textContent).not.toContain("상한에 닿아서");
@@ -105,7 +105,7 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).toContain(
-      "상한에 닿아서, 활동 없이 7일이 지나면 닫혀요.",
+      "상한에 닿아서, 활동 없이 7일이 지나면 닫힙니다.",
     );
     expect(box.textContent).not.toContain("PR이");
   });
@@ -120,7 +120,7 @@ describe("a task's closing rules and closed reason", () => {
       },
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
-    expect(box.textContent).toContain("활동 없이 3일이 지나면 닫혀요.");
+    expect(box.textContent).toContain("활동 없이 3일이 지나면 닫힙니다.");
     expect(box.textContent).not.toContain("상한에 닿아서");
   });
 
@@ -143,31 +143,36 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).not.toContain("쯤");
-    expect(box.textContent).toContain("활동 없이 14일이 지나면 닫혀요.");
+    expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
   });
 
   test.each([
     [
       "completed",
       "pull_request_event",
-      "작업을 마쳤어요.",
-      "PR이 병합되어 닫혔어요.",
+      "작업을 마쳤습니다.",
+      "PR이 병합되어 닫혔습니다.",
     ],
     [
       "cancelled",
       "pull_request_event",
-      "작업을 취소했어요.",
-      "PR이 병합되지 않고 닫혀서 닫혔어요.",
+      "작업을 취소했습니다.",
+      "PR이 병합되지 않고 닫혀서 닫혔습니다.",
     ],
     [
       "abandoned",
       "idle_rule",
-      "오래 답이 없어 작업을 닫았어요.",
-      "닫는 조건에 따라 저절로 닫혔어요.",
+      "오랫동안 활동이 없어 작업을 닫았습니다.",
+      "닫는 조건에 따라 저절로 닫혔습니다.",
     ],
-    ["cancelled", "requester", "작업을 취소했어요.", "사람이 직접 닫았어요."],
-    ["failed", "operator", "작업이 실패로 닫혔어요.", "운영자가 닫았어요."],
-    ["completed", null, "작업을 마쳤어요.", null],
+    [
+      "cancelled",
+      "requester",
+      "작업을 취소했습니다.",
+      "사람이 직접 닫았습니다.",
+    ],
+    ["failed", "operator", "작업이 실패로 닫혔습니다.", "운영자가 닫았습니다."],
+    ["completed", null, "작업을 마쳤습니다.", null],
   ] as const)(
     "a task closed %s by %s says so in the same place",
     async (reason, by, line, byLine) => {

@@ -2,24 +2,24 @@
 export const sessionTaskKo = {
   "session.task.title": "닫는 조건",
   "session.task.closedTitle": "닫힌 이유",
-  "session.task.estimate": "마지막 활동 기준으로 {at}쯤 닫혀요.",
-  "session.task.rule.idle": "활동 없이 {days}일이 지나면 닫혀요.",
+  "session.task.estimate": "마지막 활동 기준으로 {at}쯤 닫힙니다.",
+  "session.task.rule.idle": "활동 없이 {days}일이 지나면 닫힙니다.",
   "session.task.rule.quiet":
-    "상한에 닿아서, 활동 없이 {days}일이 지나면 닫혀요.",
+    "상한에 닿아서, 활동 없이 {days}일이 지나면 닫힙니다.",
   "session.task.limits": "상한 {turns}턴·{hours}시간 · 지금 {used}턴·{worked}",
   "session.task.rule.events":
-    "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫혀요.",
-  "session.task.closed.completed": "작업을 마쳤어요.",
-  "session.task.closed.cancelled": "작업을 취소했어요.",
-  "session.task.closed.failed": "작업이 실패로 닫혔어요.",
-  "session.task.closed.abandoned": "오래 답이 없어 작업을 닫았어요.",
-  "session.task.closed.unknown": "작업이 닫혔어요.",
-  "session.task.closedBy.requester": "사람이 직접 닫았어요.",
-  "session.task.closedBy.pullRequestMerged": "PR이 병합되어 닫혔어요.",
+    "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫힙니다.",
+  "session.task.closed.completed": "작업을 마쳤습니다.",
+  "session.task.closed.cancelled": "작업을 취소했습니다.",
+  "session.task.closed.failed": "작업이 실패로 닫혔습니다.",
+  "session.task.closed.abandoned": "오랫동안 활동이 없어 작업을 닫았습니다.",
+  "session.task.closed.unknown": "작업이 닫혔습니다.",
+  "session.task.closedBy.requester": "사람이 직접 닫았습니다.",
+  "session.task.closedBy.pullRequestMerged": "PR이 병합되어 닫혔습니다.",
   "session.task.closedBy.pullRequestClosed":
-    "PR이 병합되지 않고 닫혀서 닫혔어요.",
-  "session.task.closedBy.idle_rule": "닫는 조건에 따라 저절로 닫혔어요.",
-  "session.task.closedBy.operator": "운영자가 닫았어요.",
+    "PR이 병합되지 않고 닫혀서 닫혔습니다.",
+  "session.task.closedBy.idle_rule": "닫는 조건에 따라 저절로 닫혔습니다.",
+  "session.task.closedBy.operator": "운영자가 닫았습니다.",
 };
 
 export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
