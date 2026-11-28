@@ -68,6 +68,20 @@ describe("GET /v1/agents/{id}/conversation-turns", () => {
     ]);
   });
 
+  test("answers a page holding a requester kind this release does not know", async () => {
+    const [first] = PAGE.items;
+    if (first === undefined) throw new Error("no sample turn");
+    const later = {
+      items: [{ ...first, requester: { kind: "robot" } }],
+      next_cursor: null,
+    };
+    const response = await app(async () => later).request(path, {
+      headers: owner,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(later);
+  });
+
   test("defaults to 50 a page and every initiator", async () => {
     const asked: Parameters<List>[2][] = [];
     await app(async (_caller, _agent, query) => {

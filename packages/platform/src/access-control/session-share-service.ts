@@ -13,9 +13,9 @@ import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
-// Session share scopes (design 4.6). Reading a share is reading the session;
-// changing it is `session.share`, which the policy gives a person's session
-// to its creator alone and a key's session to its managers (D21).
+// Session share scopes. Reading a share is reading the session; changing it is
+// `session.share`, which the policy gives a person's session to its creator
+// alone and a key's session to its managers.
 
 function shareView(share: SessionShare): SessionShareView {
   return {

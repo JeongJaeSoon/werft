@@ -25,9 +25,9 @@ import type {
 import { requirePermitted } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
-// Teams (design 4.7). Every route asks the policy for `team.manage` on the
-// workspace (owner, admin: D23), and the store re-reads that role under a
-// share lock in the transaction that writes.
+// Teams. Every route asks the policy for `team.manage` on the workspace (owner,
+// admin), and the store re-reads that role under a share lock in the
+// transaction that writes.
 
 // The caller's role fell between the decision and the write.
 const OUTRANKED = () =>
@@ -177,7 +177,7 @@ export function createTeamService(deps: {
     },
 
     // A team's own members read it, read only and asking no policy, as with
-    // their list of teams (D23 keeps changing it to managers).
+    // their list of teams (changing it stays with managers).
     async getTeam(caller: Caller, teamId: string): Promise<TeamDetailView> {
       const userId = caller.actor?.userId;
       const workspaceId = caller.actor?.workspaceId;

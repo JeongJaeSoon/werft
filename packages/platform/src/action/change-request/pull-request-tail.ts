@@ -61,8 +61,8 @@ export function pushRequestMarkerOf(body: string): string | null {
 }
 
 /**
- * The pull request body's tail (decision 5): how to find the session again.
- * The body is anyone's to edit, so this is a pointer, never evidence.
+ * The pull request body's tail: how to find the session again. The body is
+ * anyone's to edit, so this is a pointer, never evidence.
  */
 export function pullRequestTail(input: {
   sessionId: string;

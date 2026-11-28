@@ -11,9 +11,9 @@ import type {
 } from "./ports/task-closes.ts";
 
 /**
- * A task closed by its requester (v1-b/C1), whichever way it was asked
- * for. Whoever may control the session may close it, as for a stop: its
- * requester, or anyone it lets write to it.
+ * A task closed by its requester, whichever way it was asked for. Whoever may
+ * control the session may close it, as for a stop: its requester, or anyone it
+ * lets write to it.
  */
 export function createTaskClose(deps: {
   authorization: AuthorizationPolicy;

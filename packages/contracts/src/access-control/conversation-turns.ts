@@ -25,13 +25,16 @@ const slackIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const slackTsSchema = z.string().regex(/^\d{1,20}\.\d{1,20}$/);
 const countSchema = z.number().int().nonnegative();
 
-/** `conversation_turns.requester_kind` of a turn that ran. */
+/** `conversation_turns.requester_kind` of a turn that ran, as this release knows it. */
 export const CONVERSATION_TURN_REQUESTER_KIND_VALUES = [
   "user",
   "slack_user",
   "slack_bot",
   "operator",
+  "agent",
 ] as const;
+export type ConversationTurnRequesterKind =
+  (typeof CONVERSATION_TURN_REQUESTER_KIND_VALUES)[number];
 
 /** A turn's row past `received`, which only a web input's holder is. */
 export const LISTED_CONVERSATION_TURN_STATE_VALUES = [
@@ -42,7 +45,7 @@ export const LISTED_CONVERSATION_TURN_STATE_VALUES = [
 ] as const;
 
 /** Only a Werft user is named; a Slack id never leaves Slack. */
-export const conversationTurnRequesterSchema = z.discriminatedUnion("kind", [
+const knownConversationTurnRequesterSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("user"), user_id: userIdSchema }).strict(),
   z.object({ kind: z.literal("slack_user") }).strict(),
   z.object({ kind: z.literal("slack_bot") }).strict(),
@@ -50,6 +53,25 @@ export const conversationTurnRequesterSchema = z.discriminatedUnion("kind", [
   // The agent's own turn of an unasked message it stepped in for (v1-b/U1).
   z
     .object({ kind: z.literal("agent") })
+    .strict(),
+]);
+
+const KNOWN_KINDS: readonly string[] = CONVERSATION_TURN_REQUESTER_KIND_VALUES;
+
+/**
+ * A later release may store a requester kind this one does not know: the
+ * turn still lists, its kind as stored and no id with it, rather than
+ * failing the whole page.
+ */
+export const conversationTurnRequesterSchema = z.union([
+  knownConversationTurnRequesterSchema,
+  z
+    .object({
+      kind: z
+        .string()
+        .min(1)
+        .refine((kind) => !KNOWN_KINDS.includes(kind)),
+    })
     .strict(),
 ]);
 

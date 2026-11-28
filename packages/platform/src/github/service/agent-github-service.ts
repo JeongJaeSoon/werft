@@ -95,7 +95,7 @@ function onGitHub(repository: Repository): boolean {
   }
 }
 
-/** A catalog App on a GitHub Enterprise host: the default work only (§3). */
+/** A catalog App on a GitHub Enterprise host: the default work only. */
 function enterpriseApp(repository: Repository | undefined): boolean {
   const auth = repository?.auth;
   return (

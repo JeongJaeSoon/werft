@@ -40,7 +40,7 @@ type PageRow = {
   limit_reached: NonNullable<ConversationTurnItem["limit"]>["reached"] | null;
   limit_reached_by: NonNullable<ConversationTurnItem["limit"]>["by"] | null;
   refusal: ConversationTurnItem["refusal"];
-  requester_kind: ConversationTurnRequester["kind"];
+  requester_kind: string;
   requester_id: string;
   decision: ConversationTurnItem["decision"];
   team_id: string | null;

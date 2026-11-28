@@ -168,12 +168,11 @@ function privateChannelsFor(
 }
 
 /**
- * What the requester may see beyond the states and menus (decision 26):
- * repository and channel names when they are inside the agent, as its
- * settings screen asks, and a private channel only while they are its
- * member and the answer goes back to that channel or to their own DM.
- * Whatever cannot be confirmed is hidden, save a store that could not be
- * read: the call fails, to be tried again.
+ * What the requester may see beyond the states and menus: repository and
+ * channel names when they are inside the agent, as its settings screen asks,
+ * and a private channel only while they are its member and the answer goes back
+ * to that channel or to their own DM. Whatever cannot be confirmed is hidden,
+ * save a store that could not be read: the call fails, to be tried again.
  */
 async function visibleTo(
   authorization: AuthorizationPolicy,

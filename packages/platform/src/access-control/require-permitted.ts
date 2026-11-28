@@ -194,7 +194,7 @@ function refuse(
       ? `This principal holds ${scope} but may not use it on this session`
       : `This principal does not hold ${scope ?? action}`,
     undefined,
-    // The policy's reason, so a screen can say why (design 3.3).
+    // The policy's reason, so a screen can say why.
     { reason_code: decision?.reason_code ?? "error" },
   );
 }

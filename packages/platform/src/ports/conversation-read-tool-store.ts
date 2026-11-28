@@ -99,8 +99,8 @@ export interface ConversationReadToolStore {
   }): Promise<ConversationToolAdmission>;
   /**
    * Writes the turn's decision, once it was admitted and allowed: the first
-   * one, while the turn runs. A message the turn read that was deleted voids
-   * it (check spot ②, a1/J6's lock and check, just before the write).
+   * one, while the turn runs. A message the turn read that was deleted voids it
+   * (locked and checked just before the write).
    */
   recordDecision(input: {
     turnId: ConversationTurnId;
@@ -115,8 +115,8 @@ export interface ConversationReadToolStore {
   /** Slack answered 429: the turn reads no thread again. */
   closeThreadReads(turnId: ConversationTurnId): Promise<void>;
   /**
-   * Adds what a tool read to the turn's direct sources (decision 37); false
-   * when the turn is no longer running, and keeps none.
+   * Adds what a tool read to the turn's direct sources; false when the turn is
+   * no longer running, and keeps none.
    */
   addDirectSources(
     turnId: ConversationTurnId,
@@ -136,11 +136,10 @@ export interface ConversationReadToolStore {
     limit: number;
   }): Promise<ConversationTurnRecord[]>;
   /**
-   * The conversation's tasks that have not ended, newest first, that
-   * `viewer` sees; with no viewer, only those shared with the workspace or
-   * behind the conversation's own private channel. A DM turn of the DM's own
-   * person also lists their standalone sessions of the agent (v1-b/DM3); a
-   * channel turn never does.
+   * The conversation's tasks that have not ended, newest first, that `viewer`
+   * sees; with no viewer, only those shared with the workspace or behind the
+   * conversation's own private channel. A DM turn of the DM's own person also
+   * lists their standalone sessions of the agent; a channel turn never does.
    */
   openTasks(input: {
     turn: ConversationToolTurn;
