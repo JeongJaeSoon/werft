@@ -3750,7 +3750,7 @@ describe("architecture", () => {
     ]);
   });
 
-  test("only the files tests/architecture.baseline.ts lists sit directly under packages/db/src, where A2 does not read", async () => {
+  test("only the product source files tests/architecture.baseline.ts lists sit directly under packages/db/src, where A2 does not read", async () => {
     expect(await unlistedDbRootFiles(root, dbRootFiles)).toEqual([]);
   });
 
