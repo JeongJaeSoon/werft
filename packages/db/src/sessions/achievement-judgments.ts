@@ -40,7 +40,10 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { lockedAdministers } from "../access-control/index.ts";
+import {
+  lockedAdministers,
+  lockSessionReach,
+} from "../access-control/index.ts";
 import { findPgError, lockPeople } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -60,7 +63,6 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { managing } from "./achievement-rules.ts";
-import { lockSessionReach } from "./requester-locks.ts";
 import { resultTextOf } from "./session-titles.ts";
 
 /** What queued a judgment, with what its workspace setting is judged on. */

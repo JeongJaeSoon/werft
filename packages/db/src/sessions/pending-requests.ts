@@ -32,6 +32,12 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import {
+  keyReaches,
+  lockPreviewFeed,
+  lockRequester,
+  lockSessionReach,
+} from "../access-control/index.ts";
 import { toolSummaryContext } from "../action/push-requests.ts";
 import {
   type ControlStageMeasure,
@@ -60,12 +66,6 @@ import {
   actionableRequest,
   askerIsLive,
 } from "./pending-status.ts";
-import {
-  keyReaches,
-  lockPreviewFeed,
-  lockRequester,
-  lockSessionReach,
-} from "./requester-locks.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,

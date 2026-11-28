@@ -1,5 +1,5 @@
 {
-  "id": "a68df820-fdc5-4543-b62f-a874ddf79c3e",
+  "id": "6a2543dd-729d-4175-b155-0ca2fb61a090",
   "prevId": "2012eb5e-2196-43b3-9907-067eedf2d56c",
   "version": "7",
   "dialect": "postgresql",
@@ -6108,7 +6108,7 @@
         },
         "conversation_calls_state_check": {
           "name": "conversation_calls_state_check",
-          "value": "\"conversation_calls\".\"state\" IN ('reserved','in_flight','settled','released','resolved')"
+          "value": "\"conversation_calls\".\"state\" IN ('reserved','in_flight','settled','released','resolved','timed_out')"
         },
         "conversation_calls_limits_check": {
           "name": "conversation_calls_limits_check",
@@ -6116,7 +6116,7 @@
         },
         "conversation_calls_state_columns_check": {
           "name": "conversation_calls_state_columns_check",
-          "value": "CASE \"conversation_calls\".\"state\"\n        WHEN 'reserved' THEN \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'in_flight' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'settled' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NOT NULL\n        WHEN 'resolved' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n        ELSE \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n      END"
+          "value": "CASE \"conversation_calls\".\"state\"\n        WHEN 'reserved' THEN \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'in_flight' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'settled' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NOT NULL\n        WHEN 'resolved' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n        WHEN 'timed_out' THEN \"conversation_calls\".\"exchange_id\" IS NOT NULL AND \"conversation_calls\".\"started_at\" IS NOT NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n        ELSE \"conversation_calls\".\"exchange_id\" IS NULL AND \"conversation_calls\".\"started_at\" IS NULL AND \"conversation_calls\".\"ended_at\" IS NOT NULL AND \"conversation_calls\".\"usage\" IS NULL\n      END"
         },
         "conversation_calls_settled_check": {
           "name": "conversation_calls_settled_check",
@@ -23617,12 +23617,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "oauth": {
           "name": "oauth",
           "type": "jsonb",
@@ -23731,10 +23725,6 @@
         "workspace_mcp_servers_auth_kind_check": {
           "name": "workspace_mcp_servers_auth_kind_check",
           "value": "\"workspace_mcp_servers\".\"auth_kind\" IN ('oauth', 'bearer', 'none')"
-        },
-        "workspace_mcp_servers_network_check": {
-          "name": "workspace_mcp_servers_network_check",
-          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private')"
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",

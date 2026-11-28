@@ -14,6 +14,12 @@ import { agentUsable } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import {
+  lockAgentUse,
+  lockPreviewManager,
+  lockRequester,
+  lockSessionReach,
+} from "./access-control/requester-locks.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresPullRequests } from "./action/pull-requests.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
@@ -36,12 +42,6 @@ import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
 } from "./sessions/postgres-unit-of-work.ts";
-import {
-  lockAgentUse,
-  lockPreviewManager,
-  lockRequester,
-  lockSessionReach,
-} from "./sessions/requester-locks.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
