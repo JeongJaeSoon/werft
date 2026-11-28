@@ -21,13 +21,12 @@ import { outcomeRefreshQuotas, sessionOutcomes, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 
-// A unit's hourly budget is this share of its rate limit (§10).
+// A unit's hourly budget is this share of its rate limit.
 const BUDGET_SHARE = 0.2;
 const BUDGET_UNKNOWN = 1000;
 
-// Due for a read (§10's interval table): never answered, or answered longer
-// ago than the state's interval. A merged one, and one closed over 30 days
-// ago, are not read again.
+// Due for a read: never answered, or answered longer ago than the state's
+// interval. A merged one, and one closed over 30 days ago, are not read again.
 const due = sql`${sessionOutcomes.type} = 'github_pull_request'
   AND ${sessionOutcomes.state} <> 'merged'
   AND (${sessionOutcomes.leaseExpiresAt} IS NULL OR ${sessionOutcomes.leaseExpiresAt} < now())

@@ -33,9 +33,9 @@ const sameThread = (thread: MentionThreadDue) => sql`
 const LEFT_AGAIN = sql`ON CONFLICT (agent_id, team_id, channel_id, thread_ts)
   DO UPDATE SET rev = mention_thread_statuses.rev + 1`;
 
-// A newer mention turn of turn `t`'s thread still due: its "processing"
-// stays, and an `active` of `t` may have overtaken it. An unasked turn
-// (v1-b/U1) sets no "processing", so it holds none.
+// A newer mention turn of turn `t`'s thread still due: its "processing" stays,
+// and an `active` of `t` may have overtaken it. An unasked turn sets no
+// "processing", so it holds none.
 const NEWER_DUE = sql`EXISTS (SELECT 1 FROM conversation_turns n
   WHERE n.topic_id = t.topic_id AND n.id <> t.id
     AND n.origin = 'm2' AND n.slack_installation_id IS NOT NULL

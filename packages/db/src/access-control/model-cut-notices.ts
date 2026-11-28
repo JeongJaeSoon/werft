@@ -55,12 +55,11 @@ export async function writeModelCut(
 
 /**
  * Writes the `model_notice` row telling the session's thread that its model
- * left the agent's allowed list, in the caller's transaction so the error
- * event and its notice commit together. Once per thread, however many
- * attempts are cut. Each writer below tells the thread
- * (`sessionNoticeThread`) and no one person: a session with no thread is
- * told on the web only, by the event its writer records (design v3 decision
- * 45). Each returns the rows it wrote, 0 or 1.
+ * left the agent's allowed list, in the caller's transaction so the error event
+ * and its notice commit together. Once per thread, however many attempts are
+ * cut. Each writer below tells the thread (`sessionNoticeThread`) and no one
+ * person: a session with no thread is told on the web only, by the event its
+ * writer records. Each returns the rows it wrote, 0 or 1.
  */
 export function enqueueModelCutNotices(
   tx: Database,

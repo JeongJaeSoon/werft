@@ -24,9 +24,9 @@ import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
- * What a mention turn's spawn_task decision reads and writes (v1-b/E3). The
- * thread, the requester and the request are the server's records, never
- * the model's text: the model gave the draft alone.
+ * What a mention turn's spawn_task decision reads and writes. The thread, the
+ * requester and the request are the server's records, never the model's text:
+ * the model gave the draft alone.
  */
 export function createPostgresConversationTasks(
   db: Database,

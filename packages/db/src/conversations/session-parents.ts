@@ -26,11 +26,11 @@ const isMember = (workspaceId: unknown, userId: unknown) =>
   sql<boolean>`exists (select 1 from ${memberships} where ${memberships.workspaceId} = ${workspaceId} and ${memberships.userId} = ${userId})`;
 
 /**
- * Makes `key`'s conversation, found or made, the session's parent while it
- * has none: `set` then, `kept` when it already was, `other` when another
- * conversation is its parent, which is never overwritten. The one rule a
- * linked session's parent is written by, at host start and as a DM hands
- * its message to the person's standalone session (v1-b/DM3).
+ * Makes `key`'s conversation, found or made, the session's parent while it has
+ * none: `set` then, `kept` when it already was, `other` when another
+ * conversation is its parent, which is never overwritten. The one rule a linked
+ * session's parent is written by, at host start and as a DM hands its message
+ * to the person's standalone session.
  */
 export async function adoptSessionParent(
   db: Database,
