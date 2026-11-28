@@ -102,6 +102,29 @@ export const CONVERSATION_TURN_CALL_REFUSAL_VALUES = [
 export type ConversationTurnCallRefusal =
   (typeof CONVERSATION_TURN_CALL_REFUSAL_VALUES)[number];
 
+/**
+ * What refused a call's reserve: its account's limit, or the month's tokens
+ * of unknown price of its account (with none, its agent's). A turn's permit
+ * keeps it beside a `budget` refusal; null there is an older image's, read
+ * as `budget`.
+ */
+export const CONVERSATION_CALL_REFUSED_BY_VALUES = [
+  "budget",
+  "unknown_price_tokens",
+] as const;
+export type ConversationCallRefusedBy =
+  (typeof CONVERSATION_CALL_REFUSED_BY_VALUES)[number];
+
+/**
+ * Which of a session's own limits refused a provider call's reserve: its
+ * cost or token limit (`spend`), or its limit on tokens of unknown price.
+ */
+export const SESSION_REFUSED_LIMIT_VALUES = [
+  "spend",
+  "unknown_price_tokens",
+] as const;
+export type SessionRefusedLimit = (typeof SESSION_REFUSED_LIMIT_VALUES)[number];
+
 export const conversationCallIdSchema = z.uuid().brand<"ConversationCallId">();
 export type ConversationCallId = z.infer<typeof conversationCallIdSchema>;
 

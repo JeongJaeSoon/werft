@@ -43,6 +43,8 @@ export type TurnEventMessageKey =
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
+  | "session.event.error.sessionSpend"
+  | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
   | "session.event.noCapacityPaused"
   | "session.event.codexSandboxNotInstalled"
@@ -480,6 +482,23 @@ function present(
               data.budget_owner === "user"
                 ? "session.event.error.budgetAccountUser"
                 : "session.event.error.budgetAccountTeam",
+            ),
+          ],
+          error: true,
+        };
+      }
+      if (
+        data.code === "BUDGET_EXCEEDED" &&
+        (data.session_limit === "spend" ||
+          data.session_limit === "unknown_price_tokens")
+      ) {
+        return {
+          label: message("session.event.kind.error"),
+          summary: [
+            message(
+              data.session_limit === "spend"
+                ? "session.event.error.sessionSpend"
+                : "session.event.error.sessionUnknownPriceTokens",
             ),
           ],
           error: true,

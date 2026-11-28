@@ -93,6 +93,7 @@ export * from "./limits/conversation-calls.ts";
 export {
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 export {
   createProviderExchangeLedger,

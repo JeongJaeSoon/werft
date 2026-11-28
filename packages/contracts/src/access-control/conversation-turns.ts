@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { INITIATOR_VALUES } from "../domain/budget.ts";
+import {
+  CONVERSATION_CALL_REFUSED_BY_VALUES,
+  INITIATOR_VALUES,
+} from "../domain/budget.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
@@ -86,6 +89,12 @@ export const conversationTurnItemSchema = z
       })
       .strict()
       .nullable(),
+    /**
+     * What refused a `no_decision` turn's provider call: its budget
+     * account's limit, or the month's tokens of unknown price of its account
+     * (with none, its agent's).
+     */
+    refusal: z.enum(CONVERSATION_CALL_REFUSED_BY_VALUES).nullable(),
     requester: conversationTurnRequesterSchema,
     decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
     /** Its provider calls' models, first used first; no released call's. */
