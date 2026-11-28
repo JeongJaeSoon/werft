@@ -126,7 +126,21 @@ export type SurfaceInboundFollower = {
   /** Null for a channel event, which waits in the line of every thread. */
   conversationKey: string | null;
   payload: Record<string, unknown>;
+  /** Slack deleted the post since: nothing takes its text. */
+  deleted: boolean;
 };
+
+/**
+ * What a turn carries of the rows behind its own changed under it (94S-2536):
+ * one was deleted, taken by another turn, or claimed. The turn is undone, and
+ * its own row is looked at again soon, its try not spent.
+ */
+export class CarriedInboundChanged extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CarriedInboundChanged";
+  }
+}
 
 /**
  * The Slack inbox. `(app_id, event_id)` is unique: Slack keeps `event_id`

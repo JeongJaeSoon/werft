@@ -4,10 +4,11 @@ import {
   SLACK_INBOUND_EVENT_STATUS_VALUES,
   type SlackInboundEventStatus,
 } from "@werft-ai/contracts";
-import type {
-  SurfaceInboundClaim,
-  SurfaceInboundEventStore,
-  SurfaceInboundFence,
+import {
+  CarriedInboundChanged,
+  type SurfaceInboundClaim,
+  type SurfaceInboundEventStore,
+  type SurfaceInboundFence,
 } from "@werft-ai/platform";
 import { and, eq, gt, sql } from "drizzle-orm";
 import {
@@ -359,9 +360,15 @@ export function createPostgresSlackInboundEventStore(
         event_id: string;
         conversation_key: string | null;
         payload: Record<string, unknown>;
+        deleted: boolean;
       }>(
         await db.execute(sql`
-          SELECT f.id, f.event_id, f.conversation_key, f.payload
+          SELECT f.id, f.event_id, f.conversation_key, f.payload,
+            -- A post Slack deleted since: its own event ends it unsaid.
+            EXISTS (SELECT 1 FROM deleted_sources d
+              WHERE d.workspace_id = f.workspace_id AND d.team_id = f.team_id
+                AND d.channel_id = f.payload -> 'event' ->> 'channel'
+                AND d.ts = f.payload -> 'event' ->> 'ts') AS deleted
           FROM slack_inbound_events h
           JOIN slack_inbound_events f
             ON f.status = 'received' AND f.id <> h.id
@@ -369,12 +376,6 @@ export function createPostgresSlackInboundEventStore(
             AND (f.conversation_key = h.conversation_key
               OR f.conversation_key IS NULL)
             AND ${order("f")} > ${order("h")}
-            -- A post Slack deleted since is no follower: its own event ends
-            -- it with nothing said.
-            AND NOT EXISTS (SELECT 1 FROM deleted_sources d
-              WHERE d.workspace_id = f.workspace_id AND d.team_id = f.team_id
-                AND d.channel_id = f.payload -> 'event' ->> 'channel'
-                AND d.ts = f.payload -> 'event' ->> 'ts')
           WHERE h.id = ${fence.id}::uuid
             AND h.claim_token = ${fence.claimToken}::uuid
             AND h.lease_expires_at > now()
@@ -387,6 +388,7 @@ export function createPostgresSlackInboundEventStore(
         eventId: row.event_id,
         conversationKey: row.conversation_key,
         payload: row.payload,
+        deleted: row.deleted,
       }));
     },
 
@@ -550,7 +552,7 @@ export async function endCarriedEvent(
       RETURNING id`),
   );
   if (ended.length === 0) {
-    throw new Error(
+    throw new CarriedInboundChanged(
       `Slack inbox row ${id} a turn carries is no longer waiting`,
     );
   }

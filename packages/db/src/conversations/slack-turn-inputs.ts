@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationInputId } from "@werft-ai/contracts";
 import {
+  CarriedInboundChanged,
   type InboundInputReceipt,
   placeSource,
   storedSourceSet,
@@ -46,7 +47,9 @@ export async function refuseDeletedCarried(
     throughTurn: null,
   });
   if (deleted !== null) {
-    throw new Error(`Slack post ${deleted.ts} a turn carries was deleted`);
+    throw new CarriedInboundChanged(
+      `Slack post ${deleted.ts} a turn carries was deleted`,
+    );
   }
 }
 
@@ -118,6 +121,7 @@ export async function takeSlackTurnInput(
       post.ts,
       post.requester,
       post.judgment ? input.judgment : undefined,
+      !post.judgment,
     );
     if (post.inboundEventId !== null) {
       await endCarriedEvent(tx, place, post.inboundEventId);
@@ -145,7 +149,8 @@ async function takePost(
   turnId: string,
   ts: string,
   requester: { kind: string; id: string },
-  judgment?: InboundInputReceipt["judgment"],
+  judgment: InboundInputReceipt["judgment"] | undefined,
+  carried: boolean,
 ): Promise<void> {
   // A reply held for its work's judgment (`m1_to_task`, v1-b/U1) before
   // its turn: the turn takes that row, the turn's text, its requester the post's
@@ -199,14 +204,25 @@ async function takePost(
     ON CONFLICT (agent_id, slack_team_id, slack_channel_id, slack_ts)
       DO NOTHING`);
   // The row this insert or an earlier take of the message wrote.
-  const [taken] = rowsOf<{ id: ConversationInputId }>(
+  const [taken] = rowsOf<{ id: ConversationInputId; turn_id: string | null }>(
     await tx.execute(sql`
-      SELECT id FROM conversation_inputs
+      SELECT id, turn_id FROM conversation_inputs
       WHERE agent_id = ${place.agentId}::uuid
         AND slack_team_id = ${place.teamId}
         AND slack_channel_id = ${input.channelId}
         AND slack_ts = ${ts}`),
   );
+  // A post carried in that another turn took since (a claim that lost its
+  // lease, then came back): this turn is undone, not a second answer.
+  if (
+    carried &&
+    taken?.turn_id != null &&
+    String(taken.turn_id) !== String(turnId)
+  ) {
+    throw new CarriedInboundChanged(
+      `Slack post ${ts} a turn carries is another turn's`,
+    );
+  }
   if (taken !== undefined && judgment !== undefined) {
     await requestReplyJudgment(tx, {
       workspaceId: place.workspaceId,

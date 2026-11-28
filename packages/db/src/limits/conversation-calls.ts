@@ -13,6 +13,7 @@ import {
 import {
   type BudgetChoice,
   type BudgetRoot,
+  CarriedInboundChanged,
   CHANNEL_LIMITED_CLASS,
   CONVERSATION_CALL_LIMIT_VALUES,
   CONVERSATION_CALL_LIMITS,
@@ -813,7 +814,17 @@ export function createPostgresConversationCalls(
                   kind: "reply",
                   conversationTurnId: input.turnId,
                 })
-                .onConflictDoNothing();
+                .onConflictDoNothing()
+                .returning({ ts: conversationEngagements.ts })
+                .then((rows) => {
+                  // Another turn took it since it was read: undone, not
+                  // answered twice.
+                  if (rows.length === 0) {
+                    throw new CarriedInboundChanged(
+                      `Slack post ${ts} a turn carries is another turn's`,
+                    );
+                  }
+                });
             }
             for (const id of input.carried.inboundEventIds) {
               await endCarriedEvent(tx, input, id);

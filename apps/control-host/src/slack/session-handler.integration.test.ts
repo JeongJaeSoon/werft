@@ -469,7 +469,7 @@ const rootMessage = (ts: string) =>
   message(ts, { text: `<@${BOT_USER}> summarize the thread` });
 
 function handler(
-  inbox?: Pick<SurfaceInboundEventStore, "renew">,
+  inbox?: Partial<Pick<SurfaceInboundEventStore, "renew" | "followers">>,
   log: typeof logger = logger,
   audienceCache?: SlackAudienceCache,
   environment: Record<string, string> = LIMITS,
@@ -499,6 +499,8 @@ function handler(
       ? {}
       : {
           inbox: {
+            renew: (fence, leaseMs) =>
+              createPostgresSlackInboundEventStore(db).renew(fence, leaseMs),
             followers: (fence, limit) =>
               createPostgresSlackInboundEventStore(db).followers(fence, limit),
             ...inbox,
@@ -10687,6 +10689,67 @@ describe.each(ENGINES)(
           at: new Date(),
         });
         await judgeReplies("speak");
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+      });
+
+      test("a reply deleted after the first read it behind is no spent try: the turn is undone and written again without it (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+          }),
+        );
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        // Slack deletes the second between its read and the turn's write.
+        const racing = handler({
+          followers: async (fence, limit) => {
+            const rows = await createPostgresSlackInboundEventStore(
+              db,
+            ).followers(fence, limit);
+            await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+              workspaceId: fixture.workspaceId,
+              teamId: TEAM,
+              channelId: CHANNEL,
+              ts: "100.000201",
+              at: new Date(),
+            });
+            return rows;
+          },
+        });
+        const attemptsOf = async () =>
+          (
+            await db
+              .select({ attempts: slackInboundEvents.attempts })
+              .from(slackInboundEvents)
+              .where(
+                sql`${slackInboundEvents.payload}->'event'->>'ts' = '100.000200'`,
+              )
+          ).map((row) => row.attempts);
+        const before = await attemptsOf();
+        await due();
+        expect(await drain(racing.handle)).toMatchObject({ deferred: 1 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        // Claimed once more, and that claim given back uncounted.
+        expect(await attemptsOf()).toEqual(before);
         for (let look = 0; look < 3; look += 1) {
           await due();
           await drain(handle);

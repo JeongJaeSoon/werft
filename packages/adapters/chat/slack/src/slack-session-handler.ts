@@ -41,6 +41,7 @@ import {
   type AuthorizationPolicy,
   agentForSlackEvent,
   type Caller,
+  CarriedInboundChanged,
   inboundHandling,
   isStopRequest,
   type LifecycleStop,
@@ -546,6 +547,8 @@ export function createSlackSessionHandler(
       ) {
         return null;
       }
+      // Deleted since it came: no text to take, and its own row ends it.
+      if (follower.deleted) return "deleted" as const;
       const body = unescapeSlackText(next.text);
       if (!messageTextSchema.safeParse(body).success) return null;
       const handling = inboundHandling({
@@ -593,7 +596,10 @@ export function createSlackSessionHandler(
       waitMs: number,
       pull: boolean,
     ) => {
-      const taken: (NonNullable<Awaited<ReturnType<typeof followerReply>>> & {
+      const taken: (Exclude<
+        Awaited<ReturnType<typeof followerReply>>,
+        null | "deleted"
+      > & {
         route: TaskReplyRoute;
       })[] = [];
       const place = await deps.buffer.place({
@@ -616,6 +622,7 @@ export function createSlackSessionHandler(
       for (const follower of followers) {
         const reply = await followerReply(follower, place, live);
         if (reply === null) break;
+        if (reply === "deleted") continue;
         const post = {
           agentId: agent.agentId,
           teamId: claim.teamId,
@@ -1242,6 +1249,8 @@ export function createSlackSessionHandler(
         ) {
           break;
         }
+        // Deleted since it came: no text to take, and its own row ends it.
+        if (follower.deleted) continue;
         // The other event of a post taken already: Slack sends a mention as
         // a message and as an app_mention. One a turn answered before is
         // done too: it is no request of this turn.
@@ -2413,7 +2422,18 @@ export function createSlackSessionHandler(
     }
     // The turn's transaction took the input with it.
   };
-  return (claim) => run(claim, (claim.payload as { event?: unknown }).event);
+  return async (claim) => {
+    try {
+      return await run(claim, (claim.payload as { event?: unknown }).event);
+    } catch (error) {
+      // What the turn carried changed under it: the turn is undone, and this
+      // row is looked at again, its try not spent.
+      if (error instanceof CarriedInboundChanged) {
+        throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
+      }
+      throw error;
+    }
+  };
 
   /** The thread's topic, in its main conversation. */
   async function topicOf(
