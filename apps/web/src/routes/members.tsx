@@ -717,7 +717,7 @@ function MemberTable({
                 <RoleBadge role={invite.role} />
               </GridTableCell>
               {/* The expiry sits behind an icon so an invite row is one line
-                  tall like a member row (owner, 2026-11-16). */}
+                  tall like a member row. */}
               <GridTableCell
                 className="gap-1"
                 cardLabel={t("members.column.status")}
@@ -838,10 +838,10 @@ function MemberTable({
 }
 
 /**
- * 구성원 편집 (v3 MemberEdit): the role, picked here and confirmed here by
- * the one button that names the change. When the server offers no other
- * role, its reason shows and every choice is disabled; a single role it
- * withholds is disabled with its reason in place of the role's help.
+ * 구성원 편집: the role, picked here and confirmed here by the one button that
+ * names the change. When the server offers no other role, its reason shows and
+ * every choice is disabled; a single role it withholds is disabled with its
+ * reason in place of the role's help.
  */
 function MemberEditDialog({
   member,

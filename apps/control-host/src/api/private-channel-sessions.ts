@@ -46,9 +46,8 @@ import {
 } from "./catalog-config.ts";
 import { slackApiUrlFrom } from "./slack-config.ts";
 
-// Answer 15 (94S-2001): sessions from before private channel sessions were
-// private_channel are moved by the operator, after a plan shows who loses
-// them.
+// Sessions from before private channel sessions were private_channel are moved
+// by the operator, after a plan shows who loses them.
 
 /** Part of the CLI contract: the docs and the verify skill branch on these. */
 export const PRIVATE_CHANNEL_SESSIONS_EXIT = {

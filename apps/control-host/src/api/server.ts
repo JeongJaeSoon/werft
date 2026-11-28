@@ -1938,7 +1938,7 @@ const slackInteractions = wireSlackInteractions({
   followUps: createPostgresPushFollowUpStore(db),
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   outbox: createPostgresSlackOutboxStore(db),
-  // The card's label asks what the policy asks a press (answer 15).
+  // The card's label asks what the policy asks a press.
   requesterLeft: (card) =>
     requesterLeft(
       { sessions: sessionShares, channelMembers: slackChannelMembers, logger },

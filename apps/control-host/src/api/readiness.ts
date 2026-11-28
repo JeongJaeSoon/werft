@@ -97,7 +97,7 @@ function migrationDrift(
 
 // database → schema → config, stopping at the first failure, then what a
 // ready answer adds: the sessions a start gave up checkpoints for. Nothing here
-// touches the execution backend: api.md keeps backend health out of readiness.
+// touches the execution backend: backend health stays out of readiness.
 export function createReadinessProbe(
   options: CreateReadinessProbeOptions,
 ): ReadinessProbe {

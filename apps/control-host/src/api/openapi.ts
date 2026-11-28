@@ -4737,7 +4737,7 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     // 410 CURSOR_EXPIRED is declared for clients but never produced in alpha:
-    // events are not trimmed (api.md § 이벤트).
+    // events are not trimmed.
     errors: [400, 401, 404, 410, 429, 503],
     errorNotes: {
       RATE_LIMITED:
