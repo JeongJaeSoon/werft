@@ -278,10 +278,17 @@ const nameOf = (word: string) => word.slice(word.lastIndexOf("/") + 1);
 
 /** The other names grep is installed under; each takes grep's options. */
 const GREP_ALIASES = ["egrep", "fgrep", "zgrep", "zegrep", "zfgrep", "ggrep"];
-/** A command by the name it is judged by: an alias of grep is grep. */
+const TOOLS = ["git", "gh", "grep"];
+/**
+ * A command by the name it is judged by: an alias of grep is grep, and git,
+ * gh and grep are known in any case (`EGREP`, `Git`), as a file system
+ * that ignores case finds them.
+ */
 const toolOf = (word: string) => {
   const name = nameOf(word);
-  return GREP_ALIASES.includes(name) ? "grep" : name;
+  const lower = name.toLowerCase();
+  if (GREP_ALIASES.includes(lower)) return "grep";
+  return TOOLS.includes(lower) ? lower : name;
 };
 
 /** A text longer than this, or more tries than this, is not matched but kept. */
@@ -1392,14 +1399,243 @@ function narrowKept(
   return null;
 }
 
-const WRAPPERS = ["env", "command", "builtin", "exec", "nohup", "time"];
+/**
+ * The wrappers this reads, each with its options: short ones alone, short
+ * ones that take a value, long ones alone, long ones that take a value. Each
+ * runs the command after its options with the words given. An option not
+ * here is not read: one may change where the command runs or what it is
+ * (`env -C`, `env -P`, `exec -a`, `sudo -i`, `sudo -D`, `time -o`).
+ */
+const WRAPPERS: Readonly<
+  Record<
+    string,
+    readonly [string, string, readonly string[], readonly string[]]
+  >
+> = {
+  env: [
+    "i0v",
+    "uS",
+    ["--ignore-environment", "--null", "--debug"],
+    ["--unset", "--split-string"],
+  ],
+  command: ["pvV", "", [], []],
+  builtin: ["", "", [], []],
+  exec: ["cl", "", [], []],
+  nohup: ["", "", [], []],
+  time: ["p", "", [], []],
+  nice: ["", "n", [], ["--adjustment"]],
+  timeout: [
+    "v",
+    "ks",
+    ["--foreground", "--preserve-status", "--verbose"],
+    ["--kill-after", "--signal"],
+  ],
+  stdbuf: ["", "ioe", [], ["--input", "--output", "--error"]],
+  sudo: [
+    "nEHkSP",
+    "ug",
+    [
+      "--non-interactive",
+      "--preserve-env",
+      "--set-home",
+      "--reset-timestamp",
+      "--stdin",
+      "--preserve-groups",
+    ],
+    ["--user", "--group"],
+  ],
+};
+/** More wrappers than this, `env -S` splits among them, are not read. */
+const WRAPPERS_READ = 16;
+const DURATION = /^(\d+\.?\d*|\.\d+)[smhd]?$/;
+const NICENESS = /^[+-]?\d+$/;
+/** What `env -S` reads as more than a blank: a quote, an escape, a variable, a comment. */
+const SPLIT_SPECIAL = /[\\'"$#]/;
 /** A git trace is written to a file its value names, unless the value is a switch or a descriptor. */
 const TRACE_ENV = /^GIT_TRACE\w*$/;
 const TRACE_SWITCH = /^(\d?|true|false)$/i;
-const TOOLS = ["git", "gh", "grep"];
-/** Whether a word names one of {@link TOOLS}, or a grep this does not know. */
-const namesTool = (word: string) =>
-  TOOLS.includes(nameOf(word)) || nameOf(word).endsWith("grep");
+/** Whether a word names one of {@link TOOLS}, or a grep this does not know (`mygrep2`, `pgrep`). */
+const namesTool = (word: string) => {
+  const name = nameOf(word).toLowerCase();
+  return TOOLS.includes(name) || name.includes("grep");
+};
+/** Whether a word or any piece of it may name a tool (`-S'x egrep'`, `-u/x/grep`). */
+const mentionsTool = (word: string) =>
+  namesTool(word) || word.split(/[\s/='"\\$`]+/).some(namesTool);
+
+/** The command behind its settings and wrappers, and the settings it runs with. */
+type Unwrapped = {
+  words: string[];
+  written: string[] | undefined;
+  settings: string[];
+};
+
+/**
+ * The command these words run, read past the settings and wrappers before it
+ * as the shell and each wrapper read them: its words from its name on, and
+ * the settings. Null when nothing runs (`command -v git`) or what a wrapper
+ * is given is not read and names no tool; a string says why a person reads
+ * the line. `xargs` adds words from its input, so a tool behind it is not
+ * read.
+ */
+function unwrapped(
+  input: readonly string[],
+  spelled?: readonly string[],
+): Unwrapped | string | null {
+  let words = [...input];
+  let written = spelled === undefined ? undefined : [...spelled];
+  const settings: string[] = [];
+  let wrapper: string | undefined;
+  let read = 0;
+  let at = 0;
+  const unread = (from: number) =>
+    words.slice(from).some(mentionsTool)
+      ? "a wrapper the line does not read"
+      : null;
+  while (at < words.length) {
+    const word = words[at] as string;
+    const name = nameOf(word).toLowerCase();
+    // The shell, `env` and `sudo` take a `NAME=VALUE` before the command
+    // as a setting (`env` and `sudo` any word with `=`: `env '>X=1' grep`).
+    // After another wrapper the word is a program; read as a setting it only
+    // parks more, unless it names a tool (`command tools=/egrep`).
+    const setting =
+      ASSIGNMENT.test(word) ||
+      ((wrapper === "env" || wrapper === "sudo") && word.includes("="));
+    const surely =
+      wrapper === undefined || wrapper === "env" || wrapper === "sudo";
+    if (setting && (surely || !namesTool(word))) {
+      settings.push(word);
+      at += 1;
+      continue;
+    }
+    // A tool's path that starts with `-` (`env X=1 -tools/grep`) and an
+    // option with its value glued on (`env -u/x/grep`) look alike.
+    if (wrapper !== undefined && word.startsWith("-") && namesTool(word)) {
+      return "a wrapper the line does not read";
+    }
+    if (namesTool(word)) {
+      return { words: words.slice(at), written: written?.slice(at), settings };
+    }
+    if (name === "xargs") {
+      return words.slice(at + 1).some(mentionsTool)
+        ? "a command given words the line does not show"
+        : { words: words.slice(at), written: written?.slice(at), settings };
+    }
+    const options = WRAPPERS[name];
+    if (options === undefined) {
+      return { words: words.slice(at), written: written?.slice(at), settings };
+    }
+    read += 1;
+    if (read > WRAPPERS_READ) return "wrappers deeper than the line is read";
+    const [flags, valued, longs, valuedLongs] = options;
+    let lookup = false;
+    let next = at + 1;
+    while (next < words.length) {
+      const option = words[next] as string;
+      if (option === "--") {
+        next += 1;
+        break;
+      }
+      // `env -` is `env -i`.
+      if (name === "env" && option === "-") {
+        next += 1;
+        continue;
+      }
+      if (!option.startsWith("-") || option === "-") break;
+      if (option.includes("/") && namesTool(option)) {
+        return "a wrapper the line does not read";
+      }
+      // `nice -5` and `nice --5` are the old way to give an adjustment.
+      if (name === "nice" && /^--?\d+$/.test(option)) {
+        next += 1;
+        continue;
+      }
+      let key: string;
+      let value: string | undefined;
+      let taken: number;
+      if (option.startsWith("--")) {
+        const cut = option.indexOf("=");
+        key = cut === -1 ? option : option.slice(0, cut);
+        if (cut === -1 && longs.includes(key)) {
+          next += 1;
+          continue;
+        }
+        if (cut !== -1 && (longs.includes(key) || valuedLongs.includes(key))) {
+          value = option.slice(cut + 1);
+          taken = 1;
+        } else if (cut === -1 && valuedLongs.includes(key)) {
+          value = words[next + 1];
+          taken = 2;
+        } else {
+          return unread(at + 1);
+        }
+      } else {
+        let letter = 1;
+        while (letter < option.length && flags.includes(option[letter] ?? "")) {
+          letter += 1;
+        }
+        if (name === "command" && /[vV]/.test(option.slice(1, letter))) {
+          lookup = true;
+        }
+        if (letter === option.length) {
+          next += 1;
+          continue;
+        }
+        key = option[letter] as string;
+        if (!valued.includes(key)) return unread(at + 1);
+        value = option.slice(letter + 1) || words[next + 1];
+        taken = letter + 1 < option.length ? 1 : 2;
+      }
+      if (
+        value === undefined ||
+        ((key === "n" || key === "--adjustment") && !NICENESS.test(value)) ||
+        ((key === "k" || key === "--kill-after") && !DURATION.test(value))
+      ) {
+        return unread(at + 1);
+      }
+      if (key === "S" || key === "--split-string") {
+        // `env -S` splits its value at blanks into more of env's words.
+        read += 1;
+        if (read > WRAPPERS_READ)
+          return "wrappers deeper than the line is read";
+        if (SPLIT_SPECIAL.test(value)) return unread(at + 1);
+        const split = value
+          .split(/[ \t\n\v\f\r]+/)
+          .filter((part) => part !== "");
+        words = [
+          ...words.slice(0, next),
+          ...split,
+          ...words.slice(next + taken),
+        ];
+        written =
+          written === undefined
+            ? undefined
+            : [
+                ...written.slice(0, next),
+                ...split,
+                ...written.slice(next + taken),
+              ];
+        continue;
+      }
+      next += taken;
+    }
+    if (name === "command") {
+      // `command -v git` only looks names up. Only `command` as the line's
+      // first word is surely the builtin (`env command` and `time command`
+      // run a program of that name).
+      if (at === 0 && lookup) return null;
+      if (at !== 0 && next > at + 1) return unread(at + 1);
+    }
+    if (name === "timeout") {
+      if (!DURATION.test(words[next] ?? "")) return unread(at + 1);
+      next += 1;
+    }
+    wrapper = name;
+    at = next;
+  }
+  return null;
+}
 /** Settings of a git or gh environment that run nothing. */
 const QUIET_ENV =
   /^(LC_\w+|LANG|LANGUAGE|TZ|TERM|COLUMNS|NO_COLOR|FORCE_COLOR|CLICOLOR(_FORCE)?|CI|GIT_OPTIONAL_LOCKS|GIT_CONFIG_NOSYSTEM|GIT_TERMINAL_PROMPT|GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE)|GH_REPO|GH_HOST|GH_PROMPT_DISABLED|GH_NO_UPDATE_NOTIFIER|GH_FORCE_TTY)$/;
@@ -1424,8 +1660,8 @@ const SHELL_KEYWORDS = [
 /**
  * The wide reading of git, gh and grep: {@link narrowKept} but the work-tree
  * checks, on the command behind any wrapper or setting (`env X=1 git`,
- * `/usr/bin/egrep`). A name that ends in `grep` and is not known to be grep
- * goes to a person. A setting of git's or gh's environment may name a program
+ * `nice -n 5 egrep`, `/usr/bin/egrep`). A name that holds `grep` and is not
+ * known to be grep goes to a person. A setting of git's or gh's environment may name a program
  * (`GIT_PAGER=sh`, `GIT_DIR=.claude`), so only those known to run nothing pass.
  */
 function wideKept(
@@ -1457,62 +1693,14 @@ function wideKept(
       written === undefined ? undefined : read.map((i) => written[i] as string),
     );
   }
-  // Read left to right as the shell and each wrapper do: settings, then a
-  // wrapper and its options, until git, gh or a grep. Right after `env` any
-  // `NAME=VALUE` is a setting, a name the shell would not take
-  // (`env '>X=1' grep`) among them; after `command` it is a path.
-  const settings: string[] = [];
-  const wrappers: string[] = [];
-  const options: string[] = [];
-  let at = -1;
-  for (const [index, word] of words.entries()) {
-    const last = wrappers.at(-1);
-    const name = nameOf(word);
-    if (last !== undefined && word.startsWith("-")) {
-      // A tool's path that starts with `-` (`env X=1 -tools/grep`) and an
-      // option with its value glued on (`env -u/x/grep`) look alike.
-      if (word.includes("/") && namesTool(word)) {
-        return "a wrapper the line does not read";
-      }
-      options.push(word);
-      continue;
-    }
-    // `command -v git` only looks names up. Only `command` as the line's
-    // first word is surely the builtin (`env command` and `time command`
-    // run a program of that name).
-    if (
-      words[0] === "command" &&
-      wrappers.length === 1 &&
-      options.length > 0 &&
-      options.every((option) => /^-[vV]+$/.test(option))
-    ) {
-      return null;
-    }
-    // A shell setting is read wherever it stands before the tool: the
-    // `time` keyword passes it on (`time time X=1 git`), and where the shell
-    // would run it as a program instead, reading it as a setting only
-    // parks more.
-    if (ASSIGNMENT.test(word) || (last === "env" && word.includes("="))) {
-      settings.push(word);
-    } else if (namesTool(word)) {
-      at = index;
-      break;
-    } else if (WRAPPERS.includes(name)) {
-      wrappers.push(name);
-    } else {
-      // A word after a wrapper's option may be its value (`env -u X git`).
-      return options.length > 0 && words.slice(index).some(namesTool)
-        ? "a wrapper the line does not read"
-        : null;
-    }
-  }
-  if (at === -1) return null;
-  // A wrapper's option may take a value (`env -u X`, `env -C dir`).
-  if (options.length > 0) return "a wrapper the line does not read";
-  const tool = toolOf(words[at] as string);
+  const inner = unwrapped(words, written);
+  if (inner === null || typeof inner === "string") return inner;
+  const [head = ""] = inner.words;
+  if (!namesTool(head)) return null;
+  const tool = toolOf(head);
   if (!TOOLS.includes(tool)) return "a grep by a name the line does not read";
   if (tool !== "grep") {
-    for (const word of settings) {
+    for (const word of inner.settings) {
       const cut = word.indexOf("=");
       const key = word.slice(0, cut);
       const value = word.slice(cut + 1);
@@ -1526,10 +1714,10 @@ function wideKept(
     }
   }
   return narrowKept(
-    [tool, ...words.slice(at + 1)],
+    [tool, ...inner.words.slice(1)],
     place,
     true,
-    written?.slice(at),
+    inner.written,
   );
 }
 
@@ -1765,7 +1953,7 @@ function partKept(
   }
   // gh sends the file it is given as a body: a secret there leaves the
   // workspace, in either reading (`gh pr create --body-file .env`).
-  if (name === "gh") {
+  if (toolOf(name ?? "") === "gh") {
     for (const path of ghBodyFiles(part.words)) {
       const located = locate(place, path);
       if (located !== undefined && sensitive(located)) {
@@ -1781,7 +1969,7 @@ function partKept(
   // The command's own path is not judged: a program found by PATH lives
   // outside the workspace as well, and running one is not a path the policy
   // keeps.
-  const command = nameOf(name);
+  const command = toolOf(name);
   if (PRINTERS.includes(command)) return null;
   const writes = policy.fs.allow.includes(command);
   const refs = REF_COMMANDS.includes(command);
@@ -1829,6 +2017,22 @@ function partKept(
         if (nested !== null) return nested;
       }
     }
+  }
+  // The command behind a wrapper is judged as well, as if it stood alone
+  // (`nice cat ../x` as `cat ../x`).
+  const inner = narrow ? null : unwrapped(part.words);
+  if (
+    inner !== null &&
+    typeof inner !== "string" &&
+    inner.words.join("\0") !== part.words.join("\0")
+  ) {
+    const { redirect: _redirect, ...alone } = part;
+    return partKept(
+      { ...alone, words: inner.words, written: inner.written ?? inner.words },
+      place,
+      false,
+      depth,
+    );
   }
   return null;
 }
