@@ -2502,24 +2502,68 @@ function literalOf(word: string, written: string): string | undefined {
 }
 
 /**
- * What a shell reads of words that hide a command from a split on blanks: a
- * redirect glued to a word (`run0>/dev/null ls`) and a `$'…'` name. Undefined
- * when the words read as they are written.
+ * What a shell reads of a piece of a line that hides a command from a split
+ * on blanks: a redirect glued to a word (`run0>/dev/null ls`, its target, a
+ * quoted one with blanks too) and a `$'…'` name. A redirect that starts a
+ * word (`2>&1`, `&>> out`) and anything quoted is left as written.
+ * Undefined when the piece reads as it is written.
  */
-function shellReading(written: readonly string[]): string[] | undefined {
-  const read = written
-    .flatMap((word) => {
-      const at = word.search(/[<>]/);
-      if (at === -1) return [word];
-      const name = word.slice(0, at).replace(/&$/, "");
-      // A redirect that starts the word (`2>&1`, `&>> out`) is read as before.
-      return name === "" || /^\d+$/.test(name) ? [word] : [name];
-    })
-    .map((word) => word.replace(/\$(?=['"])/g, ""));
-  return read.length !== written.length ||
-    read.some((word, i) => word !== written[i])
-    ? read
-    : undefined;
+function shellReading(piece: string): string | undefined {
+  let out = "";
+  let quote = "";
+  let i = 0;
+  const target = (from: number) => {
+    let j = from;
+    while (piece[j] === "&" || piece[j] === "|") j += 1;
+    while (piece[j] === " " || piece[j] === "\t") j += 1;
+    let open = "";
+    for (; j < piece.length; j += 1) {
+      const c = piece[j] as string;
+      if (open !== "") {
+        if (c === open) open = "";
+        else if (c === "\\" && open === '"') j += 1;
+      } else if (c === "'" || c === '"') open = c;
+      else if (c === "\\") j += 1;
+      else if (/[\s<>]/.test(c)) break;
+    }
+    return j;
+  };
+  while (i < piece.length) {
+    const c = piece[i] as string;
+    if (quote !== "") {
+      out += c;
+      if (c === quote) quote = "";
+      else if (c === "\\" && quote === '"') {
+        i += 1;
+        out += piece[i] ?? "";
+      }
+      i += 1;
+    } else if (c === "\\") {
+      out += c + (piece[i + 1] ?? "");
+      i += 2;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      out += c;
+      i += 1;
+    } else if (c === "<" || c === ">") {
+      const word = /\S*$/.exec(out)?.[0] ?? "";
+      const name = word.replace(/&$/, "");
+      if (name === "" || /^\d+$/.test(name)) {
+        out += c;
+        i += 1;
+        continue;
+      }
+      out = `${out.slice(0, out.length - word.length)}${name} `;
+      let j = i;
+      while (piece[j] === "<" || piece[j] === ">") j += 1;
+      i = target(j);
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  out = out.replace(/\$(?=['"])/g, "");
+  return out === piece ? undefined : out;
 }
 
 const unquoted = (word: string) => word.replace(/['"\\]/g, "");
@@ -2550,26 +2594,29 @@ function unsplitScan(
   from: readonly string[],
 ): string | null {
   let bases = [...from];
+  /** The pieces as written, and again as the shell reads each. */
+  const readsOf = (piece: string) => {
+    const shell = shellReading(piece);
+    return (shell === undefined ? [piece] : [piece, shell]).map((spelled) =>
+      spelled
+        .trim()
+        .split(/\s+/)
+        .filter((word) => unquoted(word) !== ""),
+    );
+  };
   for (const piece of text.split(/&&|\|\||[;|&\n()`]/)) {
-    const written = piece
-      .trim()
-      .split(/\s+/)
-      .filter((word) => unquoted(word) !== "");
-    if (written.length === 0) continue;
-    // The shell's reading is the one the line runs as; the other is kept so
-    // that nothing the plain split saw goes unseen.
-    const shell = shellReading(written);
-    const reads = shell === undefined ? [written] : [written, shell];
-    let moved: string[] | undefined;
-    for (const [at, spelled] of reads.entries()) {
-      const pairs = spelled
-        .map((word) => ({ written: word, word: unquoted(word) }))
-        .filter((pair) => pair.word !== "");
+    // Every reading may have moved the shell: the places of all stay.
+    const moves: string[][] = [];
+    for (const written of readsOf(piece)) {
+      const pairs = written.map((word) => ({
+        written: word,
+        word: unquoted(word),
+      }));
       const words = pairs.map((pair) => pair.word);
       if (words.length === 0) continue;
       if (
         namesAsked(words) ||
-        namesAsked(pairs.map((pair) => pair.written)) ||
+        namesAsked(written) ||
         // A brace expansion or `$IFS` spells the blanks between words.
         namesAsked(spelledOut(words))
       ) {
@@ -2580,9 +2627,9 @@ function unsplitScan(
       // stand, inside a printed quote as well: a substitution in double
       // quotes runs.
       if (PRINTERS.includes(nameOf(words[0] as string))) continue;
-      const shifted = movedTo(words, root, bases);
-      if (typeof shifted === "string") return shifted;
-      if (at === reads.length - 1) moved = shifted;
+      const moved = movedTo(words, root, bases);
+      if (typeof moved === "string") return moved;
+      if (moved !== undefined) moves.push(moved);
       const lead = words.find(
         (word) => !MOVER_PREFIXES.includes(word) && !ASSIGNMENT.test(word),
       );
@@ -2596,10 +2643,14 @@ function unsplitScan(
         }
       }
     }
-    if (moved !== undefined) {
-      const next = placesAfter(bases, moved);
-      if (typeof next === "string") return next;
-      bases = next;
+    if (moves.length > 0) {
+      const after: string[] = [];
+      for (const moved of moves) {
+        const next = placesAfter(bases, moved);
+        if (typeof next === "string") return next;
+        after.push(...next);
+      }
+      bases = [...new Set(after)];
     }
   }
   // git, gh and grep are looked for outside the bodies `$(cat <<'EOF' …)`
@@ -2608,15 +2659,10 @@ function unsplitScan(
   for (const piece of withoutCatBodies(text).split(
     /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/,
   )) {
-    const written = piece
-      .trim()
-      .split(/\s+/)
-      .filter((word) => unquoted(word) !== "");
-    const shell = shellReading(written);
-    for (const spelled of shell === undefined ? [written] : [written, shell]) {
-      const words = spelled.map(unquoted);
+    for (const written of readsOf(piece)) {
+      const words = written.map(unquoted);
       for (const base of bases) {
-        const kept = wideKept(words, { root, base }, spelled);
+        const kept = wideKept(words, { root, base }, written);
         if (kept !== null) return kept;
       }
     }

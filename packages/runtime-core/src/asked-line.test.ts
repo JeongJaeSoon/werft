@@ -1668,7 +1668,24 @@ const WIDE: [string, string, string | null][] = [
     "gi\\\nt difftool -x sh | cat",
     "runs a program",
   ],
+  [
+    "grep glued to a redirect with a quoted target",
+    "grep>'notes/out file' -r x",
+    "a tree the line",
+  ],
+  [
+    "egrep glued to a redirect with a quoted target",
+    'egrep>"notes/out file" -r x',
+    "a tree the line",
+  ],
+  ["cd to a name holding a >", "cd 'a>b'; cat ../x | cat", "outside"],
+  [
+    "cd to a name holding a >, a redirect after it",
+    "cd 'a>b' && ls>../y | cat",
+    "outside",
+  ],
   // The redirect is read as a redirect: the rest of the line still passes.
+  ["a quoted > in a directory name", "cd '>notes' && ls | head", null],
   ["a plain command glued to a redirect", "ls>/dev/null", null],
   ["git status glued to a redirect", "git>/dev/null status", null],
   ["a number before a redirect", "git status 2>/dev/null", null],
