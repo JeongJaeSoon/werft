@@ -65,6 +65,8 @@ const job = (name: string, step?: string, conclusion = "success"): Job => ({
   steps: step ? [{ name: step, conclusion }] : [],
 });
 const fullJobs = (): Job[] => [
+  // The tree the run checked out: a pull request run tests its merge.
+  job("changes", `Tested tree ${sha.tree}`),
   // Typecheck and lint: a reusing push skips its own.
   job("check (static)"),
   ...domains.map((d) => job(`integration (${d})`, "Tests of this domain")),
@@ -198,6 +200,17 @@ beforeAll(() => {
   git(origin, "add", ".");
   git(origin, "commit", "--quiet", "-m", "other");
   sha.other = git(origin, "rev-parse", "HEAD");
+  sha.tree = git(origin, "rev-parse", `${sha.merge}^{tree}`);
+  // A head with the same parent and another tree.
+  git(origin, "switch", "--quiet", "-c", "sibling", sha.base);
+  commitFile(origin, "b.ts", "b2\n", "sibling");
+  sha.siblingTree = git(origin, "rev-parse", "HEAD^{tree}");
+  // A stacked PR's run tests the head merged into its base branch, which the
+  // head does not contain.
+  git(origin, "switch", "--quiet", "-c", "stack", sha.base);
+  commitFile(origin, "s.ts", "s\n", "stack base");
+  git(origin, "merge", "--quiet", "--no-ff", "-m", "merge", "feature");
+  sha.stackTree = git(origin, "rev-parse", "HEAD^{tree}");
   git(origin, "switch", "--quiet", "feature");
   git(dir, "clone", "--quiet", origin, work);
   git(work, "fetch", "--quiet", "origin", "main");
@@ -340,6 +353,45 @@ describe("ci-reuse.sh", () => {
     hit();
     answer({ pulls: pr(sha.head, sha.other) });
     refused(run({ BEFORE_SHA: sha.merge ?? "" }, sha.other), "differs");
+  });
+
+  // A full run with these in place of its changes job.
+  const recorded = (changes: Job[]) => [
+    ...withGuides(fullJobs()).filter((j) => j.name !== "changes"),
+    ...changes,
+  ];
+  const tested = (tree?: string, conclusion = "success") =>
+    job("changes", `Tested tree ${tree}`, conclusion);
+
+  test("a run that tested another tree is not reused", () => {
+    hit();
+    expect(sha.tree).not.toBe(sha.siblingTree);
+    answer({ jobs: { jobs: recorded([tested(sha.siblingTree)]) } });
+    refused(run(), `tested tree ${sha.siblingTree?.slice(0, 12)}`);
+  });
+
+  test("a stacked PR's run tested the merge into its base, not this tree", () => {
+    hit();
+    expect(sha.stackTree).not.toBe(sha.tree);
+    answer({ jobs: { jobs: recorded([tested(sha.stackTree)]) } });
+    refused(run(), `tested tree ${sha.stackTree?.slice(0, 12)}`);
+  });
+
+  test("a run with no record of its tested tree is not reused", () => {
+    for (const changes of [
+      [],
+      [job("changes")],
+      [tested(sha.tree, "skipped")],
+      [{ ...tested(sha.tree), conclusion: "failure" }],
+      [job("changes", "Tested tree")],
+      [job("changes", `Tested tree ${sha.tree?.slice(0, 12)}`)],
+      [tested(sha.tree), tested(sha.tree)],
+      [job("static", `Tested tree ${sha.tree}`)],
+    ]) {
+      hit();
+      answer({ jobs: { jobs: recorded(changes) } });
+      refused(run(), "no record of the tree it tested");
+    }
   });
 
   test("a push of more than one commit runs everything", () => {

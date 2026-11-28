@@ -2,11 +2,11 @@
 # Whether a main push may reuse the pull request CI run that already tested its
 # exact tree, instead of running the same suites a second time.
 #
-# A squash merge of a branch that already contained main's previous tip has
-# the branch head's tree. The PR run of that head tested the merge of the head
-# into a main tip at least as old as that previous tip (main is linear), which
-# is then the head's tree too. So the push's tree was tested, file for file.
-# A branch merged behind main gets a tree nobody tested, and runs everything.
+# A pull request run tests its head merged into its base as the base was
+# then, and its changes job records that tree in a step name
+# (`Tested tree <sha>`). A push reuses the run only when the recorded tree is
+# the pushed one, file for file. A stacked PR's run tested the merge into
+# another branch; a run without the record, or with another tree, is no proof.
 #
 # Reuse is all or nothing for the static checks, the integration domains, the
 # product scenarios and the executable guides, which share the plan's flags. helm-chart,
@@ -22,7 +22,8 @@
 #   reused       the URL of the PR run reused, empty when nothing is
 #   helm k8s sdk_pack demo ui_pack   true when that job's PR result is reused
 # and one line on stderr saying why. Any doubt (a lookup that fails, a push of
-# more than one commit, a PR not found, a tree that differs) prints an empty
+# more than one commit, a PR not found, a tree that differs or has no record)
+# prints an empty
 # `reused` and exits 0: falling back to the full plan is always safe. A
 # malformed input exits 2.
 #
@@ -97,6 +98,17 @@ read -r run_id run_url <<<"$run"
 jobs=$(gh api --paginate "repos/${GH_REPO}/actions/runs/${run_id}/jobs?filter=latest&per_page=100" \
   --jq '.jobs[] | {name, conclusion, steps: [.steps[]? | {name, conclusion}]}' | jq -s .) \
   || none "could not read the jobs of run ${run_id}"
+
+tested=$(jq -r '[.[] | select(.name == "changes")] as $changes
+  | [$changes[].steps[] | select(.conclusion == "success"
+      and (.name | test("^Tested tree [0-9a-f]{40}$")))] as $records
+  | if ($changes | length) == 1 and $changes[0].conclusion == "success"
+      and ($records | length) == 1
+    then $records[0].name | ltrimstr("Tested tree ") else "" end' <<<"$jobs") \
+  || none "could not read the tree run ${run_id} tested"
+[ -n "$tested" ] || none "run ${run_id} has no record of the tree it tested"
+[ "$tested" = "$(git rev-parse 'HEAD^{tree}')" ] \
+  || none "run ${run_id} tested tree ${tested::12}, not this push's tree"
 
 # step_passed JOB STEP: that job's latest attempt ran STEP and it passed.
 step_passed() {
