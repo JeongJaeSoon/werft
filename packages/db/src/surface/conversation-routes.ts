@@ -85,9 +85,9 @@ const handedInput = (route: PendingConversationRoute) => sql`
       AND key = ${route.turnId})`;
 
 /**
- * The task's thread while it is an open task of the turn's own conversation
- * (G3); null otherwise. In a transaction the session row is held against a
- * close until it ends.
+ * The task's thread while it is an open task of the turn's own conversation;
+ * null otherwise. In a transaction the session row is held against a close
+ * until it ends.
  */
 async function openTaskThread(
   executor: Database,
