@@ -398,11 +398,11 @@ export async function werftBotUserIds(
 const teamBots = alias(slackInstallations, "team_bots");
 
 /**
- * The agent a Slack event's app and team name now (design A.7): the
- * install, its active identity and the agent, read in one statement so a
- * revoke committing between reads cannot pair a revoked install with a live
- * identity. An event that waited in the inbox while its identity or install
- * was revoked resolves to a drop.
+ * The agent a Slack event's app and team name now: the install, its active
+ * identity and the agent, read in one statement so a revoke committing between
+ * reads cannot pair a revoked install with a live identity. An event that
+ * waited in the inbox while its identity or install was revoked resolves to a
+ * drop.
  */
 export async function resolveSlackEventAgent(
   db: Database,

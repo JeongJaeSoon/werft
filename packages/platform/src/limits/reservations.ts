@@ -1,3 +1,4 @@
+import type { SessionRefusedLimit } from "@werft-ai/contracts";
 import { budgetExceeded, type SessionBudget } from "./installation-limits.ts";
 import {
   type PriceSource,
@@ -61,10 +62,13 @@ export type ExchangeBudget = SessionBudget & { unknownPriceTokens: number };
  * for such a model, stay under `unknownPriceTokens`. A session with
  * none of either is never refused by it. An unmetered session's calls are
  * not of unknown price: its connection declared them free.
+ *
+ * A refusal names the limit: `spend` when the cost or token limit is
+ * passed, whatever the unknown tokens are.
  */
 export function admitsReservations(
   budget: ExchangeBudget,
-): (held: HeldSpend) => boolean {
+): (held: HeldSpend) => true | SessionRefusedLimit {
   return (held) => {
     let costUsd = held.costUsd;
     let providerTokens = held.providerTokens;
@@ -78,9 +82,9 @@ export function admitsReservations(
       }
       providerTokens += tokens;
     }
-    return (
-      !budgetExceeded({ costUsd, providerTokens }, budget) &&
-      unknownPriceTokens < budget.unknownPriceTokens
-    );
+    if (budgetExceeded({ costUsd, providerTokens }, budget)) return "spend";
+    return unknownPriceTokens < budget.unknownPriceTokens
+      ? true
+      : "unknown_price_tokens";
   };
 }

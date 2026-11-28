@@ -18,11 +18,11 @@ const FOCUS_OUTLINE =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
 
 /*
- * Console v35 links: `hover` is the standalone link (a name in a list, a
- * "view all"), `always` the link inside a sentence, which keeps the text's
- * weight. `variant="table"` is a row's name link: no underline until hover,
- * and it underlines on keyboard focus too. `variant="more"` is a section's
- * "view all": 13px with a trailing 14px arrow (console v4 `.link` L207, L534).
+ * Links: `hover` is the standalone link (a name in a list, a "view all"),
+ * `always` the link inside a sentence, which keeps the text's weight.
+ * `variant="table"` is a row's name link: no underline until hover, and it
+ * underlines on keyboard focus too. `variant="more"` is a section's "view all":
+ * 13px with a trailing 14px arrow.
  */
 export const linkVariants = cva(
   `text-link underline-offset-2 ${FOCUS_OUTLINE}`,

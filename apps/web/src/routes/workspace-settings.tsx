@@ -39,8 +39,8 @@ import { useI18n } from "../i18n/i18n.tsx";
 export const AUDIT_RETENTION_MIN_DAYS = 30;
 export const AUDIT_RETENTION_MAX_DAYS = 3650;
 
-// GitHub-style settings (V4-SETTINGS-LAYOUT A): one column of sections, each
-// a title over a rule, labels above their fields and help under them.
+// GitHub-style settings: one column of sections, each a title over a rule,
+// labels above their fields and help under them.
 export const SECTIONS = "flex flex-col gap-[var(--werft-space-section)]";
 const ICON = "size-3.5 shrink-0";
 export const SETTINGS_CARD = "flex flex-col gap-4";
@@ -188,10 +188,9 @@ function ReadOnlySettings() {
 }
 
 /**
- * How long refused and allowed decisions are kept. Only an owner changes it;
- * a value outside the server's bounds is refused here, before the request.
- * The mockup's output retention (7/30/90 days) has no API yet;
- * this card is the audit retention, a different value.
+ * How long refused and allowed decisions are kept. Only an owner changes it; a
+ * value outside the server's bounds is refused here, before the request. This
+ * card is the audit retention.
  */
 function AuditRetention({ onOutcome }: { readonly onOutcome: OnOutcome }) {
   const { t } = useI18n();

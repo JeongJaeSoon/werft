@@ -10,9 +10,9 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
- * What a conversation decision reads (design 9-3), from the rows that own
- * each part, read again for every decision. A channel's kind and listening
- * are its binding's: the newest of the agent's bindings for that channel.
+ * What a conversation decision reads, from the rows that own each part, read
+ * again for every decision. A channel's kind and listening are its binding's:
+ * the newest of the agent's bindings for that channel.
  */
 export function createPostgresConversationAccess(
   db: Database,

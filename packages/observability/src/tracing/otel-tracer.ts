@@ -124,7 +124,7 @@ class WorkspaceBatchExporter implements SpanExporter {
   }
 
   private exporterFor(workspaceId: string | undefined): SpanExporter {
-    // Tenant headers win over the shared ones, as the design's precedence says.
+    // Tenant headers win over the shared ones.
     const headers = { ...this.baseHeaders, ...this.tenantHeaders(workspaceId) };
     const key = JSON.stringify(Object.entries(headers).sort());
     let exporter = this.exporters.get(key);

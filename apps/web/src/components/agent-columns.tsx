@@ -41,8 +41,8 @@ export function AgentSlug({ slug }: { readonly slug: string }) {
   );
 }
 
-// The runtime kind is data (G2): its values come from the contract, and the
-// engine's brand name reads the same in every locale.
+// The runtime kind is data: its values come from the contract, and the engine's
+// brand name reads the same in every locale.
 const [claudeRuntime, codexRuntime, piRuntime] = RUNTIME_KIND_VALUES;
 const ENGINE = {
   [claudeRuntime]: { label: "Claude", variant: "amber" },

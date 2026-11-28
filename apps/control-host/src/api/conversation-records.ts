@@ -11,9 +11,9 @@ import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 
-// An admin's delete of one channel conversation's records (C8). There is no
-// route: whoever can run a command in the API container runs it, naming the
-// workspace owner or admin it is done for.
+// An admin's delete of one channel conversation's records. There is no route:
+// whoever can run a command in the API container runs it, naming the workspace
+// owner or admin it is done for.
 
 export const CONVERSATION_RECORDS_EXIT = {
   ok: 0,

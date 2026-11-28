@@ -676,6 +676,7 @@ export function createSessionService(deps: {
       github_policy_source,
       holds_execution,
       budget_account_refused,
+      session_limit_refused,
       ...detail
     } = record;
     const spend = { costUsd: cost_usd, providerTokens: provider_tokens };
@@ -724,6 +725,18 @@ export function createSessionService(deps: {
                   ? "The requester's monthly budget account refused a model call"
                   : "The agent team's monthly budget account refused a model call",
               budget_owner: budget_account_refused,
+            }) ??
+        // A call its own limit refused at its open, with what is stored
+        // still under it: the reserve tipped it over.
+        (session_limit_refused === null
+          ? null
+          : {
+              code: "BUDGET_EXCEEDED",
+              reason:
+                session_limit_refused === "unknown_price_tokens"
+                  ? "The session's tokens of unknown price reached their limit, so a model call was refused"
+                  : "With a model call's expected usage the session would pass its cost or token limit, so the call was refused",
+              session_limit: session_limit_refused,
             }),
       runtime: runtimeFor(spec),
     };

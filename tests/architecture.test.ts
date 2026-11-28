@@ -1245,6 +1245,251 @@ async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
 }
 
 /**
+ * L1: the layers point one way. Wache (the always-on layer) may use Kiel (the
+ * session runtime); a Kiel domain never imports a Wache domain, through its
+ * ports/ and index.ts included, in contracts, platform or db. Which folder is
+ * which comes from the domain table of docs/architecture/modules.md: Kiel is
+ * every folder whose module is Kiel, Wache every folder whose module is
+ * Wache. Left out of the judgement: the side modules (Kollegium, Musterrolle,
+ * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
+ * (github, usage), whose files belong to more than one module; and the shared
+ * folders (공용). A Kiel file counts against every Wache file it loads by
+ * path (relative, in any of the three packages, or a package subpath) and
+ * every Wache file that declares a module export it names, as TypeScript
+ * resolves the name through imports, package entries (`@werft-ai/platform`),
+ * re-exports, namespaces and destructuring; a name TypeScript cannot resolve
+ * (the member of an untyped require(), an import() of a wrapped path) is not
+ * seen. An import() or require() whose path is not a literal counts as
+ * "(computed specifier)", since nothing here can tell where it goes. Returns "<file> -> <target>" pairs from the
+ * repository root, tests excluded.
+ */
+export async function kielToWacheImports(repo: string): Promise<string[]> {
+  const modules = mapDomainModules(
+    await readFile(join(repo, "docs", "architecture", "modules.md"), "utf8"),
+  );
+  const named = new Set(modules.values());
+  if (!named.has("Kiel") || !named.has("Wache"))
+    throw new Error(
+      "docs/architecture/modules.md: the domain table names no Kiel or no Wache folder",
+    );
+  const layers = ["contracts", "platform", "db"];
+  const entries = new Map<string, string>();
+  for (const layer of layers) {
+    const dir = join(repo, "packages", layer);
+    if (!existsSync(join(dir, "package.json"))) continue;
+    const { name, exports } = JSON.parse(
+      await readFile(join(dir, "package.json"), "utf8"),
+    ) as { name?: string; exports?: Record<string, unknown> };
+    for (const [subpath, target] of Object.entries(exports ?? {}))
+      if (name && typeof target === "string")
+        entries.set(posix.join(name, subpath), join(dir, target));
+  }
+  const kiel: string[] = [];
+  for (const layer of layers) {
+    const src = join(repo, "packages", layer, "src");
+    for (const file of await productSourcesIn(src)) {
+      const [domain, ...rest] = slashed(relative(src, file)).split("/");
+      if (rest.length > 0 && modules.get(domain ?? "") === "Kiel")
+        kiel.push(file);
+    }
+  }
+  const wache = (target: string) => {
+    const path = slashed(relative(repo, target));
+    const domain = /^packages\/(?:contracts|platform|db)\/src\/([^/]+)\/./.exec(
+      path,
+    )?.[1];
+    return domain && modules.get(domain) === "Wache" ? path : undefined;
+  };
+  // The package entries resolve to their sources, so the answer does not
+  // depend on node_modules.
+  const options: ts.CompilerOptions = {
+    target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    moduleDetection: ts.ModuleDetectionKind.Force,
+    allowImportingTsExtensions: true,
+    jsx: ts.JsxEmit.Preserve,
+    noEmit: true,
+    skipLibCheck: true,
+    types: [],
+    paths: Object.fromEntries(
+      [...entries].map(([specifier, file]) => [specifier, [file]]),
+    ),
+  };
+  const program = ts.createProgram(kiel, options);
+  const checker = program.getTypeChecker();
+  // A loader is the global require or module.require, not a local or a method.
+  const isLoader = (callee: ts.Expression): boolean => {
+    const inner = unwrapped(callee);
+    if (!inner) return false;
+    if (inner.kind === ts.SyntaxKind.ImportKeyword) return true;
+    const ambient = (node: ts.Node) =>
+      !checker
+        .getSymbolAtLocation(node)
+        ?.declarations?.some((d) => !d.getSourceFile().isDeclarationFile);
+    if (ts.isIdentifier(inner))
+      return inner.text === "require" && ambient(inner);
+    const owner =
+      ts.isPropertyAccessExpression(inner) ||
+      ts.isElementAccessExpression(inner)
+        ? inner.expression
+        : undefined;
+    const member = ts.isPropertyAccessExpression(inner)
+      ? inner.name.text
+      : ts.isElementAccessExpression(inner) &&
+          ts.isStringLiteralLike(inner.argumentExpression)
+        ? inner.argumentExpression.text
+        : undefined;
+    return (
+      member === "require" &&
+      !!owner &&
+      ts.isIdentifier(owner) &&
+      owner.text === "module" &&
+      ambient(owner)
+    );
+  };
+  const found = new Set<string>();
+  for (const file of kiel) {
+    const from = slashed(relative(repo, file));
+    const source = program.getSourceFile(file);
+    if (!source) continue;
+    const targets: string[] = [];
+    const load = (specifier: string) => {
+      const target = ts.resolveModuleName(specifier, file, options, ts.sys)
+        .resolvedModule?.resolvedFileName;
+      if (target) targets.push(target);
+    };
+    const declared = (symbol: ts.Symbol | undefined) => {
+      const resolved =
+        symbol && symbol.flags & ts.SymbolFlags.Alias
+          ? checker.getAliasedSymbol(symbol)
+          : symbol;
+      for (const declaration of resolved?.declarations ?? [])
+        if (isModuleExport(declaration))
+          targets.push(declaration.getSourceFile().fileName);
+    };
+    walk(source, (node) => {
+      if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier &&
+        ts.isStringLiteral(node.moduleSpecifier)
+      )
+        load(node.moduleSpecifier.text);
+      if (
+        ts.isExternalModuleReference(node) &&
+        ts.isStringLiteral(node.expression)
+      )
+        load(node.expression.text);
+      if (
+        ts.isImportTypeNode(node) &&
+        ts.isLiteralTypeNode(node.argument) &&
+        ts.isStringLiteral(node.argument.literal)
+      )
+        load(node.argument.literal.text);
+      if (ts.isCallExpression(node) && isLoader(node.expression)) {
+        const first = unwrapped(node.arguments[0]);
+        if (first && ts.isStringLiteralLike(first)) load(first.text);
+        else found.add(`${from} -> (computed specifier)`);
+      }
+      if (ts.isIdentifier(node) || ts.isStringLiteralLike(node))
+        declared(checker.getSymbolAtLocation(node));
+      // const { a } = m and ({ a } = m): a names m's export, not a local.
+      if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+        const key = propertyKey(node.propertyName ?? node.name);
+        if (key && !node.dotDotDotToken)
+          declared(checker.getTypeAtLocation(node.parent).getProperty(key));
+      }
+      if (
+        (ts.isPropertyAssignment(node) ||
+          ts.isShorthandPropertyAssignment(node)) &&
+        ts.isObjectLiteralExpression(node.parent) &&
+        ts.isBinaryExpression(node.parent.parent) &&
+        node.parent.parent.left === node.parent &&
+        node.parent.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      ) {
+        const key = propertyKey(node.name);
+        if (key)
+          declared(
+            checker
+              .getTypeAtLocation(node.parent.parent.right)
+              .getProperty(key),
+          );
+      }
+    });
+    for (const target of targets) {
+      const path = wache(target);
+      if (path) found.add(`${from} -> ${path}`);
+    }
+  }
+  return [...found].sort();
+}
+
+function propertyKey(name: ts.Node): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
+  if (
+    ts.isComputedPropertyName(name) &&
+    ts.isStringLiteralLike(name.expression)
+  )
+    return name.expression.text;
+  return undefined;
+}
+
+/**
+ * A module, or a declaration at the top of one, binding patterns included:
+ * what an import can name. A file with no import or export of its own (a
+ * declaration file of globals) is no module, and `declare module "x"` adds
+ * to x without being where an import of x leads.
+ */
+function isModuleExport(declaration: ts.Node): boolean {
+  const file = declaration.getSourceFile();
+  if (!ts.isExternalModule(file)) return false;
+  if (ts.isSourceFile(declaration)) return true;
+  if (
+    ts.isModuleDeclaration(declaration) &&
+    ts.isStringLiteral(declaration.name)
+  )
+    return false;
+  let node: ts.Node = declaration;
+  while (
+    ts.isBindingElement(node) ||
+    ts.isObjectBindingPattern(node) ||
+    ts.isArrayBindingPattern(node)
+  )
+    node = node.parent;
+  if (ts.isVariableDeclaration(node)) node = node.parent.parent;
+  return ts.isSourceFile(node.parent);
+}
+
+function unwrapped(node: ts.Expression | undefined): ts.Expression | undefined {
+  let inner = node;
+  while (
+    inner &&
+    (ts.isParenthesizedExpression(inner) ||
+      ts.isAsExpression(inner) ||
+      ts.isSatisfiesExpression(inner) ||
+      ts.isNonNullExpression(inner) ||
+      ts.isTypeAssertionExpression(inner))
+  )
+    inner = inner.expression;
+  return inner;
+}
+
+/** The module of each domain folder, as the map's domain table gives it. */
+export function mapDomainModules(markdown: string): Map<string, string> {
+  const table =
+    /<!-- domains:begin -->\n([\s\S]*?)<!-- domains:end -->/.exec(
+      markdown.replace(/\r\n?/g, "\n"),
+    )?.[1] ?? "";
+  const modules = new Map<string, string>();
+  for (const line of table.split("\n")) {
+    const cells = line.split("|").map((cell) => cell.trim());
+    const name = /^`([^`]+)`$/.exec(cells[1] ?? "")?.[1];
+    if (name && cells[2]) modules.set(name, cells[2]);
+  }
+  return modules;
+}
+
+/**
  * Product files directly under packages/db/src that `listed` does not name,
  * and listed ones that are gone, as paths from the repository root.
  */
@@ -3748,6 +3993,211 @@ describe("architecture", () => {
       "packages/db/src/alpha/store.ts -> beta/inner.ts",
       "ports/shared.ts -> beta/policy.ts",
     ]);
+  });
+
+  test("L1: no Kiel domain imports a Wache domain in contracts, platform or db, and the pairs only shrink", async () => {
+    expect(
+      baselineRatchet(
+        "L1",
+        tally(await kielToWacheImports(root)),
+        baselineCounts("kielToWacheImports"),
+      ),
+    ).toEqual([]);
+    // TypeScript resolves every name in a few hundred files.
+  }, 60_000);
+
+  test("L1 catches a Kiel domain importing a Wache domain's internals, ports/ or index.ts, in each layer, across packages, through a package entry and by a computed path, and leaves Wache to Kiel, side modules, 걸침, shared folders and tests alone", async () => {
+    const map = [
+      "<!-- domains:begin -->",
+      "| 도메인 폴더 | 모듈 | 있는 코드 층 | 비고 |",
+      "| --- | --- | --- | --- |",
+      "| `sessions` | Kiel | contracts · platform · db |  |",
+      "| `access-control` | Musterrolle | db |  |",
+      "| `conversations` | Wache | platform · db |  |",
+      "| `surface` | Wache | contracts |  |",
+      "| `github` | 걸침 | db |  |",
+      "| `ports` | 공용 | platform |  |",
+      "<!-- domains:end -->",
+      "",
+    ].join("\r\n");
+    expect(
+      await inFixture(
+        {
+          "docs/architecture/modules.md": map,
+          "packages/contracts/src/sessions/session.ts":
+            'import "../surface/binding.ts";',
+          "packages/contracts/src/surface/binding.ts": stub,
+          [platformFile("sessions/service.ts")]: [
+            'import "../conversations/ports/store.ts";',
+            'import "../conversations/index.ts";',
+            'import "../ports/shared.ts";',
+          ].join("\n"),
+          [platformFile("sessions/service.test.ts")]:
+            'import "../conversations/inner.ts";',
+          [platformFile("conversations/ports/store.ts")]: stub,
+          [platformFile("conversations/inner.ts")]:
+            'import "../sessions/service.ts";',
+          "packages/db/src/sessions/store.ts": [
+            'import "../conversations/inner.ts";',
+            'import type { T } from "../conversations/inner.ts";',
+          ].join("\n"),
+          "packages/db/src/conversations/inner.ts": stub,
+          "packages/db/src/access-control/rules.ts":
+            'import "../conversations/inner.ts";',
+          "packages/db/src/github/settings.ts":
+            'import "../conversations/inner.ts";',
+          "packages/db/src/top.ts": 'import "./conversations/inner.ts";',
+          "packages/platform/package.json": JSON.stringify({
+            name: "@werft-ai/platform",
+            exports: {
+              ".": "./src/index.ts",
+              "./heading": "./src/heading.ts",
+              "./forwarded": "./src/forwarded.ts",
+            },
+          }),
+          "packages/contracts/package.json": JSON.stringify({
+            name: "@werft-ai/contracts",
+            exports: { ".": "./src/index.ts" },
+          }),
+          "packages/contracts/src/index.ts":
+            'export { card } from "./surface/card.ts";',
+          "packages/contracts/src/surface/card.ts": "export const card = 1;",
+          // The star comes first; the explicit export still wins.
+          [platformFile("index.ts")]: [
+            'export * from "./ports/shared.ts";',
+            'export { sourceOf } from "./conversations/index.ts";',
+            'export { card } from "@werft-ai/contracts";',
+            'export { bound } from "./conversations/bound.ts";',
+          ].join("\n"),
+          [platformFile("heading.ts")]:
+            'export { default } from "./conversations/heading.ts";',
+          [platformFile("conversations/heading.ts")]:
+            "export default function heading() {}",
+          [platformFile("conversations/index.ts")]:
+            'export { sourceOf } from "./source.ts";',
+          [platformFile("conversations/source.ts")]:
+            "export function sourceOf() {}",
+          [platformFile("ports/shared.ts")]: [
+            'import "../conversations/inner.ts";',
+            "export const shared = 1;",
+            "export const sourceOf = 2;",
+          ].join("\n"),
+          "packages/db/src/sessions/entry.ts":
+            'import { shared, sourceOf } from "@werft-ai/platform";',
+          "packages/db/src/sessions/card.ts":
+            'import { card } from "@werft-ai/platform";',
+          "packages/db/src/sessions/heading.ts":
+            'import heading from "@werft-ai/platform/heading";',
+          "packages/db/src/sessions/space.ts": [
+            'import * as platform from "@werft-ai/platform";',
+            "platform.sourceOf();",
+          ].join("\n"),
+          "packages/db/src/sessions/destructured.ts":
+            'const { sourceOf } = await import("@werft-ai/platform");',
+          "packages/db/src/sessions/typeof.ts":
+            'type Source = typeof import("@werft-ai/platform").sourceOf;',
+          "packages/db/src/sessions/stored.ts": [
+            'const loaded = await import("@werft-ai/platform");',
+            "loaded.sourceOf();",
+          ].join("\n"),
+          "packages/db/src/sessions/indexed.ts": [
+            'import * as platform from "@werft-ai/platform";',
+            'platform["sourceOf"]();',
+          ].join("\n"),
+          "packages/db/src/sessions/unpacked.ts": [
+            'import * as platform from "@werft-ai/platform";',
+            "const { sourceOf } = platform;",
+          ].join("\n"),
+          // A parameter named like the namespace is not the package.
+          "packages/db/src/sessions/shadowed.ts": [
+            'import * as platform from "@werft-ai/platform";',
+            "export const run = (platform: { sourceOf(): void }) => platform.sourceOf();",
+            "platform.shared;",
+          ].join("\n"),
+          "packages/db/src/sessions/forwarded.ts":
+            'import forwarded from "@werft-ai/platform/forwarded";',
+          [platformFile("forwarded.ts")]: [
+            'import { sourceOf } from "./conversations/index.ts";',
+            "export default sourceOf;",
+          ].join("\n"),
+          // Each file is a module: the two `loaded` do not merge.
+          "packages/db/src/sessions/stored-twice.ts": [
+            'const loaded = await import("@werft-ai/contracts");',
+            "loaded.card;",
+          ].join("\n"),
+          "packages/db/src/sessions/quoted.ts": [
+            'import * as platform from "@werft-ai/platform";',
+            'const { "sourceOf": quoted } = platform;',
+          ].join("\n"),
+          "packages/db/src/sessions/assigned.ts": [
+            'import * as platform from "@werft-ai/platform";',
+            "let late: unknown;",
+            "({ sourceOf: late } = platform);",
+          ].join("\n"),
+          [platformFile("conversations/bound.ts")]:
+            "export const { bound } = { bound: 1 };",
+          "packages/db/src/sessions/bound.ts":
+            'import { bound } from "@werft-ai/platform";',
+          // A method or a parameter named require loads nothing.
+          "packages/db/src/sessions/registry.ts": [
+            "export const pick = (registry: { require(kind: string): void }, kind: string) => registry.require(kind);",
+            'export const local = (require: (path: string) => void) => require("../conversations/inner.ts");',
+          ].join("\n"),
+          "packages/db/src/sessions/js.ts": [
+            'import "../conversations/inner.js";',
+            'import "../conversations/missing.ts";',
+          ].join("\n"),
+          "packages/db/src/sessions/paren.ts":
+            '(require)("../conversations/inner.ts");',
+          "packages/db/src/sessions/reach.ts":
+            'import "../../../platform/src/conversations/inner.ts";',
+          "packages/db/src/sessions/lazy.ts": [
+            'const name = "../conversations/inner.ts";',
+            "await import(name);",
+            'module.require("../surface/inner.ts");',
+          ].join("\n"),
+          "packages/db/src/sessions/typed.ts":
+            'import type { T } from "../conversations/typed.ts";',
+          "packages/db/src/conversations/typed.ts": stub,
+          "packages/db/src/surface/inner.ts": stub,
+        },
+        kielToWacheImports,
+      ),
+    ).toEqual([
+      "packages/contracts/src/sessions/session.ts -> packages/contracts/src/surface/binding.ts",
+      "packages/db/src/sessions/assigned.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/bound.ts -> packages/platform/src/conversations/bound.ts",
+      "packages/db/src/sessions/card.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/destructured.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/entry.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/forwarded.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/heading.ts -> packages/platform/src/conversations/heading.ts",
+      "packages/db/src/sessions/indexed.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/js.ts -> packages/db/src/conversations/inner.ts",
+      "packages/db/src/sessions/lazy.ts -> (computed specifier)",
+      "packages/db/src/sessions/lazy.ts -> packages/db/src/surface/inner.ts",
+      "packages/db/src/sessions/paren.ts -> packages/db/src/conversations/inner.ts",
+      "packages/db/src/sessions/quoted.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/reach.ts -> packages/platform/src/conversations/inner.ts",
+      "packages/db/src/sessions/space.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts",
+      "packages/db/src/sessions/stored-twice.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/stored.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/typed.ts -> packages/db/src/conversations/typed.ts",
+      "packages/db/src/sessions/typeof.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/unpacked.ts -> packages/platform/src/conversations/source.ts",
+      "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/index.ts",
+      "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/ports/store.ts",
+    ]);
+  });
+
+  test("L1 refuses a map whose domain table it cannot read", async () => {
+    await expect(
+      inFixture(
+        { "docs/architecture/modules.md": "# 모듈 지도\n" },
+        kielToWacheImports,
+      ),
+    ).rejects.toThrow("names no Kiel or no Wache folder");
   });
 
   test("only the product source files tests/architecture.baseline.ts lists sit directly under packages/db/src, where A2 does not read", async () => {

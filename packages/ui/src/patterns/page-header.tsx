@@ -66,8 +66,8 @@ const STACK = {
 } as const;
 
 /**
- * The head of a console page (console v35): a 20/28 title, a 13/20
- * description, actions on the right, no divider, 24px above the content.
+ * The head of a console page: a 20/28 title, a 13/20 description, actions on
+ * the right, no divider, 24px above the content.
  */
 export function PageHeader({
   title,

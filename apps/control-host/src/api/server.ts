@@ -109,6 +109,7 @@ import {
   reconcileRetiredCatalogDrafts,
   recordBudgetAccountRefusal,
   recordEgressDenial,
+  recordSessionLimitRefusal,
   slackAppKind,
   tellConversationTurnQueue,
   workspaceRepositoryCeiling,
@@ -1874,6 +1875,8 @@ const authorizerListener =
               budgetOf: (call) => budgetChoiceOfCall(db, call),
               recordAccountRefusal: (refusal) =>
                 recordBudgetAccountRefusal(db, refusal),
+              recordSessionRefusal: (refusal) =>
+                recordSessionLimitRefusal(db, refusal),
               ...(githubMcpGrantKey === null
                 ? {}
                 : {

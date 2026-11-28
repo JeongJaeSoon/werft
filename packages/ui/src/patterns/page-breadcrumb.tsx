@@ -18,9 +18,9 @@ export interface PageBreadcrumbProps {
 }
 
 /**
- * Where a page sits, on the line above its title (`PageHeader`'s
- * `breadcrumb`): the way back is a crumb, not a button, so the head's
- * actions stay the page's own (V4-PAGE-FRAME).
+ * Where a page sits, on the line above its title (`PageHeader`'s `breadcrumb`):
+ * the way back is a crumb, not a button, so the head's actions stay the page's
+ * own.
  */
 export function PageBreadcrumb({
   label,

@@ -37,6 +37,7 @@ function turn(
     ended_at: "2026-11-25T10:00:09.000Z",
     state: "decided",
     limit: null,
+    refusal: null,
     requester: { kind: "slack_user" },
     decision: "reply",
     models: ["claude-sonnet-5"],
@@ -117,6 +118,67 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(second.textContent).toContain("아직 끝나지 않음");
     expect(second.textContent).toContain("집계 전 호출 2건");
     expect(within(second).queryAllByRole("link")).toEqual([]);
+  });
+
+  test("a turn its budget refused says why in one line", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner], next_cursor: null })),
+      [`GET ${TURNS}`]: () =>
+        json(200, {
+          items: [
+            turn(1, {
+              state: "no_decision",
+              decision: null,
+              refusal: "unknown_price_tokens",
+              models: [],
+            }),
+            turn(2, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              models: [],
+            }),
+            turn(3, { state: "no_decision", decision: null, models: [] }),
+            turn(4, {
+              state: "no_decision",
+              decision: null,
+              limit: { reached: "time_limit", by: "server" },
+              refusal: "unknown_price_tokens",
+              models: [],
+            }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await table();
+    const rows = await waitFor(() => {
+      const found = within(list).getAllByRole("row").slice(1);
+      expect(found.length).toBe(4);
+      return found;
+    });
+    const [unknown, budget, plain, both] = rows as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    // A refused call the runner did not end in time: the limit that ended
+    // the turn and the refusal behind it both show.
+    expect(both.textContent).toContain("시간 한도에 닿음 (서버)");
+    expect(both.textContent).toContain(
+      "단가 미상 모델 사용량이 이번 달 상한에 닿아 모델을 부르지 못함",
+    );
+    expect(unknown.textContent).toContain(
+      "단가 미상 모델 사용량이 이번 달 상한에 닿아 모델을 부르지 못함",
+    );
+    expect(budget.textContent).toContain(
+      "이번 달 예산 한도에 닿아 모델을 부르지 못함",
+    );
+    expect(plain.textContent).toContain("결정 없이 끝남");
+    expect(plain.textContent).not.toContain("모델을 부르지 못함");
   });
 
   test("a requester kind this release does not know keeps its row, the requester unknown", async () => {

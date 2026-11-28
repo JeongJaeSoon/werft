@@ -89,7 +89,7 @@ export function SegmentedControl({
     return () => watch.disconnect();
   }, [value]);
   const group = (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend; v4 names the group with aria-label.
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend; the group is named with aria-label.
     <div
       role="group"
       data-slot="segmented-control"

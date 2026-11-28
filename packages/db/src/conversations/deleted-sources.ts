@@ -127,7 +127,10 @@ export async function lockedDeletedSource(
       };
 }
 
-/** One message a model call read, as check spot ② sees it. */
+/**
+ * One message a model call read, as the check before a result is written sees
+ * it.
+ */
 export type ReadMessage = {
   ts: string;
   /** Its edit mark as the call read it (marked_at); null for none. */
@@ -157,16 +160,16 @@ export type ReadChanges = {
 };
 
 /**
- * Check spot ② (a1/J6): what became of the messages of one channel a model
- * call read, right before its result is written. Each message's mark lock is
- * taken first, in lockedDeletedSource's order, and held to the end of the
- * caller's transaction: a delete or an edit under way is waited for and
- * seen, and one that comes later finds the result written. A buffered
- * message was edited when its row's text is no longer the text read, or
- * its edit mark is not the one read (an edit Slack gave with no text); a
- * message whose text is kept nowhere (never buffered, or its row went
- * without a delete) when it has an edit mark at all. Every write of a result a call made from Slack messages (a
- * judgment record, a summary line) asks this.
+ * What became of the messages of one channel a model call read, right before
+ * its result is written. Each message's mark lock is taken first, in
+ * lockedDeletedSource's order, and held to the end of the caller's transaction:
+ * a delete or an edit under way is waited for and seen, and one that comes
+ * later finds the result written. A buffered message was edited when its row's
+ * text is no longer the text read, or its edit mark is not the one read (an
+ * edit Slack gave with no text); a message whose text is kept nowhere (never
+ * buffered, or its row went without a delete) when it has an edit mark at all.
+ * Every write of a result a call made from Slack messages (a judgment record, a
+ * summary line) asks this.
  */
 /**
  * Waits out every delete and edit mark of the channel in progress and

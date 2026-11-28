@@ -20,7 +20,7 @@ import {
 } from "./conversation-judgments.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
-/** How long an unmentioned message stays in the judgment buffer (decision 24). */
+/** How long an unmentioned message stays in the judgment buffer. */
 export const JUDGMENT_BUFFER_TTL_MS = 10 * 60_000;
 
 /** One Slack channel in one workspace, with what else names the row. */

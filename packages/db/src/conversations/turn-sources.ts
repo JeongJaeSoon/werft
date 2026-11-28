@@ -84,8 +84,8 @@ export async function newTurnSources(
     sessionId: string;
     slackMessage: SlackMessageRef | null;
     /**
-     * The sources a conversation turn hands on with the message (v1-b/E4):
-     * its direct ones stay direct, its inherited ones inherited.
+     * The sources a conversation turn hands on with the message: its direct
+     * ones stay direct, its inherited ones inherited.
      */
     carried?: StoredSourceSet | null;
   },

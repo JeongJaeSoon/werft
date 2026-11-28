@@ -40,10 +40,9 @@ const isApprovalBasis = (basis: ToolAuditBasis): boolean =>
  * orders two appends of one session, so the checks below cannot race.
  *
  * Everything about who asked is read here, from the database; a report
- * contributes only the call, the tool, the hash of its redacted input, and
- * the judgment it saw. An approval it claims is checked against the request
- * row (design 7.3.1) and written as `unknown/approval_unverified` when it
- * does not hold.
+ * contributes only the call, the tool, the hash of its redacted input, and the
+ * judgment it saw. An approval it claims is checked against the request row and
+ * written as `unknown/approval_unverified` when it does not hold.
  */
 export async function insertToolCallAudits(
   tx: Database,

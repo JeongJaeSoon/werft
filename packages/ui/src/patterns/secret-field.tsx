@@ -24,8 +24,8 @@ export type SecretFieldProps = Omit<ComponentProps<"div">, "children"> & {
 type Result = { readonly value: string; readonly ok: boolean };
 
 /**
- * A value in a sunken box with a copy button (mockup v4 `.secret`). The
- * outcome stays on screen under the box and is announced politely.
+ * A value in a sunken box with a copy button. The outcome stays on screen under
+ * the box and is announced politely.
  */
 export function SecretField({
   value,

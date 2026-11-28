@@ -71,7 +71,7 @@ describe("admitsReservations", () => {
     expect(admits({ ...held, reserves: [reserve, reserve] })).toBe(true);
     expect(
       admits({ ...held, costUsd: cost, reserves: [reserve, reserve] }),
-    ).toBe(false);
+    ).toBe("spend");
   });
 
   test("an unmetered session's reserves cost nothing but their tokens count", () => {
@@ -88,10 +88,10 @@ describe("admitsReservations", () => {
     };
     expect(admits({ ...held, reserves: [reserve, reserve] })).toBe(true);
     expect(admits({ ...held, reserves: [reserve, reserve, reserve] })).toBe(
-      false,
+      "spend",
     );
     expect(admits({ ...held, unmetered: false, reserves: [reserve] })).toBe(
-      false,
+      "spend",
     );
   });
 
@@ -136,7 +136,9 @@ describe("the limit on tokens of unknown price", () => {
   });
 
   test("refuses the first call when its reserve alone reaches the limit", () => {
-    expect(admitsUnder(1_000)({ ...session, reserves: [unknown] })).toBe(false);
+    expect(admitsUnder(1_000)({ ...session, reserves: [unknown] })).toBe(
+      "unknown_price_tokens",
+    );
   });
 
   test("counts settled tokens marked unknown with every held reserve for an unpriced model", () => {
@@ -146,7 +148,7 @@ describe("the limit on tokens of unknown price", () => {
       true,
     );
     expect(admitsUnder(2_500)({ ...held, reserves: [unknown, unknown] })).toBe(
-      false,
+      "unknown_price_tokens",
     );
   });
 
@@ -166,7 +168,9 @@ describe("the limit on tokens of unknown price", () => {
 
   test("once its settled tokens reach the limit, the session opens no further call, priced or not", () => {
     const held = { ...session, unknownPriceTokens: 1_000 };
-    expect(admitsUnder(1_000)({ ...held, reserves: [known] })).toBe(false);
+    expect(admitsUnder(1_000)({ ...held, reserves: [known] })).toBe(
+      "unknown_price_tokens",
+    );
   });
 
   test("a reserve for an unpriced model holds no amount: the cost limit is left to the priced calls", () => {
@@ -185,7 +189,7 @@ describe("the limit on tokens of unknown price", () => {
       admits({ ...session, reserves: [unknown, unknown, unknown, known] }),
     ).toBe(true);
     expect(admits({ ...session, reserves: [unknown, known, known] })).toBe(
-      false,
+      "spend",
     );
   });
 
@@ -198,7 +202,9 @@ describe("the limit on tokens of unknown price", () => {
     expect(admits({ ...session, costUsd: 4.99, reserves: [unknown] })).toBe(
       true,
     );
-    expect(admits({ ...session, costUsd: 5, reserves: [unknown] })).toBe(false);
+    expect(admits({ ...session, costUsd: 5, reserves: [unknown] })).toBe(
+      "spend",
+    );
   });
 
   test("an unmetered session's reserves are not of unknown price", () => {

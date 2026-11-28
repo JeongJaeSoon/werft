@@ -622,8 +622,8 @@ type VmPoll = {
 };
 
 /**
- * O-1 exclusions (decided with Codex). The
- * target itself (availability 1.0, the 2s timeout) is the config's.
+ * O-1 exclusions. The target itself (availability 1.0, the 2s timeout) is the
+ * config's.
  * - runner: a slot the host runner never probed says nothing of the API;
  * - host: a timeout with no answer but 200 while a stall of at least
  *   `stallMinMs` surely overlapped the request: the VM probe's (the whole
@@ -839,15 +839,14 @@ export function judgeReadyz(
 }
 
 /**
- * P-3 host exclusions (decided with Codex), on O-1's
- * rule: an interrupt whose effect came later than the target while a VM or
- * host probe stall of at least `stallMinMs`, or the `afterStallMs` after it
- * the stack takes to catch up (RC4: readyz slow ~20s after one), surely
- * overlapped [POST sent, effect]. Only lateness is excused: an excluded
- * interrupt must still settle `interrupted` in time with its receipt and
- * engine_stopped on record, and its session's next turn must complete.
- * Past the ratio of all interrupts the measurement is suspect, and P-3
- * fails. The targets themselves are the config's.
+ * P-3 host exclusions, on O-1's rule: an interrupt whose effect came later than
+ * the target while a VM or host probe stall of at least `stallMinMs`, or the
+ * `afterStallMs` after it the stack takes to catch up (RC4: readyz slow ~20s
+ * after one), surely overlapped [POST sent, effect]. Only lateness is excused:
+ * an excluded interrupt must still settle `interrupted` in time with its
+ * receipt and engine_stopped on record, and its session's next turn must
+ * complete. Past the ratio of all interrupts the measurement is suspect, and
+ * P-3 fails. The targets themselves are the config's.
  */
 export const INTERRUPT_EXCLUSION = {
   afterStallMs: 20_000,
