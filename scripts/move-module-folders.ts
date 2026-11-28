@@ -165,11 +165,12 @@ const rules: readonly Rule[] = [
   },
 
   // A db file directly under src moves with its tests ("<stem>.*") into the
-  // domain that owns it: the domain of the platform port it implements when
-  // there is one, else the domain of the work it does and of its callers
-  // (emergency-stop stops a channel's sessions and sits with them, though the
-  // count it returns is a surface/ type). What stays directly under src is
-  // listed in dbRootFiles (tests/architecture.baseline.ts).
+  // domain that owns it: the domain of the domain port it implements when
+  // there is one, else the domain whose work it does, whoever calls it
+  // (worker-unit-of-work implements a port in the shared ports/ and writes
+  // session rows; emergency-stop stops a channel's sessions though the count
+  // it returns is a surface/ type). The product source files that stay
+  // directly under src are listed in dbRootFiles (tests/architecture.baseline.ts).
   ...dbRootMoves("sessions/", [
     "control-observability",
     "control-unit-of-work",
