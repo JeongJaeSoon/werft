@@ -789,7 +789,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | CT2 | 늦은 보고가 시간 초과 호출을 두 번 정산하는 것 | 같은 시험, `the sweep times out calls of no turn in flight past the lease, the oldest first and at most its limit; a dry run writes nothing` |
 | CT3 | 놓은 예약됨 호출을 grant가 묶는 것 | `a call no grant bound yet, given up, is released and its token refused` |
 | CT4 | 턴의 호출을 sweep이 놓는 것(턴이 도는 동안 스트리밍한다) | `a turn's call in flight past the lease is not swept: it streams as long as its turn runs` |
-| CT5 | 목록을 뽑은 뒤 정산된 호출을 sweep이 놓는 것 | `the sweep leaves a call settled since it was listed, and times out one already marked unknown` |
+| CT5 | 정산된 호출을 sweep이 놓는 것(목록을 뽑은 뒤의 정산은 행 잠금 아래 다시 판정한다. 시험은 순서대로만 본다) | `the sweep leaves a call settled since it was listed, and times out one already marked unknown` |
 
 지킬 성질:
 
@@ -803,7 +803,8 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 알려진 한계:
 
 - 옛 image(API·slack)는 giveUp을 하지 않는다. 섞여 도는 동안 옛 image의 끊긴 호출은 새 reconciler의 sweep이 5분 뒤 놓는다.
-- 옛 image가 운영자 닫기를 하면 `timed_out` 호출의 상태는 그대로 두고 예약만 닫는다. 새 image의 늦은 보고는 이 행을 닫힌 호출로 읽어 조정만 한다.
+- 옛 image가 운영자 닫기를 하면 `timed_out` 호출의 상태는 그대로 두고 예약만 닫는다. 새 image의 늦은 보고는 이 행을 닫힌 호출로 읽어 조정만 한다. 옛 image가 그 늦은 보고를 받으면 조정하지 못하고 503으로 답한다. proxy의 보고 재시도(1·5·15초 뒤, 모두 약 70초 안)가 모두 옛 image에 닿으면 그 조정은 빠지고 운영자가 닫은 금액이 남는다.
+- 부른 쪽이 끊었는데 proxy가 그 끊김을 아직 모르면(반쯤 열린 연결), proxy는 다음 regrant(30초 간격, 확인 12초)에서 `timed_out`을 거절받아 끊는다. 그 사이 같은 채널의 다음 M1과 provider 요청이 겹칠 수 있다.
 - 옛 image의 사용량 읽기는 `timed_out`을 미완으로 세지 않는다(금액 없는 호출로 읽는다).
 
 ## 4. rollout 스위치

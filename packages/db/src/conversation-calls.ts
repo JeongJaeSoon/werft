@@ -596,11 +596,11 @@ async function insertTurnPermitIn(
 /**
  * How long a call of no turn may stay in flight before the reconciler takes
  * its caller for gone. The caller waits CONVERSATION_CALL_TIMEOUT_MS (25 s)
- * and gives the call up itself; the proxy cuts an exchange whose token
- * expired (2 min from the issue) at its next regrant (30 s), or after its
- * grace (90 s) when the authorizer cannot answer: by its defaults no
- * exchange outlives 4 min from its start. The provider exchange lease (5
- * min) is past that, and is when markUnknown gives up on the report too.
+ * and gives the call up itself. The proxy refuses a regrant once the token
+ * expired (2 min from the issue); a regrant starts 30 s after the last one
+ * ended and waits up to 12 s for the authorizer, so by its defaults an
+ * exchange is cut by about 251 s from its start. The provider exchange lease
+ * (5 min) is past that, and is when markUnknown marks the end unknown too.
  */
 export const CONVERSATION_CALL_STALE_MS = PROVIDER_EXCHANGE_LEASE_MS;
 
