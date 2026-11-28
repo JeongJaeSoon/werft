@@ -186,8 +186,8 @@
       "Pretendard Variable", monospace;
 
     /*
-     * These sizes only: 11 counts, avatars and kbd, 12 meta, 13 body, 14
-     * section, 20 page title, 24 figures.
+     * These sizes only: 11 counts and avatars, 12 meta, 13 body, 14 section, 20
+     * page title, 24 figures.
      */
     --werft-text-2xs: 0.6875rem;
     --werft-text-xs: 0.75rem;

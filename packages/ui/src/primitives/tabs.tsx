@@ -17,9 +17,10 @@ import { ItemCount, type ItemCountTone } from "./item-count.tsx";
  * default variant is the SegmentedControl's track and raised thumb at the
  * control height (one look for "pick one of a few"), and transitions, the line
  * variant's underline included, stop under reduced motion. The line variant has
- * 36px tabs 4px apart with 8px sides, and the underline inset to the label, 1px
- * below the list so it covers the bottom rule. The rule itself is still the
- * caller's, drawn on a wrapper that also holds controls beside the tabs.
+ * 36px tabs 4px apart with 8px sides, and, in a horizontal list, the underline
+ * inset to the label, 1px below the list so it covers the bottom rule. The rule
+ * itself is still the caller's, drawn on a wrapper that also holds controls
+ * beside the tabs.
  */
 export function Tabs({
   className,
