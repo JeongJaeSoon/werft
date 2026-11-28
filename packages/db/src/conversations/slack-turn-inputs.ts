@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationInputId } from "@werft-ai/contracts";
-import type { InboundInputReceipt } from "@werft-ai/platform";
+import type { InboundInputReceipt, TurnInputTopic } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -17,7 +17,8 @@ import { lockSessionForSources, recordSourceInput } from "./turn-sources.ts";
 export async function takeSlackTurnInput(
   tx: Database,
   place: { workspaceId: string; agentId: string; teamId: string },
-  input: InboundInputReceipt,
+  input: InboundInputReceipt &
+    Pick<TurnInputTopic, "carried" | "ownInboundEventId">,
 ): Promise<void> {
   // The session before the topic, in the turn's insert and the inbox's
   // completion alike.
@@ -56,18 +57,67 @@ export async function takeSlackTurnInput(
   ) {
     throw new Error(`turn ${turn.id} has no Slack requester`);
   }
+  const own = { kind: turn.requester_kind, id: turn.requester_id };
+  await takePost(tx, place, input, turn.id, input.ts, own, input.judgment);
+  // The rest of a bound thread's replies taken as this one turn (94S-2536),
+  // each under its own poster, its inbox row ended with the turn: a row
+  // another claim holds, or one ended since, undoes the turn, and the head
+  // looks again.
+  for (const post of input.carried ?? []) {
+    await takePost(tx, place, input, turn.id, post.ts, post.requester);
+    if (post.inboundEventId !== null) {
+      await endCarriedEvent(tx, place, post.inboundEventId);
+    }
+  }
+  if (input.ownInboundEventId !== undefined) {
+    await endCarriedEvent(tx, place, input.ownInboundEventId);
+  }
+}
+
+async function endCarriedEvent(
+  tx: Database,
+  place: { agentId: string },
+  id: string,
+): Promise<void> {
+  const ended = rowsOf(
+    await tx.execute(sql`
+      UPDATE slack_inbound_events
+      SET status = 'processed', payload = NULL,
+        claim_token = NULL, lease_expires_at = NULL
+      WHERE id = ${id}::uuid AND agent_id = ${place.agentId}::uuid
+        AND status = 'received'
+        AND (claim_token IS NULL OR lease_expires_at <= now())
+      RETURNING id`),
+  );
+  if (ended.length === 0) {
+    throw new Error(
+      `Slack inbox row ${id} a turn carries is no longer waiting`,
+    );
+  }
+}
+
+/** One post of the turn: its topic's input, its source, its engagement. */
+async function takePost(
+  tx: Database,
+  place: { workspaceId: string; agentId: string; teamId: string },
+  input: InboundInputReceipt,
+  turnId: string,
+  ts: string,
+  requester: { kind: string; id: string },
+  judgment?: InboundInputReceipt["judgment"],
+): Promise<void> {
   // A reply held for its work's judgment (`m1_to_task`, v1-b/U1) before
-  // its turn: the turn takes that row, the turn's text and requester now its
-  // own. Any other held row, or one a batch has, stays the buffer's.
+  // its turn: the turn takes that row, the turn's text, its requester the post's
+  // own in the turn (the turn's for its own post). Any other held row, or one a batch has, stays the buffer's.
   await tx.execute(sql`
-    UPDATE conversation_inputs SET turn_id = ${turn.id}::bigint,
-      requester_kind = ${turn.requester_kind},
-      requester_id = ${turn.requester_id},
+    UPDATE conversation_inputs SET turn_id = ${turnId}::bigint,
+      requester_kind = ${requester.kind},
+      requester_id = ${requester.id},
       body = NULL, buffer_expires_at = NULL
     WHERE agent_id = ${place.agentId}::uuid
       AND slack_team_id = ${place.teamId}
       AND slack_channel_id = ${input.channelId}
-      AND slack_ts = ${input.ts}
+      AND slack_ts = ${ts}
       AND buffer_expires_at IS NOT NULL AND turn_id IS NULL
       AND judgment_batch_id IS NULL AND EXISTS (
         SELECT 1 FROM conversation_judgments j
@@ -84,12 +134,12 @@ export async function takeSlackTurnInput(
       WHERE j.agent_id = ${place.agentId}::uuid
         AND j.slack_team_id = ${place.teamId}
         AND j.slack_channel_id = ${input.channelId}
-        AND j.target_ts = ${input.ts}
+        AND j.target_ts = ${ts}
         AND j.grade = 'm1_to_task' AND j.turn_id IS NOT NULL`),
   );
   if (answered.some((row) => row.turn_id !== null)) {
     throw new Error(
-      `Slack post ${input.ts} was answered by an unasked turn; the session does not take it`,
+      `Slack post ${ts} was answered by an unasked turn; the session does not take it`,
     );
   }
   await tx.execute(sql`
@@ -101,9 +151,9 @@ export async function takeSlackTurnInput(
     SELECT ${randomUUID()}::uuid, ${place.workspaceId}::uuid,
       ${place.agentId}::uuid, ${input.topicId}::uuid,
       COALESCE(MAX(i.seq), 0) + 1,
-      ${place.teamId}, ${input.channelId}, ${input.ts},
-      ${turn.requester_kind}, ${turn.requester_id},
-      ${turn.id}::bigint
+      ${place.teamId}, ${input.channelId}, ${ts},
+      ${requester.kind}, ${requester.id},
+      ${turnId}::bigint
     FROM conversation_inputs i WHERE i.topic_id = ${input.topicId}::uuid
     ON CONFLICT (agent_id, slack_team_id, slack_channel_id, slack_ts)
       DO NOTHING`);
@@ -114,19 +164,19 @@ export async function takeSlackTurnInput(
       WHERE agent_id = ${place.agentId}::uuid
         AND slack_team_id = ${place.teamId}
         AND slack_channel_id = ${input.channelId}
-        AND slack_ts = ${input.ts}`),
+        AND slack_ts = ${ts}`),
   );
-  if (taken !== undefined && input.judgment !== undefined) {
+  if (taken !== undefined && judgment !== undefined) {
     await requestReplyJudgment(tx, {
       workspaceId: place.workspaceId,
       agentId: place.agentId,
       teamId: place.teamId,
       channelId: input.channelId,
-      ts: input.ts,
+      ts,
       topicId: input.topicId,
       inputId: taken.id,
       sessionId: input.turn.sessionId,
-      rule: input.judgment.rule,
+      rule: judgment.rule,
     });
   }
   if (taken !== undefined) {
@@ -136,7 +186,7 @@ export async function takeSlackTurnInput(
       place: {
         teamId: place.teamId,
         channelId: input.channelId,
-        ts: input.ts,
+        ts,
       },
     });
   }
@@ -145,7 +195,7 @@ export async function takeSlackTurnInput(
       workspace_id, agent_id, team_id, channel_id, ts, kind, session_id
     ) VALUES (
       ${place.workspaceId}::uuid, ${place.agentId}::uuid, ${place.teamId},
-      ${input.channelId}, ${input.ts}, ${input.engagement},
+      ${input.channelId}, ${ts}, ${input.engagement},
       ${input.turn.sessionId}::uuid
     )
     ON CONFLICT DO NOTHING`);

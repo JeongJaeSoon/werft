@@ -353,6 +353,37 @@ export function createPostgresSlackInboundEventStore(
       return row.status === "failed" ? "failed" : "retry";
     },
 
+    async followers(fence, limit) {
+      const rows = rowsOf<{
+        id: string;
+        event_id: string;
+        conversation_key: string | null;
+        payload: Record<string, unknown>;
+      }>(
+        await db.execute(sql`
+          SELECT f.id, f.event_id, f.conversation_key, f.payload
+          FROM slack_inbound_events h
+          JOIN slack_inbound_events f
+            ON f.status = 'received' AND f.id <> h.id
+            AND ${lane("f")} = ${lane("h")}
+            AND (f.conversation_key = h.conversation_key
+              OR f.conversation_key IS NULL)
+            AND ${order("f")} > ${order("h")}
+          WHERE h.id = ${fence.id}::uuid
+            AND h.claim_token = ${fence.claimToken}::uuid
+            AND h.lease_expires_at > now()
+            AND h.conversation_key IS NOT NULL
+          ORDER BY ${order("f")}
+          LIMIT ${limit}`),
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        eventId: row.event_id,
+        conversationKey: row.conversation_key,
+        payload: row.payload,
+      }));
+    },
+
     async defer(fence, { retryInMs }) {
       const rows = await db
         .update(t)

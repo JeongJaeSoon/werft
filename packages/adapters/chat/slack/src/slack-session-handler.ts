@@ -18,6 +18,7 @@ import type {
   BotTurnStore,
   BoundReplyStore,
   BufferedInputReceipt,
+  CarriedSlackPost,
   Conversation,
   ConversationStore,
   InboundInputReceipt,
@@ -29,7 +30,10 @@ import type {
   SessionLinkStore,
   SurfaceAppStore,
   SurfaceBindingStore,
+  SurfaceInboundClaim,
   SurfaceInboundEventStore,
+  SurfaceInboundFollower,
+  TaskReplyRoute,
   TurnInputTopic,
 } from "@werft-ai/platform";
 import {
@@ -157,6 +161,59 @@ function closedNotice(cancelled: number) {
  * The text a turn gets: the bot's own mention taken out, with or without
  * the display name Slack may put after a `|`.
  */
+/** At most this many posts behind a reply are read for its work's one turn. */
+export const SLACK_TASK_REPLY_BATCH_MAX = 20;
+
+/** A post of a bound thread's replies taken as one turn of its work (94S-2536). */
+type BatchPost = {
+  ts: string;
+  slackUserId: string;
+  /** As the turn reads it: decoded, the agent's mention taken out. */
+  text: string;
+  /** `request`: M1 sent it to the work, by a person who may submit. */
+  role: "request" | "context";
+  requester: CarriedSlackPost["requester"];
+  /** Its inbox row; null for the claim's own. */
+  inboundEventId: string | null;
+};
+
+/** The replies one turn takes: the lead's is the turn's own post. */
+type CarriedBatch = { posts: BatchPost[]; lead: BatchPost };
+
+/** What the turn's input takes of its replies beside its own post. */
+function carriedInput(
+  batch: CarriedBatch,
+): Pick<TurnInputTopic, "carried" | "ownInboundEventId"> {
+  return {
+    carried: batch.posts
+      .filter((post) => post !== batch.lead)
+      .map((post) => ({
+        ts: post.ts,
+        requester: post.requester,
+        inboundEventId: post.inboundEventId,
+      })),
+    ...(batch.lead.inboundEventId === null
+      ? {}
+      : { ownInboundEventId: batch.lead.inboundEventId }),
+  };
+}
+
+/**
+ * The one message of a bound thread's replies taken together (94S-2536):
+ * each post in order under its poster, the requests apart from the context.
+ */
+export function slackBatchMessage(
+  posts: { slackUserId: string; text: string; role: "request" | "context" }[],
+): string {
+  return [
+    "Replies in this thread, oldest first. Act on the requests; the context is there to read.",
+    ...posts.map(
+      (post) =>
+        `${post.role === "request" ? "Request" : "Context"} from <@${post.slackUserId}>:\n${post.text}`,
+    ),
+  ].join("\n\n");
+}
+
 export function withoutBotMention(text: string, botUserId: string): string {
   return text
     .replace(new RegExp(`<@${botUserId}(?:\\|[^>]*)?>`, "g"), "")
@@ -175,7 +232,7 @@ export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
 export const SLACK_CLOSED_WORK_MENTION_RECHECK_MS = 5_000;
 
 export type SlackSessionHandlerDeps = {
-  inbox: Pick<SurfaceInboundEventStore, "renew">;
+  inbox: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** The lease each effect is held under, renewed just before it. */
   leaseMs: number;
   authorization: AuthorizationPolicy;
@@ -255,10 +312,14 @@ export function createSlackSessionHandler(
 ): SlackInboundHandler {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
 
-  return async (claim) => {
-    const parsed = slackMessageSchema.safeParse(
-      (claim.payload as { event?: unknown }).event,
-    );
+  // `carried`: the replies a bound thread's head took as one turn, this
+  // event the lead of them under the head's claim (94S-2536).
+  const run = async (
+    claim: SurfaceInboundClaim,
+    raw: unknown,
+    carried?: CarriedBatch,
+  ): ReturnType<SlackInboundHandler> => {
+    const parsed = slackMessageSchema.safeParse(raw);
     // Not a channel message: the member-joined handler acts on a bot's own
     // channel join.
     if (!parsed.success) return;
@@ -436,6 +497,222 @@ export function createSlackSessionHandler(
     let editedText: string | undefined;
     // A reply its hold for its work's judgment sent to that work's session.
     let heldReply = false;
+    // The replies this event's turn takes with its own (94S-2536).
+    let batch: CarriedBatch | undefined = carried;
+
+    /**
+     * A row behind this reply in its thread's line, read as this reply was
+     * before its hold: a person's unmentioned reply in the same thread, which
+     * the handling table sends to M1 for the work. Null for anything else,
+     * which ends what this reply carries: nothing passes a row it waits behind.
+     */
+    const followerReply = async (
+      follower: SurfaceInboundFollower,
+      place: Awaited<ReturnType<JudgmentBufferStore["place"]>>,
+      live: NonNullable<
+        Awaited<ReturnType<SurfaceBindingStore["findLiveSlackChannel"]>>
+      >,
+    ) => {
+      if (follower.conversationKey === null) return null;
+      const parsed = slackMessageSchema.safeParse(
+        (follower.payload as { event?: unknown }).event,
+      );
+      if (!parsed.success) return null;
+      const next = parsed.data;
+      if (
+        next.type !== "message" ||
+        next.subtype !== undefined ||
+        next.bot_id !== undefined ||
+        next.channel !== event.channel ||
+        next.thread_ts !== threadTs ||
+        next.ts === threadTs ||
+        next.user === agent.botUserId ||
+        agent.werftBotUserIds.includes(next.user) ||
+        new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(next.text) ||
+        isStopRequest(withoutBotMention(next.text, agent.botUserId)) ||
+        // Slack would be asked its channel's kind first, as this reply's was.
+        (next.channel_type === undefined &&
+          live.channelKind === "public_channel") ||
+        (live.approvedAt !== null &&
+          Number(next.ts) * 1000 < live.approvedAt.getTime())
+      ) {
+        return null;
+      }
+      const body = unescapeSlackText(next.text);
+      if (!messageTextSchema.safeParse(body).success) return null;
+      const handling = inboundHandling({
+        place: "channel",
+        work: "open",
+        engaged: true,
+        input: "reply",
+        rollout: place.rollout,
+        mode: live.mode,
+        listen: live.listen,
+        lifecycleStop: lifecycleStopOf(place, live),
+      });
+      if (handling.kind !== "table" || handling.handling !== "m1_to_task") {
+        return null;
+      }
+      const unheard = await deps.audience.unheardReason({
+        agentId: agent.agentId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        slackUserId: next.user,
+        botToken: await deps.botToken(claim.workspaceId, claim.slackAppId),
+      });
+      if (unheard !== null) return null;
+      return {
+        ts: next.ts,
+        raw: (follower.payload as { event?: unknown }).event,
+        text: next.text,
+        body,
+        slackUserId: next.user,
+        rule: judgeThreadReply(next.text, agent.botUserId),
+        inboundEventId: follower.id,
+      };
+    };
+
+    /**
+     * The replies behind this one that its work's turn takes with it
+     * (94S-2536), each held and judged on its own as this one is. While this
+     * one waits (`pull`), the ones that came meanwhile are held; once it
+     * is judged, only those held so far go with it, and later ones are the
+     * next turn's. `waiting`: one of them is still judged.
+     */
+    const repliesBehind = async (
+      topicId: ConversationTopicId,
+      sessionId: string,
+      waitMs: number,
+      pull: boolean,
+    ) => {
+      const taken: (NonNullable<Awaited<ReturnType<typeof followerReply>>> & {
+        route: TaskReplyRoute;
+      })[] = [];
+      const place = await deps.buffer.place({
+        kind: "channel",
+        workspaceId: agent.workspaceId,
+        agentId: agent.agentId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+      });
+      if (place.rollout !== "on") return taken;
+      const live = await deps.bindings.findLiveSlackChannel(
+        agent.installationId,
+        event.channel,
+      );
+      if (live === null) return taken;
+      const followers = await deps.inbox.followers(
+        { id: claim.id, claimToken: claim.claimToken },
+        SLACK_TASK_REPLY_BATCH_MAX,
+      );
+      for (const follower of followers) {
+        const reply = await followerReply(follower, place, live);
+        if (reply === null) break;
+        const post = {
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          ts: reply.ts,
+        };
+        if (!pull && !(await deps.boundReplies.heldForWork(post))) break;
+        const route = await deps.boundReplies.taskReply({
+          kind: "channel",
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          fence: { id: claim.id, claimToken: claim.claimToken },
+          topicId,
+          ts: reply.ts,
+          body: reply.body,
+          slackUserId: reply.slackUserId,
+          rule: reply.rule,
+          waitMs,
+          sessionId,
+        });
+        // Not held (a mark came first, the buffer's limit took it): it is
+        // its own turn, after this one.
+        if (!(await deps.boundReplies.heldForWork(post))) break;
+        if (route === "waiting" && !pull) return "waiting" as const;
+        taken.push({ ...reply, route });
+      }
+      return taken;
+    };
+
+    /**
+     * Who asks of the replies taken together: the first request by a person
+     * the thread's session lets submit leads the turn, under its own
+     * decision (94S-2536). A request by anyone else is context. Null when no
+     * one may ask.
+     */
+    const leadOf = async (
+      posts: (Omit<BatchPost, "role" | "requester"> & {
+        route: TaskReplyRoute;
+        raw: unknown;
+      })[],
+      linkId: string,
+    ) => {
+      const botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
+      if (botToken === null) return null;
+      const read: (BatchPost & { raw: unknown })[] = [];
+      for (const post of posts) {
+        let requester: CarriedSlackPost["requester"] = {
+          kind: "slack_user",
+          id: post.slackUserId,
+        };
+        if (post.route !== "quiet") {
+          const decided = await authorizeSlackInput(deps, {
+            event: {
+              appId: claim.appId,
+              teamId: claim.teamId,
+              agentId: claim.agentId,
+            },
+            user: await deps.slack.userInfo(botToken, post.slackUserId),
+            action: "session.submit",
+            channel: { id: event.channel, dm: false },
+            resource: { kind: "session_link", id: linkId },
+            requestId: newRequestId(),
+            connectUrl: deps.connectUrl,
+          });
+          if (
+            decided.status === "decided" &&
+            decided.decision.outcome === "allow" &&
+            decided.actorUserId !== null
+          ) {
+            requester = { kind: "user", id: decided.actorUserId };
+          }
+        }
+        read.push({
+          ts: post.ts,
+          slackUserId: post.slackUserId,
+          text:
+            typeof post.route === "object"
+              ? withoutBotMention(post.route.edited, agent.botUserId)
+              : post.text,
+          role: requester.kind === "user" ? "request" : "context",
+          requester,
+          inboundEventId: post.inboundEventId,
+          raw: post.raw,
+        });
+      }
+      const lead = read.find((post) => post.role === "request");
+      if (lead === undefined) return null;
+      // As many as one message holds, the lead among them; the rest are
+      // their own turns after this one.
+      let posts_ = read;
+      while (
+        posts_.length > 1 &&
+        !messageTextSchema.safeParse(slackBatchMessage(posts_)).success
+      ) {
+        const last = posts_.at(-1);
+        if (last === lead) break;
+        posts_ = posts_.slice(0, -1);
+      }
+      if (!messageTextSchema.safeParse(slackBatchMessage(posts_)).success) {
+        return null;
+      }
+      return { posts: posts_, lead };
+    };
 
     /**
      * What becomes of a person's unmentioned reply in a thread bound to work
@@ -447,6 +724,7 @@ export function createSlackSessionHandler(
      */
     const boundReplyRoute = async (
       sessionId: string,
+      linkId: string,
     ): Promise<BufferedInputReceipt | null | "current_path" | "session"> => {
       // An unasked turn answered it as a reply held for its work: no session
       // takes it, whatever the rollout has become since.
@@ -459,6 +737,18 @@ export function createSlackSessionHandler(
         })
       ) {
         deps.logger.info("Slack reply answered by an unasked turn", ids);
+        return null;
+      }
+      // Taken into another reply's turn of its work (94S-2536).
+      if (
+        await deps.boundReplies.takenByTurn({
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          ts: event.ts,
+        })
+      ) {
+        deps.logger.info("Slack reply taken with another as one turn", ids);
         return null;
       }
       const place = await deps.buffer.place({
@@ -600,6 +890,10 @@ export function createSlackSessionHandler(
         sessionId,
       });
       if (route === "waiting") {
+        // The replies that came while it waits are held to go with it.
+        if (carried === undefined) {
+          await repliesBehind(topic.id, sessionId, waitMs, true);
+        }
         throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
       }
       deps.logger.info("Slack reply of work going on judged", {
@@ -607,7 +901,20 @@ export function createSlackSessionHandler(
         route: typeof route === "object" ? "edited" : route,
       });
       if (typeof route === "object") editedText = route.edited;
-      if (route === "quiet") return null;
+      const behind =
+        carried === undefined
+          ? await repliesBehind(topic.id, sessionId, waitMs, false)
+          : [];
+      if (behind === "waiting") {
+        throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
+      }
+      // Kept quiet, and so is every reply that goes with it.
+      if (
+        route === "quiet" &&
+        behind.every((reply) => reply.route === "quiet")
+      ) {
+        return null;
+      }
       // Closed since it was held: as a closed work's reply, it goes to no
       // session. M1's speak answered it with an unasked turn as it was written,
       // and a reply M1 could not judge is left.
@@ -664,6 +971,55 @@ export function createSlackSessionHandler(
         });
         return null;
       }
+      if (behind.length > 0) {
+        const together = await leadOf(
+          [
+            {
+              ts: event.ts,
+              slackUserId: event.user,
+              text: unescapeSlackText(
+                withoutBotMention(event.text, agent.botUserId),
+              ),
+              inboundEventId: null,
+              route,
+              raw: (claim.payload as { event?: unknown }).event,
+            },
+            ...behind.map((reply) => ({
+              ts: reply.ts,
+              slackUserId: reply.slackUserId,
+              text: unescapeSlackText(
+                withoutBotMention(reply.text, agent.botUserId),
+              ),
+              inboundEventId: reply.inboundEventId,
+              route: reply.route,
+              raw: reply.raw,
+            })),
+          ],
+          linkId,
+        );
+        if (together !== null && together.posts.length > 1) {
+          const taken = {
+            posts: together.posts,
+            lead: together.lead,
+          } satisfies CarriedBatch;
+          deps.logger.info("Slack replies taken together as one turn", {
+            ...ids,
+            posts: taken.posts.length,
+            requests: taken.posts.filter((post) => post.role === "request")
+              .length,
+          });
+          if (together.lead.inboundEventId === null) {
+            batch = taken;
+            heldReply = true;
+            return "session";
+          }
+          // Another's request leads: the turn is its, made under this claim,
+          // and this reply goes with it as context.
+          await run(claim, together.lead.raw, taken);
+          return null;
+        }
+      }
+      if (route === "quiet") return null;
       heldReply = true;
       return "session";
     };
@@ -1195,7 +1551,7 @@ export function createSlackSessionHandler(
       event.thread_ts !== undefined &&
       event.thread_ts !== event.ts
     ) {
-      const routed = await boundReplyRoute(sessionId);
+      const routed = await boundReplyRoute(sessionId, found.id);
       if (routed !== "current_path" && routed !== "session") {
         return routed ?? undefined;
       }
@@ -1591,9 +1947,11 @@ export function createSlackSessionHandler(
     // again; the agent's mention is still taken out of it, as an edit may add
     // one (a stop, say).
     const message =
-      editedText === undefined
-        ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
-        : withoutBotMention(editedText, agent.botUserId);
+      batch !== undefined
+        ? slackBatchMessage(batch.posts)
+        : editedText === undefined
+          ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
+          : withoutBotMention(editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
       deps.logger.info("Slack message has no text to send; ignored", ids);
       return;
@@ -1768,6 +2126,7 @@ export function createSlackSessionHandler(
             topicId,
             engagement: "bound",
             ...(await replyJudgment()),
+            ...(batch === undefined ? {} : carriedInput(batch)),
           },
         });
       }
@@ -1856,6 +2215,7 @@ export function createSlackSessionHandler(
     }
     // The turn's transaction took the input with it.
   };
+  return (claim) => run(claim, (claim.payload as { event?: unknown }).event);
 
   /** The thread's topic, in its main conversation. */
   async function topicOf(

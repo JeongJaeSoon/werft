@@ -80,6 +80,7 @@ async function receive(options: {
       slackTurn: async () =>
         (options.taken ?? true) ? { sequence: 3, requesterId: "user-1" } : null,
     },
+    inbox: { followers: async () => [] },
     buffer: {
       place: async () => ({
         rollout: options.rollout,
@@ -118,6 +119,7 @@ async function receive(options: {
     boundReplies: {
       heldForWork: async () => options.held ?? false,
       answeredUnasked: async () => false,
+      takenByTurn: async () => false,
       heldWorkSession: async () =>
         options.held === true
           ? { sessionId: "sess", spokeUnanswered: false }

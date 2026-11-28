@@ -488,6 +488,12 @@ async function takeSlackInput(
       turn: { sessionId: input.sessionId, sequence: input.sequence },
       engagement: input.slackInput.engagement,
       ...(judgment === undefined ? {} : { judgment }),
+      ...(input.slackInput.carried === undefined
+        ? {}
+        : { carried: input.slackInput.carried }),
+      ...(input.slackInput.ownInboundEventId === undefined
+        ? {}
+        : { ownInboundEventId: input.slackInput.ownInboundEventId }),
     },
   );
 }

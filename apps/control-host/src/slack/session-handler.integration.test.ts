@@ -16,6 +16,7 @@ import {
   drainSlackInbox,
   drainSlackOutbox,
   type SlackAudienceCache,
+  slackBatchMessage,
   slackBotToken,
   slackConversationKey,
 } from "@werft-ai/chat-slack";
@@ -10161,6 +10162,84 @@ describe.each(ENGINES)(
         // A post its work took is answered there alone.
         expect(outcomes).toEqual([]);
         expect(await unaskedTurns()).toEqual([]);
+      });
+
+      test("five replies within 1.5 seconds are one turn of the work: the five in order, each under its poster (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        const posts = [
+          "100.000200",
+          "100.000201",
+          "100.000202",
+          "100.000203",
+          "100.000204",
+        ];
+        const texts = ["step one", "step two", "step three", "four", "five"];
+        await deliver(
+          fixture,
+          message(posts[0] as string, {
+            thread_ts: THREAD,
+            text: texts[0] as string,
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        // The rest while the first waits for M1: they wait behind it.
+        for (const [n, ts] of posts.slice(1).entries()) {
+          await deliver(
+            fixture,
+            message(ts, {
+              thread_ts: THREAD,
+              text: texts[n + 1] as string,
+            }),
+          );
+        }
+        await due();
+        expect(await drain(handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        // Each held and judged on its own, as the first is.
+        expect((await judgments()).map((row) => row.grade)).toEqual(
+          posts.map(() => "m1_to_task"),
+        );
+        expect((await judgeReplies("speak")).judged).toBe(posts.length);
+        await due();
+        expect(await drain(handle)).toMatchObject({ failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage(
+            texts.map((text) => ({
+              slackUserId: PERSON,
+              text,
+              role: "request" as const,
+            })),
+          ),
+        ]);
+        const taken = await db
+          .select({
+            ts: schema.conversationInputs.slackTs,
+            turnId: schema.conversationInputs.turnId,
+            requesterKind: schema.conversationInputs.requesterKind,
+          })
+          .from(schema.conversationInputs)
+          .where(eq(schema.conversationInputs.agentId, fixture.agentId))
+          .orderBy(asc(schema.conversationInputs.seq));
+        const ofReplies = taken.filter((row) =>
+          posts.includes(row.ts as string),
+        );
+        expect(ofReplies.map((row) => row.ts)).toEqual(posts);
+        expect(new Set(ofReplies.map((row) => row.turnId)).size).toBe(1);
+        expect(ofReplies.every((row) => row.requesterKind === "user")).toBe(
+          true,
+        );
+        // Every event ended; nothing is a turn of its own after.
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toHaveLength(2);
+        const open = await db
+          .select({ id: slackInboundEvents.id })
+          .from(slackInboundEvents)
+          .where(eq(slackInboundEvents.status, "received"));
+        expect(open).toEqual([]);
       });
 
       test("kept quiet: the work never hears it, and its held text goes", async () => {

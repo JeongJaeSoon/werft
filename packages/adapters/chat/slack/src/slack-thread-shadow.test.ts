@@ -103,7 +103,10 @@ async function run(
         }),
     },
     // No unasked turn answered the reply.
-    boundReplies: { answeredUnasked: () => Promise.resolve(false) },
+    boundReplies: {
+      answeredUnasked: () => Promise.resolve(false),
+      takenByTurn: () => Promise.resolve(false),
+    },
     sessionLinks: {
       slackTurn: () => Promise.resolve(null),
       find: async () => found,
