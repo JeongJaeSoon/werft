@@ -598,6 +598,10 @@ export const sessionSummarySchema = z.object({
   updated_at: timestampSchema,
 });
 export const sessionDetailSchema = sessionSummarySchema.extend({
+  workspace_retained_until: timestampSchema.nullable().optional().meta({
+    description:
+      "Until when the session's workspace volume is kept after the session closed: set when a task's closing rules closed it while it waited on a recovery decision nobody made, 14 days from that close. Null when no such time was set; the workspace of a closed session is then reclaimed at once. Past it, the workspace is reclaimed as usual. Absent from a server older than the field.",
+  }),
   workspace_limit_mode: workspaceLimitModeSchema.optional().meta({
     description:
       "The current attempt's workspace limit classification, recorded by the worker as a system event. Hard is storage enforcement, soft is best effort, unknown is unverified. Absent when no classification was recorded or on older servers; absence means unknown on both axes. This is not usage or an exceedance count.",

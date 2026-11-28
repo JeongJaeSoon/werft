@@ -497,6 +497,21 @@ describe("a task's time rules", () => {
           actor,
         }));
 
+    const retainedUntilOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ until: sessions.workspaceRetainedUntil })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+      )[0]?.until ?? null;
+
+    /** Kept 14 days from a close made between `from` and now. */
+    const expectRetainedFrom = async (sessionId: string, from: number) => {
+      const until = (await retainedUntilOf(sessionId))?.getTime() ?? 0;
+      expect(until).toBeGreaterThanOrEqual(from - 1_000 + 14 * DAY);
+      expect(until).toBeLessThanOrEqual(Date.now() + 1_000 + 14 * DAY);
+    };
+
     test("13 days 23 hours after its turn stopped, it is still open", async () => {
       const sessionId = await undecidedTask("1", 13 + 23 / 24);
       expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(0);
@@ -509,7 +524,9 @@ describe("a task's time rules", () => {
     test("14 days after its turn stopped, the system abandons it and closes it, the turn left unknown and its end kept", async () => {
       const sessionId = await undecidedTask("1", 14.01);
       const before = await turnOf(sessionId);
+      const closedFrom = Date.now();
       expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(1);
+      await expectRetainedFrom(sessionId, closedFrom);
       expect(await taskOf(sessionId)).toEqual({
         admission: "closed",
         reason: "abandoned",
@@ -567,9 +584,11 @@ describe("a task's time rules", () => {
       async (state, reason) => {
         const sessionId = await undecidedTask("1", 1);
         await pullRequest(sessionId, "7", state);
+        const closedFrom = Date.now();
         expect(await createPostgresTaskCloses(db).closeOnPullRequests(10)).toBe(
           1,
         );
+        await expectRetainedFrom(sessionId, closedFrom);
         expect(await taskOf(sessionId)).toEqual({
           admission: "closed",
           reason,
@@ -630,6 +649,30 @@ describe("a task's time rules", () => {
       expect((await systemOf(sessionId)).map(({ actor }) => actor)).toEqual([
         { owner_id: ownerId },
       ]);
+      expect(await retainedUntilOf(sessionId)).toBeNull();
+    });
+
+    test("a person's recovery close keeps no workspace: it is reclaimed at once, as before", async () => {
+      const sessionId = await undecidedTask("1", 13);
+      const [row] = await db
+        .select({ ownerId: sessions.ownerId, revision: sessions.revision })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      const decided = await decideRecoveryAtomic(db, {
+        principal: { ownerId: row?.ownerId ?? "" },
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        decision: {
+          decision: "close",
+          expected_revision: row?.revision ?? 0,
+          reason: "Done with it",
+        },
+        now: new Date(),
+      });
+      expect(decided.outcome).toBe("accepted");
+      expect((await taskOf(sessionId))?.admission).toBe("closed");
+      expect(await retainedUntilOf(sessionId)).toBeNull();
     });
 
     test("a person's abandon committed after the pass chose the task stands: the system records no abandon", async () => {

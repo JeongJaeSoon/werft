@@ -2388,6 +2388,8 @@ export function createPostgresSessionReader(
                   : (checkpoint?.transcriptBytes ?? null),
               ),
             start_fresh_available: await startFreshAvailable(tx, sessionId),
+            workspace_retained_until:
+              row.workspaceRetainedUntil?.toISOString() ?? null,
             cost_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,

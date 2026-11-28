@@ -1327,6 +1327,7 @@ export function createPostgresSchedulerStore(
           and(
             inArray(sessions.id, judgeable),
             or(
+              sql`${sessions.workspaceRetainedUntil} > ${DB_NOW}`,
               and(
                 notInArray(sessions.admissionState, FINAL_ADMISSION_STATES),
                 or(
@@ -1401,6 +1402,7 @@ export function createPostgresSchedulerStore(
             pausedAt: sessions.pausedAt,
             pendingClaim: sessions.workspaceReclaimId,
             podId: sessions.podId,
+            retainedUntil: sessions.workspaceRetainedUntil,
             updatedAt: sessions.updatedAt,
           })
           .from(sessions)
@@ -1417,7 +1419,12 @@ export function createPostgresSchedulerStore(
           .where(and(eq(workerLaunches.sessionId, sessionId), holdsSlot()))
           .limit(1);
         if (slot) return { kind: "retained" };
-        if (session.admissionState === "closed") return { kind: "unclaimed" };
+        if (session.admissionState === "closed") {
+          return session.retainedUntil !== null &&
+            session.retainedUntil.getTime() > (await dbNow(tx)).getTime()
+            ? { kind: "retained" }
+            : { kind: "unclaimed" };
+        }
         // One claim at a time; a pending one is finished by the sweep.
         if (session.pendingClaim !== null) return { kind: "retained" };
         const now = await dbNow(tx);

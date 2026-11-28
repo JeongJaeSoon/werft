@@ -2077,6 +2077,33 @@ describe("PostgresSchedulerStore", () => {
     ).toEqual({ kind: "unclaimed" });
   });
 
+  test("a closed session keeps its workspace until workspace_retained_until, then gives it up at once", async () => {
+    const kept = await insertUnassigned({
+      admissionState: "closed",
+      workspaceRetainedUntil: new Date(Date.now() + DAY_MS),
+    });
+    const lapsed = await insertUnassigned({
+      admissionState: "closed",
+      workspaceRetainedUntil: new Date(Date.now() - 60_000),
+    });
+    // A terminate or a person's close sets no time: reclaimed at once.
+    const unset = await insertUnassigned({ admissionState: "closed" });
+    const input = { ...DAY, workspaceId: "ap-ws-x" };
+
+    expect(
+      new Set(await store.filterRetainedSessions([kept, lapsed, unset], DAY)),
+    ).toEqual(new Set([kept]));
+    expect(
+      await store.claimWorkspaceReclaim({ ...input, sessionId: kept }),
+    ).toEqual({ kind: "retained" });
+    expect(
+      await store.claimWorkspaceReclaim({ ...input, sessionId: lapsed }),
+    ).toEqual({ kind: "unclaimed" });
+    expect(
+      await store.claimWorkspaceReclaim({ ...input, sessionId: unset }),
+    ).toEqual({ kind: "unclaimed" });
+  });
+
   test("a claim is needed only where a resume could still come back", async () => {
     const closed = await insertUnassigned({ admissionState: "closed" });
     const input = { stoppedTtlMs: DAY_MS, workspaceId: "ap-ws-x" };

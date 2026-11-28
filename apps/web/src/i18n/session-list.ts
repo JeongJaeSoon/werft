@@ -28,6 +28,8 @@ export const sessionListKo = {
   "session.takeover.notice":
     "요청자가 비활성화되어 이 세션은 인계를 기다립니다. 인계하면 내가 요청자가 되고, 쌓인 입력이 다시 실행됩니다.",
   "session.takeover.open": "세션 인계하기",
+  "session.workspaceRetained": "작업 공간은 {at}까지 보관해요",
+  "session.workspaceRetainedTitle": "작업 공간 보관",
   "session.takeover.title": "이 세션을 인계할까요?",
   "session.takeover.description": "사유는 감사 기록에 남습니다.",
   "session.takeover.reason": "사유",
@@ -71,6 +73,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.takeover.notice":
     "This session's requester was disabled, so it waits for a takeover. Take it over to become its requester; its queued input then runs again.",
   "session.takeover.open": "Take over session",
+  "session.workspaceRetained": "Workspace kept until {at}",
+  "session.workspaceRetainedTitle": "Workspace retention",
   "session.takeover.title": "Take over this session?",
   "session.takeover.description": "The reason is kept in the audit log.",
   "session.takeover.reason": "Reason",
@@ -116,6 +120,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.takeover.notice":
     "依頼者が無効化されたため、このセッションは引き継ぎを待っています。引き継ぐとあなたが依頼者になり、たまっている入力がまた実行されます。",
   "session.takeover.open": "セッションを引き継ぐ",
+  "session.workspaceRetained": "作業スペースは{at}まで保管します",
+  "session.workspaceRetainedTitle": "作業スペースの保管",
   "session.takeover.title": "このセッションを引き継ぎますか？",
   "session.takeover.description": "理由は監査記録に残ります。",
   "session.takeover.reason": "理由",

@@ -53,6 +53,9 @@ export const PULL_REQUEST_EVENT = "pull_request_event";
 /** Who closed a task on its time rules: idle, or quiet past its limits (v1-b/C2). */
 export const IDLE_RULE = "idle_rule";
 
+/** How long a task its rules closed undecided keeps its workspace. */
+export const UNDECIDED_WORKSPACE_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+
 const TASK_CLOSE_PAYLOAD = "task_close:";
 
 /**
@@ -275,9 +278,9 @@ export function closeAtomic(
       }
     }
     const into = drainer === undefined ? "closed" : "closing";
-    if (session.admissionState === "recovery_required" && systemBy !== null) {
-      await systemAbandon(tx, sessionId, systemBy, now);
-    }
+    const undecided =
+      session.admissionState === "recovery_required" && systemBy !== null;
+    if (undecided) await systemAbandon(tx, sessionId, systemBy, now);
     await tx
       .update(sessions)
       .set({
@@ -289,6 +292,14 @@ export function closeAtomic(
           : {}),
         admissionState: into,
         ...(into === "closed" ? { status: "stopped" as const } : {}),
+        // The unknown turn's files may be only on the volume.
+        ...(undecided
+          ? {
+              workspaceRetainedUntil: new Date(
+                now.getTime() + UNDECIDED_WORKSPACE_RETENTION_MS,
+              ),
+            }
+          : {}),
         updatedAt: now,
       })
       .where(eq(sessions.id, sessionId));
