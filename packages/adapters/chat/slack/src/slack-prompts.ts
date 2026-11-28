@@ -925,10 +925,7 @@ export type SlackPromptMessageOptions = {
   locale: UserLocale;
   requesterSlackUserId: string | null;
   linkUrl?: string;
-  /**
-   * The group mention and out-of-scope link cuts over the card's text, in its
-   * conversation's scope.
-   */
+  /** The outbox guard over the card's text, in its conversation's scope. */
   guard?: SlackTextGuard;
 };
 

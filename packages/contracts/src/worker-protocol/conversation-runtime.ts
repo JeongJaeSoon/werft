@@ -413,9 +413,8 @@ export type ConversationDecisionToolRequest = z.infer<
   typeof conversationDecisionToolRequestSchema
 >;
 /**
- * `accepted`: the turn may end on it. Nothing is written until the turn's end,
- * which checks it again (the requester's tools, and that nothing the turn read
- * was deleted).
+ * `accepted`: the turn has ended on it, whether it was written as the turn's
+ * decision or voided because a message the turn read was deleted.
  */
 export const conversationDecisionToolResponseSchema = z.discriminatedUnion(
   "outcome",
