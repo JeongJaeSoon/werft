@@ -53,7 +53,7 @@ export const digestWaitingReasonSchema = z.enum(DIGEST_WAITING_REASON_VALUES);
 export const costUsdSchema = z.string().regex(/^\d+(\.\d+)?$/);
 
 /**
- * Layer 1 of three: the row.
+ * The stored row.
  *
  * Nothing reads or writes the row yet. Dispatch candidate search and the Slack
  * thread summary are its planned readers.
@@ -104,8 +104,7 @@ export const sessionDigestSchema = sessionDigestRowSchema.superRefine(
   },
 );
 
-/** Layer 2: the row's view. Layer 3, the summarizer's own output, belongs to I4
- * and is not fixed here. */
+/** The row's view. The summarizer's own output is not fixed here. */
 export const sessionDigestViewSchema = sessionDigestRowSchema
   .omit({
     source_session_revision: true,

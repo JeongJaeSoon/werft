@@ -10,7 +10,7 @@ import {
   startReach,
 } from "./access-control/agent-caller-limits.ts";
 import { lockUnboundRefs } from "./access-control/credential-bindings.ts";
-import { agentSummaries } from "./agent-summaries.ts";
+import { agentSummaries } from "./agents/agent-summaries.ts";
 import { retiredSessionMcpOf } from "./github/mcp-egress.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";

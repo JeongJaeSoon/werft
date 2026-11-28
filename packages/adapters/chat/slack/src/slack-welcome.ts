@@ -69,8 +69,8 @@ const WAITING_ON_SLACK = new Set<SlackWelcomeOutcome["status"]>([
 ]);
 
 /**
- * Finalize ②: each home channel of the agent hears once. Joining a
- * public home comes first; a private one waits for the invite.
+ * The welcome: each home channel of the agent hears once. Joining a public home
+ * comes first; a private one waits for the invite.
  */
 export function createSlackWelcome(deps: {
   agents: Pick<AgentStore, "get" | "releaseSuperseded">;
@@ -191,9 +191,9 @@ export function createSlackWelcome(deps: {
     welcome,
 
     /**
-     * The install's Finalize ②: every bound channel is joined (or found
-     * waiting), then the home hears the active release. What the bot is
-     * not in yet comes back as warnings naming the channel.
+     * The install's welcome step: every bound channel is joined (or found
+     * waiting), then the home hears the active release. What the bot is not in
+     * yet comes back as warnings naming the channel.
      */
     finalize: (async (installed) => {
       const warnings: SlackFinalizeWarning[] = [];

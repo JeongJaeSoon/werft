@@ -27,7 +27,9 @@ export function AuthPage({
 
 export function FormError({ children }: { readonly children: ReactNode }) {
   return (
-    <Text role="alert" className="text-destructive">
+    // A refusal can carry an id with nowhere to break, which would widen a
+    // dialog past its own buttons.
+    <Text role="alert" className="text-destructive wrap-anywhere">
       {children}
     </Text>
   );

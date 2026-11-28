@@ -26,12 +26,12 @@ import {
   releaseKeptTurnRequest,
   standaloneTaskOf,
 } from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
 import {
   APPEND_MESSAGE,
   conversationTurnInputScope,
   lockConversationTurnInput,
-} from "../postgres-unit-of-work.ts";
-import type { Database } from "../queries.ts";
+} from "../sessions/postgres-unit-of-work.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";

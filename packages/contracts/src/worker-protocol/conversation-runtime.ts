@@ -88,11 +88,11 @@ export const conversationTurnDecisionSchema = z.enum(
 const ALL_DECISIONS = CONVERSATION_TURN_DECISION_VALUES;
 const ANSWER_ONLY = ["reply", "no_reply"] as const;
 /**
- * The decision tools each kind of turn requester is given (G2): a person,
- * and the operator's own test turn, all four; an agent (a Slack bot) only
- * to answer or stay quiet, as the agent's own unasked turn (`agent`, v1-b/U1):
- * an unasked message never makes a task or hands one on. One table, for what the runtime loads and what
- * the server checks again.
+ * The decision tools each kind of turn requester is given: a person, and the
+ * operator's own test turn, all four; an agent (a Slack bot) only to answer or
+ * stay quiet, as the agent's own unasked turn (`agent`): an unasked message
+ * never makes a task or hands one on. One table, for what the runtime loads and
+ * what the server checks again.
  */
 const DECISION_TOOLS_BY_REQUESTER: Record<
   string,
@@ -124,11 +124,11 @@ const decisionReasonSchema = z
   .min(1)
   .max(CONVERSATION_TURN_REASON_MAX);
 /**
- * The one decision a turn's model makes, as its decision tool was called.
- * The reply's body is kept as the turn's answer, and a new task's goal, end
- * and repository as its draft (v1-b/E3): the agent's reading of the request,
- * never the request itself, which the server attaches (G6). The repository
- * is the model's pick, checked by the server against the agent's (G3).
+ * The one decision a turn's model makes, as its decision tool was called. The
+ * reply's body is kept as the turn's answer, and a new task's goal, end and
+ * repository as its draft: the agent's reading of the request, never the
+ * request itself, which the server attaches. The repository is the model's
+ * pick, checked by the server against the agent's.
  */
 export const conversationDecisionSchema = z.discriminatedUnion("tool", [
   z
@@ -392,7 +392,7 @@ export const CONVERSATION_DECISION_TOOL_NAMES: readonly string[] =
 
 export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   "tool_call_limit",
-  // Not a tool of the turn's requester's kind (G2).
+  // Not a tool of the turn's requester's kind.
   "tool_not_allowed",
   // route_to_task named no open task of the conversation the requester sees.
   "unknown_task",
@@ -413,8 +413,8 @@ export type ConversationDecisionToolRequest = z.infer<
   typeof conversationDecisionToolRequestSchema
 >;
 /**
- * `accepted`: the turn may end on it. Nothing is written until the turn's
- * end, which checks it again (G2, and what the turn read was not deleted).
+ * `accepted`: the turn has ended on it, with the decision written or with the
+ * turn voided by the check of deleted sources.
  */
 export const conversationDecisionToolResponseSchema = z.discriminatedUnion(
   "outcome",

@@ -12,7 +12,6 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
-import { secretOwnerWorkspace } from "../installation-settings.ts";
 import type { Database } from "../queries.ts";
 import {
   loginMethods,
@@ -29,6 +28,7 @@ import {
   readSecretInTx,
   writeSecretInTx,
 } from "../secrets/index.ts";
+import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { findLiveMembership, verifiedEmailJoinOf } from "./identity.ts";
 import {

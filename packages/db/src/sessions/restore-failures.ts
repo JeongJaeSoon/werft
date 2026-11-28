@@ -6,7 +6,6 @@ import { enqueueRuntimeRetiredNotices } from "../access-control/index.ts";
 import { LAUNCHABLE_ADMISSION_STATES } from "../control-shared.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { openResumeReceipt } from "../resume-control.ts";
 import {
   attempts,
   receipts,
@@ -15,6 +14,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
+import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 
 type SessionRow = typeof sessions.$inferSelect;

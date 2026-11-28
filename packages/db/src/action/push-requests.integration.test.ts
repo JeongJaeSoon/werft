@@ -14,10 +14,6 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import {
-  createPostgresPushRequests,
-  toolSummaryContext,
-} from "../push-requests.ts";
 import * as schema from "../schema.ts";
 import {
   catalogRepositories,
@@ -25,6 +21,10 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
+import {
+  createPostgresPushRequests,
+  toolSummaryContext,
+} from "./push-requests.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

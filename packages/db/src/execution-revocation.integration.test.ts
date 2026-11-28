@@ -15,11 +15,6 @@ import {
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import {
-  createPostgresSessionControl,
-  expireOverdueTerminations,
-} from "./control-unit-of-work.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
 import * as schema from "./schema.ts";
 import {
@@ -32,6 +27,10 @@ import {
   workerCredentials,
 } from "./schema.ts";
 import {
+  createPostgresSessionControl,
+  expireOverdueTerminations,
+} from "./sessions/control-unit-of-work.ts";
+import {
   egressDenialsOf,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
@@ -41,13 +40,14 @@ import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

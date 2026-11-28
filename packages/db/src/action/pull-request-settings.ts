@@ -12,7 +12,7 @@ import type { PullRequestSettingsStore } from "@werft-ai/platform";
 import { MANAGEMENT_ROLES, receiptActorOf } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
-import { lockAgentToChange } from "../agents.ts";
+import { lockAgentToChange } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {

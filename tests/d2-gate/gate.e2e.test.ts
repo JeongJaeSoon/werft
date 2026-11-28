@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import type { Pool } from "pg";
 import { inputUuid } from "../../apps/worker/src/worker-host.ts";
-import { CUT_OFF_INPUT_LINE } from "../../packages/db/src/cut-off-input.ts";
+import { CUT_OFF_INPUT_LINE } from "../../packages/db/src/sessions/cut-off-input.ts";
 import {
   Bucket,
   Chaos,

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { DB_NOW } from "../db-clock.ts";
-import { secretOwnerWorkspace } from "../installation-settings.ts";
 import type { Database } from "../queries.ts";
 import { receipts, slackSettings } from "../schema.ts";
+import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
 /** The owner saving the setting, and the receipt it leaves. */
 export type SlackSettingsAudit = {

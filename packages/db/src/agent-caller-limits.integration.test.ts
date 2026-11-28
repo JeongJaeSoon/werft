@@ -25,7 +25,7 @@ import {
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
-import { createPostgresAgentStore } from "./agents.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
 import { acting, cast as agentCast, idOf, newTeam } from "./testing/people.ts";
 import { TEST_RUNTIMES, testSessionCatalog } from "./testing/spec-pins.ts";

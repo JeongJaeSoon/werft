@@ -21,11 +21,11 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPushRequests } from "../push-requests.ts";
 import * as schema from "../schema.ts";
 import { pullRequests, pushRequests, sessions } from "../schema.ts";
 import { createPostgresPullRequestDrain } from "./pull-request-drain.ts";
 import { savePullRequestIn } from "./pull-requests.ts";
+import { createPostgresPushRequests } from "./push-requests.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

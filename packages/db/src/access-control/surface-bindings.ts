@@ -44,12 +44,6 @@ import {
   holdChannelSummary,
 } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
-import {
-  cancelChannelPosts,
-  enqueueEmergencyStopNotice,
-  lockStopScope,
-  stopChannelWork,
-} from "../emergency-stop.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -59,6 +53,12 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
+import {
+  cancelChannelPosts,
+  enqueueEmergencyStopNotice,
+  lockStopScope,
+  stopChannelWork,
+} from "../sessions/emergency-stop.ts";
 import {
   channelBindingKind,
   lockChannelKind,

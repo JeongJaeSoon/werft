@@ -11,7 +11,7 @@ import {
   M1_CHANNEL_WINDOW_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { ownerlessPastGrace } from "../agents.ts";
+import { ownerlessPastGrace } from "../agents/agents.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {

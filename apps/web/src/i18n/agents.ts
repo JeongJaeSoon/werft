@@ -254,6 +254,7 @@ export const agentsKo = {
     "이 판이 읽을 수 없는 릴리스 {release}가 있습니다. 더 새 판이 만든 릴리스라 목록에 보이지 않고, 활성으로 바꾸거나 세션을 시작할 수 없습니다.",
   "agent.releases.unreadableActive":
     "활성 릴리스 {release}를 이 판이 읽을 수 없어 세션을 시작할 수 없습니다. 이 판보다 새 판으로 올리거나 다른 릴리스를 활성으로 바꾸세요.",
+  "release.copyId": "릴리스 ID 복사",
   "newSession.releaseUnreadable":
     "릴리스 {release}를 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 다른 릴리스를 활성으로 바꾸세요.",
   "agent.releases.active": "활성",
@@ -771,6 +772,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
     "Release {release} can't be read by this version. A newer version made it, so it isn't listed and can't be activated or start sessions.",
   "agent.releases.unreadableActive":
     "The active release {release} can't be read by this version, so sessions can't start. Upgrade to a newer version than this one, or activate another release.",
+  "release.copyId": "Copy release ID",
   "newSession.releaseUnreadable":
     "The session couldn't start because this version can't read release {release}. Upgrade to a newer version than this one, or activate another release.",
   "agent.releases.active": "Active",
@@ -1277,6 +1279,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
     "このバージョンでは読み取れないリリース {release} があります。より新しいバージョンが作ったリリースのため一覧に表示されず、有効化やセッションの開始もできません。",
   "agent.releases.unreadableActive":
     "有効なリリース {release} をこのバージョンでは読み取れないため、セッションを開始できません。このバージョンより新しいバージョンに上げるか、別のリリースを有効にしてください。",
+  "release.copyId": "リリース ID をコピー",
   "newSession.releaseUnreadable":
     "このバージョンではリリース {release} を読み取れないため、セッションを開始できませんでした。このバージョンより新しいバージョンに上げるか、別のリリースを有効にしてください。",
   "agent.releases.active": "有効",

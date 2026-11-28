@@ -17,7 +17,7 @@ import {
   createPostgresPushIntents,
   settleTurnPushIntents,
 } from "./action/push-intents.ts";
-import { createPostgresPushRequests } from "./push-requests.ts";
+import { createPostgresPushRequests } from "./action/push-requests.ts";
 import * as schema from "./schema.ts";
 import {
   agents,

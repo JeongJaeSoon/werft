@@ -5,12 +5,12 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import { sessions } from "./schema.ts";
-import { sessionPinColumns } from "./testing/spec-pins.ts";
 import {
   ATTEMPT_PHASE_ORDER,
   runnableCondition,
   runsHere,
-} from "./worker-unit-of-work.ts";
+} from "./sessions/worker-unit-of-work.ts";
+import { sessionPinColumns } from "./testing/spec-pins.ts";
 
 // The claim picks candidates with runnableCondition in SQL and re-checks the
 // locked row with runsHere in JS; a row one accepts and the other refuses is

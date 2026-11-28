@@ -32,7 +32,7 @@ domains:
     paths:
       - packages/db/src/session
       - packages/db/src/scheduler/
-      - packages/db/src/worker-unit-of-work.
+      - packages/db/src/sessions/worker-unit-of-work.
       - packages/db/src/parked-requests.
       - packages/db/src/pending-
       - packages/db/src/reconcile.

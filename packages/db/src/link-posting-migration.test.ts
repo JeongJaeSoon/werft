@@ -6,11 +6,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { reportModeChoiceSchema } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { moveSummaryLinks, reportsTurns } from "./link-posting.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
 import { rowsOf } from "./statement-rows.ts";
+import { moveSummaryLinks, reportsTurns } from "./surface/link-posting.ts";
 import {
   BINDING_REPORT_MODE_DEFAULT,
   migrationsThrough,

@@ -7,7 +7,7 @@ import type {
   TeamActor,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import { agentOf, managingTeamName, ownerlessNow } from "../agents.ts";
+import { agentOf, managingTeamName, ownerlessNow } from "../agents/agents.ts";
 import { lockPeople, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";

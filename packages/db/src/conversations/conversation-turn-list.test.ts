@@ -20,8 +20,8 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { saveBudgetLimit } from "../budget-accounts.ts";
-import { createPostgresConversationCalls } from "../conversation-calls.ts";
+import { saveBudgetLimit } from "../limits/budget-accounts.ts";
+import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agents, memberTeams } from "../schema.ts";
