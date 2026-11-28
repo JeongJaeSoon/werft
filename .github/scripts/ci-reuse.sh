@@ -75,13 +75,14 @@ pr=$(gh api "repos/${GH_REPO}/commits/${GITHUB_SHA}/pulls" \
 read -r number pr_head pr_ref <<<"$pr"
 [ -n "${number:-}" ] && [ -n "${pr_ref:-}" ] && [[ "${pr_head:-}" =~ ^[0-9a-f]{40}$ ]] || none "no pull request merged as this commit"
 
-# The head contained main's previous tip, so every tip the PR runs merged
-# into was an ancestor of the head, and the merge was the head's own tree.
+# The head contained main's previous tip and has the pushed tree. Neither says
+# what a run tested (a stacked run merged another base): the recorded tree
+# below does.
 status=$(gh api "repos/${GH_REPO}/compare/${before}...${pr_head}" --jq .status) \
   || none "could not compare the previous tip with the PR head"
 case "$status" in
   ahead | identical) ;;
-  *) none "PR #${number} was ${status} of main when merged; its merge tree was never tested" ;;
+  *) none "PR #${number} was ${status} of main when merged" ;;
 esac
 git fetch --no-tags --depth=1 origin "$pr_head" 2>/dev/null || none "could not fetch the PR head"
 [ "$(git rev-parse "${pr_head}^{tree}")" = "$(git rev-parse 'HEAD^{tree}')" ] \
