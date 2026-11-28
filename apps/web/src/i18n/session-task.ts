@@ -4,18 +4,19 @@ export const sessionTaskKo = {
   "session.task.closedTitle": "닫힌 이유",
   "session.task.estimate": "마지막 활동 기준으로 {at}쯤 닫혀요.",
   "session.task.rule.idle": "활동 없이 {days}일이 지나면 닫혀요.",
-  "session.task.rule.quiet": "상한에 닿은 뒤 {days}일 동안 답이 없으면 닫혀요.",
+  "session.task.rule.quiet":
+    "상한에 닿아서, 활동 없이 {days}일이 지나면 닫혀요.",
   "session.task.limits": "상한 {turns}턴·{hours}시간 · 지금 {used}턴·{worked}",
-  "session.task.rule.events": "PR이 병합되거나 닫히면 함께 닫혀요.",
+  "session.task.rule.events":
+    "PR이 병합되면, 또는 열린 PR 없이 병합되지 않고 닫히면 함께 닫혀요.",
   "session.task.closed.completed": "작업을 마쳤어요.",
   "session.task.closed.cancelled": "작업을 취소했어요.",
   "session.task.closed.failed": "작업이 실패로 닫혔어요.",
   "session.task.closed.abandoned": "오래 답이 없어 작업을 닫았어요.",
   "session.task.closed.unknown": "작업이 닫혔어요.",
-  "session.task.closedBy.requester": "요청한 사람이 닫았어요.",
-  "session.task.closedBy.pull_request_event.completed":
-    "PR이 병합되어 닫혔어요.",
-  "session.task.closedBy.pull_request_event.cancelled":
+  "session.task.closedBy.requester": "사람이 직접 닫았어요.",
+  "session.task.closedBy.pullRequestMerged": "PR이 병합되어 닫혔어요.",
+  "session.task.closedBy.pullRequestClosed":
     "PR이 병합되지 않고 닫혀서 닫혔어요.",
   "session.task.closedBy.idle_rule": "닫는 조건에 따라 저절로 닫혔어요.",
   "session.task.closedBy.operator": "운영자가 닫았어요.",
@@ -27,20 +28,20 @@ export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.estimate": "最後の活動から数えて {at} 頃に閉じます。",
   "session.task.rule.idle": "動きがないまま {days} 日たつと閉じます。",
   "session.task.rule.quiet":
-    "上限に達したあと {days} 日間返事がないと閉じます。",
+    "上限に達したため、動きがないまま {days} 日たつと閉じます。",
   "session.task.limits":
     "上限 {turns} ターン・{hours} 時間 ・ 現在 {used} ターン・{worked}",
   "session.task.rule.events":
-    "PR がマージされるか閉じられると、あわせて閉じます。",
+    "PR がマージされるか、開いている PR がないままマージされずに閉じられると、あわせて閉じます。",
   "session.task.closed.completed": "作業を終えました。",
   "session.task.closed.cancelled": "作業を取り消しました。",
   "session.task.closed.failed": "作業は失敗として閉じました。",
   "session.task.closed.abandoned": "長い間動きがないため作業を閉じました。",
   "session.task.closed.unknown": "作業は閉じています。",
-  "session.task.closedBy.requester": "依頼した人が閉じました。",
-  "session.task.closedBy.pull_request_event.completed":
+  "session.task.closedBy.requester": "人が閉じました。",
+  "session.task.closedBy.pullRequestMerged":
     "PR がマージされたため閉じました。",
-  "session.task.closedBy.pull_request_event.cancelled":
+  "session.task.closedBy.pullRequestClosed":
     "PR がマージされずに閉じられたため閉じました。",
   "session.task.closedBy.idle_rule": "終了条件により自動で閉じました。",
   "session.task.closedBy.operator": "運用者が閉じました。",
@@ -53,21 +54,21 @@ export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
     "Closes around {at}, counted from its last activity.",
   "session.task.rule.idle": "Closes after {days} days without activity.",
   "session.task.rule.quiet":
-    "Closes after {days} days without an answer once it reached its limits.",
+    "It reached its limits, so it closes after {days} days without activity.",
   "session.task.limits":
     "Limits {turns} turns · {hours} h — now {used} turns · {worked}",
   "session.task.rule.events":
-    "Closes when its pull request is merged or closed.",
+    "Closes when a pull request merges, or when its pull requests close unmerged with none left open.",
   "session.task.closed.completed": "This task is done.",
   "session.task.closed.cancelled": "This task was cancelled.",
   "session.task.closed.failed": "This task closed as failed.",
   "session.task.closed.abandoned":
     "This task was closed after a long time without activity.",
   "session.task.closed.unknown": "This task is closed.",
-  "session.task.closedBy.requester": "Closed by its requester.",
-  "session.task.closedBy.pull_request_event.completed":
+  "session.task.closedBy.requester": "Closed by a person.",
+  "session.task.closedBy.pullRequestMerged":
     "Closed when its pull request merged.",
-  "session.task.closedBy.pull_request_event.cancelled":
+  "session.task.closedBy.pullRequestClosed":
     "Closed when its pull request closed unmerged.",
   "session.task.closedBy.idle_rule": "Closed on its own by its closing rules.",
   "session.task.closedBy.operator": "Closed by an operator.",

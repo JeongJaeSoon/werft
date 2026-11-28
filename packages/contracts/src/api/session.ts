@@ -620,7 +620,7 @@ export const sessionTaskSchema = z.object({
     })
     .meta({
       description:
-        "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull request merged (`completed`) or closed (`cancelled`) closes it; `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`.",
+        "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`); `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`.",
     }),
   limits: z.object({ turns: positiveInt, hours: positiveInt }).nullable().meta({
     description:
@@ -639,11 +639,11 @@ export const sessionTaskSchema = z.object({
   }),
   last_activity_at: timestampSchema.meta({
     description:
-      "The task's last activity on the clock its time rules read: its creation, a turn queued, started or ended, a request answered, or a person's post in its thread.",
+      "The task's last activity on the clock its time rules read: its creation, a turn queued, started or ended, a request answered, an input taken into its thread's topic, or a person's post in its thread (through its open link).",
   }),
   estimated_close_at: timestampSchema.nullable().meta({
     description:
-      "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later, and a turn queued or running holds the close off past it. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`, `recovery_required`).",
+      "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later. A turn queued or running, or a close the session cannot take yet, holds the close off past it. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`, `recovery_required`).",
   }),
   estimated_close_rule: z.enum(TASK_CLOSE_RULE_VALUES).nullable().meta({
     description:

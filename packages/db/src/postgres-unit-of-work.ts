@@ -2417,7 +2417,10 @@ export function createPostgresSessionReader(
               ),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
-            task: await readSessionTask(tx, sessionId),
+            task:
+              row.taskClosing === null
+                ? null
+                : await readSessionTask(tx, sessionId),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

@@ -4,26 +4,48 @@ import { CalendarClock, CircleCheck } from "lucide-react";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type Translate = ReturnType<typeof useI18n>["t"];
+type Reason = NonNullable<SessionTask["closed_reason"]>;
 
-/** The line under the reason that says who closed it, when the server knows. */
+function reasonLine(t: Translate, reason: Reason | null): string {
+  switch (reason) {
+    case "completed":
+      return t("session.task.closed.completed");
+    case "cancelled":
+      return t("session.task.closed.cancelled");
+    case "failed":
+      return t("session.task.closed.failed");
+    case "abandoned":
+      return t("session.task.closed.abandoned");
+    case null:
+      return t("session.task.closed.unknown");
+  }
+}
+
+/** Who closed it, when the server knows; a pull request merged or closed only. */
 function closedByLine(t: Translate, task: SessionTask): string | null {
   switch (task.closed_by) {
+    case "requester":
+      return t("session.task.closedBy.requester");
+    case "idle_rule":
+      return t("session.task.closedBy.idle_rule");
+    case "operator":
+      return t("session.task.closedBy.operator");
+    case "pull_request_event":
+      return task.closed_reason === "completed"
+        ? t("session.task.closedBy.pullRequestMerged")
+        : task.closed_reason === "cancelled"
+          ? t("session.task.closedBy.pullRequestClosed")
+          : null;
     case null:
       return null;
-    case "pull_request_event":
-      return task.closed_reason === "completed" ||
-        task.closed_reason === "cancelled"
-        ? t(`session.task.closedBy.pull_request_event.${task.closed_reason}`)
-        : null;
-    default:
-      return t(`session.task.closedBy.${task.closed_by}`);
   }
 }
 
 /**
  * A task's closing rules while it is open, as it was opened with them, and
  * when the server reckons its time rules close it; once closed, why and by
- * whom in the same place. Nothing for a session that is no task.
+ * whom in the same place. Nothing for a session that is no task, nor while
+ * a close drains: its reason is not written until it is closed.
  */
 export function SessionTaskClosing({
   session,
@@ -39,9 +61,7 @@ export function SessionTaskClosing({
       <Alert asChild icon={<CircleCheck strokeWidth={1.5} />}>
         <section aria-label={t("session.task.closedTitle")}>
           <Text as="p" className="m-0 text-foreground">
-            {task.closed_reason === null
-              ? t("session.task.closed.unknown")
-              : t(`session.task.closed.${task.closed_reason}`)}
+            {reasonLine(t, task.closed_reason)}
           </Text>
           {by ? (
             <Text as="p" variant="meta" className="m-0">
@@ -52,9 +72,11 @@ export function SessionTaskClosing({
       </Alert>
     );
   }
+  if (session.admission_state === "closing") return null;
   const { closing, limits } = task;
+  // Past its limits the quiet rule closes it only when it is the shorter.
   const quiet =
-    task.limits_reached || task.estimated_close_rule === "quiet_after_limit";
+    task.limits_reached && closing.quiet_after_limit_days < closing.idle_days;
   return (
     <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
       <section aria-label={t("session.task.title")}>

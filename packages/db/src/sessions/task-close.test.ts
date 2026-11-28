@@ -559,9 +559,30 @@ describe("a task's time rules", () => {
       }
     });
 
-    test("its time rules' close reads as abandoned by the idle rule", async () => {
+    test("a turn whose clock went back counts no negative time", async () => {
+      const sessionId = await quietTask("1", 2);
+      await db
+        .update(turns)
+        .set({ endedAt: sql`started_at - interval '1 second'` })
+        .where(eq(turns.sessionId, sessionId));
+      expect((await readSessionTask(db, sessionId))?.worked_ms).toBe(0);
+    });
+
+    test("its time rules' close reads as abandoned by the idle rule, whatever a worker's stream wrote after", async () => {
       const sessionId = await quietTask("1", 15);
       await createPostgresTaskCloses(db).closeOnTimeRules(50);
+      // A worker's status carries its own source sequence; it names no closer.
+      await db.insert(events).values({
+        sessionId,
+        type: "status",
+        payload: {
+          phase: "stopped",
+          admission_state: "closed",
+          actor: { kind: "operator", by: "operator_cli" },
+        },
+        attemptId: "attempt-1",
+        sourceSequence: 1,
+      });
       expect(await readSessionTask(db, sessionId)).toMatchObject({
         estimated_close_at: null,
         closed_reason: "abandoned",

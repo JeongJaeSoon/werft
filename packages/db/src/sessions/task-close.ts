@@ -13,7 +13,7 @@ import type {
   TaskCloseOutcome,
   TaskCloses,
 } from "@werft-ai/platform";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { sessionWorkClosed } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
@@ -97,16 +97,20 @@ const LIMITS_REACHED = sql`(
   OR a.worked >= make_interval(
     hours => (s.task_interpretation -> 'limits' ->> 'hours')::int))`;
 
+/** Days after task `s`'s last activity its idle rule, and its quiet rule, come due. */
+const IDLE_DAYS = sql`make_interval(days => (s.task_closing ->> 'idleDays')::int)`;
+const QUIET_DAYS = sql`make_interval(
+  days => (s.task_closing ->> 'quietAfterLimitDays')::int)`;
+
 /**
- * When task `s`'s time rules come due: its idle days after its last
+ * When task `s`'s time rules come due, for the session detail's estimate:
+ * TIME_RULE_DUE's own bounds turned around, idle days after its last
  * activity, or its quiet days once it reached its limits, whichever is
- * sooner. The close (TIME_RULE_DUE) and the session detail's estimate
- * (readSessionTask) both read this one.
+ * sooner. On a database clock without daylight saving the two agree to the
+ * microsecond; across a shift they can differ by the shift.
  */
-const TIME_RULE_DUE_AT = sql`least(
-  a.at + make_interval(days => (s.task_closing ->> 'idleDays')::int),
-  CASE WHEN ${LIMITS_REACHED} THEN a.at + make_interval(
-    days => (s.task_closing ->> 'quietAfterLimitDays')::int) END)`;
+const TIME_RULE_DUE_AT = sql`least(a.at + ${IDLE_DAYS},
+  CASE WHEN ${LIMITS_REACHED} THEN a.at + ${QUIET_DAYS} END)`;
 
 /**
  * The states a time rule closes a task from: closeAtomic's. One settling
@@ -128,7 +132,8 @@ const TIME_RULE_DUE = sql`
   AND NOT EXISTS (
     SELECT 1 FROM turns q
     WHERE q.session_id = s.id AND q.status IN ('queued', 'running'))
-  AND ${TIME_RULE_DUE_AT} <= now()`;
+  AND (a.at <= now() - ${IDLE_DAYS}
+    OR (a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}))`;
 
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
@@ -353,7 +358,7 @@ const asDate = (value: Date | string): Date =>
 
 /**
  * The session detail's `task`: its closing rules, how near its time rules
- * are on the same reckoning the close takes (TIME_RULE_DUE_AT), and why and
+ * are on the close's own bounds (TIME_RULE_DUE_AT), and why and
  * by whom it closed. Null for a session that is no task, or none at all.
  */
 export async function readSessionTask(
@@ -376,7 +381,7 @@ export async function readSessionTask(
         s.task_interpretation AS interpretation,
         s.task_closed_reason AS reason,
         a.at, a.turns,
-        floor(extract(epoch FROM a.worked) * 1000) AS worked_ms,
+        greatest(0, floor(extract(epoch FROM a.worked) * 1000)) AS worked_ms,
         coalesce(${LIMITS_REACHED}, false) AS reached,
         CASE WHEN s.task_closed_reason IS NULL AND ${TIME_RULE_STATES}
           THEN ${TIME_RULE_DUE_AT} END AS due_at,
@@ -430,9 +435,12 @@ async function closedBy(
       and(
         eq(events.sessionId, sessionId),
         eq(events.type, "status"),
+        // Written by the server, not a worker's stream (source_sequence).
+        isNull(events.sourceSequence),
         sql`${events.payload} ->> 'admission_state' IN ('closing', 'closed')`,
-        sql`(${events.payload} -> 'actor' IS NOT NULL
-          OR ${events.payload} -> 'closed_by' IS NOT NULL)`,
+        sql`(${events.payload} -> 'actor' ->> 'by' IN (${IDLE_RULE}, ${PULL_REQUEST_EVENT}, ${OPERATOR_CLI})
+          OR jsonb_typeof(${events.payload} -> 'actor' -> 'owner_id') = 'string'
+          OR ${events.payload} ->> 'closed_by' = ${STOP_BEFORE_START})`,
       ),
     )
     .orderBy(desc(events.id))

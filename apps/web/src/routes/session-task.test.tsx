@@ -86,9 +86,11 @@ describe("a task's closing rules and closed reason", () => {
     // The task's own days, not today's defaults.
     expect(box.textContent).toContain("활동 없이 10일이 지나면 닫혀요.");
     expect(box.textContent).toContain("상한 40턴·2시간 · 지금 12턴·35분");
-    expect(box.textContent).toContain("PR이 병합되거나 닫히면 함께 닫혀요.");
+    expect(box.textContent).toContain(
+      "PR이 병합되면, 또는 열린 PR 없이 병합되지 않고 닫히면 함께 닫혀요.",
+    );
     // Short of its limits, the quiet rule does not apply yet.
-    expect(box.textContent).not.toContain("답이 없으면");
+    expect(box.textContent).not.toContain("상한에 닿아서");
   });
 
   test("past its limits the quiet rule shows; with event rules off, no pull request line", async () => {
@@ -103,9 +105,35 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).toContain(
-      "상한에 닿은 뒤 7일 동안 답이 없으면 닫혀요.",
+      "상한에 닿아서, 활동 없이 7일이 지나면 닫혀요.",
     );
     expect(box.textContent).not.toContain("PR이");
+  });
+
+  test("past its limits with quiet days no fewer than idle days, the quiet rule is left out", async () => {
+    show({
+      task: {
+        ...open,
+        closing: { ...open.closing, idle_days: 3, quiet_after_limit_days: 9 },
+        turns: 40,
+        limits_reached: true,
+      },
+    });
+    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    expect(box.textContent).toContain("활동 없이 3일이 지나면 닫혀요.");
+    expect(box.textContent).not.toContain("상한에 닿아서");
+  });
+
+  test("a task whose close drains shows neither box", async () => {
+    show({
+      admission_state: "closing",
+      task: { ...open, estimated_close_at: null, estimated_close_rule: null },
+    });
+    await screen.findByRole("heading", {
+      name: new RegExp(`^${SESSION_ID.slice(0, 8)}`),
+    });
+    expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
   });
 
   test("with no estimate the rules show without a date", async () => {
@@ -137,7 +165,7 @@ describe("a task's closing rules and closed reason", () => {
       "오래 답이 없어 작업을 닫았어요.",
       "닫는 조건에 따라 저절로 닫혔어요.",
     ],
-    ["cancelled", "requester", "작업을 취소했어요.", "요청한 사람이 닫았어요."],
+    ["cancelled", "requester", "작업을 취소했어요.", "사람이 직접 닫았어요."],
     ["failed", "operator", "작업이 실패로 닫혔어요.", "운영자가 닫았어요."],
     ["completed", null, "작업을 마쳤어요.", null],
   ] as const)(
