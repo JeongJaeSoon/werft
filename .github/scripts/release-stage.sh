@@ -10,8 +10,8 @@
 # as `buildRef`, and `unverifiedSources` is the strict list of this release,
 # not the lenient one main allows. Promoting keeps the bytes, so the digest
 # must already say the release's version (`version`, the label publish-main
-# read back from it; release-auto.sh image-version): a main build of the
-# commit, made before its release was read, says the commit instead.
+# read back from it; release-auto.sh image-version). A run that read no
+# release, or could not read it, built the commit's sha instead.
 set -euo pipefail
 
 staged="$1"

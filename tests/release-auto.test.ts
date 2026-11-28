@@ -116,16 +116,31 @@ describe("the release jobs of a main run", () => {
 
   test("main's publish builds as the release its run makes and records the version its digest says", () => {
     const detect = jobs["release-detect"]?.steps.find((s) => s.id === "detect");
+    const version = jobs["image-version"]?.steps.find(
+      (s) => s.id === "version",
+    );
+    expect(version?.run).toBe(".github/scripts/release-auto.sh image-version");
+    // The release it reads is release-detect's, from the same inputs.
+    for (const key of ["EVENT", "BEFORE", "AFTER", "GH_REPO", "GH_TOKEN"]) {
+      expect(version?.env?.[key]).toBe(detect?.env?.[key]);
+    }
+    // Once per run, before the matrix: legs that read it alone could build an
+    // image's two arches as two versions.
+    expect(jobs["image-version"]?.if).toBe(
+      'contains(fromJSON(\'["push","workflow_dispatch"]\'), github.event_name)',
+    );
+    expect(jobs["image-version"]?.steps[0]?.with?.["fetch-depth"]).toBe(0);
     for (const name of ["publish", "publish-main"]) {
+      expect(needsOf(name)).toContain("image-version");
       const steps = jobs[name]?.steps ?? [];
       const meta = steps.find((s) => s.id === "meta");
-      expect(meta?.run).toContain(
-        ".github/scripts/release-auto.sh image-version\n",
+      expect(meta?.env?.VERSION).toBe(
+        "${{ needs.image-version.outputs.version }}",
       );
-      // The release it reads is release-detect's, from the same inputs.
-      for (const key of ["EVENT", "BEFORE", "AFTER", "GH_REPO", "GH_TOKEN"]) {
-        expect(meta?.env?.[key]).toBe(detect?.env?.[key]);
-      }
+      expect(meta?.run).toContain(
+        'echo "version=${VERSION}" >>"$GITHUB_OUTPUT"',
+      );
+      expect(meta?.run).not.toContain("release-auto.sh");
       const push = steps.find((s) => s.id === "push");
       expect(push?.with?.["build-args"]).toContain(
         "WERFT_VERSION=${{ steps.meta.outputs.version }}\n",
@@ -139,9 +154,11 @@ describe("the release jobs of a main run", () => {
       expect(record?.run).toContain("version: $version");
     }
     const promote = jobs["promote-release"]?.steps ?? [];
-    expect(
-      promote.findIndex((s) => s.run?.includes("release-stage.sh")),
-    ).toBeLessThan(
+    const stageAt = promote.findIndex((s) =>
+      s.run?.includes("release-stage.sh"),
+    );
+    expect(stageAt).toBeGreaterThanOrEqual(0);
+    expect(stageAt).toBeLessThan(
       promote.findIndex((s) => s.run?.includes("image-promote.sh")),
     );
   });

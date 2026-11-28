@@ -29,9 +29,9 @@
 #   image-version  the WERFT_VERSION a run's images are built as, written to
 #           GITHUB_OUTPUT as `version=`: a pushed tag's name; on a main push or
 #           retry, the tag `detect` reads, so the digest a release promotes
-#           already says its version (release-stage.sh checks it does);
-#           otherwise GITHUB_SHA. A detect that fails builds as the commit: its
-#           release-detect fails the same way.
+#           already says its version; otherwise GITHUB_SHA. A detect that
+#           fails builds as the commit and fails nothing: release-stage.sh
+#           refuses to release a digest built as anything but the tag.
 #
 # env: GH_REPO, GH_TOKEN, GITHUB_SHA; TAG for free/tag; EVENT, AFTER and (push)
 # BEFORE for detect and image-version, which also reads GITHUB_REF and
