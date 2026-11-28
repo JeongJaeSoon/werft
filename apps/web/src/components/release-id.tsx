@@ -6,8 +6,9 @@ import { withNodes } from "./with-nodes.tsx";
 const LONG_ID = /^sha256:[0-9a-f]{13,}$/;
 // "sha256:" and twelve hex digits of the mono face. Clipped, not cut: the
 // text stays whole for a screen reader, a selection and a find in the page.
+// overflow-clip, unlike hidden, leaves the baseline with the sentence's.
 const CLIPPED =
-  "inline-block max-w-[19ch] overflow-hidden whitespace-nowrap align-bottom";
+  "inline-block max-w-[19ch] overflow-clip whitespace-nowrap align-baseline";
 
 type Translated = (vars: { release: string }) => string;
 
@@ -34,14 +35,16 @@ function ReleaseLine({
   readonly copy: boolean;
 }) {
   const { t } = useI18n();
-  // A clipboard that refuses leaves the whole id on screen, selected.
-  const [refused, setRefused] = useState(false);
+  // A clipboard that refuses leaves the whole id on screen, selected. Counted,
+  // so that a second refusal selects it again.
+  const [refusals, setRefusals] = useState(0);
+  const refused = refusals > 0;
   const whole = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!refused || !whole.current) return;
+    if (refusals === 0 || !whole.current) return;
     whole.current.focus();
     window.getSelection()?.selectAllChildren(whole.current);
-  }, [refused]);
+  }, [refusals]);
   if (!LONG_ID.test(id)) return translate({ release: id });
   return (
     <>
@@ -71,9 +74,10 @@ function ReleaseLine({
             label={t("release.copyId")}
             copiedLabel={t("agent.card.copied")}
             description={id}
-            onResult={(ok) => setRefused(!ok)}
+            onResult={(ok) => setRefusals((count) => (ok ? 0 : count + 1))}
           />
-          <output className="block empty:hidden">
+          {/* Mounted while empty, so the failure put in later is read out. */}
+          <output className={refused ? "block" : "sr-only"}>
             {refused ? t("agent.card.copyFailed") : null}
           </output>
         </>

@@ -24,13 +24,15 @@ type Row = UsageBreakdownResponse["rows"][number];
 // this table steps at 460px itself. Below that the name column would wrap a
 // model name; a phone still drops the column. The rows are subgrids of the
 // table, so the template changes on the table.
+// The name column keeps 5rem beside a long cost line, from the width that has
+// room for it.
 const NARROW_TABLE =
-  "[@container(width<460px)]:grid-cols-[minmax(5rem,1fr)_48px_minmax(104px,max-content)]";
+  "[@container(width<300px)]:grid-cols-[minmax(0,1fr)_48px_minmax(104px,max-content)] [@container(300px<=width<460px)]:grid-cols-[minmax(5rem,1fr)_48px_minmax(104px,max-content)]";
 const NARROW_HIDE = "[@container(width<460px)]:hidden";
 // With the conversation column a half-width table at 1280px (about 474px)
 // would wrap an agent's name, so that table drops tokens below 560px.
 const NARROW_TABLE_TALK =
-  "[@container(460px<=width<560px)]:grid-cols-[minmax(5rem,1fr)_48px_96px_minmax(104px,max-content)] [@container(width<460px)]:grid-cols-[minmax(5rem,1fr)_88px_minmax(80px,max-content)]";
+  "[@container(460px<=width<560px)]:grid-cols-[minmax(5rem,1fr)_48px_96px_minmax(104px,max-content)] [@container(width<300px)]:grid-cols-[minmax(0,1fr)_88px_minmax(80px,max-content)] [@container(300px<=width<460px)]:grid-cols-[minmax(5rem,1fr)_88px_minmax(80px,max-content)]";
 const TALK_HIDE = "[@container(width<560px)]:hidden";
 // Below 460px the sessions go too: four columns left a phone's agent name a
 // few letters wide.

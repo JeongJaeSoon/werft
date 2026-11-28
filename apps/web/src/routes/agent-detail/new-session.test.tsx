@@ -1232,6 +1232,9 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         expect(shown.className).toContain("max-w-[19ch]");
         expect(shown.getAttribute("title")).toBeNull();
         expect(shown.closest("[aria-hidden]")).toBeNull();
+        // The failure's live region is there before it, empty and not hidden.
+        const regions = [...line.querySelectorAll("output.sr-only")];
+        expect(regions.map((region) => region.textContent)).toContain("");
         await user.click(copy);
         if (accepts) {
           await waitFor(() => expect(written).toEqual([OLDER]));
@@ -1240,7 +1243,15 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
           await waitFor(() => expect(document.activeElement).toBe(shown));
           expect(shown.className).not.toContain("max-w-[19ch]");
           expect(window.getSelection()?.toString()).toBe(OLDER);
-          expect(line.textContent).toContain(agentsKo["agent.card.copyFailed"]);
+          expect(line.querySelector("output.block")?.textContent).toBe(
+            agentsKo["agent.card.copyFailed"],
+          );
+          // Back to the button and refused again: selected again.
+          window.getSelection()?.removeAllRanges();
+          copy.focus();
+          await user.keyboard("{Enter}");
+          await waitFor(() => expect(document.activeElement).toBe(shown));
+          expect(window.getSelection()?.toString()).toBe(OLDER);
         }
       } finally {
         Reflect.deleteProperty(navigator, "clipboard");
