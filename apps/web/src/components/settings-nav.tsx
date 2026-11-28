@@ -27,9 +27,9 @@ function isCurrent(item: NavItem, pathname: string): boolean {
 }
 
 /**
- * Settings as GitHub lays them out (V4-SETTINGS-LAYOUT A): the settings nav
- * on the left, the page in one column beside it. Workspace and personal
- * settings are two areas, each with only its own pages in the nav.
+ * Settings as GitHub lays them out: the settings nav on the left, the page in
+ * one column beside it. Workspace and personal settings are two areas, each
+ * with only its own pages in the nav.
  */
 export function SettingsLayout({
   area,

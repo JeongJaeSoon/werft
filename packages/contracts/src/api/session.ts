@@ -2,7 +2,10 @@ import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
 import { envRefusalSchema } from "../agents/env-variables.ts";
 import { slackPermalinkSchema, surfaceKindSchema } from "../agents/surfaces.ts";
-import { BUDGET_OWNER_KIND_VALUES } from "../domain/budget.ts";
+import {
+  BUDGET_OWNER_KIND_VALUES,
+  SESSION_REFUSED_LIMIT_VALUES,
+} from "../domain/budget.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -226,11 +229,16 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // dispatched; input is still queued. With budget_owner, the session's own
   // limit was not reached: the monthly budget account its calls are charged
   // to refused one (the requester's, `user`, or the agent team's, `team`).
-  // That one is told until a turn of the session completes after it.
+  // With session_limit, what is stored is still under the session's limits:
+  // a call's expected usage would have passed one (`spend`, its cost or
+  // token limit; `unknown_price_tokens`, its limit on tokens of unknown
+  // price), so the call was refused at its open. Either is told until a
+  // turn of the session completes after it.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
+    session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could
   // only start a new engine session without it. The session is

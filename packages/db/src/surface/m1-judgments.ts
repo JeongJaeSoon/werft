@@ -125,13 +125,12 @@ function verdictColumns(record: M1Record) {
 }
 
 /**
- * Check spot ② (a1/J6) for a record about to be written: a judged result
- * whose messages were deleted or edited while the model ran, or a context
- * message it read deleted, is voided. The marks of what it read are locked
- * to the end of `tx` either way, so call it before the gate, as a hold
- * takes a mark's lock before the agent's row. A called judgment that failed
- * is voided alike, so it keeps no deleted message's place; one never called
- * read nothing.
+ * The delete check for a record about to be written: a judged result whose
+ * messages were deleted or edited while the model ran, or a context message it
+ * read deleted, is voided. The marks of what it read are locked to the end of
+ * `tx` either way, so call it before the gate, as a hold takes a mark's lock
+ * before the agent's row. A called judgment that failed is voided alike, so it
+ * keeps no deleted message's place; one never called read nothing.
  */
 async function voidedBy(
   tx: Database,
@@ -551,7 +550,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           id: row.id,
           rateLimited,
           held: row.held,
-          // Before the judgment reads its context (a1/J6).
+          // Before the judgment reads its context.
           readAt: await channelMarksSettledAt(db, {
             workspaceId: row.workspace_id,
             teamId: row.slack_team_id,
@@ -668,9 +667,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           return "dropped";
         }
         if (voided !== null) {
-          // A held reply still there is judged once more: on the buffer's
-          // new text when it was edited, else on the text read when only its
-          // context went. A bound reply's is not (J6), but a held reply of work
+          // A held reply still there is judged once more: on the buffer's new
+          // text when it was edited, else on the text read when only its
+          // context went. A bound reply's is not, but a held reply of work
           // going on is judged once more too, its wait still counted from its
           // hold; voided again, it could not be judged and its work takes it,
           // its record kept.
@@ -763,8 +762,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
 }
 
 /**
- * What became of M1's judgments that spoke (v1-b/U1), on their records:
- * each written once, so a pass that runs again changes nothing.
+ * What became of M1's judgments that spoke, on their records: each written
+ * once, so a pass that runs again changes nothing.
  */
 export function createPostgresJudgmentAnswers(
   db: Database,
@@ -805,10 +804,10 @@ export function createPostgresJudgmentAnswers(
 }
 
 /**
- * A channel summary's fold (a1/J10) over PostgreSQL. Its write asks the
- * folding agent's gate again under the agent's row, then holds the
- * summary's row, as a line's write does; once any agent's binding of the
- * channel is gone it writes nothing.
+ * A channel summary's fold over PostgreSQL. Its write asks the folding agent's
+ * gate again under the agent's row, then holds the summary's row, as a line's
+ * write does; once any agent's binding of the channel is gone it writes
+ * nothing.
  */
 export function createPostgresSummaryFoldStore(db: Database): SummaryFoldStore {
   return createChannelSummaryFoldStore(db, {

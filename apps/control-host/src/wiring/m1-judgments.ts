@@ -22,7 +22,7 @@ type ExecutorDeps = Parameters<typeof wireConversationCallExecutor>[0];
 type Deps = Omit<ExecutorDeps, "logger"> & {
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
-  /** Makes the agent's unasked turn of a judgment that spoke (v1-b/U1). */
+  /** Makes the agent's unasked turn of a judgment that spoke. */
   speaker?: M1Speaker;
   logger: ExecutorDeps["logger"] &
     Parameters<typeof createM1JudgmentRunner>[0]["logger"];
@@ -51,11 +51,11 @@ export function m1ReleaseOf(
 }
 
 /**
- * M1's judge over PostgreSQL (a1/J5): the buffer's batches and the
- * replies of bound or lately engaged threads, judged on the agent's active
- * release and recorded; one that spoke goes to `speaker`, which answers it
- * once the agent's rollout is on (v1-b/U1). A summary a batch's line takes past
- * its cap is folded on the same release's judgment model (a1/J10).
+ * M1's judge over PostgreSQL: the buffer's batches and the replies of bound or
+ * lately engaged threads, judged on the agent's active release and recorded;
+ * one that spoke goes to `speaker`, which answers it once the agent's rollout
+ * is on. A summary a batch's line takes past its cap is folded on the same
+ * release's judgment model.
  */
 export function wireM1JudgmentRunner(deps: Deps) {
   const store = createPostgresM1JudgmentStore(deps.db);

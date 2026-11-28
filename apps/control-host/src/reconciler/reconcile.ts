@@ -61,8 +61,8 @@ export type ReconcilerLogger = {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
 };
 
-// The most tasks one pass starts closing on their time rules (v1-b/C2); the
-// rest stay due for a later pass (each pass draws its own at random).
+// The most tasks one pass starts closing on their time rules; the rest stay due
+// for a later pass (each pass draws its own at random).
 export const TASK_TIME_CLOSES_PER_PASS = 50;
 
 // The fill (packages/db sessions/neutral-fields.ts) passes rows once 60 seconds old
@@ -181,15 +181,15 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
-  // DM hand-offs to a standalone session (v1-b/DM3) given the closing
-  // rules a DM's task has, or those taken back losing them. Before the
-  // closes below, so a hand-off filled now is a task they see.
+  // DM hand-offs to a standalone session given the closing rules a DM's task
+  // has, or those taken back losing them. Before the closes below, so a
+  // hand-off filled now is a task they see.
   syncHandOffClosing(options: {
     dryRun: boolean;
     limit: number;
   }): Promise<{ filled: number; cleared: number }>;
   // Open tasks idle, or quiet past their limits, whose close as abandoned
-  // (v1-b/C2) starts, at most `limit` of them.
+  // starts, at most `limit` of them.
   closeIdleTasks(limit: number): Promise<number>;
   // Agents no one live administers get their ownerless mark; agents that
   // have someone again lose it.

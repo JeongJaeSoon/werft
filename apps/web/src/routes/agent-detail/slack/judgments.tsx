@@ -90,9 +90,9 @@ function InstructionsLine({
 }
 
 /**
- * M1's shadow judgments of the agent's channels (a1/S3): counts per channel
- * and the newest records, each a link to its Slack message and a reason
- * code; private channels are in it like the rest.
+ * M1's shadow judgments of the agent's channels: counts per channel and the
+ * newest records, each a link to its Slack message and a reason code; private
+ * channels are in it like the rest.
  */
 export function SlackJudgments({
   agentId,

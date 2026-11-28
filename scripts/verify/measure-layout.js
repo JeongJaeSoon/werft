@@ -162,7 +162,7 @@
     scrollWidth: document.documentElement.scrollWidth,
   };
 
-  // (f) shell: sidebar brand block and top bar, their lower edges.
+  // Shell: sidebar brand block and top bar, their lower edges.
   if (sidebar && topbar) {
     const head = sidebar.firstElementChild;
     const ts = getComputedStyle(topbar);
@@ -231,8 +231,8 @@
     maxWidth: ms.maxWidth,
   };
 
-  // (e) page head: title, description, actions.
-  // A screen that builds its own head still has one: the first <header> in main.
+  // Page head: title, description, actions. A screen that builds its own head
+  // still has one: the first <header> in main.
   const header =
     root.querySelector("[data-slot=page-header]") ??
     (main ? main.querySelector("header") : null);
@@ -264,7 +264,7 @@
     action: action ? { label: name(action), ...rect(action) } : null,
   };
 
-  // (c) vertical rhythm: every stacked pair of in-flow siblings, by level.
+  // Vertical rhythm: every stacked pair of in-flow siblings, by level.
   const sections = header
     ? header.nextElementSibling &&
       flowChildren(header.parentElement).length === 2
@@ -366,10 +366,10 @@
   walk(sections, 0);
   out.gaps = gaps;
 
-  // (a) left lines: where the outer blocks start, box and ink, outside cards.
-  // A block with a sibling to its left on the same row (an icon, a first
-  // column) starts its own line; every other block, an indented first column
-  // too, owes the content line.
+  // Left lines: where the outer blocks start, box and ink, outside cards. A
+  // block with a sibling to its left on the same row (an icon, a first column)
+  // starts its own line; every other block, an indented first column too, owes
+  // the content line.
   function sideColumn(el) {
     for (let n = el; n && n !== root; n = n.parentElement) {
       const p = n.parentElement;
@@ -514,8 +514,8 @@
     (frame) => frame.framedAncestor !== null,
   ).length;
 
-  // (d) card insides: padding, what the eye sees as the inset, the right button.
-  // A list card (no padding of its own, rows stacked) is read row by row.
+  // Card insides: padding, what the eye sees as the inset, the right button. A
+  // list card (no padding of its own, rows stacked) is read row by row.
   const inside = (el) => {
     const s = getComputedStyle(el);
     const b = el.getBoundingClientRect();
@@ -620,7 +620,7 @@
       : card;
   });
 
-  // (b) widths of the blocks directly under each section.
+  // Widths of the blocks directly under each section.
   out.widths = flowChildren(sections).map((c) => ({
     el: name(c),
     w: rect(c).w,

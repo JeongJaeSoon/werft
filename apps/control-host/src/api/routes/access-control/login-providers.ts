@@ -20,7 +20,7 @@ import type { ProviderAdmin } from "../../provider-admin.ts";
 import { mapped, requireParams } from "../errors.ts";
 import { setLoginFlowCookie } from "./auth.ts";
 
-/** The owner's sign-in provider settings (design 7.2). */
+/** The owner's sign-in provider settings. */
 export function registerLoginProviderRoutes(
   router: ApiRouter,
   admin: ProviderAdmin,

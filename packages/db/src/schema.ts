@@ -37,6 +37,7 @@ import {
   type BudgetUnknownResolution,
   CHANNEL_SUMMARY_LINE_TEXT_MAX,
   CONVERSATION_CALL_CLASS_VALUES,
+  CONVERSATION_CALL_REFUSED_BY_VALUES,
   CONVERSATION_CALL_STATE_VALUES,
   CONVERSATION_CHANNEL_STATE_VALUES,
   CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
@@ -55,6 +56,7 @@ import {
   type ConversationCallClass,
   type ConversationCallId,
   type ConversationCallKey,
+  type ConversationCallRefusedBy,
   type ConversationCallState,
   type ConversationChannelState,
   type ConversationId,
@@ -4220,6 +4222,7 @@ export const conversationCalls = pgTable(
         WHEN 'in_flight' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NULL AND ${table.usage} IS NULL
         WHEN 'settled' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NOT NULL
         WHEN 'resolved' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NULL
+        WHEN 'timed_out' THEN ${table.exchangeId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NULL
         ELSE ${table.exchangeId} IS NULL AND ${table.startedAt} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.usage} IS NULL
       END`,
     ),
@@ -6201,6 +6204,9 @@ export const conversationTurnPermits = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),
+    // Beside a budget refusal, what refused it. An older image leaves it
+    // null, and a refusal of another kind clears it: null reads as budget.
+    refusedBy: text("refused_by").$type<ConversationCallRefusedBy>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -6227,6 +6233,10 @@ export const conversationTurnPermits = pgTable(
     check(
       "conversation_turn_permits_refusal_check",
       sql`${table.refusal} IN (${sql.raw(sqlList(CONVERSATION_TURN_CALL_REFUSAL_VALUES))})`,
+    ),
+    check(
+      "conversation_turn_permits_refused_by_check",
+      sql`${table.refusedBy} IN (${sql.raw(sqlList(CONVERSATION_CALL_REFUSED_BY_VALUES))})`,
     ),
   ],
 );

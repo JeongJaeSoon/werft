@@ -707,3 +707,12 @@ From this release, a Slack task waiting on a recovery decision (`recovery_requir
 - Known limit: when a session whose reclaim (begun while it was paused) failed to delete and left its claim goes `recovery_required` and is then closed by its task's rules, and that close overlaps the scheduler pass retrying the claim, that pass can remove the workspace. While the claim is left, such a session's `workspace_retained_until` on the session detail is null, so it is not shown as kept.
 - Before upgrading, make a recovery decision on the web or through the API for every `recovery_required` task that should go on. The first passes after the upgrade close such tasks already past 14 days.
 - Rolled back to an earlier image, the scheduler reclaims the kept workspaces in its next pass. Before rolling back, copy out the files you need as in [Copying files out of a closed session's workspace](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기). The column stays but does no harm, since the earlier image does not read it.
+
+<a id="끊긴-대화-판단-호출을-놓는-릴리스" />
+### The release that frees cut-off conversation calls
+
+From this release, a conversation call outside a session (an M1 judgment, a channel summary fold) that ends with no answer becomes `timed_out` and gives up its place under the call limits. A call left by a process that died is freed by the reconciler 5 minutes after it started, with one warning `Conversation call timed out: its caller never ended it` each. Its reservation stays held as of unknown end, until a late report or an [operator resolve](/run-server/self-hosting/reference/storage#끝을-모르는-예산-예약-풀기). The migration changes only the two state CHECKs of `conversation_calls` and rewrites no row.
+
+- Not to do while upgrading: run `budget-unknown resolve` (the operator resolve) only once every API runs the new release. An earlier API that resolves a `timed_out` call leaves the call's state as it is and closes only its reservation. If a late report then reaches only earlier APIs, its adjustment is lost and the amount the operator chose stays.
+- An earlier reconciler does not free cut-off calls. Upgrade the reconciler too, or the places left by a dead process stay held.
+- Rolling back to an earlier image does not break `timed_out` rows. An earlier image does not count them under the call limits and settles a late report as before. Its usage reads do not count them as incomplete.

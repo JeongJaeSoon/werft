@@ -926,7 +926,8 @@ function Cost({ usage }: { readonly usage: SessionUsageResponse }) {
 
 /**
  * The session's own limit, as its usage reads it, else the budget account
- * that refused its last calls (attention.budget_owner): never both.
+ * that refused its last calls (attention.budget_owner), else the session's
+ * limit that refused one at its open (attention.session_limit): one only.
  */
 function BudgetExceeded({
   usage,
@@ -936,15 +937,19 @@ function BudgetExceeded({
   readonly attention: SessionDetailData["attention"];
 }) {
   const { t } = useBlockText();
-  const owner =
-    attention?.code === "BUDGET_EXCEEDED" ? attention.budget_owner : undefined;
+  const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
+  const owner = refused?.budget_owner;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
     : owner === "user"
       ? t("session.event.error.budgetAccountUser")
       : owner === "team"
         ? t("session.event.error.budgetAccountTeam")
-        : null;
+        : refused?.session_limit === "spend"
+          ? t("session.event.error.sessionSpend")
+          : refused?.session_limit === "unknown_price_tokens"
+            ? t("session.event.error.sessionUnknownPriceTokens")
+            : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

@@ -17,6 +17,11 @@
 export type Baseline = {
   /** A2: (file, target) pairs where a domain imports another domain's internals. */
   crossDomainImports: readonly string[];
+  /**
+   * L1: (file, target) pairs where a Kiel domain imports a Wache domain, both
+   * written from the repository root.
+   */
+  kielToWacheImports: readonly string[];
   /** A4: contracts classes, async functions and handler-named exports, per "<file> <kind>". */
   contractsBehaviour: Readonly<Record<string, number>>;
   /** R4: platform surface/ <-> action/ imports, as pairs. */
@@ -122,6 +127,57 @@ export const baseline: Baseline = {
     "packages/db/src/surface/slack-outbox.ts -> agents/agents.ts",
     "packages/db/src/usage/metrics-reader.ts -> sessions/input-limits.ts",
     "packages/db/src/usage/usage-reader.ts -> sessions/input-limits.ts",
+  ],
+  kielToWacheImports: [
+    // What the code held when L1 came in, after the db root move: each pair
+    // is a Wache file a Kiel file loads, or one that declares a name it uses.
+    "packages/contracts/src/api/pending.ts -> packages/contracts/src/surface/present-action.ts",
+    "packages/contracts/src/api/push-request.ts -> packages/contracts/src/surface/present-action.ts",
+    "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
+    "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
+    "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
+    "packages/db/src/limits/conversation-calls.ts -> packages/db/src/conversations/deleted-sources.ts",
+    "packages/db/src/limits/conversation-calls.ts -> packages/db/src/conversations/session-work.ts",
+    "packages/db/src/limits/conversation-calls.ts -> packages/db/src/surface/conversation-replies.ts",
+    "packages/db/src/limits/conversation-calls.ts -> packages/platform/src/conversations/source-sets.ts",
+    "packages/db/src/sessions/cut-off-input.ts -> packages/db/src/conversations/deleted-sources.ts",
+    "packages/db/src/sessions/cut-off-input.ts -> packages/db/src/conversations/input-texts.ts",
+    "packages/db/src/sessions/cut-off-input.ts -> packages/platform/src/conversations/source-sets.ts",
+    "packages/db/src/sessions/emergency-stop.ts -> packages/db/src/surface/slack-input-holds.ts",
+    "packages/db/src/sessions/emergency-stop.ts -> packages/platform/src/surface/ports/surface-binding-store.ts",
+    "packages/db/src/sessions/parked-group.ts -> packages/db/src/conversations/index.ts",
+    "packages/db/src/sessions/parked-group.ts -> packages/db/src/conversations/turn-sources.ts",
+    "packages/db/src/sessions/pending-requests.ts -> packages/contracts/src/surface/present-action.ts",
+    "packages/db/src/sessions/pending-requests.ts -> packages/db/src/conversations/deleted-sources.ts",
+    "packages/db/src/sessions/pending-requests.ts -> packages/db/src/conversations/index.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/deleted-sources.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/index.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/slack-turn-inputs.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/turn-sources.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/surface/emergency-stop-hold.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/surface/m1-judgments.ts",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/platform/src/conversations/source-sets.ts",
+    "packages/db/src/sessions/private-channel-scope.ts -> packages/db/src/conversations/conversation-store.ts",
+    "packages/db/src/sessions/private-channel-scope.ts -> packages/db/src/conversations/index.ts",
+    "packages/db/src/sessions/private-channel-scope.ts -> packages/platform/src/surface/ports/surface-binding-store.ts",
+    "packages/db/src/sessions/recovery-control.ts -> packages/db/src/surface/emergency-stop-hold.ts",
+    "packages/db/src/sessions/source-deletion.ts -> packages/db/src/conversations/deleted-sources.ts",
+    "packages/db/src/sessions/source-deletion.ts -> packages/db/src/conversations/index.ts",
+    "packages/db/src/sessions/stop-control.ts -> packages/db/src/surface/slack-thread-status.ts",
+    "packages/db/src/sessions/task-close.ts -> packages/db/src/conversations/index.ts",
+    "packages/db/src/sessions/task-close.ts -> packages/db/src/conversations/session-work.ts",
+    "packages/db/src/sessions/tool-call-pages.ts -> packages/db/src/conversations/deleted-sources.ts",
+    "packages/db/src/sessions/tool-call-pages.ts -> packages/db/src/conversations/index.ts",
+    "packages/platform/src/action/change-request/push-decision.ts -> packages/contracts/src/surface/present-action.ts",
+    "packages/platform/src/decision/push-approvability.ts -> packages/contracts/src/surface/present-action.ts",
+    "packages/platform/src/limits/conversation-calls.ts -> packages/platform/src/conversations/conversation-tasks.ts",
+    "packages/platform/src/limits/conversation-calls.ts -> packages/platform/src/conversations/index.ts",
+    "packages/platform/src/limits/ports/conversation-call-store.ts -> packages/platform/src/conversations/conversation-tasks.ts",
+    "packages/platform/src/limits/ports/conversation-call-store.ts -> packages/platform/src/conversations/index.ts",
+    "packages/platform/src/sessions/ports/session-unit-of-work.ts -> packages/platform/src/conversations/index.ts",
+    "packages/platform/src/sessions/ports/session-unit-of-work.ts -> packages/platform/src/conversations/source-sets.ts",
+    "packages/platform/src/sessions/session-service.ts -> packages/platform/src/conversations/index.ts",
+    "packages/platform/src/sessions/session-service.ts -> packages/platform/src/conversations/source-sets.ts",
   ],
   contractsBehaviour: {},
   surfaceActionImports: [],

@@ -707,3 +707,12 @@ DELETE FROM provider_connections WHERE definition->>'kind' = 'openai_decisions';
 - 既知の制限: 一時停止中に始まった回収の削除が失敗して claim が残ったセッションが `recovery_required` になった後にタスクの規則で閉じられ、その close が claim を再試行する scheduler の pass と重なると、その pass が workspace を削除することがあります。claim が残っている間、そうしたセッションのセッション詳細の `workspace_retained_until` は null なので、保管されているとは表示されません。
 - 上げる前に、続けるべき `recovery_required` タスクは Web か API で復旧の決定をします。上げた後に最初に回る pass が、すでに 14 日を過ぎたそうしたタスクを閉じます。
 - 以前のイメージに戻すと、scheduler は保管中の workspace を次の pass で回収します。戻す前に、必要なファイルを[閉じたセッションの workspace からファイルを取り出す](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기)のとおり取り出します。列は残りますが、以前のイメージは読まないので害はありません。
+
+<a id="끊긴-대화-판단-호출을-놓는-릴리스" />
+### 途切れた会話呼び出しを解放するリリース
+
+このリリースから、セッション外の会話呼び出し（M1 判断、チャンネル要約の折りたたみ）が応答なしで終わると、その呼び出しは `timed_out` になり、呼び出し数の制限の枠を解放します。呼び出したプロセスが落ちて残った呼び出しは、reconciler が開始の 5 分後に解放し、1 件ごとに警告 `Conversation call timed out: its caller never ended it` を残します。予約は終わり不明のまま残り、遅れた報告か[運用者による解決](/run-server/self-hosting/reference/storage#끝을-모르는-예산-예약-풀기)を待ちます。migration は `conversation_calls` の状態 CHECK 二つだけを変え、行は書き直しません。
+
+- 更新中にしないこと: `budget-unknown resolve`（運用者による解決）は、すべての API が新しいリリースになってから行います。以前の API が `timed_out` の呼び出しを解決すると、呼び出しの状態はそのままで予約だけを閉じます。その後、遅れた報告が以前の API にだけ届くと調整が抜け、運用者が決めた金額が残ります。
+- 以前の reconciler は途切れた呼び出しを解放しません。reconciler も更新しないと、落ちたプロセスが残した枠は解放されません。
+- 以前のイメージに戻しても `timed_out` の行は壊れません。以前のイメージはその行を呼び出し数の制限に数えず、遅れた報告を従来どおり精算します。以前の使用量の照会は、その行を未完了として数えません。

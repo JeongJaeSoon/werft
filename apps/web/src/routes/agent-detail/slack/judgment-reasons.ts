@@ -34,7 +34,7 @@ export function judgmentReasonOf(value: unknown): JudgmentReason | undefined {
     : undefined;
 }
 
-/** What became of a judgment that spoke (v1-b/U1). */
+/** What became of a judgment that spoke. */
 export const ANSWER_LABEL = {
   replied: "slack.judgments.answer.replied",
   no_reply: "slack.judgments.answer.no_reply",

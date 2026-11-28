@@ -12,6 +12,7 @@ const item = (requester: unknown) => ({
   ended_at: null,
   state: "decided",
   limit: null,
+  refusal: null,
   requester,
   decision: "no_reply",
   models: [],

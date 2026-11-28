@@ -152,7 +152,10 @@ import {
 } from "../cursors.ts";
 import { captureWorkspaceMcpStart } from "../extensions/mcp/agent-workspace-mcp.ts";
 import { captureGitHubPolicyStart } from "../github/github-settings.ts";
-import { budgetAccountRefused } from "../limits/exchange-budget.ts";
+import {
+  budgetAccountRefused,
+  sessionLimitRefused,
+} from "../limits/exchange-budget.ts";
 import { readArchivedWorkspaceLimit } from "../limits/workspace-limit.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -2353,6 +2356,7 @@ export function createPostgresSessionReader(
             auto_model_migration: optedOut === undefined,
             holds_execution: row.executionId !== null,
             budget_account_refused: await budgetAccountRefused(tx, sessionId),
+            session_limit_refused: await sessionLimitRefused(tx, sessionId),
             ...(workspaceLimitMode === undefined
               ? {}
               : { workspace_limit_mode: workspaceLimitMode }),

@@ -87,8 +87,8 @@ export interface NavItem {
   readonly exact?: boolean;
 }
 
-// Console v4 draws the rail with Lucide 0.468; Lucide has since redrawn these
-// two, so they keep the design's paths. The others still match the package.
+// These two keep their Lucide 0.468 paths, which Lucide has since redrawn. The
+// others still match the package.
 const RAIL_SVG = {
   xmlns: "http://www.w3.org/2000/svg",
   width: 24,
@@ -122,7 +122,7 @@ function SettingsIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-// The design's stroke for every rail icon.
+// The stroke for every rail icon.
 const RAIL_STROKE = 1.5;
 
 export interface NavGroup {
@@ -135,9 +135,9 @@ const MEMBERS_ITEM: NavItem = {
   label: "nav.members",
   icon: Users,
 };
-// Every workspace settings page sits behind one item (V4-SETTINGS-LAYOUT A);
-// the settings nav beside the page lists them. Personal settings open from
-// the account menu and have a nav of their own.
+// Every workspace settings page sits behind one item; the settings nav beside
+// the page lists them. Personal settings open from the account menu and have a
+// nav of their own.
 const WORKSPACE_SETTINGS_ITEM: NavItem = {
   to: "/settings/workspace",
   match: "/settings/workspace",
@@ -159,9 +159,8 @@ export function useNavGroups(): readonly NavGroup[] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
   const memberManage = useHasPermission("member.manage");
-  // Console v4: members and settings are the workspace managers'. A member's
-  // own settings open from the account menu; the screens and the server keep
-  // the rights.
+  // Members and settings are the workspace managers'. A member's own settings
+  // open from the account menu; the screens and the server keep the rights.
   const workspace: NavItem[] = [
     { to: "/operations", label: "nav.operations", icon: Gauge },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
@@ -417,8 +416,8 @@ export function AppSidebar({
           <NavSection
             key={group.label}
             group={group}
-            // The work group leads the rail unlabelled on screen (console
-            // v35); the group keeps its name for screen readers.
+            // The work group leads the rail unlabelled on screen; the group
+            // keeps its name for screen readers.
             headingHidden={index === 0}
             onNavigate={onNavigate}
           />

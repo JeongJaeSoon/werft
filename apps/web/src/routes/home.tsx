@@ -150,9 +150,9 @@ const HOME_REQUESTS_LIMIT = 5;
  * joined, an agent is ready once one has an active release, and a session
  * started once the viewer's own session list has one.
  *
- * The overview cards follow the design canvas. The usage figures cover the
- * last 30 UTC days; a figure no API serves yet (output storage, an agent's
- * own counts) reads "not measured" instead of a number.
+ * The usage figures cover the last 30 UTC days; a figure no API serves yet
+ * (output storage, an agent's own counts) reads "not measured" instead of a
+ * number.
  */
 export function HomeScreen() {
   const { t, locale } = useI18n();
@@ -835,9 +835,8 @@ export function HomeScreen() {
           <RecentSessionTable waitingSince={requests?.since} now={now} />
         </Section>
         <AdministeredAgents showEmpty={false} />
-        {/* Without member.manage there is no 구성원 item in the sidebar
-            (console v4); this is the way to the teams list, so it stays even
-            with no team. */}
+        {/* Without member.manage there is no 구성원 item in the sidebar; this
+            is the way to the teams list, so it stays even with no team. */}
         <MyTeams
           showEmpty={!managesMembers}
           action={
@@ -859,10 +858,10 @@ const INTRO = {
 } as const satisfies Record<Reader, MessageKey>;
 
 /**
- * The design writes home for four readers: the owner, an admin, a member who
- * manages an agent, and any other member, told apart by the role and the
- * agents the reader manages. Undecided until those agents are read, so the
- * page does not change under the reader.
+ * Home is written for four readers: the owner, an admin, a member who manages
+ * an agent, and any other member, told apart by the role and the agents the
+ * reader manages. Undecided until those agents are read, so the page does not
+ * change under the reader.
  */
 function useReader(): {
   readonly reader: Reader | undefined;
@@ -1087,7 +1086,7 @@ function HomeSkeleton() {
   );
 }
 
-/** The design's empty inbox: what will show up here, and when. */
+/** The empty inbox: what will show up here, and when. */
 function NoRequests() {
   const { t } = useI18n();
   return (

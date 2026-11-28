@@ -63,7 +63,11 @@ export type BudgetReservationState =
  * budget account when its token is issued, `in_flight` once the proxy used
  * the token, `settled` by the usage report. An unused token's reservation
  * is `released` when it expires. A call in flight whose end was unknown is
- * `resolved` when an operator closes its reservation.
+ * `resolved` when an operator closes its reservation. A call of no turn in
+ * flight that its caller gave up on, or that outlived the provider exchange
+ * lease, is `timed_out`: it holds no place under the call limits, and its
+ * reservation stays held, of unknown end, until a late report settles it
+ * or an operator resolves it.
  */
 export const CONVERSATION_CALL_STATE_VALUES = [
   "reserved",
@@ -71,6 +75,7 @@ export const CONVERSATION_CALL_STATE_VALUES = [
   "settled",
   "released",
   "resolved",
+  "timed_out",
 ] as const;
 export type ConversationCallState =
   (typeof CONVERSATION_CALL_STATE_VALUES)[number];
@@ -101,6 +106,29 @@ export const CONVERSATION_TURN_CALL_REFUSAL_VALUES = [
 ] as const;
 export type ConversationTurnCallRefusal =
   (typeof CONVERSATION_TURN_CALL_REFUSAL_VALUES)[number];
+
+/**
+ * What refused a call's reserve: its account's limit, or the month's tokens
+ * of unknown price of its account (with none, its agent's). A turn's permit
+ * keeps it beside a `budget` refusal; null there is an older image's, read
+ * as `budget`.
+ */
+export const CONVERSATION_CALL_REFUSED_BY_VALUES = [
+  "budget",
+  "unknown_price_tokens",
+] as const;
+export type ConversationCallRefusedBy =
+  (typeof CONVERSATION_CALL_REFUSED_BY_VALUES)[number];
+
+/**
+ * Which of a session's own limits refused a provider call's reserve: its
+ * cost or token limit (`spend`), or its limit on tokens of unknown price.
+ */
+export const SESSION_REFUSED_LIMIT_VALUES = [
+  "spend",
+  "unknown_price_tokens",
+] as const;
+export type SessionRefusedLimit = (typeof SESSION_REFUSED_LIMIT_VALUES)[number];
 
 export const conversationCallIdSchema = z.uuid().brand<"ConversationCallId">();
 export type ConversationCallId = z.infer<typeof conversationCallIdSchema>;
