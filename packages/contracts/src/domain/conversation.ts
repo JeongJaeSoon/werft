@@ -342,9 +342,9 @@ export type JudgmentFailedReason =
   (typeof JUDGMENT_FAILED_REASON_VALUES)[number];
 
 /**
- * Why a called judgment's result was thrown away (a1/J6): a message it read
- * was deleted, or edited, while the model ran. Its row keeps no decision and
- * no message's place.
+ * Why a called judgment's result was thrown away: a message it read was
+ * deleted, or edited, while the model ran. Its row keeps no decision and no
+ * message's place.
  */
 export const JUDGMENT_VOIDED_REASON_VALUES = [
   "voided_by_delete",
@@ -355,19 +355,19 @@ export type JudgmentVoidedReason =
 
 /**
  * Why an answered batch judgment that spoke is kept quiet: its `speak` named no
- * message of the batch to answer, or one it did not judge (v1-b/U1). Recorded
- * as the judgment's own reason, never the model's.
+ * message of the batch to answer, or one it did not judge. Recorded as the
+ * judgment's own reason, never the model's.
  */
 export const JUDGMENT_TARGET_REASON_VALUES = ["invalid_target"] as const;
 export type JudgmentTargetReason =
   (typeof JUDGMENT_TARGET_REASON_VALUES)[number];
 
 /**
- * What became of a judgment that spoke once the agent's rollout is on
- * (v1-b/U1), kept on its record: the unasked turn's end (`replied`,
- * `no_reply`, `no_decision`, `budget_refused`), or why no turn was made
- * of it. A turn that ends with no decision is not tried again. None while
- * the rollout is `shadow`, which makes no turn.
+ * What became of a judgment that spoke once the agent's rollout is on, kept on
+ * its record: the unasked turn's end (`replied`, `no_reply`, `no_decision`,
+ * `budget_refused`), or why no turn was made of it. A turn that ends with no
+ * decision is not tried again. None while the rollout is `shadow`, which makes
+ * no turn.
  */
 export const JUDGMENT_ANSWER_VALUES = [
   "replied",
@@ -443,11 +443,11 @@ export type JudgmentRule =
 export const M1_PROMPT_VERSION = 3;
 
 /**
- * What became of the summary line a batch judgment gave (a1/J8): added;
- * not added because a source was deleted or edited after it was read
- * (`skipped`), because it copied a message (`copied`), because its text
- * was empty or too long (`invalid`), or because three writes in a row lost
- * the version compare (`lost`). A judgment that gave no line has none.
+ * What became of the summary line a batch judgment gave: added; not added
+ * because a source was deleted or edited after it was read (`skipped`), because
+ * it copied a message (`copied`), because its text was empty or too long
+ * (`invalid`), or because three writes in a row lost the version compare
+ * (`lost`). A judgment that gave no line has none.
  */
 export const M1_SUMMARY_OUTCOME_VALUES = [
   "written",

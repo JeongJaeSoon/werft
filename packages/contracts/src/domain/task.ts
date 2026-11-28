@@ -3,8 +3,8 @@ import { z } from "zod";
 import { conversationInputIdSchema } from "./conversation.ts";
 
 /**
- * A task session's fields (v2.4 4-1). A session from before them, and a
- * standalone one, has none: every field is optional on the row.
+ * A task session's fields. A session from before them, and a standalone one,
+ * has none: every field is optional on the row.
  */
 
 /** Why a task closed. The same four a session link closes with. */
@@ -23,10 +23,10 @@ const REQUEST_TEXT_MAX = 40_000;
 export const TASK_INTERPRETATION_TEXT_MAX = 4_000;
 
 /**
- * The requester's message the task was opened from, as they wrote it, and
- * the input that names its place. Attached by the server, never taken from
- * the model (G6). Part of the task session's record: kept and erased with
- * it, unlike a turn input that keeps only the place.
+ * The requester's message the task was opened from, as they wrote it, and the
+ * input that names its place. Attached by the server, never taken from the
+ * model. Part of the task session's record: kept and erased with it, unlike a
+ * turn input that keeps only the place.
  */
 export const taskRequestSchema = z.strictObject({
   inputId: conversationInputIdSchema,
@@ -65,10 +65,10 @@ export const taskClosingSchema = z.strictObject({
 export type TaskClosing = z.infer<typeof taskClosingSchema>;
 
 /**
- * What a spawn_task decision's effect did, once it ran (v1-b/E3): `opened`
- * its task; `refused` it (the person's right, a limit, the repository);
- * `failed`, the request gone before it could be read; `voided` by a delete
- * of a message the turn read.
+ * What a spawn_task decision's effect did, once it ran: `opened` its task;
+ * `refused` it (the person's right, a limit, the repository); `failed`, the
+ * request gone before it could be read; `voided` by a delete of a message the
+ * turn read.
  */
 export const CONVERSATION_TASK_EFFECT_VALUES = [
   "opened",
@@ -80,11 +80,10 @@ export type ConversationTaskEffect =
   (typeof CONVERSATION_TASK_EFFECT_VALUES)[number];
 
 /**
- * What a route_to_task decision's effect did, once it ran (v1-b/E4):
- * `routed` the message into its task; `refused` it (the person may not
- * submit to that task); `failed`, the task no longer open in the turn's
- * conversation or the request gone; `voided` by a delete of a message the
- * turn read.
+ * What a route_to_task decision's effect did, once it ran: `routed` the message
+ * into its task; `refused` it (the person may not submit to that task);
+ * `failed`, the task no longer open in the turn's conversation or the request
+ * gone; `voided` by a delete of a message the turn read.
  */
 export const CONVERSATION_ROUTE_EFFECT_VALUES = [
   "routed",
@@ -95,13 +94,13 @@ export const CONVERSATION_ROUTE_EFFECT_VALUES = [
 export type ConversationRouteEffect =
   (typeof CONVERSATION_ROUTE_EFFECT_VALUES)[number];
 
-/** The most open tasks one conversation, and one agent, may have (decision 24). */
+/** The most open tasks one conversation, and one agent, may have. */
 export const TASK_OPEN_LIMIT_PER_CONVERSATION = 3;
 export const TASK_OPEN_LIMIT_PER_AGENT = 10;
 /** The limits a new task works within, as the server writes them. */
 export const TASK_LIMITS_DEFAULT = { turns: 40, hours: 2 } as const;
 
-/** The closing rules a task opens under today (decision 24). */
+/** The closing rules a task opens under today. */
 export const TASK_CLOSING_DEFAULT: TaskClosing = {
   eventRules: true,
   idleDays: 14,

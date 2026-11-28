@@ -100,10 +100,9 @@ export const GITHUB_CEILING_DEFAULT: GitHubCeiling = {
 };
 
 /**
- * How the platform lays out a pull request body (design pr-template 6).
- * `on` fills a template with the agent's fields; `off` keeps the repository's
- * and the workspace's templates out of it, so the fields land on the
- * platform's default layout.
+ * How the platform lays out a pull request body. `on` fills a template with the
+ * agent's fields; `off` keeps the repository's and the workspace's templates
+ * out of it, so the fields land on the platform's default layout.
  */
 export const PULL_REQUEST_FORMATTING_VALUES = ["on", "off"] as const;
 /**

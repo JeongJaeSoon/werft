@@ -30,7 +30,7 @@ import {
   slackSettledResult,
 } from "./slack-prompts.ts";
 
-/** Design slack-approval-ui §4: lease 60s, takeover grace 30s, W 5 min. */
+/** Lease 60s, takeover grace 30s, W 5 min. */
 export const SLACK_CARD_SETTLE_TIMING = {
   leaseMs: 60_000,
   graceMs: 30_000,
@@ -196,12 +196,11 @@ export type SlackCardSettlePass = {
 };
 
 /**
- * Redraws posted cards whose request moved on (design slack-approval-ui §4):
- * answered on the web, expired, closed with its session, a push decided or
- * no longer approvable. One writer per card at a time, under a lease; an
- * edit whose outcome is unknown is sent again a window later, so the card
- * converges on its request even when an old edit lands late. The press
- * path calls it for its own card with `only`.
+ * Redraws posted cards whose request moved on: answered on the web, expired,
+ * closed with its session, a push decided or no longer approvable. One writer
+ * per card at a time, under a lease; an edit whose outcome is unknown is sent
+ * again a window later, so the card converges on its request even when an old
+ * edit lands late. The press path calls it for its own card with `only`.
  */
 export async function settleSlackCards(deps: {
   store: SurfaceCardSettleStore;

@@ -63,8 +63,8 @@ export const BINDING_LISTEN_VALUES = ["free", "mention", "off"] as const;
 export const bindingListenSchema = z.enum(BINDING_LISTEN_VALUES);
 
 /**
- * How many M1 judgments one channel may have in an hour (a1/S3): each
- * channel's own cap, set with its listening.
+ * How many M1 judgments one channel may have in an hour: each channel's own
+ * cap, set with its listening.
  */
 export const M1_JUDGMENTS_PER_HOUR_DEFAULT = 12;
 export const M1_JUDGMENTS_PER_HOUR_MAX = 60;
@@ -347,7 +347,7 @@ export const surfaceBindingSchema = z
 export const SESSION_LINK_ROLE_VALUES = ["primary", "mirror"] as const;
 export const sessionLinkRoleSchema = z.enum(SESSION_LINK_ROLE_VALUES);
 
-/** How much history a newly linked surface may see; the owner chooses (A04). */
+/** How much history a newly linked surface may see; the owner chooses. */
 export const SESSION_LINK_VISIBILITY_VALUES = ["full", "summary"] as const;
 export const sessionLinkVisibilitySchema = z.enum(
   SESSION_LINK_VISIBILITY_VALUES,

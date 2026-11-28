@@ -346,8 +346,8 @@ const dropSpaced = (_: string, before?: string, after?: string) =>
   before && after ? " " : "";
 
 /**
- * The text without group mentions (G7), outside code: code shows them as
- * written and escaped, so they notify no one there.
+ * The text without group mentions, outside code: code shows them as written and
+ * escaped, so they notify no one there.
  */
 export function stripSlackGroupMentions(text: string): string {
   return mapCodeAndText(
@@ -453,10 +453,10 @@ const SLACK_REFERENCE =
   /\[([^\]\n]*)\]\(\s*<?([^()\s<>]+)>?\s*\)|<([^<>\n]+)>|((?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|\b(?:[A-Za-z0-9-]+\.)*slack\.com\/)[^\s<>()[\]|"'`]*)|(?<![A-Za-z0-9])([CGD](?=[A-Z0-9]*\d)[A-Z0-9]{8,11})(?![A-Za-z0-9])/gi;
 
 /**
- * The text without the Slack links and channel ids outside its scope (A3),
- * and the ids that were outside. A link goes whole when its label holds one
- * too. A stopgap only: a leak written out in words passes; the scope's
- * isolation is what keeps a conversation's own.
+ * The text without the Slack links and channel ids outside its scope, and the
+ * ids that were outside. A link goes whole when its label holds one too. A
+ * stopgap only: a leak written out in words passes; the scope's isolation is
+ * what keeps a conversation's own.
  */
 export function dropOutOfScopeSlackRefs(
   text: string,

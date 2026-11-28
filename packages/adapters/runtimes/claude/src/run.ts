@@ -46,9 +46,9 @@ export function endedByAbort(message: NativeSdkMessage): boolean {
 }
 
 /**
- * How long an approval-wait checkpoint waits for the mirror to hold the
- * waiting calls and the results before them, and for a concurrent call to
- * settle. T-7 saw 26-109ms.
+ * How long an approval-wait checkpoint waits for the mirror to hold the waiting
+ * calls and the results before them, and for a concurrent call to settle. The
+ * mirror was measured at 26-109ms.
  */
 export const APPROVAL_BARRIER_MS = 2_000;
 const APPROVAL_BARRIER_POLL_MS = 25;

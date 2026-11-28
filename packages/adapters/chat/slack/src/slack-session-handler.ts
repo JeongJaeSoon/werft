@@ -104,7 +104,7 @@ function callerLimitDimensionOf(
     : "tool";
 }
 
-/** The line for a mention the agent's own stop leaves unheard (section 10). */
+/** The line for a mention the agent's own stop leaves unheard. */
 const UNHEARD_MENTION_NOTICE: Partial<
   Record<LifecycleStop, SlackNoticeMessage>
 > = {
@@ -198,7 +198,7 @@ export type SlackSessionHandlerDeps = {
   conversations: ConversationStore;
   /** The agent's switch and the channel's state, for the judgment buffer. */
   buffer: JudgmentBufferStore;
-  /** A bound thread's unmentioned replies once the rollout is on (v1-b/U1). */
+  /** A bound thread's unmentioned replies once the rollout is on. */
   boundReplies: BoundReplyStore;
   /**
    * How long a reply of work going on waits for M1's judgment before the
@@ -206,8 +206,8 @@ export type SlackSessionHandlerDeps = {
    */
   taskReplyWaitMs?: number;
   /**
-   * Where a mention goes once the agent's rollout is on and the handling
-   * table answers `m2`: a conversation turn, queued (v1-b/D1).
+   * Where a mention goes once the agent's rollout is on and the handling table
+   * answers `m2`: a conversation turn, queued.
    */
   mentionTurns: {
     /** `queuing` runs between the turn's write and its queueing. */
@@ -312,11 +312,11 @@ export function createSlackSessionHandler(
       threadTs,
     };
     /**
-     * What becomes of an unmentioned post by the handling table (a0/D2):
-     * `current_path` when the switch is off, or in `shadow` when the
-     * current path takes the post itself; the post to hold in the buffer;
-     * or null when the table drops it. Shadow holds what the current path
-     * leaves, for a judgment that only records.
+     * What becomes of an unmentioned post by the handling table: `current_path`
+     * when the switch is off, or in `shadow` when the current path takes the
+     * post itself; the post to hold in the buffer; or null when the table drops
+     * it. Shadow holds what the current path leaves, for a judgment that only
+     * records.
      */
     const bufferedInput = async (): Promise<
       BufferedInputReceipt | null | "current_path"
@@ -338,8 +338,8 @@ export function createSlackSessionHandler(
         return place.rollout === "on" ? null : "current_path";
       }
       const lifecycleStop = lifecycleStopOf(place, live);
-      // An unbound thread the agent took part in lately: its replies are
-      // judged for the record (`m1_engaged`), never made a turn (a1/J5).
+      // An unbound thread the agent took part in lately: its replies are judged
+      // for the record (`m1_engaged`), never made a turn.
       const engaged =
         event.thread_ts !== undefined &&
         (await deps.buffer.engagedThread({
@@ -439,11 +439,11 @@ export function createSlackSessionHandler(
 
     /**
      * What becomes of a person's unmentioned reply in a thread bound to work
-     * once the agent's rollout is on (v1-b/U1): `current_path` before then,
-     * or where the handling table leaves it to the work; for work done, the
-     * post held for an `m1` judgment whose speak alone answers it (B); for work
-     * going on, `session` once M1 spoke or could not judge it in time; null:
-     * nothing more. A reply still waiting for its judgment defers the event.
+     * once the agent's rollout is on: `current_path` before then, or where the
+     * handling table leaves it to the work; for work done, the post held for an
+     * `m1` judgment whose speak alone answers it; for work going on, `session`
+     * once M1 spoke or could not judge it in time; null: nothing more. A reply
+     * still waiting for its judgment defers the event.
      */
     const boundReplyRoute = async (
       sessionId: string,
@@ -669,12 +669,12 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * A mention in a thread bound to work that is closed (decision 35) with its
-     * link still open, once the rollout is on: it waits out the work's drain
-     * (closing) and its link's close, to be the conversation turn a closed
-     * thread's mention is, or the work's turn again should the close fail.
-     * Whoever mentioned is told once a closing. Returns when the work is open,
-     * or the rollout is not on.
+     * A mention in a thread bound to work that is closed with its link still
+     * open, once the rollout is on: it waits out the work's drain (closing) and
+     * its link's close, to be the conversation turn a closed thread's mention
+     * is, or the work's turn again should the close fail. Whoever mentioned is
+     * told once a closing. Returns when the work is open, or the rollout is not
+     * on.
      */
     /**
      * `refused`: the session just refused this mention as closing or
@@ -1059,10 +1059,10 @@ export function createSlackSessionHandler(
     // retry or the post's other event judges the same.
     const openedAs: EngagementKind = dm || mentioned ? "mention" : "reply";
     /**
-     * A person's unmentioned reply in a bound thread, in `shadow` and when
-     * the poster may be heard: its rule's call, for M1 to judge beside it
-     * (a1/J5). The turn goes on whatever either says. Once the rollout is
-     * on, the judgment comes before any turn (v1-b/U1), so none comes here.
+     * A person's unmentioned reply in a bound thread, in `shadow` and when the
+     * poster may be heard: its rule's call, for M1 to judge beside it. The turn
+     * goes on whatever either says. Once the rollout is on, the judgment comes
+     * before any turn, so none comes here.
      */
     const replyJudgment = async (): Promise<
       { judgment: { rule: ThreadReplyRule } } | Record<string, never>
@@ -1209,9 +1209,9 @@ export function createSlackSessionHandler(
     // A stray reply is nobody's request in any mode; skip the lookup.
     if (found === null && !mentioned && !dm && event.thread_ts !== undefined)
       return;
-    // A person's mention or DM outside a bound thread, once the agent's
-    // rollout is on: the handling table says whether it becomes a
-    // conversation turn. A DM thread bound to work goes to it as before (M0).
+    // A person's mention or DM outside a bound thread, once the agent's rollout
+    // is on: the handling table says whether it becomes a conversation turn. A
+    // DM thread bound to work goes to it as before.
     const mentionTable =
       found === null && (mentioned || dm) && !fromBot
         ? await mentionTableHandling()
