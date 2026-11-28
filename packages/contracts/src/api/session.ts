@@ -3,6 +3,7 @@ import { releaseLabelSchema } from "../agents/agents.ts";
 import { envRefusalSchema } from "../agents/env-variables.ts";
 import { slackPermalinkSchema, surfaceKindSchema } from "../agents/surfaces.ts";
 import { BUDGET_OWNER_KIND_VALUES } from "../domain/budget.ts";
+import { taskClosedReasonSchema } from "../domain/task.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -597,7 +598,74 @@ export const sessionSummarySchema = z.object({
   created_at: timestampSchema,
   updated_at: timestampSchema,
 });
+/** Who closed a task, by kind only: never a person's name or id. */
+export const TASK_CLOSED_BY_VALUES = [
+  "requester",
+  "pull_request_event",
+  "idle_rule",
+  "operator",
+] as const;
+/** The time rule a task's estimated close comes from. */
+export const TASK_CLOSE_RULE_VALUES = ["idle", "quiet_after_limit"] as const;
+
+const positiveInt = z.number().int().positive();
+const nonnegativeInt = z.number().int().nonnegative();
+
+export const sessionTaskSchema = z.object({
+  closing: z
+    .object({
+      event_rules: z.boolean(),
+      idle_days: positiveInt,
+      quiet_after_limit_days: positiveInt,
+    })
+    .meta({
+      description:
+        "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull request merged (`completed`) or closed (`cancelled`) closes it; `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`.",
+    }),
+  limits: z.object({ turns: positiveInt, hours: positiveInt }).nullable().meta({
+    description:
+      "The limits the task works within: its turns, and the hours they ran. Null until the agent interpreted the request.",
+  }),
+  turns: nonnegativeInt.meta({
+    description: "The task's turns, as its limits count them.",
+  }),
+  worked_ms: nonnegativeInt.meta({
+    description:
+      "How long its turns ran, in milliseconds, as its limits count it.",
+  }),
+  limits_reached: z.boolean().meta({
+    description:
+      "Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies.",
+  }),
+  last_activity_at: timestampSchema.meta({
+    description:
+      "The task's last activity on the clock its time rules read: its creation, a turn queued, started or ended, a request answered, or a person's post in its thread.",
+  }),
+  estimated_close_at: timestampSchema.nullable().meta({
+    description:
+      "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later, and a turn queued or running holds the close off past it. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`, `recovery_required`).",
+  }),
+  estimated_close_rule: z.enum(TASK_CLOSE_RULE_VALUES).nullable().meta({
+    description:
+      "The rule `estimated_close_at` comes from: `idle` (`idle_days`) or `quiet_after_limit` (`quiet_after_limit_days`). Null when it is.",
+  }),
+  closed_reason: taskClosedReasonSchema.nullable().meta({
+    description:
+      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains.",
+  }),
+  closed_by: z.enum(TASK_CLOSED_BY_VALUES).nullable().meta({
+    description:
+      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
+  }),
+});
+export type SessionTask = z.infer<typeof sessionTaskSchema>;
+export type TaskClosedBy = (typeof TASK_CLOSED_BY_VALUES)[number];
+
 export const sessionDetailSchema = sessionSummarySchema.extend({
+  task: sessionTaskSchema.nullable().optional().meta({
+    description:
+      "The session's task: its closing rules, how near they are, and why it closed. Null on a session that is no task; absent from a server older than the field.",
+  }),
   workspace_limit_mode: workspaceLimitModeSchema.optional().meta({
     description:
       "The current attempt's workspace limit classification, recorded by the worker as a system event. Hard is storage enforcement, soft is best effort, unknown is unverified. Absent when no classification was recorded or on older servers; absence means unknown on both axes. This is not usage or an exceedance count.",

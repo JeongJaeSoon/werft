@@ -207,6 +207,7 @@ import {
   sameChunks,
 } from "./sessions/session-event-archives.ts";
 import { recordStatus } from "./sessions/session-events.ts";
+import { readSessionTask } from "./sessions/task-close.ts";
 import { openTaskLimit, writeTaskRequest } from "./sessions/task-open.ts";
 import { withheldEventPayload } from "./sessions/withheld-events.ts";
 import { rowsOf } from "./statement-rows.ts";
@@ -2416,6 +2417,7 @@ export function createPostgresSessionReader(
               ),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
+            task: await readSessionTask(tx, sessionId),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

@@ -1,0 +1,175 @@
+import { describe, expect, test } from "bun:test";
+import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
+import { json, me } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen } = await appHarness();
+
+const SESSION_ID = "4c2e8f1a-7b3d-4e9a-8c1f-2d6b5a9e0f13";
+const AT = "2026-11-29T06:00:00.000Z";
+
+const detail = {
+  id: SESSION_ID,
+  revision: 3,
+  admission_state: "paused",
+  status: "idle",
+  runtime: null,
+  repository_id: null,
+  current_turn_id: "1",
+  queued_turn_count: 0,
+  model: null,
+  last_event_at: AT,
+  created_at: AT,
+  updated_at: AT,
+  execution: null,
+  checkpoint_revision: null,
+  pending_request_count: 0,
+  attention: null,
+  durability: {
+    last_transcript_persisted_at: AT,
+    checkpoint_committed_at: AT,
+    checkpoint_revision: null,
+    last_completed_turn_id: "1",
+    last_checkpointed_turn_id: null,
+    checkpoint_pending_reason: null,
+    checkpoint_fallback_revision: null,
+    context_reset_turn_id: null,
+  },
+} as SessionDetail;
+
+const open: SessionTask = {
+  closing: { event_rules: true, idle_days: 14, quiet_after_limit_days: 7 },
+  limits: { turns: 40, hours: 2 },
+  turns: 12,
+  worked_ms: 35 * 60_000,
+  limits_reached: false,
+  last_activity_at: AT,
+  estimated_close_at: "2026-12-13T06:00:00.000Z",
+  estimated_close_rule: "idle",
+  closed_reason: null,
+  closed_by: null,
+};
+
+function show(session: Partial<SessionDetail>) {
+  renderAt(`/sessions/${SESSION_ID}`, {
+    "GET /v1/auth/me": () => json(200, me()),
+    "GET /v1/connections": () => json(200, { items: [] }),
+    [`GET /v1/sessions/${SESSION_ID}`]: () =>
+      json(200, { ...detail, ...session }),
+    [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+      json(200, { answerable: true, items: [] }),
+    [`GET /v1/sessions/${SESSION_ID}/events`]: (request: Request) =>
+      new Promise<Response>((_, reject) =>
+        request.signal.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        ),
+      ),
+  });
+}
+
+describe("a task's closing rules and closed reason", () => {
+  test("an open task shows when it closes, from what, and its own rules", async () => {
+    show({
+      task: {
+        ...open,
+        closing: {
+          event_rules: true,
+          idle_days: 10,
+          quiet_after_limit_days: 3,
+        },
+      },
+    });
+    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    expect(box.textContent).toContain(
+      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 닫혀요.",
+    );
+    // The task's own days, not today's defaults.
+    expect(box.textContent).toContain("활동 없이 10일이 지나면 닫혀요.");
+    expect(box.textContent).toContain("상한 40턴·2시간 · 지금 12턴·35분");
+    expect(box.textContent).toContain("PR이 병합되거나 닫히면 함께 닫혀요.");
+    // Short of its limits, the quiet rule does not apply yet.
+    expect(box.textContent).not.toContain("답이 없으면");
+  });
+
+  test("past its limits the quiet rule shows; with event rules off, no pull request line", async () => {
+    show({
+      task: {
+        ...open,
+        closing: { ...open.closing, event_rules: false },
+        turns: 40,
+        limits_reached: true,
+        estimated_close_rule: "quiet_after_limit",
+      },
+    });
+    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    expect(box.textContent).toContain(
+      "상한에 닿은 뒤 7일 동안 답이 없으면 닫혀요.",
+    );
+    expect(box.textContent).not.toContain("PR이");
+  });
+
+  test("with no estimate the rules show without a date", async () => {
+    show({
+      admission_state: "recovery_required",
+      task: { ...open, estimated_close_at: null, estimated_close_rule: null },
+    });
+    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    expect(box.textContent).not.toContain("쯤");
+    expect(box.textContent).toContain("활동 없이 14일이 지나면 닫혀요.");
+  });
+
+  test.each([
+    [
+      "completed",
+      "pull_request_event",
+      "작업을 마쳤어요.",
+      "PR이 병합되어 닫혔어요.",
+    ],
+    [
+      "cancelled",
+      "pull_request_event",
+      "작업을 취소했어요.",
+      "PR이 병합되지 않고 닫혀서 닫혔어요.",
+    ],
+    [
+      "abandoned",
+      "idle_rule",
+      "오래 답이 없어 작업을 닫았어요.",
+      "닫는 조건에 따라 저절로 닫혔어요.",
+    ],
+    ["cancelled", "requester", "작업을 취소했어요.", "요청한 사람이 닫았어요."],
+    ["failed", "operator", "작업이 실패로 닫혔어요.", "운영자가 닫았어요."],
+    ["completed", null, "작업을 마쳤어요.", null],
+  ] as const)(
+    "a task closed %s by %s says so in the same place",
+    async (reason, by, line, byLine) => {
+      show({
+        admission_state: "closed",
+        status: "stopped",
+        task: {
+          ...open,
+          estimated_close_at: null,
+          estimated_close_rule: null,
+          closed_reason: reason,
+          closed_by: by,
+        },
+      });
+      const box = await screen.findByRole("region", { name: "닫힌 이유" });
+      expect(box.textContent).toContain(line);
+      if (byLine) expect(box.textContent).toContain(byLine);
+      else expect(box.querySelectorAll("p")).toHaveLength(1);
+      expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
+    },
+  );
+
+  test("a session that is no task, or from a server before the field, shows neither", async () => {
+    for (const task of [null, undefined]) {
+      show(task === null ? { task } : {});
+      await screen.findByRole("heading", {
+        name: new RegExp(`^${SESSION_ID.slice(0, 8)}`),
+      });
+      expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
+    }
+  });
+});

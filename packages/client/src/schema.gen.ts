@@ -7118,6 +7118,39 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description The session's task: its closing rules, how near they are, and why it closed. Null on a session that is no task; absent from a server older than the field. */
+            task?: {
+                /** @description The closing rules the task was opened under, fixed then: `event_rules`, whether its pull request merged (`completed`) or closed (`cancelled`) closes it; `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`. */
+                closing: {
+                    event_rules: boolean;
+                    idle_days: number;
+                    quiet_after_limit_days: number;
+                };
+                /** @description The limits the task works within: its turns, and the hours they ran. Null until the agent interpreted the request. */
+                limits: {
+                    turns: number;
+                    hours: number;
+                } | null;
+                /** @description The task's turns, as its limits count them. */
+                turns: number;
+                /** @description How long its turns ran, in milliseconds, as its limits count it. */
+                worked_ms: number;
+                /** @description Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies. */
+                limits_reached: boolean;
+                /**
+                 * Format: date-time
+                 * @description The task's last activity on the clock its time rules read: its creation, a turn queued, started or ended, a request answered, or a person's post in its thread.
+                 */
+                last_activity_at: string;
+                /** @description When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later, and a turn queued or running holds the close off past it. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`, `recovery_required`). */
+                estimated_close_at: string | null;
+                /** @description The rule `estimated_close_at` comes from: `idle` (`idle_days`) or `quiet_after_limit` (`quiet_after_limit_days`). Null when it is. */
+                estimated_close_rule: ("idle" | "quiet_after_limit") | null;
+                /** @description Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains. */
+                closed_reason: ("completed" | "cancelled" | "failed" | "abandoned") | null;
+                /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say. */
+                closed_by: ("requester" | "pull_request_event" | "idle_rule" | "operator") | null;
+            } | null;
             /** @description The current attempt's workspace limit classification, recorded by the worker as a system event. Hard is storage enforcement, soft is best effort, unknown is unverified. Absent when no classification was recorded or on older servers; absence means unknown on both axes. This is not usage or an exceedance count. */
             workspace_limit_mode?: {
                 /** @enum {string} */

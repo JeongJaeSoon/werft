@@ -22,6 +22,7 @@ import { modelsKo } from "./models.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
 import { sessionListKo } from "./session-list.ts";
+import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
 import { shellKo } from "./shell.ts";
 import { skillsKo } from "./skills.ts";
@@ -419,6 +420,7 @@ export const ko = {
   ...executionLimitsKo,
   ...auditLogKo,
   ...outputsKo,
+  ...sessionTaskKo,
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,

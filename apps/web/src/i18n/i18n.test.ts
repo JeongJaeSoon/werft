@@ -78,6 +78,7 @@ import { modelsEn, modelsJa, modelsKo } from "./models.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
+import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import { skillsEn, skillsJa, skillsKo } from "./skills.ts";
@@ -378,6 +379,7 @@ describe("i18n", () => {
         executionLimitsKo,
         auditLogKo,
         outputsKo,
+        sessionTaskKo,
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
@@ -414,6 +416,7 @@ describe("i18n", () => {
         executionLimitsJa,
         auditLogJa,
         outputsJa,
+        sessionTaskJa,
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
@@ -450,6 +453,7 @@ describe("i18n", () => {
         executionLimitsEn,
         auditLogEn,
         outputsEn,
+        sessionTaskEn,
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,

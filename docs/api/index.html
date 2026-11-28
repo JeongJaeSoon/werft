@@ -6142,6 +6142,169 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
+          "task": {
+            "description": "The session's task: its closing rules, how near they are, and why it closed. Null on a session that is no task; absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "closing": {
+                    "type": "object",
+                    "properties": {
+                      "event_rules": {
+                        "type": "boolean"
+                      },
+                      "idle_days": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "quiet_after_limit_days": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "event_rules",
+                      "idle_days",
+                      "quiet_after_limit_days"
+                    ],
+                    "additionalProperties": false,
+                    "description": "The closing rules the task was opened under, fixed then: `event_rules`, whether its pull request merged (`completed`) or closed (`cancelled`) closes it; `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`."
+                  },
+                  "limits": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "turns": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "hours": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "turns",
+                          "hours"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The limits the task works within: its turns, and the hours they ran. Null until the agent interpreted the request."
+                  },
+                  "turns": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The task's turns, as its limits count them."
+                  },
+                  "worked_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "How long its turns ran, in milliseconds, as its limits count it."
+                  },
+                  "limits_reached": {
+                    "type": "boolean",
+                    "description": "Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies."
+                  },
+                  "last_activity_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                    "description": "The task's last activity on the clock its time rules read: its creation, a turn queued, started or ended, a request answered, or a person's post in its thread."
+                  },
+                  "estimated_close_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later, and a turn queued or running holds the close off past it. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`, `recovery_required`)."
+                  },
+                  "estimated_close_rule": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "idle",
+                          "quiet_after_limit"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The rule `estimated_close_at` comes from: `idle` (`idle_days`) or `quiet_after_limit` (`quiet_after_limit_days`). Null when it is."
+                  },
+                  "closed_reason": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "completed",
+                          "cancelled",
+                          "failed",
+                          "abandoned"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains."
+                  },
+                  "closed_by": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "requester",
+                          "pull_request_event",
+                          "idle_rule",
+                          "operator"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say."
+                  }
+                },
+                "required": [
+                  "closing",
+                  "limits",
+                  "turns",
+                  "worked_ms",
+                  "limits_reached",
+                  "last_activity_at",
+                  "estimated_close_at",
+                  "estimated_close_rule",
+                  "closed_reason",
+                  "closed_by"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "workspace_limit_mode": {
             "description": "The current attempt's workspace limit classification, recorded by the worker as a system event. Hard is storage enforcement, soft is best effort, unknown is unverified. Absent when no classification was recorded or on older servers; absence means unknown on both axes. This is not usage or an exceedance count.",
             "type": "object",
