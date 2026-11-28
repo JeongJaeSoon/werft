@@ -90,7 +90,7 @@ function InboxSkeleton({
   );
 }
 
-// Why a request came to the reader, the first that holds in the design's order.
+// Why a request came to the reader, the first that holds, in this order.
 const REASONS = [
   "started",
   "shared",

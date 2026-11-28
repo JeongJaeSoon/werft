@@ -1,8 +1,8 @@
 import { createLucideIcon } from "lucide-react";
 
 /*
- * Console v4 draws these with Lucide 0.468.0, whose paths differ from the
- * lucide-react this package pins. The design's own nodes, so the icons match.
+ * Nodes from Lucide 0.468.0, whose paths differ from the lucide-react this
+ * package pins.
  */
 
 export const Sparkles = createLucideIcon("sparkles", [

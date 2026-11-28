@@ -16,15 +16,15 @@ import {
 import { cn } from "../foundations/cn.ts";
 
 /*
- * Console v4 `.tbl`: a table drawn as a div grid that never scrolls sideways.
- * The table holds the one column template and every row is a subgrid of it,
- * so a `max-content` track is as wide as the widest cell of its column,
- * header included. Below a container width the table switches to a narrower
- * template and drops the columns marked `hideNarrow`, header and cells
- * together, so each row keeps as many cells as there are column headers.
+ * A table drawn as a div grid that never scrolls sideways. The table holds the
+ * one column template and every row is a subgrid of it, so a `max-content`
+ * track is as wide as the widest cell of its column, header included. Below a
+ * container width the table switches to a narrower template and drops the
+ * columns marked `hideNarrow`, header and cells together, so each row keeps as
+ * many cells as there are column headers.
  *
- * Container query widths cannot come from a CSS variable, so the narrow
- * widths are the ones v4 uses, each a fixed class Tailwind can see.
+ * Container query widths cannot come from a CSS variable, so the narrow widths
+ * are fixed, each a class Tailwind can see.
  */
 const NARROW = {
   // A table about 600px wide keeps every column; only a phone's drops
@@ -268,7 +268,7 @@ function useNarrow(): Narrow | undefined {
   return narrow.cards ? CARDS : NARROW[narrow.at];
 }
 
-/** The column header row, v4 `.tr.th`. */
+/** The column header row. */
 export function GridTableHeader({
   className,
   children,
@@ -301,8 +301,8 @@ export type GridTableRowProps = Omit<ComponentProps<"div">, "role"> & {
 };
 
 /**
- * A body row, v4 `.tr`. A row holding a GridTableRowOpener is clickable as a
- * whole: it takes the hover fill and the pointer.
+ * A body row. A row holding a GridTableRowOpener is clickable as a whole: it
+ * takes the hover fill and the pointer.
  */
 export function GridTableRow({
   inactive = false,
@@ -331,7 +331,7 @@ export function GridTableRow({
 }
 
 type GridTableCellLayout = {
-  /** v4 `.hide-md`: gone, from screen and accessibility tree, when narrow. */
+  /** Gone, from screen and accessibility tree, when narrow. */
   readonly hideNarrow?: boolean | undefined;
 };
 
@@ -382,16 +382,16 @@ export function GridTableColumnHeader({
 export type GridTableCellProps = Omit<ComponentProps<"div">, "role"> &
   GridTableCellLayout & {
     /**
-     * v4 `.cell.col`: the children stacked, a 20px first line that wraps
-     * (anywhere, if a word is wider than the cell) then 16px lines that end
-     * in "…" instead of wrapping. The ellipsis is visual only; give the line
-     * a `title` or Tooltip with the full text.
+     * The children stacked, a 20px first line that wraps (anywhere, if a word
+     * is wider than the cell) then 16px lines that end in "…" instead of
+     * wrapping. The ellipsis is visual only; give the line a `title` or Tooltip
+     * with the full text.
      */
     readonly lines?: boolean | undefined;
     /**
-     * v4 `.cell.z`: drawn above the row's opener, so the buttons and links in
-     * it take their own clicks. Never put the opener itself in a raised cell.
-     * An `inactive` row leaves a raised cell at full contrast.
+     * Drawn above the row's opener, so the buttons and links in it take their
+     * own clicks. Never put the opener itself in a raised cell. An `inactive`
+     * row leaves a raised cell at full contrast.
      */
     readonly raised?: boolean | undefined;
     /**
@@ -456,11 +456,11 @@ export type GridTableRowOpenerProps = Omit<
 };
 
 /**
- * v4 `.row-open`: an invisible button over the whole row, so a click anywhere
- * on it opens the row and a keyboard reaches it in one Tab stop. Put it in a
- * cell that is not `raised` (a button cannot be a row's own child); it covers
- * the row, not the cell. Its focus outline is the console's 2px ring, outside
- * the row's edge, so the table's parent must not clip overflow.
+ * An invisible button over the whole row, so a click anywhere on it opens the
+ * row and a keyboard reaches it in one Tab stop. Put it in a cell that is not
+ * `raised` (a button cannot be a row's own child); it covers the row, not the
+ * cell. Its focus outline is the console's 2px ring, outside the row's edge, so
+ * the table's parent must not clip overflow.
  */
 export function GridTableRowOpener({
   asChild = false,

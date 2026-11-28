@@ -5,10 +5,10 @@ import { cn } from "../foundations/cn.ts";
 import { Input } from "./input.tsx";
 
 /*
- * Console v4 `.toolbar .grow`: a search field that shares a toolbar row. In a
- * flex row it starts at 160px and grows to 320px, never under 140px. The
- * placeholder disappears once someone types, so the name is a required
- * `aria-label` (the placeholder's words, as in v4).
+ * A search field that shares a toolbar row. In a flex row it starts at 160px
+ * and grows to 320px, never under 140px. The placeholder disappears once
+ * someone types, so the name is a required `aria-label` (the placeholder's
+ * words).
  */
 export type SearchInputProps = Omit<ComponentProps<"input">, "aria-label"> & {
   readonly "aria-label": string;

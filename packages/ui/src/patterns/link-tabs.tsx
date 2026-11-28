@@ -12,10 +12,9 @@ import { Link } from "../primitives/link.tsx";
 import { underlineTabClassName } from "../primitives/tabs.tsx";
 
 /*
- * Route tabs: each tab is an address, so they are links in a `nav`, the one
- * the screen is on marked `aria-current="page"`. Panels switched inside one
- * screen are Tabs (role=tab) instead. The look is Tabs' line variant, console
- * v4 `.tabs`/`.tab`.
+ * Route tabs: each tab is an address, so they are links in a `nav`, the one the
+ * screen is on marked `aria-current="page"`. Panels switched inside one screen
+ * are Tabs (role=tab) instead. The look is Tabs' line variant.
  */
 
 export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
