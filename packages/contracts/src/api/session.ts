@@ -1,11 +1,8 @@
 import { z } from "zod";
+import { releaseLabelSchema } from "../agents/agents.ts";
+import { envRefusalSchema } from "../agents/env-variables.ts";
+import { slackPermalinkSchema, surfaceKindSchema } from "../agents/surfaces.ts";
 import { BUDGET_OWNER_KIND_VALUES } from "../domain/budget.ts";
-import { releaseLabelSchema } from "../kollegium/agents.ts";
-import { envRefusalSchema } from "../kollegium/env-variables.ts";
-import {
-  slackPermalinkSchema,
-  surfaceKindSchema,
-} from "../kollegium/surfaces.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -192,10 +189,10 @@ export const executionObservationSchema = z.object({
   observed_at: timestampSchema.nullable(),
 });
 // Why a pause has not reached its safe boundary once the drain deadline has
-// passed (api.md § 일시 중지와 저장 상태): a turn still running, a turn
-// waiting on a question or approval, a transcript mirror that lost entries,
-// or a drain that ended with no committed checkpoint covering the last turn
-// that ran. Showing it kills nothing; terminate is the caller's to choose.
+// passed: a turn still running, a turn waiting on a question or approval, a
+// transcript mirror that lost entries, or a drain that ended with no committed
+// checkpoint covering the last turn that ran. Showing it kills nothing;
+// terminate is the caller's to choose.
 export const PAUSE_BLOCKED_REASON_VALUES = [
   "long_turn",
   "pending_request",

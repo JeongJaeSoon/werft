@@ -245,7 +245,7 @@ type ResolvedSource = {
 const dateOrNull = (value: Date | string | null) =>
   value === null ? null : new Date(value);
 
-/** Who said a message no row names: not guessed (Architect, 94S-2107). */
+/** Who said a message no row names: not guessed. */
 const UNKNOWN_SPEAKER = { kind: "unknown", id: "" } as const;
 
 /**

@@ -12,7 +12,7 @@ import {
   requireAllowed,
   requirePermitted,
   SessionServiceError,
-} from "../musterrolle/index.ts";
+} from "../access-control/index.ts";
 import {
   idempotencyConflict,
   payloadHash,
@@ -23,9 +23,8 @@ import type {
   PendingRequestStore,
 } from "../sessions/ports/pending-requests.ts";
 
-// api.md § 승인·중단·강제 종료. Kept apart from the session service so the
-// answer path owns its own error vocabulary: REQUEST_EXPIRED and
-// REQUEST_STALE mean nothing to any other session command.
+// Kept apart from the session service so the answer path owns its own
+// error vocabulary.
 export function createPendingRequestService(deps: {
   authorization: AuthorizationPolicy;
   store: PendingRequestStore;

@@ -68,7 +68,7 @@ export function StatusScreen(props: StatusScreenProps) {
     case "loading":
       return <Skeleton lines={3} label={t("status.loading.title")} />;
     // Full-page wait before any layout exists; a placeholder of lines would
-    // mimic content that is not there. Waits for the ui FullPageState.
+    // mimic content that is not there.
     case "checking-login":
       return (
         <Card

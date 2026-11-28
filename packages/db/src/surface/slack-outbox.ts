@@ -286,9 +286,9 @@ const starterLocale = sql<UserLocale | null>`(
   )
 )`;
 
-// The language the agent answers in, as its worker is told (94S-2477): its
-// release's fixed response language, else, following the user, the
-// thread's. What the work itself says in its thread reads it.
+// The language the agent answers in, as its worker is told: its release's fixed
+// response language, else, following the user, the thread's. What the work
+// itself says in its thread reads it.
 const workLocale = sql<UserLocale | null>`coalesce(
   (SELECT wr.runtime_config_snapshot ->> 'language'
    FROM sessions ws
@@ -784,7 +784,7 @@ const SENT_CARD = sql`
   o.kind = 'input_notice' AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND o.settle_state IS DISTINCT FROM 'abandoned'`;
 
-// Every SlackCardChoice: the card still waits on its request.
+// Every CardChoice: the card still waits on its request.
 const CHOICES = sql.raw(
   "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left')",
 );

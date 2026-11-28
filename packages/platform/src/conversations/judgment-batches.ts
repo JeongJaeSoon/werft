@@ -18,11 +18,10 @@ export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
 
 /**
  * M1's cap per agent and channel: at most this many batch judgments in the
- * sliding window just past (Architect Q1). What counts is in
- * `countsAgainstM1Cap` of packages/db judgment-batches.ts: a batch that
- * called the model, or may have (judging, or failed), and the
- * `m1_engaged` replies' judgments that did (J5). Those of bound threads'
- * replies do not count (Q2).
+ * sliding window just past. What counts is in `countsAgainstM1Cap` of
+ * packages/db judgment-batches.ts: a batch that called the model, or may have
+ * (judging, or failed), and the `m1_engaged` replies' judgments that did (J5).
+ * Those of bound threads' replies do not count (Q2).
  */
 export const M1_CHANNEL_WINDOW_MS = 60 * 60_000;
 /** A channel whose binding is gone has the starting cap. */

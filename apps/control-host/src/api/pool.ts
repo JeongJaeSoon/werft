@@ -9,8 +9,8 @@ import { Pool } from "pg";
 
 // Generous enough for a write that waits on another request's row lock,
 // short enough that a frozen database turns into 503s within the window a
-// reverse proxy allows (api.md: storage outages are retryable 503s, never
-// requests that hang until the client gives up).
+// reverse proxy allows (storage outages are retryable 503s, never requests that
+// hang until the client gives up).
 export const API_POOL_TIMEOUTS: PoolTimeouts = {
   connectMs: 5_000,
   statementMs: 10_000,

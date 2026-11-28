@@ -10,7 +10,7 @@ import type {
   SurfaceMembership,
   WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal } from "../../musterrolle/index.ts";
+import type { Principal } from "../../access-control/index.ts";
 
 /** A Slack channel some agent's linked sessions came from. */
 export type ChannelSessionPlace = {
@@ -50,7 +50,7 @@ export type ChannelScopeMove = {
   to: SessionShareScope;
 };
 
-/** How a channel's sessions follow its kind (answer 15, 94S-2001). */
+/** How a channel's sessions follow its kind. */
 export type ChannelScopePlan = {
   moves: ChannelScopeMove[];
   /** Narrowed to their creator: kept private, never widened to the channel. */
@@ -221,14 +221,14 @@ export interface SurfaceBindingStore {
     reason?: string;
   }): Promise<SetSurfaceBindingResult>;
   /**
-   * Stops the agent in one of its channels at once (94S-2205), in one
-   * transaction that re-reads the caller's right: the binding goes off and
-   * records who stopped it and why; every open task session of the channel
-   * is paused (`emergency_stopped`) with its running turn cut off and its
-   * worker fenced out; every running conversation turn there ends; every
+   * Stops the agent in one of its channels at once, in one transaction that
+   * re-reads the caller's right: the binding goes off and records who stopped
+   * it and why; its open task sessions are stopped as far as each one's state
+   * allows, and those that can pause go to `pausing` or `paused`
+   * (`emergency_stopped`); every running conversation turn there ends; every
    * post to the channel not yet sent is cancelled; the channel's one line
-   * (`text`) is queued; an `emergency_stop_surface_binding` receipt keeps
-   * the reason and the counts.
+   * (`text`) is queued; an `emergency_stop_surface_binding` receipt keeps the
+   * reason and the counts.
    */
   emergencyStop(input: {
     principal: Principal;

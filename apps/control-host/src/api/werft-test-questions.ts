@@ -1,9 +1,8 @@
 /**
  * Ten questions about Werft itself, each with where in the built-in `werft`
- * server its answer is (94S-2169). An agent asked one of these answers from
- * those tools or pages, not with the generic setup steps in `not`. The
- * measurement of which engine reaches them is in the pull request that added
- * this list; `werft-test-questions.test.ts` keeps every source here served.
+ * server its answer is. An agent asked one of these answers from those tools or
+ * pages, not with the generic setup steps in `not`.
+ * `werft-test-questions.test.ts` keeps every source here served.
  */
 export type WerftTestQuestion = {
   id: string;

@@ -1,5 +1,4 @@
 import {
-  CONVERSATION_DECISION_TOOL_NAMES,
   CONVERSATION_READ_TOOL_NAMES,
   CONVERSATION_TOOL_SERVER,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
@@ -36,17 +35,6 @@ export interface ConversationTurnRunner {
  * rule for every tool it has built in.
  */
 export const CONVERSATION_BUILTIN_TOOLS: readonly string[] = [];
-
-/**
- * Every tool a conversation turn's engine may be given: the read tools and
- * the decision tools of the runtime's own server, a fixed list, and nothing
- * built in. A turn is given the decision tools the server chose for it.
- */
-export const CONVERSATION_TURN_TOOLS: readonly string[] = [
-  ...CONVERSATION_BUILTIN_TOOLS,
-  ...CONVERSATION_READ_TOOL_NAMES,
-  ...CONVERSATION_DECISION_TOOL_NAMES,
-];
 
 /** The decision tools a turn's engine is given; absent, the fewest. */
 export function turnDecisionTools(

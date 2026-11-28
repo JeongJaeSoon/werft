@@ -127,7 +127,7 @@ export interface M1JudgmentStore {
   /**
    * Whether the work of a reply held for its judgment (`m1_to_task`) is
    * closed now (decision 35): its speak is then the unasked turn a closed
-   * work's reply gets (94S-2506). False for any other record.
+   * work's reply gets. False for any other record.
    */
   heldWorkClosed(id: ConversationJudgmentId): Promise<boolean>;
   /**
@@ -453,8 +453,8 @@ export async function runReplyJudgments(deps: {
    * the agent took part in (`m1_engaged`), or one held in a thread of work
    * done (`m1`, v1-b/U1 B). A reply a session took is the session's to
    * answer, and a reply of work going on (`m1_to_task`) goes to its work;
-   * one whose work closed while it waited is offered too, and the write
-   * makes its turn only if the work is closed then (94S-2506).
+   * one whose work closed while it waited is offered too, and the write makes
+   * its turn only if the work is closed then.
    */
   speaker?: M1Speaker;
   logger: {

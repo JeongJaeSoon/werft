@@ -31,6 +31,7 @@ import {
   type ToolSummaryContext,
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { enqueueActionNotice } from "./access-control/action-notices.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -41,7 +42,6 @@ import {
   githubPolicyColumns,
   githubPolicyOfRow,
 } from "./github/github-settings.ts";
-import { enqueueActionNotice } from "./musterrolle/action-notices.ts";
 import type { Database } from "./queries.ts";
 import {
   agentGitHubSettings,
@@ -933,8 +933,9 @@ export function createPostgresPushRequests(
             input.latest?.revision === session.checkpointRevision &&
             input.latest.gitCommit === row.gitCommit;
           // An intent request is pinned to a past revision on purpose; the
-          // service checks that revision (`pinnedSourceValid`) before this
-          // runs, and the pointer moving is not a reason to refuse.
+          // service checks that revision (refusing with
+          // `pinned_source_invalid`) before this runs, and the pointer moving
+          // is not a reason to refuse.
           if (
             row.origin !== "intent" &&
             session.checkpointRevision !== row.checkpointRevision &&

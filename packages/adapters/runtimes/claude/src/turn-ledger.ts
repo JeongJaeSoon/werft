@@ -9,9 +9,9 @@ import type {
 import type { NativeSdkMessage } from "./driver.ts";
 
 /**
- * Shared bookkeeping for ClaudeSdkRun and FakeRun: which SDK session a
- * checkpoint would resume, which sent input uuids no `result` has consumed
- * yet, and whether frames are mid-turn. A checkpoint taken while anything is
+ * Bookkeeping ClaudeSdkRun shares with the fake adapter: which SDK session a
+ * checkpoint would resume, which sent input uuids no `result` has consumed yet,
+ * and whether frames are mid-turn. A checkpoint taken while anything is
  * outstanding would point at a transcript the SDK has not flushed.
  *
  * The SDK may fold several queued sends into one turn. A result names the

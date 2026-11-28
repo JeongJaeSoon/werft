@@ -3,9 +3,9 @@ import type { CheckpointRef, WorkspaceDescriptor } from "@werft-ai/contracts";
 /**
  * What a worker found at its workspace root before starting an engine. The
  * root itself is the launcher's business (`WORKER_WORKSPACE_DIR`); what
- * belongs in it comes from the claim's `workspace` descriptor. The volume
- * is named for the session (`workspaceVolumeFor`), so whatever is found
- * there was left by an earlier attempt of this same session.
+ * belongs in it comes from the claim's `workspace` descriptor. The volume is
+ * named for the session, so whatever is found there was left by an earlier
+ * attempt of this same session.
  */
 export type WorkspaceObservation =
   /** The root is absent or empty. */
