@@ -218,6 +218,8 @@ test("static checks write no bun cache and report independent failures", () => {
     workflow.jobs.changes?.steps.map((step) => step.id ?? step.uses),
   ).toEqual([
     expect.stringContaining("actions/checkout@"),
+    "tree",
+    "tested-tree",
     "plan",
     "sdk",
     "conformance",
@@ -227,6 +229,15 @@ test("static checks write no bun cache and report independent failures", () => {
     "reused-k8s",
     "units",
   ]);
+  // The record ci-reuse.sh holds a reused PR run to: every run writes it.
+  const record = (id: string) =>
+    workflow.jobs.changes?.steps.find((step) => step.id === id);
+  expect(record("tree")?.if).toBeUndefined();
+  expect(record("tree")?.run).toContain("git rev-parse 'HEAD^{tree}'");
+  expect(record("tested-tree")?.if).toBeUndefined();
+  expect(record("tested-tree")?.name).toBe(
+    `Tested tree \${{ steps.tree.outputs.sha }}`,
+  );
   const job = workflow.jobs.static;
   expect(job?.name).toBe("check (static)");
   // A main push that reuses the PR run of its tree skips it.
