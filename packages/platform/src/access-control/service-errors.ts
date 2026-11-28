@@ -30,7 +30,7 @@ export class AuthorizationUndecidedError extends SessionServiceError {
 export const NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "Resource not found");
 
-/** The emergency admin stays a live owner with a password (design 9.2). */
+/** The emergency admin stays a live owner with a password. */
 export const EMERGENCY_ADMIN = () =>
   new SessionServiceError(
     "REVISION_CONFLICT",
@@ -49,8 +49,8 @@ export const TEAM_NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "No team in this workspace has that id");
 
 /**
- * Anyone but an owner or admin names, as a managing team, only a team they
- * are in, and names no admin team at all (agent-rbac design (b)).
+ * Anyone but an owner or admin names, as a managing team, only a team they are
+ * in, and names no admin team at all.
  */
 export const TEAM_NOT_ALLOWED = () =>
   new SessionServiceError(

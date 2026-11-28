@@ -19,11 +19,11 @@ import type {
 import { requirePermitted } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
-// User variables (E-41, design section 7). Owners and admins manage the
-// workspace's own; an agent's admins, owners and admins manage that agent's.
-// Never an API key: both actions sit in MANAGEMENT_ROLES, which the policy
-// holds to people. A value is only ever put in or, for a plain variable, read
-// back; no message or detail below carries one.
+// User variables. Owners and admins manage the workspace's own; an agent's
+// admins, owners and admins manage that agent's. Never an API key: both actions
+// sit in MANAGEMENT_ROLES, which the policy holds to people. A value is only
+// ever put in or, for a plain variable, read back; no message or detail below
+// carries one.
 
 export type WritePrecondition = { create: true } | { ifMatch: number };
 
@@ -99,7 +99,7 @@ function checkName(name: string): void {
   }
 }
 
-// Plain variables only until the secret path (E-41 P7) can carry one.
+// Plain variables only until the secret path can carry one.
 function checkBody(body: PutEnvVariableFields): void {
   if (body.kind === "secret") {
     throw new SessionServiceError(

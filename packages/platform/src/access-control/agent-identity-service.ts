@@ -28,8 +28,8 @@ import {
 } from "./service-errors.ts";
 
 // Linking an agent to its Slack app is part of installing that app for the
-// agent: design 4.1's "Slack 앱 설치·채널 설정" row, `binding.manage` on
-// the agent, which owner, admin and that agent's admins hold.
+// agent: `binding.manage` on the agent, which owner, admin and that agent's
+// admins hold.
 const ACTION = "binding.manage";
 const MANAGERS: readonly WorkspaceRole[] = MANAGEMENT_ROLES[ACTION] ?? [];
 
@@ -168,10 +168,10 @@ export type AgentIdentityService = ReturnType<
 >;
 
 /**
- * The agent a Slack event moves, for the Slack channel to call on every
- * event it processes (design A.7): read now, never cached. `agentId` is the
- * agent the event's request URL names, when it names one; an event for
- * another agent than the app's is dropped.
+ * The agent a Slack event moves, for the Slack channel to call on every event
+ * it processes: read now, never cached. `agentId` is the agent the event's
+ * request URL names, when it names one; an event for another agent than the
+ * app's is dropped.
  */
 export async function agentForSlackEvent(
   store: Pick<AgentIdentityStore, "resolveSlackEvent">,
