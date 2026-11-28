@@ -163,7 +163,7 @@ export type IdentityReading =
       >;
     };
 
-// Step 1 of the decision: the identity as it stands now, read for every
+// The first step of a decision: the identity as it stands now, read for every
 // decision and never cached across requests.
 export interface IdentityReader {
   reread(
@@ -265,7 +265,7 @@ export interface SlackGuestSetting {
   enabled(workspaceId: string): Promise<boolean>;
 }
 
-// Without a settings store the setting is its default: off (D25).
+// Without a settings store the setting is its default: off.
 export const slackGuestsDisabled: SlackGuestSetting = {
   async enabled() {
     return false;
@@ -432,12 +432,11 @@ export interface AuthorizationPolicy {
     reason: "surface_mismatch",
   ): Promise<AuthorizationDecision>;
   /**
-   * The conversations of the private channels whose sessions this subject
-   * may pass the door of now (SessionViewer.privateChannels), for a
-   * read across sessions. Records nothing. Only cached member lists are
-   * read, so a channel with none is left out (decision 26: what is not
-   * confirmed is hidden) and `pending` says one is being read;
-   * `pendingConversationIds` names which.
+   * The conversations of the private channels whose sessions this subject may
+   * pass the door of now (SessionViewer.privateChannels), for a read across
+   * sessions. Records nothing. Only cached member lists are read, so a channel
+   * with none is left out (what is not confirmed is hidden) and `pending` says
+   * one is being read; `pendingConversationIds` names which.
    */
   privateChannelsOf?(
     subject: AuthorizationSubject,
@@ -467,8 +466,8 @@ export function scopeOf(action: AuthorizationAction): SessionScope | undefined {
   return action === "session.rename" ? "sessions:write" : ACTION_SCOPES[action];
 }
 
-// Design 4.1, the workspace and agent rows. An API key never holds one of
-// these, whatever its scopes.
+// The workspace and agent actions. An API key never holds one of these,
+// whatever its scopes.
 export const MANAGEMENT_ROLES: Partial<
   Record<AuthorizationAction, readonly WorkspaceRole[]>
 > = {
@@ -504,8 +503,8 @@ export const MANAGEMENT_ROLES: Partial<
 
 const WORKSPACE_MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
 
-// What a manager may do on a session outside its share, given a reason
-// (A.3 step 2): read it under audit, take it over, end it, recover it.
+// What a manager may do on a session outside its share, given a reason: read it
+// under audit, take it over, end it, recover it.
 export const OUT_OF_SHARE_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
   "session.audit_read",
   "member.manage",
@@ -556,7 +555,7 @@ function authorityScopes(reading: {
 }
 
 // A personal key looks as its creator; an agent key or the CLI's operator key
-// is no member and looks as itself (design 4.6).
+// is no member and looks as itself.
 function viewerOf(reading: {
   principal: AuthenticatedPrincipal;
   keyCreator?: { userId: string };
@@ -591,9 +590,9 @@ function claimedActorMatches(
   return subject.actor_user_id === expected;
 }
 
-// Design 9-3: each judged on its own, so seeing a conversation never lets
-// anyone write to it. No role or scope grants them, so they stay out of
-// MANAGEMENT_ROLES and the console's permission list.
+// Each judged on its own, so seeing a conversation never lets anyone write to
+// it. No role or scope grants them, so they stay out of MANAGEMENT_ROLES and
+// the console's permission list.
 export const CONVERSATION_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
   "conversation.view",
   "conversation.post",
@@ -696,8 +695,8 @@ export function createAuthorizationPolicy(
     });
     return agentId?.toLowerCase() ?? null;
   }
-  // D21: a person's session is theirs alone to share; a key's session is
-  // the workspace's managers' and its agent's admins'.
+  // A person's session is theirs alone to share; a key's session is the
+  // workspace's managers' and its agent's admins'.
   async function mayShare(
     principal: AuthenticatedPrincipal,
     workspaceId: string,
@@ -813,13 +812,13 @@ export function createAuthorizationPolicy(
       keyAgentId: reading.keyAgentId ?? null,
     });
   }
-  // Design 9-3. View: a DM is its person's; a public channel is whoever
-  // may use the agent; a private channel adds a live Slack link and current
-  // membership, and hides whatever cannot be confirmed. Post: view, and on a
-  // channel a live link (the post goes out under the person), not archived,
-  // listening not off; a web DM needs none of those. Spawn: post, and the
-  // start a session on that agent would need. On Slack a spawn is the
-  // linked person's, from the very place the event came from.
+  // View: a DM is its person's; a public channel is whoever may use the agent;
+  // a private channel adds a live Slack link and current membership, and hides
+  // whatever cannot be confirmed. Post: view, and on a channel a live link (the
+  // post goes out under the person), not archived, listening not off; a web DM
+  // needs none of those. Spawn: post, and the start a session on that agent
+  // would need. On Slack a spawn is the linked person's, from the very place
+  // the event came from.
   async function conversationReason(
     action: AuthorizationAction,
     reading: Extract<IdentityReading, { status: "ok" }>,
@@ -829,7 +828,7 @@ export function createAuthorizationPolicy(
     surface: AuthorizationSurface,
   ): Promise<AuthorizationReason> {
     const { principal } = reading;
-    // Decision 44: no key reaches a conversation, audit reads included.
+    // No key reaches a conversation, audit reads included.
     if (principal.kind !== "user") return "role";
     const id = conversationIdSchema.safeParse(resourceId);
     if (!id.success || deps.conversations === undefined) return "error";
@@ -891,13 +890,13 @@ export function createAuthorizationPolicy(
     return (await startsInside(reading, workspaceId, agentId)) ? "ok" : "role";
   }
 
-  // Design 9-3 for a private channel's sessions: a person who may use the
-  // agent and is a member of the channel now; never a key. An event or a
-  // click from that very channel (its channel read from the signed Slack
-  // payload) is a member's, so Slack is not asked. Whatever cannot be
-  // confirmed hides the channel. `cached` (a read across sessions) asks the
-  // cached member lists alone and says which it is still `pending` on;
-  // `inline` (a decision on one session) asks Slack when no list is cached.
+  // For a private channel's sessions: a person who may use the agent and is a
+  // member of the channel now; never a key. An event or a click from that very
+  // channel (its channel read from the signed Slack payload) is a member's, so
+  // Slack is not asked. Whatever cannot be confirmed hides the channel.
+  // `cached` (a read across sessions) asks the cached member lists alone and
+  // says which it is still `pending` on; `inline` (a decision on one session)
+  // asks Slack when no list is cached.
   async function privateChannelsFor(
     reading: Extract<IdentityReading, { status: "ok" }>,
     surface: AuthorizationSurface,
@@ -1001,8 +1000,8 @@ export function createAuthorizationPolicy(
     const { surface } = subject;
     if (surface.kind === "slack") {
       // Only an installation speaks for Slack, and it always says who the
-      // person is to Slack. Strangers go first: they are no one to link,
-      // and the guest setting is not theirs to pass (design A.3 step 4).
+      // person is to Slack. Strangers go first: they are no one to link, and
+      // the guest setting is not theirs to pass.
       if (
         subject.principal.kind !== "installation" ||
         surface.slack_user_kind === undefined ||
@@ -1077,8 +1076,8 @@ export function createAuthorizationPolicy(
       );
       return [reason, reason === "error" ? [] : scopes];
     }
-    // Step 2 goes on to the share: a session outside it does not exist for
-    // this subject, save for what a manager does with a reason.
+    // The share comes next: a session outside it does not exist for this
+    // subject, save for what a manager does with a reason.
     let places: PrivateChannelPlace[] = [];
     if (resource.kind === "session" && resource.id !== null) {
       places =
@@ -1136,7 +1135,7 @@ export function createAuthorizationPolicy(
 
     let scopes = authorityScopes(reading);
     if (action === "session.share") {
-      // Judged above; a key never changes a share (design 4.1).
+      // Judged above; a key never changes a share.
     } else if (action === "workspace.read") {
       // Every member and a member's personal key; an agent's key, the CLI's
       // operator key and an installation read nothing here.
