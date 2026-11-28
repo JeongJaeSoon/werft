@@ -307,13 +307,24 @@ const ASKED_TRIES = 32;
  * The tries and the text of each are bounded: past either limit the words
  * count as asked.
  */
-function namesAsked(words: readonly string[], tail = ""): boolean {
+function namesAsked(
+  words: readonly string[],
+  tail = "",
+  anyCase = true,
+): boolean {
   const starts = PRINTERS.includes(nameOf(words[0] ?? "")) ? 1 : words.length;
   let tries = 0;
   for (let i = 0; i < Math.max(starts, 1); i += 1) {
     const word = words[i] ?? "";
     if (i > 0 && /\s/.test(word)) continue;
-    for (const name of new Set([word, nameOf(word), toolOf(word)])) {
+    // The narrow reading matches names as written, so only an alias of
+    // grep is grep there.
+    const tool = anyCase
+      ? toolOf(word)
+      : GREP_ALIASES.includes(nameOf(word))
+        ? "grep"
+        : nameOf(word);
+    for (const name of new Set([word, nameOf(word), tool])) {
       const rules = ASK_RULES.get(name) ?? [];
       if (rules.length === 0 && ASK_RULES_ANY_COMMAND.length === 0) continue;
       tries += 1;
@@ -1522,7 +1533,7 @@ function unwrapped(
         ? "a command given words the line does not show"
         : { words: words.slice(at), written: written?.slice(at), settings };
     }
-    const options = WRAPPERS[name];
+    const options = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined;
     if (options === undefined) {
       return { words: words.slice(at), written: written?.slice(at), settings };
     }
@@ -1599,7 +1610,9 @@ function unwrapped(
         read += 1;
         if (read > WRAPPERS_READ)
           return "wrappers deeper than the line is read";
-        if (SPLIT_SPECIAL.test(value)) return unread(at + 1);
+        // What it would expand (`${X}`) may name any command.
+        if (SPLIT_SPECIAL.test(value))
+          return "a wrapper the line does not read";
         const split = value
           .split(/[ \t\n\v\f\r]+/)
           .filter((part) => part !== "");
@@ -1943,7 +1956,10 @@ function partKept(
     redirect === undefined ? "" : ` ${redirect.op} ${redirect.target}`;
   // The rules were written for the line as typed; a quote taken off must not
   // hide a shape one of them names, nor a quote put on.
-  if (namesAsked(part.words, tail) || namesAsked(part.written, tail)) {
+  if (
+    namesAsked(part.words, tail, !narrow) ||
+    namesAsked(part.written, tail, !narrow)
+  ) {
     return "a part an ask rule names";
   }
   // `> /dev/null` writes nothing.
@@ -2008,12 +2024,18 @@ function partKept(
       const kept = wordKept(place, word, mayWrite);
       if (kept !== null) return kept;
       // A quoted word with blanks in it may also be a script (`sh -c '…'`,
-      // `eval "…"`, `ssh host '…'`).
+      // `eval "…"`, `ssh host '…'`), an option's value as well
+      // (`--exec='egrep -r x'`, `env -S'grep -n x a'`).
       if (!refs && /\s/.test(word)) {
+        const script = /^--[^=\s]+=/.test(word)
+          ? word.slice(word.indexOf("=") + 1)
+          : /^-[^-\s]/.test(word)
+            ? word.slice(2)
+            : word;
         const nested =
           depth >= NESTED_SCRIPTS
             ? "a script quoted too deep to read"
-            : keptIn(word, place.root, [place.base], depth + 1);
+            : keptIn(script, place.root, [place.base], depth + 1);
         if (nested !== null) return nested;
       }
     }

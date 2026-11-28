@@ -1120,9 +1120,18 @@ const WIDE: [string, string, string | null][] = [
   ["git behind env's cluster", "env -iu X git log", null],
   ["a split git", "env -S'git log -n 1'", null],
   ["a split search", "env -Sgrep -rn x notes", null],
-  // A quoted word with blanks is read as a script too, and `-Sgrep` there
-  // holds grep: more parks, never fewer.
-  ["a quoted split search", "env -S'grep -rn x notes'", "a grep by a name"],
+  ["a quoted split search", "env -S'grep -rn x notes'", null],
+  ["a quoted split egrep", "env -S'egrep -r x'", "a tree the line"],
+  [
+    "a script given as an option's value",
+    "tool --run='egrep -r x'",
+    "a tree the line does not name",
+  ],
+  [
+    "a split value env would expand",
+    "env -S'$X -r x'",
+    "a wrapper the line does not read",
+  ],
   ["a split egrep", "env -Segrep -r x", "a tree the line does not name"],
   ["a split egrep, long", "env --split-string=egrep -r x", "a tree the line"],
   ["a split egrep, apart", "env -S 'egrep -r x'", "a tree the line"],
@@ -1273,6 +1282,20 @@ const WIDE: [string, string, string | null][] = [
     "wrappers deeper than the line is read",
   ],
   ["wrappers as deep as read", `${"env ".repeat(16)}git status`, null],
+  [
+    "splits of options deeper than read",
+    `env ${"-S-i ".repeat(16)}git status`,
+    "wrappers deeper than the line is read",
+  ],
+  [
+    "splits of options as deep as read",
+    `env ${"-S-i ".repeat(15)}git status`,
+    null,
+  ],
+  // A name an object has of its own is no wrapper.
+  ["a command named like an object's key", "constructor x", null],
+  ["git behind a name an object has", "toString git difftool -x sh", null],
+  ["a proto name", "__proto__ egrep -r x", null],
   [
     "splits deeper than read",
     `env ${"-Senv ".repeat(16)}git status`,
@@ -2220,6 +2243,8 @@ const NARROW: [string, string, string | null][] = [
   ],
   ["git by its path", "/usr/bin/git status", "is not a command"],
   ["gh by its path", "/usr/bin/gh pr view 1", "is not a command"],
+  // Names are matched as written here: a file named GIT is no git.
+  ["files named like git in capitals", "cat GIT clone", null],
 ];
 
 describe("the wide reading", () => {
