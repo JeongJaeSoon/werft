@@ -1721,6 +1721,18 @@ const WIDE: [string, string, string | null][] = [
     null,
   ],
   ["a $ quote in a comment is text", "ls # usage; $'cd' -", null],
+  [
+    "git glued to a redirect in a backtick substitution",
+    'echo "`git>notes/out difftool -x sh`"',
+    "runs a program",
+  ],
+  ["touch split by a line continuation", "tou\\\nch .", "the workspace itself"],
+  ["a # after ; is a comment", "ls;# example; $'cd' -\ntrue", null],
+  [
+    "a quoted heredoc body is text",
+    "cat <<'EOF' | awk '{print}'\n$'cd' -\nEOF",
+    null,
+  ],
   // The redirect is read as a redirect: the rest of the line still passes.
   ["a quoted > in a directory name", "cd '>notes' && ls | head", null],
   ["a plain command glued to a redirect", "ls>/dev/null", null],

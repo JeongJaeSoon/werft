@@ -2511,8 +2511,10 @@ function literalOf(word: string, written: string): string | undefined {
  */
 function shellReading(line: string): string | undefined {
   let out = "";
-  /** What each open quote or `$(` expects next: a quote that ends it, or a depth. */
-  const open: ("'" | '"' | number)[] = [];
+  /** What each open quote, `$(` (a depth) or backtick expects next. */
+  const open: ("'" | '"' | "`" | number)[] = [];
+  // A heredoc body is text, which this does not tell from commands.
+  const heredoc = /<<-?\s*['"\\]?\w/.test(line);
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i] as string;
     const top = open.at(-1);
@@ -2525,6 +2527,7 @@ function shellReading(line: string): string | undefined {
     } else if (top === '"') {
       out += c;
       if (c === '"') open.pop();
+      else if (c === "`") open.push(c);
       else if (c === "$" && line[i + 1] === "(") {
         out += "(";
         open.push(0);
@@ -2533,13 +2536,21 @@ function shellReading(line: string): string | undefined {
     } else if (c === "'" || c === '"') {
       out += c;
       open.push(c);
+    } else if (c === "`") {
+      out += c;
+      if (top === "`") open.pop();
+      else open.push(c);
     } else if (c === "$" && line[i + 1] === "(") {
       out += "$(";
       open.push(0);
       i += 1;
-    } else if (c === "$" && (line[i + 1] === "'" || line[i + 1] === '"')) {
+    } else if (
+      c === "$" &&
+      !heredoc &&
+      (line[i + 1] === "'" || line[i + 1] === '"')
+    ) {
       // The name is quoted; the `$` is left out.
-    } else if (c === "#" && /(^|\s)$/.test(out)) {
+    } else if (c === "#" && /(^|[\s;&|(])$/.test(out)) {
       const end = line.indexOf("\n", i);
       out += line.slice(i, end === -1 ? undefined : end);
       i = end === -1 ? line.length : end - 1;
@@ -2551,7 +2562,7 @@ function shellReading(line: string): string | undefined {
       else open[open.length - 1] = top - 1;
       out += c;
     } else if (c === "<" || c === ">") {
-      const word = /[^\s;&|()<>`]*&?$/.exec(out)?.[0] ?? "";
+      const word = /[^\s;&|()<>`]*&?$/.exec(out.slice(-256))?.[0] ?? "";
       const name = word.replace(/&$/, "");
       if (name !== "" && !/^\d+$/.test(name)) {
         out = `${out.slice(0, out.length - word.length)}${name} ${word.slice(name.length)}`;
@@ -2681,7 +2692,8 @@ function keptIn(
     // The line as the shell reads it (a glued redirect, a `$'…'` name, a
     // line continuation) is judged by the whole reading, and may split.
     for (const source of new Set([command, command.replace(/\\\n/g, "")])) {
-      const shell = shellReading(source);
+      const shell =
+        shellReading(source) ?? (source === command ? undefined : source);
       if (shell !== undefined && shellReading(shell) === undefined) {
         const read = keptIn(shell, root, from, depth);
         if (read !== null) return read;
