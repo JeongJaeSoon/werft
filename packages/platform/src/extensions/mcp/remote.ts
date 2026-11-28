@@ -372,7 +372,7 @@ export async function discover(
   };
 }
 
-/** RFC 7591: a public client for this one callback. */
+/** RFC 7591: asks for a public client for this one callback. */
 export async function registerClient(
   deps: WorkspaceMcpRemoteDeps,
   pin: WorkspaceMcpOAuthPin,
@@ -511,8 +511,8 @@ async function tokenRequest(
   });
   const body = jsonOf(response.text);
   if (response.status !== 200) {
-    // A refresh token or client secret in an error body would otherwise reach
-    // whoever reads the reason.
+    // An error body that echoes a refresh token or client secret is refused
+    // whole, before any part of it is repeated.
     refuseReflection(response, [
       ...sent,
       ...(clientSecret === null ? [] : [clientSecret]),
