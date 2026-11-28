@@ -24,8 +24,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentCallerLimitsStore } from "../access-control/agent-caller-limits.ts";
 import { createPostgresTeamStore } from "../access-control/member-teams.ts";
-import { createPostgresAgentStore } from "../agents.ts";
-import { createPostgresSessionUnitOfWork } from "../postgres-unit-of-work.ts";
+import { createPostgresAgentStore } from "../agents/agents.ts";
 import * as schema from "../schema.ts";
 import {
   agentGitHubSettings,
@@ -46,6 +45,7 @@ import {
   TEST_CONNECTION_ID,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

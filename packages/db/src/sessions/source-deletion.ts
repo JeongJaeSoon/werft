@@ -8,16 +8,16 @@ import {
   lockSessionForControl,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
-import { stopExecution, stoppedAdmission } from "../control-unit-of-work.ts";
 import { sessionHoldsSource } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { queuedTurnCount } from "../resume-control.ts";
 import { receipts, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { stopExecution, stoppedAdmission } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { queuedTurnCount } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 
 export const SOURCE_DELETED = "source_deleted";

@@ -24,7 +24,7 @@ export const SESSION_ARCHIVE_AFTER_DAYS_MAX = 3650;
 
 /**
  * Unmentioned Slack messages one agent holds per channel for the judgment; past
- * it the oldest go (a1). Set from the shadow records.
+ * it the oldest go. Set from the shadow records.
  */
 export const JUDGMENT_BUFFER_LIMIT_PER_CHANNEL = 100;
 

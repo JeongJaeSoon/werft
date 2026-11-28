@@ -9,7 +9,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createBudgetLedger } from "../budget-accounts.ts";
+import { createBudgetLedger } from "../limits/budget-accounts.ts";
 import * as schema from "../schema.ts";
 import {
   budgetLimits,

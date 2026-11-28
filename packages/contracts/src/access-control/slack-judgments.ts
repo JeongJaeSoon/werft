@@ -11,8 +11,8 @@ import {
 } from "../domain/conversation.ts";
 import { timestampSchema } from "../shared/index.ts";
 
-// What an agent's admins see of M1's shadow judgments in its Slack channels
-// (a1/S3): counts, codes, and where each judged message is, never its text.
+// What an agent's admins see of M1's shadow judgments in its Slack channels:
+// counts, codes, and where each judged message is, never its text.
 
 /** The days the counts and the list cover, up to the request. */
 export const SLACK_JUDGMENT_WINDOW_DAYS = 7;

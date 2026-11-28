@@ -4,10 +4,10 @@ import type { ThreadReplyRule } from "@werft-ai/contracts";
 export type SlackThreadShadow = ThreadReplyRule;
 
 /**
- * Stage 1 of mention-less replies: judge whether an unmentioned reply in a
- * thread the agent is in would have been answered. Another person's mention
- * is only a signal, since "explain this to <@U2>" is a real request, so a
- * question mark keeps the reply. Korean questions often carry no mark, which
+ * The record-only stage of mention-less replies: judge whether an unmentioned
+ * reply in a thread the agent is in would have been answered. Another person's
+ * mention is only a signal, since "explain this to <@U2>" is a real request, so
+ * a question mark keeps the reply. Korean questions often carry no mark, which
  * is why the record is reviewed by a person before any rule is acted on.
  */
 export function judgeThreadReply(

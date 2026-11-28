@@ -64,7 +64,12 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { releaseSuperseded } from "../agents.ts";
+import {
+  catalogName,
+  createPostgresPushRequests,
+  toolSummaryContext,
+} from "../action/push-requests.ts";
+import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
   inputTexts,
@@ -73,20 +78,6 @@ import {
   outboxSources,
   servedTitle,
 } from "../conversations/index.ts";
-import {
-  closingReportMode,
-  mirrorsInstructions,
-  postsPrompts,
-  reportsProgress,
-  reportsStartOnly,
-  reportsTurns,
-  reportsWorkOnly,
-} from "../link-posting.ts";
-import {
-  catalogName,
-  createPostgresPushRequests,
-  toolSummaryContext,
-} from "../push-requests.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -117,6 +108,15 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  closingReportMode,
+  mirrorsInstructions,
+  postsPrompts,
+  reportsProgress,
+  reportsStartOnly,
+  reportsTurns,
+  reportsWorkOnly,
+} from "./link-posting.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {

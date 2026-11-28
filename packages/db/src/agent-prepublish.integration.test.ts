@@ -16,12 +16,7 @@ import { createDatabaseAgentAuthority } from "./access-control/agent-authority.t
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresPullRequests } from "./action/pull-requests.ts";
-import { createPostgresAgentStore } from "./agents.ts";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -35,7 +30,12 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "./sessions/postgres-unit-of-work.ts";
 import {
   lockAgentUse,
   lockPreviewManager,

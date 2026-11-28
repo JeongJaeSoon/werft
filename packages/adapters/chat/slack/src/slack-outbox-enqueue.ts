@@ -332,8 +332,8 @@ const WORK_REPORT_MESSAGES = {
 
 /**
  * Enqueues what a link that hears only of its work's ends says beside its
- * turns' replies (v1-b/P2): a `notify_only` thread's start line, and a
- * person needed where no card asks, calling whoever started the work.
+ * turns' replies: a `notify_only` thread's start line, and a person needed
+ * where no card asks, calling whoever started the work.
  */
 export async function enqueueSlackWorkReports(deps: {
   outbox: Pick<SurfaceOutboxStore, "workReportsDue" | "enqueue">;
@@ -635,7 +635,8 @@ export async function enqueueSlackPrompts(deps: {
   for (const row of pending) {
     const locale = row.locale ?? DEFAULT_USER_LOCALE;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
-    // A card is the agent's words, never a person's own: G7 and A3 both.
+    // A card is the agent's words, never a person's own, so the outbox guard
+    // applies to it.
     const { guard } = slackOutboxGuard({
       kind: "input_notice",
       channelId: row.channelId,

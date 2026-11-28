@@ -5,10 +5,10 @@ import {
   loginProviderSecretOwner,
 } from "../access-control/login-providers.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { secretOwnerWorkspace } from "../installation-settings.ts";
 import type { Database } from "../queries.ts";
 import { loginProviders } from "../schema.ts";
 import { writeSecretInTx } from "../secrets/secret-values.ts";
+import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 
 /**
  * A login provider row as the admin API will leave one that is set up and

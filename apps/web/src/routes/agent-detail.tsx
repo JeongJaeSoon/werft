@@ -190,6 +190,32 @@ function AgentView({
     </Button>
   );
 
+  const releaseLink = (
+    <TextLink asChild underline="always">
+      <Link
+        to="/agents/$id"
+        params={{ id: agent.id }}
+        search={{ tab: "release" }}
+        replace
+        onClick={(event) => {
+          // A modified click opens the address elsewhere.
+          if (
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          event.preventDefault();
+          open("release", releaseTab);
+        }}
+      >
+        {t("agent.tabs.toRelease")}
+      </Link>
+    </TextLink>
+  );
+
   const body = (
     <Tabs
       value={tab}
@@ -213,7 +239,11 @@ function AgentView({
         </TabsList>
       </div>
       <TabsContent {...tabPanel("overview")}>
-        <OverviewTab detail={detail} toRelease={toRelease} />
+        <OverviewTab
+          detail={detail}
+          toRelease={toRelease}
+          releaseLink={releaseLink}
+        />
       </TabsContent>
       <TabsContent {...tabPanel("conversations")}>
         <ConversationsTab
@@ -294,11 +324,7 @@ function AgentView({
       actions={
         // The way back ends the row, the command before it.
         <div className="flex flex-1 flex-wrap items-start gap-2">
-          <NewSessionButton
-            agentId={detail.agent.id}
-            releaseId={newSession.releaseId}
-            reason={newSession.reason}
-          />
+          <NewSessionButton agentId={detail.agent.id} start={newSession} />
           <Link
             to="/agents"
             className={buttonVariants({
@@ -313,34 +339,8 @@ function AgentView({
       }
     >
       <NewSessionReason
-        reason={newSession.reason}
-        action={
-          newSession.fixedOnReleaseTab ? (
-            <TextLink asChild underline="always">
-              <Link
-                to="/agents/$id"
-                params={{ id: agent.id }}
-                search={{ tab: "release" }}
-                replace
-                onClick={(event) => {
-                  // A modified click opens the address elsewhere.
-                  if (
-                    event.button !== 0 ||
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey
-                  )
-                    return;
-                  event.preventDefault();
-                  open("release", releaseTab);
-                }}
-              >
-                {t("agent.tabs.toRelease")}
-              </Link>
-            </TextLink>
-          ) : undefined
-        }
+        reason={newSession.line}
+        action={newSession.fixedOnReleaseTab ? releaseLink : undefined}
       />
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
       <OwnerlessAlert agent={agent} onAdmins={() => open("admins")} />

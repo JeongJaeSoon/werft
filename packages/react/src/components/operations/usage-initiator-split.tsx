@@ -13,7 +13,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import type { JSX, ReactElement, ReactNode } from "react";
-
+import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageInitiatorSplitMessages } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -99,7 +99,7 @@ export function UsageInitiatorSplit({
             title={unknownLine}
             className="whitespace-normal"
           >
-            {unknownLine}
+            {keepWithCount(unknownLine, format.count(unknownCalls))}
           </Text>
         ) : null}
       </GridTableCell>

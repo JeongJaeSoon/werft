@@ -2,7 +2,7 @@ import type { RESPONSE_LANGUAGE_VALUES } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, sessions } from "../schema.ts";
-import { responseLanguageOf } from "../worker-unit-of-work.ts";
+import { responseLanguageOf } from "./worker-unit-of-work.ts";
 
 /**
  * The response language the agent release of `sessionId` fixes, as its
