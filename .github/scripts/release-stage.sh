@@ -8,7 +8,10 @@
 # differently changes: `ref` becomes the tag ref (release-manifest.ts requires
 # an image to be published from the ref it releases), the original ref is kept
 # as `buildRef`, and `unverifiedSources` is the strict list of this release,
-# not the lenient one main allows.
+# not the lenient one main allows. Promoting keeps the bytes, so the digest
+# must already say the release's version (`version`, the label publish-main
+# read back from it; release-auto.sh image-version). A run that read no
+# release, or could not read it, built the commit's sha instead.
 set -euo pipefail
 
 staged="$1"
@@ -34,6 +37,11 @@ for app in control-host worker worker-codex egress-proxy; do
   jq -e '.ref == "refs/heads/main" and (.digest | test("^sha256:[0-9a-f]{64}$"))' \
     "${staged}/${app}.json" >/dev/null \
     || { echo "::error::${app} was not staged by a main push" >&2; exit 1; }
+  version="$(jq -r '.version // ""' "${staged}/${app}.json")"
+  if [ "$version" != "${release_ref#refs/tags/}" ]; then
+    echo "::error::${app} was built as version '${version}', not ${release_ref#refs/tags/}; nothing is promoted. A manual Images run on main builds the release again" >&2
+    exit 1
+  fi
   jq --arg ref "$release_ref" --slurpfile unverified "${unverified}/${app}.json" \
     '.buildRef = .ref | .ref = $ref | .unverifiedSources = $unverified[0]' \
     "${staged}/${app}.json" >"${out}/${app}.json"

@@ -10,9 +10,9 @@ import {
 } from "../schema.ts";
 
 // The SQL form of `memoryDocumentVisible` and `memoryRevisionVisible` in
-// @werft-ai/platform; memory-visibility.integration.test.ts holds the two to
-// the same answers. The conditions name `memory_documents` unaliased, so the
-// query selects from it (joined to `memory_revisions` for history).
+// @werft-ai/platform; memory.integration.test.ts holds the two to the same
+// answers. The conditions name `memory_documents` unaliased, so the query
+// selects from it (joined to `memory_revisions` for history).
 
 const document = memoryDocuments;
 const ancestor = alias(memoryDocuments, "memory_ancestor");

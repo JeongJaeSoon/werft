@@ -293,6 +293,10 @@ export function slackSessionHandler(deps: {
       calls: createConversationCalls({
         store: createPostgresConversationCalls(db),
         catalog,
+        unknownPriceTokenLimit: () =>
+          installationConfigOf(db, logger).get(
+            "unknown_price_session_token_limit",
+          ),
       }),
       queue: createPostgresConversationTurnQueue(db, secretKey),
       statuses: createPostgresMentionTurnStatuses(db),
@@ -555,7 +559,7 @@ export function slackMentionTurnEndings(deps: {
   });
 }
 
-/** The card's label and the policy ask the same question (answer 15). */
+/** The card's label and the policy ask the same question. */
 function slackRequesterLeft(
   db: Database,
   secretKey: SecretKey,

@@ -1,6 +1,6 @@
 {
-  "id": "acb15ad1-4825-4337-8e25-6993d56ee7b2",
-  "prevId": "72edec81-f099-47d0-8f0d-916f6db60bb0",
+  "id": "435f92d6-aede-48bb-824e-6f5570d4f5c1",
+  "prevId": "58135a0a-7d1e-4e2e-9ea1-426b60f8b293",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5788,6 +5788,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reserve_priced_by": {
+          "name": "reserve_priced_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "priced_by": {
+          "name": "priced_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "unknown_at": {
           "name": "unknown_at",
           "type": "timestamp with time zone",
@@ -6074,6 +6086,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "conversation_calls_priced_by_check": {
+          "name": "conversation_calls_priced_by_check",
+          "value": "\"conversation_calls\".\"reserve_priced_by\" IN ('table', 'litellm', 'unknown', 'unmetered') AND \"conversation_calls\".\"priced_by\" IN ('table', 'litellm', 'unknown', 'unmetered')"
+        },
         "conversation_calls_conversation_turn_check": {
           "name": "conversation_calls_conversation_turn_check",
           "value": "\"conversation_calls\".\"conversation_turn_id\" IS NULL OR COALESCE(\"conversation_calls\".\"call_class\" = 'm2', false)"
@@ -6774,6 +6790,12 @@
         "answer": {
           "name": "answer",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "work_session_id": {
+          "name": "work_session_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -23696,7 +23718,7 @@
         },
         "workspace_mcp_servers_auth_kind_check": {
           "name": "workspace_mcp_servers_auth_kind_check",
-          "value": "\"workspace_mcp_servers\".\"auth_kind\" IN ('oauth', 'bearer')"
+          "value": "\"workspace_mcp_servers\".\"auth_kind\" IN ('oauth', 'bearer', 'none')"
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",

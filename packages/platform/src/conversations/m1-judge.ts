@@ -201,7 +201,7 @@ export type M1SummaryDraft = {
   messages: string[];
 };
 
-/** Run of characters a summary line may share with a message read (Architect Q1). */
+/** Run of characters a summary line may share with a message read. */
 export const M1_SUMMARY_COPY_RUN = 40;
 
 /** NFC, every run of white space one space, as code points. */
@@ -392,7 +392,7 @@ export function createM1Judge(deps: Deps) {
         },
       ];
       // What a "speak" answers: in a batch the post it named, of those it
-      // judged (Architect Q1); a reply is its own. None: kept quiet.
+      // judged; a reply is its own. None: kept quiet.
       const judgedRefs = refsOf(judged);
       const targetOf = (named: string | null | undefined) =>
         subject.grade === "buffer_m1"

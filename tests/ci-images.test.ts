@@ -130,17 +130,55 @@ describe("images.yml", () => {
     }
     const builds = steps("docker/build-push-action");
     expect(builds.length).toBe(3);
-    const common =
+    const common = (version: string) =>
       `BUN_IMAGE=${expression("env.BUN_IMAGE")}\n` +
       `BUILDKIT_SYNTAX=${expression("env.DOCKERFILE_FRONTEND_IMAGE")}\n` +
       `APT_UPGRADE_KEY=${expression("steps.meta.outputs.apt-upgrade-key")}\n` +
-      // The version the built-in MCP server reports and links its docs at.
-      `WERFT_VERSION=${expression("github.ref_type == 'tag' && github.ref_name || github.sha")}\n`;
+      // The version the built-in MCP server reports and links its docs at,
+      // and the image's version label. The publish jobs build as the release
+      // their run makes (release-auto.sh image-version); `build` ships nothing.
+      `WERFT_VERSION=${version}\n`;
     // Every job's matrix has the Codex worker image; its leg picks the engine
     // with the extra argument, which is empty on every other leg.
     const codex = `${expression("matrix.app == 'worker-codex' && 'WORKER_RUNTIME=codex_app_server' || ''")}\n`;
     const args = builds.map((build) => build.with?.["build-args"]);
-    expect(args.filter((value) => value === common + codex).length).toBe(3);
+    expect(
+      args.filter(
+        (value) =>
+          value ===
+          common(
+            expression(
+              "github.ref_type == 'tag' && github.ref_name || github.sha",
+            ),
+          ) +
+            codex,
+      ).length,
+    ).toBe(1);
+    expect(
+      args.filter(
+        (value) =>
+          value === common(expression("steps.meta.outputs.version")) + codex,
+      ).length,
+    ).toBe(2);
+  });
+
+  test("the shipped stage of every image labels its version as WERFT_VERSION, not the bun base's", () => {
+    const dockerfiles = [...new Bun.Glob("apps/*/Dockerfile").scanSync(root)];
+    expect(dockerfiles.length).toBe(3);
+    for (const dockerfile of dockerfiles) {
+      // The release stage is the runtime stage as it is (images.test.ts).
+      const runtime = read(dockerfile)
+        .split("\nFROM ${BUN_IMAGE} AS runtime\n")[1]
+        ?.split("\nFROM ")[0];
+      expect(runtime).toBeDefined();
+      const tail = runtime?.split("\nARG WERFT_VERSION=\n")[1];
+      expect(tail).toBeDefined();
+      expect(tail?.split("\n")).toContain(
+        "LABEL org.opencontainers.image.version=${WERFT_VERSION:-0.0.0-unknown}",
+      );
+      // A RUN after the ARG would miss its cached layer on every commit.
+      expect(tail).not.toMatch(/^RUN /m);
+    }
   });
 
   test("runs BuildKit from the mirror wherever buildx is set up", () => {
@@ -509,7 +547,36 @@ describe("the D2 gate workflow", () => {
     }
   });
 
-  test("runs on pull requests that change the scheduler and turn paths, and names no path that is gone", () => {
+  test("runs on ready for review, pushes to main and by hand, never on a pull request's push", () => {
+    const { on, concurrency, jobs } = Bun.YAML.parse(text) as {
+      on: Record<string, Record<string, unknown> | null>;
+      concurrency: Record<string, string>;
+      jobs: Record<string, { if?: string; needs?: string }>;
+    };
+    expect(Object.keys(on).sort()).toEqual([
+      "pull_request",
+      "push",
+      "workflow_dispatch",
+    ]);
+    expect(on.pull_request?.types).toEqual(["ready_for_review"]);
+    // No other filter or condition may keep the gate from running.
+    expect(Object.keys(on.pull_request ?? {}).sort()).toEqual([
+      "paths",
+      "types",
+    ]);
+    expect(jobs["d2-gate"]?.if).toBeUndefined();
+    expect(jobs["d2-gate"]?.needs).toBeUndefined();
+    // No path filter on main: it is what covers the paths a pull request skips.
+    expect(on.push).toEqual({ branches: ["main"] });
+    // A manual run shares no group, so a later push cannot replace it.
+    expect(concurrency).toEqual({
+      group:
+        "${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}",
+      "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    });
+  });
+
+  test("on ready for review, runs for the scheduler and turn paths, and names no path that is gone", () => {
     const { paths } = (
       Bun.YAML.parse(text) as { on: { pull_request: { paths: string[] } } }
     ).on.pull_request;

@@ -39,6 +39,7 @@ type Job = {
   concurrency?: { group: string; "cancel-in-progress": boolean };
   permissions?: Record<string, string>;
   steps: {
+    id?: string;
     name?: string;
     run?: string;
     with?: Record<string, string>;
@@ -111,6 +112,55 @@ describe("the release jobs of a main run", () => {
       expect(needsOf(name)).toContain("index-main");
     }
     expect(needsOf("sources-release")).toContain("publish-main");
+  });
+
+  test("main's publish builds as the release its run makes and records the version its digest says", () => {
+    const detect = jobs["release-detect"]?.steps.find((s) => s.id === "detect");
+    const version = jobs["image-version"]?.steps.find(
+      (s) => s.id === "version",
+    );
+    expect(version?.run).toBe(".github/scripts/release-auto.sh image-version");
+    // The release it reads is release-detect's, from the same inputs.
+    for (const key of ["EVENT", "BEFORE", "AFTER", "GH_REPO", "GH_TOKEN"]) {
+      expect(version?.env?.[key]).toBe(detect?.env?.[key]);
+    }
+    // Once per run, before the matrix: legs that read it alone could build an
+    // image's two arches as two versions.
+    expect(jobs["image-version"]?.if).toBe(
+      'contains(fromJSON(\'["push","workflow_dispatch"]\'), github.event_name)',
+    );
+    expect(jobs["image-version"]?.steps[0]?.with?.["fetch-depth"]).toBe(0);
+    for (const name of ["publish", "publish-main"]) {
+      expect(needsOf(name)).toContain("image-version");
+      const steps = jobs[name]?.steps ?? [];
+      const meta = steps.find((s) => s.id === "meta");
+      expect(meta?.env?.VERSION).toBe(
+        "${{ needs.image-version.outputs.version }}",
+      );
+      expect(meta?.run).toContain(
+        'echo "version=${VERSION}" >>"$GITHUB_OUTPUT"',
+      );
+      expect(meta?.run).not.toContain("release-auto.sh");
+      const push = steps.find((s) => s.id === "push");
+      expect(push?.with?.["build-args"]).toContain(
+        "WERFT_VERSION=${{ steps.meta.outputs.version }}\n",
+      );
+      const record = steps.find((s) => s.name === "Record staged digest");
+      expect(record?.env?.VERSION).toBe("${{ steps.meta.outputs.version }}");
+      expect(record?.run).toContain(
+        '.Labels["org.opencontainers.image.version"]',
+      );
+      expect(record?.run).toContain('"WERFT_VERSION=${VERSION}"');
+      expect(record?.run).toContain("version: $version");
+    }
+    const promote = jobs["promote-release"]?.steps ?? [];
+    const stageAt = promote.findIndex((s) =>
+      s.run?.includes("release-stage.sh"),
+    );
+    expect(stageAt).toBeGreaterThanOrEqual(0);
+    expect(stageAt).toBeLessThan(
+      promote.findIndex((s) => s.run?.includes("image-promote.sh")),
+    );
   });
 
   test("no release job and no main job waits on a job a retry or a push may skip", () => {
@@ -846,6 +896,141 @@ esac
         expect(run.code).toBe(1);
         expect(run.err).toContain("no release is read from a schedule run");
         expect(run.calls).toEqual([]);
+      });
+    });
+
+    // The version publish-main builds its images as. Promoting keeps the
+    // bytes, so the run that makes a release builds as its tag: the push that
+    // adds the heading, and the manual retry of a release whose push failed
+    // (v0.6.0 shipped saying its commit, 94S-2639).
+    describe("image-version", () => {
+      /** Commits each tree in turn and asks for the image version of the last. */
+      const imageVersion = (
+        trees: Record<string, string>[],
+        env: Record<string, string>,
+        replies: Reply[] = [absent, noRelease],
+      ) =>
+        sandbox((directory) => {
+          const repo = join(directory, "repo");
+          mkdirSync(repo);
+          git(repo, "init", "-q", "-b", "main");
+          const commits = trees.map((tree, i) => {
+            for (const [path, body] of Object.entries(tree)) {
+              mkdirSync(join(repo, path, ".."), { recursive: true });
+              writeFileSync(join(repo, path), body);
+            }
+            git(repo, "add", "-A");
+            git(repo, "commit", "-q", "-m", `c${i}`);
+            return git(repo, "rev-parse", "HEAD");
+          });
+          const head = commits.at(-1) ?? "";
+          const calls = fakeGh(directory, replies);
+          const output = join(directory, "github-output");
+          const run = sh(
+            directory,
+            [script("release-auto.sh"), "image-version"],
+            {
+              GITHUB_REF: "refs/heads/main",
+              GITHUB_REF_TYPE: "branch",
+              GITHUB_SHA: head,
+              AFTER: head,
+              BEFORE: commits.at(-2) ?? "",
+              GITHUB_OUTPUT: output,
+              ...env,
+            },
+            repo,
+          );
+          return {
+            ...run,
+            head,
+            calls: calls(),
+            output: existsSync(output) ? readFileSync(output, "utf8") : "",
+          };
+        });
+      const released = { "CHANGELOG.md": changelog("v0.1.1") };
+      const releasing = { "CHANGELOG.md": changelog("v0.1.2", "v0.1.1") };
+
+      test("the push that adds a version heading builds as its tag", () => {
+        const run = imageVersion([released, releasing], { EVENT: "push" });
+        expect(run.code).toBe(0);
+        expect(run.output).toBe("version=v0.1.2\n");
+        expect(run.out).toContain("image version: v0.1.2");
+      });
+
+      test("a retry on main after the refused push builds as the version it retries, not the commit", () => {
+        // The v0.6.0 path: the release push failed, a fix was merged, and a
+        // manual run on main's head released the top heading.
+        const run = imageVersion([released, releasing, { "x.txt": "fix" }], {
+          EVENT: "workflow_dispatch",
+        });
+        expect(run.code).toBe(0);
+        expect(run.output).toBe("version=v0.1.2\n");
+        expect(run.calls[0]).toContain("git/ref/tags/v0.1.2");
+      });
+
+      test("an ordinary merge builds as its commit and asks GitHub nothing", () => {
+        const run = imageVersion(
+          [releasing, { ...releasing, "x.txt": "fix" }],
+          { EVENT: "push" },
+        );
+        expect(run.code).toBe(0);
+        expect(run.output).toBe(`version=${run.head}\n`);
+        expect(run.calls).toEqual([]);
+      });
+
+      test("a retry of a version already released builds as its commit", () => {
+        const run = imageVersion([releasing], { EVENT: "workflow_dispatch" }, [
+          { match: "git/ref/tags/", out: "{}" },
+          noRelease,
+        ]);
+        expect(run.code).toBe(0);
+        expect(run.output).toBe(`version=${run.head}\n`);
+      });
+
+      test("a release that cannot be read builds as its commit and fails nothing here", () => {
+        // release-detect fails the same way, so nothing is released from it,
+        // and release-stage.sh refuses a digest that says another version.
+        for (const replies of [
+          [{ match: "git/ref/tags/", code: 1, out: "HTTP 502" }, noRelease],
+          [{ match: "git/ref/tags/", out: "{}" }, noRelease],
+        ]) {
+          const run = imageVersion(
+            [released, releasing],
+            { EVENT: "push" },
+            replies,
+          );
+          expect(run.code).toBe(0);
+          expect(run.output).toBe(`version=${run.head}\n`);
+          expect(run.err).toContain("::warning::no release could be read");
+          expect(run.err).not.toContain("::error::");
+        }
+        const left = imageVersion(
+          [released, { ...releasing, "changelog.d/94S-1.md": "- x\n" }],
+          { EVENT: "push" },
+        );
+        expect(left.output).toBe(`version=${left.head}\n`);
+        expect(left.err).toContain("changelog fragments");
+      });
+
+      test("a pushed tag builds as the tag, and no other run reads a release", () => {
+        const tag = imageVersion([releasing], {
+          EVENT: "push",
+          GITHUB_REF: "refs/tags/v0.1.2",
+          GITHUB_REF_TYPE: "tag",
+          GITHUB_REF_NAME: "v0.1.2",
+        });
+        expect(tag.output).toBe("version=v0.1.2\n");
+        expect(tag.calls).toEqual([]);
+        for (const env of [
+          { EVENT: "schedule" },
+          { EVENT: "pull_request", GITHUB_REF: "refs/pull/1/merge" },
+          { EVENT: "workflow_dispatch", GITHUB_REF: "refs/heads/other" },
+        ]) {
+          const run = imageVersion([released, releasing], env);
+          expect(run.code).toBe(0);
+          expect(run.output).toBe(`version=${run.head}\n`);
+          expect(run.calls).toEqual([]);
+        }
       });
     });
   });
@@ -1607,6 +1792,7 @@ describe("release-stage.sh", () => {
             digest: `sha256:${"a".repeat(64)}`,
             unverifiedSources: ["lenient"],
             commit: sha,
+            version: "v1.2.3",
           }),
         );
         writeFileSync(
@@ -1716,6 +1902,29 @@ describe("release-stage.sh", () => {
     );
     expect(run.code).toBe(1);
     expect(run.err).toContain("not staged by a main push");
+  });
+
+  test("refuses a digest built as anything but the release's version", () => {
+    // What v0.6.0 promoted: main's build of the commit, which says its sha.
+    for (const version of [sha, "v1.2.2", ""]) {
+      const run = stage((dir) =>
+        writeFileSync(
+          join(dir, "main", "control-host.json"),
+          JSON.stringify({
+            app: "control-host",
+            ref: "refs/heads/main",
+            digest: `sha256:${"a".repeat(64)}`,
+            commit: sha,
+            ...(version === "" ? {} : { version }),
+          }),
+        ),
+      );
+      expect(run.code).toBe(1);
+      expect(run.err).toContain(
+        `was built as version '${version}', not v1.2.3`,
+      );
+      expect(run.wrote).toBe(false);
+    }
   });
 
   test("refuses a missing strict source list", () => {

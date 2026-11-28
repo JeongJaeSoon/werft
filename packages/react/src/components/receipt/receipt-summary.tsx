@@ -247,8 +247,7 @@ export function ReceiptSummary({
           </div>
         ) : (
           // A mutation outside a session names its resource instead.
-          // The kind shows raw until a screen actually renders one of these —
-          // the ticket that adds that route owns the Korean label for it.
+          // The kind shows raw until a screen actually renders one of these.
           <div className="werft-receipt__field">
             <dt>대상</dt>
             <dd className="werft-receipt__id">

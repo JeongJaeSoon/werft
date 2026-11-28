@@ -13,8 +13,8 @@ import type {
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { lockAgentToChange } from "../agents.ts";
-import { sessionVisibleTo } from "../musterrolle/index.ts";
 import { receiptFromRow } from "../postgres-unit-of-work.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -314,9 +314,9 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           features: input.settings.features,
           actionsAllow: input.settings.actions_allow,
           startRepositoryId: input.startRepositoryId,
-          // Left out: a first save is `allow` (owner decision D6), a later
-          // one keeps what the row holds, which for a row from before the
-          // column is null and keeps asking a person.
+          // Left out: a first save is `allow`, a later one keeps what the row
+          // holds, which for a row from before the column is null and reads
+          // as `allow`.
           pushAttached:
             input.pushAttached ??
             (held === undefined ? "allow" : held.pushAttached),

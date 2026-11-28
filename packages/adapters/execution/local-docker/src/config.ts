@@ -337,7 +337,7 @@ function requiredValue(value: string | undefined, name: string): string {
   return value;
 }
 
-/** The invariants the ticket lists for a worker container, checked once. */
+/** The invariants of a worker container, checked once. */
 export function validateLocalDockerConfig(
   config: LocalDockerBackendConfig,
 ): LocalDockerBackendConfig {

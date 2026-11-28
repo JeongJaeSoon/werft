@@ -1287,7 +1287,7 @@ export interface paths {
         };
         /**
          * Execution limits for the whole installation
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `unknown_price_session_token_limit` (1 or more; it cannot be switched off) is how many provider tokens a session may use on models nothing prices, whose calls have no amount for the cost limit to count: a provider call is refused once the tokens of the session's calls marked as of unknown price, with the reserves of its calls still in flight, reach it. It is judged when a provider call opens and by no other gate; while it is blocked, no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `unknown_price_session_token_limit` (1 or more; it cannot be switched off) is how many provider tokens a session may use on models nothing prices, whose calls have no amount for the cost limit to count: a provider call is refused once the tokens of the session's calls marked as of unknown price, with the reserves of its calls still in flight, reach it. It is judged when a provider call opens and by no other gate; while it is blocked, no provider call is opened. A conversation's calls outside a session, and a conversation turn's calls, are held to the same value per budget account (per agent for a call held on none) and month (UTC): once that month's tokens of the calls marked as of unknown price, with the reserves of those still held, reach it, every such call is refused, a priced one too, until the month ends or the month's tokens fall back under it, as a held call of unknown price is released unused or settles for fewer tokens than it held (a turn's call refused so ends a turn that has not decided yet); calls on a connection with `billing: none` are not counted. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -3096,7 +3096,7 @@ export interface paths {
         put?: never;
         /**
          * Register a remote MCP server for the workspace
-         * @description Owners and admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. The URL is held to discovery's rules; a `bearer` server's name is resolved and judged before anything is stored. Writes a `create_workspace_mcp_server` receipt, never the token.
+         * @description Owners and admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. `auth_kind: none` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 `no_credential`. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. The URL is held to discovery's rules; a `bearer` or `none` server's name is resolved and judged before anything is stored. Writes a `create_workspace_mcp_server` receipt, never the token.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3250,7 +3250,7 @@ export interface paths {
         put?: never;
         /**
          * Disconnect a workspace MCP server
-         * @description Owners and admins signed in to the console as a person; never an API key. Deletes the stored tokens (a static token too) and asks the authorization server to revoke them (best effort; `revoked` null when there was nothing to revoke or no endpoint). Agents' next calls to the server are refused. Disabling the member who connected a server disconnects it too, without the revocation request. A server of an `auth_kind` this release does not know is left as it is and answers 400 `auth_kind_unsupported`. Writes a `disconnect_workspace_mcp_server` receipt.
+         * @description Owners and admins signed in to the console as a person; never an API key. Deletes the stored tokens (a static token too) and asks the authorization server to revoke them (best effort; `revoked` null when there was nothing to revoke or no endpoint). Agents' next calls to the server are refused. Disabling the member who connected a server disconnects it too, without the revocation request. A server that takes no credential has nothing to disconnect and answers 400 `no_credential`. A server of an `auth_kind` this release does not know is left as it is and answers 400 `auth_kind_unsupported`. Writes a `disconnect_workspace_mcp_server` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5559,6 +5559,8 @@ export interface paths {
          * @description Groups the sessions `GET /v1/usage/summary` adds up by the model their metered calls named (`by=model`) or by their agent (`by=agent`), largest cost first, with the input, output, cache read and cache write tokens of those calls. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.
          *
          *     `token_count` is the four token columns' sum; the 1-hour cache writes are inside `cache_creation_input_tokens`. `totals` is the summary of the same period: its `session_count`, `token_count` and `cost_usd` equal it.
+         *
+         *     `unknown_price` on each row and on `totals` counts the calls of unknown price (no price could be applied to the call) and their tokens, which `token_count` holds and `cost_usd` does not. A row with such calls and a known amount of 0 has `cost_usd` null: no amount is known, and 0 would read as free. Summing the rows, a null adds 0. `totals.cost_usd` is never null.
          *
          *     - `by=agent`: each session counts once under its agent (`key` is the agent id, `label` its name), so the rows add up to `totals` in every column. Sessions without an agent are the row whose `key` and `label` are null.
          *     - `by=model`: a session counts under every model it called, so the rows' `session_count` may add up to more than the totals'. A session's cost its metered calls do not explain, such as an engine's turn totals from before proxy metering, is the row whose `key` and `label` are null, with no tokens.
@@ -10925,7 +10927,11 @@ export interface components {
                 cache_read_input_tokens: number;
                 cache_creation_input_tokens: number;
                 token_count: number;
-                cost_usd: string;
+                cost_usd: string | null;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
                 key: string | null;
                 label: string | null;
                 conversation?: {
@@ -10952,6 +10958,10 @@ export interface components {
                 cache_creation_input_tokens: number;
                 token_count: number;
                 cost_usd: string;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
                 conversation?: {
                     call_count: number;
                     cost_usd: string;
@@ -12532,7 +12542,7 @@ export interface components {
             id: string;
             name: string;
             url: string;
-            auth_kind: ("oauth" | "bearer") | string;
+            auth_kind: ("oauth" | "bearer" | "none") | string;
             redirect_uri: string | null;
             oauth: {
                 issuer: string;
@@ -12600,6 +12610,11 @@ export interface components {
             /** @constant */
             auth_kind: "oauth";
             scope?: string;
+        } | {
+            name: string;
+            url: string;
+            /** @constant */
+            auth_kind: "none";
         };
         PutWorkspaceMcpBearerTokenRequest: {
             token: string;

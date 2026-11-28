@@ -67,10 +67,15 @@ import {
   MCP_TOOL_PREFIX,
   type RuntimeKind,
   sanitizeToolDecision,
+  UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import { messageOf } from "@werft-ai/runtime-core";
+import {
+  type AuthorizationPolicy,
+  AuthorizationUndecidedError,
+} from "../access-control/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -147,10 +152,6 @@ import {
   type SessionBudget,
   type Setting,
 } from "../limits/index.ts";
-import {
-  type AuthorizationPolicy,
-  AuthorizationUndecidedError,
-} from "../musterrolle/index.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -190,14 +191,22 @@ import type {
 } from "../sessions/ports/repository-attachments.ts";
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
-import { createGitHubMcpEgress } from "./github-mcp-egress.ts";
 import {
   appendNew,
   dedupe,
   legacyConfigsFromRow,
   servedLegacyConfig,
 } from "./legacy-runtime-configs.ts";
-import { createMcpEgress, type McpEgressRequest } from "./mcp-egress.ts";
+import { createGitHubMcpEgress } from "./mcp-egress/github-mcp-egress.ts";
+import {
+  createMcpEgress,
+  type McpEgressRequest,
+} from "./mcp-egress/mcp-egress.ts";
+import { createWerftMcpEgress } from "./mcp-egress/werft-mcp-egress.ts";
+import {
+  createWorkspaceMcpEgress,
+  type WorkspaceMcpCallCredential,
+} from "./mcp-egress/workspace-mcp-egress.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -212,11 +221,6 @@ import {
   registeredUpstream,
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
-import { createWerftMcpEgress } from "./werft-mcp-egress.ts";
-import {
-  createWorkspaceMcpEgress,
-  type WorkspaceMcpCallCredential,
-} from "./workspace-mcp-egress.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
@@ -311,6 +315,12 @@ export type WorkerGatewayOptions = {
    * one; one that cannot read it is a retryable 503.
    */
   sessionBudget: Setting<SessionBudget>;
+  /**
+   * unknown_price_session_token_limit, as a conversation turn's call is held
+   * to it on its account (with none, its agent) for the month. Read at each
+   * new call of a turn; one that cannot read it is a retryable 503.
+   */
+  unknownPriceTokenLimit?: Setting<number>;
   /** Lifetime of the session token handed out by bootstrapClaim. */
   sessionTokenTtlMs?: number;
   /**
@@ -1422,8 +1432,8 @@ export function createWorkerGateway(deps: {
       const legacy = mcp.filter((server) => server.name !== GITHUB_MCP_SERVER);
       const attached = legacy.length !== mcp.length;
       const github = mcp.find((server) => server.name === GITHUB_MCP_SERVER);
-      // Checkpoints made while an old pin's `actions` still ran workflows
-      // name the tools that pin exposed then (94S-2406).
+      // Checkpoints made while an old pin's `actions` still ran workflows name
+      // the tools that pin exposed then.
       const pinTools = binding.githubMcp?.pinTools;
       const pinned =
         github === undefined || pinTools === undefined
@@ -1804,10 +1814,20 @@ export function createWorkerGateway(deps: {
     path: string | undefined,
     exchangeId: string,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
+    let unknownPriceTokenLimit: number;
+    try {
+      unknownPriceTokenLimit = await readSetting(
+        deps.options.unknownPriceTokenLimit ??
+          UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
+      );
+    } catch (error) {
+      throw unreadable("The limit on tokens of unknown price", error);
+    }
     const result = await store.authorizeTurnCallAtomic({
       tokenHash: hashConversationCallToken(token),
       exchangeId,
       callId: conversationCallIdSchema.parse(randomUUID()),
+      unknownPriceTokenLimit,
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
         // The permit outlives the turn's start: the model may since be gone.
@@ -1819,9 +1839,12 @@ export function createWorkerGateway(deps: {
         }
         // Before anything is held: a path the connection does not serve.
         requireProviderPath(connection.provider.kind, path);
+        const unmetered = connection.provider.billing === "none";
+        const reserve = conversationCallReserve(permit);
         return {
-          reserve: conversationCallReserve(permit),
-          unmetered: connection.provider.billing === "none",
+          reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
+          unmetered,
+          pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
         };
       },
     });
@@ -2795,15 +2818,16 @@ export function createWorkerGateway(deps: {
       }
       // Priced from the model the call was issued for and the one that
       // answered, as a session's call settles. A replayed report prices
-      // nothing: what its first settlement charged stands, and the answer
-      // names what settled it from the same two models.
+      // nothing: what its first settlement charged stands, and so does what
+      // it stored as settling it (from the two models on a call an older
+      // image settled, which stored nothing).
       const result = await deps.conversationCalls.store.settleAtomic({
         callId: callId.data,
         exchangeId: report.exchangeId,
         usage: report.usage,
         priceFor: (call) =>
           call.unmetered
-            ? { costUsd: 0 }
+            ? { costUsd: 0, pricedBy: "unmetered" }
             : priceSettledUsage(report.usage, call.model),
       });
       switch (result.outcome) {
@@ -2818,9 +2842,11 @@ export function createWorkerGateway(deps: {
         default:
           return {
             costUsd: result.costUsd,
-            pricedBy: result.unmetered
-              ? "unmetered"
-              : priceSettledUsage(report.usage, result.model).pricedBy,
+            pricedBy:
+              result.pricedBy ??
+              (result.unmetered
+                ? "unmetered"
+                : priceSettledUsage(report.usage, result.model).pricedBy),
           };
       }
     },

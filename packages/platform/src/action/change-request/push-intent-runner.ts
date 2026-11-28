@@ -11,10 +11,8 @@ export type PushIntentRunnerLogger = {
 };
 
 /**
- * The control-host action-broker's runner for push intents. It turns a
- * `pinned` intent into a push request once the turn that asked has ended,
- * whatever AGENT_ACTION_FLOWS says now: an intent made while the setting was
- * on is finished after it is turned off.
+ * The control-host action-broker's runner for push intents. It turns a `pinned`
+ * intent into a push request once the turn that asked has ended.
  *
  * It holds the stored actor's authority only and never approves anything.
  * Every claim is a lease with a token; a drain that lost its claim writes

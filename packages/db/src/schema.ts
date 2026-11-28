@@ -1362,8 +1362,7 @@ export const slackInstallStates = pgTable(
   (table) => [index("slack_install_states_expires_idx").on(table.expiresAt)],
 );
 
-// One row per (team_id, event_id): Slack keeps `event_id` across its
-// retries. 94S-790 adds the claim columns.
+// One row per (team_id, event_id): Slack keeps `event_id` across its retries.
 export const slackInboundEvents = pgTable(
   "slack_inbound_events",
   {
@@ -1914,8 +1913,8 @@ export const sessions = pgTable(
     githubPolicySource: text("github_policy_source")
       .notNull()
       .default("release"),
-    // The first turn's usage basis and requester (turns.usage_basis, 94S-901),
-    // kept on the session for what later limits read; never changed.
+    // The first turn's usage basis and requester (turns.usage_basis), kept on
+    // the session for what later limits read; never changed.
     usageBasis: text("usage_basis"),
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
@@ -2149,10 +2148,10 @@ export const turns = pgTable(
     slackMessage: jsonb("slack_message").$type<SlackMessageRef>(),
     /** W3C traceparent of the API request span that queued the turn; null before 0263 or when the request was untraced. */
     traceContext: text("trace_context"),
-    // Why the person or key that queued the turn could use the agent, and
-    // who they were (94S-901). Null before 0267, for a session without an
-    // agent, and for a caller with no workspace. No foreign keys: the row
-    // is a record of what held then.
+    // Why the person or key that queued the turn could use the agent, and who
+    // they were. Null before 0267, for a session without an agent, and for a
+    // caller with no workspace. No foreign keys: the row is a record of what
+    // held then.
     usageBasis: text("usage_basis"),
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
@@ -2201,8 +2200,8 @@ export const turns = pgTable(
   ],
 );
 
-// Rows from 94S-630 on carry the push request they were opened from; the
-// alpha columns stay as they were.
+// A row opened from a push request names it; the alpha columns stay as
+// they were.
 export const pullRequests = pgTable(
   "pull_requests",
   {
@@ -2404,9 +2403,9 @@ export const sessionEventArchives = pgTable(
 );
 
 /**
- * One row per tool call, projected from the tool_use and tool_result events
- * by the reconciler (`projectToolCalls`), paired as the run tree pairs them
- * (94S-923). A read of the usage API never parses events.
+ * One row per tool call, projected from the tool_use and tool_result events by
+ * the reconciler (`projectToolCalls`), paired as the run tree pairs them. A
+ * read of the usage API never parses events.
  *
  * No foreign keys: a key on session_id would take KEY SHARE on the session
  * row, which a worker append holds FOR UPDATE, so each projection batch and
@@ -2470,10 +2469,10 @@ export const toolCalls = pgTable(
 
 /**
  * A tool's description as a session's engine declared it at init, projected
- * with tool_calls (94S-936). Only MCP tools have one; the adapter has already
- * redacted it and cut it to one line. A usage read takes the newest one among
- * the sessions it may see, so a description never crosses into a scope whose
- * sessions did not declare it.
+ * with tool_calls. Only MCP tools have one; the adapter has already redacted it
+ * and cut it to one line. A usage read takes the newest one among the sessions
+ * it may see, so a description never crosses into a scope whose sessions did
+ * not declare it.
  */
 export const toolDescriptions = pgTable(
   "tool_descriptions",
@@ -3709,7 +3708,8 @@ export const providerUsage = pgTable(
     // predates it does; they were priced with no geo multiplier.
     inferenceGeo: text("inference_geo").notNull().default("unknown"),
     // The proxy estimated the call high because its answer did not say what
-    // it used: a stream cut short, or a body it could not read.
+    // it used: a stream cut short, a body it could not read, or a usage that
+    // named no token count.
     estimated: boolean().notNull(),
     // What was charged: the priced amount rounded up to the micro-dollar,
     // clamped to what the column holds. Exactly what the session got. 0
@@ -3825,10 +3825,9 @@ const budgetCostOk = (column: AnyPgColumn) =>
 const budgetTokensOk = (column: AnyPgColumn) =>
   sql`${column} BETWEEN 0 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`;
 
-// Budget limits an organization admin sets (94S-1995): one for every person
-// in the workspace, one person's own in its place, one per agent team. An
-// absent row is no limit, and so is a row with neither limit. Nothing sets
-// them yet but the store.
+// Budget limits an organization admin sets: one for every person in the
+// workspace, one person's own in its place, one per agent team. An absent row
+// is no limit, and so is a row with neither limit.
 export const budgetLimits = pgTable(
   "budget_limits",
   {
@@ -4087,6 +4086,14 @@ export const conversationCalls = pgTable(
       .defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // What priced the model the call was issued for, written when it is held,
+    // and what settled it, written by the report: an older image writes
+    // neither, and one that settles leaves priced_by null. The calls marked
+    // unknown are what the limit on tokens of unknown price counts for their
+    // account (or, with none, their agent) and month.
+    reservePricedBy:
+      text("reserve_priced_by").$type<Exclude<PricedBy, "fallback">>(),
+    pricedBy: text("priced_by").$type<Exclude<PricedBy, "fallback">>(),
     // In flight past the lease with no report: its end is unknown, still
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),
@@ -4165,6 +4172,10 @@ export const conversationCalls = pgTable(
     index("conversation_calls_conversation_turn_idx")
       .on(table.conversationTurnId)
       .where(sql`${table.conversationTurnId} IS NOT NULL`),
+    check(
+      "conversation_calls_priced_by_check",
+      sql`${table.reservePricedBy} IN ('table', 'litellm', 'unknown', 'unmetered') AND ${table.pricedBy} IN ('table', 'litellm', 'unknown', 'unmetered')`,
+    ),
     check(
       "conversation_calls_conversation_turn_check",
       sql`${table.conversationTurnId} IS NULL OR COALESCE(${table.callClass} = 'm2', false)`,
@@ -4875,7 +4886,7 @@ export const workspaceMcpServers = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text().notNull(),
     url: text().notNull(),
-    authKind: text("auth_kind").$type<"oauth" | "bearer">().notNull(),
+    authKind: text("auth_kind").$type<"oauth" | "bearer" | "none">().notNull(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
     tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
@@ -4907,7 +4918,7 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_auth_kind_check",
-      sql`${table.authKind} IN ('oauth', 'bearer')`,
+      sql`${table.authKind} IN ('oauth', 'bearer', 'none')`,
     ),
     check(
       "workspace_mcp_servers_oauth_check",
@@ -5147,11 +5158,11 @@ export const agentAdminTeams = pgTable(
   ],
 );
 
-// Who may use an agent (94S-900): one row per agent. `workspace` is every
-// member, `private` the members of the teams in agent_usage_targets. Every
-// agent has its row from creation (0265 backfilled the rest). `revision` is
-// the If-Match of an edit and moves when the scope or the targets do;
-// `limits_revision` is for the caller limits that read it (94S-917).
+// Who may use an agent: one row per agent. `workspace` is every member,
+// `private` the members of the teams in agent_usage_targets. Every agent has
+// its row from creation (0265 backfilled the rest). `revision` is the If-Match
+// of an edit and moves when the scope or the targets do; `limits_revision` is
+// for the caller limits that read it.
 export const agentUsage = pgTable(
   "agent_usage",
   {
@@ -5235,9 +5246,9 @@ export const agentUsageTargets = pgTable(
   ],
 );
 
-// What a caller may do through an agent (94S-917), one row per caller target:
-// the workspace, a team, a Slack channel, or (stored, not taken by the v1 API)
-// a person. `tools_deny` and `credentials_deny` list what is refused;
+// What a caller may do through an agent, one row per caller target: the
+// workspace, a team, a Slack channel, or (stored, not taken by the v1 API) a
+// person. `tools_deny` and `credentials_deny` list what is refused;
 // `repositories` and `mcp_servers` list all that is allowed, NULL meaning no
 // limit and an empty array none. Names are not checked against anything, and
 // a repository id the catalog later drops stays here. A team's archive deletes
@@ -6567,6 +6578,10 @@ export const conversationJudgments = pgTable(
     turnId: uuid("turn_id").$type<ConversationTurnId>(),
     // What became of it then: the turn's end, or why no turn was made.
     answer: text().$type<JudgmentAnswer>(),
+    // The session whose work an `m1_to_task` reply was held for, as the
+    // receive path read its thread; null on other grades and on records
+    // written before it, read by the thread's links then.
+    workSessionId: uuid("work_session_id"),
     // A reply's judge took it; one taken too long ago is given up.
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -6641,7 +6656,7 @@ export const conversationJudgments = pgTable(
       "conversation_judgments_call_check",
       sql`${table.attempts} >= 0 AND (${table.callKey} IS NULL OR ${table.callKey} ~ '^[A-Za-z0-9_-]{1,128}:m1$') AND (${table.attempts} = 0 OR ${table.callKey} IS NOT NULL)`,
     ),
-    // Only a batch's answered judgment gives a summary line (Architect Q3).
+    // Only a batch's answered judgment gives a summary line.
     check(
       "conversation_judgments_summary_check",
       sql`${table.summary} IS NULL OR (${table.summary} IN (${sql.raw(sqlList(M1_SUMMARY_OUTCOME_VALUES))}) AND ${table.grade} = 'buffer_m1' AND ${table.outcome} = 'judged')`,
@@ -7362,11 +7377,11 @@ export const slackOutbox = pgTable(
   ],
 );
 
-// Slack's rate limits, as its 429s told them (94S-2274), and the spacing of
-// an install's progress edits: until `blocked_until` the outbox sends nothing
-// an install's `scope` covers, from any replica. `scope` is `channel:<id>`
-// (posts into one channel) or a method (`chat.update`, `reactions.add`),
-// whose limit is the install's.
+// Slack's rate limits, as its 429s told them, and the spacing of an install's
+// progress edits: until `blocked_until` the outbox sends nothing an install's
+// `scope` covers, from any replica. `scope` is `channel:<id>` (posts into one
+// channel) or a method (`chat.update`, `reactions.add`), whose limit is
+// the install's.
 export const slackOutboxRateBlocks = pgTable(
   "slack_outbox_rate_blocks",
   {
@@ -7380,9 +7395,9 @@ export const slackOutboxRateBlocks = pgTable(
 );
 
 // The thread status the `slack` role last sent for a session link, and what
-// changed since (94S-1292). Writes that change a session's state raise
-// dirty_rev from triggers (migration 0225); one writer at a time, under the
-// lease, sends the status computed after the last change.
+// changed since. Writes that change a session's state raise dirty_rev from
+// triggers (migration 0225); one writer at a time, under the lease, sends the
+// status computed after the last change.
 export const slackThreadStatus = pgTable(
   "slack_thread_status",
   {
@@ -7504,11 +7519,11 @@ export const EXTENSION_BUNDLE_REVIEWS = [
 ] as const;
 export const EXTENSION_BUNDLE_SOURCES = ["upload", "github"] as const;
 
-// A skill-only extension bundle, registered once per workspace and digest
-// (94S-865). `digest` is the sha256 of the validator's canonical file list;
-// every other column is bookkeeping, so a review or a label never moves it.
-// The files are in the object store at workspaces/<id>/bundles/<digest>.tar.
-// Workspace-owned bundles only; an operator-wide bundle is a later ticket.
+// A skill-only extension bundle, registered once per workspace and digest.
+// `digest` is the sha256 of the validator's canonical file list; every other
+// column is bookkeeping, so a review or a label never moves it. The files are
+// in the object store at workspaces/<id>/bundles/<digest>.tar. Workspace-owned
+// bundles only.
 export const extensionBundles = pgTable(
   "extension_bundles",
   {
@@ -8869,7 +8884,7 @@ export const memoryRevisions = pgTable(
   ],
 );
 
-// `derives_from`: a summary, translation, redaction or promotion keeps its
+// `derives_from_id`: a summary, translation, redaction or promotion keeps its
 // line back to what it was made from. Both ends are in one workspace.
 export const memoryDerivations = pgTable(
   "memory_derivations",

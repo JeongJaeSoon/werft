@@ -5,10 +5,9 @@ import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 /**
  * Where a person's unmentioned reply in a thread bound to work goes, once
  * the agent's rollout is `on` (v1-b/U1): `waiting` for M1's judgment, held
- * with its text; `session`, the work's turn, as M1 spoke or could not judge
- * it within the wait (PM Q2); `quiet`, nowhere, as M1 kept quiet within it.
- * `edited`: the work's turn on the held text, which an edit changed since
- * the post.
+ * with its text; `session`, the work's turn, as M1 spoke or could not judge it
+ * within the wait; `quiet`, nowhere, as M1 kept quiet within it. `edited`: the
+ * work's turn on the held text, which an edit changed since the post.
  */
 export type TaskReplyRoute =
   | "waiting"
@@ -28,6 +27,8 @@ export type TaskReply = ChannelConversationKey & {
   rule: ThreadReplyRule;
   /** How long its judgment may wait from its hold before the work takes it. */
   waitMs: number;
+  /** The session whose work the receive path read the thread bound to. */
+  sessionId: string;
 };
 
 /** A Slack post of an agent's channel. */
@@ -38,6 +39,12 @@ export type BoundReplyPost = {
   ts: string;
 };
 
+/** Work that is closed (decision 35), as a mention in its thread waits on it. */
+export type ClosedWork =
+  // receiptIdSchema parsed.
+  | { admission: "closing"; closeReceiptId: string | null }
+  | { admission: "closed" };
+
 /** The receive path's reads and holds of a bound thread's replies. */
 export interface BoundReplyStore {
   /**
@@ -46,10 +53,31 @@ export interface BoundReplyStore {
    */
   work(sessionId: string): Promise<"open" | "closed">;
   /**
+   * The session's work as a mention in its thread sees it: null while it is
+   * open; `closing` with the close receipt its drain waits on (null when none
+   * is found), or `closed`.
+   */
+  closedWork(sessionId: string): Promise<ClosedWork | null>;
+  /**
    * Whether the post was held for its work's (`m1_to_task`) judgment: it
    * keeps that grade though the work closed while it waited.
    */
   heldForWork(post: BoundReplyPost): Promise<boolean>;
+  /**
+   * Whether an unasked turn answered the post as a reply held for its work, its
+   * held row gone since or not: no session takes it then.
+   */
+  answeredUnasked(post: BoundReplyPost): Promise<boolean>;
+  /**
+   * The session whose work the post was held for (`m1_to_task`), as its
+   * hold read it (a record from before that kept it: the thread's work as
+   * of its hold); `sessionId` null when none can be named.
+   * `spokeUnanswered`: M1 spoke to it and no unasked turn answered it.
+   * Null: the post was never held for its work.
+   */
+  heldWorkSession(
+    post: BoundReplyPost,
+  ): Promise<{ sessionId: string | null; spokeUnanswered: boolean } | null>;
   /**
    * Holds the reply for its `m1_to_task` judgment the first time it is
    * asked, under the gate a judgment is written under, and answers what

@@ -34,6 +34,8 @@ import {
   m1ChannelCap,
   type ReadChanges,
   type ReadMessage,
+  sessionWorkClosed,
+  threadWorkAdmission,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -223,8 +225,7 @@ type Unjudged =
 /**
  * Drops a waiting reply's row, its held text first when it has one. A reply
  * of work going on keeps its row (keepsWorkRecord), ended `unjudged`: the
- * record keeps the held row from M1's batches until the work's turn takes
- * it (PM Q2).
+ * record keeps the held row from M1's batches until the work's turn takes it.
  */
 async function dropReply(
   tx: Database,
@@ -590,6 +591,27 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       }
     },
 
+    async heldWorkClosed(id) {
+      // The work it was held for; a record from before that was kept, by
+      // the thread's links as of its hold.
+      const [row] = rowsOf<{ admission: string | null }>(
+        await db.execute(sql`
+          SELECT CASE WHEN j.work_session_id IS NOT NULL THEN (
+              SELECT s.admission_state FROM sessions s
+              WHERE s.id = j.work_session_id)
+            ELSE ${threadWorkAdmission(
+              sql`j.agent_id`,
+              sql`i.topic_id`,
+              sql`i.received_at`,
+            )} END AS admission
+          FROM conversation_judgments j
+          JOIN conversation_inputs i ON i.id = j.input_id
+          WHERE j.id = ${id}::uuid AND j.grade = 'm1_to_task'
+            AND i.buffer_expires_at IS NOT NULL`),
+      );
+      return row !== undefined && sessionWorkClosed(row.admission ?? undefined);
+    },
+
     async finishReply(id, record, options = {}) {
       const [row] = rowsOf<WaitingRow>(
         await db.execute(sql`
@@ -647,11 +669,11 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         }
         if (voided !== null) {
           // A held reply still there is judged once more: on the buffer's
-          // new text when it was edited, else on the text read when only
-          // its context went. A bound reply's is not (Architect, J6), but a
-          // held reply of work going on is judged once more too, its wait
-          // still counted from its hold; voided again, it could not be
-          // judged and its work takes it (PM Q2), its record kept.
+          // new text when it was edited, else on the text read when only its
+          // context went. A bound reply's is not (J6), but a held reply of work
+          // going on is judged once more too, its wait still counted from its
+          // hold; voided again, it could not be judged and its work takes it,
+          // its record kept.
           const [edit] = voided.changes.edited;
           const replyLeft =
             voided.changes.deleted.length > 0 || voided.changes.gone.length > 0;

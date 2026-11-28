@@ -1,13 +1,12 @@
 import { z } from "zod";
-
-import {
-  type EffectiveGitHubPolicy,
-  GITHUB_POLICY_SOURCE_VALUES,
-} from "../kollegium/agents.ts";
 import {
   receiptActorSchema,
   resourceRefSchema,
-} from "../musterrolle/authorization.ts";
+} from "../access-control/authorization.ts";
+import {
+  type EffectiveGitHubPolicy,
+  GITHUB_POLICY_SOURCE_VALUES,
+} from "../agents/agents.ts";
 import {
   apiErrorCodeSchema,
   receiptIdSchema,
@@ -335,9 +334,7 @@ export const receiptSessionTargetSchema = z
   })
   .strict();
 // Mutations outside a session — invites, agents, releases, dispatches, memory,
-// routines — name their resource instead. Each route adds its own
-// `operation` value in its own ticket; the vocabulary here stays session-only
-// until one does.
+// routines — name their resource instead.
 export const receiptResourceTargetSchema = z
   .object({
     resource: resourceRefSchema,
@@ -368,10 +365,10 @@ export const receiptSchema = z.object({
   // Who asked for this. Legacy alpha rows have no actor to report.
   actor: receiptActorSchema.optional(),
   status: receiptStatusSchema,
-  // Input receipts keep the acceptance response for good, because a retry
-  // with the same Idempotency-Key replays exactly that body (api.md, common
-  // rules). Every writer that settles one — finalize, execution gone,
-  // terminate, recovery decisions — changes `status` and `error` only.
+  // Input receipts keep the acceptance response for good, because a retry with
+  // the same Idempotency-Key replays exactly that body. Every writer that
+  // settles one — finalize, execution gone, terminate, recovery decisions —
+  // changes `status` and `error` only.
   result: z.unknown().nullable().meta({
     description:
       "For create_session and append_message: the acceptance response exactly as first returned, never rewritten; its receipt_status and status are acceptance-time values. The current outcome is this receipt's status and error; the turn's result is read from GET /v1/sessions/{session_id}/turns/{turn_id} using target_ref. For interrupt: `{turn_id, terminal, no_op}` once settled, where `no_op: true` means the turn reached `terminal` on its own and the interrupt did nothing.",

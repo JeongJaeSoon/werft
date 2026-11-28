@@ -8,7 +8,7 @@ import type {
 } from "./ports/execution-backend.ts";
 import type { SchedulerStore, WorkspaceTtls } from "./ports/scheduler-store.ts";
 
-/** api.md: a kill not observed within this is reported unknown. */
+/** A kill not observed within this is reported unknown. */
 export const TERMINATE_DEADLINE_MS = 30_000;
 
 /**
