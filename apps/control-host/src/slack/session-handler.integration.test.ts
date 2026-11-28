@@ -10242,6 +10242,113 @@ describe.each(ENGINES)(
         expect(open).toEqual([]);
       });
 
+      test("a quiet first reply goes with the next one's request as context, the turn that one's, each input under its poster (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "nice weather",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "now run the tests",
+          }),
+        );
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        const store = createPostgresM1JudgmentStore(db);
+        // The first kept quiet, the second spoke.
+        let n = 0;
+        await runReplyJudgments({
+          store,
+          judge: {
+            judge: async (subject) => {
+              const said = n++ === 0 ? judge("quiet") : judge("speak");
+              return said.judge(subject);
+            },
+          },
+          logger,
+          deadline: Number.POSITIVE_INFINITY,
+        });
+        await due();
+        expect(await drain(handle)).toMatchObject({ failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage([
+            { slackUserId: PERSON, text: "nice weather", role: "context" },
+            { slackUserId: PERSON, text: "now run the tests", role: "request" },
+          ]),
+        ]);
+        const inputs = await db
+          .select({
+            ts: schema.conversationInputs.slackTs,
+            turnId: schema.conversationInputs.turnId,
+            requesterKind: schema.conversationInputs.requesterKind,
+            requesterId: schema.conversationInputs.requesterId,
+          })
+          .from(schema.conversationInputs)
+          .where(eq(schema.conversationInputs.agentId, fixture.agentId))
+          .orderBy(asc(schema.conversationInputs.seq));
+        // By post, not by number: the quiet one's held row went with its
+        // judgment, so the turn numbers it anew after the held request.
+        const context = inputs.find((row) => row.ts === "100.000200");
+        const request = inputs.find((row) => row.ts === "100.000201");
+        expect(context).toMatchObject({
+          ts: "100.000200",
+          requesterKind: "slack_user",
+          requesterId: PERSON,
+        });
+        expect(request).toMatchObject({
+          ts: "100.000201",
+          requesterKind: "user",
+        });
+        expect(context?.turnId).toBe(request?.turnId as number);
+        // The quiet one's event ended with the turn's claim, and is no turn later.
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toHaveLength(2);
+      });
+
+      test("a reply after the first was judged is the next turn, not this one (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await judgeReplies("speak");
+        // Written once the first was judged, before its event is looked at.
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+          }),
+        );
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+        await judgeReplies("speak");
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+          "second",
+        ]);
+      });
+
       test("kept quiet: the work never hears it, and its held text goes", async () => {
         const { fixture, handle, sessionId } = await workThread("running");
         await deliver(fixture, reply());

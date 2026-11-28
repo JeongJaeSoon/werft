@@ -58,13 +58,25 @@ export async function takeSlackTurnInput(
     throw new Error(`turn ${turn.id} has no Slack requester`);
   }
   const own = { kind: turn.requester_kind, id: turn.requester_id };
-  await takePost(tx, place, input, turn.id, input.ts, own, input.judgment);
   // The rest of a bound thread's replies taken as this one turn (94S-2536),
-  // each under its own poster, its inbox row ended with the turn: a row
-  // another claim holds, or one ended since, undoes the turn, and the head
-  // looks again.
-  for (const post of input.carried ?? []) {
-    await takePost(tx, place, input, turn.id, post.ts, post.requester);
+  // each under its own poster, all in the order they were posted, so the
+  // topic numbers them so. Each inbox row ends with the turn: a row another
+  // claim holds, or one ended since, undoes the turn, and the head looks
+  // again.
+  const posts = [
+    { ts: input.ts, requester: own, inboundEventId: null, judgment: true },
+    ...(input.carried ?? []).map((post) => ({ ...post, judgment: false })),
+  ].sort((a, b) => slackTsOrder(a.ts, b.ts));
+  for (const post of posts) {
+    await takePost(
+      tx,
+      place,
+      input,
+      turn.id,
+      post.ts,
+      post.requester,
+      post.judgment ? input.judgment : undefined,
+    );
     if (post.inboundEventId !== null) {
       await endCarriedEvent(tx, place, post.inboundEventId);
     }
@@ -72,6 +84,15 @@ export async function takeSlackTurnInput(
   if (input.ownInboundEventId !== undefined) {
     await endCarriedEvent(tx, place, input.ownInboundEventId);
   }
+}
+
+/** Slack's order of two message ts, `<seconds>.<micros>`, past a double's digits. */
+function slackTsOrder(a: string, b: string): number {
+  const [aSec = "0", aMicro = "0"] = a.split(".");
+  const [bSec = "0", bMicro = "0"] = b.split(".");
+  const by = (x: string, y: string) =>
+    BigInt(x) < BigInt(y) ? -1 : BigInt(x) > BigInt(y) ? 1 : 0;
+  return by(aSec, bSec) || by(aMicro.padEnd(6, "0"), bMicro.padEnd(6, "0"));
 }
 
 async function endCarriedEvent(
