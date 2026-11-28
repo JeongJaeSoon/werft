@@ -1525,6 +1525,17 @@ const WIDE: [string, string, string | null][] = [
     "a wrapper the line",
   ],
   ["a pretty search for a tool's name", "rg --pretty git notes", null],
+  [
+    "a search that runs a program for its host name",
+    "rg --hostname-bin=git x notes",
+    "a wrapper the line",
+  ],
+  ["a reader by its path", "./cat egrep -r x", "a wrapper the line"],
+  [
+    "a reader by its path of a file named for grep",
+    "/bin/cat notes/grep.txt",
+    "a wrapper the line",
+  ],
   ["a lookup of a tool", "which egrep", null],
   // Mutation X13: a tool in a piece of a word behind an option not read.
   [

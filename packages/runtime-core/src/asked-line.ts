@@ -1511,16 +1511,24 @@ const SHELLED = ["script", "flock", "watch"];
 /** They look a name up and run nothing. */
 const LOOKUPS = ["which", "whereis", "type"];
 /**
- * Commands that run none of the words they are given. Any other command not
- * read here may (`setsid egrep`, `find -exec git`), so a tool named after
- * it is not read either. `rg --pre` runs a program.
+ * Commands that run none of the words they are given, by the name as
+ * written: one by its path may be a script of that name (`./cat egrep`). Any other command
+ * not read here may (`setsid egrep`, `find -exec git`), so a tool named
+ * after it is not read either. `rg --pre` and `rg --hostname-bin` run a
+ * program.
  */
-const RUN_NOTHING = (name: string, rest: readonly string[]) =>
-  name === "rg"
-    ? !rest.some((word) => word === "--pre" || word.startsWith("--pre="))
+const RUN_NOTHING = (word: string, rest: readonly string[]) => {
+  const name = word.toLowerCase();
+  return name === "rg"
+    ? !rest.some((later) =>
+        ["--pre", "--hostname-bin"].some(
+          (runs) => later === runs || later.startsWith(`${runs}=`),
+        ),
+      )
     : [...PRINTERS, ...READ_ONLY, ...policy.fs.allow, ...LOOKUPS].includes(
         name,
       );
+};
 /** More wrappers than this, `env -S` splits among them, are not read. */
 const WRAPPERS_READ = 16;
 const NICENESS = /^[+-]?\d+$/;
@@ -1623,7 +1631,7 @@ function unwrapped(
     if (options === undefined) {
       // A word with blanks is read as a script of its own (`sh -c '…'`).
       if (
-        !RUN_NOTHING(name, words.slice(at + 1)) &&
+        !RUN_NOTHING(word, words.slice(at + 1)) &&
         words
           .slice(at + 1)
           .some((later) => !/\s/.test(later) && mentionsTool(later))
