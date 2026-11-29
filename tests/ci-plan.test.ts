@@ -542,6 +542,22 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     expect(result.stdout).toContain("lack a passed push run");
   });
 
+  test("a walk out of time runs every job a main push plans by path", () => {
+    const { result } = burst(
+      [{ path: "README.md", run: "completed cancelled" }],
+      { ...dropping, PLAN_DROPPED_SECONDS: "0" },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.dropped).toBe("unknown");
+    expect(result.output).toEqual({
+      ...docsPush,
+      helm: "true",
+      k8s: "true",
+      demo: "true",
+      ui_pack: "true",
+    });
+  });
+
   test("Images' plan (no PLAN_DROPPED) stays on the push's own range", () => {
     const { result } = burst(
       [{ path: "apps/worker/git-hooks/pre-push", run: "completed cancelled" }],

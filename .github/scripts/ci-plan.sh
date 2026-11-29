@@ -297,12 +297,14 @@ fi
 # push run passed: a cancelled, failed or unfinished run, or none (a commit
 # another push carried), proves nothing. The suites a pull request runs stay
 # on this push's own range: each dropped commit's own PR run passed them.
-# `dropped` names that commit, or is `unknown` when it cannot be read, and
-# then every one of those jobs is planned. Main is squash-merged: one parent.
+# `dropped` names that commit, or is `unknown` when it cannot be read within
+# PLAN_DROPPED_SECONDS (the plan job has three minutes), and then every one of
+# those jobs is planned. Main is squash-merged: one parent.
 dropped=
 dropped_from() {
-  local sha=$1 run n
+  local sha=$1 run n deadline=$((SECONDS + ${PLAN_DROPPED_SECONDS:-60}))
   for ((n = 0; n < 30; n++)); do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
     run=$(gh api "repos/${GH_REPO:?}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
       --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"') || return 1
     if [ "$run" = "completed success" ]; then
