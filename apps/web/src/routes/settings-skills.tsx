@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   RegisterSkillResponse,
@@ -42,6 +42,10 @@ import { SkillSourceIcon } from "../components/skill-source.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
+  SkillRepositoriesScreen,
+  SkillsTabs,
+} from "./settings-skill-repositories.tsx";
+import {
   MODE_LABEL,
   skillRefusalKey,
   skillsKey,
@@ -78,6 +82,11 @@ const COLUMNS = [
 ] as const;
 
 export function SkillsScreen() {
+  const { tab } = useSearch({ from: "/authed/settings/workspace/skills" });
+  return tab === "repositories" ? <SkillRepositoriesScreen /> : <Library />;
+}
+
+function Library() {
   const { t } = useI18n();
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
@@ -121,6 +130,8 @@ export function SkillsScreen() {
         ) : undefined
       }
     >
+      {/* The repositories are the managers' alone; a member has one view. */}
+      {manages ? <SkillsTabs current="library" /> : null}
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <OutcomeLine outcome={outcome} live />
         {manages ? null : <Text variant="sub">{t("skills.readOnly")}</Text>}
