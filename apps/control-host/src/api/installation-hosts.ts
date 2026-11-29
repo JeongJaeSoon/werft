@@ -268,8 +268,9 @@ export function createInstallationHosts(deps: {
    * awaited.
    * What one throws is told to `failed` of the call that asked it, and to
    * no other call.
-   * `answersOf` is what a name answered with since this call began, as
-   * keys: the answers given to calls beside this one among them. Null,
+   * `answersOf` is what a name answered the questions asked of it since
+   * this call began with, as keys: those a call beside this one asked
+   * among them. Null,
    * what to ask cannot be told, and neither can the list; left out, nothing
    * is asked.
    * `last` takes a check to be held to at the very end: after all of the
