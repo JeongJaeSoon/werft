@@ -207,6 +207,109 @@ describe("startAddressReports", () => {
     expect(lines).toHaveLength(1);
   });
 
+  test("addresses that change while a report is on its way go out when it lands, not a tick later", async () => {
+    const sent: string[][] = [];
+    let release: () => void = () => undefined;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const { addresses } = (await request.json()) as {
+          addresses: string[];
+        };
+        sent.push(addresses);
+        if (sent.length === 1) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+    cleanups.push(() => server.stop(true));
+    const addresses = ["172.30.0.6"];
+    const reports = startAddressReports({
+      authorizerUrl: `http://127.0.0.1:${server.port}`,
+      token: "bearer-of-the-proxy",
+      logger: logging().logger,
+      interfaces: () => addresses,
+      // No tick comes in time: only the look after the send can send it.
+      watchMs: 60_000,
+    });
+    cleanups.push(reports.stop);
+    await until(() => sent.length === 1);
+    addresses.push("10.244.46.3");
+    release();
+    await until(() => sent.length === 2);
+    expect(sent[1]).toEqual(["10.244.46.3", "172.30.0.6"]);
+  });
+
+  test("a failure is logged by its status or its error's name, and the instance id goes into no line", async () => {
+    const fields: unknown[] = [];
+    const keep = (_message: string, more?: unknown) => {
+      fields.push(more);
+    };
+    const logger: ProxyLogger = {
+      debug: keep,
+      error: keep,
+      info: keep,
+      warn: keep,
+    };
+    const { heard, url } = authorizer([503]);
+    const refused = startAddressReports({
+      authorizerUrl: url,
+      token: "bearer-of-the-proxy",
+      logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 5,
+      retryMs: 10,
+    });
+    cleanups.push(refused.stop);
+    await until(() => heard.length === 2 && fields.length === 2);
+    refused.stop();
+    const unreachable = startAddressReports({
+      // Nothing listens there.
+      authorizerUrl: "http://127.0.0.1:1",
+      token: "bearer-of-the-proxy",
+      logger,
+      interfaces: () => ["172.30.0.6"],
+    });
+    cleanups.push(unreachable.stop);
+    await until(() => fields.length === 3);
+    expect(fields).toEqual([
+      { error: "status 503" },
+      {},
+      // A name: no message, which may spell out what was sent.
+      { error: expect.stringMatching(/^[A-Za-z]+$/) },
+    ]);
+    const instance = (heard[0]?.body as { instance: string }).instance;
+    expect(JSON.stringify(fields)).not.toContain(instance);
+  });
+
+  test("interfaces that cannot be read are told once and read again at the next tick", async () => {
+    const { heard, url } = authorizer();
+    const { lines, logger } = logging();
+    let broken = true;
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "bearer-of-the-proxy",
+      logger,
+      interfaces: () => {
+        if (broken) throw new Error("uv_interface_addresses");
+        return ["172.30.0.6"];
+      },
+      watchMs: 5,
+      retryMs: 60_000,
+    });
+    cleanups.push(reports.stop);
+    await until(() => lines.length === 1);
+    await Bun.sleep(40);
+    expect(lines).toHaveLength(1);
+    expect(heard).toEqual([]);
+    broken = false;
+    await until(() => heard.length === 1);
+  });
+
   test("the host's interfaces hold loopback", () => {
     expect(interfaceAddresses()).toContain("127.0.0.1");
   });

@@ -252,6 +252,26 @@ describe("the forward listener", () => {
     expect(withLoopback.dialled).toEqual(["10.244.46.10:3129"]);
   });
 
+  test("with its own addresses unreadable nothing is dialled, listed or not", async () => {
+    const { proxy, dialled } = await forward({
+      selfAddresses: () => {
+        throw new Error("uv_interface_addresses");
+      },
+      allowPrivate: LISTED,
+      resolve,
+    });
+    for (const head of [
+      "GET http://outside.test:3129/mcp HTTP/1.1\r\nhost: outside.test:3129\r\n\r\n",
+      "CONNECT outside.test:3129 HTTP/1.1\r\nhost: outside.test:3129\r\n\r\n",
+    ]) {
+      expect([
+        head.split(" HTTP")[0],
+        statusOf(await raw(proxy.port, head)),
+      ]).toEqual([head.split(" HTTP")[0], "HTTP/1.1 503 Service Unavailable"]);
+    }
+    expect(dialled).toEqual([]);
+  });
+
   test("each address is asked again right before it is dialled: one taken while an earlier one was tried is not", async () => {
     const own = ["172.30.0.6"];
     const { proxy, dialled } = await forward({

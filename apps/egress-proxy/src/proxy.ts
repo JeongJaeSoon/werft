@@ -590,16 +590,37 @@ export async function startEgressProxy(
     }
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
-    const refuseOwn = (address: string): void => {
+    const refuseOwn = (address: string | null): void => {
       logger.warn("Egress denied", {
         host: request.host,
         method: request.kind,
         port: request.port,
-        reason: `${address} is this proxy's own`,
+        reason:
+          address === null
+            ? "this proxy's own addresses could not be read"
+            : `${address} is this proxy's own`,
       });
-      reply(socket, 403, "egress denied: the destination is this proxy");
+      if (address === null) {
+        reply(socket, 503, "this proxy's own addresses could not be read");
+      } else {
+        reply(socket, 403, "egress denied: the destination is this proxy");
+      }
     };
-    const self = decision.addresses.find(isOwn);
+    /**
+     * The first of `addresses` that is this proxy's own, undefined when
+     * none is, null when its interfaces cannot be read: nothing is dialled
+     * then.
+     */
+    const ownAmong = (
+      addresses: readonly string[],
+    ): string | null | undefined => {
+      try {
+        return addresses.find(isOwn);
+      } catch {
+        return null;
+      }
+    };
+    const self = ownAmong(decision.addresses);
     if (self !== undefined) {
       refuseOwn(self);
       return;
@@ -618,8 +639,9 @@ export async function startEgressProxy(
       }
       // Asked again: an earlier candidate may have taken long enough for
       // this one to have become an address of this proxy.
-      if (isOwn(address)) {
-        refuseOwn(address);
+      const taken = ownAmong([address]);
+      if (taken !== undefined) {
+        refuseOwn(taken);
         return;
       }
       let attempt: UpstreamAttempt;

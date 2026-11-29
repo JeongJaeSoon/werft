@@ -162,6 +162,32 @@ describe("startAddressReports", () => {
     expect(sent[1]).toEqual(["10.244.46.4", "172.30.0.9"]);
   });
 
+  test("interfaces that cannot be read are told once and read again at the next tick", async () => {
+    const reports: Report[] = [];
+    const failures: unknown[] = [];
+    let broken = true;
+    const started = startAddressReports({
+      report: async (report) => {
+        reports.push(report);
+      },
+      failed: (error) => failures.push(error),
+      interfaces: () => {
+        if (broken) throw new Error("uv_interface_addresses");
+        return ["172.30.0.9"];
+      },
+      watchMs: 5,
+      retryMs: 60_000,
+    });
+    cleanups.push(started.stop);
+    await until(() => failures.length === 1);
+    await Bun.sleep(40);
+    expect(failures).toHaveLength(1);
+    expect(reports).toEqual([]);
+    broken = false;
+    await until(() => reports.length === 1);
+    expect(reports[0]?.addresses).toEqual(["172.30.0.9"]);
+  });
+
   test("the host's interfaces hold loopback", () => {
     expect(interfaceAddresses()).toContain("127.0.0.1");
   });

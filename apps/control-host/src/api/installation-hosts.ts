@@ -276,16 +276,19 @@ export function createInstallationHosts(deps: {
   // clock, which may read the same for two of them.
   let questions = 0;
 
-  /** Which question `name` answered, or null when it did not. */
+  /**
+   * Which question `name` answered and with what, or null when it did
+   * not.
+   */
   async function ask(
     name: string,
     absentOk: boolean,
     leftOut: boolean,
-  ): Promise<number | null> {
+  ): Promise<{ question: number; keys: readonly string[] } | null> {
     questions += 1;
     const question = questions;
     // An address names itself; its key is already in the list.
-    if (isIP(name) !== 0) return question;
+    if (isIP(name) !== 0) return { question, keys: [] };
     let state = known.get(name);
     if (state === undefined) {
       state = {
@@ -345,12 +348,21 @@ export function createInstallationHosts(deps: {
     for (const [address, end] of until) {
       if (end <= at) until.delete(address);
     }
-    return question;
+    return { question, keys: keys as string[] };
   }
 
   return async () => {
     if (components === null || reporting === null) return null;
-    const before = interfaces();
+    // Interfaces that cannot be read are a list that cannot be told.
+    const own = (): readonly string[] | null => {
+      try {
+        return interfaces();
+      } catch {
+        return null;
+      }
+    };
+    const before = own();
+    if (before === null) return null;
     const asked = await Promise.all(
       wired.map(({ name, absentOk, leftOut }) => ask(name, absentOk, leftOut)),
     );
@@ -365,7 +377,9 @@ export function createInstallationHosts(deps: {
     // name in `reporting` may answer with.
     const held = new Set<string>();
     // Read again: an address this process took while the names were asked.
-    for (const address of [...before, ...interfaces()]) {
+    const after = own();
+    if (after === null) return null;
+    for (const address of [...before, ...after]) {
       const key = answerKey(address);
       if (key === null) return null;
       hosts.add(key);
@@ -387,16 +401,20 @@ export function createInstallationHosts(deps: {
       if (state === undefined) continue;
       // A question of this name asked after this call's failed: what this
       // call holds of it may be behind, and nothing says it is not.
-      if (state.failed > mine) return null;
+      if (state.failed > mine.question) return null;
       for (const [address, end] of state.until) {
         if (end > at) hosts.add(address);
       }
     }
     let unreported = false;
-    for (const { name } of wired) {
+    for (const [index, { name }] of wired.entries()) {
       const state = known.get(name);
       if (state === undefined || reporting?.has(name) !== true) continue;
-      const missing = state.latest.some((address) => !held.has(address));
+      // What this call was answered with, and the newest answer: a call
+      // asked later may have been answered with other replicas than this
+      // one, and neither answer says the other's replicas are gone.
+      const answered = [...(asked[index]?.keys ?? []), ...state.latest];
+      const missing = answered.some((address) => !held.has(address));
       if (missing && !state.unreported) deps.unreported?.(name);
       state.unreported = missing;
       unreported ||= missing;

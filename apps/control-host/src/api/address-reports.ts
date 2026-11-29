@@ -9,8 +9,11 @@ import { createEnforcedPool } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 
-/** How often the interfaces are read: a network joined is told about this soon. */
-const WATCH_MS = 1_000;
+/**
+ * How often the interfaces are read: an address taken on a network joined
+ * while running is unknown to the API for this long and the report's way.
+ */
+const WATCH_MS = 250;
 /**
  * A report is sent again this often, changed or not: the API takes a
  * process for running while its last report is under 45 seconds old.
@@ -62,7 +65,16 @@ export function startAddressReports(deps: {
 
   async function look(): Promise<void> {
     if (sending || stopped) return;
-    const addresses = [...new Set(interfaces())].sort();
+    let addresses: string[];
+    try {
+      addresses = [...new Set(interfaces())].sort();
+    } catch (error) {
+      // Read again at the next tick; whatever they are then is sent.
+      if (!failing) deps.failed(error);
+      failing = true;
+      tried = null;
+      return;
+    }
     const spelled = addresses.join(",");
     if (spelled === tried && now() < due) return;
     sending = true;
@@ -107,8 +119,9 @@ export function startRoleAddressReports(
     databaseUrl,
     logger,
     `${component}-addresses`,
-    // One small write: a report a slow database holds is given up within
-    // 3 seconds, so stopping the role waits no longer on it than that.
+    // One small write: a slow database holds a report for 2 seconds of
+    // connecting and 3 of the query at most, so stopping the role waits no
+    // longer on it than those.
     { connectMs: 2_000, statementMs: 2_000, queryMs: 3_000 },
     { max: 1 },
   );

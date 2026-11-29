@@ -214,7 +214,6 @@ import {
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { startAddressReports } from "../address-reports.ts";
 import { installationProfileFromEnv } from "../installation-profile.ts";
 import { forgettingChannelsOnBindingPut } from "../wiring/chat-slack.ts";
 import {
@@ -248,6 +247,7 @@ import {
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
+import { startAddressReports } from "./address-reports.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
 import {

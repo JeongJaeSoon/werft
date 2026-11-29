@@ -1948,15 +1948,26 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
   // to them: no container port, no Service, and the no-ingress policy on
   // their Pods. One of the three gone, they need a headless Service in the
   // reporting list, as the api and the proxy have.
-  const noIngress = manifests
-    .find(
-      (m) =>
-        m.kind === "NetworkPolicy" && m.metadata.name === "ap-werft-no-ingress",
-    )
-    ?.spec.podSelector.matchExpressions?.find(
+  const noIngress = manifests.find(
+    (m) =>
+      m.kind === "NetworkPolicy" && m.metadata.name === "ap-werft-no-ingress",
+  )?.spec;
+  // The policy as it selects, not as it is spelled: it lets nothing in,
+  // and a Pod is under it by its labels.
+  const letsNothingIn =
+    noIngress?.policyTypes?.includes("Ingress") === true &&
+    Array.isArray(noIngress.ingress) &&
+    noIngress.ingress.length === 0;
+  const underNoIngress = (labels: Record<string, string> = {}): boolean =>
+    letsNothingIn &&
+    Object.entries(noIngress?.podSelector.matchLabels ?? {}).every(
+      ([key, value]) => labels[key] === value,
+    ) &&
+    (noIngress?.podSelector.matchExpressions ?? []).every(
       // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
-      (e: any) => e.key === "app.kubernetes.io/component",
-    )?.values;
+      (e: any) =>
+        e.operator === "In" && (e.values ?? []).includes(labels[e.key]),
+    );
   for (const component of ["scheduler", "reconciler", "slack"]) {
     const workloads = manifests.filter(
       (m) =>
@@ -1972,14 +1983,17 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
         m.kind === "Service" &&
         m.spec.selector?.["app.kubernetes.io/component"] === component,
     );
+    const closed = workloads.every((m) =>
+      underNoIngress(m.spec.template.metadata?.labels),
+    );
     if (
       workloads.length !== 1 ||
       ports.length > 0 ||
       services.length > 0 ||
-      noIngress?.includes(component) !== true
+      !closed
     ) {
       found.push(
-        `${label}: ${component} is not one Deployment with no container port, no Service and the no-ingress policy (${workloads.length} Deployments, ${ports.length} ports, ${services.length} Services, no-ingress on ${noIngress}); the API waits on no address report of it`,
+        `${label}: ${component} is not one Deployment with no container port, no Service and the no-ingress policy on its Pods (${workloads.length} Deployments, ${ports.length} ports, ${services.length} Services, under the policy: ${closed}); the API waits on no address report of it`,
       );
     }
   }

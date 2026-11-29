@@ -1189,6 +1189,74 @@ describe("a component on a network its name does not answer for", () => {
     }
   });
 
+  test("a reporting name that answers with no address leaves no list, whatever was reported", async () => {
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      reporting: ["egress-proxy"],
+      reported: async () => live(["10.244.46.3"]),
+      interfaces: () => ["172.30.0.10"],
+      lookup: resolver({ "egress-proxy": [] }),
+    });
+    expect(await hosts()).toBeNull();
+  });
+
+  test("a call is held to the answer it was given itself, not only to the newest: a replica it saw that no process reported leaves it no list", async () => {
+    // The first call is answered with a replica that has not reported and
+    // waits on the reports; a call asked meanwhile is answered with the
+    // one that has.
+    const answers = [["172.30.0.7"], ["172.30.0.6"]];
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      reporting: ["egress-proxy"],
+      reported: async () => {
+        reads += 1;
+        if (reads === 1) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return live(["172.30.0.6"]);
+      },
+      interfaces: () => [],
+      lookup: async () =>
+        (answers.shift() ?? ["172.30.0.6"]).map((address) => ({
+          address,
+          family: 4,
+        })),
+    });
+    const first = hosts();
+    while (reads === 0) await Bun.sleep(1);
+    expect(sorted(await hosts())).toEqual([
+      "172.30.0.6",
+      "172.30.0.7",
+      "egress-proxy",
+    ]);
+    release();
+    expect(await first).toBeNull();
+  });
+
+  test("interfaces that cannot be read leave no list", async () => {
+    let broken = false;
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      reporting: ["egress-proxy"],
+      reported: async () => live(["172.30.0.6"]),
+      interfaces: () => {
+        if (broken) throw new Error("uv_interface_addresses");
+        return ["172.30.0.10"];
+      },
+      lookup: resolver({ "egress-proxy": ["172.30.0.6"] }),
+    });
+    expect(await hosts()).not.toBeNull();
+    broken = true;
+    expect(await hosts()).toBeNull();
+  });
+
   test("the reports are read after the names answered", async () => {
     const order: string[] = [];
     const hosts = createInstallationHosts({

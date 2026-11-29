@@ -324,6 +324,22 @@ describe("a host on the operator's private list and the installation's own", () 
     expect(byName.sent).toEqual([]);
   });
 
+  test("one that answers with a loopback address is not sent to, whichever of them: every one arrives at this process", async () => {
+    for (const answers of [
+      { "auth.lan": ["127.0.0.2"] },
+      { "auth.lan": ["10.0.0.5", "127.8.9.10"] },
+      { "auth.lan": ["::ffff:127.0.0.53"] },
+    ]) {
+      // No loopback address among the installation's own, as when the
+      // interface is given as another of them.
+      const { sent, reasonOf } = sending(answers, OWN);
+      expect(await reasonOf("http://auth.lan:8080/token")).toBe(
+        "address_not_allowed",
+      );
+      expect(sent).toEqual([]);
+    }
+  });
+
   test("one that answers outside is sent to, and nothing is sent while the installation's hosts cannot be told", async () => {
     const outside = sending({ "auth.lan": ["10.0.0.5"] }, OWN);
     expect(await outside.reasonOf("http://auth.lan:8080/token")).toBe("sent");

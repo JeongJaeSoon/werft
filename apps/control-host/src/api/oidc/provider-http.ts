@@ -244,7 +244,14 @@ export async function judgedAddresses(
       hostKey(host),
       ...answers.map((one) => addressKey(one.address)),
     ];
-    if (keys.some((key) => key === null || own.has(key))) {
+    // Every loopback address is this process's, whichever of them its
+    // interface is given as.
+    const loopback = answers.some(
+      ({ address }) =>
+        classifyAddress(address) === "loopback" ||
+        classifyAddress(addressKey(address) ?? address) === "loopback",
+    );
+    if (loopback || keys.some((key) => key === null || own.has(key))) {
       throw new OidcUnavailableError(
         "address_not_allowed",
         "Provider resolves to one of the installation's own addresses",

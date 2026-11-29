@@ -201,7 +201,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   });
   // Every address of this process, for the API to hold off a private
   // upstream: its name answers with one of them alone.
-  const { startRoleAddressReports } = await import("./address-reports.ts");
+  const { startRoleAddressReports } = await import("./api/address-reports.ts");
   const addressReports = startRoleAddressReports(
     role,
     queueDatabaseUrl(process.env),
