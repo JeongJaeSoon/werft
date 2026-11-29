@@ -2928,6 +2928,73 @@ const WIDE: [string, string, string | null][] = [
     "git $\\\n(echo) -c core.pager=sh log ; echo \"${y:-'a'}\"",
     "a line whose words the reading does not follow",
   ],
+  // A `)` past a `case` opened in its `(` ends a pattern; old arithmetic
+  // and a `#` in a glued `(` are not followed.
+  [
+    "a case in a subshell in a substitution",
+    "egrep $( ( case a in a) ;; esac ) ) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a case in a subshell in a substitution before git",
+    "git $( ( case a in a) ;; esac ) ) -c core.pager=sh log",
+    "a part an ask rule names",
+  ],
+  [
+    "a case in a subshell in a target",
+    "egrep >$( ( case a in a) ;; esac ) ) -r x",
+    "a redirect target the line does not read",
+  ],
+  [
+    "a case in a subshell in an &> target",
+    "egrep &>$( ( case a in a) ;; esac ) ) -r x",
+    "an &> target the line does not read",
+  ],
+  [
+    "a case after coproc",
+    "egrep $(coproc case a in a) ;; esac ) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a case after coproc in an &> target",
+    "git &>$(coproc case a in a) ;; esac ) -c core.pager=sh log",
+    "an &> target the line does not read",
+  ],
+  [
+    "a word case after a redirect",
+    "egrep $(>/dev/null case a in a) -r x\nesac )",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "old arithmetic in a substitution",
+    "egrep $(: $[ ) ]) -r x",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "old arithmetic before git",
+    "git $(: $[ ) ]) -c core.pager=sh log",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a # after a word in an extended glob",
+    "echo @(a #b) ; egrep $(echo) -r x\ncase y in y) ;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a # in an extended glob before a quoted target",
+    'echo @(a #b) ; egrep 2>"a;b" -r x\n)',
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a # in a glob glued to a word",
+    "echo x(a #b) ; egrep $(echo) -r x\ncase y in y) ;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "esac in an extended glob in a case",
+    "egrep $( case a in a) ls @(esac) ;; b) ;; esac ) -r x",
+    "a line whose words the reading does not follow",
+  ],
   // An extended glob is not read for comments.
   [
     "a blank and # in an extended glob",
@@ -3011,6 +3078,11 @@ const WIDE: [string, string, string | null][] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "egrep ${x:-'a b'} $(echo) -r x",
     'echo "$( ( # timestamp\n date +%F\n) )"',
+    "echo $( ( case a in (a) echo y ;; esac ) )",
+    "x=$( (case $1 in a) echo a ;; *) echo b ;; esac) )",
+    "( case a in a) ls ;; esac )",
+    "ls @(a|b) $(echo) x",
+    "case $x in a|b) echo $(date) ;; esac",
     'rg -n "=> f(x)" src',
     'rg -n "onClick={() => setOpen(true)}" apps/web/src',
     "rg 'items.map((x) => f(x))' packages",

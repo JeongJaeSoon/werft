@@ -3095,6 +3095,8 @@ function wordRead(
     const c = text[i];
     const next = text[i + 1];
     if (c === "\\") return i + 1 < text.length ? i + 2 : -1;
+    // `$[…]`, arithmetic of old, is not followed.
+    if (c === "$" && next === "[") return -1;
     // `$$` is a parameter: a quote after it is a quote of its own. Before
     // a `(`, which bash refuses, it is read as `$` and a `$( )`.
     if (c === "$" && next === "$" && text[i + 2] !== "(") return i + 2;
@@ -3201,10 +3203,11 @@ function wordRead(
  * or `time` and its options, as well), so that the `)` of its patterns
  * does not close a substitution, up to its `esac`; one left open is not
  * followed, nor is a pattern that is the word `case` itself. Not followed
- * either are a `#` right after a `(`, or after blanks past a `(` glued to
- * a word (an extended glob, whose text holds no comment), a `$((` or `((`
- * that does not end in `))`, and what is left open (a quote, a `(`, a
- * heredoc). The tokens outside substitutions, comments among them, are put
+ * either are a `#` right after a `(`, or anywhere in a `(` glued to a word
+ * (an extended glob, whose text holds no comment), a `$((` or `((` that
+ * does not end in `))`, a `$[…]`, and what is left open (a quote, a `(`, a
+ * heredoc). A `)` closes the `(` it matches only where no `case` opened
+ * since; else it ends a pattern. The tokens outside substitutions, comments among them, are put
  * in `tokens`.
  */
 function scan(
@@ -3216,12 +3219,13 @@ function scan(
 ): number {
   if (depth > SCAN_DEPTH) return -1;
   const heredocs: { delimiter: string; tabs: boolean; quoted: boolean }[] = [];
-  let parens = 0;
   // A `case` pattern ends in a `)` of its own.
   let cases = 0;
-  // Past a `(`: "open" up to a blank, "glued" (to a word, an extended glob
-  // that holds no comment: `@( #x)`) up to a word.
-  let afterParen: false | "open" | "glued" = false;
+  // Each open `(`, with the `case`s open where it opened (a `)` past one
+  // opened since ends a pattern), and whether it is glued to a word: an
+  // extended glob, whose text holds no comment (`@(a #b)`).
+  const parens: { cases: number; glued: boolean }[] = [];
+  let afterParen = false;
   let first = true;
   // Past `time` and its options a command still starts.
   let timed = false;
@@ -3236,7 +3240,7 @@ function scan(
     const c = text[i] as string;
     if (c === " " || c === "\t") {
       i += 1;
-      if (afterParen === "open") afterParen = false;
+      afterParen = false;
       continue;
     }
     if (c === "\\" && text[i + 1] === "\n") {
@@ -3276,7 +3280,7 @@ function scan(
       continue;
     }
     if (c === "#") {
-      if (opened) return -1;
+      if (opened || parens.some((paren) => paren.glued)) return -1;
       const stop = text.indexOf("\n", i);
       const to = stop === -1 ? text.length : stop;
       tokens?.push({ kind: "comment", start: i, end: to });
@@ -3294,16 +3298,17 @@ function scan(
     }
     if (c === "(") {
       const glued = i > at && !/[\s;&|()<>=]/.test(text[i - 1] as string);
-      parens += 1;
+      parens.push({ cases, glued });
       end(1);
-      afterParen = glued ? "glued" : "open";
+      afterParen = true;
       continue;
     }
     if (c === ")") {
-      if (parens === 0 && cases === 0 && closer === ")") {
-        return heredocs.length > 0 ? -1 : i + 1;
+      const paren = parens.at(-1);
+      if (cases === (paren?.cases ?? 0)) {
+        if (paren !== undefined) parens.pop();
+        else if (closer === ")") return heredocs.length > 0 ? -1 : i + 1;
       }
-      if (parens > 0) parens -= 1;
       end(1);
       continue;
     }
@@ -3330,6 +3335,8 @@ function scan(
         substitutions: target.substitutions,
       });
       i = target.end;
+      // A word past a redirect is no keyword (`>x case`).
+      first = false;
       continue;
     }
     const ends = /&&|\|\||;;&?|;&|\|&|[;&|]/y;
@@ -3348,7 +3355,7 @@ function scan(
     timed = (first && written === "time") || timing;
     first =
       timing ||
-      /^(?:if|then|elif|else|while|until|do|time|!|\{)$/.test(written);
+      /^(?:if|then|elif|else|while|until|do|time|coproc|!|\{)$/.test(written);
     tokens?.push({
       kind: "word",
       start: i,
@@ -3360,7 +3367,7 @@ function scan(
   return closer === undefined &&
     heredocs.length === 0 &&
     cases === 0 &&
-    parens === 0
+    parens.length === 0
     ? i
     : -1;
 }
