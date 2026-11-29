@@ -1,11 +1,9 @@
 import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
-  backfillWebInputTurns,
   budgetChoiceOfCall,
   COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
-  closeAgentlessSessions,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -105,12 +103,10 @@ import {
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
-  moveModelNoticesOffPeople,
   moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
-  reconcileRetiredCatalogDrafts,
   recordBudgetAccountRefusal,
   recordEgressDenial,
   recordSessionLimitRefusal,
@@ -666,104 +662,6 @@ scheduleStorageCounterCheck(() =>
       checkStorageCounter(db, { timeoutMs: STORAGE_COUNTER_CHECK_TIMEOUT_MS }),
     logger,
   ),
-);
-// Drafts saved while the catalog MCP lived; each start finds what is left.
-reconcileRetiredCatalogDrafts(db).then(
-  (drafts) => {
-    if (drafts.moved + drafts.unreadable > 0) {
-      logger.info("Drafts naming a retired catalog MCP server reconciled", {
-        moved: drafts.moved,
-        unreadable: drafts.unreadable,
-      });
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Drafts naming a retired catalog MCP server could not be reconciled; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
-// Sessions accepted before a release was required; each start closes what
-// is left, so a session that failed here is tried again on the next.
-closeAgentlessSessions(db).then(
-  (sessions) => {
-    if (sessions.closed.length > 0) {
-      logger.info("Sessions without an agent release closed", {
-        sessions: sessions.closed.length,
-      });
-    }
-    for (const { sessionId, error } of sessions.failed) {
-      logger.warn(
-        "A session without an agent release could not be closed; the next start tries again",
-        {
-          session_id: sessionId,
-          error_name: error instanceof Error ? error.name : typeof error,
-        },
-      );
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Sessions without an agent release could not be read; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
-// Model notices an earlier image wrote to a person go to their session's
-// thread or are deleted; a row that failed is tried again on the next start.
-moveModelNoticesOffPeople(db).then(
-  (notices) => {
-    if (notices.moved > 0 || Object.keys(notices.deleted).length > 0) {
-      logger.info("Model notices taken off people's direct messages", {
-        moved: notices.moved,
-        deleted: notices.deleted,
-        sending: notices.sending,
-      });
-    }
-    for (const { rowId, error } of notices.failed) {
-      logger.warn(
-        "A model notice could not be taken off a direct message; the next start tries again",
-        {
-          row_id: rowId,
-          error_name: error instanceof Error ? error.name : typeof error,
-        },
-      );
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Model notices to people could not be read; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
-// Web inputs taken before 0345, or by an older image beside this one, have no
-// turn row; each start gives them one, so one that failed is tried on the next.
-backfillWebInputTurns(db).then(
-  (backfilled) => {
-    if (backfilled.backfilled > 0) {
-      // Keys naming an input are dropped as message bodies.
-      logger.info("Web inputs given their turn rows", {
-        rows: backfilled.backfilled,
-      });
-    }
-    for (const { inputId, error } of backfilled.failed) {
-      logger.warn(
-        "A web input could not be given its turn row; the next start tries again",
-        {
-          row_id: inputId,
-          error_name: error instanceof Error ? error.name : typeof error,
-        },
-      );
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Web input texts could not be read; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
 );
 // Links from before the posting columns: each start moves the `summary` ones
 // left, so a failed start tries again on the next.

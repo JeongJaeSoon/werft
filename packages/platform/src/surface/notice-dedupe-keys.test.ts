@@ -9,8 +9,7 @@ import { runtimeRetiredDedupeKey } from "./runtime-retired-notice.ts";
 import { workerImageReplacedDedupeKey } from "./worker-image-replaced-notice.ts";
 
 // Outbox rows already written carry these keys; a new spelling would tell
-// every thread a second time. The start pass that moves a person's DM into
-// its session's thread writes the same keys (moveModelNoticesOffPeople).
+// every thread a second time.
 test("every notice keeps the dedupe key its outbox rows were written with", () => {
   expect([
     actionNoticeDedupeKey("p-1", "opened"),

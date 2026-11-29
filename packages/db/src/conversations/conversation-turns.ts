@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ConversationId,
-  ConversationInputId,
   ConversationTopicId,
   ConversationTurnDecision,
   ConversationTurnId,
@@ -268,86 +267,4 @@ export async function lockedTurnReadDeleted(
     overflow: set.overflow,
   });
   return { deleted: changes.contextDeleted, sources: turn.sources };
-}
-
-export type WebInputTurnsBackfilled = {
-  backfilled: number;
-  failed: { inputId: ConversationInputId; error: unknown }[];
-};
-
-/**
- * Gives each web input taken before 0345 a turn row of its own holding its
- * text, the way a web input is taken now, and keeps the text's hash for its
- * retries; the input row keeps its copy. One input per transaction, in batches of `batch`; an API
- * start runs it, and one that failed is tried again on the next.
- */
-export async function backfillWebInputTurns(
-  db: Database,
-  options: { batch?: number } = {},
-): Promise<WebInputTurnsBackfilled> {
-  const batch = options.batch ?? 500;
-  const result: WebInputTurnsBackfilled = { backfilled: 0, failed: [] };
-  const failed = new Set<string>();
-  for (;;) {
-    const due = rowsOf<{ id: ConversationInputId }>(
-      await db.execute(sql`
-        SELECT id FROM conversation_inputs
-        WHERE client_message_id IS NOT NULL AND conversation_turn_id IS NULL
-          AND NOT (id = ANY(${`{${[...failed].join(",")}}`}::uuid[]))
-        ORDER BY received_at, id
-        LIMIT ${batch}`),
-    );
-    if (due.length === 0) return result;
-    for (const { id } of due) {
-      try {
-        if (await backfillOne(db, id)) result.backfilled += 1;
-      } catch (error) {
-        failed.add(id);
-        result.failed.push({ inputId: id, error });
-      }
-    }
-  }
-}
-
-function backfillOne(
-  db: Database,
-  inputId: ConversationInputId,
-): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const [input] = rowsOf<{
-      workspace_id: string;
-      agent_id: string;
-      topic_id: ConversationTopicId;
-      conversation_id: ConversationId;
-      requester_id: string;
-      body: string;
-      received_at: string;
-    }>(
-      await tx.execute(sql`
-        SELECT i.workspace_id, i.agent_id, i.topic_id, t.conversation_id,
-          i.requester_id, i.body, i.received_at::text AS received_at
-        FROM conversation_inputs i
-        JOIN conversation_topics t ON t.id = i.topic_id
-        WHERE i.id = ${inputId}::uuid
-          AND i.client_message_id IS NOT NULL
-          AND i.conversation_turn_id IS NULL
-        FOR UPDATE OF i`),
-    );
-    if (input === undefined) return false;
-    const turnId = await insertWebInputTurn(tx, {
-      workspaceId: input.workspace_id,
-      agentId: input.agent_id,
-      conversationId: input.conversation_id,
-      topicId: input.topic_id,
-      requesterUserId: input.requester_id,
-      body: input.body,
-      receivedAt: input.received_at,
-    });
-    await tx.execute(sql`
-      UPDATE conversation_inputs SET
-        body_sha256 = ${webInputBodyHash(input.body)},
-        conversation_turn_id = ${turnId}::uuid
-      WHERE id = ${inputId}::uuid`);
-    return true;
-  });
 }

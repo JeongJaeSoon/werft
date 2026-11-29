@@ -18,7 +18,6 @@ import { createPostgresContextFragmentSource } from "./context-fragments.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import {
-  backfillWebInputTurns,
   beginConversationTurn,
   endConversationTurn,
   webInputBodyHash,
@@ -463,11 +462,7 @@ describe("conversation turns (0345)", () => {
       );
     });
 
-    test("the start pass gives each older web input a turn row, and runs on none", async () => {
-      expect(await backfillWebInputTurns(db)).toEqual({
-        backfilled: 0,
-        failed: [],
-      });
+    test("a web input taken before 0345, with no turn row, replays by its key", async () => {
       const first = await take("key-2", "opens the topic");
       if (first.outcome !== "taken") throw new Error(first.outcome);
       const oldId = randomUUID();
@@ -481,49 +476,7 @@ describe("conversation turns (0345)", () => {
         outcome: "replayed",
         receipt: { inputId: oldId },
       });
-      expect(await backfillWebInputTurns(db, { batch: 1 })).toEqual({
-        backfilled: 1,
-        failed: [],
-      });
-      expect(await backfillWebInputTurns(db)).toEqual({
-        backfilled: 0,
-        failed: [],
-      });
-      const [moved] = (
-        await client.query<{
-          body: string | null;
-          body_sha256: Uint8Array;
-          input_text: string;
-          same_time: boolean;
-        }>(
-          `SELECT i.body, i.body_sha256, t.input_text,
-             t.created_at = i.received_at AS same_time
-           FROM conversation_inputs i
-           JOIN conversation_turns t ON t.id = i.conversation_turn_id
-           WHERE i.id = $1`,
-          [oldId],
-        )
-      ).rows;
-      expect(moved?.body).toBe("written before");
-      expect(moved?.input_text).toBe("written before");
-      expect(moved?.same_time).toBe(true);
-      expect(
-        Buffer.from(moved?.body_sha256 ?? []).equals(
-          webInputBodyHash("written before"),
-        ),
-      ).toBe(true);
-      expect(await take("key-old", "written before")).toMatchObject({
-        outcome: "replayed",
-        receipt: { inputId: oldId },
-      });
-      expect(await take("key-old", "written after")).toEqual({
-        outcome: "body_mismatch",
-      });
-      expect(await count("SELECT count(*) AS n FROM conversation_turns")).toBe(
-        2,
-      );
     });
-
     test("an admin delete leaves a web input's turn row with its input", async () => {
       const taken = await take("key-3", "kept");
       if (taken.outcome !== "taken") throw new Error(taken.outcome);

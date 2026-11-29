@@ -9,10 +9,8 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { reconcileRetiredCatalogDrafts } from "./agents/retired-catalog-drafts.ts";
 import { migrate, migrateDatabase } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
-import * as schema from "./schema.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 import {
@@ -170,7 +168,7 @@ integration("0304 beside an old host's writes", () => {
     expect(left.rows).toEqual([{ n: 0 }]);
   }, 60_000);
 
-  test("an agent create paused between its agents and agent_versions inserts finishes, and its draft is reconciled", async () => {
+  test("an agent create paused between its agents and agent_versions inserts finishes, and its draft keeps what it named", async () => {
     await preRetire();
     const agentId = await holding(
       (client) => insertAgent(client).then(() => {}),
@@ -184,17 +182,12 @@ integration("0304 beside an old host's writes", () => {
         return id;
       },
     );
-    const db = drizzle(pool, { schema });
-    expect(await reconcileRetiredCatalogDrafts(db)).toEqual({
-      moved: 1,
-      unreadable: 0,
-    });
-    const draft = await pool.query(
-      `SELECT v.card -> 'capabilities' -> 'mcp' AS mcp, v.card -> 'capabilities' -> 'credential_refs' AS refs
+    const named = await pool.query(
+      `SELECT card_names_catalog_mcp(v.card) AS named
        FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id WHERE a.id = $1`,
       [agentId],
     );
-    expect(draft.rows).toEqual([{ mcp: null, refs: ["other-ref"] }]);
+    expect(named.rows).toEqual([{ named: true }]);
   }, 60_000);
 
   test("a draft save holding the agent row finishes before the migration", async () => {

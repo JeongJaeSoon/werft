@@ -277,7 +277,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/agents/agents.ts -> receipts",
     "packages/db/src/agents/agents.ts -> surface_bindings",
     "packages/db/src/agents/rename-control.ts -> sessions",
-    "packages/db/src/agents/retired-catalog-drafts.ts -> retired_catalog_mcp",
     "packages/db/src/checkpoints/checkpoint-runtime.ts -> attempts",
     "packages/db/src/checkpoints/checkpoint-runtime.ts -> sessions",
     "packages/db/src/checkpoints/checkpoint-runtime.ts -> worker_launches",
