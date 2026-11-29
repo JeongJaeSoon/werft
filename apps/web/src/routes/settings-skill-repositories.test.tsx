@@ -1125,6 +1125,50 @@ describe("검사 중에 연 화면", () => {
   });
 });
 
+describe("대화상자를 닫은 뒤의 초점", () => {
+  test("스킬 끄기 대화상자를 Esc나 취소로 닫으면 초점이 그 스킬의 스위치로 돌아온다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
+    });
+    const user = await setupUser();
+    const pdf = await toggle("pdf");
+    for (const close of ["{Escape}", "취소"]) {
+      await user.click(pdf);
+      const dialog = await screen.findByRole("dialog", { name: "스킬 끄기" });
+      if (close.startsWith("{")) await user.keyboard(close);
+      else await user.click(within(dialog).getByRole("button", { name: close }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
+      await waitFor(() => expect(document.activeElement === pdf).toBe(true));
+    }
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("저장소 제거 대화상자를 Esc나 취소로 닫으면 초점이 제거 단추로 돌아온다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail()),
+    });
+    const user = await setupUser();
+    const remove = await screen.findByRole("button", { name: "저장소 제거" });
+    for (const close of ["{Escape}", "취소"]) {
+      await user.click(remove);
+      const dialog = await screen.findByRole("dialog");
+      if (close.startsWith("{")) await user.keyboard(close);
+      else await user.click(within(dialog).getByRole("button", { name: close }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
+      await waitFor(() =>
+        expect(document.activeElement === remove).toBe(true),
+      );
+    }
+    expect(writes(api.calls)).toEqual([]);
+  });
+});
+
 describe("저장소 확인과 ref", () => {
   test("지금 확인은 목록을 다시 읽은 결과를 말한다", async () => {
     const { api } = renderAt(PAGE, {
@@ -1138,6 +1182,40 @@ describe("저장소 확인과 ref", () => {
     expect(
       await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
     ).toBeDefined();
+    expect(writes(api.calls)).toEqual([["POST", `${ONE}/check`, null]]);
+  });
+
+  test("지금 확인을 누른 단추는 확인하는 동안과 끝난 뒤에도 초점을 지키고, 그사이 다시 눌러도 보내지 않는다", async () => {
+    const held: { answer: (() => void) | null } = { answer: null };
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail()),
+      [`POST ${ONE}/check`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(json(200, { ...detail(), outcome: "checked" }));
+        }),
+    });
+    const user = await setupUser();
+    const button = await screen.findByRole("button", { name: "지금 확인" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(held.answer === null).toBe(false));
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    // A browser drops the focus of a button disabled under it; happy-dom
+    // keeps it, so the button itself must stay enabled.
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement === button).toBe(true);
+    await user.keyboard("{Enter}");
+    await user.click(button);
+    held.answer?.();
+    expect(
+      await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(button.getAttribute("aria-disabled") === null).toBe(true),
+    );
+    expect(document.activeElement === button).toBe(true);
     expect(writes(api.calls)).toEqual([["POST", `${ONE}/check`, null]]);
   });
 

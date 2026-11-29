@@ -534,8 +534,12 @@ function RepositoryInfo({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={busy}
-                  onClick={() => check.mutate(lastSyncAt(repository))}
+                  // Held, not disabled: a disabled button drops the focus a
+                  // keyboard press gave it, and nothing hands it back.
+                  aria-disabled={busy || undefined}
+                  onClick={() => {
+                    if (!busy) check.mutate(lastSyncAt(repository));
+                  }}
                 >
                   {check.isPending
                     ? t("skills.repos.info.checking")
