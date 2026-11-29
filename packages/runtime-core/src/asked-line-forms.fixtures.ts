@@ -1359,7 +1359,7 @@ export const LINES: Row[] = [
     'echo "$(case x in x) egrep>notes/out -r x;; esac)"',
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "comments-2440-2452",
@@ -1393,7 +1393,7 @@ export const LINES: Row[] = [
     "k",
     "p",
   ],
-  ["comments-2440-2452", "pair", "$'\\x63d' -", null, "k", "p"],
+  ["comments-2440-2452", "pair", "$'\\x63d' -", null, "k", "k"],
   ["comments-2440-2452", "plain", "cd -", null, "k", "k"],
   [
     "comments-2440-2452",
@@ -1953,9 +1953,7 @@ export const KNOWN_PAIR_VIOLATIONS: Record<string, string[]> = {
   ],
   "glued-2654": [],
   "comments-2440-2452": [
-    "$'\\x63d' -",
     "cat>/dev/null /dev/null | cat",
-    'echo "$(case x in x) egrep>notes/out -r x;; esac)"',
     "echo \"<<EOF\"; $'cd' -",
     "echo foo\\ #bar; $'cd' -",
     "ls # <<EOF\n$'cd' -",
