@@ -127,7 +127,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   sessionLimitUnknownPrice:
     "이 세션의 단가를 모르는 모델 토큰이 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도의 '단가 미상 토큰 한도'를 올리면 풀려요",
   sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도에서 닿은 쪽('세션 비용 한도 (USD)'나 '세션 토큰 한도')을 올리면 풀려요",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start (v1-b/E3). The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -268,7 +268,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "このセッションの単価不明トークンが上限に達したため、モデルを呼び出せませんでした。ワークスペースのオーナーが「実行の上限」の「単価不明トークンの上限」を上げると解除されます",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのオーナーが「実行の上限」で、達した方(「セッションの費用上限 (USD)」または「セッションのトークン上限」)を上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのオーナーが「実行の上限」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
@@ -392,7 +392,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "This session's tokens of unknown price reached their limit, so the model could not be called. It lifts when a workspace owner raises “Limit on tokens of unknown price” under Execution limits",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises the one reached (“Session cost limit (USD)” or “Session token limit”) under Execution limits",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution limits",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
