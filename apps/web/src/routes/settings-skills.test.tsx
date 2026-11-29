@@ -1403,6 +1403,91 @@ describe("저장소 스킬", () => {
     await waitFor(() => expect(document.activeElement === link).toBe(true));
   });
 
+  test("목록에 없는 저장소 스킬의 승인된 버전을 키보드로 거절하면 초점은 제목으로 간다", async () => {
+    let current = version(1, {
+      name: "triage",
+      source: "github",
+      current: true,
+      git: repositorySkill().versions[0]?.git ?? null,
+    });
+    renderAt(`/settings/workspace/skills/triage/versions/${current.id}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(),
+      [`GET /v1/workspace/skills/versions/${current.id}/files`]: () =>
+        json(200, filesOf(current)),
+      [`POST /v1/workspace/skills/versions/${current.id}/review`]: () => {
+        current = { ...current, review: "rejected", reviewed_by: USER_ID };
+        return json(200, { version: current, receipt_id: RECEIPT_ID });
+      },
+    });
+    const user = await setupUser();
+    (await screen.findByRole("button", { name: "거절" })).focus();
+    await user.keyboard("{Enter}");
+    within(await screen.findByRole("dialog"))
+      .getByRole("button", { name: "거절" })
+      .focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "거절" }) === null).toBe(
+        true,
+      ),
+    );
+    expect(
+      screen.queryByRole("link", { name: "저장소 화면 열기" }) === null,
+    ).toBe(true);
+    const title = screen.getByRole("heading", { level: 1 });
+    await waitFor(() => expect(document.activeElement === title).toBe(true));
+  });
+
+  test("거절을 다시 읽는 사이 다른 곳으로 옮긴 초점은 그대로 둔다", async () => {
+    let current = version(1, {
+      name: "triage",
+      source: "github",
+      current: true,
+      git: repositorySkill().versions[0]?.git ?? null,
+    });
+    let posted = false;
+    const held: { answer?: () => void } = {};
+    renderAt(`/settings/workspace/skills/triage/versions/${current.id}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(repositorySkill()),
+      [`GET /v1/workspace/skills/versions/${current.id}/files`]: () => {
+        if (!posted) return json(200, filesOf(current));
+        return new Promise<Response>((resolve) => {
+          held.answer = () => resolve(json(200, filesOf(current)));
+        });
+      },
+      [`POST /v1/workspace/skills/versions/${current.id}/review`]: () => {
+        posted = true;
+        current = { ...current, review: "rejected", reviewed_by: USER_ID };
+        return json(200, { version: current, receipt_id: RECEIPT_ID });
+      },
+    });
+    const user = await setupUser();
+    (await screen.findByRole("button", { name: "거절" })).focus();
+    await user.keyboard("{Enter}");
+    within(await screen.findByRole("dialog"))
+      .getByRole("button", { name: "거절" })
+      .focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    const crumb = screen.getByRole("link", { name: "triage" });
+    crumb.focus();
+    held.answer?.();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "거절" }) === null).toBe(
+        true,
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(document.activeElement === crumb).toBe(true);
+  });
+
   test("목록에 없는 스킬(꺼졌거나 회수된 저장소 스킬)의 거절된 버전에는 승인 단추가 없다", async () => {
     const rejected = version(2, {
       name: "triage",

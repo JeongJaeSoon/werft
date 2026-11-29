@@ -993,7 +993,12 @@ function RepositorySkills({
   // After a read in flight, not over it: a write waits on that one.
   const libraryFetching = libraryRead.isFetching;
   useEffect(() => {
-    if (libraryFetching || unseen === "" || askedFor.current === unseen) return;
+    // Once none is missing, a version missing again is asked about again.
+    if (unseen === "") {
+      askedFor.current = "";
+      return;
+    }
+    if (libraryFetching || askedFor.current === unseen) return;
     const queryKey = skillsKey(client);
     // Out since this render: its answer is weighed when it lands.
     if (cache.isFetching({ queryKey, exact: true })) return;
@@ -1004,20 +1009,24 @@ function RepositorySkills({
     );
   }, [libraryFetching, unseen, cache, client]);
   // Likewise a directory the last count did not have.
-  const uncounted =
-    usage.isSuccess && !usage.isFetching
-      ? skills
-          .filter(
-            (skill) =>
-              !usage.data.skills.some((item) => item.skill_id === skill.id),
-          )
-          .map((skill) => skill.id)
-          .sort()
-          .join(",")
-      : "";
+  const countRead = usage.isSuccess && !usage.isFetching;
+  const uncounted = countRead
+    ? skills
+        .filter(
+          (skill) =>
+            !usage.data.skills.some((item) => item.skill_id === skill.id),
+        )
+        .map((skill) => skill.id)
+        .sort()
+        .join(",")
+    : "";
   const countedFor = useRef("");
   useEffect(() => {
-    if (uncounted === "" || countedFor.current === uncounted) return;
+    if (uncounted === "") {
+      if (countRead) countedFor.current = "";
+      return;
+    }
+    if (countedFor.current === uncounted) return;
     const queryKey = skillRepositoryUsageKey(client, repository.id);
     if (cache.isFetching({ queryKey, exact: true })) return;
     countedFor.current = uncounted;
@@ -1025,7 +1034,7 @@ function RepositorySkills({
       { queryKey, exact: true },
       { cancelRefetch: false },
     );
-  }, [uncounted, cache, client, repository.id]);
+  }, [uncounted, countRead, cache, client, repository.id]);
   const seen = lastSyncAt(repository);
   const sectionId = useId();
   // The count as the cache holds it at the click: one being read again

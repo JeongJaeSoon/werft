@@ -28,7 +28,13 @@ import {
   Skeleton,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -98,6 +104,7 @@ export function SkillVersionScreen() {
   const name = files.data?.version.name ?? asked;
   const label = files.data ? versionLabel(t, files.data.version) : versionId;
   const title = t("skills.reviewPage.title", { name, version: label });
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const breadcrumb = (
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
@@ -132,6 +139,7 @@ export function SkillVersionScreen() {
   return (
     <Page
       title={title}
+      titleRef={titleRef}
       breadcrumb={breadcrumb}
       actions={
         <Badge variant={REVIEW_BADGE[files.data.version.review]}>
@@ -139,7 +147,7 @@ export function SkillVersionScreen() {
         </Badge>
       }
     >
-      <ReviewBody name={name} data={files.data} />
+      <ReviewBody name={name} data={files.data} titleRef={titleRef} />
     </Page>
   );
 }
@@ -147,9 +155,11 @@ export function SkillVersionScreen() {
 function ReviewBody({
   name,
   data,
+  titleRef,
 }: {
   readonly name: string;
   readonly data: SkillVersionFiles;
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useI18n();
   const { version, previous_approved: previous } = data;
@@ -177,6 +187,7 @@ function ReviewBody({
           versionId={version.id}
           label={versionLabel(t, version)}
           review={version.archived_at === null ? version.review : null}
+          titleRef={titleRef}
         />
       </div>
       <ChecksSection name={name} checks={data.checks} />
@@ -406,12 +417,14 @@ function ReviewActions({
   versionId,
   label,
   review: state,
+  titleRef,
 }: {
   readonly name: string;
   readonly versionId: string;
   readonly label: string;
   /** Null for an archived version, which is not reviewed. */
   readonly review: SkillVersion["review"] | null;
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -472,14 +485,23 @@ function ReviewActions({
   const writing = review.isPending;
   useEffect(() => {
     if (refocusOn === null || state !== refocusOn || writing) return;
+    setRefocusOn(null);
+    // Focus the user moved elsewhere during the re-read stays there.
+    const held = document.activeElement;
+    if (
+      held?.isConnected &&
+      held !== document.body &&
+      !actions.current?.contains(held)
+    )
+      return;
     // Rejected, a repository skill has no button left: its repository link
-    // takes the keyboard.
+    // takes the keyboard, or the title when the library hides the skill.
     (
       actions.current?.querySelector("button") ??
-      source.current?.querySelector("a")
+      source.current?.querySelector("a") ??
+      titleRef.current
     )?.focus();
-    setRefocusOn(null);
-  }, [refocusOn, state, writing]);
+  }, [refocusOn, state, writing, titleRef]);
   return (
     <>
       <OutcomeLine outcome={outcome} live />

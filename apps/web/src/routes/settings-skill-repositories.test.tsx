@@ -3227,6 +3227,66 @@ describe("응답이 오는 순서", () => {
     });
   });
 
+  test("빠졌다가 채워진 버전이 다시 빠지면 라이브러리를 또 읽어 이름 링크를 되찾는다", async () => {
+    // The library misses the version once each round, as when the skill is
+    // switched off and on again elsewhere and the page reads it first.
+    let missing = false;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
+      "GET /v1/workspace/skills": () => {
+        const items = missing ? [] : [librarySkill("pdf")];
+        missing = false;
+        return json(200, { items });
+      },
+    });
+    const reads = () =>
+      api.calls.filter(
+        (call) => call.method === "GET" && call.path === "/v1/workspace/skills",
+      ).length;
+    const link = () => screen.queryByRole("link", { name: "pdf" });
+    await waitFor(() => expect(link() === null).toBe(false));
+    for (const _round of [1, 2]) {
+      await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+      const before = reads();
+      missing = true;
+      void services.queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey.includes("skills"),
+      });
+      await waitFor(() => expect(reads() >= before + 2).toBe(true));
+      await waitFor(() => expect(link() === null).toBe(false));
+    }
+  });
+
+  test("빠졌다가 채워진 사용처 행이 다시 빠지면 수를 또 읽는다", async () => {
+    let missing = false;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
+      [`GET ${ONE}/usage`]: () => {
+        const answer = missing
+          ? json(200, { agents: 0, sessions: 0, skills: [] })
+          : nobody();
+        missing = false;
+        return answer;
+      },
+    });
+    const reads = () =>
+      api.calls.filter(
+        (call) => call.method === "GET" && call.path === `${ONE}/usage`,
+      ).length;
+    await waitFor(() => expect(reads() >= 1).toBe(true));
+    for (const _round of [1, 2]) {
+      await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+      const before = reads();
+      missing = true;
+      void services.queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey.includes("usage"),
+      });
+      await waitFor(() => expect(reads() >= before + 2).toBe(true));
+    }
+  });
+
   test("끈 스킬은 라이브러리를 다시 읽기 전에도 링크를 떼어 낸다", async () => {
     let skills = [on(1, "pdf")];
     renderAt(PAGE, {
