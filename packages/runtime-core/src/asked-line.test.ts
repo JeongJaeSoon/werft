@@ -1855,22 +1855,22 @@ const WIDE: [string, string, string | null][] = [
   [
     "a here-string after $$'x'",
     "echo $$'x'; git<<<x -c core.pager=sh log",
-    "an ask rule",
+    "a here-string whose word",
   ],
   [
     "a here-string after $$''",
     ": $$''; git<<<x -c core.pager=sh log",
-    "an ask rule",
+    "a here-string whose word",
   ],
   [
     'a here-string after $$"x"',
     'echo $$"x"; git<<<x -c core.pager=sh log',
-    "an ask rule",
+    "a here-string whose word",
   ],
   [
     "env behind a here-string after $$'x'",
     "echo $$'x'; env<<<x -S'sudo ls'",
-    "a wrapper the line does not read",
+    "a here-string whose word",
   ],
   [
     "a here-string after a ) in a parameter expansion",
@@ -1935,7 +1935,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a here-string put together from quoted pieces",
     "bash -c 'git<'\"<<\"'x status' | cat",
-    "a wrapper the line does not read",
+    "a here-string whose word",
   ],
   [
     "a here-string put together from escaped pieces",
@@ -2165,6 +2165,8 @@ const WIDE: [string, string, string | null][] = [
     "an &> target the line does not read",
   ]),
   ["a substitution after an &> target", "ls &>/dev/null $(echo a)", null],
+  ["a backtick in a quoted &> target", "ls &>'report`draft`'", null],
+  ["an escaped backtick in an &> target", 'ls &>"\\`report\\`"', null],
   ["an &> in a substitution", 'echo "$(ls &>/dev/null)"', null],
   ["an &> target with an escaped tab", "ls &>$'a\\tb'", null],
   // A number after `>|` is a redirect's target, not the here-string's descriptor.
@@ -2235,17 +2237,27 @@ const WIDE: [string, string, string | null][] = [
     "a git option before its command",
   ],
   ["a glued redirect after $$'x'", "echo $$'x'; ls>/dev/null", null],
-  // The escapes of `$'…'` are read as bash reads them.
+  // The here-string reading does not follow `$$'x'`: as before, to a person.
+  ...["echo $$'x'; cat<<<x", "echo $$'a\\tb'; cat<<<x"].map(
+    (line): [string, string, string] => [
+      line,
+      line,
+      "a here-string whose word the line does not read",
+    ],
+  ),
+  // The escapes of `$'…'` are read by bash's rules, one it does not know as
+  // its character.
   ...[
     "$'su\\x64o' ls",
     "$'s\\165do' ls",
     "$'s\\u0075do' ls",
     "$'s\\U00000075do' ls",
     "$'sudo\\0x' ls",
-    "bash -c $'sudo\\nls'",
+    "$'sudo\\c@x' ls",
+    "bash -c $'echo\\nsudo ls' | cat",
     "bash -c $'echo\\x3bsudo ls' | cat",
     "x=$($'su\\x64o' ls)",
-    // A `$` before a quote computes nothing: the name is spelled whole.
+    // As before: a `$` before a quote computes nothing, the name is spelled whole.
     "s$'u'do ls | cat",
     's$"u"do ls | cat',
   ].map((line): [string, string, string] => [
@@ -2257,7 +2269,6 @@ const WIDE: [string, string, string | null][] = [
     "bash -c $'git\\x20status' | cat",
     "bash -c $'sudo\\x20ls' | cat",
     "bash -c $'sudo\\tls' | cat",
-    "bash -c $'sudo ls \\'a\\'' | cat",
     "bash -c $'run0\\x3e/dev/null ls' | cat",
   ].map((line): [string, string, string] => [
     line,
@@ -2367,8 +2378,9 @@ const WIDE: [string, string, string | null][] = [
     "nice su{,}do ls",
     "ls | su{,}do tee notes/x",
     "echo $(su{,}do ls)",
-    // More spellings than are read.
-    "x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} ls",
+    // As many spellings as are read, and one spelling written many ways.
+    "s{u,x}do{a,}{b,}{c,}{d,}{e,} ls",
+    "su{,}{,}{,}{,}{,}{,}{,}do ls",
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -2422,7 +2434,9 @@ const WIDE: [string, string, string | null][] = [
     "./scripts/run-$ENV.sh",
     "s$x=1 ls",
     "b$x ls",
-    "echo x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}",
+    // A name with more spellings than are read is not spelled out.
+    "make target{a,b,c,d,e,f,g,h,i}{1,2,3,4,5,6,7,8}",
+    "x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} ls",
   ].map((line): [string, string, null] => [line, line, null]),
 ];
 
