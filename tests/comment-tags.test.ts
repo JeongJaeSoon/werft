@@ -167,7 +167,6 @@ const baseline: readonly string[] = [
   "packages/db/src/sessions/task-open.ts: * Writes a task session's request (G6): the requester's text, attached by",
   "packages/db/src/surface/link-posting.ts: * (`defaultReportMode`). A DM has no report mode to choose (v1-b/DM2): its",
   "packages/db/src/surface/mention-turn-retries.ts: * A mention turn's tries (v1-b/F1): where each stands, the lines its thread",
-  "packages/db/src/surface/mention-turn-retries.ts: // else whose account refused, as the call's grant chose it (v1-b/F2).",
   "packages/db/src/surface/session-input-participation.ts: // transaction under the agent's lock (a1/J5).",
   "packages/db/src/surface/slack-outbox.ts: // A completed turn of a link that hears only of its work's ends (v1-b/P2)",
   "packages/db/src/surface/slack-outbox.ts: // The AI line of row `row` (v1-b/G2): null unless its agent's conversation",

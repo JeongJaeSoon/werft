@@ -167,7 +167,7 @@ export function createPostgresMentionTurnRetries(
         return "silent";
       }
       // The month's tokens of unknown price, which no budget limit lifts,
-      // else whose account refused, as the call's grant chose it (v1-b/F2),
+      // else whose account refused, as the call's grant chose it,
       // with the tokens of unknown price beside it when they refused it too.
       const text: SlackNoticeMessage =
         line === "retrying"
