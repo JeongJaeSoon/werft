@@ -1089,9 +1089,16 @@ const envVariableService = createEnvVariableService({
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
+const componentHosts = componentHostNames(process.env);
+if (componentHosts === null) {
+  logger.warn(
+    "INSTALLATION_COMPONENT_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
+    {},
+  );
+}
 const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
-  components: componentHostNames(process.env),
+  components: componentHosts,
   unanswered: (host, reason) =>
     logger.warn(
       "An installation host did not answer; nothing private is registered or granted until it does",
@@ -1213,7 +1220,8 @@ void carryOperatorPrivateConnections({
       logger.info("Connections on the private allowlist kept as private", {
         connection_ids: carried,
       });
-      await rereadSettings();
+      // Shutting down, the pools may be closing: the next start reads them.
+      if (!carryStop.signal.aborted) await rereadSettings();
     }
     if (left.length > 0) {
       logger.warn(
