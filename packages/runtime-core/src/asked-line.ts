@@ -2512,7 +2512,7 @@ function literalOf(word: string, written: string): string | undefined {
  * `git -c …`). Undefined when the line reads as it is written, null when a
  * here-string's word is not plain text (a quote, an expansion, an escape, a
  * `#` first, an extended glob's `(` after it, a blank other than a space or a
- * tab) or is missing, and where the
+ * tab) or is missing, or when a quote is left open, and where the
  * next word starts is not certain.
  */
 function shellReading(
@@ -2603,6 +2603,9 @@ function shellReading(
       out += c;
     }
   }
+  // A quote left open (`$'a\'b'`, whose escape this does not follow) may
+  // hold a here-string that is not text.
+  if (hereStrings && open.length > 0) return null;
   return out === line ? undefined : out;
 }
 
