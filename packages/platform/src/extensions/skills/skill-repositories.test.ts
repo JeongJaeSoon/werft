@@ -1673,6 +1673,18 @@ describe("a check of a repository whose skills are switched on", () => {
     expect(skipped).toEqual([]);
   });
 
+  test("a check whose lease passed to another while it skipped is not reported as checked, and logs nothing", async () => {
+    const { service, store, rows, skipped, id } = await following();
+    const skills = store.skills.bind(store);
+    store.skills = async (...args) => {
+      const row = rows.get(id);
+      if (row) row.holder = crypto.randomUUID();
+      return skills(...args);
+    };
+    expect((await service.checkNow(caller(), id)).outcome).toBe("lease_lost");
+    expect(skipped).toEqual([]);
+  });
+
   test("a held-back update that upstream takes back reads the tree that passed again, so its block clears", async () => {
     const { service, state, bundle, registered, id } = await following();
     const passedTree = state.trees[COMMIT_A];

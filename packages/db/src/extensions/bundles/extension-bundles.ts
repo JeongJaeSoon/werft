@@ -414,28 +414,40 @@ async function registerRepositoryVersion(
    * already was raises none. One not yet acknowledged spans on to this
    * version; an acknowledged one gives way.
    */
+  // A notice not yet acknowledged follows every new current version, findings
+  // or not, so an acknowledgement always names the version in use; one that
+  // came back to where it started has nothing left to tell.
   const raiseNotice = async (to: Row) => {
     const gate = basis.gate;
-    if (gate === null || gate.baselineId === null) return;
-    const findings = mergeFindings(gate.warnings, gate.notices);
-    if (findings.length === 0) return;
-    const [from] = await tx
-      .select()
-      .from(extensionBundles)
-      .where(eq(extensionBundles.id, gate.baselineId))
-      .limit(1);
-    if (!from) return;
+    const findings =
+      gate === null || gate.baselineId === null
+        ? []
+        : mergeFindings(gate.warnings, gate.notices);
     const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
     const kept = open !== null && open.acknowledgedAt === null ? open : null;
+    if (kept === null && findings.length === 0) return;
+    let from = kept?.from ?? null;
+    if (from === null && gate?.baselineId) {
+      const [baseline] = await tx
+        .select()
+        .from(extensionBundles)
+        .where(eq(extensionBundles.id, gate.baselineId))
+        .limit(1);
+      from = baseline ? noticePoint(baseline) : null;
+    }
+    if (from === null) return;
     await tx
       .update(skillRepositorySkills)
       .set({
-        notice: noticeJson({
-          at: git.checkedAt,
-          from: kept?.from ?? noticePoint(from),
-          to: noticePoint(to),
-          findings: mergeFindings(kept?.findings ?? [], findings),
-        }),
+        notice:
+          from.versionId === to.id
+            ? null
+            : noticeJson({
+                at: git.checkedAt,
+                from,
+                to: noticePoint(to),
+                findings: mergeFindings(kept?.findings ?? [], findings),
+              }),
         acknowledgedAt: null,
         acknowledgedBy: null,
         updatedAt: DB_NOW,

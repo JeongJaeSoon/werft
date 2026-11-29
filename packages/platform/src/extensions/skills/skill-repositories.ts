@@ -677,6 +677,9 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       }
     }
     if (skipped.length > 0) {
+      // Skipping reads nothing and extends nothing: a check that lost its
+      // lease meanwhile must not report its successor's trees as its own.
+      if (!(await store.extend(workspaceId, id, leaseMs, token))) return false;
       deps.skipped?.({
         workspace_id: workspaceId,
         skill_repository_id: id,

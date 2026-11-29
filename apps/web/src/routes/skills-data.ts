@@ -109,7 +109,8 @@ export function useSkillUpdateCount(): number {
     ...skillRepositoriesQuery(client, manages),
     select: (list) =>
       list.items.reduce(
-        (sum, repository) => sum + repository.attention_count,
+        // An api from before the count answers without it.
+        (sum, repository) => sum + (repository.attention_count ?? 0),
         0,
       ),
   });

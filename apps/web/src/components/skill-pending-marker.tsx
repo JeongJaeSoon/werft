@@ -18,6 +18,7 @@ function NavCount({
       <span
         data-slot="nav-count"
         aria-hidden="true"
+        title={label}
         className="flex items-center gap-1.5 text-caption text-muted-foreground tabular-nums"
       >
         <span className={`size-1.5 rounded-full ${dot}`} />

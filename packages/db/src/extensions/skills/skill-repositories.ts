@@ -1162,7 +1162,10 @@ export function createPostgresSkillRepositoryStore(
           skill.acknowledgedBy,
         );
         if (notice === null) return { outcome: "no_notice" };
-        if (notice.to.versionId !== input.versionId) {
+        // A uuid in any case names the same version.
+        if (
+          notice.to.versionId.toLowerCase() !== input.versionId.toLowerCase()
+        ) {
           return { outcome: "changed" };
         }
         if (notice.acknowledgedAt !== null) return { outcome: "unchanged" };

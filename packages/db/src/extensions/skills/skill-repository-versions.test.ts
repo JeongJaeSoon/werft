@@ -1473,6 +1473,46 @@ describe("an update's notice", () => {
     });
   });
 
+  test("one not acknowledged moves on to an update with nothing to tell, so the earlier version is refused; an id in capitals names the same version", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const moved = (await ws.skill()).notice;
+    expect(moved).toMatchObject({
+      from: { versionId: one.bundle.id, version: 1 },
+      to: { versionId: three.bundle.id, version: 3, commit: COMMIT_C },
+    });
+    expect(moved?.findings.map((finding) => finding.rule)).toEqual(["new_url"]);
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+    expect(await acknowledge(ws, three.bundle.id.toUpperCase())).toEqual({
+      outcome: "acknowledged",
+      receiptId: expect.any(String),
+    });
+    // Acknowledged, an update with nothing to tell raises nothing.
+    const four = await ws.check("See https://a.example/x. Once more.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: expect.any(Date),
+    });
+  });
+
   test("is refused for a skill without one, a removed repository and a member", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
