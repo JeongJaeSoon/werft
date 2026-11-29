@@ -87,8 +87,8 @@ async function send(
 }
 
 /**
- * A response that carries back a secret this request sent is dropped
- * whole: nothing of it is stored, answered or logged (decision 5).
+ * A response that carries back a secret this request sent is dropped whole:
+ * nothing of it is stored, answered or logged.
  */
 function refuseReflection(
   response: OutboundResponse,
@@ -254,7 +254,7 @@ export type Discovery = {
   } | null;
 };
 
-/** Discovery as decision 3 steps 1–4 and 6 lay it out; the client is left for later. */
+/** Discovery; the client is left for later. */
 export async function discover(
   deps: WorkspaceMcpRemoteDeps,
   url: string,
@@ -372,7 +372,7 @@ export async function discover(
   };
 }
 
-/** RFC 7591, as decision 3 step 5 asks: a public client for this one callback. */
+/** RFC 7591: asks for a public client for this one callback. */
 export async function registerClient(
   deps: WorkspaceMcpRemoteDeps,
   pin: WorkspaceMcpOAuthPin,
@@ -511,8 +511,8 @@ async function tokenRequest(
   });
   const body = jsonOf(response.text);
   if (response.status !== 200) {
-    // A refresh token or client secret in an error body would otherwise
-    // reach whoever reads the reason (decision 5).
+    // An error body that echoes a refresh token or client secret is refused
+    // whole, before any part of it is repeated.
     refuseReflection(response, [
       ...sent,
       ...(clientSecret === null ? [] : [clientSecret]),
@@ -665,9 +665,9 @@ function rpcResultOf(
 }
 
 /**
- * initialize, notifications/initialized and tools/list (decision 5), with
- * the credential the agents will use. Names that fail the MCP tool name
- * check, and any past the limit, are counted and left out.
+ * initialize, notifications/initialized and tools/list, with the credential the
+ * agents will use. Of the pages read, names that fail the MCP tool name check,
+ * repeat an earlier name or fall past the limit are counted and left out.
  */
 export async function listTools(
   deps: WorkspaceMcpRemoteDeps,

@@ -111,6 +111,8 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `testing` | 공용 | platform · db |  |
 <!-- domains:end -->
 
+`packages/db/src/schema.ts`의 표마다 주인 도메인 폴더가 하나 있습니다: [표 주인](table-owners.md).
+
 ## `extensions` 안
 
 `extensions` 바로 아래에는 다음 네 폴더와 진입점(`index.ts`, `ports/`)만 둡니다. 세 코드 층(platform, db, route)이 같은 이름을 씁니다.

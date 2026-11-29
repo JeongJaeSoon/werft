@@ -61,10 +61,13 @@ const BUDGET_BYTES: Record<string, number> = {
   // bytes over 155, so they move to 158 and 156. Merged with main's channel
   // report mode and judgment answer filter, ./schemas is 38 bytes over 158,
   // so it moves to 159. The agent's merge switch (94S-2492) put ./forms 14
-  // bytes over 156 on top of that, so it moves to 157. The skill repository
-  // switch and its check results (94S-2587) put ./schemas 643 bytes over 159
-  // and ./forms 231 bytes over 157, so they move to 160 and 158.
-  "./schemas": 160 * 1024,
+  // bytes over 156 on top of that, so it moves to 157. The session detail's
+  // task (its closing rules, estimated close and closed reason) put
+  // ./schemas 213 bytes over 159, so it moves to 160. The skill
+  // repository's switch and its check results, on top of that, put
+  // ./schemas 169 bytes over 160 and ./forms 630 bytes over 157, so they
+  // move to 161 and 158.
+  "./schemas": 161 * 1024,
   "./forms": 158 * 1024,
 };
 

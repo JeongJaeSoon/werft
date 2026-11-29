@@ -6,6 +6,7 @@ import { callerFor, type SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { lockSessionReach } from "./access-control/requester-locks.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -23,7 +24,6 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresSessionReader } from "./sessions/postgres-unit-of-work.ts";
-import { lockSessionReach } from "./sessions/requester-locks.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { createPostgresUsageReader } from "./usage/usage-reader.ts";
 

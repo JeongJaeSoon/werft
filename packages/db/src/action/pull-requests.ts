@@ -17,6 +17,7 @@ import {
   type ScheduleOutcome,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -27,11 +28,7 @@ import {
   sessionOutcomes,
   sessions,
 } from "../schema.ts";
-import {
-  lockPreviewFeed,
-  lockRequester,
-  queueAchievementJudgment,
-} from "../sessions/index.ts";
+import { queueAchievementJudgment } from "../sessions/index.ts";
 
 type Row = typeof pullRequests.$inferSelect;
 

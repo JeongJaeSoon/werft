@@ -2,10 +2,6 @@ import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
 import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import type { Principal, UsageDecision } from "@werft-ai/platform";
 import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
-import {
-  behindPrivateChannel,
-  reachesBeforePublishNow,
-} from "../access-control/index.ts";
 import { lockActorAccount } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -25,6 +21,8 @@ import {
   users,
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
+import { reachesBeforePublishNow } from "./administers.ts";
+import { behindPrivateChannel } from "./session-shares.ts";
 
 // A session create, input or answer is decided by the policy before its
 // write opens, so the write judges the requester and their reach again over

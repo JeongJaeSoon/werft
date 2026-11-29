@@ -23,6 +23,7 @@ import { modelsJa } from "./models.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
 import { sessionListJa } from "./session-list.ts";
+import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
 import { shellJa } from "./shell.ts";
 import { skillsJa } from "./skills.ts";
@@ -421,6 +422,7 @@ export const ja: Record<MessageKey, string> = {
   ...executionLimitsJa,
   ...auditLogJa,
   ...outputsJa,
+  ...sessionTaskJa,
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,

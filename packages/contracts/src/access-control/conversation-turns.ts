@@ -67,10 +67,7 @@ export const conversationTurnRequesterSchema = z.union([
   knownConversationTurnRequesterSchema,
   z
     .object({
-      kind: z
-        .string()
-        .min(1)
-        .refine((kind) => !KNOWN_KINDS.includes(kind)),
+      kind: z.string().refine((kind) => !KNOWN_KINDS.includes(kind)),
     })
     .strict(),
 ]);

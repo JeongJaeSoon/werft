@@ -512,13 +512,23 @@ describe("the decision tools as the control host answers them", () => {
           : { outcome: "refused", reason: "tool_not_allowed" },
       );
     }
-    // A kind it does not know is held to the fewest.
-    const unknown = setup(turnOf({ requester: { kind: "robot", id: "r1" } }));
-    expect(await unknown.decide(ALL[2] as ConversationDecision)).toEqual({
-      outcome: "refused",
-      reason: "tool_not_allowed",
-    });
-    expect(unknown.seen.decisions).toEqual([]);
+    // A kind it does not know, an empty one too, is held to the fewest.
+    for (const kind of ["robot", ""]) {
+      const unknown = setup(turnOf({ requester: { kind, id: "r1" } }));
+      for (const decision of ALL) {
+        const allowed =
+          decision.tool === "reply" || decision.tool === "no_reply";
+        expect(await unknown.decide(decision)).toEqual(
+          allowed
+            ? { outcome: "accepted" }
+            : { outcome: "refused", reason: "tool_not_allowed" },
+        );
+      }
+      expect(unknown.seen.decisions).toMatchObject([
+        { decision: { tool: "reply" } },
+        { decision: { tool: "no_reply" } },
+      ]);
+    }
   });
 
   test("a DM's turn is refused spawn_task by the server, whatever its runtime loaded", async () => {
