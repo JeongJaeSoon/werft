@@ -10,6 +10,7 @@ import {
   encodeCreatedAtCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
+import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -62,6 +63,10 @@ function requesterOf(row: PageRow): ConversationTurnRequester {
     : { kind: row.requester_kind };
 }
 
+// A call an operator resolved costs what its late report said, as the usage
+// reads count it; that report's tokens are not split, so none are added.
+const lateReport = lateReportJoin(sql`cc.id`);
+
 export function createPostgresConversationTurnListStore(
   db: Database,
 ): ConversationTurnListStore {
@@ -103,18 +108,14 @@ export function createPostgresConversationTurnListStore(
                   FILTER (WHERE cc.state = 'settled'), 0) AS input_tokens,
                 COALESCE(sum((cc.usage->>'outputTokens')::bigint)
                   FILTER (WHERE cc.state = 'settled'), 0) AS output_tokens,
-                -- A call an operator resolved costs what its late report
-                -- said, kept on its adjustment, as the usage reads count it;
-                -- that report's tokens are not split, so none are added.
-                COALESCE(sum(COALESCE(cc.cost_usd, ba.reported_cost_usd))
-                  FILTER (WHERE cc.state = 'settled' OR ba.call_id IS NOT NULL),
+                COALESCE(sum(COALESCE(cc.cost_usd, ${lateReport.costUsd}))
+                  FILTER (WHERE cc.state = 'settled' OR ${lateReport.reported}),
                   0)::text AS cost_usd,
                 count(*) FILTER (
                   WHERE cc.state IN ('reserved', 'in_flight', 'resolved')
-                    AND ba.call_id IS NULL
+                    AND NOT ${lateReport.reported}
                 ) AS unpriced_calls
-              FROM conversation_calls cc
-              LEFT JOIN budget_adjustments ba ON ba.call_id = cc.id::text
+              FROM conversation_calls cc ${lateReport.join}
               WHERE cc.conversation_turn_id = ct.id
             ) calls
             LEFT JOIN LATERAL (

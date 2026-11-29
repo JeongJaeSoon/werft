@@ -27,6 +27,7 @@ import {
 } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
+import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementCategories,
@@ -35,7 +36,6 @@ import {
   achievementTypes,
   agentReleases,
   agents,
-  budgetAdjustments,
   checkpointOutputObjects,
   checkpointOutputTotals,
   checkpoints,
@@ -141,10 +141,10 @@ function talkedBy(filter: UsageSummaryFilter): SQL {
 // keeps the figure incomplete, as an open or unreported turn keeps a
 // session's. A released one never ran and is read nowhere (talkInPeriod),
 // so an agent with only those has no row.
-const talkFrom = sql`${conversationCalls}
-  LEFT JOIN ${budgetAdjustments} ON ${budgetAdjustments.callId} = ${conversationCalls.id}::text`;
-const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${budgetAdjustments.reportedCostUsd})`;
-const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND ${budgetAdjustments.callId} IS NULL`;
+const lateReport = lateReportJoin(sql`${conversationCalls.id}`);
+const talkFrom = sql`${conversationCalls} ${lateReport.join}`;
+const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${lateReport.costUsd})`;
+const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND NOT ${lateReport.reported}`;
 
 // Each split of a conversation's cost is one FILTER list over the calls.
 const TALK_BY_CLASS = [
