@@ -198,6 +198,8 @@ fi
 [ -n "$new_control_host" ] || export API_IMAGE="werft-control-host:${project}-new"
 [ -n "$new_egress_proxy" ] || export EGRESS_PROXY_IMAGE="werft-egress-proxy:${project}-new"
 overlay "$root" "$new_control_host" "$new_egress_proxy" "$out/overlay-new.yml"
+# Read whole first: a list cut short would leave a role on its old image.
+new_roles="$(roles "$root")"
 control_hosts=()
 proxies=()
 while read -r role service; do
@@ -205,7 +207,7 @@ while read -r role service; do
     control-host) [ "$service" = migrate ] || control_hosts+=("$service") ;;
     egress-proxy) proxies+=("$service") ;;
   esac
-done < <(roles "$root")
+done <<<"$new_roles"
 # With no service named, `up` would bring up the whole project.
 [ "${#control_hosts[@]}" -gt 0 ] && [ "${#proxies[@]}" -gt 0 ] ||
   { echo "compat: this checkout's stack names no control-host or no proxy service" >&2; exit 1; }
