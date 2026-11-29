@@ -28,7 +28,9 @@ export const agentIdentityStep = z.object({
 
 export {
   githubAppWarnings,
+  RUNTIME_KIND_OF_PROVIDER,
   RUNTIME_KIND_VALUES,
+  RUNTIME_KINDS_WITH_SKILLS,
 } from "@werft-ai/contracts";
 
 export const inviteStep = z.object({

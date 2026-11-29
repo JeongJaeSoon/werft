@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  AgentDetail,
   AgentSkillList,
   PutSkillAttachmentRequest,
   Skill,
@@ -23,6 +24,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
+import { connectionsQuery } from "../../api/queries.ts";
 import { permissionReason, refusalText, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -42,16 +44,17 @@ import {
   skillsQuery,
   versionLabel,
 } from "../skills-data.ts";
+import { takesNoSkills } from "./new-session.tsx";
 
 type Mode = AttachMode;
 type AgentSkill = AgentSkillList["items"][number];
 
 export function AgentSkills({
-  agentId,
+  detail,
   result,
   onOutcome,
 }: {
-  readonly agentId: string;
+  readonly detail: AgentDetail;
   readonly result: ReactNode;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
@@ -60,7 +63,16 @@ export function AgentSkills({
   const cache = useQueryClient();
   const role = useRole();
   const manages = useManagesAgent();
+  const agentId = detail.agent.id;
   const attached = useQuery(agentSkillsQuery(client, agentId));
+  const connections = useQuery(connectionsQuery(client));
+  // The release it runs, or the one waiting to: either refuses a skill.
+  const { applied, draft } = detail.effective_behavior;
+  const unsupported = [applied, draft].some(
+    (behavior) =>
+      behavior !== null &&
+      takesNoSkills(behavior.connection_id, connections.data?.items),
+  );
   const refused = (error: ApiError) => {
     const known = skillRefusalKey(error);
     onOutcome({
@@ -115,6 +127,11 @@ export function AgentSkills({
     <Section title={title} description={t("agentSkills.description")}>
       <div className={SECTION_BODY}>
         {result}
+        {unsupported ? (
+          <Text variant="sub" data-skills="unsupported">
+            {t("agentSkills.engineUnsupported")}
+          </Text>
+        ) : null}
         {attached.data.items.length === 0 ? (
           <Text variant="sub">{t("agentSkills.empty")}</Text>
         ) : (
@@ -124,13 +141,14 @@ export function AgentSkills({
                 key={`${item.scope}:${item.name}`}
                 item={item}
                 removable={manages && item.scope === "agent"}
+                unsupported={unsupported}
                 busy={remove.isPending}
                 onRemove={() => remove.mutate(item.name)}
               />
             ))}
           </RowList>
         )}
-        {manages ? (
+        {manages && !unsupported ? (
           <AttachForm
             agentId={agentId}
             onOutcome={onOutcome}
@@ -143,14 +161,29 @@ export function AgentSkills({
   );
 }
 
+const AVAILABILITY = {
+  hidden: {
+    label: "agentSkills.hidden",
+    note: "agentSkills.hiddenNote",
+    variant: "amber",
+  },
+  withdrawn: {
+    label: "agentSkills.withdrawn",
+    note: "agentSkills.withdrawnNote",
+    variant: "red",
+  },
+} as const;
+
 function SkillRow({
   item,
   removable,
+  unsupported,
   busy,
   onRemove,
 }: {
   readonly item: AgentSkill;
   readonly removable: boolean;
+  readonly unsupported: boolean;
   readonly busy: boolean;
   readonly onRemove: () => void;
 }) {
@@ -161,6 +194,13 @@ function SkillRow({
       : item.follows
         ? `${t("skills.workspace.follows")} · ${versionLabel(t, item.version)}`
         : versionLabel(t, item.version);
+  // A server from before the field says nothing: the skill is offered.
+  const unavailable =
+    item.availability === "hidden" || item.availability === "withdrawn"
+      ? AVAILABILITY[item.availability]
+      : null;
+  // A forbidden row keeps the name out whatever the skill's state.
+  const leftOut = item.mode !== "forbidden";
   return (
     <RowListItem>
       <RowLines>
@@ -181,10 +221,21 @@ function SkillRow({
                 : "agentSkills.fromAgent",
             )}
           </Badge>
+          {unavailable ? (
+            <Badge variant={unavailable.variant}>{t(unavailable.label)}</Badge>
+          ) : null}
+          {unsupported && leftOut ? (
+            <Badge variant="gray">{t("agentSkills.unsupported")}</Badge>
+          ) : null}
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">
           {version}
         </Text>
+        {unavailable && leftOut ? (
+          <Text as="span" variant="meta">
+            {t(unavailable.note)}
+          </Text>
+        ) : null}
         {item.scope === "workspace" ? (
           <Text as="span" variant="meta">
             {t("agentSkills.locked")}

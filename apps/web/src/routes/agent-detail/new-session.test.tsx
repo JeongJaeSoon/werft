@@ -270,6 +270,68 @@ describe("이 에이전트로 새 세션", () => {
     });
   });
 
+  test("스킬을 받지 않는 엔진의 릴리스는 선택 스킬을 내지 않고 그 이유를 보이며 스킬 없이 보낸다", async () => {
+    const server = await released();
+    const { api } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      ...connectionsRoute(server, (items) =>
+        items.map((item) =>
+          item.id === main ? { ...item, kind: "openai_responses" } : item,
+        ),
+      ),
+      [`GET ${PATH}/skills`]: () =>
+        json(200, {
+          items: [
+            {
+              name: "notes",
+              scope: "agent",
+              mode: "optional",
+              follows: false,
+              availability: "ok",
+              version: {
+                id: "9a8b7c6d-0000-4000-8000-000000000001",
+                name: "notes",
+                version: 1,
+                digest: "1".repeat(64),
+                source: "upload",
+                git: null,
+                size_bytes: 512,
+                has_scripts: false,
+                review: "approved",
+                registered_by: null,
+                registered_at: "2026-11-21T03:00:00.000Z",
+                reviewed_by: null,
+                reviewed_at: null,
+                archived_at: null,
+                current: true,
+              },
+            },
+          ],
+        }),
+      "POST /v1/sessions": created,
+    });
+    const { user, dialog } = await openDialog();
+    await within(dialog).findByText(
+      "이 에이전트의 엔진은 스킬을 받지 않습니다. 세션은 스킬 없이 시작합니다.",
+    );
+    expect(within(dialog).queryByRole("switch", { name: "notes 켜기" })).toBe(
+      null,
+    );
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await waitFor(() =>
+      expect(
+        api.calls.find(
+          (call) => call.method === "POST" && call.path === "/v1/sessions",
+        )?.body,
+      ).toEqual({
+        agent_release_id: server.detail().active_release?.id,
+        message: "요약해 줘",
+      }),
+    );
+  });
+
   test("켠 뒤 스킬 목록을 다시 읽지 못해도 켠 스킬을 싣는다", async () => {
     const server = await released();
     let failing = false;

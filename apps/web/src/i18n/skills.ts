@@ -256,6 +256,17 @@ export const skillsKo = {
   "agentSkills.save": "지정",
   "agentSkills.saving": "지정하는 중…",
   "agentSkills.saved": "{name}을(를) 지정했습니다.",
+  "agentSkills.hidden": "관리자가 숨김",
+  "agentSkills.hiddenNote":
+    "관리자가 이 스킬을 숨겼습니다. 새 세션은 이 스킬 없이 시작합니다.",
+  "agentSkills.withdrawn": "회수됨",
+  "agentSkills.withdrawnNote":
+    "이 스킬의 저장소가 제거되었습니다. 새 세션은 이 스킬 없이 시작합니다.",
+  "agentSkills.unsupported": "지원 안 됨",
+  "agentSkills.engineUnsupported":
+    "이 에이전트의 엔진은 스킬을 받지 않습니다. 스킬을 지정할 수 없습니다.",
+  "newSession.skillsEngineUnsupported":
+    "이 에이전트의 엔진은 스킬을 받지 않습니다. 세션은 스킬 없이 시작합니다.",
   "newSession.skills": "선택 스킬",
   "newSession.skillsHint": "켠 스킬만 이 세션에 들어갑니다.",
   "newSession.skillsLimit":
@@ -529,6 +540,17 @@ export const skillsEn = {
   "agentSkills.save": "Attach",
   "agentSkills.saving": "Attaching…",
   "agentSkills.saved": "Attached {name}.",
+  "agentSkills.hidden": "Hidden by an admin",
+  "agentSkills.hiddenNote":
+    "An admin hid this skill. New sessions start without it.",
+  "agentSkills.withdrawn": "Withdrawn",
+  "agentSkills.withdrawnNote":
+    "This skill's repository was removed. New sessions start without it.",
+  "agentSkills.unsupported": "Not supported",
+  "agentSkills.engineUnsupported":
+    "This agent's engine takes no skills, so none can be attached.",
+  "newSession.skillsEngineUnsupported":
+    "This agent's engine takes no skills. The session starts without them.",
   "newSession.skills": "Optional skills",
   "newSession.skillsHint": "Only the skills you turn on go into this session.",
   "newSession.skillsLimit":
@@ -804,6 +826,17 @@ export const skillsJa = {
   "agentSkills.save": "指定",
   "agentSkills.saving": "指定しています…",
   "agentSkills.saved": "{name} を指定しました。",
+  "agentSkills.hidden": "管理者が非表示",
+  "agentSkills.hiddenNote":
+    "管理者がこのスキルを非表示にしました。新しいセッションはこのスキルなしで始まります。",
+  "agentSkills.withdrawn": "回収済み",
+  "agentSkills.withdrawnNote":
+    "このスキルのリポジトリは削除されました。新しいセッションはこのスキルなしで始まります。",
+  "agentSkills.unsupported": "非対応",
+  "agentSkills.engineUnsupported":
+    "このエージェントのエンジンはスキルを受け取りません。スキルは指定できません。",
+  "newSession.skillsEngineUnsupported":
+    "このエージェントのエンジンはスキルを受け取りません。セッションはスキルなしで始まります。",
   "newSession.skills": "任意のスキル",
   "newSession.skillsHint": "オンにしたスキルだけがこのセッションに入ります。",
   "newSession.skillsLimit":
