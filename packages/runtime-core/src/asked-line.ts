@@ -2510,8 +2510,9 @@ function literalOf(word: string, written: string): string | undefined {
  * is left alone. With `hereStrings`, a here-string, which only gives the
  * command its input, is taken out with its word (`git<<<x -c …` as
  * `git -c …`). Undefined when the line reads as it is written, null when a
- * here-string's word is not plain text (a quote, an expansion, an escape)
- * and where the next word starts is not certain.
+ * here-string's word is not plain text (a quote, an expansion, an escape, a
+ * `#` first, an extended glob's `(` after it) or is missing, and where the
+ * next word starts is not certain.
  */
 function shellReading(
   line: string,
@@ -2571,9 +2572,12 @@ function shellReading(
       else open[open.length - 1] = top - 1;
       out += c;
     } else if (hereStrings && line.startsWith("<<<", i)) {
-      // A number glued before it is its descriptor (`git 3<<<x -c …`).
+      // A number or a `{name}` glued before it is its descriptor
+      // (`git 3<<<x -c …`, `egrep {fd}<<<x -r x`).
       const word = /[^\s;&|()<>`]*$/.exec(out.slice(-256))?.[0] ?? "";
-      if (/^\d+$/.test(word)) out = out.slice(0, out.length - word.length);
+      if (/^(\d+|\{\w+\})$/.test(word)) {
+        out = out.slice(0, out.length - word.length);
+      }
       const operand = /^[ \t]*([^\s;&|()<>]*)/.exec(line.slice(i + 3));
       const text = operand?.[1] ?? "";
       const end = i + 3 + (operand?.[0].length ?? 0);
@@ -2627,7 +2631,9 @@ const COMMAND_ENDS = /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/;
  * bash and zsh read `&>` as a redirect; sh ends the command at the `&` and
  * runs the words after the target as a command of their own (`ls &>/dev/null
  * sudo ls`). Which shell runs the line is not known, so a tool or a command
- * run as another user named after it goes to a person.
+ * run as another user named after it goes to a person: up to the end of the
+ * command after a plain target, and up to the end of the line after a target
+ * that is not plain text.
  */
 function runAfterAmpersand(command: string): string | null {
   const text = withoutCatBodies(withoutHeredocBodies(command));

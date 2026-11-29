@@ -1748,6 +1748,8 @@ const WIDE: [string, string, string | null][] = [
     "git <<<x -c core.pager=sh log",
     "git <<< x -c core.pager=sh log",
     "git 3<<<x -c core.pager=sh log",
+    "git {fd}<<<x -c core.pager=sh log",
+    "cat notes/sample.txt | git<<<x -c core.pager=sh log",
     "ionice git<<<x -c core.pager=sh log",
     "flock notes/l git <<<x -c core.pager=sh log",
     'echo "$(git <<<x -c core.pager=sh log)"',
@@ -1764,6 +1766,8 @@ const WIDE: [string, string, string | null][] = [
     "egrep -r x <<<x",
     "flock run0 egrep <<<x -r x",
     "ionice -c sudoedit egrep -r <<<x x",
+    "egrep {fd}<<<x -r x",
+    "egrep {fd}<<< x -r x",
   ].map((line): [string, string, string] => [line, line, "a tree the line"]),
   ...["sudo", "sudoedit", "doas", "su", "pkexec", "runuser", "run0"].flatMap(
     (name): [string, string, string][] =>
@@ -1773,6 +1777,17 @@ const WIDE: [string, string, string | null][] = [
         `<<<x env -S'${name} ls'`,
       ].map((line) => [line, line, "a command run as another user"]),
   ),
+  ...[
+    "$'run0'<<<x ls",
+    "$'run0' <<<x ls",
+    "$'run0' ls<<<x",
+    "$'sudoedit'<<<x notes/a.txt",
+    "$'sudoedit' notes/a.txt<<<x",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a command run as another user",
+  ]),
   [
     "a here-string before a $ quote",
     "cat <<<word; $'cd' -",
