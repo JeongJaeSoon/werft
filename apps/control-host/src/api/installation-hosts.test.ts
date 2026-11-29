@@ -3462,6 +3462,15 @@ describe("what a call reads on its way is known, though the list stops short of 
     }
   });
 
+  test("a direct answer is known past an entry in it that is no address", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      direct: [async () => ["not an address", "93.184.216.77"]],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("93.184.216.77");
+  });
+
   test("an address only the second read of the interfaces held is known", async () => {
     let reads = 0;
     const { hosts, keys } = await knownBy({
