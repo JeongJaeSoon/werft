@@ -2004,6 +2004,54 @@ describe("a component on a network its name does not answer for", () => {
       expect(seen[0]).toEqual(["172.30.0.26"]);
     });
 
+    test("what one throws is told to the call that asked it, and to no call beside it; a null is told to none", async () => {
+      const refused = new Error("refused");
+      let release = () => {};
+      let calls = 0;
+      const hosts = createInstallationHosts({
+        ...base,
+        direct: [
+          async () => {
+            calls += 1;
+            // The first call's read fails late; the second's, begun
+            // meanwhile, reads.
+            if (calls === 1) {
+              await new Promise<void>((resolve) => {
+                release = resolve;
+              });
+              throw refused;
+            }
+            return calls === 3 ? null : ["10.244.46.5"];
+          },
+        ],
+      });
+      const told: [string, unknown][] = [];
+      const watch = (who: string) => ({
+        failed: (error: unknown) => {
+          told.push([who, error]);
+        },
+      });
+      const first = hosts(watch("first"));
+      while (calls === 0) await Promise.resolve();
+      expect(await hosts(watch("second"))).toContain("10.244.46.5");
+      release();
+      expect(await first).toBeNull();
+      expect(told).toEqual([["first", refused]]);
+      expect(await hosts(watch("third"))).toBeNull();
+      expect(told).toEqual([["first", refused]]);
+      // One that watches for nothing, or whose watcher throws, has no list
+      // all the same.
+      calls = 0;
+      const again = hosts({
+        failed: () => {
+          throw new Error("the watcher's own");
+        },
+      });
+      while (calls === 0) await Promise.resolve();
+      release();
+      expect(await again).toBeNull();
+    });
+
     describe("while they are awaited, a call beside this one may see what this one has not", () => {
       // The first call's reader waits to be released; a later call's
       // answers at once.
@@ -2109,6 +2157,47 @@ describe("a component on a network its name does not answer for", () => {
         expect(await hosts()).toBeNull();
         release();
         expect(await first).toBeNull();
+      });
+
+      test("this process's interfaces read as something that is no address, on that last read alone: no list", async () => {
+        let interfaces: () => string[] = () => ["172.30.0.10"];
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          interfaces: () => interfaces(),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        interfaces = () => ["172.30.0.10", "not an address"];
+        release();
+        expect(await first).toBeNull();
+      });
+
+      test("this process takes an address and a reporting name answers a call beside this one with it: its own address needs no report, and the call that waited has its list", async () => {
+        const answers = fresh();
+        let interfaces = ["172.30.0.10"];
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          names: ["postgres"],
+          components: ["api", "egress-proxy", "postgres"],
+          reporting: ["api", "egress-proxy"],
+          interfaces: () => interfaces,
+          lookup: async (host) =>
+            host === "api"
+              ? interfaces.map((address) => ({ address, family: 4 }))
+              : lookupOf(answers)(host),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        interfaces = ["172.30.0.10", "10.244.46.10"];
+        expect(await hosts()).toContain("10.244.46.10");
+        release();
+        expect(sorted(await first)).toEqual(
+          [...BASE, "api", "10.244.46.5", "10.244.46.10"].sort(),
+        );
       });
 
       test("this process takes an address: it is in the list of the call that waited; its interfaces cannot be read: no list", async () => {

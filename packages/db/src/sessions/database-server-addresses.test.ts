@@ -90,9 +90,34 @@ describe("fibTrieLocalAddresses", () => {
       fibTrieLocalAddresses(long.slice(0, SERVER_FILE_LIMIT)),
     ).toThrow("cut");
   });
+
+  test("a local route for a whole range, other than loopback's, is a failure: the host answers for addresses that cannot be listed", () => {
+    // The control: loopback's own range is in every capture, and reads.
+    expect(FIB_ONE).toContain("/8 host LOCAL");
+    const ranged = `${FIB_ONE}Id 100:\n     |-- 10.9.0.0\n        /16 host LOCAL\n`;
+    expect(() => fibTrieLocalAddresses(ranged)).toThrow("a local range");
+    // The same table with that range as one address reads.
+    expect(
+      fibTrieLocalAddresses(ranged.replace("/16 host LOCAL", "/32 host LOCAL")),
+    ).toContain("10.9.0.0");
+  });
 });
 
 describe("ifInet6Addresses", () => {
+  test("the cut is counted in bytes, as the database counts it: text shorter in characters than the limit is still a failure", () => {
+    // An interface name of three-byte characters.
+    const line = `fe80000000000000dcf6cffffecbc301 02 40 20 80 ${"网".repeat(8)}\n`;
+    // The control: one such line reads.
+    expect(ifInet6Addresses(line)).toEqual([
+      "fe80:0000:0000:0000:dcf6:cfff:fecb:c301",
+    ]);
+    const long = line.repeat(
+      Math.ceil(SERVER_FILE_LIMIT / Buffer.byteLength(line, "utf8")),
+    );
+    expect(long.length).toBeLessThan(SERVER_FILE_LIMIT);
+    expect(() => ifInet6Addresses(long)).toThrow("cut");
+  });
+
   test("every address, link-local, global and loopback, each once", () => {
     expect(ifInet6Addresses(INET6_THREE).sort()).toEqual([
       "0000:0000:0000:0000:0000:0000:0000:0001",

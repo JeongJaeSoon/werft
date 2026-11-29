@@ -225,6 +225,8 @@ export function createInstallationHosts(deps: {
    * report holds), and an address a name first answered with meanwhile
    * leaves no list: a call beside this one may have seen it while they were
    * awaited.
+   * What one throws is told to `failed` of the call that asked it, and to
+   * no other call.
    * `answersOf` is what a name answered this call with, as keys. Null,
    * what to ask cannot be told, and neither can the list; left out, nothing
    * is asked.
@@ -240,7 +242,9 @@ export function createInstallationHosts(deps: {
   now?: () => number;
   /** Told once each time a name stops answering, with why. */
   unanswered?: (host: string, reason: string) => void;
-}): () => Promise<readonly string[] | null> {
+}): (watch?: {
+  failed?: (error: unknown) => void;
+}) => Promise<readonly string[] | null> {
   const lookup = deps.lookup ?? freshLookup;
   const now = deps.now ?? (() => performance.now());
   const interfaces =
@@ -368,7 +372,10 @@ export function createInstallationHosts(deps: {
   }
 
   /** The list for a call whose first question is `first`. */
-  async function list(first: number): Promise<readonly string[] | null> {
+  async function list(
+    first: number,
+    failed: ((error: unknown) => void) | undefined,
+  ): Promise<readonly string[] | null> {
     if (components === null || reporting === null || deps.direct === null) {
       return null;
     }
@@ -461,7 +468,12 @@ export function createInstallationHosts(deps: {
       asks.map(async (ask) => {
         try {
           return await ask({ answersOf });
-        } catch {
+        } catch (error) {
+          try {
+            failed?.(error);
+          } catch {
+            // Whoever watches does not decide the list.
+          }
           return null;
         }
       }),
@@ -502,11 +514,14 @@ export function createInstallationHosts(deps: {
   // The first question of each call still running: an answer to a question
   // older than all of them is weighed by none, and let go.
   const calls = new Set<{ first: number }>();
-  return async () => {
+  return async (watch?: { failed?: (error: unknown) => void }) => {
     const call = { first: questions + 1 };
     calls.add(call);
     try {
-      return await list(call.first);
+      return await list(
+        call.first,
+        typeof watch?.failed === "function" ? watch.failed : undefined,
+      );
     } finally {
       calls.delete(call);
       const oldest = Math.min(...[...calls].map(({ first }) => first));

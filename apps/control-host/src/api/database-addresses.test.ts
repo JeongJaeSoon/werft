@@ -124,41 +124,19 @@ describe("createDatabaseAddresses", () => {
       return ["127.0.0.1", "172.30.0.5", "10.244.46.5"];
     });
     expect(await addresses.read()).toHaveLength(3);
-    expect(addresses.problem()).toBeNull();
     for (const [error, problem] of [
       [new DatabaseServerAddressesError("refused"), "refused"],
       [new DatabaseServerAddressesError("unreadable"), "unreadable"],
       [new Error("connection terminated"), "unreadable"],
     ] as const) {
       fail = error;
-      expect(await addresses.read()).toBeNull();
-      expect(addresses.problem()).toBe(problem);
+      // Thrown to the call that asked, saying how; never an older answer.
+      const thrown = await addresses.read().catch((caught) => caught);
+      expect(thrown).toBeInstanceOf(DatabaseServerAddressesError);
+      expect((thrown as DatabaseServerAddressesError).problem).toBe(problem);
     }
     fail = null;
     expect(await addresses.read()).toHaveLength(3);
-    expect(addresses.problem()).toBeNull();
-  });
-
-  test("a failure from before a call began is not that call's: only a read that failed since is its problem", async () => {
-    let fail: Error | null = new DatabaseServerAddressesError("refused");
-    const { addresses } = setup(async () => {
-      if (fail !== null) throw fail;
-      return ["127.0.0.1"];
-    });
-    const first = addresses.failures();
-    expect(await addresses.read()).toBeNull();
-    expect(addresses.problem(first)).toBe("refused");
-    // A call that begins now and never reads: the older failure is not its.
-    const second = addresses.failures();
-    expect(addresses.problem(second)).toBeNull();
-    // One that reads and fails again has it.
-    fail = new Error("connection terminated");
-    expect(await addresses.read()).toBeNull();
-    expect(addresses.problem(second)).toBe("unreadable");
-    // A read beside it that succeeds leaves nothing to tell.
-    fail = null;
-    expect(await addresses.read()).toEqual(["127.0.0.1"]);
-    expect(addresses.problem(second)).toBeNull();
   });
 
   test("the addresses are told when first read and whenever they differ, in whatever order they came; a failure once each time it starts or changes", async () => {
@@ -178,19 +156,20 @@ describe("createDatabaseAddresses", () => {
     expect(changed[1]).toEqual(["10.244.46.5", "127.0.0.1", "172.30.0.5"]);
 
     const held = now;
+    const fails = () => addresses.read().catch(() => {});
     now = new DatabaseServerAddressesError("refused");
-    await addresses.read();
-    await addresses.read();
+    await fails();
+    await fails();
     expect(failed).toEqual(["refused"]);
     now = new DatabaseServerAddressesError("unreadable");
-    await addresses.read();
+    await fails();
     expect(failed).toEqual(["refused", "unreadable"]);
     // Read again as before: no change to tell, and the next failure is told.
     now = held;
     await addresses.read();
     expect(changed).toHaveLength(2);
     now = new DatabaseServerAddressesError("unreadable");
-    await addresses.read();
+    await fails();
     expect(failed).toEqual(["refused", "unreadable", "unreadable"]);
   });
 });

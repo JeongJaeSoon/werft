@@ -105,35 +105,39 @@ describe("connectionNetworkCheck", () => {
 
   test("a private endpoint refused for hosts that cannot be told carries why, where something says; nothing is asked for one that is judged", async () => {
     let asked = 0;
-    const order: string[] = [];
-    const why = (cause: "database_function_refused" | null) => () => {
-      order.push("watch");
-      return () => {
+    const refused = new Error("refused");
+    const why =
+      (cause: "database_function_refused" | null) => (error: unknown) => {
         asked += 1;
-        order.push("why");
+        expect(error).toBe(refused);
         return cause;
       };
+    // Hosts that cannot be told because something asked for this call threw.
+    const failing = async (watch?: { failed?: (error: unknown) => void }) => {
+      watch?.failed?.(refused);
+      return null;
     };
     const blind = (cause: "database_function_refused" | null) =>
-      connectionNetworkCheck(
-        async () => {
-          order.push("hosts");
-          return null;
-        },
-        lookup,
-        why(cause),
-      );
+      connectionNetworkCheck(failing, lookup, why(cause));
     expect(
       await blind("database_function_refused")("http://llm.corp:4000"),
     ).toEqual({
       problem: "installation_hosts_unavailable",
       cause: "database_function_refused",
     });
-    // The watch begins before the hosts it is asked about are asked for.
-    expect(order.slice(-3)).toEqual(["watch", "hosts", "why"]);
     expect(await blind(null)("http://llm.corp:4000")).toEqual({
       problem: "installation_hosts_unavailable",
     });
+    expect(asked).toBe(2);
+    // Hosts that cannot be told with nothing thrown for this call: what
+    // another call was told is none of this one's, and nothing is asked.
+    expect(
+      await connectionNetworkCheck(
+        own(null),
+        lookup,
+        why("database_function_refused"),
+      )("http://llm.corp:4000"),
+    ).toEqual({ problem: "installation_hosts_unavailable" });
     expect(asked).toBe(2);
     // A public endpoint is judged without the hosts, whatever went wrong.
     expect(

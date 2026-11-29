@@ -35,22 +35,16 @@ export function databaseComponent(
  * each call: read anew every time, with nothing kept for a read that
  * fails. `changed` is told the addresses whenever they differ from the
  * last ones read, the first time too; `failed` once each time reading
- * starts to fail, or fails another way. `problem` is what the last read
- * found wrong, for the refusal that follows it, and null after one that
- * read; given the `failures` counted before a call, null as well unless a
- * read has failed since, so a call that asked for nothing is not told of an
- * older failure.
+ * starts to fail, or fails another way. A read that fails throws a
+ * `DatabaseServerAddressesError` saying how, for the call that asked.
  */
 export function createDatabaseAddresses(deps: {
   read: () => Promise<readonly string[]>;
   changed: (addresses: readonly string[]) => void;
   failed: (problem: DatabaseServerAddressesProblem) => void;
 }): {
-  read: () => Promise<readonly string[] | null>;
-  failures: () => number;
-  problem: (since?: number) => DatabaseServerAddressesProblem | null;
+  read: () => Promise<readonly string[]>;
 } {
-  let failures = 0;
   let last: string | null = null;
   let problem: DatabaseServerAddressesProblem | null = null;
   return {
@@ -65,8 +59,7 @@ export function createDatabaseAddresses(deps: {
             : "unreadable";
         if (found !== problem) deps.failed(found);
         problem = found;
-        failures += 1;
-        return null;
+        throw new DatabaseServerAddressesError(found);
       }
       problem = null;
       const sorted = [...new Set(addresses)].sort();
@@ -75,7 +68,5 @@ export function createDatabaseAddresses(deps: {
       last = spelled;
       return addresses;
     },
-    failures: () => failures,
-    problem: (since = -1) => (failures > since ? problem : null),
   };
 }

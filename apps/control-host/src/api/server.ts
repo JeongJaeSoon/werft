@@ -97,6 +97,7 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
+  DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
   forgetComponentAddresses,
@@ -1224,15 +1225,11 @@ setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 const connectionNetwork = connectionNetworkCheck(
   installationHosts,
   undefined,
-  () => {
-    const before = databaseAddresses?.failures() ?? 0;
-    return () => {
-      const problem = databaseAddresses?.problem(before) ?? null;
-      if (problem === null) return null;
-      return problem === "refused"
-        ? "database_function_refused"
-        : "database_addresses_unreadable";
-    };
+  (error) => {
+    if (!(error instanceof DatabaseServerAddressesError)) return null;
+    return error.problem === "refused"
+      ? "database_function_refused"
+      : "database_addresses_unreadable";
   },
 );
 /** The installation's own hosts as keys; null while they cannot be told. */

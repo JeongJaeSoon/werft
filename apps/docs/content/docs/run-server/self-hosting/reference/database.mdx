@@ -54,7 +54,7 @@ migration이 함수 `installation_database_network_files()`를 만든다. `DATAB
 
 함수는 인자를 받지 않고 DB 서버의 `/proc/net/fib_trie`와 `/proc/net/if_inet6` 두 파일만 읽는다. 부른 role이 아니라 함수 주인의 권한으로 돌고(`SECURITY DEFINER`), `search_path`는 `pg_catalog, pg_temp`로 고정돼 있다. `PUBLIC`은 실행할 수 없다.
 
-함수의 주인은 migration을 돌린 role이다. 이 role이 superuser이거나 `pg_read_server_files`를 받았어야 함수가 파일을 읽는다. Compose의 기본 구성은 superuser로 migrate하므로 할 일이 없다. 권한을 줄인 role로 migrate했다면 함수가 거절되며, 다음 둘 중 하나로 푼다. migration은 이것을 스스로 고치지 않는다.
+함수의 주인은 migration을 돌린 role이다. 이 role이 superuser이거나 `pg_read_server_files`를 받았어야 함수가 파일을 읽는다. Compose의 기본 구성은 superuser로 migrate하므로 할 일이 없다. 서버 파일을 읽을 권한이 없는 role(superuser가 아니고 `pg_read_server_files`도 받지 않은 role)로 migrate했다면 함수가 거절되며, 다음 둘 중 하나로 푼다. migration은 이것을 스스로 고치지 않는다.
 
 첫째, migrate role에 `pg_read_server_files`를 준다(`GRANT pg_read_server_files TO werft_migrate;`). 이 권한은 그 role이 DB 서버의 파일을 읽게 하는 넓은 권한이다.
 
@@ -64,4 +64,4 @@ API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권
 
 `werft_migrate`, `werft_api`, `postgres`는 예시 이름이다. 자기 설치의 role 이름으로 바꾼다.
 
-함수가 거절되거나 답을 읽지 못하는 동안에는 내부 네트워크 MCP 서버와 모델 연결의 등록·discover·호출만 503(`installation_hosts_unavailable`)으로 거절된다. 답의 문구가 까닭(함수가 거절됨, 또는 DB 서버의 주소를 읽지 못함)을 알리고, API 로그에 경고가 한 줄 남는다. 공개 주소로 가는 연결과 MCP 서버는 그대로 돈다. 이 함수를 만드는 migration을 적용하기 전의 DB에 새 API가 붙어 있는 동안에도 같고, migrate가 끝나면 풀린다. API는 기동할 때 DB 서버의 주소를 읽는지와 그 까닭을 로그 한 줄로 알린다.
+함수가 거절되거나 답을 읽지 못하는 동안에는 내부 네트워크 MCP 서버와 모델 연결만 닫힌다. 새 등록과 discover는 503 `installation_hosts_unavailable`로 거절되고, 답의 문구가 까닭(함수가 거절됨, 또는 DB 서버의 주소를 읽지 못함)을 알린다. 이미 등록된 내부 네트워크 서버와 연결로는 요청을 보내지 않는다. control-host가 직접 보내는 요청은 닿지 못한 것으로 답하고, 세션의 사설 표시 grant는 나가지 않는다. 읽기가 실패하기 시작하면 API 로그에 경고가 남는다. 공개 주소로 가는 연결과 MCP 서버는 그대로 돈다. DB 서버가 loopback 밖의 주소 범위 전체에 답하도록 설정돼 있으면(범위 단위의 local route) 주소를 하나씩 셀 수 없으므로 읽기 실패로 본다. 이 함수를 만드는 migration을 적용하기 전의 DB에 새 API가 붙어 있는 동안에도 같고, migrate가 끝나면 풀린다. API는 기동할 때 DB 서버의 주소를 읽는지와 그 까닭을 로그 한 줄로 알린다.

@@ -36,7 +36,10 @@ const ROUTE = /^ +\/(\d+) (\S+) (\S+)$/;
 
 /** `text`'s lines, less the empty one a final newline leaves. */
 function linesOf(text: string): string[] {
-  if (text.length >= SERVER_FILE_LIMIT) throw new Error("the file was cut");
+  // Counted as the database counts it, in bytes.
+  if (Buffer.byteLength(text, "utf8") >= SERVER_FILE_LIMIT) {
+    throw new Error("the file was cut");
+  }
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();
   return lines;
@@ -45,8 +48,9 @@ function linesOf(text: string): string[] {
 /**
  * The IPv4 addresses a host holds, out of its `/proc/net/fib_trie`: each
  * leaf with a `/32 host LOCAL` route, loopback among them. Every line has
- * to be one the kernel prints; text of any other shape, or with no such
- * address at all, throws, and nothing is taken from the part that read.
+ * to be one the kernel prints; text of any other shape, with no such
+ * address at all, or with a local route for a whole range outside
+ * loopback's, throws, and nothing is taken from the part that read.
  */
 export function fibTrieLocalAddresses(text: string): string[] {
   const local = new Set<string>();
@@ -73,9 +77,11 @@ export function fibTrieLocalAddresses(text: string): string[] {
     }
     const route = ROUTE.exec(line);
     if (route === null || leaf === null) throw new Error("an unknown line");
-    if (route[1] === "32" && route[2] === "host" && route[3] === "LOCAL") {
-      local.add(leaf);
-    }
+    if (route[3] !== "LOCAL") continue;
+    if (route[1] === "32" && route[2] === "host") local.add(leaf);
+    // A range the host answers for whole, other than loopback's: its
+    // addresses cannot be listed one by one.
+    else if (!leaf.startsWith("127.")) throw new Error("a local range");
   }
   if (local.size === 0) throw new Error("no local address");
   return [...local];

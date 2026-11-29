@@ -59,7 +59,7 @@ migrationが関数 `installation_database_network_files()` を作ります。`DA
 
 関数は引数を取らず、DBサーバーの `/proc/net/fib_trie` と `/proc/net/if_inet6` の二つのファイルだけを読みます。呼び出したroleではなく関数の所有者の権限で動き（`SECURITY DEFINER`）、`search_path` は `pg_catalog, pg_temp` に固定されています。`PUBLIC` は実行できません。
 
-関数の所有者はmigrationを実行したroleです。このroleがsuperuserであるか `pg_read_server_files` を持っている場合にだけ、関数はファイルを読めます。Composeの既定構成はsuperuserでmigrateするので、することはありません。権限を絞ったroleでmigrateした場合は関数が拒否されるので、次のどちらかで解消してください。migrationはこれを自分では直しません。
+関数の所有者はmigrationを実行したroleです。このroleがsuperuserであるか `pg_read_server_files` を持っている場合にだけ、関数はファイルを読めます。Composeの既定構成はsuperuserでmigrateするので、することはありません。サーバーのファイルを読む権限のないrole（superuserではなく、`pg_read_server_files` も持たないrole）でmigrateした場合は関数が拒否されるので、次のどちらかで解消してください。migrationはこれを自分では直しません。
 
 一つ目: migrate roleに `pg_read_server_files` を与えます（`GRANT pg_read_server_files TO werft_migrate;`）。この権限は、そのroleにDBサーバーのファイルを読ませる広い権限です。
 
@@ -69,4 +69,4 @@ APIが関数の所有者と別のroleでDBに接続するなら、そのroleに�
 
 `werft_migrate`、`werft_api`、`postgres` は例の名前です。自分のインストールのrole名に置き換えてください。
 
-関数が拒否されるか答えを読めない間は、内部ネットワークのMCPサーバーとモデル接続の登録・discover・呼び出しだけが503（`installation_hosts_unavailable`）で拒否されます。応答の文言が理由（関数が拒否された、またはDBサーバーのアドレスを読めなかった）を示し、APIのログに警告が1行残ります。公開アドレスへの接続とMCPサーバーはそのまま動きます。この関数を作るmigrationを適用する前のDBに新しいAPIが接続している間も同じで、migrateが終われば解消します。APIは起動時に、DBサーバーのアドレスを読むかどうかとその理由をログ1行で示します。
+関数が拒否されるか答えを読めない間は、内部ネットワークのMCPサーバーとモデル接続だけが閉じます。新しい登録とdiscoverは503 `installation_hosts_unavailable` で拒否され、応答の文言が理由（関数が拒否された、またはDBサーバーのアドレスを読めなかった）を示します。登録済みの内部ネットワークのサーバーと接続には要求を送りません。control-hostが直接送る要求は到達できなかったものとして答え、セッションの私設の印が付いたgrantは発行されません。読み取りが失敗し始めると、APIのログに警告が残ります。公開アドレスへの接続とMCPサーバーはそのまま動きます。DBサーバーがloopback以外のアドレス範囲全体に応答するよう設定されている場合（範囲単位のlocal route）は、アドレスを一つずつ数えられないため、読み取り失敗として扱います。この関数を作るmigrationを適用する前のDBに新しいAPIが接続している間も同じで、migrateが終われば解消します。APIは起動時に、DBサーバーのアドレスを読むかどうかとその理由をログ1行で示します。
