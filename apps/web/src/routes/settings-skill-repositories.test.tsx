@@ -4005,3 +4005,92 @@ describe("제거 화면에 보인 거절과 닫힌 대화상자", () => {
     expect(document.activeElement === title).toBe(true);
   });
 });
+
+describe("제거와 복구를 지난 결과와 초점", () => {
+  const REMOVED_REFUSAL =
+    "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+  const removedOr = (state: SkillRepositoryView["state"]) =>
+    state === "removed" ? { state, removed_by: USER_ID, removed_at: AT } : {};
+
+  test("마지막 알림의 확인함이 제거로 거절되고 저장소가 되살아나 있으면 초점은 페이지 제목으로 간다", async () => {
+    let skills: SkillRepositorySkillView[] = [noticed(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () => {
+        // Removed and added again: every skill starts off, with no notice.
+        skills = [skill(1, "pdf")];
+        return apiError(400, "BAD_REQUEST", "removed", false, {
+          reason_code: "repository_removed",
+        });
+      },
+    });
+    const user = await setupUser();
+    (await screen.findByRole("button", { name: "pdf 알림 확인함" })).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "업데이트 알림" }) === null,
+      ).toBe(true),
+    );
+    const title = screen.getByRole("heading", { level: 1 });
+    await waitFor(() => expect(document.activeElement === title).toBe(true));
+  });
+
+  test.each([
+    [
+      "스위치",
+      "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+      async (user: Awaited<ReturnType<typeof setupUser>>) => {
+        await user.click(await toggle("pdf"));
+        await user.click(
+          within(await dialog()).getByRole("button", { name: "끄기" }),
+        );
+      },
+    ],
+    [
+      "지금 확인",
+      "확인이 끝났습니다. 결과: 목록을 읽음",
+      async (user: Awaited<ReturnType<typeof setupUser>>) => {
+        await user.click(
+          await screen.findByRole("button", { name: "지금 확인" }),
+        );
+      },
+    ],
+  ] as const)(
+    "%s의 결과는 저장소가 밖에서 제거됐다 되살아난 뒤 다시 보이지 않는다",
+    async (_what, said, act_) => {
+      let state: SkillRepositoryView["state"] = "active";
+      let skills = [on(1, "pdf")];
+      const { services } = renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, detail(skills, removedOr(state))),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+          skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
+          return json(200, {
+            ...detail(skills),
+            receipt_id: RECEIPT_ID,
+            check: null,
+          });
+        },
+        [`POST ${ONE}/check`]: () =>
+          json(200, { ...detail(skills), outcome: "checked" }),
+      });
+      const user = await setupUser();
+      await act_(user);
+      expect(await screen.findByText(said)).toBeDefined();
+      state = "removed";
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      expect(await screen.findByText("제거됨")).toBeDefined();
+      state = "active";
+      skills = [skill(1, "pdf")];
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await waitFor(() =>
+        expect(screen.queryByText("제거됨") === null).toBe(true),
+      );
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.queryByText(said) === null).toBe(true);
+    },
+  );
+});

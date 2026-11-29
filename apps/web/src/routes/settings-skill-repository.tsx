@@ -203,10 +203,15 @@ function Repository({
   const [said, setSaid] = useState<Said | null>(null);
   // That the repository was removed stays said: a check or a ref change
   // that answers after it has nothing to add.
+  // Read removed, an answer to a call from before has nothing to say over
+  // it, nor once the repository is back.
+  const readRemoved = useRef(false);
   const say = useCallback(
     (outcome: Outcome | null) =>
       setSaid((now) =>
-        now?.removal ? now : outcome && { outcome, removal: false },
+        now?.removal || readRemoved.current
+          ? now
+          : outcome && { outcome, removal: false },
       ),
     [],
   );
@@ -264,12 +269,18 @@ function Repository({
     // Once for a pair of numbers: a list that answers the same again is not
     // asked a third time.
     const pair = `${attention}/${listed}`;
-    if (askedPair.current === pair) return;
+    const queryKey = skillRepositoriesKey(client);
+    // Out since this render: its answer is weighed when it lands.
+    if (
+      askedPair.current === pair ||
+      cache.isFetching({ queryKey, exact: true })
+    )
+      return;
     askedPair.current = pair;
-    void cache.invalidateQueries({
-      queryKey: skillRepositoriesKey(client),
-      exact: true,
-    });
+    void cache.invalidateQueries(
+      { queryKey, exact: true },
+      { cancelRefetch: false },
+    );
   }, [refused, listFetching, attention, listed, cache, client]);
   const state = detail.data?.repository.state;
   // Read active after it was told, the removal this page told of is over:
@@ -281,6 +292,10 @@ function Repository({
     if (state !== "active" || readAt === 0) return;
     setSaid((now) => (now?.removal && now.settled ? removalOver(now) : now));
   }, [state, readAt]);
+  readRemoved.current = state === "removed";
+  useEffect(() => {
+    if (state === "removed") setSaid((now) => (now?.removal ? now : null));
+  }, [state]);
   // Removed, the page shows it as soon as it is said.
   const unshown = state === "removed" && said?.removal && !said.shown;
   useEffect(() => {
@@ -457,6 +472,7 @@ function Repository({
           <RepositoryNotices
             repository={repository}
             skills={skills}
+            titleRef={titleRef}
             onRemoved={sayRemoved}
           />
         )}
@@ -898,11 +914,11 @@ function RepositorySkills({
         // still called removed here.
         const said = flipOutcome(t, answer, skill, enabled);
         if (answer.repository.state === "removed") onRemoved(said);
-        else setOutcome(said);
+        else if (!removedNow.current) setOutcome(said);
       },
       onRefused: (text, error, { enabled, seen }) => {
         if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
-        else setOutcome({ kind: "error", text });
+        else if (!removedNow.current) setOutcome({ kind: "error", text });
         if (enabled && unanswered(error)) onLeft(seen);
       },
       onEnd: ({ skill }) => {
@@ -918,8 +934,13 @@ function RepositorySkills({
     },
   );
   const removed = repository.state === "removed";
+  // Brought back, what was said before the removal is not said again.
+  const removedNow = useRef(removed);
+  removedNow.current = removed;
   useEffect(() => {
-    if (removed) setAsking(null);
+    if (!removed) return;
+    setAsking(null);
+    setOutcome(null);
   }, [removed]);
   // The library's name for each version: a skill switched off or withdrawn
   // is not there, and a directory whose SKILL.md was renamed keeps its
@@ -956,8 +977,14 @@ function RepositorySkills({
   const libraryFetching = libraryRead.isFetching;
   useEffect(() => {
     if (libraryFetching || unseen === "" || askedFor.current === unseen) return;
+    const queryKey = skillsKey(client);
+    // Out since this render: its answer is weighed when it lands.
+    if (cache.isFetching({ queryKey, exact: true })) return;
     askedFor.current = unseen;
-    void cache.invalidateQueries({ queryKey: skillsKey(client), exact: true });
+    void cache.invalidateQueries(
+      { queryKey, exact: true },
+      { cancelRefetch: false },
+    );
   }, [libraryFetching, unseen, cache, client]);
   // Likewise a directory the last count did not have.
   const uncounted =
@@ -974,11 +1001,13 @@ function RepositorySkills({
   const countedFor = useRef("");
   useEffect(() => {
     if (uncounted === "" || countedFor.current === uncounted) return;
+    const queryKey = skillRepositoryUsageKey(client, repository.id);
+    if (cache.isFetching({ queryKey, exact: true })) return;
     countedFor.current = uncounted;
-    void cache.invalidateQueries({
-      queryKey: skillRepositoryUsageKey(client, repository.id),
-      exact: true,
-    });
+    void cache.invalidateQueries(
+      { queryKey, exact: true },
+      { cancelRefetch: false },
+    );
   }, [uncounted, cache, client, repository.id]);
   const seen = lastSyncAt(repository);
   const sectionId = useId();
@@ -1376,10 +1405,12 @@ const compareUrl = (notice: SkillRepositoryNoticeView) =>
 function RepositoryNotices({
   repository,
   skills,
+  titleRef,
   onRemoved,
 }: {
   readonly repository: SkillRepositoryView;
   readonly skills: SkillRepositoryDetail["skills"];
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome) => void;
 }) {
@@ -1449,13 +1480,20 @@ function RepositoryNotices({
   }, [handOff, gone, sectionId]);
   // What was said stays when the last notice goes, and the focus with it;
   // so does the section while one is sent, whichever lands first.
-  if (
-    shown === 0 &&
-    outcome === null &&
-    handOff === null &&
-    !acknowledge.isPending
-  )
-    return null;
+  const visible =
+    shown > 0 || outcome !== null || handOff !== null || acknowledge.isPending;
+  // Gone with nothing said here, as when the page says why: the focus it
+  // held goes to the title.
+  const wasVisible = useRef(visible);
+  useEffect(() => {
+    const before = wasVisible.current;
+    wasVisible.current = visible;
+    if (!before || visible) return;
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body || !focused.isConnected)
+      titleRef.current?.focus();
+  }, [visible, titleRef]);
+  if (!visible) return null;
   return (
     <SettingsSection
       id={sectionId}
