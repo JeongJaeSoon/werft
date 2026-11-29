@@ -65,6 +65,7 @@ import {
   noticeFindingText,
   openNotice,
   REPOSITORY_WAIT,
+  refusedAsRemoved,
   repositoryRefusalText,
   type SkillRepositoryId,
   STATUS_BADGE,
@@ -177,6 +178,15 @@ function Repository({
       ),
     [],
   );
+  // A call refused because the repository went meanwhile is said with the
+  // removal, which is all the page shows once it reads it gone.
+  const sayRemoved = useCallback(
+    (outcome: Outcome) =>
+      setSaid((now) =>
+        now?.removal ? now : { outcome, removal: true, at: Date.now() },
+      ),
+    [],
+  );
   const detail = useQuery({
     ...skillRepositoryQuery(client, repositoryId),
     refetchInterval: (query) => {
@@ -196,32 +206,45 @@ function Repository({
   // behind: a check that ends after its call's answer changes the count.
   // The list is only watched here; the menus are what read it.
   const attention = detail.data?.repository.attention_count;
-  const listed = useQuery({
+  const listRead = useQuery({
     ...skillRepositoriesQuery(client, false),
     select: (list) =>
       list.items.find((item) => item.id === repositoryId)?.attention_count,
-  }).data;
+  });
+  const listed = listRead.data;
+  const listFetching = listRead.isFetching;
   const refused = isApiError(detail.error, "FORBIDDEN");
   const usage = useQuery({
     ...skillRepositoryUsageQuery(client, repositoryId),
     enabled: !refused,
   });
+  const askedPair = useRef("");
   useEffect(() => {
-    if (refused || attention === undefined || listed === undefined) return;
+    // After a read in flight, not over it: a write waits on that one.
+    if (refused || listFetching) return;
+    if (attention === undefined || listed === undefined) return;
+    if (listed === attention) {
+      askedPair.current = "";
+      return;
+    }
     // Once for a pair of numbers: a list that answers the same again is not
     // asked a third time.
-    if (listed !== attention)
-      void cache.invalidateQueries({
-        queryKey: skillRepositoriesKey(client),
-        exact: true,
-      });
-  }, [refused, attention, listed, cache, client]);
+    const pair = `${attention}/${listed}`;
+    if (askedPair.current === pair) return;
+    askedPair.current = pair;
+    void cache.invalidateQueries({
+      queryKey: skillRepositoriesKey(client),
+      exact: true,
+    });
+  }, [refused, listFetching, attention, listed, cache, client]);
   const state = detail.data?.repository.state;
-  // Brought back, the removal this page told of is over: what comes next
-  // speaks again.
+  // Read active after it was told, the removal this page told of is over:
+  // what comes next speaks again.
+  const readAt = detail.dataUpdatedAt;
   useEffect(() => {
-    if (state === "active") setSaid((now) => (now?.removal ? null : now));
-  }, [state]);
+    if (state === "active")
+      setSaid((now) => (now?.removal && (now.at ?? 0) < readAt ? null : now));
+  }, [state, readAt]);
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;
   const syncResult = sync?.result ?? null;
@@ -345,6 +368,7 @@ function Repository({
           said && (removed ? said.removal : !said.removal) ? said.outcome : null
         }
         onOutcome={say}
+        onRemoved={sayRemoved}
         onRead={() => setWaiting(reading(waitMs))}
         onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
         usage={usage}
@@ -353,11 +377,16 @@ function Repository({
         repository={repository}
         skills={skills}
         usage={usage}
+        onRemoved={sayRemoved}
         onRead={() => setWaiting(reading(waitMs))}
         onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
       />
       {removed ? null : (
-        <RepositoryNotices repository={repository} skills={skills} />
+        <RepositoryNotices
+          repository={repository}
+          skills={skills}
+          onRemoved={sayRemoved}
+        />
       )}
       {removed ? null : (
         <RemoveRepository
@@ -470,6 +499,7 @@ function RepositoryInfo({
   readAt,
   outcome,
   onOutcome,
+  onRemoved,
   onRead,
   onLeft,
   usage,
@@ -478,6 +508,8 @@ function RepositoryInfo({
   readonly readAt: number;
   readonly outcome: Outcome | null;
   readonly onOutcome: (outcome: Outcome | null) => void;
+  /** What the page says once it reads the repository removed. */
+  readonly onRemoved: (outcome: Outcome) => void;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null) => void;
   readonly usage: Usage;
@@ -518,7 +550,8 @@ function RepositoryInfo({
         });
       },
       onRefused: (text, error, seen) => {
-        onOutcome({ kind: "error", text });
+        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        else onOutcome({ kind: "error", text });
         if (unanswered(error)) onLeft(seen);
       },
     },
@@ -546,6 +579,12 @@ function RepositoryInfo({
         });
       },
       onRefused: (text, error, { seen }) => {
+        // The removal closes the dialog, and what it said with it.
+        if (refusedAsRemoved(error)) {
+          setChanging(false);
+          onRemoved({ kind: "error", text });
+          return;
+        }
         if (!unanswered(error)) {
           setRefError(text);
           return;
@@ -727,12 +766,15 @@ function RepositorySkills({
   repository,
   skills,
   usage,
+  onRemoved,
   onRead,
   onLeft,
 }: {
   readonly repository: SkillRepositoryView;
   readonly skills: SkillRepositoryDetail["skills"];
   readonly usage: Usage;
+  /** What the page says once it reads the repository removed. */
+  readonly onRemoved: (outcome: Outcome) => void;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null) => void;
 }) {
@@ -769,10 +811,13 @@ function RepositorySkills({
         // to write: no row says that one is running.
         const row = answer.skills.find((item) => item.id === skill.id);
         if (unwritten(answer.check) && row && !isChecking(row)) onLeft(seen);
-        setOutcome(flipOutcome(t, answer, skill, enabled));
+        const said = flipOutcome(t, answer, skill, enabled);
+        setOutcome(said);
+        if (answer.repository.state === "removed") onRemoved(said);
       },
       onRefused: (text, error, { enabled, seen }) => {
         setOutcome({ kind: "error", text });
+        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
         if (enabled && unanswered(error)) onLeft(seen);
       },
       onEnd: ({ skill }) => {
@@ -851,12 +896,15 @@ function RepositorySkills({
     });
   }, [uncounted, cache, client, repository.id]);
   const seen = lastSyncAt(repository);
+  const sectionId = useId();
   // Rows that read one name, or none, are told apart by their directory.
   const named = new Map<string, number>();
   for (const { name } of skills)
     if (name !== null) named.set(name, (named.get(name) ?? 0) + 1);
   return (
     <SettingsSection
+      id={sectionId}
+      tabIndex={-1}
       title={t("skills.repos.skills.title")}
       description={t("skills.repos.skills.description")}
     >
@@ -950,6 +998,8 @@ function RepositorySkills({
             : "skills.repos.offDialog.confirm",
         )}
         cancelLabel={t("common.cancel")}
+        // A switch its write locked cannot take the keyboard back.
+        fallbackFocus={() => document.getElementById(sectionId)}
         busy={asking !== null && busy.has(asking.skill.id)}
         onConfirm={() => {
           if (asking)
@@ -1216,9 +1266,12 @@ const compareUrl = (notice: SkillRepositoryNoticeView) =>
 function RepositoryNotices({
   repository,
   skills,
+  onRemoved,
 }: {
   readonly repository: SkillRepositoryView;
   readonly skills: SkillRepositoryDetail["skills"];
+  /** What the page says once it reads the repository removed. */
+  readonly onRemoved: (outcome: Outcome) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -1262,7 +1315,11 @@ function RepositoryNotices({
             { name: skill.name ?? skill.path },
           ),
         }),
-      onRefused: (text) => setOutcome({ kind: "error", text }),
+      onRefused: (text, error) => {
+        setOutcome({ kind: "error", text });
+        // This section goes with the repository; the page says it on.
+        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+      },
     },
   );
   const shown = open.length;

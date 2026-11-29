@@ -47,6 +47,11 @@ export interface ConfirmDialogProps {
   /** Extra controls between the consequence and the buttons. */
   readonly children?: ReactNode | undefined;
   readonly className?: string | undefined;
+  /**
+   * Where the keyboard goes when the opener cannot take it back: gone from
+   * the page, or disabled by what the dialog did.
+   */
+  readonly fallbackFocus?: (() => HTMLElement | null) | undefined;
 }
 
 export function ConfirmDialog({
@@ -65,6 +70,7 @@ export function ConfirmDialog({
   role = "dialog",
   children,
   className,
+  fallbackFocus,
 }: ConfirmDialogProps): JSX.Element {
   /*
    * Who to give the keyboard back to. Radix restores focus to `Dialog.Trigger`,
@@ -128,11 +134,15 @@ export function ConfirmDialog({
         data-busy={busy || undefined}
         onCloseAutoFocus={(event) => {
           const opener = openerRef.current ?? openerAtMount;
+          const target =
+            opener?.isConnected && !opener.matches(":disabled")
+              ? opener
+              : (fallbackFocus?.() ?? null);
           // Gone from the page — the screen that owned it was torn down with
           // the dialog. Nothing to return to, so leave Radix's fallback.
-          if (!opener?.isConnected) return;
+          if (!target?.isConnected) return;
           event.preventDefault();
-          opener.focus();
+          target.focus();
         }}
       >
         <DialogTitle className="werft-dialog__title leading-[inherit]">

@@ -410,6 +410,11 @@ export const unanswered = (error: ApiError) =>
   error.code === "INTERNAL_ERROR" ||
   error.code === "NETWORK_ERROR";
 
+/** Refused because the repository was removed meanwhile. */
+export const refusedAsRemoved = (error: ApiError) =>
+  (error.details as { reason_code?: unknown } | null)?.reason_code ===
+  "repository_removed";
+
 /** A refused repository call in this screen's words, by its `reason_code`. */
 export function repositoryRefusalText(
   t: Translate,
