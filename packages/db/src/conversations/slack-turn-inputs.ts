@@ -26,7 +26,7 @@ import { lockSessionForSources, recordSourceInput } from "./turn-sources.ts";
 /**
  * Throws when Slack deleted a post a turn carries, taking its mark lock as
  * the head's own check does: the turn is undone, and the head, looked at
- * again, leaves the post out (94S-2536).
+ * again, leaves the post out.
  */
 export async function refuseDeletedCarried(
   tx: Database,
@@ -55,8 +55,8 @@ export async function refuseDeletedCarried(
 }
 
 /**
- * The posts a mention's turn carries beside its own (94S-2536), taken in the
- * turn's transaction: a mention among them engaged by the turn as a reply, so
+ * The posts a mention's turn carries beside its own, taken in the turn's
+ * transaction: a mention among them engaged by the turn as a reply, so
  * its other event finds it taken and the turn's readers keep the mention it
  * was written for; each inbox row ended with it. A try again moves them from
  * the try it follows: a turn that ended moves none. Something another turn
@@ -162,8 +162,7 @@ export async function takeSlackTurnInput(
     input.channelId,
     (input.carried ?? []).map((post) => post.ts),
   );
-  // The rest of a bound thread's replies taken as this one turn (94S-2536),
-  // each under its own poster, all in the order they were posted, so the
+  // The rest of a bound thread's replies taken as this one turn, each under its own poster, all in the order they were posted, so the
   // topic numbers them so. Each inbox row ends with the turn: a row another
   // claim holds, or one ended since, undoes the turn, and the head looks
   // again.

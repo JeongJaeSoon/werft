@@ -1438,8 +1438,9 @@ describe("startCredentialProxy", () => {
     const auth = authorizer(() =>
       Response.json({
         conversation_call_id: "call-1",
-        // As the API grants a conversation call on a connection registered
-        // as private: unmarked, so the operator's lists hold it.
+        // As an API from before the mark granted a conversation call on a
+        // connection registered as private: unmarked, the operator's lists
+        // holding it.
         upstream: {
           url: "http://model.internal:4000",
           headers: [["x-api-key", PROVIDER_KEY]],
@@ -1464,6 +1465,46 @@ describe("startCredentialProxy", () => {
     });
     expect(response.status).toBe(403);
     expect(looked).toEqual([]);
+  });
+
+  test("a conversation call marked private is held to the grant's deny list: a model host that answers with a component's address is never dialled", async () => {
+    const looked: string[] = [];
+    const lines: string[] = [];
+    const auth = authorizer(() =>
+      Response.json({
+        conversation_call_id: "call-1",
+        // As the API grants a conversation call or a turn's call on a
+        // connection registered as private, to a proxy that reads the mark.
+        upstream: {
+          url: "http://model.internal:4000",
+          headers: [["x-api-key", PROVIDER_KEY]],
+          allow: "private",
+          deny: ["api", "172.20.0.3"],
+        },
+        request_limits: {
+          path: "/v1/messages",
+          model: "m-call",
+          max_tokens: 64,
+          max_request_bytes: 80,
+        },
+      }),
+    );
+    const server = proxy(auth.url, 1, {
+      // The grant's list alone holds the address off.
+      selfAddresses: () => [],
+      logger: createProxyLogger("debug", (line) => lines.push(line)),
+      resolve: async (host) => {
+        looked.push(host);
+        return ["172.20.0.3"];
+      },
+    });
+    const response = await messages(server.port, {
+      path: "/provider/v1/messages",
+      body: '{"model":"m-call","max_tokens":64,"messages":[]}',
+    });
+    expect(response.status).toBe(403);
+    expect(looked).toEqual(["model.internal"]);
+    expect(lines.join("\n")).toContain("172.20.0.3 is the installation's own");
   });
 
   test("a conversation call the provider answered with an error is reported unbilled before its caller hears", async () => {
@@ -5450,6 +5491,49 @@ describe("startCredentialProxy", () => {
           ["fd00:0:0:0:0:0:0:7"],
           ["10.0.0.5", "10.0.0.7"],
         ]) {
+          addresses = answer;
+          lines.length = 0;
+          expect([
+            answer,
+            (await call(server.port, TOOLS_CALL)).status,
+          ]).toEqual([answer, 403]);
+          expect(lines.join("\n")).toContain("is the installation's own");
+        }
+      });
+
+      test("Werft's own components on the grant's deny list are never dialled, by name or by an address another name moves to", async () => {
+        // As the API hands it over: each component's name and addresses.
+        const deny = [
+          "egress-proxy",
+          "172.20.0.6",
+          "slack",
+          "172.20.0.8",
+          "ap-werft-proxy-pods",
+          "10.244.1.6",
+        ];
+        let url = "";
+        let addresses: string[] = [];
+        const { server, looked, lines } = marked(
+          () => grantOf(url, { allow: "private", deny }),
+          async () => addresses,
+        );
+        for (const named of [
+          "http://egress-proxy:3128/mcp",
+          "http://EGRESS-PROXY.:3129/mcp",
+          "http://slack:3000/mcp",
+          "http://ap-werft-proxy-pods:3129/mcp",
+          "http://172.20.0.6:3129/mcp",
+        ]) {
+          url = named;
+          expect([named, (await call(server.port, TOOLS_CALL)).status]).toEqual(
+            [named, 403],
+          );
+        }
+        expect(looked).toEqual([]);
+        // Registered while it answered outside, called once it answers with
+        // a component's address.
+        url = `http://${INSIDE}:4000/mcp`;
+        for (const answer of [["172.20.0.6"], ["10.244.1.6"], ["172.20.0.8"]]) {
           addresses = answer;
           lines.length = 0;
           expect([

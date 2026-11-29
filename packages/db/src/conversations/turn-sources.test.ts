@@ -6,6 +6,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { queuePushFollowUps } from "../action/push-follow-ups.ts";
+import { createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   deletedSources,
@@ -14,7 +15,6 @@ import {
   turns,
   workspaces,
 } from "../schema.ts";
-import { createPostgresSessionUnitOfWork } from "../sessions/postgres-unit-of-work.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import {
   createPostgresSlackSourceMarkStore,

@@ -26,6 +26,10 @@ services:
     command: [bun, scripts/dev/hot-restart.ts, apps/control-host, --, bun, run, apps/control-host/src/main.ts, api]
     environment:
       DEV_STOP_GRACE_MS: "5000"
+      # compose.core.yml's list with the two services off here marked as
+      # ones that may be absent, as Docker's DNS may answer not implemented
+      # for a name no container holds.
+      INSTALLATION_COMPONENT_HOSTS: api,egress-proxy,postgres,migrate?,worker?,conversation-runtime?,scheduler,reconciler,maintenance?,slack?
     volumes: *source
 
   scheduler:

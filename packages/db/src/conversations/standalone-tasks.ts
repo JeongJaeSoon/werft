@@ -115,3 +115,43 @@ export async function syncHandOffClosing(
   );
   return { filled: filled.length, cleared: cleared.length };
 }
+/**
+ * Whether the conversation turn that hands an input on has ended other than
+ * handed: such a turn hands nothing on (v1-b/E4).
+ */
+export async function handOffTurnEnded(
+  tx: Database,
+  conversationTurnId: string,
+): Promise<boolean> {
+  return (
+    rowsOf<{ ended: boolean }>(
+      await tx.execute(sql`
+              SELECT task_effect IS NOT NULL AND task_effect <> 'routed' AS ended
+              FROM conversation_turns
+              WHERE id = ${conversationTurnId}::uuid`),
+    )[0]?.ended === true
+  );
+}
+
+/**
+ * The input a task session's first turn took its Slack message as, for the
+ * task's request (G6): read after that input is taken.
+ */
+export async function taskRequestInput(
+  tx: Database,
+  input: {
+    agentReleaseId: string;
+    message: { team_id: string; channel_id: string; ts: string };
+  },
+): Promise<string | undefined> {
+  const [taken] = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT i.id FROM conversation_inputs i
+      JOIN agent_releases r ON r.agent_id = i.agent_id
+      WHERE r.id = ${input.agentReleaseId}
+        AND i.slack_team_id = ${input.message.team_id}
+        AND i.slack_channel_id = ${input.message.channel_id}
+        AND i.slack_ts = ${input.message.ts}`),
+  );
+  return taken?.id;
+}

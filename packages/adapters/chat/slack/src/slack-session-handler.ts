@@ -53,6 +53,7 @@ import {
   type SessionService,
   SessionServiceError,
   type SessionStop,
+  type StoredSourceSet,
   storedSourceSet,
   type TableHandling,
   unaskedTurnText,
@@ -162,9 +163,9 @@ function lifecycleStopOf(
 }
 
 /**
- * The line a post gets in the thread of work that is stopped or paused
- * (94S-2520), by why it is: a stop a person asked for says how to go on, a
- * pause says why and where it is lifted. The one place its words are chosen.
+ * The line a post gets in the thread of work that is stopped or paused, by
+ * why it is: a stop a person asked for says how to go on, a pause says why
+ * and where it is lifted. The one place its words are chosen.
  */
 function stoppedWorkNotice(stopped: StoppedWork): SlackNoticeMessage {
   if (stopped.admission === "stopped" || stopped.admission === "stopping") {
@@ -189,7 +190,7 @@ function stoppedWorkLocale(stopped: StoppedWork): { locale?: UserLocale } {
 }
 
 /**
- * What a post in the thread of stopped or paused work comes to (94S-2520);
+ * What a post in the thread of stopped or paused work comes to;
  * none is a turn but a `resume` that takes. `resume`: the session's resume is
  * asked for whoever called, and one it refuses (no right to control it,
  * nothing to restore) is `tell_alone`. The one place the branches are.
@@ -248,7 +249,7 @@ function slackTsBefore(a: string, b: string): boolean {
 
 /**
  * A turn's text with the replies a stop left unheard under it, by the unasked
- * turn's rule (U1): for reference only, in a data block, oldest first, as many
+ * turn's rule: for reference only, in a data block, oldest first, as many
  * as the message holds, each under who wrote it and when (its Slack ts, in
  * UTC), so whoever reads the turn can tell when a reply was written. `kept`:
  * how many went in.
@@ -299,7 +300,7 @@ function closedNotice(cancelled: number) {
 /** At most this many posts behind a reply are read for its work's one turn. */
 export const SLACK_TASK_REPLY_BATCH_MAX = 20;
 
-/** A post of a bound thread's replies taken as one turn of its work (94S-2536). */
+/** A post of a bound thread's replies taken as one turn of its work. */
 type BatchPost = {
   ts: string;
   slackUserId: string;
@@ -334,7 +335,30 @@ function carriedInput(
 }
 
 /**
- * The one message of a bound thread's replies taken together (94S-2536):
+ * The posts the turn carries beside its own, as direct sources of the turn:
+ * one deleted in Slack stops the work and hides the turn's text, as its own
+ * post's delete does. They are the replies taken together with it and the
+ * replies a stop left unheard (`attached`), each once.
+ */
+function carriedSourcesOf(
+  batch: CarriedBatch | undefined,
+  attached: readonly string[],
+  place: { teamId: string; channelId: string },
+): StoredSourceSet | null {
+  const together = (batch?.posts ?? [])
+    .filter((post) => post !== batch?.lead)
+    .map((post) => post.ts);
+  return storedSourceSet({
+    direct: [...new Set([...together, ...attached])].map((ts) =>
+      placeSource({ ...place, ts }),
+    ),
+    inherited: [],
+    overflow: false,
+  });
+}
+
+/**
+ * The one message of a bound thread's replies taken together:
  * each post in order under its poster, the requests apart from the context.
  */
 export function slackBatchMessage(
@@ -456,7 +480,7 @@ export function createSlackSessionHandler(
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
 
   // `carried`: the replies a bound thread's head took as one turn, this
-  // event the lead of them under the head's claim (94S-2536).
+  // event the lead of them under the head's claim.
   const run = async (
     claim: SurfaceInboundClaim,
     raw: unknown,
@@ -640,7 +664,7 @@ export function createSlackSessionHandler(
     let editedText: string | undefined;
     // A reply its hold for its work's judgment sent to that work's session.
     let heldReply = false;
-    // The replies this event's turn takes with its own (94S-2536).
+    // The replies this event's turn takes with its own.
     let batch: CarriedBatch | undefined = carried;
 
     /**
@@ -722,11 +746,11 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * The replies behind this one that its work's turn takes with it
-     * (94S-2536), each held and judged on its own as this one is. While this
-     * one waits (`pull`), the ones that came meanwhile are held; once it
-     * is judged, only those held so far go with it, and later ones are the
-     * next turn's. `waiting`: one of them is still judged.
+     * The replies behind this one that its work's turn takes with it, each
+     * held and judged on its own as this one is. While this one waits
+     * (`pull`), the ones that came meanwhile are held; once it is judged,
+     * only those held so far go with it, and later ones are the next turn's.
+     * `waiting`: one of them is still judged.
      */
     const repliesBehind = async (
       topicId: ConversationTopicId,
@@ -801,7 +825,7 @@ export function createSlackSessionHandler(
     /**
      * Who asks of the replies taken together: the first request by a person
      * the thread's session lets submit leads the turn, under its own
-     * decision (94S-2536). A request by anyone else is context. Null when no
+     * decision. A request by anyone else is context. Null when no
      * one may ask.
      */
     const leadOf = async (
@@ -914,7 +938,7 @@ export function createSlackSessionHandler(
         deps.logger.info("Slack reply answered by an unasked turn", ids);
         return null;
       }
-      // Taken into another reply's turn of its work (94S-2536).
+      // Taken into another reply's turn of its work.
       if (
         await deps.boundReplies.takenByTurn({
           agentId: agent.agentId,
@@ -957,7 +981,7 @@ export function createSlackSessionHandler(
       // A wait of none: work going on takes its replies as before.
       if (work === "open" && waitMs === 0 && !held) return "current_path";
       // Work stopped or paused takes no reply, so M1 is asked of none not
-      // held already: the current path ends it (94S-2520).
+      // held already: the current path ends it.
       if (
         work === "open" &&
         !held &&
@@ -1351,11 +1375,11 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * The posts behind this mention in its thread that its one turn takes
-     * (94S-2536): those a link's close released with it, in the order they
-     * came. Another person's mention is a request when the person may ask,
-     * decided as this one was; a reply the agent would judge in the thread
-     * is context. Stops at the first post that is neither. Null when none.
+     * The posts behind this mention in its thread that its one turn takes:
+     * those a link's close released with it, in the order they came. Another
+     * person's mention is a request when the person may ask, decided as this
+     * one was; a reply the agent would judge in the thread is context. Stops
+     * at the first post that is neither. Null when none.
      */
     const mentionsBehind = async (
       own: string,
@@ -1770,7 +1794,7 @@ export function createSlackSessionHandler(
 
     /**
      * A mention of stopped work by someone who may control its session
-     * resumes it (94S-2520): the session's own resume judges the right and
+     * resumes it: the session's own resume judges the right and
      * the state. True once the resume is accepted; the mention's turn is
      * another transaction after it, and may still be refused or put off.
      * False when the resume is refused: no right, or nothing to restore.
@@ -1820,7 +1844,7 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * A post in the thread of work that is stopped or paused (94S-2520): no
+     * A post in the thread of work that is stopped or paused: no
      * turn is made of it. An unmentioned reply has a line enqueued for its
      * thread, once a stop; whoever calls the agent has one enqueued for them
      * alone, each time, unless the work is stopped and they may control it:
@@ -1934,7 +1958,7 @@ export function createSlackSessionHandler(
 
     /**
      * The replies the work's stops left unheard, for the next turn it takes
-     * from the thread (94S-2520): a person's unmentioned replies the agent
+     * from the thread: a person's unmentioned replies the agent
      * may hear, from the earliest the lines said since its last turn were
      * marked with (`holdFrom`) up to this post, oldest first, of at most
      * SLACK_HELD_REPLY_MAX posts read. Read from Slack as they are now: one
@@ -2614,7 +2638,7 @@ export function createSlackSessionHandler(
     }
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
-      // together are one turn (94S-2536 Q3). Elsewhere each is its own.
+      // together are one turn. Elsewhere each is its own.
       const released =
         (
           await deps.sessionLinks.closedSessions(
@@ -2667,7 +2691,7 @@ export function createSlackSessionHandler(
       await waitOutClosedWork(found, sessionId);
     }
     // Work stopped or paused: no turn, and a line enqueued, unless this
-    // mention resumes it and goes on to ask for its turn (94S-2520).
+    // mention resumes it and goes on to ask for its turn.
     if (
       found !== null &&
       sessionId !== null &&
@@ -2820,7 +2844,7 @@ export function createSlackSessionHandler(
             ...(await replyJudgment()),
             ...taken,
             // Each reply a stop left unheard is the turn's input under its
-            // poster, as a carried post that is context (94S-2536).
+            // poster, as a carried post that is context.
             ...(sent.kept === 0
               ? {}
               : {
@@ -2837,22 +2861,12 @@ export function createSlackSessionHandler(
                   ],
                 }),
           },
-          // And a source of the turn as its own post is: one deleted in
-          // Slack later hides the turn's text, and stops the work while it
-          // is open.
-          ...(attached.length === 0
+          ...(batch === undefined && attached.length === 0
             ? {}
             : {
-                carriedSources: storedSourceSet({
-                  direct: attached.map((ts) =>
-                    placeSource({
-                      teamId: claim.teamId,
-                      channelId: event.channel,
-                      ts,
-                    }),
-                  ),
-                  inherited: [],
-                  overflow: false,
+                carriedSources: carriedSourcesOf(batch, attached, {
+                  teamId: claim.teamId,
+                  channelId: event.channel,
                 }),
               }),
         });
@@ -2915,12 +2929,31 @@ export function createSlackSessionHandler(
           `the Slack post has its turn already: ${event.ts}`,
         );
       }
-      // A reply behind the claim's own that led its turn, deleted since it
-      // was read: the claim's reply is looked at again without it.
-      if (error.code === "SOURCE_DELETED" && carried !== undefined) {
-        throw new CarriedInboundChanged(
-          `the Slack post leading a turn was deleted: ${event.ts}`,
+      // A post of the batch, deleted since it was read (the one leading the
+      // turn, or one it carries, which the turn holds among its sources): the
+      // claim's reply is looked at again without it. So is one no longer
+      // among the rows behind it (ended, or past the limit behind a post that
+      // came late): the next look builds the batch from the rows then behind
+      // it, and an ended or deleted row is left out. Another deleted source,
+      // such as the thread's first message, ends it as below: looking again
+      // would meet the same refusal every time.
+      if (error.code === "SOURCE_DELETED" && batch !== undefined) {
+        const behind = new Map(
+          (await deps.inbox.followers(claim, SLACK_TASK_REPLY_BATCH_MAX)).map(
+            (row) => [row.id, row.deleted],
+          ),
         );
+        if (
+          batch.posts.some(
+            (post) =>
+              post.inboundEventId !== null &&
+              behind.get(post.inboundEventId) !== false,
+          )
+        ) {
+          throw new CarriedInboundChanged(
+            `a Slack post of the turn was deleted: ${event.ts}`,
+          );
+        }
       }
       // A reply the turn carries for reference was deleted since Slack gave
       // it: looked at again, it is left out by its mark.

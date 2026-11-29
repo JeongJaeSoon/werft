@@ -8,23 +8,24 @@ import { Api, e2eStack } from "../e2e/client.ts";
 /**
  * One stage of the upgrade tests/compat/run.sh walks a stack through.
  * Session A lives
- * through all three; what a stage learned for the next is kept in
+ * through all four; what a stage learned for the next is kept in
  * COMPAT_STATE.
  *
  *   1  the old release: A's turn 1 completes and is checkpointed
  *   2  the new schema under the old control-host: A's turn 2 completes and
  *      is checkpointed, then A is paused and its worker goes away
- *   3  the new control-host and its proxy settings with the old worker and
- *      proxy images: a new session B completes turn 1 on the old worker,
- *      and A resumes on a new old worker whose turn 3 sees turns 1 and 2
- *      in its history
+ *   3  the new proxy under the old control-host: a new session P completes
+ *      turn 1 on the old worker
+ *   4  the new control-host and the new proxy with the old worker image: a
+ *      new session B completes turn 1 on the old worker, and A resumes on a
+ *      new old worker whose turn 3 sees turns 1 and 2 in its history
  */
 const stage = process.env.COMPAT_STAGE;
 const statePath = process.env.COMPAT_STATE;
 const oldWorker = process.env.COMPAT_OLD_WORKER;
-if (!statePath || !oldWorker || !["1", "2", "3"].includes(stage ?? "")) {
+if (!statePath || !oldWorker || !["1", "2", "3", "4"].includes(stage ?? "")) {
   throw new Error(
-    "COMPAT_STAGE (1-3), COMPAT_STATE and COMPAT_OLD_WORKER are set by tests/compat/run.sh",
+    "COMPAT_STAGE (1-4), COMPAT_STATE and COMPAT_OLD_WORKER are set by tests/compat/run.sh",
   );
 }
 
@@ -101,6 +102,22 @@ async function checkpointedTurn(
   );
 }
 
+/** A new session whose first turn completes on a worker of the old image. */
+async function firstTurnOnOldWorker(name: string): Promise<void> {
+  const script = scriptId(name);
+  const created = await api.createSession(
+    engine.prompt({ id: script, commands: [], final: script }),
+    undefined,
+    engine.repositoryId,
+  );
+  expect(created.status).toBe(201);
+  const sessionId = created.body.session_id;
+  expect((await api.settledTurn(sessionId, "1")).status).toBe("completed");
+  const [worker] = await workers(sessionId);
+  expect(worker).toBeDefined();
+  expect(await imageOf(worker?.id ?? "")).toBe(await oldWorkerImageId());
+}
+
 describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
   if (stage === "1") {
     test(
@@ -147,7 +164,7 @@ describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
           "is paused",
           (s) => s.admission_state === "paused",
         );
-        // The resume in stage 3 must start a worker of its own.
+        // The resume in stage 4 must start a worker of its own.
         const deadline = Date.now() + 120_000;
         while ((await workers(state.sessionA)).some((w) => w.running)) {
           if (Date.now() > deadline) {
@@ -169,21 +186,16 @@ describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
 
   if (stage === "3") {
     test(
+      "the old control-host completes a new session's first turn through the new proxy",
+      () => firstTurnOnOldWorker("compat-p"),
+      TIMEOUT,
+    );
+  }
+
+  if (stage === "4") {
+    test(
       "the new control-host completes a new session's first turn on the old worker",
-      async () => {
-        const script = scriptId("compat-b");
-        const created = await api.createSession(
-          engine.prompt({ id: script, commands: [], final: script }),
-          undefined,
-          engine.repositoryId,
-        );
-        expect(created.status).toBe(201);
-        const sessionB = created.body.session_id;
-        expect((await api.settledTurn(sessionB, "1")).status).toBe("completed");
-        const [worker] = await workers(sessionB);
-        expect(worker).toBeDefined();
-        expect(await imageOf(worker?.id ?? "")).toBe(await oldWorkerImageId());
-      },
+      () => firstTurnOnOldWorker("compat-b"),
       TIMEOUT,
     );
 

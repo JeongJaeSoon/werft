@@ -299,8 +299,8 @@ export type ConversationMentionTurnInput = Omit<
   retryOf?: ConversationTurnId;
   /**
    * Posts behind the mention in its thread, released with it and taken into
-   * its one turn (94S-2536): the mentions among them are engaged by this
-   * turn, and their inbox rows end with it. A try again carries none.
+   * its one turn: the mentions among them are engaged by this turn, and
+   * their inbox rows end with it. A try again carries none.
    */
   carried?: {
     /** Every post it carries; the mentions among them. */

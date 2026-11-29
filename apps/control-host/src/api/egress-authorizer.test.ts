@@ -1861,7 +1861,16 @@ describe("egress authorizer: the private mark's feature", () => {
           };
         }) as never,
         authorizeObjectAccess: refuse,
-        authorizeConversationCallEgress: async () => null,
+        // A conversation call's token is asked first, and is not one here.
+        authorizeConversationCallEgress: (async (request: {
+          registeredPrivateUpstream?: boolean;
+        }) => {
+          asked.push({
+            route: "conversation_call",
+            reads: request.registeredPrivateUpstream,
+          });
+          return null;
+        }) as never,
         recordConversationCallUsage: refuse,
         authorizePackagesEgress: refuse,
         recordProviderUsage: refuse,
@@ -1897,7 +1906,7 @@ describe("egress authorizer: the private mark's feature", () => {
     return { asked, send };
   }
 
-  test("a provider or judgment authorize says whether the proxy reads the private mark", async () => {
+  test("a provider, conversation call or judgment authorize says whether the proxy reads the private mark", async () => {
     const { asked, send } = recording();
     const said: Array<[string | undefined, boolean]> = [
       ["registered-upstream,registered-private-upstream", true],
@@ -1912,7 +1921,14 @@ describe("egress authorizer: the private mark's feature", () => {
       for (const [features, reads] of said) {
         asked.length = 0;
         expect((await send(purpose, features)).status).toBe(200);
-        expect(asked).toEqual([{ route: purpose, reads }]);
+        expect(asked).toEqual(
+          purpose === "provider"
+            ? [
+                { route: "conversation_call", reads },
+                { route: purpose, reads },
+              ]
+            : [{ route: purpose, reads }],
+        );
       }
     }
   });

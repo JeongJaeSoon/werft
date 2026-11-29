@@ -51,8 +51,9 @@ export type ClosedWork =
   | { admission: "closed" };
 
 /**
- * Work that is stopped or paused, as a post in its thread finds it: open work
- * (decision 35) whose session takes no input until it is resumed.
+ * Work that is stopped or paused, as a post in its thread finds it: work still
+ * open (a stop or a pause closes nothing) whose session takes no input until
+ * it is resumed.
  */
 export type StoppedWork = {
   admission: "stopping" | "stopped" | "pausing" | "paused";
@@ -145,7 +146,7 @@ export interface BoundReplyStore {
   taskReply(reply: TaskReply): Promise<TaskReplyRoute>;
   /**
    * Whether a turn took the post as its input: one carried into another
-   * post's turn (94S-2536) is not the work's again.
+   * post's turn is not the work's again.
    */
   takenByTurn(post: BoundReplyPost): Promise<boolean>;
   /** Whether the agent took part in the post already: a turn of it, or of one it went with. */
