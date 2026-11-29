@@ -2714,7 +2714,7 @@ describe("쓰는 곳", () => {
       ),
     });
     expect(
-      await screen.findByText("에이전트 3개 · 끝나지 않은 세션 5개"),
+      await screen.findByText("지정된 에이전트 3개 · 끝나지 않은 세션 5개"),
     ).toBeDefined();
   });
 
@@ -2725,7 +2725,9 @@ describe("쓰는 곳", () => {
       [USAGE]: () => apiError(500, "INTERNAL", "boom"),
     });
     expect(
-      await screen.findByText("쓰는 에이전트와 세션 수를 읽지 못했습니다."),
+      await screen.findByText(
+        "스킬이 지정된 에이전트와 세션 수를 읽지 못했습니다.",
+      ),
     ).toBeDefined();
   });
 
@@ -2739,11 +2741,11 @@ describe("쓰는 곳", () => {
         { skill_id: skillId(2), agents: 3, sessions: 5 },
       ),
     });
-    await screen.findByText("에이전트 4개 · 끝나지 않은 세션 6개");
+    await screen.findByText("지정된 에이전트 4개 · 끝나지 않은 세션 6개");
     const user = await setupUser();
     await user.click(await toggle("pdf"));
     expect((await dialog()).textContent).toContain(
-      "지금 이 스킬을 쓰는 에이전트는 2개이고, 이 스킬을 고정한 끝나지 않은 세션은 1개입니다.",
+      "지금 이 스킬이 지정된 에이전트는 2개이고, 이 스킬을 고정한 끝나지 않은 세션은 1개입니다.",
     );
   });
 
@@ -2757,11 +2759,11 @@ describe("쓰는 곳", () => {
         { skill_id: skillId(2), agents: 3, sessions: 5 },
       ),
     });
-    await screen.findByText("에이전트 4개 · 끝나지 않은 세션 6개");
+    await screen.findByText("지정된 에이전트 4개 · 끝나지 않은 세션 6개");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "저장소 제거" }));
     expect((await dialog()).textContent).toContain(
-      "지금 이 저장소의 스킬을 쓰는 에이전트는 4개이고, 이 저장소의 스킬을 고정한 끝나지 않은 세션은 6개입니다.",
+      "지금 이 저장소의 스킬이 지정된 에이전트는 4개이고, 이 저장소의 스킬을 고정한 끝나지 않은 세션은 6개입니다.",
     );
   });
 
@@ -2792,7 +2794,7 @@ describe("쓰는 곳", () => {
         });
       },
     });
-    await screen.findByText("에이전트 2개 · 끝나지 않은 세션 0개");
+    await screen.findByText("지정된 에이전트 2개 · 끝나지 않은 세션 0개");
     const user = await setupUser();
     const pdf = await toggle("pdf");
     await user.click(pdf);
@@ -3075,9 +3077,13 @@ describe("켜기 확인과 라이브러리 링크", () => {
     [
       "읽지 못하면",
       () => apiError(500, "INTERNAL", "boom"),
-      "쓰는 에이전트와 세션 수를 읽지 못했습니다.",
+      "스킬이 지정된 에이전트와 세션 수를 읽지 못했습니다.",
     ],
-    ["읽는 중이면", () => parked, "쓰는 에이전트와 세션 수를 읽는 중입니다."],
+    [
+      "읽는 중이면",
+      () => parked,
+      "스킬이 지정된 에이전트와 세션 수를 읽는 중입니다.",
+    ],
   ] as const)(
     "지정한 에이전트 수를 %s 켜기 전에 묻는다",
     async (_when, answer, said) => {
@@ -3378,7 +3384,7 @@ describe("다시 읽는 사이의 답", () => {
       [`GET ${ONE}`]: () => json(200, detail([skill(1, "pdf")])),
       [USAGE]: () => (reads++ === 0 ? nobody() : parked),
     });
-    await screen.findByText("에이전트 0개 · 끝나지 않은 세션 0개");
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
     // Another manager may have attached it since; the page reads again.
     void services.queryClient.invalidateQueries({ queryKey: [] });
     await waitFor(() => expect(reads).toBe(2));
@@ -3389,7 +3395,7 @@ describe("다시 읽는 사이의 답", () => {
       "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다.",
     );
     expect(asked.textContent).toContain(
-      "쓰는 에이전트와 세션 수를 읽는 중입니다.",
+      "스킬이 지정된 에이전트와 세션 수를 읽는 중입니다.",
     );
     expect(writes(api.calls)).toEqual([]);
   });
@@ -3409,7 +3415,7 @@ describe("다시 읽는 사이의 답", () => {
     const user = await setupUser();
     await user.click(await toggle("pdf"));
     expect((await dialog()).textContent).toContain(
-      "쓰는 에이전트와 세션 수를 읽지 못했습니다.",
+      "스킬이 지정된 에이전트와 세션 수를 읽지 못했습니다.",
     );
     expect(reads).toBe(2);
   });
@@ -3823,7 +3829,7 @@ describe("겹치는 쓰기와 잠기는 스위치", () => {
         });
       },
     });
-    await screen.findByText("에이전트 0개 · 끝나지 않은 세션 0개");
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
     const user = await setupUser();
     (await toggle("pdf")).focus();
     await user.keyboard(" ");
@@ -4187,7 +4193,7 @@ describe("다른 관리자의 확인과 클릭 순간의 사용처", () => {
       [`GET ${ONE}`]: () => json(200, detail([skill(1, "pdf")])),
       [USAGE]: () => (reads++ === 0 ? nobody() : parked),
     });
-    await screen.findByText("에이전트 0개 · 끝나지 않은 세션 0개");
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
     const pdf = await toggle("pdf");
     // Before the page renders the read that just began.
     void services.queryClient.invalidateQueries({ queryKey: [] });
@@ -4268,6 +4274,62 @@ describe("같은 화면의 제거와 사라지는 링크", () => {
     },
   );
 
+  test("확인함을 보내고 제거 대화상자를 연 사이 다른 관리자가 제거해 거절되어도, 제거를 확인하면 거절을 함께 보인다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    const current = () =>
+      detail(
+        [noticed(1, "pdf")],
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT }
+          : {},
+      );
+    let holding = false;
+    const parked: (() => void)[] = [];
+    const held: { ack?: () => void } = {};
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        holding
+          ? new Promise<Response>((resolve) => {
+              parked.push(() => resolve(json(200, current())));
+            })
+          : json(200, current()),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+        new Promise<Response>((resolve) => {
+          held.ack = () =>
+            resolve(
+              apiError(400, "BAD_REQUEST", "removed", false, {
+                reason_code: "repository_removed",
+              }),
+            );
+        }),
+      [`DELETE ${ONE}`]: () =>
+        json(200, { repository: current().repository, receipt_id: RECEIPT_ID }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "pdf 알림 확인함" }),
+    );
+    await waitFor(() => expect(held.ack === undefined).toBe(false));
+    await user.click(screen.getByRole("button", { name: "저장소 제거" }));
+    const confirm = within(await dialog()).getByRole("button", {
+      name: "제거",
+    });
+    // Another manager removes it; the refusal lands, its re-read is out.
+    state = "removed";
+    holding = true;
+    held.ack?.();
+    await waitFor(() => expect(parked.length > 0).toBe(true));
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.method === "DELETE")).toBe(true),
+    );
+    holding = false;
+    for (const release of parked.splice(0)) release();
+    expect(await screen.findByText(REMOVED_SAID)).toBeDefined();
+    expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+  });
+
   test("초점이 있던 이름 링크가 다시 읽기로 사라지면 초점은 그 행의 스위치로 간다", async () => {
     let skills = [on(1, "pdf")];
     const { services } = renderAt(PAGE, {
@@ -4324,5 +4386,69 @@ describe("같은 화면의 제거와 사라지는 링크", () => {
       ),
     ).toBeDefined();
     expect(await screen.findByText("pdf v3 → v4 반영됨")).toBeDefined();
+  });
+});
+
+describe("열린 화면 아래에서 바뀐 읽기", () => {
+  test("켜는 대화상자가 열린 사이 스킬 이름이 바뀌면, 켜기를 눌러도 보내지 않고 바뀌었다고 말한다", async () => {
+    const path = skill(1, "pdf").path;
+    let skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${ONE}/usage`]: () =>
+        json(200, {
+          agents: 2,
+          sessions: 0,
+          skills: [{ skill_id: skillId(1), agents: 2, sessions: 0 }],
+        }),
+    });
+    const user = await setupUser();
+    await screen.findByText("지정된 에이전트 2개 · 끝나지 않은 세션 0개");
+    await user.click(await toggle("pdf"));
+    const confirm = within(await dialog()).getByRole("button", {
+      name: "켜기",
+    });
+    // SKILL.md renamed in the same directory: the id stays.
+    skills = [{ ...skill(1, "docx"), path, current_version_id: VERSION_ID }];
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    // The page behind the modal dialog is hidden from role queries.
+    await waitFor(() =>
+      expect(screen.queryAllByText("docx").length > 0).toBe(true),
+    );
+    await user.click(confirm);
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+  });
+
+  test("처음 읽는 동안 제목에 둔 초점은 읽기가 끝나도 그 제목에 남는다", async () => {
+    let first = true;
+    const held: { read?: () => void } = {};
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        if (!first) return json(200, detail());
+        first = false;
+        return new Promise<Response>((resolve) => {
+          held.read = () => resolve(json(200, detail()));
+        });
+      },
+    });
+    await waitFor(() => expect(held.read === undefined).toBe(false));
+    const loading = await screen.findByRole("heading", { level: 1 });
+    loading.focus();
+    expect(document.activeElement === loading).toBe(true);
+    held.read?.();
+    await rowOf("pdf");
+    const title = screen.getByRole("heading", { level: 1 });
+    expect(title === loading).toBe(true);
+    expect(document.activeElement === title).toBe(true);
   });
 });

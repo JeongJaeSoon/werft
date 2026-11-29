@@ -413,24 +413,30 @@ function Repository({
     </PageBreadcrumb>
   );
   const title = name ?? t("skills.repos.table");
+  // Every state renders the same frame, so the title a keyboard focused
+  // while the page loaded is not mounted again under it.
   if (detail.isPending)
     return (
-      <Page title={title} breadcrumb={breadcrumb}>
-        <Skeleton width="60%" label={t("status.loading.title")} />
-      </Page>
+      <RepositoryWrites.Provider value={writes}>
+        <Page title={title} titleRef={titleRef} breadcrumb={breadcrumb}>
+          <Skeleton width="60%" label={t("status.loading.title")} />
+        </Page>
+      </RepositoryWrites.Provider>
     );
   if (detail.isError)
     return (
-      <Page title={title} breadcrumb={breadcrumb}>
-        {isApiError(detail.error, "NOT_FOUND") ? (
-          <EmptyState framed title={t("skills.repos.notFound")} />
-        ) : (
-          <LoadFailure
-            error={detail.error}
-            onRetry={() => void detail.refetch()}
-          />
-        )}
-      </Page>
+      <RepositoryWrites.Provider value={writes}>
+        <Page title={title} titleRef={titleRef} breadcrumb={breadcrumb}>
+          {isApiError(detail.error, "NOT_FOUND") ? (
+            <EmptyState framed title={t("skills.repos.notFound")} />
+          ) : (
+            <LoadFailure
+              error={detail.error}
+              onRetry={() => void detail.refetch()}
+            />
+          )}
+        </Page>
+      </RepositoryWrites.Provider>
     );
   const { repository, skills } = detail.data;
   const removed = repository.state === "removed";
@@ -491,7 +497,9 @@ function Repository({
             enabled={skills.filter((skill) => skill.enabled).length}
             onOutcome={(outcome) =>
               setSaid((now) => {
-                if (outcome === null) return null;
+                // Starting, the removal keeps a refusal said for a removal
+                // already made: its answer says it beside.
+                if (outcome === null) return now?.refused ? now : null;
                 const removal = outcome.kind === "notice";
                 // A refusal the removal answered after stays beside it.
                 const also = removal && now?.refused ? now.outcome : undefined;
@@ -1156,17 +1164,39 @@ function RepositorySkills({
         }
         busy={asking !== null && busy.has(asking.skill.id)}
         onConfirm={() => {
-          if (asking)
-            flip.mutate({
-              skill: asking.skill,
-              enabled: asking.enabled,
-              seen,
+          if (!asking) return;
+          // A read under the open dialog can change the row: a SKILL.md
+          // renamed in the same directory keeps the id, so the call would
+          // go to a skill the dialog does not name.
+          const now = skills.find((item) => item.id === asking.skill.id);
+          if (
+            now === undefined ||
+            now.name !== asking.skill.name ||
+            now.enabled === asking.enabled ||
+            (asking.enabled && switchLocked(now))
+          ) {
+            setAsking({ ...asking, open: false });
+            setOutcome({
+              kind: "error",
+              text: t("skills.repos.switch.changed", {
+                name: asking.skill.name ?? asking.skill.path,
+              }),
             });
+            return;
+          }
+          flip.mutate({ skill: now, enabled: asking.enabled, seen });
         }}
       />
     </SettingsSection>
   );
 }
+
+// Off stays possible whatever keeps a skill from being switched on.
+const switchLocked = (skill: SkillRepositorySkillView) =>
+  !skill.enabled &&
+  (skill.status === "unavailable" ||
+    skill.status === "conflict" ||
+    !skill.present);
 
 /**
  * What a switch came to, in no more words than the answer bears out. A skill
@@ -1279,13 +1309,7 @@ function SkillRow({
     !removed && skill.enabled && skill.last_check
       ? skill.last_check.warnings
       : [];
-  // Off stays possible whatever keeps a skill from being switched on.
-  const locked =
-    removed ||
-    (!skill.enabled &&
-      (skill.status === "unavailable" ||
-        skill.status === "conflict" ||
-        !skill.present));
+  const locked = removed || switchLocked(skill);
   // Locked by what a read brought, the switch lets go of the keyboard; a
   // removal hands it to the title instead.
   const switchRef = useRef<HTMLButtonElement>(null);

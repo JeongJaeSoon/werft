@@ -238,6 +238,8 @@ export const skillsKo = {
     "{name} 스킬은 워크스페이스의 다른 스킬이 먼저 이름을 가져가서 켜지 못했습니다.",
   "skills.repos.switch.off":
     "{name} 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+  "skills.repos.switch.changed":
+    "그사이 {name} 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
   "skills.repos.offDialog.title": "스킬 끄기",
   "skills.repos.offDialog.consequence":
     "끄면 이 스킬은 에이전트 설정 화면에서 숨겨지고, 새 세션은 이 스킬 없이 시작합니다. 에이전트가 필수로 지정했어도 세션은 거절되지 않고 스킬만 빠집니다. 이미 시작한 세션은 시작할 때 고정한 버전을 끝까지 씁니다. 버전과 에이전트의 지정은 지워지지 않고, 다시 켜면 이어집니다.",
@@ -252,13 +254,15 @@ export const skillsKo = {
     "{repository} 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.",
   "skills.repos.info.usage": "쓰는 곳",
   "skills.repos.usageValue":
-    "에이전트 {agents}개 · 끝나지 않은 세션 {sessions}개",
+    "지정된 에이전트 {agents}개 · 끝나지 않은 세션 {sessions}개",
   "skills.repos.usage.remove":
-    "지금 이 저장소의 스킬을 쓰는 에이전트는 {agents}개이고, 이 저장소의 스킬을 고정한 끝나지 않은 세션은 {sessions}개입니다.",
+    "지금 이 저장소의 스킬이 지정된 에이전트는 {agents}개이고, 이 저장소의 스킬을 고정한 끝나지 않은 세션은 {sessions}개입니다.",
   "skills.repos.usage.off":
-    "지금 이 스킬을 쓰는 에이전트는 {agents}개이고, 이 스킬을 고정한 끝나지 않은 세션은 {sessions}개입니다.",
-  "skills.repos.usage.loading": "쓰는 에이전트와 세션 수를 읽는 중입니다.",
-  "skills.repos.usage.failed": "쓰는 에이전트와 세션 수를 읽지 못했습니다.",
+    "지금 이 스킬이 지정된 에이전트는 {agents}개이고, 이 스킬을 고정한 끝나지 않은 세션은 {sessions}개입니다.",
+  "skills.repos.usage.loading":
+    "스킬이 지정된 에이전트와 세션 수를 읽는 중입니다.",
+  "skills.repos.usage.failed":
+    "스킬이 지정된 에이전트와 세션 수를 읽지 못했습니다.",
   "skills.repos.onDialog.title": "스킬 켜기",
   "skills.repos.onDialog.consequence":
     "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 자동 검사를 통과한 버전을 받고, 이미 시작한 세션은 그대로입니다.",
@@ -794,6 +798,8 @@ export const skillsEn = {
     "{name} could not be switched on: another skill of the workspace took the name first.",
   "skills.repos.switch.off":
     "{name} is switched off. A new session starts without it.",
+  "skills.repos.switch.changed":
+    "{name} changed meanwhile, so its switch was not changed. Check the row as it is now and choose again.",
   "skills.repos.offDialog.title": "Switch the skill off",
   "skills.repos.offDialog.consequence":
     "Off, the skill is hidden from agent settings and a new session starts without it. Where an agent requires it, the session is not refused: it only leaves the skill out. A session that already started keeps the version it pinned to the end. Its versions and the agents' attachments stay, and switching it on again takes up where it was.",
@@ -806,14 +812,16 @@ export const skillsEn = {
     "Removing withdraws every skill of this repository; {count} are switched on now. A new session does not get them, and where an agent requires one the session starts without it. A session that already started keeps the version it pinned to the end, and one whose Slack thread goes on can last long. The versions and the agents' attachments stay. Adding the same repository again brings it back, with every switch off.",
   "skills.repos.removed": "{repository} is removed. Its skills are withdrawn.",
   "skills.repos.info.usage": "In use",
-  "skills.repos.usageValue": "{agents} agents · {sessions} unfinished sessions",
+  "skills.repos.usageValue":
+    "{agents} agents attached · {sessions} unfinished sessions",
   "skills.repos.usage.remove":
-    "Right now {agents} agents use this repository's skills, and {sessions} unfinished sessions hold a version of one.",
+    "Right now {agents} agents have this repository's skills attached, and {sessions} unfinished sessions hold a version of one.",
   "skills.repos.usage.off":
-    "Right now {agents} agents use this skill, and {sessions} unfinished sessions hold a version of it.",
-  "skills.repos.usage.loading": "Reading how many agents and sessions use it.",
+    "Right now {agents} agents have this skill attached, and {sessions} unfinished sessions hold a version of it.",
+  "skills.repos.usage.loading":
+    "Reading how many agents have it attached and how many sessions hold it.",
   "skills.repos.usage.failed":
-    "Could not read how many agents and sessions use it.",
+    "Could not read how many agents have it attached and how many sessions hold it.",
   "skills.repos.onDialog.title": "Switch skill on",
   "skills.repos.onDialog.consequence":
     "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the version that passed the automatic check; sessions already started stay as they are.",
@@ -1351,6 +1359,8 @@ export const skillsJa = {
     "{name} スキルは、ワークスペースの別のスキルが先に名前を取ったため、オンにできませんでした。",
   "skills.repos.switch.off":
     "{name} スキルをオフにしました。新しいセッションはこのスキルなしで始まります。",
+  "skills.repos.switch.changed":
+    "その間に {name} スキルが変わったため、スイッチは変えていません。今の行を確かめてから、もう一度選びます。",
   "skills.repos.offDialog.title": "スキルをオフにする",
   "skills.repos.offDialog.consequence":
     "オフにすると、このスキルはエージェントの設定画面から隠れ、新しいセッションはこのスキルなしで始まります。エージェントが必須に指定していても、セッションは拒否されず、スキルだけが外れます。すでに始まったセッションは、開始時に固定したバージョンを最後まで使います。バージョンとエージェントの指定は消えず、もう一度オンにすると元の状態から続きます。",
@@ -1365,15 +1375,15 @@ export const skillsJa = {
     "{repository} リポジトリの登録を解除しました。スキルはすべて回収されました。",
   "skills.repos.info.usage": "利用状況",
   "skills.repos.usageValue":
-    "エージェント {agents} 件 · 終わっていないセッション {sessions} 件",
+    "指定しているエージェント {agents} 件 · 終わっていないセッション {sessions} 件",
   "skills.repos.usage.remove":
-    "いまこのリポジトリのスキルを使うエージェントは {agents} 件、そのスキルを固定した終わっていないセッションは {sessions} 件です。",
+    "いまこのリポジトリのスキルを指定しているエージェントは {agents} 件、そのスキルを固定した終わっていないセッションは {sessions} 件です。",
   "skills.repos.usage.off":
-    "いまこのスキルを使うエージェントは {agents} 件、このスキルを固定した終わっていないセッションは {sessions} 件です。",
+    "いまこのスキルを指定しているエージェントは {agents} 件、このスキルを固定した終わっていないセッションは {sessions} 件です。",
   "skills.repos.usage.loading":
-    "使っているエージェントとセッションの数を読み込んでいます。",
+    "指定しているエージェントとセッションの数を読み込んでいます。",
   "skills.repos.usage.failed":
-    "使っているエージェントとセッションの数を読み込めませんでした。",
+    "指定しているエージェントとセッションの数を読み込めませんでした。",
   "skills.repos.onDialog.title": "スキルをオンにする",
   "skills.repos.onDialog.consequence":
     "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは自動検査を通過したバージョンを受け取り、すでに始まったセッションはそのままです。",
