@@ -34,7 +34,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { Plus, Upload } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -83,7 +83,21 @@ const COLUMNS = [
 
 export function SkillsScreen() {
   const { tab } = useSearch({ from: "/authed/settings/workspace/skills" });
-  return tab === "repositories" ? <SkillRepositoriesScreen /> : <Library />;
+  const shown = tab ?? "library";
+  const before = useRef(shown);
+  useEffect(() => {
+    if (before.current === shown) return;
+    before.current = shown;
+    // Each view draws its own tabs, so the tab pressed went with the view it
+    // left; the path is the same, so the page does not move the focus.
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    document
+      .querySelector<HTMLElement>(`[data-skills-tab="${shown}"]`)
+      ?.focus();
+  }, [shown]);
+  return shown === "repositories" ? <SkillRepositoriesScreen /> : <Library />;
 }
 
 function Library() {

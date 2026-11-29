@@ -72,7 +72,9 @@ import {
   SYNC_ALERT,
   SYNC_RESULT_LABEL,
   skillReasons,
+  skillRepositoryKey,
   skillRepositoryQuery,
+  skillRepositoryUsageKey,
   skillRepositoryUsageQuery,
   syncText,
   unanswered,
@@ -105,7 +107,12 @@ type Waiting = {
 };
 
 /** What the page says, and whether a removal said it. */
-type Said = { readonly outcome: Outcome; readonly removal: boolean };
+type Said = {
+  readonly outcome: Outcome;
+  readonly removal: boolean;
+  /** When a removal was answered. */
+  readonly at?: number;
+};
 
 /** Reads on for the rows, keeping what was already left running. */
 const reading =
@@ -334,7 +341,9 @@ function Repository({
         readAt={detail.dataUpdatedAt}
         // Removed, only the removal still speaks: a check or a ref change
         // that answers late says nothing over it.
-        outcome={said && (!removed || said.removal) ? said.outcome : null}
+        outcome={
+          said && (removed ? said.removal : !said.removal) ? said.outcome : null
+        }
         onOutcome={say}
         onRead={() => setWaiting(reading(waitMs))}
         onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
@@ -356,8 +365,25 @@ function Repository({
           usage={usage}
           enabled={skills.filter((skill) => skill.enabled).length}
           onOutcome={(outcome) =>
-            setSaid(outcome && { outcome, removal: outcome.kind === "notice" })
+            setSaid(
+              outcome && {
+                outcome,
+                removal: outcome.kind === "notice",
+                at: Date.now(),
+              },
+            )
           }
+          onRead={() => {
+            // A removal answered late, after the repository came back: the
+            // read the removal made finds it active, and the removal is over.
+            const read = cache.getQueryState<SkillRepositoryDetail>(
+              skillRepositoryKey(client, repositoryId),
+            );
+            if (read?.data?.repository.state !== "active") return;
+            setSaid((now) =>
+              now?.removal && read.dataUpdatedAt >= (now.at ?? 0) ? null : now,
+            );
+          }}
         />
       )}
     </Page>
@@ -418,6 +444,10 @@ const usageOf = (
     ? undefined
     : usage.data?.skills.find((item) => item.skill_id === skill.id);
 
+/** One skill's users as they stand now: a count being read again is not. */
+const usageNow = (usage: Usage, skill: SkillRepositorySkillView) =>
+  usage.isFetching ? undefined : usageOf(usage, skill);
+
 /** Who uses it, or why the page cannot say. */
 function usageText(
   t: Translate,
@@ -425,8 +455,13 @@ function usageText(
   use: Use | undefined,
   say: (use: Use) => string,
 ): string {
-  // A failed read again keeps numbers that may no longer hold.
-  if (usage.isError) return t("skills.repos.usage.failed");
+  // A failed read again keeps numbers that may no longer hold; a read that
+  // ended without this skill's row did not count it either.
+  if (
+    usage.isError ||
+    (use === undefined && !usage.isFetching && usage.isSuccess)
+  )
+    return t("skills.repos.usage.failed");
   return use === undefined ? t("skills.repos.usage.loading") : say(use);
 }
 
@@ -759,7 +794,8 @@ function RepositorySkills({
   // The library's name for each version: a skill switched off or withdrawn
   // is not there, and a directory whose SKILL.md was renamed keeps its
   // versions under the name they were registered by.
-  const library = useQuery(skillsQuery(client)).data;
+  const libraryRead = useQuery(skillsQuery(client));
+  const library = libraryRead.data;
   const libraryName = new Map<string, string>();
   for (const item of library?.items ?? [])
     for (const version of item.versions) libraryName.set(version.id, item.name);
@@ -786,11 +822,34 @@ function RepositorySkills({
           .sort()
           .join(",");
   const askedFor = useRef("");
+  // After a read in flight, not over it: a write waits on that one.
+  const libraryFetching = libraryRead.isFetching;
   useEffect(() => {
-    if (unseen === "" || askedFor.current === unseen) return;
+    if (libraryFetching || unseen === "" || askedFor.current === unseen) return;
     askedFor.current = unseen;
     void cache.invalidateQueries({ queryKey: skillsKey(client), exact: true });
-  }, [unseen, cache, client]);
+  }, [libraryFetching, unseen, cache, client]);
+  // Likewise a directory the last count did not have.
+  const uncounted =
+    usage.isSuccess && !usage.isFetching
+      ? skills
+          .filter(
+            (skill) =>
+              !usage.data.skills.some((item) => item.skill_id === skill.id),
+          )
+          .map((skill) => skill.id)
+          .sort()
+          .join(",")
+      : "";
+  const countedFor = useRef("");
+  useEffect(() => {
+    if (uncounted === "" || countedFor.current === uncounted) return;
+    countedFor.current = uncounted;
+    void cache.invalidateQueries({
+      queryKey: skillRepositoryUsageKey(client, repository.id),
+      exact: true,
+    });
+  }, [uncounted, cache, client, repository.id]);
   const seen = lastSyncAt(repository);
   // Rows that read one name, or none, are told apart by their directory.
   const named = new Map<string, number>();
@@ -844,7 +903,7 @@ function RepositorySkills({
                 // it leaves their new sessions; on, it comes back to the
                 // agents still attached to it.
                 // Not knowing who it comes back to asks too.
-                const use = usageOf(usage, skill);
+                const use = usageNow(usage, skill);
                 if (
                   enabled
                     ? use === undefined || use.agents > 0
@@ -869,7 +928,7 @@ function RepositorySkills({
         )}
         consequence={
           asking === null ? null : asking.enabled ? (
-            <OnConsequence use={usageOf(usage, asking.skill)} usage={usage} />
+            <OnConsequence use={usageNow(usage, asking.skill)} usage={usage} />
           ) : (
             <>
               {t("skills.repos.offDialog.consequence")}
@@ -1320,11 +1379,14 @@ function RemoveRepository({
   usage,
   enabled,
   onOutcome,
+  onRead,
 }: {
   readonly repository: SkillRepositoryView;
   readonly usage: Usage;
   readonly enabled: number;
   readonly onOutcome: (outcome: Outcome | null) => void;
+  /** After the page has read again. */
+  readonly onRead: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -1348,7 +1410,10 @@ function RemoveRepository({
         }),
       onRefused: (text) => onOutcome({ kind: "error", text }),
       // Refused or done, the answer is on the page behind the dialog.
-      onEnd: () => setConfirming(false),
+      onEnd: () => {
+        setConfirming(false);
+        onRead();
+      },
     },
   );
   return (

@@ -69,7 +69,12 @@ export function SkillsTabs({ current }: { readonly current: SkillsTab }) {
     <LinkTabs aria-label={t("skills.tabs.label")}>
       <LinkTab asChild current={current === "library"}>
         {/* Exact, search included: the two tabs share a path. */}
-        <Link to={SKILLS} search={{}} activeOptions={{ exact: true }}>
+        <Link
+          to={SKILLS}
+          search={{}}
+          activeOptions={{ exact: true }}
+          data-skills-tab="library"
+        >
           {t("skills.tabs.library")}
         </Link>
       </LinkTab>
@@ -78,6 +83,7 @@ export function SkillsTabs({ current }: { readonly current: SkillsTab }) {
           to={SKILLS}
           search={{ tab: "repositories" }}
           activeOptions={{ exact: true }}
+          data-skills-tab="repositories"
         >
           {t("skills.tabs.repositories")}
         </Link>
