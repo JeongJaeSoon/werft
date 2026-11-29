@@ -94,7 +94,7 @@ export function startAddressReports(options: {
   // The report on its way; it never rejects.
   let under: Promise<unknown> = Promise.resolve();
   let failing = false;
-  // Reports in a row that did not land.
+  // Reports that did not land; read only while none has.
   let failures = 0;
   // Whether the API took any report: until it has, there is no row.
   let landed = false;
@@ -169,7 +169,6 @@ export function startAddressReports(options: {
       landed = true;
       if (failing) options.logger.info("Own addresses reported", {});
       failing = false;
-      failures = 0;
       due = now() + (options.repeatMs ?? REPEAT_MS);
     } else {
       failed(why);

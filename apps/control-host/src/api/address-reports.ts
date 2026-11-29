@@ -105,7 +105,7 @@ export function startAddressReports(deps: {
   // The report on its way, settled either way.
   let under: Promise<void> = Promise.resolve();
   let failing = false;
-  // Reports in a row that did not land.
+  // Reports that did not land; read only while none has.
   let failures = 0;
   // Whether any report was written: until one is, there is no row.
   let landed = false;
@@ -138,7 +138,6 @@ export function startAddressReports(deps: {
       await report;
       landed = true;
       failing = false;
-      failures = 0;
       due = now() + repeatMs;
     } catch (error) {
       if (!failing) deps.failed(error);
