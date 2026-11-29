@@ -56,6 +56,7 @@ import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionTakeover } from "./session-takeover.tsx";
+import { SessionTaskClosing } from "./session-task.tsx";
 import { SessionWorkspaceRetention } from "./session-workspace.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
@@ -668,6 +669,7 @@ export function SessionDetailScreen() {
         timelineExtra={(session) => <SessionGitHubWork session={session} />}
         notice={(session) => (
           <>
+            {session ? <SessionTaskClosing session={session} /> : null}
             {session ? <SessionWorkspaceRetention session={session} /> : null}
             <SessionTakeover
               id={id}

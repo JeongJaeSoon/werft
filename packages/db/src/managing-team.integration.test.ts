@@ -34,6 +34,7 @@ import { createPostgresAgentIdentityStore } from "./access-control/agent-identit
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { lockSessionReach } from "./access-control/requester-locks.ts";
 import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
@@ -42,7 +43,6 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import { agents, receipts } from "./schema.ts";
-import { lockSessionReach } from "./sessions/requester-locks.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "./testing/people.ts";

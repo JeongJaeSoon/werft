@@ -115,6 +115,15 @@ import {
   recordEnvResolution,
 } from "../access-control/env-variables.ts";
 import {
+  keyReaches,
+  lockAgentUsage,
+  lockAgentUse,
+  lockPreviewManager,
+  lockRequester,
+  lockSessionReach,
+  type Requester,
+} from "../access-control/index.ts";
+import {
   sessionRelationIs,
   sessionVisibleTo,
 } from "../access-control/session-shares.ts";
@@ -195,15 +204,6 @@ import {
   sessionNeedsInput,
 } from "./pending-status.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
-import {
-  keyReaches,
-  lockAgentUsage,
-  lockAgentUse,
-  lockPreviewManager,
-  lockRequester,
-  lockSessionReach,
-  type Requester,
-} from "./requester-locks.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
   type ArchivedEventCache,
@@ -216,6 +216,7 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { readSessionTask } from "./task-close.ts";
 import { openTaskLimit, writeTaskRequest } from "./task-open.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
 
@@ -2427,6 +2428,10 @@ export function createPostgresSessionReader(
               ),
             }),
             worker_runtime: workerRuntimeView(row, checkpoint ?? null),
+            task:
+              row.taskClosing === null
+                ? null
+                : await readSessionTask(tx, sessionId),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

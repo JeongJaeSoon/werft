@@ -32,6 +32,7 @@ import {
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { enqueueActionNotice } from "../access-control/action-notices.ts";
+import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -56,7 +57,6 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
-import { lockPreviewFeed, lockRequester } from "../sessions/requester-locks.ts";
 
 type Row = typeof pushRequests.$inferSelect;
 

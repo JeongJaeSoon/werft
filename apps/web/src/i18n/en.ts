@@ -23,6 +23,7 @@ import { modelsEn } from "./models.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
 import { sessionListEn } from "./session-list.ts";
+import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
 import { shellEn } from "./shell.ts";
 import { skillsEn } from "./skills.ts";
@@ -415,6 +416,7 @@ export const en: Record<MessageKey, string> = {
   ...executionLimitsEn,
   ...auditLogEn,
   ...outputsEn,
+  ...sessionTaskEn,
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
