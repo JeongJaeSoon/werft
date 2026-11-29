@@ -139,6 +139,28 @@ describe("createDatabaseAddresses", () => {
     expect(addresses.problem()).toBeNull();
   });
 
+  test("a failure from before a call began is not that call's: only a read that failed since is its problem", async () => {
+    let fail: Error | null = new DatabaseServerAddressesError("refused");
+    const { addresses } = setup(async () => {
+      if (fail !== null) throw fail;
+      return ["127.0.0.1"];
+    });
+    const first = addresses.failures();
+    expect(await addresses.read()).toBeNull();
+    expect(addresses.problem(first)).toBe("refused");
+    // A call that begins now and never reads: the older failure is not its.
+    const second = addresses.failures();
+    expect(addresses.problem(second)).toBeNull();
+    // One that reads and fails again has it.
+    fail = new Error("connection terminated");
+    expect(await addresses.read()).toBeNull();
+    expect(addresses.problem(second)).toBe("unreadable");
+    // A read beside it that succeeds leaves nothing to tell.
+    fail = null;
+    expect(await addresses.read()).toEqual(["127.0.0.1"]);
+    expect(addresses.problem(second)).toBeNull();
+  });
+
   test("the addresses are told when first read and whenever they differ, in whatever order they came; a failure once each time it starts or changes", async () => {
     let now: readonly string[] | Error = ["172.30.0.5", "127.0.0.1"];
     const { addresses, changed, failed } = setup(async () => {

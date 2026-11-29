@@ -105,18 +105,32 @@ describe("connectionNetworkCheck", () => {
 
   test("a private endpoint refused for hosts that cannot be told carries why, where something says; nothing is asked for one that is judged", async () => {
     let asked = 0;
+    const order: string[] = [];
     const why = (cause: "database_function_refused" | null) => () => {
-      asked += 1;
-      return cause;
+      order.push("watch");
+      return () => {
+        asked += 1;
+        order.push("why");
+        return cause;
+      };
     };
     const blind = (cause: "database_function_refused" | null) =>
-      connectionNetworkCheck(own(null), lookup, why(cause));
+      connectionNetworkCheck(
+        async () => {
+          order.push("hosts");
+          return null;
+        },
+        lookup,
+        why(cause),
+      );
     expect(
       await blind("database_function_refused")("http://llm.corp:4000"),
     ).toEqual({
       problem: "installation_hosts_unavailable",
       cause: "database_function_refused",
     });
+    // The watch begins before the hosts it is asked about are asked for.
+    expect(order.slice(-3)).toEqual(["watch", "hosts", "why"]);
     expect(await blind(null)("http://llm.corp:4000")).toEqual({
       problem: "installation_hosts_unavailable",
     });

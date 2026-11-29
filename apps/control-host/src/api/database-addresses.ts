@@ -37,7 +37,9 @@ export function databaseComponent(
  * last ones read, the first time too; `failed` once each time reading
  * starts to fail, or fails another way. `problem` is what the last read
  * found wrong, for the refusal that follows it, and null after one that
- * read.
+ * read; given the `failures` counted before a call, null as well unless a
+ * read has failed since, so a call that asked for nothing is not told of an
+ * older failure.
  */
 export function createDatabaseAddresses(deps: {
   read: () => Promise<readonly string[]>;
@@ -45,8 +47,10 @@ export function createDatabaseAddresses(deps: {
   failed: (problem: DatabaseServerAddressesProblem) => void;
 }): {
   read: () => Promise<readonly string[] | null>;
-  problem: () => DatabaseServerAddressesProblem | null;
+  failures: () => number;
+  problem: (since?: number) => DatabaseServerAddressesProblem | null;
 } {
+  let failures = 0;
   let last: string | null = null;
   let problem: DatabaseServerAddressesProblem | null = null;
   return {
@@ -61,6 +65,7 @@ export function createDatabaseAddresses(deps: {
             : "unreadable";
         if (found !== problem) deps.failed(found);
         problem = found;
+        failures += 1;
         return null;
       }
       problem = null;
@@ -70,6 +75,7 @@ export function createDatabaseAddresses(deps: {
       last = spelled;
       return addresses;
     },
-    problem: () => problem,
+    failures: () => failures,
+    problem: (since = -1) => (failures > since ? problem : null),
   };
 }
