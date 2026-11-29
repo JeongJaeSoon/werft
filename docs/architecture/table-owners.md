@@ -125,6 +125,7 @@
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
 | `idempotency_keys` | `sessions` | Kiel |
+| `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
 | `neutral_field_progress` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |

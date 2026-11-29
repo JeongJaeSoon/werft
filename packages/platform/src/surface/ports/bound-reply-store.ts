@@ -1,4 +1,9 @@
-import type { ConversationTopicId, ThreadReplyRule } from "@werft-ai/contracts";
+import type {
+  ConversationTopicId,
+  PAUSE_REASON_VALUES,
+  ThreadReplyRule,
+  UserLocale,
+} from "@werft-ai/contracts";
 import type { ChannelConversationKey } from "../../ports/conversation-store.ts";
 import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 
@@ -45,6 +50,30 @@ export type ClosedWork =
   | { admission: "closing"; closeReceiptId: string | null }
   | { admission: "closed" };
 
+/**
+ * Work that is stopped or paused, as a post in its thread finds it: work still
+ * open (a stop or a pause closes nothing) whose session takes no input until
+ * it is resumed.
+ */
+export type StoppedWork = {
+  admission: "stopping" | "stopped" | "pausing" | "paused";
+  /** Why the system paused it; null for a person's pause, and for a stop. */
+  pauseReason: (typeof PAUSE_REASON_VALUES)[number] | null;
+  /** What a resume of it is asked against. */
+  revision: number;
+  /** Which stop this is: a session stopped again after a resume is in another. */
+  episode: string;
+  /** The number of its last turn: none is made while it is stopped. */
+  turns: number;
+  /**
+   * Whether an emergency stop holds in a Slack channel it works in: nothing
+   * but the stop's own notice is sent there, and no resume is taken.
+   */
+  emergencyStopHolds: boolean;
+  /** The language its release fixes for its answers; null when it fixes none. */
+  language: UserLocale | null;
+};
+
 /** The receive path's reads and holds of a bound thread's replies. */
 export interface BoundReplyStore {
   /**
@@ -58,6 +87,33 @@ export interface BoundReplyStore {
    * is found), or `closed`.
    */
   closedWork(sessionId: string): Promise<ClosedWork | null>;
+  /** The session's work when it is stopped or paused; null for any other. */
+  stoppedWork(sessionId: string): Promise<StoppedWork | null>;
+  /**
+   * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
+   * where the replies the stop leaves unheard begin (`ts`) and the session's
+   * last turn then (`turns`), when the row has no mark, a mark of an earlier
+   * turn, or one of this turn with a later ts. Nothing when the line has no
+   * row.
+   */
+  holdFrom(hold: {
+    sessionId: string;
+    dedupeKey: string;
+    ts: string;
+    turns: number;
+  }): Promise<void>;
+  /**
+   * Where the replies the session's stops left unheard begin, for the next
+   * turn it takes from its thread: the earliest mark (`holdFrom`) of the
+   * lines said since its last turn. Null when no line was marked, or a turn
+   * was made since.
+   */
+  heldSince(sessionId: string): Promise<string | null>;
+  /** Those of the channel's posts that have a delete mark, Slack's or an admin's. */
+  deletedPosts(
+    place: { workspaceId: string; teamId: string; channelId: string },
+    tss: readonly string[],
+  ): Promise<string[]>;
   /**
    * Whether the post was held for its work's (`m1_to_task`) judgment: it
    * keeps that grade though the work closed while it waited.
@@ -90,7 +146,7 @@ export interface BoundReplyStore {
   taskReply(reply: TaskReply): Promise<TaskReplyRoute>;
   /**
    * Whether a turn took the post as its input: one carried into another
-   * post's turn (94S-2536) is not the work's again.
+   * post's turn is not the work's again.
    */
   takenByTurn(post: BoundReplyPost): Promise<boolean>;
   /** Whether the agent took part in the post already: a turn of it, or of one it went with. */

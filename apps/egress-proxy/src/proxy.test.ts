@@ -17,6 +17,9 @@ import {
  * believe `gateway.test` is 127.0.0.1 for a loopback upstream to stand in
  * for the daemon host.
  */
+// The upstreams of these tests listen on loopback, which a proxy holds as
+// its own and refuses as a destination.
+const noSelf = (): string[] => [];
 const BIG = "a".repeat(8 * 1024 * 1024);
 const HUGE_LENGTH = 4 * BIG.length;
 
@@ -183,6 +186,7 @@ describe("egress proxy", () => {
       },
     });
     proxy = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       policy: {
         allow: [{ host: "public.test", port: 443 }],
@@ -369,6 +373,7 @@ describe("egress proxy", () => {
   test("bytes past a request do not count against the early-byte cap", async () => {
     // A lookup slow enough that everything arrives while still connecting.
     const slow = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       maxBufferedBytes: 1024,
       policy: {
@@ -469,6 +474,7 @@ describe("egress proxy", () => {
       const warnings: string[] = [];
       const dials: Dial[] = [];
       const server = await startEgressProxy({
+        selfAddresses: noSelf,
         connect: async (options) => {
           const handlers = options.socket;
           let heard = (): void => undefined;
@@ -892,6 +898,7 @@ describe("egress proxy", () => {
 
     test("an idle kept connection is closed without a 408", async () => {
       const quick = await startEgressProxy({
+        selfAddresses: noSelf,
         headTimeoutMs: 200,
         logger: silent,
         policy: {
@@ -920,6 +927,7 @@ describe("egress proxy", () => {
 
     test("a kept connection holds the one slot it was given", async () => {
       const capped = await startEgressProxy({
+        selfAddresses: noSelf,
         logger: silent,
         maxConnectionsPerClient: 1,
         policy: {
@@ -949,6 +957,7 @@ describe("egress proxy", () => {
       // One connection per client: a fetch that opened another while the
       // first was kept would be refused with a 503.
       const single = await startEgressProxy({
+        selfAddresses: noSelf,
         logger: silent,
         maxConnectionsPerClient: 1,
         policy: {
@@ -1050,6 +1059,7 @@ describe("egress proxy", () => {
       ],
     ];
     const listed = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       policy: {
         allow: [],
@@ -1077,6 +1087,7 @@ describe("egress proxy", () => {
 
   test("an absolute URL spelling a metadata address as one number is refused as metadata", async () => {
     const listed = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       policy: {
         allow: [],
@@ -1163,6 +1174,7 @@ describe("egress proxy", () => {
     const before = sunk;
     const warnings: string[] = [];
     const proxyWithLog = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: createProxyLogger("warn", (line) => warnings.push(line)),
       policy: {
         allow: [],
@@ -1311,6 +1323,7 @@ describe("egress proxy", () => {
 
   test("a client that takes the tunnel and never speaks is dropped", async () => {
     const strict = await startEgressProxy({
+      selfAddresses: noSelf,
       handshakeTimeoutMs: 200,
       logger: silent,
       policy: {
@@ -1346,6 +1359,7 @@ describe("egress proxy", () => {
     // The connecting window is bounded in time, not in bytes, unless the
     // proxy bounds it; a slow resolver makes that window observable.
     const slow = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       maxBufferedBytes: 64,
       policy: {
@@ -1394,6 +1408,7 @@ describe("egress proxy", () => {
     // away from failing, and it did: `closed after 7704008 bytes` on the
     // arm64 runner. A test added to remove a flake must not be one.
     const tight = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       maxBufferedBytes: 64 * 1024,
       policy: {
@@ -1424,6 +1439,7 @@ describe("egress proxy", () => {
     const warnings: string[] = [];
     const stallMs = 300;
     const strict = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: createProxyLogger("warn", (line) => warnings.push(line)),
       maxBufferedBytes: 64 * 1024,
       policy: {
@@ -1490,6 +1506,7 @@ describe("egress proxy", () => {
 
   test("idle clients cannot hold the connection budget for good", async () => {
     const small = await startEgressProxy({
+      selfAddresses: noSelf,
       headTimeoutMs: 300,
       logger: silent,
       maxConnections: 2,
@@ -1524,6 +1541,7 @@ describe("egress proxy", () => {
 
   test("one client cannot take more than its share of connections", async () => {
     const capped = await startEgressProxy({
+      selfAddresses: noSelf,
       headTimeoutMs: 10_000,
       logger: silent,
       maxConnections: 64,
@@ -1550,6 +1568,7 @@ describe("egress proxy", () => {
     });
     let resolving = 0;
     const slow = await startEgressProxy({
+      selfAddresses: noSelf,
       headTimeoutMs: 20_000,
       logger: silent,
       maxConnections: 64,
@@ -1595,6 +1614,7 @@ describe("egress proxy", () => {
 
   test("a name lookup that never answers still gives the slot back", async () => {
     const stuck = await startEgressProxy({
+      selfAddresses: noSelf,
       dispatchTimeoutMs: 300,
       headTimeoutMs: 20_000,
       logger: silent,
@@ -1635,6 +1655,7 @@ describe("egress proxy", () => {
     // tunnel, so A's teardown must not reach the client.
     let first = true;
     const late = await startEgressProxy({
+      selfAddresses: noSelf,
       connectTimeoutMs: 200,
       // The dial itself is the seam: A connects for real but reports back
       // after the deadline, which is what a slow path looks like from here.
@@ -1713,6 +1734,7 @@ describe("egress proxy", () => {
     let first = true;
     const stallMs = 300;
     const late = await startEgressProxy({
+      selfAddresses: noSelf,
       connectTimeoutMs: 200,
       connect: async (opts) => {
         // Decided before the connect: a first dial slower than the deadline
@@ -1769,6 +1791,7 @@ describe("egress proxy", () => {
 
   test("a dead address does not fail a destination with a live one", async () => {
     const failover = await startEgressProxy({
+      selfAddresses: noSelf,
       connectTimeoutMs: 2_000,
       logger: silent,
       policy: {

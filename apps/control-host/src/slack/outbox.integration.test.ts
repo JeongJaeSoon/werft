@@ -38,6 +38,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   SESSION_SCOPE_VALUES,
   SLACK_BOT_TURN_LIMIT,
+  SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
   TASK_CLOSING_DEFAULT,
@@ -818,6 +819,26 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       SLACK_NOTICE_MESSAGES.ko.startFresh,
       "answer 1",
     ]);
+  });
+
+  test("an unknown outcome reported after its session closed offers no start_fresh", async () => {
+    const fixture = await agentInSlack();
+    await mention(fixture, THREAD);
+    const sessionId = await sessionOf(fixture);
+    await db
+      .update(turns)
+      .set({ status: "outcome_unknown", endedAt: new Date() })
+      .where(eq(turns.sessionId, sessionId));
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed", status: "stopped" })
+      .where(eq(sessions.id, sessionId));
+    expect(await outboxPass()).toMatchObject({ sent: 1 });
+    const [notice] = posted();
+    expect(notice?.text).not.toContain(SLACK_NOTICE_MESSAGES.ko.startFresh);
+    expect(JSON.stringify(notice?.options ?? {})).not.toContain(
+      SLACK_INTERACTION_ACTIONS.turnStartFresh,
+    );
   });
 
   test("cancelled, interrupted and pre-link turns move the mark past them", async () => {
@@ -8047,6 +8068,27 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     },
   );
 
+  // A turn's failure notice reads the same way: the card's language over
+  // the starter's (PM, 94S-2681).
+  test.each([
+    ["ko", "en", "ko"],
+    ["follow-user", "ja", "ja"],
+    ["follow-user", null, "en"],
+  ] as const)(
+    "card language %s, starter locale %s: a failed turn's notice is in %s",
+    async (language, locale, shownIn) => {
+      const fixture = await agentInSlack({ language });
+      await db.update(users).set({ locale });
+      await mention(fixture, THREAD);
+      const sessionId = await sessionOf(fixture);
+      await endTurn(sessionId, 1, "failed");
+      await outboxPass();
+      expect(posted().map((message) => message.text)).toEqual([
+        `${SLACK_NOTICE_MESSAGES[shownIn].failed}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES[shownIn].link}>`,
+      ]);
+    },
+  );
+
   test("a worker waiting for room shows the wait as the message, with no notice of its own", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
@@ -9177,6 +9219,48 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     expect(link).toEqual({ closedReason: "abandoned" });
     expect(await closeIdle()).toBe(0);
   });
+
+  test.each([
+    ["its turn's outcome unknown", true, false],
+    ["after a restore failure, no turn unknown", false, false],
+    ["no turn unknown, its events archived before the report", false, true],
+  ] as const)(
+    "14 days left to a recovery decision no person made (%s): it closes as abandoned, and its last report says no decision came",
+    async (_, unknown, archived) => {
+      const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+      if (unknown) {
+        await db
+          .update(turns)
+          .set({ status: "outcome_unknown", outcomeUnknown: true })
+          .where(eq(turns.sessionId, sessionId));
+      }
+      await db
+        .update(sessions)
+        .set({
+          admissionState: "recovery_required",
+          status: "failed",
+          executionId: null,
+        })
+        .where(eq(sessions.id, sessionId));
+      await daysPass(sessionId, 13);
+      expect(await closeIdle()).toBe(0);
+      await daysPass(sessionId, 1);
+      expect(await closeIdle()).toBe(1);
+      expect(await stateOf(sessionId)).toEqual({
+        admission: "closed",
+        reason: "abandoned",
+      });
+      // Archival takes the system's recovery decision out of the table.
+      if (archived) {
+        await db.delete(events).where(eq(events.sessionId, sessionId));
+      }
+      expect(await lastWords()).toEqual([ko.progressUndecided]);
+      const [link] = await db
+        .select({ closedReason: sessionLinks.closedReason })
+        .from(sessionLinks);
+      expect(link).toEqual({ closedReason: "abandoned" });
+    },
+  );
 
   test("a reply held for M1's judgment in its thread keeps it open, though no turn took it yet", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);

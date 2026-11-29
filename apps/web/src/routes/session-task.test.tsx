@@ -110,6 +110,16 @@ describe("a task's closing rules and closed reason", () => {
     expect(box.textContent).not.toContain("PR이");
   });
 
+  test("waiting on a recovery decision past its limits, the quiet rule is left out", async () => {
+    show({
+      admission_state: "recovery_required",
+      task: { ...open, turns: 40, limits_reached: true },
+    });
+    const box = await screen.findByRole("region", { name: "닫는 조건" });
+    expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
+    expect(box.textContent).not.toContain("상한에 닿아서");
+  });
+
   test("past its limits with quiet days no fewer than idle days, the quiet rule is left out", async () => {
     show({
       task: {

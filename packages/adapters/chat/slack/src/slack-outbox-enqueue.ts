@@ -147,6 +147,11 @@ export function finalReplyText(
   return parts.join("\n\n").trim();
 }
 
+/** The outbox key of a thread line said once per `onceKey`. */
+export function slackThreadNoticeDedupeKey(onceKey: string): string {
+  return `thread_notice:${onceKey}`;
+}
+
 /**
  * Refusal notices become ephemeral outbox rows, one per onceKey, in the
  * language of the user the reader's Slack account is linked to.
@@ -157,11 +162,13 @@ export function createOutboxSlackNoticeSink(
   return {
     async record(notice) {
       const locale =
+        notice.locale ??
         (await outbox.readerLocale({
           workspaceId: notice.workspaceId,
           teamId: notice.teamId,
           slackUserId: notice.slackUserId,
-        })) ?? DEFAULT_USER_LOCALE;
+        })) ??
+        DEFAULT_USER_LOCALE;
       const { message: _message, count: _count, ...link } = notice.notice;
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
@@ -184,13 +191,15 @@ export function createOutboxSlackNoticeSink(
     // by kind, only by how the send went.
     async recordInThread(notice) {
       const locale =
+        notice.locale ??
         (notice.readerSlackUserId === undefined
           ? null
           : await outbox.readerLocale({
               workspaceId: notice.workspaceId,
               teamId: notice.teamId,
               slackUserId: notice.readerSlackUserId,
-            })) ?? DEFAULT_USER_LOCALE;
+            })) ??
+        DEFAULT_USER_LOCALE;
       const { message: _message, count: _count, ...link } = notice.notice;
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
@@ -203,8 +212,18 @@ export function createOutboxSlackNoticeSink(
         slackUserId: null,
         sessionId: notice.sessionId,
         sessionLinkId: notice.sessionLinkId,
-        body: { text: slackNoticeText(locale, notice.notice), locale, ...link },
-        dedupeKey: `thread_notice:${notice.onceKey}`,
+        body: {
+          text: slackNoticeText(locale, notice.notice),
+          locale,
+          ...link,
+          ...(notice.held === undefined
+            ? {}
+            : {
+                held_from_ts: notice.held.fromTs,
+                held_turns: notice.held.turns,
+              }),
+        },
+        dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
       });
     },
   };
@@ -454,6 +473,12 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "completed" || ownershipLost || startFresh
         ? null
         : turn.budgetRefusal;
+    // One of the session's own limits: the owner's Execution limits lift it,
+    // not waiting, so it is told in place of "try again".
+    const sessionLimit =
+      turn.state === "completed" || ownershipLost || startFresh
+        ? null
+        : (turn.sessionLimit ?? null);
     // A budget account's later refusal goes to the person who asked alone;
     // the first, and every one in a direct message, to the thread.
     const alone =
@@ -493,15 +518,21 @@ export async function enqueueSlackTurnAnswers(deps: {
                   ? "budgetAccountUser"
                   : "budgetAccountTeam"
               ]
-            : turn.terminalReason === "no_capacity"
+            : sessionLimit !== null
               ? SLACK_NOTICE_MESSAGES[locale][
-                  turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                  sessionLimit === "spend"
+                    ? "sessionLimitSpend"
+                    : "sessionLimitUnknownPrice"
                 ]
-              : turn.terminalReason === "codex_sandbox_not_installed"
-                ? SLACK_NOTICE_MESSAGES[locale].codexSandboxNotInstalled
-                : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
-                  ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
-                  : SLACK_NOTICE_MESSAGES[locale].failed;
+              : turn.terminalReason === "no_capacity"
+                ? SLACK_NOTICE_MESSAGES[locale][
+                    turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                  ]
+                : turn.terminalReason === "codex_sandbox_not_installed"
+                  ? SLACK_NOTICE_MESSAGES[locale].codexSandboxNotInstalled
+                  : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
+                    ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
+                    : SLACK_NOTICE_MESSAGES[locale].failed;
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,

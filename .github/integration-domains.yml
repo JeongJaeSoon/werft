@@ -160,11 +160,13 @@ domains:
       - tests/agent-sdk-compat/
       - tests/architecture.
       - tests/baseline-ratchet.
+      - tests/comment-tags.
       - tests/a0-deferred-paths.
       - tests/module-load.
       - tests/module-map.
       - tests/message-keys.
       - tests/korean-copy.
+      - tests/slack-notice-setting-labels.
       - tests/ci-concurrency.
       - tests/ci-images.
       - tests/ci-services.

@@ -73,8 +73,8 @@ export type TurnInputTopic = {
   judgment?: { rule: ThreadReplyRule };
   /**
    * The other posts of a bound thread's replies taken together as this one
-   * turn (94S-2536), oldest first: each its topic's input beside the turn's
-   * own, under its own poster.
+   * turn, oldest first: each its topic's input beside the turn's own, under
+   * its own poster.
    */
   carried?: CarriedPost[];
   /**
@@ -84,7 +84,7 @@ export type TurnInputTopic = {
   ownInboundEventId?: string;
 };
 
-/** A post a batched turn takes beside its own (94S-2536). */
+/** A post a batched turn takes beside its own. */
 export type CarriedPost = {
   ts: string;
   /**

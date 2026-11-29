@@ -285,8 +285,8 @@ export type MentionTurnRequest = {
   slackSubject: ConversationTurnSurfaceSubject | null;
   /**
    * Posts behind the mention in its thread, released with it and taken into
-   * its one turn (94S-2536): the mentions among them are engaged by this
-   * turn, and their inbox rows end with it. A try again carries none.
+   * its one turn: the mentions among them are engaged by this turn, and
+   * their inbox rows end with it. A try again carries none.
    */
   carried?: {
     /** Every post it carries; the mentions among them. */
@@ -380,12 +380,14 @@ export const UNASKED_REFERENCE_LINE =
 /**
  * An unasked turn's input: the named post's text as the instruction, the
  * other posts the judgment read after it as reference, in a data block, as
- * many as fit (oldest first); null when the post alone does not.
+ * many as fit (oldest first); null when the post alone does not. `line`
+ * says what the other posts are, for a turn that takes others by this rule.
  */
 export function unaskedTurnText(
   target: { ts: string; body: string },
   context: readonly { ts: string; body: string }[],
   max = CONVERSATION_TURN_TEXT_MAX,
+  line = UNASKED_REFERENCE_LINE,
 ): { text: string; sources: string[] } | null {
   if (target.body.length > max) return null;
   for (let kept = context.length; kept > 0; kept -= 1) {
@@ -393,7 +395,7 @@ export function unaskedTurnText(
     const text = [
       target.body,
       "",
-      UNASKED_REFERENCE_LINE,
+      line,
       dataBlock(shown.map((post) => `[message] ${post.body}`).join("\n")),
     ].join("\n");
     if (text.length <= max) {

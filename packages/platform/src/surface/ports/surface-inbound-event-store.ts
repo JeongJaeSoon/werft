@@ -202,8 +202,8 @@ export interface SurfaceInboundEventStore {
    * The received rows behind the fenced one in its channel's line, oldest
    * first, at most `limit`: those of its thread, and the channel events
    * (no thread) they wait behind. What a bound thread's reply carries into
-   * its work's one turn (94S-2536). Empty when the lease is gone or the row
-   * names no thread.
+   * its work's one turn. Empty when the lease is gone or the row names no
+   * thread.
    */
   followers(
     fence: SurfaceInboundFence,

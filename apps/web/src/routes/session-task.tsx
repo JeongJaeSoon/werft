@@ -74,9 +74,12 @@ export function SessionTaskClosing({
   }
   if (session.admission_state === "closing") return null;
   const { closing, limits } = task;
-  // Past its limits the quiet rule closes it only when it is the shorter.
+  // Past its limits the quiet rule closes it only when it is the shorter;
+  // one waiting on a recovery decision gets its full idle days.
   const quiet =
-    task.limits_reached && closing.quiet_after_limit_days < closing.idle_days;
+    session.admission_state !== "recovery_required" &&
+    task.limits_reached &&
+    closing.quiet_after_limit_days < closing.idle_days;
   return (
     <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
       <section aria-label={t("session.task.title")}>

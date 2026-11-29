@@ -74,7 +74,7 @@ export const SPAWN_INPUT_KEPT_MS = 60 * 60_000;
 /**
  * How many tries of an input count, up to the given attempt: one its permit
  * refused for want of a place (a concurrency limit) is waited out, not
- * counted (94S-2536). A try's permit kept with its turn, as every try's is.
+ * counted. A try's permit kept with its turn, as every try's is.
  */
 export const countedTries = (inputId: SQL, attempt: SQL) => sql`(
   SELECT count(*)::int FROM conversation_turn_queue c

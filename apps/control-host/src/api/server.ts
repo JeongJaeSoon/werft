@@ -98,6 +98,7 @@ import {
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
   fillSessionParents,
+  forgetComponentAddresses,
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
@@ -110,6 +111,8 @@ import {
   recordBudgetAccountRefusal,
   recordEgressDenial,
   recordSessionLimitRefusal,
+  reportComponentAddresses,
+  reportedComponentAddresses,
   slackAppKind,
   tellConversationTurnQueue,
   workspaceRepositoryCeiling,
@@ -247,6 +250,7 @@ import {
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
+import { createAddressPool, startAddressReports } from "./address-reports.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
 import {
@@ -282,6 +286,10 @@ import {
   extensionBundleObjects,
   extensionBundleSource,
 } from "./checkpoints.ts";
+import {
+  createComponentAddressHandler,
+  routeComponentAddresses,
+} from "./component-addresses.ts";
 import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
@@ -328,6 +336,7 @@ import {
   componentHostNames,
   createInstallationHosts,
   installationHostNames,
+  reportingHostNames,
 } from "./installation-hosts.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
 import {
@@ -1100,9 +1109,58 @@ if (componentHosts === null) {
     {},
   );
 }
+// The components whose processes report their own addresses. A name the
+// component list does not hold stops the start; with none named the API
+// starts, warns and opens nothing private.
+const reportingHosts = reportingHostNames(process.env, componentHosts);
+if (componentHosts !== null && reportingHosts === null) {
+  logger.warn(
+    "INSTALLATION_REPORTING_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
+    {},
+  );
+}
+// Held off for as long as a name's answer is remembered: a process that
+// stopped reporting may still hold its addresses. Counted as the process
+// running now for much less: a row left by one that is gone says nothing of
+// the one now at its address. Four reports fit in it.
+const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
+// Off the pool requests are served from: a request reads the reports while
+// it holds a connection of that pool (an MCP token is refreshed inside a
+// transaction), and on that pool ten of those would wait on one another.
+// Two: one read goes on beside one write a slow database holds; behind two
+// writes a read waits for one to come free, 2 seconds at most.
+const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
+const addressDb = drizzle(addressPool, { schema });
+// This process's own, for the other replicas: a name answers each of them
+// with one address of it.
+const addressReports = startAddressReports({
+  report: async (report) => {
+    await reportComponentAddresses(addressDb, { component: "api", ...report });
+  },
+  failed: (error) =>
+    logger.warn(
+      "Own addresses not reported; nothing private is registered or granted by a replica that cannot tell them",
+      // The name alone: a failed query's message spells out its parameters.
+      { error: error instanceof Error ? error.name : "error" },
+    ),
+});
+// Rows last reported over an hour ago: processes long gone, and read by
+// nothing since five minutes after that report.
+setInterval(
+  () => void forgetComponentAddresses(addressDb, 60 * 60_000).catch(() => {}),
+  10 * 60_000,
+).unref();
 const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
+  reporting: reportingHosts,
+  reported: () =>
+    reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  unreported: (host) =>
+    logger.warn(
+      "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
+      { host },
+    ),
   unanswered: (host, reason) =>
     logger.warn(
       "An installation host did not answer; nothing private is registered or granted until it does",
@@ -1125,13 +1183,21 @@ const installationHosts = createInstallationHosts({
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 const connectionNetwork = connectionNetworkCheck(installationHosts);
+/** The installation's own hosts as keys; null while they cannot be told. */
+const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
+  const own = await installationHosts();
+  return own === null ? null : new Set(own);
+};
 const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
   store: workspaceMcpStore,
   secretStoreOn: secretKey !== null,
   remote: {
-    http: workspaceMcpOutbound(workspaceMcpHosts),
+    // A host on the operator's private list is held off the installation's
+    // own too: a private server's authorization server on another origin,
+    // and a server from before the network column, are sent to under this.
+    http: workspaceMcpOutbound(workspaceMcpHosts, undefined, installationOwn),
     allowsUrl: (url) =>
       endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
   },
@@ -1202,7 +1268,13 @@ const settingsConsole = createSettingsConsoleService({
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
     urlProblem: (url) => connectionEndpointProblem(workspaceMcpHosts, url),
-    http: connectionModelsOutbound(workspaceMcpHosts),
+    // A connection from before its network was written down: its host on
+    // the operator's private list is held off the installation's own too.
+    http: connectionModelsOutbound(
+      workspaceMcpHosts,
+      undefined,
+      installationOwn,
+    ),
     privateHttp: privateConnectionOutbound(installationHosts),
     log: (fields) => logger.info("Connection model list read", fields),
     caughtUp: () => catalogRegistry.caughtUp(),
@@ -1932,38 +2004,56 @@ const authorizerListener =
               logger,
               token: egressAuthorizer.token,
             }),
-            createEgressAuthorizer({
-              gateway: workers,
-              logger,
-              exchanges: createProviderExchangeLedger(db, {
-                admits: async () =>
-                  admitsReservations(await installationConfig.exchangeBudget()),
+            routeComponentAddresses(
+              createComponentAddressHandler({
+                // Always a proxy's row: the bearer is the proxy's alone.
+                record: (report) =>
+                  reportComponentAddresses(addressDb, {
+                    component: "egress-proxy",
+                    ...report,
+                  }),
+                logger,
+                token: egressAuthorizer.token,
               }),
-              budgetOf: (call) => budgetChoiceOfCall(db, call),
-              recordAccountRefusal: (refusal) =>
-                recordBudgetAccountRefusal(db, refusal),
-              recordSessionRefusal: (refusal) =>
-                recordSessionLimitRefusal(db, refusal),
-              ...(githubMcpGrantKey === null
-                ? {}
-                : {
-                    githubMcp: {
-                      handle: githubMcp,
-                      grantKey: githubMcpGrantKey,
-                    },
-                  }),
-              ...(werftMcpGrantKey === null
-                ? {}
-                : {
-                    werftMcp: { handle: werftMcp, grantKey: werftMcpGrantKey },
-                  }),
-              ...(checkpointStorage === "disabled"
-                ? {}
-                : {
-                    objectStore: checkpointObjectRouteSigner(checkpointStorage),
-                  }),
-              token: egressAuthorizer.token,
-            }),
+              createEgressAuthorizer({
+                gateway: workers,
+                logger,
+                exchanges: createProviderExchangeLedger(db, {
+                  admits: async () =>
+                    admitsReservations(
+                      await installationConfig.exchangeBudget(),
+                    ),
+                }),
+                budgetOf: (call) => budgetChoiceOfCall(db, call),
+                recordAccountRefusal: (refusal) =>
+                  recordBudgetAccountRefusal(db, refusal),
+                recordSessionRefusal: (refusal) =>
+                  recordSessionLimitRefusal(db, refusal),
+                ...(githubMcpGrantKey === null
+                  ? {}
+                  : {
+                      githubMcp: {
+                        handle: githubMcp,
+                        grantKey: githubMcpGrantKey,
+                      },
+                    }),
+                ...(werftMcpGrantKey === null
+                  ? {}
+                  : {
+                      werftMcp: {
+                        handle: werftMcp,
+                        grantKey: werftMcpGrantKey,
+                      },
+                    }),
+                ...(checkpointStorage === "disabled"
+                  ? {}
+                  : {
+                      objectStore:
+                        checkpointObjectRouteSigner(checkpointStorage),
+                    }),
+                token: egressAuthorizer.token,
+              }),
+            ),
           ),
         ),
       });
@@ -2367,6 +2457,13 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
           ? []
           : [{ name: "tracer", close: () => otelTracer.shutdown() }]),
         { name: "pool", close: () => pool.end() },
+        {
+          name: "address-pool",
+          close: async () => {
+            addressReports.stop();
+            await addressPool.end();
+          },
+        },
         { name: "probe-pool", close: () => probePool.end() },
       ],
     );

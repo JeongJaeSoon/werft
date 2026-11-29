@@ -47,13 +47,19 @@ export function storableLegacyConfig(config: RuntimeConfig): RuntimeConfig {
   };
 }
 
-/** The column read back; an entry that no longer parses is left out. */
+/**
+ * The column read back; an entry that no longer parses is left out. MCP
+ * servers are dropped as `storableLegacyConfig` drops them, so a claim hands
+ * a worker only the servers it binds itself, never what a row holds.
+ */
 export function legacyConfigsFromRow(value: unknown): RuntimeConfig[] {
   if (!Array.isArray(value)) return [];
   return value
     .flatMap((entry) => {
       const parsed = runtimeConfigSchema.safeParse(entry);
-      return parsed.success ? [parsed.data] : [];
+      if (!parsed.success) return [];
+      const { mcp_servers: _mcp, ...kept } = parsed.data;
+      return [kept];
     })
     .slice(0, MAX_RESTORE_CONFIGS);
 }

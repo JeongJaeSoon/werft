@@ -116,6 +116,37 @@ export function componentHostNames(
   return names.size === 0 ? null : [...names];
 }
 
+/**
+ * The components whose every process says what its own addresses are, as
+ * the deployment renders them and never from the operator's values: names
+ * out of `components`. An address one of them answers with that no report
+ * holds is a process whose other addresses nothing knows (one on a network
+ * the name does not answer for, one from before reports), and there is no
+ * list until it reports. Unset or empty, nothing says which they are: null,
+ * and no private upstream is registered or granted. Throws on a name the
+ * components do not hold, which would never be asked.
+ */
+export function reportingHostNames(
+  env: Record<string, string | undefined>,
+  components: readonly string[] | null,
+): string[] | null {
+  const known = new Set(
+    (components ?? []).map((entry) => entry.replace(/\?$/, "")),
+  );
+  const names = new Set<string>();
+  for (const entry of (env.INSTALLATION_REPORTING_HOSTS ?? "").split(",")) {
+    const host = entry.trim().toLowerCase();
+    if (host === "") continue;
+    if (!known.has(host)) {
+      throw new Error(
+        "INSTALLATION_REPORTING_HOSTS names a host INSTALLATION_COMPONENT_HOSTS does not",
+      );
+    }
+    names.add(host);
+  }
+  return names.size === 0 ? null : [...names];
+}
+
 /** The resolver's code for a failed question, or null when it gave none. */
 function failureCode(error: unknown): string | null {
   const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -153,10 +184,32 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
  * whatever address it answered with in the last five minutes. Null, they
  * cannot be told, and neither can the list. One marked `?` (see
  * `componentHostNames`) is absent on not implemented too.
+ *
+ * `reported` are the addresses the components' own processes said they
+ * hold (every interface, on whatever network), and all of them are in the
+ * list: a name answers with one address of a process, not with the ones it
+ * has on other networks. They only ever add to it, and are read after the
+ * names answered. Each address a name in `reporting` answers with must be
+ * among those of a process still reporting, or be this process's own; while
+ * one is not, or while they cannot be read, there is no list. A name in
+ * `reporting` has to answer too, unless it is marked `?`: one that is
+ * gone from its name may be running where the name does not show. Null
+ * `reporting`, the names cannot be told, and neither can the list.
  */
 export function createInstallationHosts(deps: {
   names: readonly string[];
   components?: readonly string[] | null;
+  /** See `reportingHostNames`. Left out, no name waits on a report. */
+  reporting?: readonly string[] | null;
+  /**
+   * What each component's process reported of late, and whether it is
+   * still reporting; null when unreadable.
+   */
+  reported?: () => Promise<
+    readonly { addresses: readonly string[]; live: boolean }[] | null
+  >;
+  /** Told once each time a name answers with an address no report holds. */
+  unreported?: (host: string) => void;
   interfaces?: () => readonly string[];
   lookup?: Lookup;
   /** A clock that never steps back; what it counts from does not matter. */
@@ -188,18 +241,35 @@ export function createInstallationHosts(deps: {
   for (const name of deps.names) {
     absence.set(name, { absentOk: false, leftOut: false });
   }
+  // A component that reports has to be there to be seen reporting.
+  for (const name of deps.reporting ?? []) {
+    if (absence.get(name)?.leftOut === false) {
+      absence.set(name, { absentOk: false, leftOut: false });
+    }
+  }
   const wired = [...absence].map(([name, how]) => {
     const key = hostKey(name);
     if (key === null) throw new Error("A wired host names no host");
     return { key, name: name.replace(/^\[|\]$/g, ""), ...how };
   });
   const components = deps.components;
-  // Per name: each address it answered with and when that lapses, and the
-  // newest question of it that failed. One per name for the life of the
-  // process; the addresses are only ever added to and aged.
+  const reporting =
+    deps.reporting === undefined || deps.reporting === null
+      ? deps.reporting
+      : new Set(deps.reporting);
+  // Per name: each address it answered with and when that lapses, the
+  // newest question of it that failed, and what it answered the questions
+  // a call still running may have to weigh. One per name for the life of
+  // the process; the addresses are only ever added to and aged.
   const known = new Map<
     string,
-    { until: Map<string, number>; failed: number; told: boolean }
+    {
+      until: Map<string, number>;
+      failed: number;
+      told: boolean;
+      answers: { question: number; keys: readonly string[] }[];
+      unreported: boolean;
+    }
   >();
   // Questions are told apart by the order they were asked in, not by the
   // clock, which may read the same for two of them.
@@ -217,7 +287,13 @@ export function createInstallationHosts(deps: {
     if (isIP(name) !== 0) return question;
     let state = known.get(name);
     if (state === undefined) {
-      state = { until: new Map(), failed: 0, told: false };
+      state = {
+        until: new Map(),
+        failed: 0,
+        told: false,
+        answers: [],
+        unreported: false,
+      };
       known.set(name, state);
     }
     const { until } = state;
@@ -258,6 +334,7 @@ export function createInstallationHosts(deps: {
     // An answer to a question asked before the newest failure says nothing
     // of whether the name answers now.
     if (question > state.failed) state.told = false;
+    state.answers.push({ question, keys: keys as string[] });
     const at = now();
     for (const key of keys) until.set(key as string, at + MEMORY_MS);
     for (const [address, end] of until) {
@@ -266,18 +343,48 @@ export function createInstallationHosts(deps: {
     return question;
   }
 
-  return async () => {
-    if (components === null) return null;
-    const before = interfaces();
+  /** The list for a call whose first question is `first`. */
+  async function list(first: number): Promise<readonly string[] | null> {
+    if (components === null || reporting === null) return null;
+    // Interfaces that cannot be read are a list that cannot be told.
+    const own = (): readonly string[] | null => {
+      try {
+        return interfaces();
+      } catch {
+        return null;
+      }
+    };
+    const before = own();
+    if (before === null) return null;
     const asked = await Promise.all(
       wired.map(({ name, absentOk, leftOut }) => ask(name, absentOk, leftOut)),
     );
+    // After the names: a report that landed while they were asked counts.
+    const reported =
+      deps.reported === undefined
+        ? []
+        : await deps.reported().catch(() => null);
+    if (reported === null) return null;
     const hosts = new Set<string>(wired.map(({ key }) => key));
+    // This process's, and those of the processes still reporting: what a
+    // name in `reporting` may answer with.
+    const held = new Set<string>();
     // Read again: an address this process took while the names were asked.
-    for (const address of [...before, ...interfaces()]) {
+    const after = own();
+    if (after === null) return null;
+    for (const address of [...before, ...after]) {
       const key = answerKey(address);
       if (key === null) return null;
       hosts.add(key);
+      held.add(key);
+    }
+    for (const { addresses, live } of reported) {
+      for (const address of addresses) {
+        const key = answerKey(address);
+        if (key === null) return null;
+        hosts.add(key);
+        if (live) held.add(key);
+      }
     }
     const at = now();
     for (const [index, { name }] of wired.entries()) {
@@ -292,6 +399,41 @@ export function createInstallationHosts(deps: {
         if (end > at) hosts.add(address);
       }
     }
+    let unreported = false;
+    for (const { name } of wired) {
+      const state = known.get(name);
+      if (state === undefined || reporting?.has(name) !== true) continue;
+      // Every answer since this call began, its own among them: a call
+      // asked meanwhile may have been answered with other replicas, and no
+      // answer says another's replicas are gone.
+      const missing = state.answers.some(
+        ({ question, keys }) =>
+          question >= first && keys.some((address) => !held.has(address)),
+      );
+      if (missing && !state.unreported) deps.unreported?.(name);
+      state.unreported = missing;
+      unreported ||= missing;
+    }
+    if (unreported) return null;
     return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
+  }
+
+  // The first question of each call still running: an answer to a question
+  // older than all of them is weighed by none, and let go.
+  const calls = new Set<{ first: number }>();
+  return async () => {
+    const call = { first: questions + 1 };
+    calls.add(call);
+    try {
+      return await list(call.first);
+    } finally {
+      calls.delete(call);
+      const oldest = Math.min(...[...calls].map(({ first }) => first));
+      for (const state of known.values()) {
+        state.answers = state.answers.filter(
+          ({ question }) => question >= oldest,
+        );
+      }
+    }
   };
 }

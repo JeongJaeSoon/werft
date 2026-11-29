@@ -116,6 +116,7 @@ export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
 export * from "./sessions/agentless-close.ts";
 export * from "./sessions/commit-attributions.ts";
+export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export {
   deleteAttemptEgressDenials,

@@ -313,6 +313,13 @@ services:
       # which Docker's DNS may answer not implemented for. Empty, the API
       # registers and grants nothing private.
       INSTALLATION_COMPONENT_HOSTS: api,egress-proxy,postgres,migrate?,worker?,conversation-runtime?,scheduler,reconciler,maintenance,slack
+      # The ones above whose every process tells the API all of its own
+      # addresses (the proxy through the authorizer, the rest in the
+      # database): on a network added beside the default one a name still
+      # answers with its default address alone. While one of these answers
+      # with an address no process reported, as an image from before does,
+      # the API registers and grants nothing private. Not a value to set.
+      INSTALLATION_REPORTING_HOSTS: api,egress-proxy,scheduler,reconciler,slack
       # Read by the API alone: every lease it grants carries its deadline
       # into the database, and the reconciler refuses to start with its own.
       HEARTBEAT_TTL_SEC: ${HEARTBEAT_TTL_SEC:-30}
