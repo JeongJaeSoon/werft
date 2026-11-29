@@ -107,10 +107,10 @@ export function startAddressReports(deps: {
 }
 
 /**
- * A pool for the address reports alone: they take no connection of the pool
- * the process does its other work on, so nothing that holds one of those
- * waits for another. Small statements: a slow database holds one for 2
- * seconds of connecting and 3 of the query at most.
+ * A pool for the address reports alone: reading or writing them takes no
+ * connection of the pool the process does its other work on. Small
+ * statements: a slow database holds one for 2 seconds of connecting and 3
+ * of the query at most.
  */
 export function createAddressPool(
   databaseUrl: string,

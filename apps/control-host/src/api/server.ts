@@ -1124,7 +1124,7 @@ const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
 // it holds a connection of that pool (an MCP token is refreshed inside a
 // transaction), and on that pool ten of those would wait on one another.
 // Two: one read goes on beside one write a slow database holds; behind two
-// writes a read waits, for the 2 seconds this pool gives a connection.
+// writes a read waits for one to come free, 2 seconds at most.
 const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
 const addressDb = drizzle(addressPool, { schema });
 // This process's own, for the other replicas: a name answers each of them
@@ -1179,6 +1179,11 @@ const installationHosts = createInstallationHosts({
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 const connectionNetwork = connectionNetworkCheck(installationHosts);
+/** The installation's own hosts as keys; null while they cannot be told. */
+const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
+  const own = await installationHosts();
+  return own === null ? null : new Set(own);
+};
 const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
@@ -1188,10 +1193,7 @@ const workspaceMcp = createWorkspaceMcpService({
     // A host on the operator's private list is held off the installation's
     // own too: a private server's authorization server on another origin,
     // and a server from before the network column, are sent to under this.
-    http: workspaceMcpOutbound(workspaceMcpHosts, undefined, async () => {
-      const own = await installationHosts();
-      return own === null ? null : new Set(own);
-    }),
+    http: workspaceMcpOutbound(workspaceMcpHosts, undefined, installationOwn),
     allowsUrl: (url) =>
       endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
   },
@@ -1262,7 +1264,13 @@ const settingsConsole = createSettingsConsoleService({
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
     urlProblem: (url) => connectionEndpointProblem(workspaceMcpHosts, url),
-    http: connectionModelsOutbound(workspaceMcpHosts),
+    // A connection from before its network was written down: its host on
+    // the operator's private list is held off the installation's own too.
+    http: connectionModelsOutbound(
+      workspaceMcpHosts,
+      undefined,
+      installationOwn,
+    ),
     privateHttp: privateConnectionOutbound(installationHosts),
     log: (fields) => logger.info("Connection model list read", fields),
     caughtUp: () => catalogRegistry.caughtUp(),

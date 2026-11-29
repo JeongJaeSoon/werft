@@ -275,10 +275,11 @@ describe("a host on the operator's private list and the installation's own", () 
   function sending(
     answers: Record<string, string[]>,
     own: ReadonlySet<string> | null,
+    under: typeof workspaceMcpOutbound = workspaceMcpOutbound,
   ) {
     const sent: string[] = [];
     let asked = 0;
-    const outbound = workspaceMcpOutbound(
+    const outbound = under(
       hosts,
       createProviderRequest({
         lookup: async (host) =>
@@ -349,6 +350,34 @@ describe("a host on the operator's private list and the installation's own", () 
       "unreachable",
     );
     expect(unknown.sent).toEqual([]);
+  });
+
+  test("a model connection from before its network was written down is asked for its models under the same rule", async () => {
+    const cases: [
+      Record<string, string[]>,
+      ReadonlySet<string> | null,
+      string,
+    ][] = [
+      [{ "auth.lan": ["10.244.46.3"] }, OWN, "address_not_allowed"],
+      [{ "egress-proxy": ["10.9.9.9"] }, OWN, "address_not_allowed"],
+      [{ "auth.lan": ["127.0.0.2"] }, OWN, "address_not_allowed"],
+      [{ "auth.lan": ["10.0.0.5"] }, null, "unreachable"],
+      [{ "auth.lan": ["10.0.0.5"] }, OWN, "sent"],
+    ];
+    for (const [answers, own, reason] of cases) {
+      const { sent, reasonOf } = sending(
+        answers,
+        own,
+        connectionModelsOutbound,
+      );
+      const host = Object.keys(answers)[0] as string;
+      const port = host === "auth.lan" ? 8080 : 3129;
+      expect([
+        answers,
+        await reasonOf(`http://${host}:${port}/v1/models`),
+      ]).toEqual([answers, reason]);
+      expect(sent).toHaveLength(reason === "sent" ? 1 : 0);
+    }
   });
 
   test("a public host is not asked about: it goes out with the installation's hosts unknown", async () => {

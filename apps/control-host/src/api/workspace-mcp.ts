@@ -53,14 +53,22 @@ export function connectionEndpointProblem(
 
 /**
  * A model connection's model list: the private allowlist's hosts may be plain
- * http and private, under the address rules every request keeps.
+ * http and private, under the address rules every request keeps. With
+ * `own`, such a host may be none of the installation's own, as for a
+ * workspace server below: a connection from before its network was written
+ * down is asked under this policy, with its stored key.
  */
 export function connectionModelsOutbound(
   hosts: WorkspaceMcpHosts | null,
   request: PinnedRequest = createProviderRequest(),
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
   return outboundUnder(
-    { plainHttp: "refuse", privateHosts: hosts?.private ?? [] },
+    {
+      plainHttp: "refuse",
+      privateHosts: hosts?.private ?? [],
+      ...(own === undefined ? {} : { privateHostsOwn: own }),
+    },
     request,
   );
 }
