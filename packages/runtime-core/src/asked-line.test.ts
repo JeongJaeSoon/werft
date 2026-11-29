@@ -2779,7 +2779,7 @@ const WIDE: [string, string, string | null][] = [
   ...[
     "egrep @(#x) $(echo) -r x",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
-    'egrep ${x:-"a b"} $(echo) -r x',
+    "egrep ${x:-'a b'} $(echo) -r x",
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -2820,6 +2820,20 @@ const WIDE: [string, string, string | null][] = [
     "(( n = 1 << 2 )); echo $(printf hi) y",
     "echo $((2 > 1)) x",
   ].map((line): [string, string, null] => [line, line, null]),
+  // A double quote in a parameter is followed.
+  ...[
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'egrep ${x:-"a b"} $(echo) -r x',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "${value:-"$(date +%F)"}"',
+    'echo `printf %s \\" \\$(date +%F)`',
+  ].map((line): [string, string, null] => [line, line, null]),
+  [
+    "a command in a quoted default",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "${value:-"$(egrep $(echo) -r x)"}"',
+    "a tree the line does not name",
+  ],
   [
     "a quote in arithmetic",
     "egrep $(( '1' )) -r x",

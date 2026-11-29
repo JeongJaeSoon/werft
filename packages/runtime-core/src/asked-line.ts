@@ -3102,7 +3102,18 @@ function wordRead(
       let j = i + 2;
       for (; j < text.length && braces > 0; ) {
         const d = text[j] as string;
-        if (d === "'" || d === '"') return -1;
+        if (d === "'") return -1;
+        // A double quote in it (`${x:-"$(date)"}`) is followed as one.
+        if (d === '"') {
+          for (j += 1; text[j] !== '"'; ) {
+            if (j >= text.length) return -1;
+            const end = part(j, true);
+            if (end === -1) return -1;
+            j = end ?? j + 1;
+          }
+          j += 1;
+          continue;
+        }
         if (d === "}") braces -= 1;
         if (d === "{") braces += 1;
         const end = d === "{" || d === "}" ? undefined : part(j, true);
@@ -3207,7 +3218,8 @@ function scan(
     afterParen = false;
     if (c === "\n") {
       end(1);
-      // Each body runs to the line that is its delimiter alone. The shell
+      // Each body runs to the line that is its delimiter alone, compared as
+      // written (a line continuation before it is not joined). The shell
       // substitutes in one whose delimiter is not quoted.
       for (const heredoc of heredocs.splice(0)) {
         const from = i;
@@ -3469,7 +3481,13 @@ function bodiesOf(line: string): string[] | null {
       const body = line
         .slice(from + 1, to - 1)
         .replace(/\\([$`\\])/g, (_, c: string) => c);
-      bodies.push(body, body.replace(/\\"/g, '"'));
+      bodies.push(body);
+      // Read so only where it is followed: outside a double quote the
+      // backslash stays.
+      const quoted = body.replace(/\\"/g, '"');
+      if (quoted !== body && scan(quoted, 0, undefined, 0) !== -1) {
+        bodies.push(quoted);
+      }
     }
   }
   return bodies;
