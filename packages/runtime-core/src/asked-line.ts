@@ -2839,6 +2839,14 @@ function feedOf(feed: Feed, command: WCommand): void {
           .join("\n"),
       );
     }
+  } else if (
+    command.words.some((word) =>
+      ["echo", "printf"].includes(nameOf(word.text).toLowerCase()),
+    )
+  ) {
+    // A printer behind an assignment, a wrapper or a builtin, or spelled in
+    // another case: what it prints is not read.
+    feed.unshown = true;
   }
 }
 

@@ -2843,6 +2843,26 @@ const WIDE: [string, string, string | null][] = [
     "a script the line does not show",
   ],
   [
+    "a printf behind an assignment before a piped shell",
+    "LC_ALL=C printf %s 'sud' 'o ls' | sh",
+    "a script the line does not show",
+  ],
+  [
+    "a printf behind command joined to the next printer's text",
+    "{ command printf %s sud; echo 'o ls'; } | sh",
+    "a script the line does not show",
+  ],
+  [
+    "an echo behind builtin before a piped shell",
+    "builtin echo -e 'sud\\0157 ls' | bash",
+    "a script the line does not show",
+  ],
+  [
+    "an echo with its script before a shell the text reading splits off",
+    "echo 'sudo ls'; sh -s",
+    null,
+  ],
+  [
     "a cd behind if with its errors dropped",
     "if cd - 2>/dev/null; then touch x; fi",
     "a shell moved to a place the line does not say",
