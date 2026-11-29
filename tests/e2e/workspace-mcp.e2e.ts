@@ -310,7 +310,10 @@ async function reportingContainers() {
       service,
       // Docker gives nanoseconds; Date reads milliseconds.
       started: Date.parse((startedAt ?? "").replace(/(\.\d{3})\d*/, "$1")),
-      addresses: addresses.filter((address) => address !== ""),
+      // An unset IPv6 address prints as "invalid IP" (Docker 29), or nothing.
+      addresses: addresses.filter(
+        (address) => address.includes(".") || address.includes(":"),
+      ),
     }));
 }
 
