@@ -317,6 +317,9 @@ describe("workspace MCP servers in the claim", () => {
       { workspace_mcp: true },
     );
     const response = (await claim) as Claimed;
+    // The release's allow pin for the retired server's tool is not the
+    // workspace server's.
+    expect(response.runtime_config.tools).not.toContain("mcp__fake__whoami");
     const retiredBinding = mcpBinding("rel-1", "fake", catalogServer);
     for (const config of response.restore_runtime_configs ?? []) {
       const names = (config.mcp_servers ?? []).map((server) => server.name);
