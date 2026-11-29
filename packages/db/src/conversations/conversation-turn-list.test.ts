@@ -583,6 +583,26 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(JSON.stringify(page)).not.toContain("R0SECRET");
   });
 
+  test("a turn whose requester kind is empty still lists", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const empty = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:02+00",
+      requester: { kind: "", id: "R0SECRET" },
+    });
+    const page = await read();
+    expect(page.items.map((item): string => item.id)).toEqual([empty]);
+    expect(page.items.map((item) => item.requester)).toEqual([{ kind: "" }]);
+    expect(
+      listConversationTurnsResponseSchema.parse({
+        items: page.items,
+        next_cursor: page.nextCursor,
+      }).items,
+    ).toHaveLength(1);
+  });
+
   test("sums every settled call, counts the unpriced, leaves released ones out, and names the limit", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
