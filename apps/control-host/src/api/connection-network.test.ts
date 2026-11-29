@@ -341,10 +341,12 @@ describe("carryOperatorPrivateConnections", () => {
         carry: async () => ({ outcome: "carried" }),
         privateHosts: ["llm.corp:4000"],
         // The scheduler comes up after the API: its name answers late.
-        network: async () =>
-          (asked += 1) < 3
+        network: async () => {
+          asked += 1;
+          return asked < 3
             ? { problem: "installation_hosts_unavailable" }
-            : { network: "private" },
+            : { network: "private" };
+        },
         wait: async () => {
           waited += 1;
         },
