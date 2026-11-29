@@ -1221,6 +1221,48 @@ describe("UsageCostTable", () => {
     expect(document.body.textContent).not.toContain("$0.00");
   });
 
+  test("단가 미상 줄은 건수부터 줄 끝까지 한 덩어리(inline-block)로 렌더된다", () => {
+    const figures = {
+      session_count: 1,
+      input_tokens: 45,
+      output_tokens: 0,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      token_count: 45,
+    };
+    const table = withPlatform(
+      <UsageCostTable
+        label="모델별"
+        head="모델"
+        by="model"
+        rows={[
+          {
+            key: "m2",
+            label: "m2",
+            ...figures,
+            cost_usd: "1.50",
+            unknown_price: { call_count: 3, token_count: 20 },
+          },
+          {
+            key: "m3",
+            label: "m3",
+            ...figures,
+            cost_usd: null,
+            unknown_price: { call_count: 2, token_count: 45 },
+          },
+        ]}
+      />,
+    );
+    const kept = [...table.container.querySelectorAll("span.inline-block")].map(
+      (node) => node.textContent,
+    );
+    expect(kept).toEqual(["3건", "2건"]);
+    // The count's own line carries the sentence around the block.
+    expect(table.getByText("3건").parentElement?.textContent).toBe(
+      "+ 단가 미상 3건",
+    );
+  });
+
   const row = (key: string | null, label: string | null, cost: string) => ({
     key,
     label,
