@@ -1785,6 +1785,9 @@ const WIDE: [string, string, string | null][] = [
     "git <<<$x -c core.pager=sh log",
     "git <<<\\x -c core.pager=sh log",
     "git <<< ; git status",
+    "egrep <<<@(x) -r x",
+    "egrep <<<+(x|y) -r x",
+    "cat <<< # stop",
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -1808,6 +1811,8 @@ const WIDE: [string, string, string | null][] = [
     "ls &> /dev/null sudo ls",
     "ls &>/dev/null egrep -r x",
     "ls &>/dev/null git status",
+    'ls &>"a b;ls" egrep -r x',
+    "ls &>$(printf f)ls egrep -r x",
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -1816,6 +1821,7 @@ const WIDE: [string, string, string | null][] = [
   ["&> glued to a name", "ls&>/dev/null sudo ls", "a wrapper the line"],
   ["&> as the last redirect", "ls &>/dev/null", null],
   ["&> to a log", "bun run build &> notes/build.log", null],
+  ["&> to a quoted log", 'bun run build &> "notes/build log.txt"', null],
   ["&> before a chained git", "ls &>/dev/null && git status", null],
   ["&> with a tool before it", "git log &>/dev/null", null],
   // What a wrapper runs meets the checks of that command alone as well.

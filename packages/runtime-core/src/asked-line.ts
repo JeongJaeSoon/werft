@@ -2576,9 +2576,14 @@ function shellReading(
       if (/^\d+$/.test(word)) out = out.slice(0, out.length - word.length);
       const operand = /^[ \t]*([^\s;&|()<>]*)/.exec(line.slice(i + 3));
       const text = operand?.[1] ?? "";
-      if (text === "" || /['"\\$`]/.test(text)) return null;
+      const end = i + 3 + (operand?.[0].length ?? 0);
+      // An extended glob (`@(x)`) goes on past its `(`; a `#` after a
+      // blank starts a comment, not the word.
+      if (text === "" || /^#|['"\\$`]/.test(text) || line[end] === "(") {
+        return null;
+      }
       out += " ";
-      i += 2 + (operand?.[0].length ?? 0);
+      i = end - 1;
     } else if (c === "<" || c === ">") {
       const word = /[^\s;&|()<>`]*&?$/.exec(out.slice(-256))?.[0] ?? "";
       const name = word.replace(/&$/, "");
@@ -2626,6 +2631,18 @@ const COMMAND_ENDS = /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/;
  */
 function runAfterAmpersand(command: string): string | null {
   const text = withoutCatBodies(withoutHeredocBodies(command));
+  // A target that is not plain text may hold what ends a command here
+  // (`&>"a;b"`, `&>$(…)`), so every word after it is looked at.
+  for (const match of text.matchAll(/&>[>|&]?[ \t]*([^\s;&|()<>]*)/g)) {
+    const target = match[1] ?? "";
+    const rest = text.slice((match.index ?? 0) + match[0].length);
+    if (
+      (target === "" || /['"\\$`]/.test(target) || rest.startsWith("(")) &&
+      rest.split(/\s+/).map(unquoted).some(mentionsTool)
+    ) {
+      return "a command sh runs after &>";
+    }
+  }
   for (const piece of text.split(COMMAND_ENDS)) {
     const written = piece.trim().split(/\s+/);
     for (const [i, word] of written.entries()) {
