@@ -1169,6 +1169,14 @@ export function createPostgresSkillRepositoryStore(
           return { outcome: "changed" };
         }
         if (notice.acknowledgedAt !== null) return { outcome: "unchanged" };
+        // One left behind the current version (by a host from before notices,
+        // or a rejection) waits for the next check to catch it up.
+        const [end] = await tx
+          .select({ current: extensionBundles.current })
+          .from(extensionBundles)
+          .where(eq(extensionBundles.id, notice.to.versionId))
+          .limit(1);
+        if (!end?.current) return { outcome: "changed" };
         await tx
           .update(skillRepositorySkills)
           .set({

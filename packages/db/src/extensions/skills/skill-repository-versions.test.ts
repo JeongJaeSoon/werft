@@ -1539,6 +1539,10 @@ describe("an update's notice", () => {
       .set({ notice: left?.notice })
       .where(row);
     expect((await ws.skill()).notice?.to.versionId).toBe(two.bundle.id);
+    // Behind the current version, it is not acknowledged until it catches up.
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
 
     const again = await ws.check("See https://a.example/x. Again.", {
       commit: COMMIT_C,
@@ -1566,6 +1570,35 @@ describe("an update's notice", () => {
       from: { versionId: one.bundle.id },
       to: { versionId: two.bundle.id, version: 2, commit: COMMIT_B },
     });
+  });
+
+  test("one ending at a version a manager then rejects goes back with it, and clears when that is where it started", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+    const again = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    expect(again.outcome).toBe("withheld");
+    expect((await ws.skill()).notice).toBeNull();
   });
 
   test("is refused for a skill without one, a removed repository and a member", async () => {

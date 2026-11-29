@@ -417,10 +417,10 @@ async function registerRepositoryVersion(
   // A notice not yet acknowledged follows every new current version, findings
   // or not, so an acknowledgement always names the version in use; one that
   // came back to where it started has nothing left to tell.
-  const raiseNotice = async (to: Row) => {
+  const raiseNotice = async (to: Row, judged = true) => {
     const gate = basis.gate;
     const findings =
-      gate === null || gate.baselineId === null
+      !judged || gate === null || gate.baselineId === null
         ? []
         : mergeFindings(gate.warnings, gate.notices);
     const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
@@ -587,6 +587,9 @@ async function registerRepositoryVersion(
     }
     // What a manager rejected or archived stays out, whatever upstream holds.
     if (existing.review === "rejected" || existing.archivedAt !== null) {
+      // An open notice may still end at the version a manager turned down.
+      const current = await currentOf(tx, workspaceId, name);
+      if (current) await raiseNotice(current, false);
       await checked("withheld", existing.id);
       await sourceChecked("unchanged", existing.id);
       return { outcome: "withheld", bundle: bundleOf(existing) };
