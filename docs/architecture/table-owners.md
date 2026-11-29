@@ -188,14 +188,15 @@
 M5가 따라가는 길은 다음과 같습니다.
 
 - import: `schema.ts`와 `packages/db/src/index.ts`, 다른 파일을 거친 재수출(`export { x as y } from`, `export *`, import 뒤 `export { x }`, `export const`와 그 구조 분해, `export default`), `@werft-ai/db` 패키지 경로, 정적 지정자의 동적 import(`await import("…")`를 변수나 구조 분해로 받거나, 받은 모듈을 다시 구조 분해하는 꼴)
-- 표 객체: 별칭 const, 구조 분해 기본값, `alias()`, 객체 리터럴 const의 속성, 표를 담은 리터럴 배열의 for-of, `x.y`와 `x["y"]` 접근, `db.query.<표>`(읽기)
-- SQL: `sql` 템플릿(drizzle-orm에서 이름을 바꿔 import한 태그 포함), `sql` 조각을 담은 상수·조건식과 span, `sql.join`의 리터럴 배열, `sql.raw`·`sql.identifier`, 태그 없는 템플릿, SQL로 읽히는 문자열과 그 `+` 이음. `--`와 `/* */` 주석은 SQL로 읽지 않습니다. 조건식 조각은 두 분기를 모두 읽을 수 있을 때 펼치고, `undefined`·`null` 분기는 빈 조각으로 읽습니다. 잠금 모드는 상수로 써도 읽고, 읽지 못하는 모드(매개변수로 받은 모드 등)는 쓰기 잠금으로 셉니다. SQL 잠금의 대상은 FROM의 쉼표 목록과 JOIN이 바로 이름 붙인 표입니다.
+- 표 객체: 별칭 const, 조건식(`flag ? a : b`의 두 표), 구조 분해 기본값, `alias()`, 객체 리터럴 const의 속성, 표를 담은 리터럴 배열의 for-of, `x.y`와 `x["y"]` 접근, `db.query.<표>`(읽기)
+- SQL: `sql` 템플릿(drizzle-orm에서 이름을 바꿔 import한 태그 포함), `sql` 조각을 담은 상수·조건식과 span, `sql.join`의 리터럴 배열, `sql.raw`·`sql.identifier`, 태그 없는 템플릿, SQL로 읽히는 문자열과 그 `+` 이음. `--`와 `/* */` 주석은 SQL로 읽지 않습니다. 조건식 조각은 두 분기를 모두 읽을 수 있을 때 펼치고, `undefined`·`null` 분기는 빈 조각으로 읽습니다. 잠금 모드는 상수로 써도 읽고, 읽지 못하는 모드(매개변수로 받은 모드 등)는 쓰기 잠금으로 셉니다. SQL 잠금의 대상은 FROM 바로 뒤에 쉼표로 늘어놓은 표와 JOIN이 바로 이름 붙인 표입니다.
 
 다음은 따라가지 못합니다.
 
 - 표를 인자로 받는 도우미 안의 drizzle 호출(`insert(t)`)은 세지 않습니다. 같은 인자를 SQL 템플릿의 표 자리에 넣으면 `(unknown table)`로 셉니다.
 - `MERGE INTO`, `TRUNCATE`, `LOCK TABLE`은 쓰기로 세지 않습니다. M5가 SQL로 읽는 글자(`sql` 템플릿 등) 안에 있으면 읽기로 셉니다.
-- 함수가 돌려준 질의에 건 잠금(`candidates(tx).for("update")`)은 쓰기로 세지 않습니다.
+- 함수가 돌려준 질의에 건 잠금(`candidates(tx).for("update")`)과 `` .from(sql`…`) `` 조각 안의 표에 건 drizzle 잠금은 쓰기로 세지 않습니다.
+- SQL의 FROM 목록에서 JOIN이나 서브쿼리 뒤에 쉼표로 이어 쓴 표(`FROM a JOIN b ON … , c FOR UPDATE OF c`)는 잠금 대상으로 읽지 않습니다.
 - 동사가 M5가 읽지 못하는 템플릿 span에서 오는 SQL(`${verb} INTO turns`)은 읽기로 셉니다.
 - `export * as ns from`, `.then((m) => …)`로 받는 동적 import, 지정자가 리터럴이 아닌 동적 import는 따라가지 않습니다.
 - 이름은 파일 안에서 범위를 가리지 않고 풉니다. 같은 이름의 변수가 둘이면 뒤의 것을 쓰고, `let`의 다시 대입은 따라가지 않습니다.

@@ -472,6 +472,13 @@ function tablesIn(
     inner && ts.isIdentifier(inner) && !scope.bound.get(inner.text)?.()
       ? scope.loops.get(inner.text)
       : undefined;
+  if (inner && ts.isConditionalExpression(inner))
+    return [
+      ...new Set([
+        ...tablesIn(scope, inner.whenTrue, depth + 1),
+        ...tablesIn(scope, inner.whenFalse, depth + 1),
+      ]),
+    ];
   const list = walked && listIn(scope, walked);
   if (list)
     return [

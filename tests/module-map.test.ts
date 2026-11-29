@@ -726,6 +726,10 @@ describe("module map", () => {
         "await db.update(held).set({});",
         "await db.select().from(agents);",
       ].join("\n"),
+      "packages/db/src/limits/chosen.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        "await db.delete(flag ? agents : sessions);",
+      ].join("\n"),
       "packages/db/src/limits/lock.ts": [
         'import { agents, sessions } from "../schema.ts";',
         "const query = db.select().from(agents).innerJoin(sessions, on);",
@@ -791,6 +795,8 @@ describe("module map", () => {
         "packages/db/src/checkpoints/nested.ts -> sessions",
         "packages/db/src/checkpoints/optional.ts -> sessions",
         "packages/db/src/limits/budget.ts -> sessions",
+        "packages/db/src/limits/chosen.ts -> agents",
+        "packages/db/src/limits/chosen.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
         "packages/db/src/limits/lock-param.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
@@ -811,6 +817,8 @@ describe("module map", () => {
         "packages/db/src/checkpoints/optional.ts -> sessions",
         "packages/db/src/limits/budget.ts -> agents",
         "packages/db/src/limits/budget.ts -> sessions",
+        "packages/db/src/limits/chosen.ts -> agents",
+        "packages/db/src/limits/chosen.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
         "packages/db/src/limits/lock-of.ts -> sessions",
         "packages/db/src/limits/lock-param.ts -> agents",
