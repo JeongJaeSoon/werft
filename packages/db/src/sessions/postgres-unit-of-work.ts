@@ -816,7 +816,6 @@ export function createPostgresSessionUnitOfWork(
             input.agentReleaseId,
             input.model ?? null,
           )) ?? {}),
-          platformPrompt: input.platformPrompt ?? null,
           permissionWaitOverride: input.permissionWait ?? null,
           workspaceId: actor?.workspaceId ?? null,
           createdByUserId: actor?.userId ?? null,
