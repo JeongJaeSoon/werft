@@ -9,6 +9,7 @@ import {
   ownersFile,
   schemaFile,
   tableOwnerGaps,
+  tableOwners,
   tableTouchProblems,
 } from "./table-owners.ts";
 
@@ -476,7 +477,10 @@ describe("module map", () => {
       };
       for (const { file, kind, tables, anchor } of unseenTouches) {
         expect(sources[file]).toMatch(anchor);
+        const folder = file.split("/")[3];
+        const ownerOf = new Map(tableOwners(owners));
         for (const table of tables) {
+          if (ownerOf.get(table) === folder) continue;
           withUnseen[kind].push(`${file} -> ${table}`);
           if (kind === "writes") withUnseen.reads.push(`${file} -> ${table}`);
         }
