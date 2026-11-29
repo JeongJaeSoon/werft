@@ -2241,6 +2241,13 @@
       "when": 1795958940264,
       "tag": "0410_installation_database_network_files",
       "breakpoints": true
+    },
+    {
+      "idx": 411,
+      "version": "7",
+      "when": 1795966310892,
+      "tag": "0411_installation_component_stopped",
+      "breakpoints": true
     }
   ]
 }
