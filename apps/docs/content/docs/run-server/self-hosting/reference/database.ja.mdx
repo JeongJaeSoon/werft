@@ -51,3 +51,22 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 古いmainから更新する場合、0127_session_provider_tokensはusage INSERT triggerを作って既存usageをbackfillし、0129_session_provider_tokens_capは合計をJavaScriptの安全な整数範囲に制限するtriggerへ置き換えます。0169_usage_breakdown_rollupはSHARE lockでusage INSERTを止めてセッション・モデル集計をbackfillするため、データ量によって書き込み停止が長くなります。適用済みの3つは再実行されません。未適用なら保守時間とDB量を確認し、変更履歴のバージョン別手順に従ってください。
 
 migrateのSQL上限は各300秒です。手動db:migrateとHelm hookなどが重なった場合、後の処理は先の終了を待ち、残りだけを適用します。Helm hook Jobはmigrate.activeDeadlineSeconds（既定600秒）で終了します。成長する表のindexはCREATE INDEX CONCURRENTLYで書き込みを止めずに作成します。300秒を超えそうなmigrationはrelease notesで告知します。CONCURRENTLYは開始時に開いていたtransactionの終了を待つため、運用者のpsqlでBEGINを開いたままだとその分遅れます。
+
+<a id="db-서버의-주소를-읽는-함수" />
+## DBサーバーのアドレスを読む関数
+
+migrationが関数 `installation_database_network_files()` を作ります。`DATABASE_URL` のhostがインストール自身のコンポーネント名のとき（Composeの `postgres`）、APIは内部ネットワークの宛先一覧を作るたびにこの関数を呼んでDBサーバーのinterfaceアドレスを読み、内部ネットワークのMCPサーバーとモデル接続がそのアドレスに届かないよう拒否します（[環境変数とHelm values](/run-server/self-hosting/reference/configuration)の `EGRESS_PRIVATE_DENY_HOSTS`）。値は保持しないので、postgresを止めて起動し直しても、別のネットワークに接続しても、次の一覧にすぐ反映されます。チャートと外部・マネージドDBでは呼びません。
+
+関数は引数を取らず、DBサーバーの `/proc/net/fib_trie` と `/proc/net/if_inet6` の二つのファイルだけを読みます。呼び出したroleではなく関数の所有者の権限で動き（`SECURITY DEFINER`）、`search_path` は `pg_catalog, pg_temp` に固定されています。`PUBLIC` は実行できません。
+
+関数の所有者はmigrationを実行したroleです。このroleがsuperuserであるか `pg_read_server_files` を持っている場合にだけ、関数はファイルを読めます。Composeの既定構成はsuperuserでmigrateするので、することはありません。権限を絞ったroleでmigrateした場合は関数が拒否されるので、次のどちらかで解消してください。migrationはこれを自分では直しません。
+
+一つ目: migrate roleに `pg_read_server_files` を与えます（`GRANT pg_read_server_files TO werft_migrate;`）。この権限は、そのroleにDBサーバーのファイルを読ませる広い権限です。
+
+二つ目: DBAが一度だけ、関数の所有者をその権限を持つroleに変えます（`ALTER FUNCTION installation_database_network_files() OWNER TO postgres;`）。migrate roleに広い権限を与える必要はありません。
+
+APIが関数の所有者と別のroleでDBに接続するなら、そのroleに実行権限を与えます（`GRANT EXECUTE ON FUNCTION installation_database_network_files() TO werft_api;`）。同じroleならすることはありません。
+
+`werft_migrate`、`werft_api`、`postgres` は例の名前です。自分のインストールのrole名に置き換えてください。
+
+関数が拒否されるか答えを読めない間は、内部ネットワークのMCPサーバーとモデル接続の登録・discover・呼び出しだけが503（`installation_hosts_unavailable`）で拒否されます。応答の文言が理由（関数が拒否された、またはDBサーバーのアドレスを読めなかった）を示し、APIのログに警告が1行残ります。公開アドレスへの接続とMCPサーバーはそのまま動きます。この関数を作るmigrationを適用する前のDBに新しいAPIが接続している間も同じで、migrateが終われば解消します。APIは起動時に、DBサーバーのアドレスを読むかどうかとその理由をログ1行で示します。

@@ -1,5 +1,6 @@
 import {
   type EndpointNetwork,
+  type InstallationHostsCause,
   type OutboundHttp,
   OutboundRefusedError,
 } from "@werft-ai/platform";
@@ -19,11 +20,13 @@ const LOOKUP_TIMEOUT_MS = 10_000;
  * Resolves a new model connection's endpoint and judges every address with
  * `registeredNetwork`. `own` is the installation's hosts as keys; when
  * they cannot be told (null) a private endpoint is not registered, since
- * nothing says it is not one of them.
+ * nothing says it is not one of them. `cause` is asked then for why, where
+ * something can say; a public endpoint is judged without them.
  */
 export function connectionNetworkCheck(
   own: () => Promise<readonly string[] | null>,
   lookup: Lookup = freshLookup,
+  cause: () => InstallationHostsCause | null = () => null,
 ): (endpoint: string) => Promise<EndpointNetwork> {
   return async (endpoint) => {
     const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
@@ -55,7 +58,10 @@ export function connectionNetworkCheck(
     const network = registeredNetwork(host, addresses, known);
     if (network === null) return { problem: "address_not_allowed" };
     if (network === "private" && hosts === null) {
-      return { problem: "installation_hosts_unavailable" };
+      const why = cause();
+      return why === null
+        ? { problem: "installation_hosts_unavailable" }
+        : { problem: "installation_hosts_unavailable", cause: why };
     }
     return { network };
   };

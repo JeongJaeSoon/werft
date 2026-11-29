@@ -23,6 +23,7 @@ import {
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
+import { installationHostsUnknown } from "../../ports/installation-hosts.ts";
 import { hashToken } from "../../token-hash.ts";
 import type {
   ManagerCheck,
@@ -280,9 +281,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
       }
       if (judged.problem === "installation_hosts_unavailable") {
+        const unknown = installationHostsUnknown(judged.cause);
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
-          "This installation's own addresses could not be told just now; nothing was sent or saved, try again",
+          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved, try again`,
           undefined,
           { reason_code: judged.problem },
         );

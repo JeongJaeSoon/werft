@@ -195,6 +195,12 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
  * `reporting` has to answer too, unless it is marked `?`: one that is
  * gone from its name may be running where the name does not show. Null
  * `reporting`, the names cannot be told, and neither can the list.
+ *
+ * `direct` are asked last, each for the addresses of something no name
+ * and no report gives whole (the database server's, read from the server
+ * itself). What they say is added to the list and to nothing else: it
+ * stands for no reporting process. Nothing of an earlier call is kept, so
+ * one that cannot tell now leaves no list now.
  */
 export function createInstallationHosts(deps: {
   names: readonly string[];
@@ -210,6 +216,24 @@ export function createInstallationHosts(deps: {
   >;
   /** Told once each time a name answers with an address no report holds. */
   unreported?: (host: string) => void;
+  /**
+   * Asked at the end of every call that has a list so far, before its
+   * length is weighed. Each gives addresses, or null when it cannot tell;
+   * null, a throw or an answer that is no address leaves no list.
+   * Once all have answered, what was weighed before them is weighed again
+   * (this process's interfaces, a later question that failed, an answer no
+   * report holds), and an address a name first answered with meanwhile
+   * leaves no list: a call beside this one may have seen it while they were
+   * awaited.
+   * `answersOf` is what a name answered this call with, as keys. Null,
+   * what to ask cannot be told, and neither can the list; left out, nothing
+   * is asked.
+   */
+  direct?:
+    | readonly ((ctx: {
+        answersOf: (host: string) => readonly string[];
+      }) => Promise<readonly string[] | null>)[]
+    | null;
   interfaces?: () => readonly string[];
   lookup?: Lookup;
   /** A clock that never steps back; what it counts from does not matter. */
@@ -345,7 +369,9 @@ export function createInstallationHosts(deps: {
 
   /** The list for a call whose first question is `first`. */
   async function list(first: number): Promise<readonly string[] | null> {
-    if (components === null || reporting === null) return null;
+    if (components === null || reporting === null || deps.direct === null) {
+      return null;
+    }
     // Interfaces that cannot be read are a list that cannot be told.
     const own = (): readonly string[] | null => {
       try {
@@ -399,22 +425,77 @@ export function createInstallationHosts(deps: {
         if (end > at) hosts.add(address);
       }
     }
-    let unreported = false;
-    for (const { name } of wired) {
-      const state = known.get(name);
-      if (state === undefined || reporting?.has(name) !== true) continue;
-      // Every answer since this call began, its own among them: a call
-      // asked meanwhile may have been answered with other replicas, and no
-      // answer says another's replicas are gone.
-      const missing = state.answers.some(
-        ({ question, keys }) =>
-          question >= first && keys.some((address) => !held.has(address)),
-      );
-      if (missing && !state.unreported) deps.unreported?.(name);
-      state.unreported = missing;
-      unreported ||= missing;
+    const unreported = (): boolean => {
+      let any = false;
+      for (const { name } of wired) {
+        const state = known.get(name);
+        if (state === undefined || reporting?.has(name) !== true) continue;
+        // Every answer since this call began, its own among them: a call
+        // asked meanwhile may have been answered with other replicas, and no
+        // answer says another's replicas are gone.
+        const missing = state.answers.some(
+          ({ question, keys }) =>
+            question >= first && keys.some((address) => !held.has(address)),
+        );
+        if (missing && !state.unreported) deps.unreported?.(name);
+        state.unreported = missing;
+        any ||= missing;
+      }
+      return any;
+    };
+    if (unreported()) return null;
+    const asks = deps.direct ?? [];
+    if (asks.length === 0) {
+      return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
     }
-    if (unreported) return null;
+    const answersOf = (host: string): readonly string[] => {
+      const key = hostKey(host);
+      const answered = wired
+        .filter((entry) => entry.key === key)
+        .flatMap(({ name }) => known.get(name)?.answers ?? [])
+        .filter(({ question }) => question >= first)
+        .flatMap(({ keys }) => keys);
+      return [...new Set(answered)];
+    };
+    const told = await Promise.all(
+      asks.map(async (ask) => {
+        try {
+          return await ask({ answersOf });
+        } catch {
+          return null;
+        }
+      }),
+    );
+    // While those were awaited a call beside this one may have seen what
+    // this one has not, so what was weighed before them is weighed again.
+    const last = own();
+    if (last === null) return null;
+    for (const address of last) {
+      const key = answerKey(address);
+      if (key === null) return null;
+      hosts.add(key);
+      held.add(key);
+    }
+    const later = now();
+    for (const [index, { name }] of wired.entries()) {
+      const state = known.get(name);
+      if (state === undefined) continue;
+      if (state.failed > (asked[index] as number)) return null;
+      // An address the name first answered with meanwhile: what was asked
+      // directly was asked without it.
+      for (const [address, end] of state.until) {
+        if (end > later && !hosts.has(address)) return null;
+      }
+    }
+    if (unreported()) return null;
+    for (const addresses of told) {
+      if (addresses === null) return null;
+      for (const address of addresses) {
+        const key = answerKey(address);
+        if (key === null) return null;
+        hosts.add(key);
+      }
+    }
     return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
   }
 

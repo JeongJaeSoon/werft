@@ -73,6 +73,7 @@ export * from "./extensions/ports/agent-workspace-mcp-store.ts";
 export * from "./access-control/ports/agent-identity-store.ts";
 export * from "./agents/ports/agent-store.ts";
 export * from "./access-control/ports/api-key-store.ts";
+export * from "./ports/installation-hosts.ts";
 export * from "./ports/catalog-repository-store.ts";
 export * from "./ports/channel-summary-store.ts";
 export * from "./conversations/context-assembler.ts";
