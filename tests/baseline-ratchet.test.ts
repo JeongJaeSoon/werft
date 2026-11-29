@@ -1,0 +1,126 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  growLabel,
+  grown,
+  sizesOf,
+  verdict,
+} from "../.github/scripts/baseline-ratchet.ts";
+
+const script = join(import.meta.dir, "../.github/scripts/baseline-ratchet.ts");
+
+describe("baseline ratchet", () => {
+  test("sizes a list by its entries and a record of counts by their sum, under dotted names", () => {
+    expect(
+      sizesOf("baseline", {
+        pairs: ["a -> b", "c -> d"],
+        counts: { "a.ts": 2, "b.ts": 3 },
+        none: {},
+      }),
+    ).toEqual({
+      "baseline.pairs": 2,
+      "baseline.counts": 5,
+      "baseline.none": 0,
+    });
+    expect(
+      sizesOf("tableTouchBaseline", { writes: ["x"], reads: ["x", "y"] }),
+    ).toEqual({
+      "tableTouchBaseline.writes": 1,
+      "tableTouchBaseline.reads": 2,
+    });
+  });
+
+  test("names each list that grew, a new list from 0, and not one that shrank or stayed", () => {
+    expect(grown({ a: 2, b: 2, c: 1 }, { a: 3, b: 2, c: 0, d: 1 })).toEqual([
+      "a: 2 -> 3",
+      "d: 0 -> 1",
+    ]);
+  });
+
+  test("fails a growth, lets the label pass it with a warning, and passes no growth", () => {
+    expect(verdict([], [])).toEqual({ code: 0, lines: ["No baseline grew."] });
+    const failed = verdict(["a: 1 -> 2"], ["bug"]);
+    expect(failed.code).toBe(1);
+    expect(failed.lines).toEqual([
+      expect.stringMatching(/^::error::a: 1 -> 2\. A baseline never grows/),
+    ]);
+    const allowed = verdict(["a: 1 -> 2"], ["bug", growLabel]);
+    expect(allowed.code).toBe(0);
+    expect(allowed.lines).toEqual([
+      `::warning::a: 1 -> 2. Allowed by the ${growLabel} label on this pull request.`,
+    ]);
+  });
+
+  test("compares the checkout's baseline files with the base commit's", () => {
+    const repo = mkdtempSync(join(tmpdir(), "ratchet-repo-"));
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        { cwd: repo },
+      );
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    const files = (writes: string[], pairs: string[]) => {
+      writeFileSync(
+        join(repo, "tests/table-owners.baseline.ts"),
+        [
+          'import type { TableTouches } from "./table-owners.ts";',
+          `export const tableTouchBaseline: TableTouches = { writes: ${JSON.stringify(writes)}, reads: ${JSON.stringify(writes)} };`,
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(repo, "tests/architecture.baseline.ts"),
+        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: { "a.ts": 1 } };\nexport const pathFixed = ["x", "y"];`,
+      );
+    };
+    const ratchet = (base: string) => {
+      const result = Bun.spawnSync(["bun", script], {
+        cwd: repo,
+        env: { ...Bun.env, BASE_SHA: base, PR_NUMBER: "", GH_REPO: "" },
+      });
+      return { code: result.exitCode, out: result.stdout.toString() };
+    };
+    try {
+      mkdirSync(join(repo, "tests"));
+      git("init", "-q");
+      files(["a -> t"], ["k -> w"]);
+      git("add", ".");
+      git("commit", "-q", "-m", "base");
+      const base = git("rev-parse", "HEAD");
+      // Each change is committed, so HEAD's files differ from the base's.
+      const change = (writes: string[], pairs: string[]) => {
+        files(writes, pairs);
+        git("add", ".");
+        git("commit", "-q", "--allow-empty", "-m", "change");
+      };
+
+      change(["a -> t"], ["k -> w"]);
+      expect(ratchet(base)).toMatchObject({ code: 0 });
+
+      change(["a -> t", "b -> t"], ["k -> w"]);
+      const grew = ratchet(base);
+      expect(grew.code).toBe(1);
+      expect(grew.out).toContain(
+        "::error::tableTouchBaseline.writes: 1 -> 2. A baseline never grows",
+      );
+      expect(grew.out).toContain("::error::tableTouchBaseline.reads: 1 -> 2.");
+      expect(grew.out).not.toContain("pathFixed");
+
+      change([], ["k -> w", "k -> v"]);
+      const moved = ratchet(base);
+      expect(moved.code).toBe(1);
+      expect(moved.out).toContain(
+        "::error::baseline.kielToWacheImports: 1 -> 2.",
+      );
+      expect(moved.out).toContain("tableTouchBaseline.writes: 1 -> 0");
+
+      change([], []);
+      expect(ratchet(base)).toMatchObject({ code: 0 });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

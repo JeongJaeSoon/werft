@@ -1263,6 +1263,40 @@ async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
  * "(computed specifier)", since nothing here can tell where it goes. Returns "<file> -> <target>" pairs from the
  * repository root, tests excluded.
  */
+/** L1's ratchet: the Kiel to Wache pairs in `repo` against `allowed`. */
+export async function l1Problems(
+  repo: string,
+  allowed: Counts,
+): Promise<string[]> {
+  return baselineRatchet("L1", tally(await kielToWacheImports(repo)), allowed);
+}
+
+/**
+ * The contracts, platform and db tsconfigs, written from `repo`, that give
+ * imports an alias through `paths` or `baseUrl`, with what they extend
+ * applied. L1 resolves through the package exports and reads no tsconfig, so
+ * a Kiel import through such an alias would pass it; bun and tsc both follow
+ * one.
+ */
+export function tsconfigAliases(repo: string): string[] {
+  const found: string[] = [];
+  for (const layer of ["contracts", "platform", "db"]) {
+    const config = join(repo, "packages", layer, "tsconfig.json");
+    if (!existsSync(config)) continue;
+    const parsed = ts.getParsedCommandLineOfConfigFile(config, undefined, {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+        throw new Error(
+          ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+        );
+      },
+    });
+    if (parsed?.options.paths || parsed?.options.baseUrl)
+      found.push(slashed(relative(repo, config)));
+  }
+  return found;
+}
+
 export async function kielToWacheImports(repo: string): Promise<string[]> {
   const modules = mapDomainModules(
     await readFile(join(repo, "docs", "architecture", "modules.md"), "utf8"),
@@ -3997,11 +4031,7 @@ describe("architecture", () => {
 
   test("L1: no Kiel domain imports a Wache domain in contracts, platform or db, and the pairs only shrink", async () => {
     expect(
-      baselineRatchet(
-        "L1",
-        tally(await kielToWacheImports(root)),
-        baselineCounts("kielToWacheImports"),
-      ),
+      await l1Problems(root, baselineCounts("kielToWacheImports")),
     ).toEqual([]);
     // TypeScript resolves every name in a few hundred files.
   }, 60_000);
@@ -4189,6 +4219,71 @@ describe("architecture", () => {
       "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/index.ts",
       "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/ports/store.ts",
     ]);
+  });
+
+  test("L1 fails a pair its baseline does not list and a listed pair the code no longer has", async () => {
+    const files = {
+      "docs/architecture/modules.md": [
+        "<!-- domains:begin -->",
+        "| 도메인 폴더 | 모듈 | 있는 코드 층 | 비고 |",
+        "| --- | --- | --- | --- |",
+        "| `sessions` | Kiel | db |  |",
+        "| `conversations` | Wache | db |  |",
+        "<!-- domains:end -->",
+        "",
+      ].join("\n"),
+      "packages/db/src/sessions/store.ts":
+        'import "../conversations/inner.ts";',
+      "packages/db/src/conversations/inner.ts": stub,
+    };
+    const pair =
+      "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts";
+    const gone =
+      "packages/db/src/sessions/gone.ts -> packages/db/src/conversations/inner.ts";
+    expect(
+      await inFixture(files, (repo) => l1Problems(repo, { [pair]: 1 })),
+    ).toEqual([]);
+    expect(await inFixture(files, (repo) => l1Problems(repo, {}))).toEqual([
+      expect.stringContaining(`L1 ${pair}: 1 found, 0 listed. A new violation`),
+    ]);
+    expect(
+      await inFixture(files, (repo) =>
+        l1Problems(repo, { [pair]: 1, [gone]: 1 }),
+      ),
+    ).toEqual([
+      `L1 ${gone}: 0 found, 1 listed. Lower this entry in tests/architecture.baseline.ts to 0 (remove it).`,
+    ]);
+  }, 60_000);
+
+  test("L1 reads no tsconfig alias: the contracts, platform and db tsconfigs set no paths or baseUrl", () => {
+    expect(tsconfigAliases(root)).toEqual([]);
+  });
+
+  test("the tsconfig alias check sees paths through extends and a baseUrl, and leaves a plain tsconfig alone", async () => {
+    expect(
+      await inFixture(
+        {
+          "tsconfig.base.json": JSON.stringify({
+            compilerOptions: {
+              paths: { "#conv/*": ["../platform/src/conversations/*"] },
+            },
+          }),
+          "packages/db/tsconfig.json": JSON.stringify({
+            extends: "../../tsconfig.base.json",
+          }),
+          "packages/platform/tsconfig.json": [
+            "{",
+            "  // a comment, as tsconfig allows",
+            '  "compilerOptions": { "baseUrl": "." }',
+            "}",
+          ].join("\n"),
+          "packages/contracts/tsconfig.json": JSON.stringify({
+            compilerOptions: { strict: true },
+          }),
+        },
+        async (repo) => tsconfigAliases(repo),
+      ),
+    ).toEqual(["packages/platform/tsconfig.json", "packages/db/tsconfig.json"]);
   });
 
   test("L1 refuses a map whose domain table it cannot read", async () => {
