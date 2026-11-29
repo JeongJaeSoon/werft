@@ -26,10 +26,10 @@ concurrency:
   # PR updates supersede their previous validation. Pushes to main take turns
   # in one group: one runs and only the last queued waits, so a burst of
   # merges does not queue a run per commit behind the runners. GitHub cancels
-  # a replaced waiting run before it has jobs; ci-plan.sh plans the jobs only a
-  # main push runs for the cancelled commits' changes in the next push run, and
-  # check-agent-sdk-compat-job.sh reads them as superseded. A running one is
-  # never cancelled by this group.
+  # a replaced waiting run before it has jobs. The next push run plans the jobs
+  # a main push selects by path for the changes since main's last passed push
+  # run (ci-plan.sh), and check-agent-sdk-compat-job.sh reads a replaced run as
+  # superseded. A running one is never cancelled by this group.
   # release-auto.sh ci waits for the push run of a release commit itself, so a
   # push that may be one keeps a group of its own: one that adds or changes
   # CHANGELOG.md, carries more than one commit, or names no changed files.
@@ -94,8 +94,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BEFORE_SHA: ${{ github.event.before }}
           # A main push asks whether a release needs its commit, and plans the
-          # jobs only a main push runs for the commits whose push run this
-          # workflow's main group cancelled.
+          # jobs it selects by path for the changes since main's last passed
+          # push run too (this workflow's main group cancels waiting runs).
           PLAN_DROPPED: "true"
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

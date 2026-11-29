@@ -303,15 +303,25 @@ fi
 dropped=
 dropped_from() {
   local sha=$1 run n deadline=$((SECONDS + ${PLAN_DROPPED_SECONDS:-60}))
+  # gh within what is left of the budget. GNU timeout bounds a stalled call on
+  # the runners; where it is missing (macOS) only the next call is refused.
+  budget_gh() {
+    local left=$((deadline - SECONDS))
+    [ "$left" -gt 0 ] || return 1
+    if command -v timeout >/dev/null; then
+      timeout "$left" gh "$@"
+    else
+      gh "$@"
+    fi
+  }
   for ((n = 0; n < 30; n++)); do
-    [ "$SECONDS" -lt "$deadline" ] || return 1
-    run=$(gh api "repos/${GH_REPO:?}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
+    run=$(budget_gh api "repos/${GH_REPO:?}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
       --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"') || return 1
     if [ "$run" = "completed success" ]; then
       echo "$sha"
       return 0
     fi
-    sha=$(gh api "repos/${GH_REPO}/commits/${sha}" --jq '.parents[0].sha') || return 1
+    sha=$(budget_gh api "repos/${GH_REPO}/commits/${sha}" --jq '.parents[0].sha') || return 1
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
   done
   return 1

@@ -558,6 +558,27 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     });
   });
 
+  test("a lookup that stalls past the budget runs every job a main push plans by path", () => {
+    const f = fixture(["README.md"], ["docs/a.md"]);
+    const started = Date.now();
+    const result = plan(
+      f,
+      "push",
+      f.base,
+      "main",
+      {
+        script:
+          "case \"$*\" in *ci.yml/runs*) sleep 3; echo 'completed cancelled' ;; esac",
+      },
+      "",
+      { ...dropping, PLAN_DROPPED_SECONDS: "1" },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.dropped).toBe("unknown");
+    // Only where GNU timeout cuts the call itself (the runners).
+    if (Bun.which("timeout")) expect(Date.now() - started).toBeLessThan(2500);
+  });
+
   test("Images' plan (no PLAN_DROPPED) stays on the push's own range", () => {
     const { result } = burst(
       [{ path: "apps/worker/git-hooks/pre-push", run: "completed cancelled" }],
