@@ -200,15 +200,20 @@ describe("component address reports", () => {
     expect(await read()).toEqual(["172.30.0.14"]);
   });
 
-  test("a process stopped before its first report landed leaves a row that holds its addresses off", async () => {
+  test("the word of a process no report of which landed writes no row: an API from before the mark would take one for a process that just reported", async () => {
     const proxy = randomUUID();
-    await reportComponentAddresses(db, {
-      instanceId: proxy,
-      component: "egress-proxy",
-      addresses: ["10.244.46.3"],
-      stopped: true,
-    });
-    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: false }]);
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: proxy,
+        component: "egress-proxy",
+        addresses: ["10.244.46.3"],
+        stopped: true,
+      }),
+    ).toBe(false);
+    const left = await client.query(
+      "SELECT 1 FROM installation_component_addresses",
+    );
+    expect(left.rows).toEqual([]);
   });
 
   test("the word that it stopped is the row's last: a report written after it does not take it back, and another component's bearer cannot say it", async () => {

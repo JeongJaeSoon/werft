@@ -222,7 +222,7 @@ describe("startAddressReports", () => {
     expect(reports[1]?.addresses).toEqual(["172.30.0.9"]);
   });
 
-  test("stopping says so once, under the same id and with the addresses of that moment, and nothing is reported after it", async () => {
+  test("stopping says so once, under the same id, and nothing is reported after it", async () => {
     const reports: Report[] = [];
     const addresses = ["172.30.0.9"];
     let clock = 0;
@@ -232,7 +232,6 @@ describe("startAddressReports", () => {
       },
       failed: () => undefined,
       interfaces: () => addresses,
-      // No tick comes in time: the stop reads the interfaces itself.
       watchMs: 60_000,
       repeatMs: 10,
       now: () => clock,
@@ -240,6 +239,8 @@ describe("startAddressReports", () => {
     await until(() => reports.length === 1);
     addresses.push("10.244.46.4");
     await Promise.all([started.stop(), started.stop()]);
+    // The word marks the row its reports wrote; the interfaces are not
+    // read for it.
     expect(reports).toEqual([
       {
         instanceId: reports[0]?.instanceId as string,
@@ -247,7 +248,7 @@ describe("startAddressReports", () => {
       },
       {
         instanceId: reports[0]?.instanceId as string,
-        addresses: ["10.244.46.4", "172.30.0.9"],
+        addresses: ["172.30.0.9"],
         stopped: true,
       },
     ]);
@@ -285,28 +286,23 @@ describe("startAddressReports", () => {
     expect(landed.map((report) => report.stopped)).toEqual([undefined, true]);
   });
 
-  test("with the interfaces unreadable at the stop, what was last said is said as stopped; never read, nothing is said", async () => {
-    const reports: Report[] = [];
-    let broken = false;
-    const started = startAddressReports({
+  test("while no report has landed a stop says nothing: there is no row to mark, and the word must write none", async () => {
+    const tried: Report[] = [];
+    const unsaid: unknown[] = [];
+    const unlanded = startAddressReports({
       report: async (report) => {
-        reports.push(report);
+        tried.push(report);
+        throw new Error("database away");
       },
       failed: () => undefined,
-      interfaces: () => {
-        if (broken) throw new Error("uv_interface_addresses");
-        return ["172.30.0.9", "10.244.46.4"];
-      },
+      unsaid: (error) => unsaid.push(error),
+      interfaces: () => ["172.30.0.9"],
       watchMs: 60_000,
     });
-    await until(() => reports.length === 1);
-    broken = true;
-    await started.stop();
-    expect(reports[1]).toEqual({
-      instanceId: reports[0]?.instanceId as string,
-      addresses: ["10.244.46.4", "172.30.0.9"],
-      stopped: true,
-    });
+    await until(() => tried.length === 1);
+    await unlanded.stop();
+    expect(tried.map((report) => report.stopped)).toEqual([undefined]);
+    expect(unsaid).toEqual([]);
 
     const none: Report[] = [];
     const unread = startAddressReports({

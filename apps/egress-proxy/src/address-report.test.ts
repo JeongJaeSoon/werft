@@ -334,7 +334,7 @@ describe("startAddressReports", () => {
     await until(() => heard.length === 2);
   });
 
-  test("stopping says so once, under the same instance id and with the addresses of that moment, and nothing is sent after it", async () => {
+  test("stopping says so once, under the same instance id, and nothing is sent after it", async () => {
     const { heard, url } = authorizer();
     const addresses = ["172.30.0.6"];
     let clock = 0;
@@ -343,7 +343,6 @@ describe("startAddressReports", () => {
       token: "t".repeat(40),
       logger: logging().logger,
       interfaces: () => addresses,
-      // No tick comes in time: the stop reads the interfaces itself.
       watchMs: 60_000,
       repeatMs: 10,
       now: () => clock,
@@ -354,7 +353,9 @@ describe("startAddressReports", () => {
     const instance = (heard[0]?.body as { instance: string }).instance;
     expect(heard.map((one) => one.body)).toEqual([
       { instance, addresses: ["172.30.0.6"] },
-      { instance, addresses: ["10.244.46.3", "172.30.0.6"], stopped: true },
+      // The word marks the row the reports wrote; the interfaces are not
+      // read for it.
+      { instance, addresses: ["172.30.0.6"], stopped: true },
     ]);
     expect(heard[1]?.path).toBe("/component-addresses");
     clock = 60_000;
@@ -362,6 +363,24 @@ describe("startAddressReports", () => {
     await Bun.sleep(40);
     await reports.stop();
     expect(heard).toHaveLength(2);
+  });
+
+  test("while the API has taken no report a stop says nothing: there is no row to mark", async () => {
+    const { heard, url } = authorizer([503]);
+    const { lines, logger } = logging();
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "t".repeat(40),
+      logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 60_000,
+    });
+    await until(() => heard.length === 1 && lines.length === 1);
+    await reports.stop();
+    expect(heard).toHaveLength(1);
+    // The one line is of the report that failed, not of a stop unsaid.
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("Own addresses not reported");
   });
 
   test("a report on its way lands before the one that says stopped", async () => {

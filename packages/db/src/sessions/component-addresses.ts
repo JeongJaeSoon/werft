@@ -40,7 +40,9 @@ const ago = (ms: number) =>
  * last reported is held off for as long as it would have been, and the row
  * is no longer a running process's. The word is final: a report under the
  * same id written after it (one sent before it and written late) leaves
- * the mark. With no row yet, the word writes one, already stopped.
+ * the mark. With no row of the id the word writes none, and false comes
+ * back: to an API from before the mark, a row it made would be a process
+ * that reported just now.
  */
 export async function reportComponentAddresses(
   db: Database,
@@ -51,8 +53,22 @@ export async function reportComponentAddresses(
     stopped?: boolean;
   },
 ): Promise<boolean> {
+  if (report.stopped === true) {
+    // The mark alone: the last report and its time stay as they are, and
+    // an API from before the mark goes by that time as it did.
+    const marked = await db
+      .update(installationComponentAddresses)
+      .set({ stoppedAt: DB_NOW })
+      .where(
+        and(
+          eq(installationComponentAddresses.instanceId, report.instanceId),
+          eq(installationComponentAddresses.component, report.component),
+        ),
+      )
+      .returning({ instanceId: installationComponentAddresses.instanceId });
+    return marked.length === 1;
+  }
   const addresses = [...report.addresses];
-  const stopped = report.stopped === true;
   const written = await db
     .insert(installationComponentAddresses)
     .values({
@@ -60,14 +76,11 @@ export async function reportComponentAddresses(
       component: report.component,
       addresses,
       reportedAt: DB_NOW,
-      stoppedAt: stopped ? DB_NOW : null,
     })
     .onConflictDoUpdate({
       target: installationComponentAddresses.instanceId,
-      // Neither touches what the other wrote: the mark leaves the last
-      // report and its time as they are (a replica from before the mark
-      // goes by that time), and a report leaves the mark.
-      set: stopped ? { stoppedAt: DB_NOW } : { addresses, reportedAt: DB_NOW },
+      // The mark, once there, is left: the process of this id stopped.
+      set: { addresses, reportedAt: DB_NOW },
       setWhere: eq(installationComponentAddresses.component, report.component),
     })
     .returning({ instanceId: installationComponentAddresses.instanceId });

@@ -71,6 +71,8 @@ export function startAddressReports(options: {
   // The report on its way; it never rejects.
   let under: Promise<unknown> = Promise.resolve();
   let failing = false;
+  // Whether the API took any report: until it has, there is no row.
+  let landed = false;
   let stopped = false;
   let stopping: Promise<void> | null = null;
 
@@ -139,6 +141,7 @@ export function startAddressReports(options: {
     under = sent;
     const why = await sent;
     if (why === null) {
+      landed = true;
       if (failing) options.logger.info("Own addresses reported", {});
       failing = false;
       due = now() + (options.repeatMs ?? REPEAT_MS);
@@ -162,17 +165,10 @@ export function startAddressReports(options: {
         // A report on its way is let land first; one written after this
         // word leaves it standing all the same.
         await under;
-        // For a proxy no report of which landed: there is no row then, and
-        // the word writes one. A row there is keeps what it holds.
-        let addresses = told;
-        try {
-          addresses = [...new Set(interfaces())].sort();
-        } catch {
-          // What it last said, then.
-        }
-        // Never read and never said: there is no row to end.
-        if (addresses === null) return;
-        const why = await send(addresses, true);
+        // No report landed: there is no row to mark, and the word writes
+        // none. A row keeps what it holds, whatever goes with the word.
+        if (!landed || told === null) return;
+        const why = await send(told, true);
         if (why !== null) {
           // Unsaid or refused (an API from before the word answers 400),
           // the row counts as running for 45 seconds more.

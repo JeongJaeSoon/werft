@@ -82,6 +82,8 @@ export function startAddressReports(deps: {
   // The report on its way, settled either way.
   let under: Promise<void> = Promise.resolve();
   let failing = false;
+  // Whether any report was written: until one is, there is no row.
+  let landed = false;
   let stopped = false;
   let stopping: Promise<void> | null = null;
 
@@ -109,6 +111,7 @@ export function startAddressReports(deps: {
     );
     try {
       await report;
+      landed = true;
       failing = false;
       due = now() + repeatMs;
     } catch (error) {
@@ -133,18 +136,11 @@ export function startAddressReports(deps: {
         // A report on its way is let land first; one written after this
         // word leaves it standing all the same.
         await under;
-        // For a process no report of which landed: there is no row then,
-        // and the word writes one. A row there is keeps what it holds.
-        let addresses = told;
+        // No report landed: there is no row to mark, and the word writes
+        // none. A row keeps what it holds, whatever goes with the word.
+        if (!landed || told === null) return;
         try {
-          addresses = [...new Set(interfaces())].sort();
-        } catch {
-          // What it last said, then.
-        }
-        // Never read and never said: there is no row to end.
-        if (addresses === null) return;
-        try {
-          await deps.report({ instanceId, addresses, stopped: true });
+          await deps.report({ instanceId, addresses: told, stopped: true });
         } catch (error) {
           // Unsaid, the row counts as running for 45 seconds more.
           deps.unsaid?.(error);

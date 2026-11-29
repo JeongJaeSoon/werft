@@ -2078,14 +2078,22 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
   // with no port every port, and a port may be the start of a range.
   const apiLabels: Record<string, string> =
     api?.spec.template.metadata.labels ?? {};
-  const fromApi = (
+  // Every policy that holds the proxy's Pods, by what it selects: what one
+  // of them admits is admitted.
+  const proxyLabels: Record<string, string> =
     manifests.find(
       (m) =>
+        m.kind === "Deployment" &&
+        m.metadata.labels?.["app.kubernetes.io/component"] === "egress-proxy",
+    )?.spec.template.metadata.labels ?? {};
+  const fromApi = manifests
+    .filter(
+      (m) =>
         m.kind === "NetworkPolicy" &&
-        m.spec.podSelector?.matchLabels?.["app.kubernetes.io/component"] ===
-          "egress-proxy",
-    )?.spec.ingress ?? []
-  )
+        (m.spec.policyTypes ?? ["Ingress"]).includes("Ingress") &&
+        selects(m.spec.podSelector, proxyLabels),
+    )
+    .flatMap((m) => m.spec.ingress ?? [])
     // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
     .filter((rule: { from?: any[] }) => {
       const peers = rule.from ?? [];
