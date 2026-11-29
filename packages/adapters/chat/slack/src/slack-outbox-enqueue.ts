@@ -454,6 +454,12 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "completed" || ownershipLost || startFresh
         ? null
         : turn.budgetRefusal;
+    // One of the session's own limits: the owner's Execution limits lift it,
+    // not waiting, so it is told in place of "try again".
+    const sessionLimit =
+      turn.state === "completed" || ownershipLost || startFresh
+        ? null
+        : (turn.sessionLimit ?? null);
     // A budget account's later refusal goes to the person who asked alone;
     // the first, and every one in a direct message, to the thread.
     const alone =
@@ -493,15 +499,21 @@ export async function enqueueSlackTurnAnswers(deps: {
                   ? "budgetAccountUser"
                   : "budgetAccountTeam"
               ]
-            : turn.terminalReason === "no_capacity"
+            : sessionLimit !== null
               ? SLACK_NOTICE_MESSAGES[locale][
-                  turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                  sessionLimit === "spend"
+                    ? "sessionLimitSpend"
+                    : "sessionLimitUnknownPrice"
                 ]
-              : turn.terminalReason === "codex_sandbox_not_installed"
-                ? SLACK_NOTICE_MESSAGES[locale].codexSandboxNotInstalled
-                : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
-                  ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
-                  : SLACK_NOTICE_MESSAGES[locale].failed;
+              : turn.terminalReason === "no_capacity"
+                ? SLACK_NOTICE_MESSAGES[locale][
+                    turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                  ]
+                : turn.terminalReason === "codex_sandbox_not_installed"
+                  ? SLACK_NOTICE_MESSAGES[locale].codexSandboxNotInstalled
+                  : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
+                    ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
+                    : SLACK_NOTICE_MESSAGES[locale].failed;
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,

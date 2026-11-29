@@ -29,6 +29,11 @@ import { createPostgresAgentIdentityStore } from "../access-control/agent-identi
 import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import {
+  CREATE_SESSION,
+  createPostgresSessionUnitOfWork,
+  SESSIONS_RESOURCE,
+} from "../index.ts";
 import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -60,11 +65,6 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { stopChannelWork } from "./emergency-stop.ts";
-import {
-  CREATE_SESSION,
-  createPostgresSessionUnitOfWork,
-  SESSIONS_RESOURCE,
-} from "./postgres-unit-of-work.ts";
 import { decideRecoveryAtomic, resumeAtomic } from "./recovery-control.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";

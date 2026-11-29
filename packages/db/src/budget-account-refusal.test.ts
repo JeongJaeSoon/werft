@@ -565,6 +565,70 @@ describe("a session's own limit refusing a call at its open", () => {
     expect(await owed(who.sessionId)).toMatchObject([
       { state: "failed", budgetRefusal: null },
     ]);
+    // Its own limit, which the thread's notice names in place of "try again".
+    const told = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((turn) => turn.sessionId === who.sessionId);
+    expect(told.map((turn) => turn.sessionLimit)).toEqual([
+      "unknown_price_tokens",
+    ]);
+  });
+
+  test("a turn no session limit refused, or one that completed after, names none", async () => {
+    const who = await threaded();
+    await who.run();
+    await who.run("completed");
+    const refused = await who.run();
+    await recordSessionLimitRefusal(db, {
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      turnId: "3",
+      limit: "spend",
+    });
+    await db
+      .update(turns)
+      .set({ status: "completed", endedAt: new Date() })
+      .where(eq(turns.id, refused));
+    const told = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((turn) => turn.sessionId === who.sessionId);
+    expect(told.map((turn) => turn.sessionLimit ?? null)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  test("a failed turn's spend refusal is told; one of unknown outcome, or another attempt's, is not", async () => {
+    const who = await threaded();
+    const refuse = (turnId: string, attemptId = who.attemptId) =>
+      recordSessionLimitRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId,
+        turnId,
+        limit: "spend",
+      });
+    await who.run();
+    await refuse("1");
+    const gone = await who.run();
+    await refuse("2");
+    await who.run();
+    await refuse("3", `att-${crypto.randomUUID()}`);
+    await who.run();
+    // The execution went before the turn was finalized: raising a limit does
+    // not decide it.
+    await db
+      .update(turns)
+      .set({ status: "outcome_unknown", terminalReason: "execution_gone" })
+      .where(eq(turns.id, gone));
+    const told = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((turn) => turn.sessionId === who.sessionId);
+    expect(told.map((turn) => turn.sessionLimit ?? null)).toEqual([
+      "spend",
+      null,
+      null,
+    ]);
   });
 
   test("is told until a turn of the session completes after it, the latest limit first", async () => {

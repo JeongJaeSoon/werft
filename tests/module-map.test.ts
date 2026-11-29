@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { tableTouchBaseline, unseenTouches } from "./table-owners.baseline.ts";
+import { tableTouchBaseline } from "./table-owners.baseline.ts";
 import {
   isDbProductFile,
   nonOwnerTouches,
   ownersFile,
   schemaFile,
   tableOwnerGaps,
-  tableOwners,
   tableTouchProblems,
+  unknownTable,
 } from "./table-owners.ts";
 
 /**
@@ -470,25 +470,18 @@ describe("module map", () => {
       for (const file of files)
         if (isDbProductFile(file)) sources[file] = read(file);
       expect(Object.keys(sources).length).toBeGreaterThan(100);
-      const found = nonOwnerTouches(sources, schema, owners);
-      const withUnseen = {
-        writes: [...found.writes],
-        reads: [...found.reads],
-      };
-      for (const { file, kind, tables, anchor } of unseenTouches) {
-        expect(sources[file]).toMatch(anchor);
-        const folder = file.split("/")[3];
-        const ownerOf = new Map(tableOwners(owners));
-        for (const table of tables) {
-          if (ownerOf.get(table) === folder) continue;
-          withUnseen[kind].push(`${file} -> ${table}`);
-          if (kind === "writes") withUnseen.reads.push(`${file} -> ${table}`);
-        }
-      }
-      for (const kind of ["writes", "reads"] as const)
-        withUnseen[kind] = [...new Set(withUnseen[kind])].sort();
+      // M5 compares sets and the baseline ratchet counts lines, so a pair
+      // listed twice would let one line go while a new pair comes in.
+      for (const list of [tableTouchBaseline.writes, tableTouchBaseline.reads])
+        expect(list.filter((pair, at) => list.indexOf(pair) !== at)).toEqual(
+          [],
+        );
       expect(
-        tableTouchProblems(withUnseen, tableTouchBaseline, owners),
+        tableTouchProblems(
+          nonOwnerTouches(sources, schema, owners),
+          tableTouchBaseline,
+          owners,
+        ),
       ).toEqual([]);
     },
     slow,
@@ -739,6 +732,10 @@ describe("module map", () => {
         "await db.update(held).set({});",
         "await db.select().from(agents);",
       ].join("\n"),
+      "packages/db/src/limits/chosen.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        "await db.delete(flag ? agents : sessions);",
+      ].join("\n"),
       "packages/db/src/limits/lock.ts": [
         'import { agents, sessions } from "../schema.ts";',
         "const query = db.select().from(agents).innerJoin(sessions, on);",
@@ -747,6 +744,11 @@ describe("module map", () => {
       "packages/db/src/limits/lock-of.ts": [
         'import { agents, sessions } from "../schema.ts";',
         'await db.select().from(agents).innerJoin(sessions, on).for("update", { of: agents });',
+      ].join("\n"),
+      // A mode M5 cannot read counts as a write lock.
+      "packages/db/src/limits/lock-param.ts": [
+        'import { agents } from "../schema.ts";',
+        'export const of = (lock?: "update" | "share") => db.select().from(agents).for(lock);',
       ].join("\n"),
       "packages/db/src/limits/share.ts": [
         'import { agents } from "../schema.ts";',
@@ -764,11 +766,34 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/checkpoints/locked.ts":
         "await db.execute(sql`SELECT 1 FROM agents a JOIN sessions s ON true FOR UPDATE OF a`);",
+      "packages/db/src/checkpoints/verbs.ts": [
+        "await db.execute(sql`TRUNCATE agents`);",
+        "await db.execute(sql`LOCK TABLE sessions IN EXCLUSIVE MODE`);",
+      ].join("\n"),
+      "packages/db/src/checkpoints/merged.ts":
+        "await db.execute(sql`MERGE INTO agents a USING sessions s ON true WHEN MATCHED THEN DELETE`);",
+      "packages/db/src/limits/maybe.ts": [
+        'import { agents } from "../schema.ts";',
+        "const query = flag ? db.select().from(agents) : null;",
+        'await query?.for("update");',
+      ].join("\n"),
+      // A lock on a query a function returns names no table M5 can read.
+      "packages/db/src/limits/returned.ts": [
+        'import { agents } from "../schema.ts";',
+        "const pick = () => db.select().from(agents);",
+        'await pick().for("update");',
+      ].join("\n"),
+      "packages/db/src/checkpoints/listed.ts":
+        "await db.execute(sql`SELECT 1 FROM agents a, sessions s WHERE true FOR UPDATE OF s`);",
+      // An absent branch adds no SQL, so the other branch's lock counts.
+      "packages/db/src/checkpoints/optional.ts":
+        "await db.execute(sql`SELECT 1 FROM sessions ${lock ? sql`FOR UPDATE` : undefined}`);",
       // The lock ends the inner query; the outer one and the literal only read.
       "packages/db/src/checkpoints/nested.ts":
         "await db.execute(sql`SELECT (SELECT 1 FROM sessions s FOR UPDATE SKIP LOCKED), 'DELETE FROM agents' FROM agents`);",
       // M5 counts a lock only on a table the locked query names directly: OF
-      // a subquery named like a table counts nothing, OF a bare table does.
+      // a subquery named like a table is a write to an unknown table, OF a
+      // bare table a write to it.
       "packages/db/src/checkpoints/derived.ts": [
         "await db.execute(sql`SELECT * FROM (SELECT * FROM agents) AS agents FOR UPDATE OF agents`);",
         "await db.execute(sql`SELECT * FROM sessions WHERE true FOR UPDATE OF sessions`);",
@@ -788,35 +813,382 @@ describe("module map", () => {
     };
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
+        `packages/db/src/checkpoints/derived.ts -> ${unknownTable}`,
         "packages/db/src/checkpoints/derived.ts -> sessions",
+        "packages/db/src/checkpoints/listed.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
+        "packages/db/src/checkpoints/merged.ts -> agents",
         "packages/db/src/checkpoints/nested.ts -> sessions",
+        "packages/db/src/checkpoints/optional.ts -> sessions",
+        "packages/db/src/checkpoints/verbs.ts -> agents",
+        "packages/db/src/checkpoints/verbs.ts -> sessions",
         "packages/db/src/limits/budget.ts -> sessions",
+        "packages/db/src/limits/chosen.ts -> agents",
+        "packages/db/src/limits/chosen.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
+        "packages/db/src/limits/lock-param.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
         "packages/db/src/limits/lock.ts -> sessions",
+        "packages/db/src/limits/maybe.ts -> agents",
         "packages/db/src/limits/raw.ts -> agents",
         "packages/db/src/limits/raw.ts -> sessions",
+        `packages/db/src/limits/returned.ts -> ${unknownTable}`,
         "packages/db/src/limits/spaced.ts -> agents",
       ],
       reads: [
+        `packages/db/src/checkpoints/derived.ts -> ${unknownTable}`,
         "packages/db/src/checkpoints/derived.ts -> agents",
         "packages/db/src/checkpoints/derived.ts -> sessions",
+        "packages/db/src/checkpoints/listed.ts -> agents",
+        "packages/db/src/checkpoints/listed.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
         "packages/db/src/checkpoints/locked.ts -> sessions",
+        "packages/db/src/checkpoints/merged.ts -> agents",
+        "packages/db/src/checkpoints/merged.ts -> sessions",
         "packages/db/src/checkpoints/nested.ts -> agents",
         "packages/db/src/checkpoints/nested.ts -> sessions",
+        "packages/db/src/checkpoints/optional.ts -> sessions",
+        "packages/db/src/checkpoints/verbs.ts -> agents",
+        "packages/db/src/checkpoints/verbs.ts -> sessions",
         "packages/db/src/limits/budget.ts -> agents",
         "packages/db/src/limits/budget.ts -> sessions",
+        "packages/db/src/limits/chosen.ts -> agents",
+        "packages/db/src/limits/chosen.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
         "packages/db/src/limits/lock-of.ts -> sessions",
+        "packages/db/src/limits/lock-param.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
         "packages/db/src/limits/lock.ts -> sessions",
+        "packages/db/src/limits/maybe.ts -> agents",
         "packages/db/src/limits/raw.ts -> agents",
         "packages/db/src/limits/raw.ts -> sessions",
+        `packages/db/src/limits/returned.ts -> ${unknownTable}`,
+        "packages/db/src/limits/returned.ts -> agents",
         "packages/db/src/limits/share.ts -> agents",
         "packages/db/src/limits/spaced.ts -> agents",
         "packages/db/src/queries.ts -> sessions",
+      ],
+    });
+  });
+
+  test("M5 refuses testing as an owner folder", () => {
+    expect(
+      tableOwnerGaps(
+        owners.replace("| `agents` | `agents` |", "| `agents` | `testing` |"),
+        schema,
+        [...dbTree, "packages/db/src/testing/seed.ts"],
+      ),
+    ).toEqual([
+      "agents: its owner testing holds test helpers; give it a domain folder",
+    ]);
+  });
+
+  test("M5 follows tables through re-exports, db/src/index.ts, the package name, dynamic imports and db.query", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/limits/tables.ts":
+        'export { sessions as heldSessions } from "../schema.ts";',
+      "packages/db/src/limits/all-tables.ts": 'export * from "./tables.ts";',
+      "packages/db/src/limits/reexported.ts": [
+        'import { heldSessions } from "./tables.ts";',
+        "await db.insert(heldSessions).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/star.ts": [
+        'import * as held from "./all-tables.ts";',
+        "await db.update(held.heldSessions).set({});",
+      ].join("\n"),
+      "packages/db/src/limits/indexed.ts": [
+        'import { sessions } from "../index.ts";',
+        "await db.delete(sessions);",
+      ].join("\n"),
+      "packages/db/src/limits/package.ts": [
+        'import { agents } from "@werft-ai/db";',
+        "await db.insert(agents).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/dynamic.ts": [
+        'const schema = await import("../schema.ts");',
+        'const { agents } = await import("../schema.ts");',
+        "await db.update(schema.sessions).set({});",
+        "await db.select().from(agents);",
+      ].join("\n"),
+      "packages/db/src/limits/relational.ts":
+        "await db.query.agents.findMany();",
+      "packages/db/src/limits/default-table.ts": [
+        'import { sessions } from "../schema.ts";',
+        "export default sessions;",
+      ].join("\n"),
+      "packages/db/src/limits/defaulted.ts": [
+        'import held from "./default-table.ts";',
+        "await db.insert(held).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/unpacked.ts": [
+        'const schema = await import("../schema.ts");',
+        "const { agents: chosen } = schema;",
+        "await db.delete(chosen);",
+      ].join("\n"),
+      // A cycle of export * does not leave a map short for the file read later.
+      "packages/db/src/limits/cycle-a.ts": [
+        'export * from "./cycle-b.ts";',
+        'export { sessions } from "../schema.ts";',
+      ].join("\n"),
+      "packages/db/src/limits/cycle-b.ts": 'export * from "./cycle-a.ts";',
+      "packages/db/src/limits/cycled.ts": [
+        'import { sessions as first } from "./cycle-a.ts";',
+        'import { sessions as second } from "./cycle-b.ts";',
+        "await db.update(second).set({});",
+      ].join("\n"),
+      // An import cycle: mix-b re-exports what it imports from mix-a.
+      "packages/db/src/limits/mix-a.ts": [
+        'import { b } from "./mix-b.ts";',
+        'import { sessions } from "../schema.ts";',
+        "export { sessions };",
+        "await db.select().from(b);",
+      ].join("\n"),
+      "packages/db/src/limits/mix-b.ts": [
+        'import { sessions } from "./mix-a.ts";',
+        "export { sessions as b };",
+      ].join("\n"),
+      "packages/db/src/limits/mixed.ts": [
+        'import { b } from "./mix-b.ts";',
+        "await db.delete(b);",
+      ].join("\n"),
+      // export * passes no default; the file's own default stands.
+      "packages/db/src/limits/own-default.ts": [
+        'import { agents } from "../schema.ts";',
+        'export * from "./default-table.ts";',
+        "export default agents;",
+      ].join("\n"),
+      "packages/db/src/limits/own-defaulted.ts": [
+        'import kept from "./own-default.ts";',
+        "await db.delete(kept);",
+      ].join("\n"),
+      "packages/db/src/limits/star-only.ts":
+        'export * from "./default-table.ts";',
+      "packages/db/src/limits/star-defaulted.ts": [
+        'import none from "./star-only.ts";',
+        "await db.delete(none);",
+      ].join("\n"),
+      "packages/db/src/limits/override.ts": [
+        'import { agents } from "../schema.ts";',
+        'export * from "./tables.ts";',
+        "export { agents as heldSessions };",
+      ].join("\n"),
+      "packages/db/src/limits/overridden.ts": [
+        'import { heldSessions } from "./override.ts";',
+        "await db.delete(heldSessions);",
+      ].join("\n"),
+      "packages/db/src/limits/unpacked-export.ts":
+        'export const { sessions: picked } = await import("../schema.ts");',
+      "packages/db/src/limits/picked.ts": [
+        'import { picked } from "./unpacked-export.ts";',
+        "await db.delete(picked);",
+      ].join("\n"),
+      "packages/db/src/limits/indexed-names.ts": [
+        'import * as schema from "../schema.ts";',
+        'await db["delete"](schema["sessions"]);',
+        'const mode = "update" as const;',
+        "await db.select().from(agents2).for(mode);",
+        "await db.select().from(schema.agents).for(mode);",
+      ].join("\n"),
+      "packages/db/src/limits/default-read.ts": [
+        'import { agents } from "../schema.ts";',
+        "const { t = agents } = {};",
+      ].join("\n"),
+      "packages/db/src/limits/shapes.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        'const quoted = { "s": sessions };',
+        "await db.update(quoted.s).set({});",
+        "const { t = agents } = {};",
+        "for (const u of [t]) for (const t of [u]) await db.delete(t);",
+        "const { d = agents } = {};",
+        "await db.update(d).set({});",
+      ].join("\n"),
+      "packages/db/src/limits/held.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        "const kept = { s: sessions };",
+        "await db.insert(kept.s).values({});",
+        "for (const t of [agents]) await db.delete(t);",
+      ].join("\n"),
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/cycled.ts -> sessions",
+        "packages/db/src/limits/defaulted.ts -> sessions",
+        "packages/db/src/limits/dynamic.ts -> sessions",
+        "packages/db/src/limits/held.ts -> agents",
+        "packages/db/src/limits/held.ts -> sessions",
+        `packages/db/src/limits/indexed-names.ts -> ${unknownTable}`,
+        "packages/db/src/limits/indexed-names.ts -> agents",
+        "packages/db/src/limits/indexed-names.ts -> sessions",
+        "packages/db/src/limits/indexed.ts -> sessions",
+        "packages/db/src/limits/mixed.ts -> sessions",
+        "packages/db/src/limits/overridden.ts -> agents",
+        "packages/db/src/limits/own-defaulted.ts -> agents",
+        "packages/db/src/limits/package.ts -> agents",
+        "packages/db/src/limits/picked.ts -> sessions",
+        "packages/db/src/limits/reexported.ts -> sessions",
+        "packages/db/src/limits/shapes.ts -> agents",
+        "packages/db/src/limits/shapes.ts -> sessions",
+        "packages/db/src/limits/star.ts -> sessions",
+        "packages/db/src/limits/unpacked.ts -> agents",
+      ],
+      reads: [
+        "packages/db/src/limits/cycled.ts -> sessions",
+        "packages/db/src/limits/default-read.ts -> agents",
+        "packages/db/src/limits/default-table.ts -> sessions",
+        "packages/db/src/limits/defaulted.ts -> sessions",
+        "packages/db/src/limits/dynamic.ts -> agents",
+        "packages/db/src/limits/dynamic.ts -> sessions",
+        "packages/db/src/limits/held.ts -> agents",
+        "packages/db/src/limits/held.ts -> sessions",
+        `packages/db/src/limits/indexed-names.ts -> ${unknownTable}`,
+        "packages/db/src/limits/indexed-names.ts -> agents",
+        "packages/db/src/limits/indexed-names.ts -> sessions",
+        "packages/db/src/limits/indexed.ts -> sessions",
+        "packages/db/src/limits/mix-a.ts -> sessions",
+        "packages/db/src/limits/mixed.ts -> sessions",
+        "packages/db/src/limits/overridden.ts -> agents",
+        "packages/db/src/limits/own-default.ts -> agents",
+        "packages/db/src/limits/own-defaulted.ts -> agents",
+        "packages/db/src/limits/package.ts -> agents",
+        "packages/db/src/limits/picked.ts -> sessions",
+        "packages/db/src/limits/reexported.ts -> sessions",
+        "packages/db/src/limits/relational.ts -> agents",
+        "packages/db/src/limits/shapes.ts -> agents",
+        "packages/db/src/limits/shapes.ts -> sessions",
+        "packages/db/src/limits/star.ts -> sessions",
+        "packages/db/src/limits/unpacked.ts -> agents",
+      ],
+    });
+  });
+
+  test("M5 reads sql.raw, sql.identifier and plain templates by the names literals and consts give, and counts a table name it cannot read as unknown, in the owner folder too", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/limits/raw-const.ts": [
+        'const T = "sessions";',
+        "await db.execute(sql.raw(`delete from ${T}`));",
+      ].join("\n"),
+      "packages/db/src/limits/raw-dynamic.ts":
+        "export const fill = (name: string) => db.execute(sql.raw(`insert into ${name} (id) values (1)`));",
+      "packages/db/src/limits/identifier.ts": [
+        'const T = "sessions";',
+        "await db.execute(sql`DELETE FROM ${sql.identifier(T)}`);",
+        "export const peek = (name: string) => db.execute(sql`SELECT * FROM ${sql.identifier(name)}`);",
+      ].join("\n"),
+      "packages/db/src/limits/plain.ts": [
+        "const query = `SELECT id FROM agents WHERE id = ${id}`;",
+        "await client.query(query);",
+      ].join("\n"),
+      // The shape of conversations/turn-sources.ts: a literal list walked.
+      "packages/db/src/limits/walked.ts": [
+        'for (const table of ["sessions", "agents"] as const) {',
+        "  const t = sql.raw(table);",
+        "  await tx.execute(sql`SELECT id FROM ${t} WHERE ${sql.raw(`${table}.id`)} = 1 FOR UPDATE`);",
+        "}",
+      ].join("\n"),
+      // A raw fragment that only names a column, and FROM that takes a value.
+      "packages/db/src/limits/columns.ts": [
+        'await client.query("SELECT 1 FROM agents WHERE x IS DISTINCT FROM " + v);',
+        "const a = sql.raw(alias);",
+        "await db.execute(sql`SELECT 1 FROM agents WHERE ${a}.id IS DISTINCT FROM ${v} AND extract(epoch FROM ${at}) > 0`);",
+      ].join("\n"),
+      "packages/db/src/limits/opaque.ts": "await db.execute(sql.raw(build()));",
+      "packages/db/src/sql-text.ts": [
+        "const text = sql.raw(values.join());",
+        "const named = sql.raw(alias);",
+        "await db.execute(text);",
+        "await db.execute(sql`SELECT ${named}.id FROM agents ${named}`);",
+      ].join("\n"),
+      "packages/db/src/sessions/rows.ts":
+        "export const wipe = (t: unknown) => db.execute(sql`DELETE FROM ${t}`);",
+      "packages/db/src/limits/joined.ts":
+        'await db.execute(sql.join([sql`DELETE FROM`, sql.identifier("sessions")], sql` `));',
+      "packages/db/src/limits/nested.ts": [
+        "const t = sql`agents`;",
+        "await db.execute(sql`DELETE FROM ${t}`);",
+      ].join("\n"),
+      "packages/db/src/limits/plus.ts": [
+        'const text = "DELETE " + "FROM sessions";',
+        "await db.execute(text);",
+      ].join("\n"),
+      "packages/db/src/limits/qualified.ts": [
+        'await db.execute(sql.join([sql`DELETE FROM `, sql.identifier("public"), sql`.`, sql.identifier("sessions")]));',
+        "await db.execute(sql.join([sql`UPDATE `, sql.raw(name), sql` SET x = 1`]));",
+      ].join("\n"),
+      "packages/db/src/limits/tail.ts": [
+        'const text = "DELETE " + "FROM agents " + tail;',
+        "await db.execute(sql.raw(text));",
+      ].join("\n"),
+      "packages/db/src/limits/spelled.ts": [
+        'import { sql as q } from "drizzle-orm";',
+        "await db.execute(q`DELETE /* why */ FROM agents WHERE id = ${id}`);",
+        "const sep = flag ? sql` ` : sql`  `;",
+        'await db.execute(sql.join([sql`DELETE`, sql`FROM`, sql.identifier("sessions")], sep));',
+        "await db.execute(sql`DELETE FROM public.${sql.identifier(name)}`);",
+      ].join("\n"),
+      "packages/db/src/limits/split.ts":
+        'await db.execute(sql.raw("DELETE FR" + "OM " + name));',
+      "packages/db/src/limits/upper.ts":
+        'await db.execute(sql`UPDATE SESSIONS SET x = 1 WHERE id IN (SELECT id FROM "AGENTS")`);',
+      "packages/db/src/limits/upper-alias.ts":
+        'await db.execute(sql`SELECT 1 AS ${sql.identifier("AGENTS")}`);',
+      "packages/db/src/limits/quoted-note.ts":
+        "await db.execute(sql`WITH seed AS (SELECT 1 AS \"agent's count\") UPDATE sessions SET title = NULL -- owner's note`);",
+      "packages/db/src/limits/dashes.ts":
+        "await db.execute(sql`SELECT regexp_replace(title, '--+', '-') FROM sessions`);",
+      "packages/db/src/limits/whole.ts": [
+        "const q = sql.raw(input);",
+        "await db.execute(sql`${q}`);",
+      ].join("\n"),
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/identifier.ts -> sessions",
+        "packages/db/src/limits/joined.ts -> sessions",
+        "packages/db/src/limits/nested.ts -> agents",
+        "packages/db/src/limits/plus.ts -> sessions",
+        `packages/db/src/limits/qualified.ts -> ${unknownTable}`,
+        "packages/db/src/limits/qualified.ts -> sessions",
+        "packages/db/src/limits/quoted-note.ts -> sessions",
+        "packages/db/src/limits/raw-const.ts -> sessions",
+        `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
+        `packages/db/src/limits/spelled.ts -> ${unknownTable}`,
+        "packages/db/src/limits/spelled.ts -> agents",
+        "packages/db/src/limits/spelled.ts -> sessions",
+        `packages/db/src/limits/split.ts -> ${unknownTable}`,
+        "packages/db/src/limits/tail.ts -> agents",
+        "packages/db/src/limits/upper.ts -> sessions",
+        "packages/db/src/limits/walked.ts -> agents",
+        "packages/db/src/limits/walked.ts -> sessions",
+        `packages/db/src/sessions/rows.ts -> ${unknownTable}`,
+      ],
+      reads: [
+        "packages/db/src/limits/columns.ts -> agents",
+        "packages/db/src/limits/dashes.ts -> sessions",
+        `packages/db/src/limits/identifier.ts -> ${unknownTable}`,
+        "packages/db/src/limits/identifier.ts -> sessions",
+        "packages/db/src/limits/joined.ts -> sessions",
+        "packages/db/src/limits/nested.ts -> agents",
+        `packages/db/src/limits/opaque.ts -> ${unknownTable}`,
+        "packages/db/src/limits/plain.ts -> agents",
+        "packages/db/src/limits/plus.ts -> sessions",
+        `packages/db/src/limits/qualified.ts -> ${unknownTable}`,
+        "packages/db/src/limits/qualified.ts -> sessions",
+        "packages/db/src/limits/quoted-note.ts -> sessions",
+        "packages/db/src/limits/raw-const.ts -> sessions",
+        `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
+        `packages/db/src/limits/spelled.ts -> ${unknownTable}`,
+        "packages/db/src/limits/spelled.ts -> agents",
+        "packages/db/src/limits/spelled.ts -> sessions",
+        `packages/db/src/limits/split.ts -> ${unknownTable}`,
+        `packages/db/src/limits/tail.ts -> ${unknownTable}`,
+        "packages/db/src/limits/tail.ts -> agents",
+        "packages/db/src/limits/upper.ts -> sessions",
+        "packages/db/src/limits/walked.ts -> agents",
+        "packages/db/src/limits/walked.ts -> sessions",
+        `packages/db/src/limits/whole.ts -> ${unknownTable}`,
+        `packages/db/src/sessions/rows.ts -> ${unknownTable}`,
+        `packages/db/src/sql-text.ts -> ${unknownTable}`,
+        "packages/db/src/sql-text.ts -> agents",
       ],
     });
   });
@@ -825,8 +1197,14 @@ describe("module map", () => {
     expect(
       tableTouchProblems(
         {
-          writes: ["packages/db/src/limits/budget.ts -> sessions"],
-          reads: ["packages/db/src/limits/budget.ts -> sessions"],
+          writes: [
+            "packages/db/src/limits/budget.ts -> sessions",
+            `packages/db/src/limits/dynamic.ts -> ${unknownTable}`,
+          ],
+          reads: [
+            "packages/db/src/limits/budget.ts -> sessions",
+            `packages/db/src/limits/dynamic.ts -> ${unknownTable}`,
+          ],
         },
         {
           writes: [],
@@ -839,7 +1217,38 @@ describe("module map", () => {
       ),
     ).toEqual([
       "packages/db/src/limits/budget.ts -> sessions: writes a table outside its owner folder; call an entrance function in packages/db/src/sessions/index.ts (add one if there is none) or move the write there",
+      `packages/db/src/limits/dynamic.ts -> ${unknownTable}: reads through SQL whose table M5 cannot read (sql.raw or sql.identifier of a value no literal or const gives, or a span where a table name stands); name the table in the SQL, a const or a literal list`,
+      `packages/db/src/limits/dynamic.ts -> ${unknownTable}: writes through SQL whose table M5 cannot read (sql.raw or sql.identifier of a value no literal or const gives, or a span where a table name stands); name the table in the SQL, a const or a literal list`,
       "packages/db/src/limits/old.ts -> agents: tests/table-owners.baseline.ts lists it under reads, the code no longer does it; drop the line",
     ]);
+  });
+
+  test("M5 joins sql.join chunks with the separator alone, follows @werft-ai/db/<path> imports and counts FOR NO KEY UPDATE as a write", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/limits/join-word.ts":
+        'await db.execute(sql`DELETE FROM ${sql.join([sql.raw("sess"), sql.raw("ons")], sql.raw("i"))}`);',
+      "packages/db/src/limits/join-bare.ts":
+        'await db.execute(sql`DELETE FROM ${sql.join([sql.raw("age"), sql.raw("nts")])}`);',
+      "packages/db/src/limits/subpath.ts": [
+        'import { sessions } from "@werft-ai/db/schema";',
+        "await db.insert(sessions).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/no-key.ts":
+        "await db.execute(sql`SELECT id FROM agents FOR NO KEY UPDATE`);",
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/join-bare.ts -> agents",
+        "packages/db/src/limits/join-word.ts -> sessions",
+        "packages/db/src/limits/no-key.ts -> agents",
+        "packages/db/src/limits/subpath.ts -> sessions",
+      ],
+      reads: [
+        "packages/db/src/limits/join-bare.ts -> agents",
+        "packages/db/src/limits/join-word.ts -> sessions",
+        "packages/db/src/limits/no-key.ts -> agents",
+        "packages/db/src/limits/subpath.ts -> sessions",
+      ],
+    });
   });
 });

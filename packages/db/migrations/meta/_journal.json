@@ -2217,8 +2217,15 @@
     {
       "idx": 407,
       "version": "7",
-      "when": 1795919673476,
-      "tag": "0407_workspace_retained_until",
+      "when": 1795933866138,
+      "tag": "0407_installation_component_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 408,
+      "version": "7",
+      "when": 1795944844665,
+      "tag": "0408_conversation_turn_unknown_price_too",
       "breakpoints": true
     }
   ]

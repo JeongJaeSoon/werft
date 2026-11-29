@@ -69,3 +69,24 @@ export async function channelEmergencyStopped(
   );
   return rows.some((row) => row.stopped);
 }
+/**
+ * Takes the bindings of the session's agent in `channelId`, before the
+ * session's row is taken. The M1 gate reads those bindings with the session
+ * held, and an emergency stop takes them before the session: taken here
+ * first, in the stop's order, the two never wait on each other in a cycle.
+ */
+export async function lockChannelBindingsBeforeSession(
+  tx: Database,
+  input: { sessionId: string; channelId: string },
+): Promise<void> {
+  await tx.execute(sql`
+            SELECT 1 FROM surface_bindings b
+            WHERE b.agent_id = (
+                SELECT r.agent_id FROM sessions s
+                JOIN agent_releases r ON r.id = s.agent_release_id
+                WHERE s.id = ${input.sessionId}::uuid)
+              AND b.surface = 'slack'
+              AND b.external_surface_id = ${input.channelId}
+            ORDER BY b.id
+            FOR SHARE OF b`);
+}

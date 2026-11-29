@@ -84,6 +84,19 @@ describe("endpointProblem", () => {
       ["http://mcp.lan/mcp", NARROW, "insecure_endpoint"],
       ["http://localhost:8080/mcp", NARROW_LOOPBACK, "insecure_endpoint"],
       ["https://mcp.example/mcp", NARROW, null],
+      // What a server registered as public is sent under (server.ts
+      // publicRemote): https alone, so a listener that speaks no TLS is
+      // sent nothing.
+      [
+        "http://mcp.public.example/mcp",
+        { plainHttp: "refuse", privateHosts: [] },
+        "insecure_endpoint",
+      ],
+      [
+        "http://10.244.46.3:3129/mcp",
+        { plainHttp: "refuse", privateHosts: [] },
+        "insecure_endpoint",
+      ],
     ];
   for (const [value, policy, expected] of cases) {
     test(`${String(value)} under ${policy.plainHttp} is ${expected ?? "allowed"}`, () => {

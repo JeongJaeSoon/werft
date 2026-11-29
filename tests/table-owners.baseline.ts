@@ -4,7 +4,10 @@ import type { TableTouches } from "./table-owners.ts";
  * The tables files outside their owner folder (docs/architecture/table-owners.md)
  * touch today, as "<file> -> <table>". M5 in tests/module-map.test.ts fails on
  * a pair that is not here and on a line here the code no longer needs: the
- * lists only shrink. `reads` holds every pair, writes included.
+ * lists only shrink, and .github/scripts/baseline-ratchet.ts fails a pull
+ * request whose list is longer than its base's unless it carries the
+ * baseline-grows label. `reads` holds every pair, writes included. A pair with
+ * "(unknown table)" is SQL whose table name M5 cannot read in that file.
  */
 export const tableTouchBaseline: TableTouches = {
   writes: [
@@ -13,9 +16,11 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/agent-identities.ts -> receipts",
     "packages/db/src/access-control/agent-identities.ts -> slack_installations",
     "packages/db/src/access-control/agent-identities.ts -> surface_bindings",
+    "packages/db/src/access-control/agent-ownership.ts -> (unknown table)",
     "packages/db/src/access-control/agent-ownership.ts -> agents",
     "packages/db/src/access-control/api-keys.ts -> receipts",
     "packages/db/src/access-control/auth-attempts.ts -> receipts",
+    "packages/db/src/access-control/authz-decisions.ts -> (unknown table)",
     "packages/db/src/access-control/credential-bindings.ts -> receipts",
     "packages/db/src/access-control/env-variables.ts -> receipts",
     "packages/db/src/access-control/env-variables.ts -> sessions",
@@ -58,12 +63,14 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/checkpoints/checkpoint-store.ts -> receipts",
     "packages/db/src/checkpoints/checkpoint-store.ts -> sessions",
     "packages/db/src/checkpoints/checkpoint-store.ts -> unassigned_sessions",
+    "packages/db/src/control-shared.ts -> (unknown table)",
     "packages/db/src/control-shared.ts -> receipts",
     "packages/db/src/control-shared.ts -> sessions",
     "packages/db/src/control-shared.ts -> worker_launches",
     "packages/db/src/conversations/conversation-inputs.ts -> slack_outbox",
     "packages/db/src/conversations/conversation-judgments.ts -> conversation_judgments",
     "packages/db/src/conversations/conversation-turn-queue.ts -> conversation_turn_queue",
+    "packages/db/src/conversations/judgment-buffer.ts -> (unknown table)",
     "packages/db/src/conversations/session-parents.ts -> sessions",
     "packages/db/src/conversations/standalone-tasks.ts -> sessions",
     "packages/db/src/conversations/turn-sources.ts -> sessions",
@@ -137,6 +144,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/surface/slack-inbound-events.ts -> conversation_topics",
     "packages/db/src/surface/slack-input-holds.ts -> conversation_inputs",
     "packages/db/src/surface/slack-outbox.ts -> conversation_inputs",
+    "packages/db/src/surface/slack-source-marks.ts -> (unknown table)",
     "packages/db/src/usage/agent-usage.ts -> agent_usage",
     "packages/db/src/usage/agent-usage.ts -> agents",
   ],
@@ -166,11 +174,14 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/agent-identities.ts -> receipts",
     "packages/db/src/access-control/agent-identities.ts -> slack_installations",
     "packages/db/src/access-control/agent-identities.ts -> surface_bindings",
+    "packages/db/src/access-control/agent-ownership.ts -> (unknown table)",
     "packages/db/src/access-control/agent-ownership.ts -> agents",
     "packages/db/src/access-control/api-keys.ts -> agents",
     "packages/db/src/access-control/api-keys.ts -> receipts",
+    "packages/db/src/access-control/audit-events.ts -> (unknown table)",
     "packages/db/src/access-control/audit-events.ts -> receipts",
     "packages/db/src/access-control/auth-attempts.ts -> receipts",
+    "packages/db/src/access-control/authz-decisions.ts -> (unknown table)",
     "packages/db/src/access-control/authz-decisions.ts -> tool_call_audits",
     "packages/db/src/access-control/credential-bindings.ts -> agent_releases",
     "packages/db/src/access-control/credential-bindings.ts -> agent_versions",
@@ -278,6 +289,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/checkpoints/checkpoint-store.ts -> sessions",
     "packages/db/src/checkpoints/checkpoint-store.ts -> turns",
     "packages/db/src/checkpoints/checkpoint-store.ts -> unassigned_sessions",
+    "packages/db/src/control-shared.ts -> (unknown table)",
     "packages/db/src/control-shared.ts -> agents",
     "packages/db/src/control-shared.ts -> attempts",
     "packages/db/src/control-shared.ts -> idempotency_keys",
@@ -320,6 +332,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/conversations/judgment-batches.ts -> agents",
     "packages/db/src/conversations/judgment-batches.ts -> conversation_calls",
     "packages/db/src/conversations/judgment-batches.ts -> edited_sources",
+    "packages/db/src/conversations/judgment-buffer.ts -> (unknown table)",
     "packages/db/src/conversations/judgment-buffer.ts -> agents",
     "packages/db/src/conversations/judgment-buffer.ts -> deleted_sources",
     "packages/db/src/conversations/judgment-buffer.ts -> edited_sources",
@@ -482,12 +495,11 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/installation-settings.ts -> push_requests",
     "packages/db/src/sessions/installation-settings.ts -> workspaces",
     "packages/db/src/sessions/parked-group.ts -> push_intents",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> (unknown table)",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agent_releases",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agent_versions",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agents",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> checkpoints",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> conversation_turns",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> surface_bindings",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> users",
     "packages/db/src/sessions/private-channel-scope.ts -> conversations",
     "packages/db/src/sessions/private-channel-scope.ts -> session_links",
@@ -504,6 +516,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/session-attribution.ts -> github_apps",
     "packages/db/src/sessions/session-attribution.ts -> linked_accounts",
     "packages/db/src/sessions/session-attribution.ts -> push_intents",
+    "packages/db/src/sessions/session-event-archives.ts -> (unknown table)",
     "packages/db/src/sessions/session-event-archives.ts -> push_intents",
     "packages/db/src/sessions/session-event-archives.ts -> push_requests",
     "packages/db/src/sessions/session-links.ts -> session_links",
@@ -524,7 +537,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/task-close.ts -> slack_inbound_events",
     "packages/db/src/sessions/task-close.ts -> slack_installations",
     "packages/db/src/sessions/task-open.ts -> agent_releases",
-    "packages/db/src/sessions/task-open.ts -> conversation_inputs",
     "packages/db/src/sessions/tool-call-audit.ts -> agent_releases",
     "packages/db/src/sessions/tool-call-pages.ts -> agent_releases",
     "packages/db/src/sessions/tool-call-pages.ts -> agents",
@@ -536,6 +548,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/workspace-mcp-egress.ts -> agent_workspace_mcp_servers",
     "packages/db/src/sessions/workspace-mcp-egress.ts -> workspace_mcp_connections",
     "packages/db/src/sessions/workspace-mcp-egress.ts -> workspace_mcp_servers",
+    "packages/db/src/sql-literals.ts -> (unknown table)",
     "packages/db/src/succeeded-receipt.ts -> receipts",
     "packages/db/src/surface/bound-replies.ts -> agents",
     "packages/db/src/surface/bound-replies.ts -> conversation_inputs",
@@ -636,6 +649,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/surface/slack-outbox.ts -> turns",
     "packages/db/src/surface/slack-outbox.ts -> users",
     "packages/db/src/surface/slack-outbox.ts -> worker_launches",
+    "packages/db/src/surface/slack-source-marks.ts -> (unknown table)",
     "packages/db/src/surface/slack-source-marks.ts -> channel_summary_line_sources",
     "packages/db/src/surface/slack-source-marks.ts -> conversation_engagements",
     "packages/db/src/surface/slack-source-marks.ts -> conversation_inputs",
@@ -661,6 +675,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/usage/metrics-reader.ts -> turns",
     "packages/db/src/usage/metrics-reader.ts -> unassigned_sessions",
     "packages/db/src/usage/metrics-reader.ts -> worker_launches",
+    "packages/db/src/usage/usage-reader.ts -> (unknown table)",
     "packages/db/src/usage/usage-reader.ts -> achievement_categories",
     "packages/db/src/usage/usage-reader.ts -> achievement_judgments",
     "packages/db/src/usage/usage-reader.ts -> achievement_rules",
@@ -682,32 +697,3 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/usage/usage-reader.ts -> worker_launches",
   ],
 };
-
-/**
- * Pairs the M5 reader cannot see yet (a later change teaches it): the table
- * name reaches `sql.raw` as a loop variable or in an untagged template. M5
- * adds these to what it finds, so each must also stand in the lists above,
- * and it fails when `anchor` no longer matches the statement that does it.
- */
-export const unseenTouches: {
-  file: string;
-  kind: "writes" | "reads";
-  tables: string[];
-  anchor: RegExp;
-}[] = [
-  {
-    // turn-sources.ts:225-237 locks (FOR UPDATE) and updates both tables.
-    file: "packages/db/src/conversations/turn-sources.ts",
-    kind: "writes",
-    tables: ["slack_outbox", "turns"],
-    anchor:
-      /of \["turns", "slack_outbox"\] as const\) \{\s*const t = sql\.raw\(table\);[\s\S]*?FOR UPDATE[\s\S]*?UPDATE \$\{t\} SET/,
-  },
-  {
-    // release-card-refs.ts:12-16 selects from retired_catalog_mcp.
-    file: "packages/db/src/access-control/release-card-refs.ts",
-    kind: "reads",
-    tables: ["retired_catalog_mcp"],
-    anchor: /FROM retired_catalog_mcp rc\s+WHERE rc\.name = \$\{server\}/,
-  },
-];

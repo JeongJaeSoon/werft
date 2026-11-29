@@ -260,6 +260,28 @@ test("static checks write no bun cache and report independent failures", () => {
   expect(job?.steps.find((step) => step.id === "install")?.run).toBe(
     "bun install --frozen-lockfile",
   );
+  // The baseline ratchet runs on pull requests against their base, and reads
+  // their labels for the one way past it.
+  const ratchet = job?.steps.filter(
+    (step) => step.run === "bun .github/scripts/baseline-ratchet.ts",
+  );
+  expect(ratchet).toHaveLength(1);
+  expect(ratchet?.[0]?.if).toBe(
+    "!cancelled() && steps.install.outcome == 'success' && github.event_name == 'pull_request'",
+  );
+  expect(ratchet?.[0]?.env).toEqual({
+    HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
+    PR_NUMBER: `\${{ github.event.pull_request.number }}`,
+    GH_REPO: `\${{ github.repository }}`,
+    GH_TOKEN: `\${{ github.token }}`,
+  });
+  expect(ratchet?.[0]).not.toHaveProperty("continue-on-error");
+  // Two deep, the merge holds the first parent the ratchet compares with.
+  expect(String(job?.steps[0]?.with?.["fetch-depth"])).toBe("2");
+  expect(job?.permissions).toEqual({
+    contents: "read",
+    "pull-requests": "read",
+  });
   expect(job?.steps.some((step) => step.with?.["save-cache"])).toBe(false);
   expect(parts?.steps.some((step) => step.with?.["save-cache"])).toBe(false);
 });
@@ -1405,9 +1427,13 @@ test("a reused PR run passes the required gates only with its URL", () => {
       REUSED: reused,
     }),
   ).not.toBe(0);
-  // The non-blocking probe has no PR run to reuse, so it still runs.
+  // The non-blocking probe has no PR run to reuse, so it still runs, also
+  // for the changes of push runs ci.yml's main group cancelled.
   expect(workflow.jobs["agent-sdk-compat"]?.if).toContain(
     "(needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')",
+  );
+  expect(workflow.jobs["agent-sdk-compat"]?.if).toContain(
+    "|| needs.changes.outputs.dropped != '')",
   );
 });
 

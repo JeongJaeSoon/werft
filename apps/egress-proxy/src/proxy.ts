@@ -1,6 +1,9 @@
 import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
+import { interfaceAddresses } from "./address-report.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
+import { addressKey } from "./host-key.ts";
+import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -87,6 +90,13 @@ export type EgressProxyOptions = {
   maxConnectionsPerClient?: number;
   policy: EgressPolicy;
   port?: number;
+  /**
+   * This proxy's own addresses, read at every dispatch: a destination that
+   * resolves to one is refused whatever the lists say. Every interface by
+   * default, loopback among them: nothing is behind them but this proxy's
+   * own listeners.
+   */
+  selfAddresses?: () => readonly string[];
   /**
    * Told of each destination refused as not allowlisted, when the request
    * carried an `egress_report` token. Called after the refusal is answered;
@@ -215,6 +225,21 @@ export async function startEgressProxy(
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
+  const selfAddresses = options.selfAddresses ?? interfaceAddresses;
+  /**
+   * Whether `address` is this proxy's own right now. With a loopback
+   * interface every loopback address is: all of 127.0.0.0/8 arrives at the
+   * listeners, whichever of them the interface is given as.
+   */
+  const isOwn = (address: string): boolean => {
+    const own = selfAddresses();
+    const key = addressKey(address);
+    if (own.some((mine) => addressKey(mine) === key)) return true;
+    const loopback = (one: string) => classifyAddress(one) === "loopback";
+    return (
+      (loopback(address) || loopback(key ?? address)) && own.some(loopback)
+    );
+  };
   const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const connectTimeoutMs =
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
@@ -563,6 +588,43 @@ export async function startEgressProxy(
       }
       return;
     }
+    // Not a destination: a request sent through this proxy to one of its
+    // own listeners would arrive there as the proxy's, not as the client's.
+    const refuseOwn = (address: string | null): void => {
+      logger.warn("Egress denied", {
+        host: request.host,
+        method: request.kind,
+        port: request.port,
+        reason:
+          address === null
+            ? "this proxy's own addresses could not be read"
+            : `${address} is this proxy's own`,
+      });
+      if (address === null) {
+        reply(socket, 503, "this proxy's own addresses could not be read");
+      } else {
+        reply(socket, 403, "egress denied: the destination is this proxy");
+      }
+    };
+    /**
+     * The first of `addresses` that is this proxy's own, undefined when
+     * none is, null when its interfaces cannot be read: nothing is dialled
+     * then.
+     */
+    const ownAmong = (
+      addresses: readonly string[],
+    ): string | null | undefined => {
+      try {
+        return addresses.find(isOwn);
+      } catch {
+        return null;
+      }
+    };
+    const self = ownAmong(decision.addresses);
+    if (self !== undefined) {
+      refuseOwn(self);
+      return;
+    }
     // Every address in the decision passed the same policy, so a dead first
     // answer (dual stack, round robin) is a reason to try the next one, not
     // to fail the request.
@@ -574,6 +636,13 @@ export async function startEgressProxy(
       if (budget <= 0) {
         lastError = `dispatch deadline of ${dispatchTimeoutMs}ms exceeded`;
         break;
+      }
+      // Asked again: an earlier candidate may have taken long enough for
+      // this one to have become an address of this proxy.
+      const taken = ownAmong([address]);
+      if (taken !== undefined) {
+        refuseOwn(taken);
+        return;
       }
       let attempt: UpstreamAttempt;
       try {

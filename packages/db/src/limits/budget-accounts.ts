@@ -219,9 +219,10 @@ async function replayOf(
  * the account row: a caller may hold advisory locks of its own before it,
  * but no row lock an account's holder could be waiting on.
  *
- * `admitsUnknownPrice` is asked once the limit admits the reserve, with the
- * account's row (null: none) locked, so two reserves of one account are
- * judged by it one after the other too; false refuses it with nothing held.
+ * `admitsUnknownPrice` is asked whatever the limit says, with the account's
+ * row (null: none) locked, so two reserves of one account are judged by it
+ * one after the other too; false refuses it with nothing held. Asked past a
+ * refusal of the limit, it decides nothing but the refusal's `alsoBy`.
  */
 export async function reserveBudgetIn(
   tx: Database,
@@ -257,11 +258,14 @@ export async function reserveBudgetIn(
     reserve: { costUsd, tokens },
   });
   const accountId = account?.id ?? null;
-  if (!admitted) return { outcome: "refused", accountId };
-  if (
-    admitsUnknownPrice !== undefined &&
-    !(await admitsUnknownPrice(accountId))
-  ) {
+  const unknownPriceAdmits =
+    admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
+  if (!admitted) {
+    return unknownPriceAdmits
+      ? { outcome: "refused", accountId }
+      : { outcome: "refused", accountId, alsoBy: "unknown_price_tokens" };
+  }
+  if (!unknownPriceAdmits) {
     return { outcome: "refused", accountId, by: "unknown_price_tokens" };
   }
   const inserted = await tx

@@ -53,14 +53,22 @@ export function connectionEndpointProblem(
 
 /**
  * A model connection's model list: the private allowlist's hosts may be plain
- * http and private, under the address rules every request keeps.
+ * http and private, under the address rules every request keeps. With
+ * `own`, such a host may be none of the installation's own, as for a
+ * workspace server below: a connection from before its network was written
+ * down is asked under this policy, with its stored key.
  */
 export function connectionModelsOutbound(
   hosts: WorkspaceMcpHosts | null,
   request: PinnedRequest = createProviderRequest(),
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
   return outboundUnder(
-    { plainHttp: "refuse", privateHosts: hosts?.private ?? [] },
+    {
+      plainHttp: "refuse",
+      privateHosts: hosts?.private ?? [],
+      ...(own === undefined ? {} : { privateHostsOwn: own }),
+    },
     request,
   );
 }
@@ -68,15 +76,20 @@ export function connectionModelsOutbound(
 /**
  * What a workspace server and its authorization server are held to: https
  * and public addresses, but the private allowlist's hosts, which may be plain
- * http and must resolve privately, as the egress proxy holds them.
+ * http and must resolve privately, as the egress proxy holds them. With
+ * `own`, such a host may be none of the installation's own, by name or by
+ * what it resolves to: a private server's authorization server on another
+ * origin is sent to under this policy.
  */
 export function workspaceMcpPolicy(
   hosts: WorkspaceMcpHosts | null,
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): NetworkPolicy {
   return {
     plainHttp: "refuse",
     privateHosts: hosts?.private ?? [],
     privateHostsStayPrivate: true,
+    ...(own === undefined ? {} : { privateHostsOwn: own }),
   };
 }
 
@@ -119,8 +132,9 @@ export function workspaceMcpListed(
 export function workspaceMcpOutbound(
   hosts: WorkspaceMcpHosts | null,
   request: PinnedRequest = createProviderRequest(),
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
-  return outboundUnder(workspaceMcpPolicy(hosts), request);
+  return outboundUnder(workspaceMcpPolicy(hosts, own), request);
 }
 
 /** The console page an authorization server sends the admin back to. */

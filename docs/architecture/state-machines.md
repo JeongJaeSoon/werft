@@ -462,7 +462,7 @@ turn을 이름으로 가진 채 저장된 이벤트를 turn 없이 다시 보내
 | P8 | lease를 스스로 내려놓고 끝난 worker의 turn(T15)은 승격되지 않는다(checkpoint 행도 pointer도 생기지 않는다). admission이 `active`이고 그 앞에 덮이지 않은 turn이 없으면 세션은 recovery_required가 되지 않고, 다음 입력을 새 worker에서 돈다 | `packages/db/src/worker-ownership-lost.test.ts`의 `word kept, lease expired: turn failed, session active`, `the look after the lease runs out fails the turn and keeps the session, from the record alone`, `input queued behind the lost turn is signalled, and the next worker gets it, never the lost turn`, D2 gate의 D-02·D-04 |
 | P9 | 세션 turn의 도구 호출 수 상한은 두 엔진에 같게 worker가 센다(엔진의 `maxTurns`에 맡기지 않는다. Codex는 그 설정을 거절한다). 상한은 turn 하나에만 걸리고, 그 cut은 세션을 recovery_required로 보내지 않는다(engine이 interrupt에 답했을 때) | R30의 두 시험, `packages/adapters/runtimes/codex/src/run.test.ts`의 `each tool item is one tool.called, parallel ones too, and an interrupt ends the turn interrupted` |
 
-D2 gate의 check는 `tests/d2-gate/gate.e2e.test.ts`가 낸다. B-02는 `B: a publish that fails at the manifest is never promoted`, D-02~D-04는 `D: a worker that loses its lease mid-turn promotes nothing`이다. 이 시험들은 `scripts/d2-gate/run.sh`가 띄운 스택에서만 돈다(main push와 수동 실행, gate 자신이나 `.github/workflows/d2-gate.yml`의 경로 목록에 든 파일을 바꾼 PR을 ready for review로 바꿀 때, release candidate 전의 `scripts/soak/rc.sh`).
+D2 gate의 check는 `tests/d2-gate/gate.e2e.test.ts`가 낸다. B-02는 `B: a publish that fails at the manifest is never promoted`, D-02~D-04는 `D: a worker that loses its lease mid-turn promotes nothing`이다. 이 시험들은 `scripts/d2-gate/run.sh`가 띄운 스택에서만 돈다(매일 한 번 main head에서 도는 run과 수동 실행, gate 자신이나 `.github/workflows/d2-gate.yml`의 경로 목록에 든 파일을 바꾼 PR을 ready for review로 바꿀 때, release candidate 전의 `scripts/soak/rc.sh`).
 
 T14의 후속 글은 답 하나(engine이 입력 없이 내고 `result`로 끝낸 것)마다 하나다. 본문은 같은 turn의 앞선 `after_turn` result 다음부터 이 result까지의 top-level assistant 이벤트에서, 마지막 도구 호출 뒤의 텍스트다(본 답과 같은 `finalReplyText`). 맨 앞에 요청자 멘션과 스레드 언어의 한 줄(`SLACK_OUTBOX_MESSAGES.*.afterTurn`)을 붙인다. 멘션은 질문 카드처럼 검사한 `<@…>`를 본문에 넣는 것이다. turn을 보낸 사람(`actor_id`)이 있고 그 사람의 Slack 계정이 연결돼 있을 때만 붙는다. Slack 봇이나 agent가 보낸 turn에서는 아무도 부르지 않는다(`SLACK_AFTER_TURN_MENTIONS_REQUESTER`로 끈다). 본 답은 멘션을 허용만 하고 넣지는 않는다. 본 글 두 키(`reply:`·`failure:`) 가운데 하나라도 보내는 중이면 기다리고, 본 글이 요청자 한 사람에게만 보인 안내(`notice`)면 후속 글은 없다. 텍스트가 없는 답(도구 호출만 한 답)은 올리지 않고, 찾을 때부터 후보에서 빠진다. 찾는 SQL은 `finalReplyText`와 같은 규칙으로 읽는다: 칸은 payload의 것을, 없으면 그 옆에 저장된 것(`events.neutral`)을 쓰고, 도구 호출은 `eventToolCall`이 읽는 모양만, 공백은 `trim`이 지우는 문자로 보며, 본문이 읽는 마지막 500개 이벤트 안만 본다. 링크는 후속 글을 기다리지 않고 전처럼 닫힌다(그래서 같은 스레드의 다음 멘션은 새 세션을 연다). 닫힌 링크도 닫힌 지 하루(`AFTER_TURN_CLOSED_LINK_GRACE`) 안이면, 닫히기 전에 저장된 답의 후속 글은 받는다(`linkTakesNew`가 그 키만 받는다). 닫힌 뒤에 저장된 답에는 후속 글이 없다. 닫힌 지 얼마 안 된 링크는 `session_links_recent_closed_idx`로 찾는다. 찾는 일은 `events_after_turn_result_idx`(after_turn result만 담은 부분 인덱스)로 링크마다 한다. turn의 본 답 판정은 바뀌지 않는다: 본 답은 여전히 `after_turn` 이벤트를 빼고 읽는다.
 
@@ -759,6 +759,8 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 판단이 끝난 뒤 온 답글이 그 턴에 끼는 것("a reply after the first was judged is the next turn, not this one").
 - 채널 종류가 바뀌었다고 말하는 뒤 글이 승인 검사를 건너뛰는 것("a reply behind the first that says its channel is private now is not carried: ...").
 - 끌어온 뒤 지워진 글이 턴에 들어가는 것("a reply pulled behind the first and deleted before the turn is left out: ...").
+- 턴을 쓴 뒤 지워진 끌어온 글이 세션을 멈추지 않거나 턴의 글을 가리지 않는 것. 혼자 턴이 된 글과 같은 시험으로 견준다("another person's reply that is %s, deleted in Slack, stops the work and hides the turn's text").
+- 첫 글이 지워진 스레드에서 묶은 답글이 끝없이 다시 보이는 것. 머리가 대표일 때와 남의 지시 글이 대표일 때 둘 다다("replies taken together in a thread whose first message was deleted make no turn, and every event ends", "a context reply under another's request, in a thread whose first message was deleted, makes no turn, and every event ends").
 - 끌어온 글이 다시 보여 한 번 더 세션에 들어가는 것. inbox 행은 턴과 같은 transaction에서 끝나고, 끝내지 못하면(다른 claim이 쥠) 턴 전체를 되돌린다.
 - lease가 끝난 뒤 다른 턴에 끌려간 글을 멈췄던 pass가 이어서 따로 넣는 것. 그 글의 입력 행이 다른 턴을 가리키면 턴을 되돌린다.
 - unasked 턴이 이미 답한 글(작업이 닫히는 중 M1이 말했고, 닫기가 실패해 작업이 다시 열림)을 맥락으로 끄는 것. `answeredUnasked`면 건너뛰고, 읽은 뒤에 답했으면 턴을 되돌려 머리를 다시 본다. 다른 claim의 글이 턴의 대표여도 같다(그 claim 자신의 글만 지금처럼 끝난다). 대표인 다른 claim의 글이 그 사이 혼자 턴이 됐으면(lease가 끝난 뒤 이어 간 pass, 같은 키의 `IDEMPOTENCY_CONFLICT` 포함) 이 claim의 글을 그 글 없이 다시 본다.
@@ -767,7 +769,8 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 알려진 한계:
 
-- Slack이 지운 글은 끌어오지 않는다. `followers`는 지운 표시를 함께 돌려준다. 끌기는 채널 종류처럼 멈출 글인지 먼저 보고, 지운 글이면 건너뛴다(처리표와 청중 판단은 그 뒤다). 끌어온 뒤 턴을 쓰기 전에 지워지면 턴을 되돌리고, 머리의 시도를 쓰지 않은 채 머리를 다시 본다. 머리가 맥락이라 뒤의 지시 글이 턴의 대표일 때 그 글이 지워져도 같다. 대표가 머리이고 머리가 지워졌으면 지금처럼 머리 처리를 끝내고, 뒤 글은 저마다 처리한다. 턴을 쓴 뒤 지워진 끌어온 글은 그 턴을 무효로 하지 않는다.
+- Slack이 지운 글은 끌어오지 않는다. `followers`는 지운 표시를 함께 돌려준다. 끌기는 채널 종류처럼 멈출 글인지 먼저 보고, 지운 글이면 건너뛴다(처리표와 청중 판단은 그 뒤다). 끌어온 뒤 턴을 쓰기 전에 지워지면 턴을 되돌리고, 머리의 시도를 쓰지 않은 채 머리를 다시 본다. 머리가 맥락이라 뒤의 지시 글이 턴의 대표일 때 그 글이 지워져도 같다. 대표가 머리이고 머리가 지워졌으면 지금처럼 머리 처리를 끝내고, 뒤 글은 저마다 처리한다. 스레드의 첫 글처럼 턴이 이어받는 출처가 지워졌으면 다시 보지 않고 머리 처리를 끝낸다. 다만 그때 묶음의 다른 글도 지워졌거나 inbox에서 빠졌으면(다른 pass가 끝냄, 늦게 온 글에 밀려 읽는 상한 밖으로 나감) 먼저 한 번 다시 본다. 다음 묶음은 그때 줄 선 행으로 만들고, 끝났거나 지워진 행은 들지 않는다.
+- 끌어온 글은 모두 턴의 direct source로 적힌다(`appendMessage`의 `carriedSources`). 그래서 턴을 쓴 뒤 끌어온 글이 지워지면 대표의 글을 지운 것처럼 세션이 멈추고 턴의 글이 가려진다. 이 기록이 들어오기 전에 쓴 묶음 턴은 출처에 대표의 글만 들어 있어, 끌어온 글을 지워도 멈추지 않고 가려지지 않는다.
 - 뒤 글의 권한 판단이 실패하면(`reason_code: error`) 묶지 않는다. 글마다 따로 다시 판단한다.
 - 바인딩과 다른 채널 종류를 말하는 뒤 글에서 끌기를 멈춘다. 그 글은 혼자 처리되어 바인딩을 승인 대기로 보낸다.
 - 상한 안의 `quiet` 글이 판단 중 편집됐어도 맥락에는 처음 글이 들어간다.

@@ -4536,6 +4536,30 @@ export const egressDenials = pgTable(
   ],
 );
 
+// What a running component said its own interface addresses are: every one
+// of them, on whatever network, where a name the API resolves answers with
+// one. A row per process, replaced by that process alone and read for five
+// minutes after its last report; nothing a report says takes another row
+// away. Held off every upstream registered as on the internal network
+// (apps/control-host/src/api/installation-hosts.ts).
+export const installationComponentAddresses = pgTable(
+  "installation_component_addresses",
+  {
+    instanceId: uuid("instance_id").primaryKey(),
+    component: text().notNull(),
+    addresses: text().array().notNull(),
+    reportedAt: timestamp("reported_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "installation_component_addresses_component_check",
+      sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack')`,
+    ),
+  ],
+);
+
 export const workers = pgTable("workers", {
   podId: text("pod_id").primaryKey(),
   lastSeen: timestamp("last_seen", { withTimezone: true })
@@ -5076,8 +5100,7 @@ export const agentPullRequestSettings = pgTable(
   ],
 );
 
-// A group of people in a workspace. Named apart from the session teams Lotse
-// will add.
+// A group of people in a workspace.
 export const memberTeams = pgTable(
   "member_teams",
   {
@@ -6218,6 +6241,9 @@ export const conversationTurnPermits = pgTable(
     // Beside a budget refusal, what refused it. An older image leaves it
     // null, and a refusal of another kind clears it: null reads as budget.
     refusedBy: text("refused_by").$type<ConversationCallRefusedBy>(),
+    // Beside a refusal of the account's limit, whether the month's tokens of
+    // unknown price refused it too. An older image leaves it null: not too.
+    unknownPriceToo: boolean("unknown_price_too"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

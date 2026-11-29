@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -1263,6 +1263,44 @@ async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
  * "(computed specifier)", since nothing here can tell where it goes. Returns "<file> -> <target>" pairs from the
  * repository root, tests excluded.
  */
+/** L1's ratchet: the Kiel to Wache pairs in `repo` against `allowed`. */
+export async function l1Problems(
+  repo: string,
+  allowed: Counts,
+): Promise<string[]> {
+  return baselineRatchet("L1", tally(await kielToWacheImports(repo)), allowed);
+}
+
+/**
+ * The contracts, platform and db tsconfigs (every tsconfig*.json at a
+ * package's top, a build one too), written from `repo`, that give imports an
+ * alias through `paths` or `baseUrl`, with what they extend applied. L1 resolves through the package exports and reads no tsconfig, so
+ * a Kiel import through such an alias would pass it; bun and tsc both follow
+ * one.
+ */
+export function tsconfigAliases(repo: string): string[] {
+  const found: string[] = [];
+  for (const layer of ["contracts", "platform", "db"]) {
+    const dir = join(repo, "packages", layer);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).sort()) {
+      if (!/^tsconfig.*\.json$/.test(name)) continue;
+      const config = join(dir, name);
+      const parsed = ts.getParsedCommandLineOfConfigFile(config, undefined, {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+          throw new Error(
+            ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+          );
+        },
+      });
+      if (parsed?.options.paths || parsed?.options.baseUrl)
+        found.push(slashed(relative(repo, config)));
+    }
+  }
+  return found;
+}
+
 export async function kielToWacheImports(repo: string): Promise<string[]> {
   const modules = mapDomainModules(
     await readFile(join(repo, "docs", "architecture", "modules.md"), "utf8"),
@@ -1375,6 +1413,19 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
         ts.isStringLiteral(node.moduleSpecifier)
       )
         load(node.moduleSpecifier.text);
+      // export * names none of what it hands on.
+      if (
+        ts.isExportDeclaration(node) &&
+        node.moduleSpecifier &&
+        (!node.exportClause || ts.isNamespaceExport(node.exportClause))
+      ) {
+        const module = checker.getSymbolAtLocation(node.moduleSpecifier);
+        // A plain star hands on no default; a namespace holds it.
+        if (module)
+          for (const symbol of checker.getExportsOfModule(module))
+            if (node.exportClause || symbol.escapedName !== "default")
+              declared(symbol);
+      }
       if (
         ts.isExternalModuleReference(node) &&
         ts.isStringLiteral(node.expression)
@@ -3997,11 +4048,7 @@ describe("architecture", () => {
 
   test("L1: no Kiel domain imports a Wache domain in contracts, platform or db, and the pairs only shrink", async () => {
     expect(
-      baselineRatchet(
-        "L1",
-        tally(await kielToWacheImports(root)),
-        baselineCounts("kielToWacheImports"),
-      ),
+      await l1Problems(root, baselineCounts("kielToWacheImports")),
     ).toEqual([]);
     // TypeScript resolves every name in a few hundred files.
   }, 60_000);
@@ -4068,6 +4115,7 @@ describe("architecture", () => {
             'export { sourceOf } from "./conversations/index.ts";',
             'export { card } from "@werft-ai/contracts";',
             'export { bound } from "./conversations/bound.ts";',
+            'export { default } from "./conversations/heading.ts";',
           ].join("\n"),
           [platformFile("heading.ts")]:
             'export { default } from "./conversations/heading.ts";',
@@ -4138,6 +4186,12 @@ describe("architecture", () => {
             "export const { bound } = { bound: 1 };",
           "packages/db/src/sessions/bound.ts":
             'import { bound } from "@werft-ai/platform";',
+          "packages/db/src/sessions/star.ts":
+            'export * from "@werft-ai/platform";',
+          "packages/db/src/sessions/star-space.ts":
+            'export * as contracts from "@werft-ai/contracts";',
+          "packages/db/src/sessions/star-whole.ts":
+            'export * as platform from "@werft-ai/platform";',
           // A method or a parameter named require loads nothing.
           "packages/db/src/sessions/registry.ts": [
             "export const pick = (registry: { require(kind: string): void }, kind: string) => registry.require(kind);",
@@ -4180,6 +4234,14 @@ describe("architecture", () => {
       "packages/db/src/sessions/quoted.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/reach.ts -> packages/platform/src/conversations/inner.ts",
       "packages/db/src/sessions/space.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/star-space.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/platform/src/conversations/bound.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/platform/src/conversations/heading.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/star.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/star.ts -> packages/platform/src/conversations/bound.ts",
+      "packages/db/src/sessions/star.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts",
       "packages/db/src/sessions/stored-twice.ts -> packages/contracts/src/surface/card.ts",
       "packages/db/src/sessions/stored.ts -> packages/platform/src/conversations/source.ts",
@@ -4188,6 +4250,82 @@ describe("architecture", () => {
       "packages/db/src/sessions/unpacked.ts -> packages/platform/src/conversations/source.ts",
       "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/index.ts",
       "packages/platform/src/sessions/service.ts -> packages/platform/src/conversations/ports/store.ts",
+    ]);
+  });
+
+  test("L1 fails a pair its baseline does not list and a listed pair the code no longer has", async () => {
+    const files = {
+      "docs/architecture/modules.md": [
+        "<!-- domains:begin -->",
+        "| 도메인 폴더 | 모듈 | 있는 코드 층 | 비고 |",
+        "| --- | --- | --- | --- |",
+        "| `sessions` | Kiel | db |  |",
+        "| `conversations` | Wache | db |  |",
+        "<!-- domains:end -->",
+        "",
+      ].join("\n"),
+      "packages/db/src/sessions/store.ts":
+        'import "../conversations/inner.ts";',
+      "packages/db/src/conversations/inner.ts": stub,
+    };
+    const pair =
+      "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts";
+    const gone =
+      "packages/db/src/sessions/gone.ts -> packages/db/src/conversations/inner.ts";
+    expect(
+      await inFixture(files, (repo) => l1Problems(repo, { [pair]: 1 })),
+    ).toEqual([]);
+    expect(await inFixture(files, (repo) => l1Problems(repo, {}))).toEqual([
+      expect.stringContaining(`L1 ${pair}: 1 found, 0 listed. A new violation`),
+    ]);
+    expect(
+      await inFixture(files, (repo) =>
+        l1Problems(repo, { [pair]: 1, [gone]: 1 }),
+      ),
+    ).toEqual([
+      `L1 ${gone}: 0 found, 1 listed. Lower this entry in tests/architecture.baseline.ts to 0 (remove it).`,
+    ]);
+  }, 60_000);
+
+  test("L1 reads no tsconfig alias: the contracts, platform and db tsconfigs set no paths or baseUrl", () => {
+    expect(tsconfigAliases(root)).toEqual([]);
+  });
+
+  test("the tsconfig alias check sees paths through extends, a baseUrl and a build tsconfig, and leaves a plain one alone", async () => {
+    expect(
+      await inFixture(
+        {
+          "tsconfig.base.json": JSON.stringify({
+            compilerOptions: {
+              paths: { "#conv/*": ["../platform/src/conversations/*"] },
+            },
+          }),
+          "packages/db/tsconfig.json": JSON.stringify({
+            extends: "../../tsconfig.base.json",
+          }),
+          "packages/platform/tsconfig.json": [
+            "{",
+            "  // a comment, as tsconfig allows",
+            '  "compilerOptions": { "baseUrl": "." }',
+            "}",
+          ].join("\n"),
+          "packages/contracts/tsconfig.json": JSON.stringify({
+            compilerOptions: { strict: true },
+          }),
+          "packages/contracts/tsconfig.build.json": JSON.stringify({
+            extends: "./tsconfig.json",
+            compilerOptions: { paths: { "@werft-ai/platform": ["../x.ts"] } },
+          }),
+          "packages/contracts/src/tsconfig.json": JSON.stringify({
+            compilerOptions: { paths: { "#nested/*": ["./*"] } },
+          }),
+        },
+        async (repo) => tsconfigAliases(repo),
+      ),
+    ).toEqual([
+      "packages/contracts/tsconfig.build.json",
+      "packages/platform/tsconfig.json",
+      "packages/db/tsconfig.json",
     ]);
   });
 

@@ -1,5 +1,5 @@
 {
-  "id": "154a3187-ca6e-4595-8389-57c729f13721",
+  "id": "5bb17291-1729-484e-a6df-a0b1acd898ee",
   "prevId": "20f672b4-3861-40ee-b86d-50861d0098f7",
   "version": "7",
   "dialect": "postgresql",
@@ -10533,6 +10533,49 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.installation_component_addresses": {
+      "name": "installation_component_addresses",
+      "schema": "",
+      "columns": {
+        "instance_id": {
+          "name": "instance_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "component": {
+          "name": "component",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "addresses": {
+          "name": "addresses",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_component_addresses_component_check": {
+          "name": "installation_component_addresses_component_check",
+          "value": "\"installation_component_addresses\".\"component\" IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.installation_config": {
       "name": "installation_config",
       "schema": "",
@@ -17674,12 +17717,6 @@
         },
         "workspace_reclaimed_at": {
           "name": "workspace_reclaimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "workspace_retained_until": {
-          "name": "workspace_retained_until",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

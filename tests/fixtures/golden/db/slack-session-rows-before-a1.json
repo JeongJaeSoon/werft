@@ -1,0 +1,300 @@
+{
+  "about": "Every row main wrote at 6e9fb2886, before the session contract moved to a neutral origin, for one session a Slack mention opened with a platform prompt: each column as it was stored. <name> stands for an id of the stage the rows are seeded into, <made n> for an id the write made. Never regenerated: a later build reads these rows as an older one left them. storage_usage is the installation's counter as that write left it, not a row of the session.",
+  "rows": {
+    "sessions": [
+      {
+        "id": "<session>",
+        "model": "claude-sonnet-5",
+        "title": "write the notes",
+        "branch": null,
+        "pinned": false,
+        "pod_id": null,
+        "status": "queued",
+        "channel": "slack",
+        "preview": false,
+        "cost_usd": 0,
+        "owner_id": "<workspace>",
+        "repo_url": null,
+        "revision": 0,
+        "env_start": null,
+        "mcp_start": null,
+        "partition": "default",
+        "paused_at": null,
+        "unmetered": false,
+        "created_at": "2026-11-29T02:38:22.473+00:00",
+        "extensions": null,
+        "updated_at": "2026-11-29T02:38:22.473+00:00",
+        "lease_epoch": 0,
+        "spec_digest": "sha256:83e1871f2311c48afc73ed02fd1c2ccd6afef05cd26ae36750786e1e887ba8aa",
+        "spec_source": {
+          "model": "claude-sonnet-5",
+          "tools": ["Read", "Edit", "Bash"],
+          "runtime": {
+            "kind": "claude_agent_sdk",
+            "version": "0.3.319"
+          },
+          "connection": {
+            "id": "test-connection",
+            "kind": "anthropic",
+            "billing": "per_token",
+            "endpoint": "https://api.anthropic.com"
+          },
+          "permission_mode": "auto",
+          "repository_mode": "optional",
+          "derivation_version": 2
+        },
+        "usage_basis": "public",
+        "caller_limit": null,
+        "execution_id": null,
+        "last_turn_at": null,
+        "pause_reason": null,
+        "requester_id": "<user>",
+        "runtime_spec": {
+          "model": "claude-sonnet-5",
+          "tools": ["Read", "Edit", "Bash"],
+          "runtime": {
+            "kind": "claude_agent_sdk",
+            "version": "0.3.319"
+          },
+          "connection": {
+            "id": "test-connection",
+            "kind": "anthropic",
+            "billing": "per_token",
+            "endpoint": "https://api.anthropic.com"
+          },
+          "spec_version": 1,
+          "execution_mode": "auto",
+          "repository_mode": "optional"
+        },
+        "task_closing": null,
+        "task_request": null,
+        "title_source": "derived",
+        "workspace_id": "<workspace>",
+        "auth_revision": 0,
+        "repository_id": null,
+        "usage_team_id": null,
+        "requester_kind": "user",
+        "runtime_engine": null,
+        "admission_state": "active",
+        "input_announced": false,
+        "platform_prompt": {
+          "language": "ko",
+          "repository": null,
+          "agent_identity": {
+            "name": "notes",
+            "description": "Writes the notes"
+          },
+          "origin_surface": "slack_channel",
+          "prompt_revision": 3
+        },
+        "provider_tokens": 0,
+        "repository_mode": "none",
+        "agent_release_id": "<release>",
+        "restore_retry_at": null,
+        "claude_session_id": null,
+        "personal_subjects": [],
+        "source_deleted_at": null,
+        "created_by_user_id": "<user>",
+        "first_worker_image": null,
+        "restore_attempt_id": null,
+        "spec_source_digest": "sha256:3b6c47c9ea38d1f9bd375c0fca8a57557cdb85c6f16910df0c8866bfe841af60",
+        "task_closed_reason": null,
+        "caller_limit_digest": null,
+        "checkpoint_revision": null,
+        "github_policy_start": null,
+        "runtime_cli_version": null,
+        "runtime_sdk_version": null,
+        "task_interpretation": null,
+        "workspace_mcp_start": null,
+        "execution_generation": 0,
+        "execution_revoked_at": null,
+        "github_policy_source": "release",
+        "takeover_required_at": null,
+        "workspace_reclaim_id": null,
+        "created_by_api_key_id": null,
+        "engine_settings_start": null,
+        "restore_failure_count": 0,
+        "legacy_runtime_configs": null,
+        "parent_conversation_id": "<conversation>",
+        "restore_failure_reason": null,
+        "runtime_profile_sha256": null,
+        "workspace_reclaimed_at": null,
+        "attached_repository_ids": null,
+        "checkpoint_committed_at": null,
+        "execution_revoked_reason": null,
+        "permission_wait_override": null,
+        "checkpoint_pending_reason": null,
+        "context_reset_turn_sequence": null,
+        "checkpoint_fallback_revision": null,
+        "last_transcript_persisted_at": null,
+        "workspace_reclaim_claimed_at": null,
+        "checkpoint_pending_attempt_id": null,
+        "checkpoint_restore_attempt_id": null,
+        "workspace_reclaim_workspace_id": null,
+        "checkpoint_collection_settled_at": null,
+        "context_reset_checkpoint_revision": null
+      }
+    ],
+    "turns": [
+      {
+        "id": 1,
+        "status": "queued",
+        "channel": "slack",
+        "message": "write the notes",
+        "sources": {
+          "direct": [
+            {
+              "ts": "1792800000.000100",
+              "team_id": "T0A1",
+              "input_id": "<made 1>",
+              "channel_id": "C0A1"
+            }
+          ],
+          "inherited": []
+        },
+        "actor_id": "<user>",
+        "ended_at": null,
+        "sequence": 1,
+        "attempt_id": null,
+        "created_at": "2026-11-29T02:38:22.498+00:00",
+        "session_id": "<session>",
+        "started_at": null,
+        "result_json": null,
+        "usage_basis": "public",
+        "requester_id": "<user>",
+        "slack_message": {
+          "ts": "1792800000.000100",
+          "team_id": "T0A1",
+          "permalink": null,
+          "thread_ts": null,
+          "channel_id": "C0A1"
+        },
+        "trace_context": null,
+        "usage_team_id": null,
+        "caller_channel": null,
+        "prepended_turn": null,
+        "requester_auth": {
+          "method": "slack_link",
+          "installation_id": "<installation>",
+          "linked_account_id": "<linked account>",
+          "linked_account_revision": 1
+        },
+        "requester_kind": "user",
+        "outcome_unknown": false,
+        "terminal_reason": null,
+        "caller_limit_digest": null,
+        "delivery_started_at": null,
+        "prepend_skip_reason": null
+      }
+    ],
+    "conversation_inputs": [
+      {
+        "id": "<made 1>",
+        "seq": 1,
+        "body": null,
+        "turn_id": 1,
+        "agent_id": "<agent>",
+        "slack_ts": "1792800000.000100",
+        "topic_id": "<topic>",
+        "body_sha256": null,
+        "received_at": "2026-11-29T02:38:22.473+00:00",
+        "requester_id": "<user>",
+        "slack_mirror": null,
+        "workspace_id": "<workspace>",
+        "slack_team_id": "T0A1",
+        "body_edited_at": null,
+        "requester_kind": "user",
+        "slack_channel_id": "C0A1",
+        "buffer_expires_at": null,
+        "client_message_id": null,
+        "judgment_batch_id": null,
+        "conversation_turn_id": null
+      }
+    ],
+    "conversation_engagements": [
+      {
+        "ts": "1792800000.000100",
+        "kind": "mention",
+        "team_id": "T0A1",
+        "agent_id": "<agent>",
+        "channel_id": "C0A1",
+        "created_at": "2026-11-29T02:38:22.473+00:00",
+        "session_id": "<session>",
+        "workspace_id": "<workspace>",
+        "conversation_turn_id": null
+      }
+    ],
+    "receipts": [
+      {
+        "id": "<made 2>",
+        "actor": {
+          "agent_id": null,
+          "principal": {
+            "id": "<installation>",
+            "kind": "installation"
+          },
+          "actor_user_id": "<user>"
+        },
+        "error": null,
+        "result": {
+          "status": "queued",
+          "turn_id": "1",
+          "receipt_id": "<made 2>",
+          "session_id": "<session>",
+          "receipt_status": "accepted"
+        },
+        "status": "accepted",
+        "owner_id": "<workspace>",
+        "operation": "create_session",
+        "created_at": "2026-11-29T02:38:22.473+00:00",
+        "request_id": "<made 3>",
+        "target_ref": {
+          "turn_id": "1",
+          "request_id": null,
+          "session_id": "<session>"
+        },
+        "updated_at": "2026-11-29T02:38:22.473+00:00"
+      }
+    ],
+    "idempotency_keys": [
+      {
+        "key": "00000000-0000-4000-8000-0000000000a1",
+        "resource": "sessions",
+        "operation": "create_session",
+        "principal": "<workspace>",
+        "created_at": "2026-11-29T02:38:22.473+00:00",
+        "receipt_id": "<made 2>",
+        "payload_hash": "create"
+      }
+    ],
+    "queue_messages": [
+      {
+        "id": 1,
+        "kind": "message",
+        "payload": {
+          "message": "write the notes"
+        },
+        "turn_id": 1,
+        "claimed_by": null,
+        "created_at": "2026-11-29T02:38:22.473+00:00",
+        "session_id": "<session>",
+        "visible_at": "2026-11-29T02:38:22.473+00:00",
+        "claim_token": null
+      }
+    ],
+    "unassigned_sessions": [
+      {
+        "partition": "default",
+        "session_id": "<session>",
+        "signaled_at": "2026-11-29T02:38:22.473+00:00"
+      }
+    ]
+  },
+  "storage_usage": [
+    {
+      "bytes": 15,
+      "scope": "installation",
+      "updated_at": "2026-11-29T02:38:22.473+00:00"
+    }
+  ]
+}

@@ -9,6 +9,7 @@ description: "@werft-ai/sdk가 재시도, 오류, 이벤트 스트림, turn 대�
 
 - `apiKey`는 `Authorization: Bearer <key>`로만 보낸다. 오류 메시지, `inspect`, JSON 어디에도 나오지 않는다.
 - 타입은 OpenAPI에서 생성한 타입에서 이름만 붙여 가져온다. 응답 타입의 enum은 열린 union이라, 서버가 새 값(새 상태, 새 오류 코드)을 보내도 타입과 코드가 깨지지 않는다. 요청 타입은 닫혀 있다.
+- SDK는 응답 본문을 API 계약으로 검사하지 않는다. 그래서 서버가 응답에 새 칸을 더해도 SDK는 실패하지 않는다. 응답을 검사하는 것은 `@werft-ai/client`의 `validate`다([세션 블록 넣기](/ui/session-blocks)).
 - `sessions.list`와 `turns.list`는 `await`하면 첫 페이지, `for await`하면 모든 항목을 준다. `page.nextPage()`는 마지막 페이지에서 `null`이다.
 - pause·resume·terminate·close의 `expected_revision`은 호출자가 넘긴다. SDK가 대신 읽어 채우지 않고, `REVISION_CONFLICT`도 자동으로 다시 보내지 않는다.
 - `limits.get`(`GET /v1/limits`)은 로그인한 workspace owner만 읽는다. API key로 부르면 403이다.
