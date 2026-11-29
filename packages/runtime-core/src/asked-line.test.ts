@@ -1817,6 +1817,7 @@ const WIDE: [string, string, string | null][] = [
     'cat <<"$d"\nit\'s\n$d\negrep <<<x -r x\ncat <<"$d"\nit\'s\n$d',
     `echo "$(case x in a) echo '"' ;; esac)"; egrep <<<x -r x`,
     "x=$(case y in a) ls;; esac); egrep <<<x -r x",
+    "f()case x in x) :;; esac; egrep <<<x -r x",
     `egrep {${"f".repeat(300)}}<<<x -r x`,
   ].map((line): [string, string, string] => [
     line,
@@ -1825,7 +1826,97 @@ const WIDE: [string, string, string | null][] = [
   ]),
   ["a here-string to a plain command", "wc -l <<<x", null],
   ["a here-string before git push", "git<<<x push", null],
-  ["a quoted here-string is text", "echo 'git <<<\"x\"' | cat", null],
+  ["a quoted here-string is text", "echo 'git <<<x' | cat", null],
+  [
+    "a here-string in a quote with a quoted word",
+    "echo 'git <<<\"x\"' | cat",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string in a quoted script",
+    "sh -c 'git<<<x -c core.pager=sh log' | cat",
+    "an ask rule",
+  ],
+  [
+    "a here-string in an eval script",
+    "eval 'git<<<x -c core.pager=sh log' | cat",
+    "an ask rule",
+  ],
+  [
+    "run0 behind a here-string in a quoted script",
+    "sh -c 'run0<<<x ls' | cat",
+    "a wrapper the line",
+  ],
+  [
+    "run0 behind a here-string in a double-quoted script",
+    'sh -c "run0<<<x ls"; x=$y',
+    "a wrapper the line",
+  ],
+  [
+    "a here-string after $$'x'",
+    "echo $$'x'; git<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after $$''",
+    ": $$''; git<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    'a here-string after $$"x"',
+    'echo $$"x"; git<<<x -c core.pager=sh log',
+    "a here-string whose word",
+  ],
+  [
+    "env behind a here-string after $$'x'",
+    "echo $$'x'; env<<<x -S'sudo ls'",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after a ) in a parameter expansion",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "$(echo ${x/)/};git<<<x -c core.pager=sh log)"',
+    "a here-string whose word",
+  ],
+  [
+    "run0 behind a here-string after a ) in a parameter expansion",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "$(: ${x:-)};run0<<<x ls)"',
+    "a here-string whose word",
+  ],
+  ["sudo after 1&>", "ls 1&>/dev/null sudo ls", "a command sh runs after &>"],
+  ["sudo after 12&>", "ls 12&>/dev/null sudo ls", "a command sh runs after &>"],
+  ["run0 after 0&>", "cat 0&>/dev/null run0 ls", "a command sh runs after &>"],
+  [
+    "doas after a spaced 1&>",
+    "ls 1&> /dev/null doas ls",
+    "a command sh runs after &>",
+  ],
+  [
+    "egrep after 1&>",
+    "ls 1&>/dev/null egrep -r x",
+    "a command sh runs after &>",
+  ],
+  [
+    "sudo after a quoted ; past &>",
+    'ls &>/dev/null env "A=;ls" sudo ls',
+    "a command sh runs after &>",
+  ],
+  [
+    "sudo after a quoted | past &>",
+    "ls &>/dev/null env 'A=|ls' sudo ls",
+    "a command sh runs after &>",
+  ],
+  [
+    "egrep after a quoted ; past &>",
+    'ls &>/dev/null env "A=;ls" egrep -r x',
+    "a command sh runs after &>",
+  ],
+  [
+    "git in a later command after &>",
+    'ls &>/dev/null; echo "done"; git status',
+    null,
+  ],
   // sh ends a command at the `&` of `&>` and runs the words after the target.
   ...["sudo", "sudoedit", "doas", "su", "pkexec", "runuser", "run0"].map(
     (name): [string, string, string] => [

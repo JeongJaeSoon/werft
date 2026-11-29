@@ -2512,10 +2512,9 @@ function literalOf(word: string, written: string): string | undefined {
  * `git -c …`). Undefined when the line reads as it is written, null when a
  * here-string's word is not plain text (a quote, a `$`, a backslash, a
  * backtick, a `#` first, an extended glob's `(` after it, a blank other than
- * a space or a tab) or is missing, when the line also holds a `<<` or a
- * `case`, when
- * a `$'…'` holds an escape or a quote is left open, and where the next word
- * starts is not certain.
+ * a space or a tab) or is missing, when the line also holds a `<<` or the
+ * word `case` (quoted or not), when a `$'…'` holds an escape or a quote is
+ * left open, and where the next word starts is not certain.
  */
 function shellReading(
   line: string,
@@ -2525,17 +2524,44 @@ function shellReading(
   /** What each open quote, `$(` (a depth) or backtick expects next. */
   const open: ("'" | '"' | "`" | number)[] = [];
   // A heredoc body is text, which this does not tell from commands, and a
-  // `case` pattern's `)` reads here as the end of a `$( )`, so a here-string
-  // beside a `<<` of any delimiter (`<<.END`) or a `case` is not read.
-  if (hereStrings && /(?<!<)<<(?!<)/.test(line)) return null;
-  if (hereStrings && /(^|[\s;&|(`])case(?=[\s;&|()<>]|$)/.test(line)) {
-    return null;
-  }
+  // `case` pattern's `)` or one in `${…}` reads here as the end of a `$( )`,
+  // so a here-string beside a `<<` of any delimiter (`<<.END`), a `${` or a
+  // `case` is not read.
+  if (hereStrings && /(?<!<)<<(?!<)|\$\{/.test(line)) return null;
+  if (hereStrings && /(?<![\w-])case(?![\w-])/.test(line)) return null;
   const heredoc = !hereStrings && /<<-?\s*['"\\]?\w/.test(line);
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i] as string;
     const top = open.at(-1);
-    if (top === "'") {
+    if (hereStrings && line.startsWith("<<<", i)) {
+      // A number or a `{name}` glued before it is its descriptor
+      // (`git 3<<<x -c …`, `egrep {fd}<<<x -r x`).
+      const word = /[^\s;&|()<>`]*$/.exec(out.slice(-256))?.[0] ?? "";
+      if (word.length === 256) return null;
+      if (/^(\d+|\{\w+\})$/.test(word)) {
+        out = out.slice(0, out.length - word.length);
+      }
+      // The shell ends the word only at a space, a tab, a line break or an
+      // operator, which other readers here do not follow.
+      const operand = /^[ \t]*([^ \t\n;&|()<>]*)/.exec(line.slice(i + 3));
+      let text = operand?.[1] ?? "";
+      let end = i + 3 + (operand?.[0].length ?? 0);
+      // In quotes it is the text of a script (`sh -c 'git<<<x …'`), read the
+      // same way, and the quote ends its word.
+      const close = top === "'" || top === '"' ? text.indexOf(top) : -1;
+      if (close !== -1) {
+        end -= text.length - close;
+        text = text.slice(0, close);
+      }
+      // An extended glob (`@(x)`) goes on past its `(`; a `#` after a
+      // blank starts a comment, not the word; another blank inside it is split
+      // on by the text reading.
+      if (text === "" || /^#|['"\\$`\s]/.test(text) || line[end] === "(") {
+        return null;
+      }
+      out += " ";
+      i = end - 1;
+    } else if (top === "'") {
       out += c;
       if (c === "'") open.pop();
     } else if (c === "\\") {
@@ -2586,27 +2612,6 @@ function shellReading(
       if (top === 0) open.pop();
       else open[open.length - 1] = top - 1;
       out += c;
-    } else if (hereStrings && line.startsWith("<<<", i)) {
-      // A number or a `{name}` glued before it is its descriptor
-      // (`git 3<<<x -c …`, `egrep {fd}<<<x -r x`).
-      const word = /[^\s;&|()<>`]*$/.exec(out.slice(-256))?.[0] ?? "";
-      if (word.length === 256) return null;
-      if (/^(\d+|\{\w+\})$/.test(word)) {
-        out = out.slice(0, out.length - word.length);
-      }
-      // The shell ends the word only at a space, a tab, a line break or an
-      // operator, which other readers here do not follow.
-      const operand = /^[ \t]*([^ \t\n;&|()<>]*)/.exec(line.slice(i + 3));
-      const text = operand?.[1] ?? "";
-      const end = i + 3 + (operand?.[0].length ?? 0);
-      // An extended glob (`@(x)`) goes on past its `(`; a `#` after a
-      // blank starts a comment, not the word; another blank inside it is split
-      // on by the text reading.
-      if (text === "" || /^#|['"\\$`\s]/.test(text) || line[end] === "(") {
-        return null;
-      }
-      out += " ";
-      i = end - 1;
     } else if (c === "<" || c === ">") {
       const word = /[^\s;&|()<>`]*&?$/.exec(out.slice(-256))?.[0] ?? "";
       const name = word.replace(/&$/, "");
@@ -2652,37 +2657,32 @@ const COMMAND_ENDS = /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/;
 /**
  * bash and zsh read `&>` as a redirect; sh ends the command at the `&` and
  * runs the words after the target as a command of their own (`ls &>/dev/null
- * sudo ls`). Which shell runs the line is not known, so a tool or a command
- * run as another user named after it goes to a person: up to the end of the
- * command after a plain target, and up to the end of the line after a target
- * that is not plain text.
+ * sudo ls`, `ls 1&>/dev/null sudo ls`). Which shell runs the line is not
+ * known, so a tool or a command run as another user named after it goes to a
+ * person: up to the end of the command after a plain target, and up to the
+ * end of the line after a target that is not plain text or when that command
+ * holds a quote, a `$`, a backslash or a backtick.
  */
 function runAfterAmpersand(command: string): string | null {
   const text = withoutCatBodies(withoutHeredocBodies(command));
-  // A target that is not plain text may hold what ends a command here
-  // (`&>"a;b"`, `&>$(…)`), so every word after it is looked at.
   for (const match of text.matchAll(/&>[>|&]?[ \t]*([^\s;&|()<>]*)/g)) {
     const target = match[1] ?? "";
     const rest = text.slice((match.index ?? 0) + match[0].length);
+    const until = rest.split(COMMAND_ENDS)[0] ?? "";
+    // What is not plain text may hold what ends a command here (`&>"a;b"`,
+    // `&>$(…)`, `env "A=;ls"`), so every word after it is looked at.
+    const unsure =
+      target === "" ||
+      /['"\\$`]/.test(target) ||
+      rest.startsWith("(") ||
+      /['"\\$`]/.test(until);
     if (
-      (target === "" || /['"\\$`]/.test(target) || rest.startsWith("(")) &&
-      rest
+      (unsure ? rest : until)
         .split(/[\s;&|()<>`]+/)
         .map(unquoted)
         .some(mentionsTool)
     ) {
       return "a command sh runs after &>";
-    }
-  }
-  for (const piece of text.split(COMMAND_ENDS)) {
-    const written = piece.trim().split(/\s+/);
-    for (const [i, word] of written.entries()) {
-      const redirect = REDIRECT.exec(word);
-      if (redirect === null || !redirect[0].startsWith("&")) continue;
-      const after = written.slice(redirect[0] === word ? i + 2 : i + 1);
-      if (after.map(unquoted).some(mentionsTool)) {
-        return "a command sh runs after &>";
-      }
     }
   }
   return null;
@@ -2788,12 +2788,14 @@ function keptIn(
           return "a here-string whose word the line does not read";
         }
         const shell = reading ?? (source === command ? undefined : source);
-        if (
-          shell !== undefined &&
-          shellReading(shell, hereStrings) === undefined
-        ) {
+        if (shell === undefined) continue;
+        if (shellReading(shell, hereStrings) === undefined) {
           const read = keptIn(shell, root, from, depth);
           if (read !== null) return read;
+        } else if (hereStrings) {
+          // A second reading would change it again (`$$'x'`), so the line
+          // without its here-strings is not certain.
+          return "a here-string whose word the line does not read";
         }
       }
     }
