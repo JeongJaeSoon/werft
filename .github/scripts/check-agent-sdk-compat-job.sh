@@ -20,6 +20,8 @@
 #   ok <conclusion>                 success or skipped
 #   ok absent                       other jobs ran but none is `agent-sdk-compat`: the
 #                                   workflow at that commit had no such job
+#   ok superseded                   cancelled before any job started: ci.yml's
+#                                   main group replaced it with a newer push
 #   pending <status>                the job has not finished; judge it later
 #   reported <conclusion>           failed, and an issue already names the run
 #   unreported <conclusion> <run-url> <head-sha>
@@ -72,9 +74,9 @@ gh_api() {
 }
 
 run=$(gh_api "repos/${GH_REPO}/actions/runs/${run_id}" \
-  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha)"') ||
+  --jq '"\(.status) \(.created_at) \(.html_url) \(.head_sha) \(.conclusion // "none")"') ||
   api_failed "runs/${run_id}"
-read -r run_status created_at run_url head_sha <<<"$run"
+read -r run_status created_at run_url head_sha run_conclusion <<<"$run"
 
 # Every attempt, not only the latest (`filter=latest`, the default): a rerun
 # of some other job alone leaves an attempt without `agent-sdk-compat`, which
@@ -97,6 +99,12 @@ if [ -z "$job" ]; then
   fi
   if [ "$job_count" -gt 0 ]; then
     echo "ok absent"
+    exit 0
+  fi
+  # A waiting run a newer push replaced: that push's run tests a tree that
+  # holds this one, so no harness signal is lost.
+  if [ "${run_conclusion:-}" = cancelled ]; then
+    echo "ok superseded"
     exit 0
   fi
   conclusion=missing

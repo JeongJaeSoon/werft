@@ -240,3 +240,33 @@ describe("pages.yml deploys what the site should be, not the run's ref", () => {
     }
   });
 });
+
+describe("ci.yml main push group", () => {
+  const ci = workflows.find((w) => w.file === "ci.yml")?.workflow;
+
+  test("main pushes share one group, and a release commit's push keeps its own", () => {
+    // One main push runs and only the newest waits; a running one is never
+    // cancelled, so a burst of merges still finishes on its tip.
+    expect(ci?.concurrency?.["cancel-in-progress"]).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: workflow text
+      "${{ github.event_name != 'push' }}",
+    );
+    // release-auto.sh ci waits for the push run of the release commit itself,
+    // and a release commit is the one that adds a CHANGELOG.md heading.
+    expect(ci?.concurrency?.group).toEndWith(
+      "|| (github.event_name == 'push' && github.ref == 'refs/heads/main'" +
+        " && !contains(github.event.head_commit.added, 'CHANGELOG.md')" +
+        " && !contains(github.event.head_commit.modified, 'CHANGELOG.md')" +
+        " && 'main') || github.sha }}",
+    );
+    const release = readFileSync(
+      join(dir, "..", "scripts", "release-auto.sh"),
+      "utf8",
+    );
+    expect(release).toContain('git show "$1:CHANGELOG.md"');
+    expect(release).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+      "actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}",
+    );
+  });
+});

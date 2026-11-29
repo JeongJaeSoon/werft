@@ -23,11 +23,17 @@ permissions:
   contents: read
 
 concurrency:
-  # PR updates supersede their previous validation. Main runs retain commit
-  # identity because automatic releases wait for that exact CI run to pass.
+  # PR updates supersede their previous validation. Pushes to main take turns
+  # in one group: one runs and only the newest waits, so a burst of merges
+  # tests the tip instead of queueing a run per commit behind the runners.
+  # GitHub cancels a replaced waiting run before it has jobs
+  # (check-agent-sdk-compat-job.sh reads that as superseded); a running one is
+  # never cancelled. A push that changes CHANGELOG.md, as every release commit
+  # does, keeps a group of its own: release-auto.sh ci waits for that exact
+  # run to pass, so no later merge may replace it.
   # Manual runs are deduplicated by ref, SHA and job selection.
   group: >-
-    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}', github.ref, github.sha, github.event.inputs.only))) || github.sha }}
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}', github.ref, github.sha, github.event.inputs.only))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.added, 'CHANGELOG.md') && !contains(github.event.head_commit.modified, 'CHANGELOG.md') && 'main') || github.sha }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
