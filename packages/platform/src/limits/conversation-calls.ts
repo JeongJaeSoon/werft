@@ -376,6 +376,11 @@ export function createConversationCalls(deps: {
       slackSubject: ConversationTurnSurfaceSubject | null;
       /** The mention's earlier try this turn tries again. */
       retryOf?: ConversationTurnId;
+      carried?: {
+        posts: readonly string[];
+        mentions: readonly string[];
+        inboundEventIds: readonly string[];
+      };
       releaseId: string | null;
       connectionId: string;
       model: string;
