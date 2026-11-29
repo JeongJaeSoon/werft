@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.0",
-  "commit": "82201823fd068acadbc388ae53a16a447f2c36c7",
+  "release": "v0.6.1",
+  "commit": "8f945a21e6868e12fea9b66b1692cfbd249f0840",
   "routes": {
     "/bootstrap-claim": {
       "request": {
