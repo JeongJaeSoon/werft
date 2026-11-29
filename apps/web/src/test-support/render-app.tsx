@@ -6,6 +6,14 @@ export type Routes = Parameters<typeof FakeApi>[0];
 
 export const WAITING_SESSIONS = "GET /v1/sessions?status=needs_input";
 
+/**
+ * The skill repository page's reads during a check, shortened in step: forty
+ * reads to the end of the wait, as in production. A test crosses the whole
+ * wait on a fake clock, and bun's fake clock must stay short of the test's own
+ * timeout: see `polling` in settings-skill-repositories.test.tsx.
+ */
+export const REPOSITORY_WAIT_IN_TESTS = { pollMs: 120, waitMs: 4_800 } as const;
+
 const ME_ROUTE = "GET /v1/auth/me";
 
 /**
@@ -72,6 +80,7 @@ export async function appHarness() {
       // Every fake answer is held to the contract; production only warns.
       validate,
       eventRetry: { initialMs: 1, maxMs: 4 },
+      repositoryWait: REPOSITORY_WAIT_IN_TESTS,
       // A failed read stays failed, as most tests expect; app.test.tsx
       // covers the retry on screen.
       readRetryDelaysMs: [],

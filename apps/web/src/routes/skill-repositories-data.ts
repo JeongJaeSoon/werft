@@ -18,6 +18,9 @@ import type { MessageKey, Translate } from "../i18n/i18n.tsx";
 import { CHECK_RULE_LABEL } from "./skills-data.ts";
 
 export type SkillRepositoryId = SkillRepositoryView["id"];
+
+/** How often the repository page reads again while a check runs, and until when. */
+export const REPOSITORY_WAIT = { pollMs: 3_000, waitMs: 2 * 60_000 } as const;
 export type SkillRepositorySync = NonNullable<SkillRepositoryView["last_sync"]>;
 type SkillIssue = SkillRepositorySkillView["issues"][number];
 

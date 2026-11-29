@@ -17,7 +17,10 @@ import {
   type Recorded,
   USER_ID,
 } from "../test-support/fake-api.ts";
-import { appHarness } from "../test-support/render-app.tsx";
+import {
+  appHarness,
+  REPOSITORY_WAIT_IN_TESTS,
+} from "../test-support/render-app.tsx";
 
 const { act, fireEvent, renderAt, screen, waitFor, within } =
   await appHarness();
@@ -1034,7 +1037,7 @@ describe("검사 중에 연 화면", () => {
       expect(marked().length).toBeGreaterThan(0);
       expect(listReads).toBe(2);
       // The count is read again once, not with every read of the page.
-      await settle(() => false, 3_000, 5);
+      await settle(() => false, POLL_MS, 5);
       expect([reads, listReads]).toEqual([2, 2]);
     });
   });
@@ -1115,7 +1118,7 @@ describe("검사 중에 연 화면", () => {
       await settle(() => reads >= 2 && listReads === 2);
       expect(listReads).toBe(2);
       // docx is still being checked, so the page reads on.
-      await settle(() => reads >= 5, 3_000, 10);
+      await settle(() => reads >= 5, POLL_MS, 10);
       expect(reads).toBeGreaterThanOrEqual(5);
       expect(listReads).toBe(2);
     });
@@ -1305,9 +1308,19 @@ describe("저장소 제거", () => {
 });
 
 // See settings-skills.test.tsx: the interval needs Query's browser answer.
-// The clock is the whole process's: a test moves it no further than it has
-// to, a little past the two-minute window at most.
-const WINDOW_MS = 2 * 60_000;
+// The page reads every POLL_MS for WINDOW_MS, as the harness shortens them.
+const { pollMs: POLL_MS, waitMs: WINDOW_MS } = REPOSITORY_WAIT_IN_TESTS;
+/** A step between reads: a twelfth of one, as 250 ms is of 3 s. */
+const STEP_MS = POLL_MS / 12;
+/**
+ * How far one test may move the fake clock. bun compares its own timers, the
+ * test's timeout among them, with the fake clock while it is on, and that
+ * clock starts at zero. Moved past the timeout's deadline (the machine's
+ * uptime plus the timeout), the runner fires that timer over and over until
+ * the real deadline and fails the test as timed out. A CI machine boots for
+ * its job; under the timeout alone no machine has a deadline that early.
+ */
+const FAKE_CLOCK_LIMIT_MS = 10_000;
 
 /**
  * The polling run of the test now running. A test that runs out of time is
@@ -1328,7 +1341,7 @@ afterEach(() => {
 });
 
 /**
- * Moves the fake clock to `at` a read (3 s) at a time, so each read the page
+ * Moves the fake clock to `at` a read at a time, so each read the page
  * makes on the way is answered before the next is due, and `holds` is true
  * after every step.
  */
@@ -1342,7 +1355,7 @@ const clockTo = async (
   holds: () => boolean,
 ) => {
   for (let left = at - Date.now(); left > 0; left = at - Date.now()) {
-    await settle(() => false, Math.min(3_000, left), 1);
+    await settle(() => false, Math.min(POLL_MS, left), 1);
     expect(holds()).toBe(true);
   }
 };
@@ -1360,13 +1373,19 @@ async function polling(
   polled = own;
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
+  let moved = 0;
   try {
-    await run(async (until, stepMs = 250, steps = 40) => {
+    await run(async (until, stepMs = STEP_MS, steps = 40) => {
       // Stale before anything else: the DOM it would read is gone, or the
       // next test's.
       for (let step = 0; ; step++) {
         if (own.stale) return parked;
         if (step >= steps || until()) return;
+        moved += stepMs;
+        if (moved > FAKE_CLOCK_LIMIT_MS)
+          throw new Error(
+            `the fake clock would move ${moved} ms, past ${FAKE_CLOCK_LIMIT_MS} ms`,
+          );
         try {
           await act(async () => {
             jest.advanceTimersByTime(stepMs);
@@ -1881,17 +1900,17 @@ describe("밀리거나 답이 없는 확인", () => {
       const before = reads ?? 0;
       // What was last said stays said through the window and after it.
       const kept = () => said(recorded("GitHub를 읽지 못함")) && !said(STOPPED);
-      await clockTo(settle, Date.now() + 15_000, kept);
+      await clockTo(settle, Date.now() + 5 * POLL_MS, kept);
       expect(reads).toBeGreaterThanOrEqual(before + 4);
       // Still reading in the window's last seconds: a read falls between.
-      await clockTo(settle, asked + WINDOW_MS - 6_000, kept);
+      await clockTo(settle, asked + WINDOW_MS - 2 * POLL_MS, kept);
       const near = reads ?? 0;
-      await clockTo(settle, asked + WINDOW_MS - 1_000, kept);
+      await clockTo(settle, asked + WINDOW_MS - POLL_MS / 3, kept);
       expect(reads).toBeGreaterThan(near);
-      await clockTo(settle, asked + WINDOW_MS + 3_000, kept);
+      await clockTo(settle, asked + WINDOW_MS + POLL_MS, kept);
       const stopped = reads;
       // Well past the window: a read the end schedules later still falls in.
-      await clockTo(settle, Date.now() + 45_000, kept);
+      await clockTo(settle, Date.now() + 15 * POLL_MS, kept);
       expect<number | null>(reads).toBe(stopped);
     });
   });
@@ -1941,19 +1960,19 @@ describe("밀리거나 답이 없는 확인", () => {
       const asked = Date.now();
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
-      await clockTo(settle, asked + WINDOW_MS - 3_000, () => !said(STOPPED));
+      await clockTo(settle, asked + WINDOW_MS - POLL_MS, () => !said(STOPPED));
       expect(said(STOPPED)).toBe(false);
       // Counted the moment the end is said, as a read the end schedules comes after.
       await settle(
-        () => said(STOPPED) || Date.now() >= asked + WINDOW_MS + 3_000,
-        250,
+        () => said(STOPPED) || Date.now() >= asked + WINDOW_MS + POLL_MS,
+        STEP_MS,
         1_000,
       );
       expect(said(STOPPED)).toBe(true);
       expect(said(UNANSWERED)).toBe(false);
       const stopped = reads;
       // Well past the window: a read the end schedules later still falls in.
-      await settle(() => false, 3_000, 15);
+      await settle(() => false, POLL_MS, 15);
       expect(reads).toBe(stopped);
     });
   });
@@ -2206,11 +2225,11 @@ describe("밀리거나 답이 없는 확인", () => {
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
       expect(said(UNANSWERED)).toBe(true);
-      await clockTo(settle, again + WINDOW_MS - 3_000, () => !said(STOPPED));
+      await clockTo(settle, again + WINDOW_MS - POLL_MS, () => !said(STOPPED));
       expect(said(STOPPED)).toBe(false);
       await settle(
-        () => said(STOPPED) || Date.now() >= again + WINDOW_MS + 3_000,
-        250,
+        () => said(STOPPED) || Date.now() >= again + WINDOW_MS + POLL_MS,
+        STEP_MS,
         1_000,
       );
       expect(said(STOPPED)).toBe(true);
@@ -2233,23 +2252,23 @@ describe("밀리거나 답이 없는 확인", () => {
           );
         },
       });
-      await settle(() => reads > 2 || said(STOPPED), 3_000, 5);
+      await settle(() => reads > 2 || said(STOPPED), POLL_MS, 5);
       expect(said(STOPPED)).toBe(false);
-      await clockTo(settle, opened + WINDOW_MS - 6_000, () => !said(STOPPED));
+      await clockTo(settle, opened + WINDOW_MS - 2 * POLL_MS, () => !said(STOPPED));
       const near = reads;
-      await clockTo(settle, opened + WINDOW_MS - 1_000, () => !said(STOPPED));
+      await clockTo(settle, opened + WINDOW_MS - POLL_MS / 3, () => !said(STOPPED));
       expect(said(STOPPED)).toBe(false);
       expect(reads).toBeGreaterThan(near);
       await settle(
-        () => said(STOPPED) || Date.now() >= opened + WINDOW_MS + 3_000,
-        250,
+        () => said(STOPPED) || Date.now() >= opened + WINDOW_MS + POLL_MS,
+        STEP_MS,
         1_000,
       );
       expect(said(STOPPED)).toBe(true);
       expect(reads).toBeGreaterThan(2);
       const stopped = reads;
       // Well past the window: a read the end schedules later still falls in.
-      await settle(() => false, 3_000, 15);
+      await settle(() => false, POLL_MS, 15);
       expect(reads).toBe(stopped);
     });
   });
@@ -2297,7 +2316,7 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
         ).toBe(false);
         const stopped = reads;
         // Step by step, as a read a removal schedules later would come between steps.
-        await settle(() => false, 3_000, 45);
+        await settle(() => false, POLL_MS, 45);
         expect(reads).toBe(stopped);
         expect(
           screen.queryByText(

@@ -47,11 +47,13 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { useAppServices } from "../services.tsx";
 import { formatBytes } from "./session-outputs.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
   gateRuleText,
   issueReasons,
+  REPOSITORY_WAIT,
   repositoryRefusalText,
   type SkillRepositoryId,
   STATUS_BADGE,
@@ -72,8 +74,6 @@ import {
 } from "./skills-data.ts";
 
 const SKILLS = "/settings/workspace/skills";
-const POLL_MS = 3_000;
-const WAIT_MS = 2 * 60_000;
 
 /**
  * How long the page keeps reading again, and for what. A first check shows
@@ -95,8 +95,10 @@ type Waiting = {
 type Said = { readonly outcome: Outcome; readonly removal: boolean };
 
 /** Reads on for the rows, keeping what was already left running. */
-const reading = (now: Waiting | null): Waiting => ({
-  until: Date.now() + WAIT_MS,
+const reading =
+  (waitMs: number) =>
+  (now: Waiting | null): Waiting => ({
+    until: Date.now() + waitMs,
   left: now?.left ?? null,
 });
 
@@ -105,8 +107,8 @@ const reading = (now: Waiting | null): Waiting => ({
  * such call starts over: what an earlier one saw recorded says nothing of
  * this one.
  */
-const leftRunning = (seen: string | null) => (): Waiting => ({
-  until: Date.now() + WAIT_MS,
+const leftRunning = (waitMs: number, seen: string | null) => (): Waiting => ({
+  until: Date.now() + waitMs,
   left: { seen, moved: false },
 });
 
@@ -139,9 +141,12 @@ function Repository({
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
+  const { pollMs, waitMs } = useAppServices().repositoryWait ?? REPOSITORY_WAIT;
   const titleRef = useRef<HTMLHeadingElement>(null);
   // A page opened while a check runs reads on as one that asked for it.
-  const [waiting, setWaiting] = useState<Waiting | null>(() => reading(null));
+  const [waiting, setWaiting] = useState<Waiting | null>(() =>
+    reading(waitMs)(null),
+  );
   const [said, setSaid] = useState<Said | null>(null);
   // That the repository was removed stays said: a check or a ref change
   // that answers after it has nothing to add.
@@ -163,7 +168,7 @@ function Repository({
       if (data.repository.state === "removed") return false;
       if (isApiError(query.state.error, "FORBIDDEN")) return false;
       return waiting.left !== null || data.skills.some(isChecking)
-        ? POLL_MS
+        ? pollMs
         : false;
     },
   });
@@ -309,14 +314,14 @@ function Repository({
         // that answers late says nothing over it.
         outcome={said && (!removed || said.removal) ? said.outcome : null}
         onOutcome={say}
-        onRead={() => setWaiting(reading)}
-        onLeft={(seen) => setWaiting(leftRunning(seen))}
+        onRead={() => setWaiting(reading(waitMs))}
+        onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
       />
       <RepositorySkills
         repository={repository}
         skills={skills}
-        onRead={() => setWaiting(reading)}
-        onLeft={(seen) => setWaiting(leftRunning(seen))}
+        onRead={() => setWaiting(reading(waitMs))}
+        onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
       />
       {removed ? null : (
         <RemoveRepository
