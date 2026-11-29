@@ -34979,6 +34979,19 @@
                         "sync_enabled": {
                           "type": "boolean"
                         },
+                        "skill_repository_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own."
+                        },
                         "webhook": {
                           "type": "string",
                           "enum": [
@@ -35230,6 +35243,7 @@
                         "path",
                         "ref",
                         "sync_enabled",
+                        "skill_repository_id",
                         "webhook",
                         "auto_approve",
                         "last_check"
@@ -41413,6 +41427,19 @@
               "sync_enabled": {
                 "type": "boolean"
               },
+              "skill_repository_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own."
+              },
               "webhook": {
                 "type": "string",
                 "enum": [
@@ -41664,6 +41691,7 @@
               "path",
               "ref",
               "sync_enabled",
+              "skill_repository_id",
               "webhook",
               "auto_approve",
               "last_check"
@@ -96118,6 +96146,7 @@
                     "path": "skills/release-notes",
                     "ref": "main",
                     "sync_enabled": false,
+                    "skill_repository_id": null,
                     "auto_approve": {
                       "state": "off",
                       "enabled_by": null
@@ -96447,6 +96476,7 @@
                     "path": "skills/release-notes",
                     "ref": "main",
                     "sync_enabled": true,
+                    "skill_repository_id": null,
                     "auto_approve": {
                       "state": "on",
                       "enabled_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"

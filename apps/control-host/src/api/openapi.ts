@@ -1369,6 +1369,7 @@ const EXAMPLE_SKILL_GIT_SOURCE = {
   path: "skills/release-notes",
   ref: "main",
   sync_enabled: true,
+  skill_repository_id: null,
   auto_approve: { state: "off", enabled_by: null },
   webhook: "no_public_url",
   last_check: EXAMPLE_SKILL_LAST_CHECK,

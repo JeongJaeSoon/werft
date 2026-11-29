@@ -483,6 +483,7 @@ describe("GitHub skills", () => {
     path: "skills/research",
     ref: "v1.2.0",
     sync_enabled: false,
+    skill_repository_id: null,
     auto_approve: { state: "off" as const, enabled_by: null },
     webhook: "no_public_url" as const,
     last_check: null,

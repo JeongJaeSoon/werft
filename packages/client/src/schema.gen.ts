@@ -12757,6 +12757,8 @@ export interface components {
                     path: string;
                     ref: string;
                     sync_enabled: boolean;
+                    /** @description The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own. */
+                    skill_repository_id: string | null;
                     /** @enum {string} */
                     webhook: "ready" | "no_public_url" | "no_secret";
                     /** @description Auto-approve: while on, the sync approves a version that passes the fixed-rule checks, with no person's review. */
@@ -14174,6 +14176,8 @@ export interface components {
                 path: string;
                 ref: string;
                 sync_enabled: boolean;
+                /** @description The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own. */
+                skill_repository_id: string | null;
                 /** @enum {string} */
                 webhook: "ready" | "no_public_url" | "no_secret";
                 /** @description Auto-approve: while on, the sync approves a version that passes the fixed-rule checks, with no person's review. */
@@ -38995,6 +38999,7 @@ export interface operations {
                      *         "path": "skills/release-notes",
                      *         "ref": "main",
                      *         "sync_enabled": false,
+                     *         "skill_repository_id": null,
                      *         "auto_approve": {
                      *           "state": "off",
                      *           "enabled_by": null
@@ -39160,6 +39165,7 @@ export interface operations {
                      *         "path": "skills/release-notes",
                      *         "ref": "main",
                      *         "sync_enabled": true,
+                     *         "skill_repository_id": null,
                      *         "auto_approve": {
                      *           "state": "on",
                      *           "enabled_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
