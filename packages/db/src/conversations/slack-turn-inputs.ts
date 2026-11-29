@@ -241,9 +241,10 @@ async function takePost(
         AND j.grade = 'm1_to_task' AND j.turn_id IS NOT NULL`),
   );
   if (answered.some((row) => row.turn_id !== null)) {
-    throw new Error(
-      `Slack post ${ts} was answered by an unasked turn; the session does not take it`,
-    );
+    const why = `Slack post ${ts} was answered by an unasked turn; the session does not take it`;
+    // A carried one answered since it was read: the turn is written again
+    // without it.
+    throw ts === input.ts ? new Error(why) : new CarriedInboundChanged(why);
   }
   await tx.execute(sql`
     INSERT INTO conversation_inputs (

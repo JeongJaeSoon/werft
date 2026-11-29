@@ -7237,6 +7237,33 @@ describe.each(ENGINES)(
       );
     });
 
+    test("two mentions in a thread whose work never closed are a turn each, not one (94S-2536 Q3)", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await linkSecond(fixture, SECOND, "admin");
+      const thread = { thread_ts: "100.000100" };
+      await deliver(
+        fixture,
+        mention("100.000300", {
+          ...thread,
+          text: `<@${BOT_USER}> check the build`,
+        }),
+      );
+      await deliver(
+        fixture,
+        mention("100.000400", {
+          ...thread,
+          user: SECOND,
+          text: `<@${BOT_USER}> and the docs`,
+        }),
+      );
+      for (let look = 0; look < 3; look += 1) {
+        await dueNow();
+        await drain(outboxHandler().handle);
+      }
+      expect(await waitingEvents(fixture)).toEqual([]);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+    });
+
     test("a released mention by someone who may not ask the agent goes with the first as context, not a request, and gets no refusal of its own (94S-2536 Q2)", async () => {
       const fixture = await releasedTogether("member");
       const turn = await leased();
@@ -11384,6 +11411,52 @@ describe.each(ENGINES)(
           storageLimitBytes: null,
         });
         expect(metrics.heldRepliesUnanswered).toBe(0);
+      });
+
+      test("a reply an unasked turn answered while the work closed, behind one the work takes once open again, is not carried: the first is the work's alone (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(fixture, reply("first"));
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", { thread_ts: THREAD, text: "second" }),
+        );
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await db
+          .update(sessions)
+          .set({ admissionState: "closing" })
+          .where(eq(sessions.id, sessionId));
+        // The first could not be judged; the second spoke, its work closing.
+        const { speaker, outcomes } = issuing();
+        let n = 0;
+        await runReplyJudgments({
+          store: createPostgresM1JudgmentStore(db),
+          judge: {
+            judge: async (subject) =>
+              (n++ === 0 ? judge("failed") : judge("speak")).judge(subject),
+          },
+          speaker,
+          logger,
+          deadline: Number.POSITIVE_INFINITY,
+        });
+        expect(outcomes).toEqual(["issued"]);
+        // A close that failed back to open work.
+        await db
+          .update(sessions)
+          .set({ admissionState: "active" })
+          .where(eq(sessions.id, sessionId));
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+        expect(await unaskedTurns()).toHaveLength(1);
+        expect(await inboxStatuses()).not.toContain("failed");
       });
 
       test("work open when M1 spoke: no unasked turn is offered, and the work takes the reply", async () => {

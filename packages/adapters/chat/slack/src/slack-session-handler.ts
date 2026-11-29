@@ -633,6 +633,9 @@ export function createSlackSessionHandler(
         // A turn took it already, its own row not ended yet (a pass that
         // stopped between the two): its row ends it, nothing carries it.
         if (await deps.boundReplies.takenByTurn(post)) continue;
+        // An unasked turn answered it (the work closing when M1 spoke, open
+        // again since): that answer is its one, nothing carries it.
+        if (await deps.boundReplies.answeredUnasked(post)) continue;
         if (!pull && !(await deps.boundReplies.heldForWork(post))) break;
         const route = await deps.boundReplies.taskReply({
           kind: "channel",
@@ -2162,11 +2165,18 @@ export function createSlackSessionHandler(
       return;
     }
     if (mentionHandling === "m2") {
-      const behind = await mentionsBehind(
-        message,
-        decision.actorUserId,
-        resource,
-      );
+      // Only where the thread's work closed: the mentions its close let go
+      // together are one turn (94S-2536 Q3). Elsewhere each is its own.
+      const released =
+        (
+          await deps.sessionLinks.closedSessions(
+            agent.installationId,
+            surfaceRef,
+          )
+        ).length > 0;
+      const behind = released
+        ? await mentionsBehind(message, decision.actorUserId, resource)
+        : null;
       await mentionTurn(
         botToken,
         decision.actorUserId,
