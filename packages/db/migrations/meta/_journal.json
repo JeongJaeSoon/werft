@@ -2199,6 +2199,13 @@
       "when": 1795907541991,
       "tag": "0404_conversation_call_timed_out",
       "breakpoints": true
+    },
+    {
+      "idx": 405,
+      "version": "7",
+      "when": 1795909121416,
+      "tag": "0405_skill_repository_sync_off",
+      "breakpoints": true
     }
   ]
 }
