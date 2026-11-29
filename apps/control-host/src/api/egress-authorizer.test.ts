@@ -1221,8 +1221,18 @@ describe("egress authorizer: remote MCP", () => {
     expect((await ask(body)).status).toBe(200);
     expect((await ask({ ...body, regrant: true })).status).toBe(200);
     expect(asked).toEqual([
-      { ...body, regrant: false, registeredUpstream: false },
-      { ...body, regrant: true, registeredUpstream: false },
+      {
+        ...body,
+        regrant: false,
+        registeredUpstream: false,
+        registeredPrivateUpstream: false,
+      },
+      {
+        ...body,
+        regrant: true,
+        registeredUpstream: false,
+        registeredPrivateUpstream: false,
+      },
     ]);
   });
 
@@ -1256,6 +1266,35 @@ describe("egress authorizer: remote MCP", () => {
       ).toBe(200);
     }
     expect(asked).toEqual([true, true, true, false, false, false]);
+  });
+
+  test("says whether the proxy keeps to the private mark, for a workspace server's deny list", async () => {
+    const asked: unknown[] = [];
+    authorize = withMcp(async (request) => {
+      asked.push(
+        (request as { registeredPrivateUpstream: boolean })
+          .registeredPrivateUpstream,
+      );
+      return {
+        session_id: "s",
+        attempt_id: "a",
+        upstream: { url: "u", headers: [] },
+      };
+    });
+    for (const features of [
+      "registered-upstream,registered-private-upstream",
+      "registered-upstream",
+      "registered-private-upstream-v2",
+    ]) {
+      expect(
+        (
+          await ask(body, {
+            headers: { [EGRESS_FEATURES_HEADER]: features },
+          })
+        ).status,
+      ).toBe(200);
+    }
+    expect(asked).toEqual([true, false, false]);
   });
 
   test("a refusal carries its receipt id, and only one with a receipt does", async () => {
@@ -1822,7 +1861,16 @@ describe("egress authorizer: the private mark's feature", () => {
           };
         }) as never,
         authorizeObjectAccess: refuse,
-        authorizeConversationCallEgress: async () => null,
+        // A conversation call's token is asked first, and is not one here.
+        authorizeConversationCallEgress: (async (request: {
+          registeredPrivateUpstream?: boolean;
+        }) => {
+          asked.push({
+            route: "conversation_call",
+            reads: request.registeredPrivateUpstream,
+          });
+          return null;
+        }) as never,
         recordConversationCallUsage: refuse,
         authorizePackagesEgress: refuse,
         recordProviderUsage: refuse,
@@ -1858,7 +1906,7 @@ describe("egress authorizer: the private mark's feature", () => {
     return { asked, send };
   }
 
-  test("a provider or judgment authorize says whether the proxy reads the private mark", async () => {
+  test("a provider, conversation call or judgment authorize says whether the proxy reads the private mark", async () => {
     const { asked, send } = recording();
     const said: Array<[string | undefined, boolean]> = [
       ["registered-upstream,registered-private-upstream", true],
@@ -1873,7 +1921,14 @@ describe("egress authorizer: the private mark's feature", () => {
       for (const [features, reads] of said) {
         asked.length = 0;
         expect((await send(purpose, features)).status).toBe(200);
-        expect(asked).toEqual([{ route: purpose, reads }]);
+        expect(asked).toEqual(
+          purpose === "provider"
+            ? [
+                { route: "conversation_call", reads },
+                { route: purpose, reads },
+              ]
+            : [{ route: purpose, reads }],
+        );
       }
     }
   });

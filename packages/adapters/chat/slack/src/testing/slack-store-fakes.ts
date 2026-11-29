@@ -1268,6 +1268,10 @@ export function createMemorySlackInboundEventStore(
       row.nextAttemptAt = now() + retryInMs;
       return true;
     },
+    // A memory inbox carries nothing: each reply is its own turn.
+    async followers() {
+      return [];
+    },
   };
   return { store, rows, lease, calls, faults, inputs };
 }

@@ -131,6 +131,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
       name: `tracker-${randomUUID().slice(0, 8)}`,
       url: "https://mcp.example.com/v1/mcp",
       authKind: "bearer",
+      network: "public",
       oauth: null,
       bearerToken: FAKE_BEARER,
       max: 20,
@@ -298,6 +299,108 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect((await store.get(ws, record.id))?.connection.state).toBe("active");
     expect((await store.delete(asked)).outcome).toBe("deleted");
     expect(await store.get(ws, record.id)).toBeNull();
+  });
+
+  describe("a server's network", () => {
+    const createdReceipts = async (ws: string) =>
+      (
+        await db
+          .select({ actor: receipts.actor, result: receipts.result })
+          .from(receipts)
+          .where(
+            and(
+              eq(receipts.ownerId, ws),
+              eq(receipts.operation, "create_workspace_mcp_server"),
+            ),
+          )
+      ).map((row) => ({
+        actor: row.actor === null ? null : "person",
+        result: row.result as Record<string, unknown>,
+      }));
+
+    test("a private server an admin acknowledged keeps its network, with one receipt naming it", async () => {
+      const { ws, admin } = await team();
+      const record = await created(ws, admin, {
+        url: "http://mcp.lan:8080/mcp",
+        authKind: "none",
+        bearerToken: null,
+        network: "private",
+      });
+      expect(record.network).toBe("private");
+      const audit = await createdReceipts(ws);
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({
+        actor: "person",
+        result: { network: "private", acknowledged_private: true },
+      });
+      const publicOne = await created(ws, admin);
+      expect(publicOne.network).toBe("public");
+      const publicReceipt = (await createdReceipts(ws)).find(
+        (row) => row.result.server_id === publicOne.id,
+      );
+      expect(publicReceipt?.result.network).toBe("public");
+      expect(publicReceipt?.result).not.toHaveProperty("acknowledged_private");
+    });
+
+    test("the operator's private server is carried once, however often asked; one with a network stays", async () => {
+      const { ws, admin } = await team();
+      const old = await created(ws, admin, {
+        url: "http://mcp.lan:8080/mcp",
+        authKind: "none",
+        bearerToken: null,
+      });
+      // As an image from before wrote it.
+      await db
+        .update(workspaceMcpServers)
+        .set({ network: null })
+        .where(eq(workspaceMcpServers.id, old.id));
+      const said = await created(ws, admin);
+      const imported = async () =>
+        (await createdReceipts(ws)).filter((row) => row.actor === null);
+      expect(
+        (await store.unjudged()).filter((row) => row.workspaceId === ws),
+      ).toEqual([{ workspaceId: ws, serverId: old.id, url: old.url }]);
+      expect(await store.carryOperatorPrivate(ws, old.id)).toEqual({
+        outcome: "carried",
+      });
+      // Again, from this replica or another: nothing more.
+      expect(await store.carryOperatorPrivate(ws, old.id)).toEqual({
+        outcome: "unchanged",
+      });
+      expect(await store.carryOperatorPrivate(ws, said.id)).toEqual({
+        outcome: "unchanged",
+      });
+      expect((await store.get(ws, old.id))?.network).toBe("private");
+      expect((await store.get(ws, said.id))?.network).toBe("public");
+      expect(await imported()).toEqual([
+        {
+          actor: null,
+          result: {
+            server_id: old.id,
+            name: old.name,
+            url: old.url,
+            auth_kind: "none",
+            network: "private",
+            by: "env_import",
+          },
+        },
+      ]);
+      expect(
+        (await store.unjudged()).filter((row) => row.workspaceId === ws),
+      ).toEqual([]);
+    });
+
+    test("the CHECK takes no other network", async () => {
+      const { ws, admin } = await team();
+      const record = await created(ws, admin);
+      await expect(
+        db
+          .update(workspaceMcpServers)
+          .set({ network: "internal" as "private" })
+          .where(eq(workspaceMcpServers.id, record.id))
+          .execute(),
+      ).rejects.toThrow();
+    });
   });
 
   test("a server of a kind this release does not know is not disconnected", async () => {

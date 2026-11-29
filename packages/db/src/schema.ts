@@ -4529,6 +4529,30 @@ export const egressDenials = pgTable(
   ],
 );
 
+// What a running component said its own interface addresses are: every one
+// of them, on whatever network, where a name the API resolves answers with
+// one. A row per process, replaced by that process alone and read for five
+// minutes after its last report; nothing a report says takes another row
+// away. Held off every upstream registered as on the internal network
+// (apps/control-host/src/api/installation-hosts.ts).
+export const installationComponentAddresses = pgTable(
+  "installation_component_addresses",
+  {
+    instanceId: uuid("instance_id").primaryKey(),
+    component: text().notNull(),
+    addresses: text().array().notNull(),
+    reportedAt: timestamp("reported_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "installation_component_addresses_component_check",
+      sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack')`,
+    ),
+  ],
+);
+
 export const workers = pgTable("workers", {
   podId: text("pod_id").primaryKey(),
   lastSeen: timestamp("last_seen", { withTimezone: true })
@@ -4890,6 +4914,13 @@ export const workspaceMcpServers = pgTable(
     name: text().notNull(),
     url: text().notNull(),
     authKind: text("auth_kind").$type<"oauth" | "bearer" | "none">().notNull(),
+    /**
+     * What the URL's name resolved to at registration: `public`, or
+     * `private` once a manager acknowledged it, or carried over from the
+     * operator's private allowlist. Null on a row from before: the egress
+     * proxy's own lists then decide, as they did. Set once, like the URL.
+     */
+    network: text().$type<"public" | "private">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
     tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
@@ -4922,6 +4953,10 @@ export const workspaceMcpServers = pgTable(
     check(
       "workspace_mcp_servers_auth_kind_check",
       sql`${table.authKind} IN ('oauth', 'bearer', 'none')`,
+    ),
+    check(
+      "workspace_mcp_servers_network_check",
+      sql`${table.network} IN ('public', 'private')`,
     ),
     check(
       "workspace_mcp_servers_oauth_check",
@@ -5058,8 +5093,7 @@ export const agentPullRequestSettings = pgTable(
   ],
 );
 
-// A group of people in a workspace. Named apart from the session teams Lotse
-// will add.
+// A group of people in a workspace.
 export const memberTeams = pgTable(
   "member_teams",
   {
@@ -7715,6 +7749,13 @@ export const skillGitSources = pgTable(
       "skill_git_sources_access_check",
       sql`${table.access} IN ('installation', 'public')`,
     ),
+    // A registered repository's skill never syncs on its own: its repository's
+    // pass checks it. In the database, so a host from before repositories,
+    // whose daily pass and auto-approve read this column, cannot turn it on.
+    check(
+      "skill_git_sources_repository_sync_check",
+      sql`${table.repositorySourceId} IS NULL OR NOT ${table.syncEnabled}`,
+    ),
     check(
       "skill_git_sources_auto_approve_check",
       sql`${table.autoApprove} IN ('off', 'requested', 'on') AND (${table.autoApprove} = 'off') = (${table.autoApproveRequestedBy} IS NULL) AND (${table.autoApprove} = 'on') = (${table.autoApproveConsentedBy} IS NOT NULL) AND (${table.autoApprove} = 'on') = (${table.autoApproveGrantId} IS NOT NULL)`,
@@ -7791,7 +7832,7 @@ export const skillRepositories = pgTable(
 );
 
 // One SKILL.md directory of a skill repository, as its last listing read it.
-// The switch is off until an admin turns it on; nothing turns it on yet.
+// The switch is off until an admin turns it on.
 export const skillRepositorySkills = pgTable(
   "skill_repository_skills",
   {
@@ -7823,6 +7864,7 @@ export const skillRepositorySkills = pgTable(
     // New each time the switch is turned on: a check that read the switch
     // under another grant writes nothing.
     enableGrantId: uuid("enable_grant_id"),
+    // The last check of the content since the switch was last turned on.
     lastGate: jsonb("last_gate"),
     notice: jsonb(),
     acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),

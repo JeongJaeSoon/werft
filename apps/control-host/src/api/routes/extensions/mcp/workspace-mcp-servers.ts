@@ -36,7 +36,11 @@ export function registerWorkspaceMcpServerRoutes(
       discoverWorkspaceMcpServerRequestSchema,
     );
     const found = await mapped(() =>
-      service.discover(context.get("caller"), body.url),
+      service.discover(
+        context.get("caller"),
+        body.url,
+        body.acknowledge_private === true,
+      ),
     );
     return jsonWithSchema(
       context,

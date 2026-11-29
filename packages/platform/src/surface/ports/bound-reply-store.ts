@@ -88,4 +88,11 @@ export interface BoundReplyStore {
    * again. A reply M1 kept quiet loses its held text.
    */
   taskReply(reply: TaskReply): Promise<TaskReplyRoute>;
+  /**
+   * Whether a turn took the post as its input: one carried into another
+   * post's turn is not the work's again.
+   */
+  takenByTurn(post: BoundReplyPost): Promise<boolean>;
+  /** Whether the agent took part in the post already: a turn of it, or of one it went with. */
+  engagedBefore(post: BoundReplyPost): Promise<boolean>;
 }

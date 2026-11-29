@@ -15,6 +15,7 @@ import {
 import {
   type BudgetChoice,
   type BudgetRoot,
+  CarriedInboundChanged,
   CHANNEL_LIMITED_CLASS,
   CONVERSATION_CALL_LIMIT_VALUES,
   CONVERSATION_CALL_LIMITS,
@@ -595,6 +596,26 @@ async function insertTurnPermitIn(
 }
 
 /**
+ * The posts a mention's turn carries beside its own, taken in the turn's
+ * transaction by the domain that owns them: what a first try carried, or
+ * those a try again moves from the try it follows.
+ */
+export type MentionTurnCarried = (
+  tx: Database,
+  turn: {
+    workspaceId: string;
+    agentId: string;
+    teamId: string;
+    channelId: string;
+    turnId: ConversationTurnId;
+    carried?: NonNullable<
+      Parameters<ConversationCallStore["issueMentionTurnAtomic"]>[0]["carried"]
+    >;
+    retryOf?: ConversationTurnId;
+  },
+) => Promise<void>;
+
+/**
  * How long a call of no turn may stay in flight before the reconciler takes
  * its caller for gone. The caller waits CONVERSATION_CALL_TIMEOUT_MS (25 s)
  * and gives the call up itself. The proxy refuses a regrant once the token
@@ -629,6 +650,7 @@ async function timeOutIn(tx: Database, callId: ConversationCallId) {
 
 export function createPostgresConversationCalls(
   db: Database,
+  options: { mentionCarried?: MentionTurnCarried } = {},
 ): ConversationCallStore {
   return {
     issueAtomic: (input) => issueIn(db, input),
@@ -722,8 +744,19 @@ export function createPostgresConversationCalls(
 
     issueMentionTurnAtomic(input) {
       const { message } = input;
-      const sources = storedSourceSet({
-        direct: [placeSource(message)],
+      // The mentions and replies it carries are its sources too: one deleted
+      // before the answer is sent voids it, as the answer is theirs as well.
+      const first = storedSourceSet({
+        direct: [
+          placeSource(message),
+          ...(input.carried?.posts ?? []).map((ts) =>
+            placeSource({
+              teamId: message.teamId,
+              channelId: message.channelId,
+              ts,
+            }),
+          ),
+        ],
         inherited: [],
         overflow: false,
       });
@@ -731,6 +764,16 @@ export function createPostgresConversationCalls(
         .transaction(async (tx) => {
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // A try again carries nothing: it answers what the try it follows
+          // held, so it holds that try's sources.
+          const [followed] =
+            input.retryOf === undefined
+              ? []
+              : await tx
+                  .select({ sources: conversationTurns.sources })
+                  .from(conversationTurns)
+                  .where(eq(conversationTurns.id, input.retryOf));
+          const sources = followed?.sources ?? first;
           // The message's mark lock first: a delete under way is waited for
           // and refuses the turn, and one after it finds the turn holding it.
           const deleted = await lockedDeletedSource(tx, {
@@ -739,6 +782,17 @@ export function createPostgresConversationCalls(
             sources,
             throughTurn: null,
           });
+          // A post a first try carries, deleted since it was read: the turn
+          // is written again without it, its mention looked at again.
+          if (
+            deleted !== null &&
+            input.carried !== undefined &&
+            deleted.ts !== message.ts
+          ) {
+            throw new CarriedInboundChanged(
+              `Slack post ${deleted.ts} a turn carries was deleted`,
+            );
+          }
           if (deleted !== null) return { outcome: "source_deleted" as const };
           // A first try is taken only under the agent's rollout on; a try
           // again is written only while it still is. Shared, as a change of
@@ -823,6 +877,31 @@ export function createPostgresConversationCalls(
                   )
                   .returning({ ts: conversationEngagements.ts });
           if (engaged === undefined) throw new MentionEngaged();
+          // The posts released with the mention, its one turn's too: a mention
+          // among them is engaged by it, so its other event finds it taken. As
+          // a reply: the turn's mention, which its readers take it by, stays
+          // the one it was written for. Their owner takes them, in this
+          // transaction.
+          if (input.carried !== undefined || input.retryOf !== undefined) {
+            if (options.mentionCarried === undefined) {
+              if (input.carried !== undefined) {
+                throw new Error("this store takes no posts a mention carries");
+              }
+            } else {
+              await options.mentionCarried(tx, {
+                workspaceId: input.workspaceId,
+                agentId: input.agentId,
+                teamId: message.teamId,
+                channelId: message.channelId,
+                turnId: input.turnId,
+                ...(input.retryOf !== undefined
+                  ? { retryOf: input.retryOf }
+                  : input.carried === undefined
+                    ? {}
+                    : { carried: input.carried }),
+              });
+            }
+          }
           if (input.retryOf !== undefined) {
             // The try it follows no longer holds the thread's "processing":
             // this one does, until it ends.

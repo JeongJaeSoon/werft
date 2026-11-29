@@ -14,6 +14,9 @@ import { type EgressProxyServer, startEgressProxy } from "./proxy.ts";
  * then reaches an attached repository through the engine's `insteadOf`,
  * here a local bare repository standing in for the repository route.
  */
+// The upstreams of these tests listen on loopback, which a proxy holds as
+// its own and refuses as a destination.
+const noSelf = (): string[] => [];
 const npm = Bun.which("npm");
 
 async function run(
@@ -72,6 +75,7 @@ describe.skipIf(npm === null && process.env.CI === undefined)(
         },
       );
       proxy = await startEgressProxy({
+        selfAddresses: noSelf,
         logger: createProxyLogger("warn", (line) => warnings.push(line)),
         policy: { allow: [], allowPrivate: [] },
         port: 0,

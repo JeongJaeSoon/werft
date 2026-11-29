@@ -2199,6 +2199,27 @@
       "when": 1795907541991,
       "tag": "0404_conversation_call_timed_out",
       "breakpoints": true
+    },
+    {
+      "idx": 405,
+      "version": "7",
+      "when": 1795909121416,
+      "tag": "0405_skill_repository_sync_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 406,
+      "version": "7",
+      "when": 1795917808726,
+      "tag": "0406_workspace_mcp_network",
+      "breakpoints": true
+    },
+    {
+      "idx": 407,
+      "version": "7",
+      "when": 1795933866138,
+      "tag": "0407_installation_component_addresses",
+      "breakpoints": true
     }
   ]
 }

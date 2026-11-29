@@ -243,8 +243,15 @@ jobs:
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 9
+    permissions:
+      contents: read
+      # baseline-ratchet.ts reads the pull request's labels.
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge's first parent, which baseline-ratchet.ts compares with.
+          fetch-depth: 2
       - uses: ./.github/actions/bun-setup
       - id: install
         run: bun install --frozen-lockfile
@@ -255,6 +262,15 @@ jobs:
         run: bun scripts/third-party-notices.ts --check
       - if: '!cancelled() && steps.install.outcome == ''success'''
         run: bun .github/scripts/vendor-names.ts
+      # The baselines only shrink against the main this run merges the head
+      # onto; the label is read live, so a re-run sees a new one.
+      - if: '!cancelled() && steps.install.outcome == ''success'' && github.event_name == ''pull_request'''
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/baseline-ratchet.ts
 
   docs-checks:
     needs: changes

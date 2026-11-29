@@ -119,6 +119,17 @@ export type SurfaceInboundFence = Pick<
   "id" | "claimToken"
 >;
 
+/** A received row behind another in its thread's line, as it waits there. */
+export type SurfaceInboundFollower = {
+  id: string;
+  eventId: string;
+  /** Null for a channel event, which waits in the line of every thread. */
+  conversationKey: string | null;
+  payload: Record<string, unknown>;
+  /** Slack deleted the post since: nothing takes its text. */
+  deleted: boolean;
+};
+
 /**
  * The Slack inbox. `(app_id, event_id)` is unique: Slack keeps `event_id`
  * across its retries, so a retry finds the row already there.
@@ -187,4 +198,15 @@ export interface SurfaceInboundEventStore {
     fence: SurfaceInboundFence,
     options: { retryInMs: number },
   ): Promise<boolean>;
+  /**
+   * The received rows behind the fenced one in its channel's line, oldest
+   * first, at most `limit`: those of its thread, and the channel events
+   * (no thread) they wait behind. What a bound thread's reply carries into
+   * its work's one turn. Empty when the lease is gone or the row names no
+   * thread.
+   */
+  followers(
+    fence: SurfaceInboundFence,
+    limit: number,
+  ): Promise<SurfaceInboundFollower[]>;
 }

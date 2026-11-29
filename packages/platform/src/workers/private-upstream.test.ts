@@ -28,14 +28,6 @@ describe("registeredUpstream", () => {
         gate(["api", "10.0.0.3"]),
       ),
     ).toEqual({ ...upstream, allow: "private", deny: ["api", "10.0.0.3"] });
-    // No host to deny is still a list: the proxy needs one with the mark.
-    expect(
-      await registeredUpstream(upstream, "private", true, gate([])),
-    ).toEqual({
-      ...upstream,
-      allow: "private",
-      deny: [],
-    });
   });
 
   test("a proxy that does not read the mark gets no private grant, but for a host the operator listed", async () => {
@@ -66,6 +58,14 @@ describe("registeredUpstream", () => {
         await registeredUpstream(upstream, "private", true, gate(null, listed)),
       ).toBe("private_deny_unavailable");
     }
+  });
+
+  test("a deny list that names nothing leaves no private grant either", async () => {
+    // A process always holds addresses of its own; none is a collector that
+    // told nothing, not an installation with nothing to deny.
+    expect(await registeredUpstream(upstream, "private", true, gate([]))).toBe(
+      "private_deny_unavailable",
+    );
   });
 
   test("any other connection goes as it is", async () => {

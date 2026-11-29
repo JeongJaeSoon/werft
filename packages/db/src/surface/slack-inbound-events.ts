@@ -4,10 +4,12 @@ import {
   SLACK_INBOUND_EVENT_STATUS_VALUES,
   type SlackInboundEventStatus,
 } from "@werft-ai/contracts";
-import type {
-  SurfaceInboundClaim,
-  SurfaceInboundEventStore,
-  SurfaceInboundFence,
+import {
+  CarriedInboundChanged,
+  InboundPostTaken,
+  type SurfaceInboundClaim,
+  type SurfaceInboundEventStore,
+  type SurfaceInboundFence,
 } from "@werft-ai/platform";
 import { and, eq, gt, sql } from "drizzle-orm";
 import {
@@ -313,7 +315,21 @@ export function createPostgresSlackInboundEventStore(
           }
           return true;
         }
-        await takeSlackTurnInput(tx, row, received);
+        // In a savepoint: a post another turn took already (an older
+        // image's receipt, or a pass back after its lease) leaves its row
+        // ended with nothing written, not a pass that throws each time.
+        try {
+          await tx.transaction((inner) =>
+            takeSlackTurnInput(inner, row, received),
+          );
+        } catch (error) {
+          if (!(error instanceof InboundPostTaken)) throw error;
+          options.logger?.info("Slack post taken by another turn", {
+            workspace_id: row.workspaceId,
+            agent_id: row.agentId,
+            channel_id: received.channelId,
+          });
+        }
         return true;
       });
       // After the commit, so a rolled-back hold logs nothing.
@@ -351,6 +367,44 @@ export function createPostgresSlackInboundEventStore(
         .returning({ status: t.status });
       if (row === undefined) return "lost";
       return row.status === "failed" ? "failed" : "retry";
+    },
+
+    async followers(fence, limit) {
+      const rows = rowsOf<{
+        id: string;
+        event_id: string;
+        conversation_key: string | null;
+        payload: Record<string, unknown>;
+        deleted: boolean;
+      }>(
+        await db.execute(sql`
+          SELECT f.id, f.event_id, f.conversation_key, f.payload,
+            -- A post Slack deleted since: its own event ends it unsaid.
+            EXISTS (SELECT 1 FROM deleted_sources d
+              WHERE d.workspace_id = f.workspace_id AND d.team_id = f.team_id
+                AND d.channel_id = f.payload -> 'event' ->> 'channel'
+                AND d.ts = f.payload -> 'event' ->> 'ts') AS deleted
+          FROM slack_inbound_events h
+          JOIN slack_inbound_events f
+            ON f.status = 'received' AND f.id <> h.id
+            AND ${lane("f")} = ${lane("h")}
+            AND (f.conversation_key = h.conversation_key
+              OR f.conversation_key IS NULL)
+            AND ${order("f")} > ${order("h")}
+          WHERE h.id = ${fence.id}::uuid
+            AND h.claim_token = ${fence.claimToken}::uuid
+            AND h.lease_expires_at > now()
+            AND h.conversation_key IS NOT NULL
+          ORDER BY ${order("f")}
+          LIMIT ${limit}`),
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        eventId: row.event_id,
+        conversationKey: row.conversation_key,
+        payload: row.payload,
+        deleted: row.deleted,
+      }));
     },
 
     async defer(fence, { retryInMs }) {
@@ -490,5 +544,31 @@ export async function purgeProcessedSlackInboundPayloads(
     batches += 1;
     cleared += row.cleared;
     after = row.last;
+  }
+}
+
+/**
+ * Ends the inbox row of a post a turn carries, in the turn's transaction:
+ * throws when the row is no longer waiting, unleased, so the turn is undone.
+ */
+export async function endCarriedEvent(
+  tx: Database,
+  place: { agentId: string },
+  id: string,
+): Promise<void> {
+  const ended = rowsOf(
+    await tx.execute(sql`
+      UPDATE slack_inbound_events
+      SET status = 'processed', payload = NULL,
+        claim_token = NULL, lease_expires_at = NULL
+      WHERE id = ${id}::uuid AND agent_id = ${place.agentId}::uuid
+        AND status = 'received'
+        AND (claim_token IS NULL OR lease_expires_at <= now())
+      RETURNING id`),
+  );
+  if (ended.length === 0) {
+    throw new CarriedInboundChanged(
+      `Slack inbox row ${id} a turn carries is no longer waiting`,
+    );
   }
 }

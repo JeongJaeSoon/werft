@@ -6,7 +6,11 @@ import {
   isMetadataName,
 } from "@werft-ai/system";
 import { OidcUnavailableError } from "./errors.ts";
-import { registeredNetwork } from "./registered-network.ts";
+import {
+  addressKey,
+  hostKey,
+  registeredNetwork,
+} from "./registered-network.ts";
 
 const TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -31,12 +35,20 @@ export type NetworkPolicy = {
    */
   privateHostsStayPrivate?: boolean;
   /**
+   * The installation's own hosts (keys), asked after the name resolves: a
+   * `privateHosts` entry that is one of them, or resolves to an address of
+   * one, is not sent to; null, nothing is sent to such an entry. A host off
+   * that list has to be public and is not asked about.
+   */
+  privateHostsOwn?: () => Promise<ReadonlySet<string> | null>;
+  /**
    * Set: the URL is an upstream registered as private. It may be plain
    * http, every address must be private as `registeredNetwork` judges it,
-   * and none may be one of the installation's `own` hosts (keys). Nothing
-   * else of the policy is read then.
+   * and none may be one of the installation's `own` hosts (keys), asked
+   * after the name resolves; null, nothing is sent. Nothing else of the
+   * policy is read then.
    */
-  registeredPrivate?: { own: ReadonlySet<string> };
+  registeredPrivate?: { own: () => Promise<ReadonlySet<string> | null> };
 };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -176,10 +188,28 @@ export async function judgedAddresses(
     );
   }
   if (policy.registeredPrivate !== undefined) {
+    // Asked after the answer: a component that holds an address the name
+    // answered with and shows in this ask is refused.
+    let own: ReadonlySet<string> | null;
+    try {
+      own = await Promise.race([policy.registeredPrivate.own(), timedOut]);
+    } catch (error) {
+      throw new OidcUnavailableError(
+        "unreachable",
+        `The installation's own addresses could not be told: ${error instanceof Error ? error.name : "error"}`,
+        { timedOut: deadline.aborted },
+      );
+    }
+    if (own === null) {
+      throw new OidcUnavailableError(
+        "unreachable",
+        "The installation's own addresses could not be told",
+      );
+    }
     const network = registeredNetwork(
       host,
       answers.map(({ address }) => address),
-      policy.registeredPrivate.own,
+      own,
     );
     if (network !== "private") {
       throw new OidcUnavailableError(
@@ -191,6 +221,43 @@ export async function judgedAddresses(
   }
   const narrow = policy.privateHosts !== undefined;
   const inside = insidePrivate(url, policy);
+  if (inside && policy.privateHostsOwn !== undefined) {
+    // Asked after the answer, as for a registered private endpoint: the
+    // operator listed the name, not whatever it answers with today.
+    let own: ReadonlySet<string> | null;
+    try {
+      own = await Promise.race([policy.privateHostsOwn(), timedOut]);
+    } catch (error) {
+      throw new OidcUnavailableError(
+        "unreachable",
+        `The installation's own addresses could not be told: ${error instanceof Error ? error.name : "error"}`,
+        { timedOut: deadline.aborted },
+      );
+    }
+    if (own === null) {
+      throw new OidcUnavailableError(
+        "unreachable",
+        "The installation's own addresses could not be told",
+      );
+    }
+    const keys = [
+      hostKey(host),
+      ...answers.map((one) => addressKey(one.address)),
+    ];
+    // Every loopback address is this process's, whichever of them its
+    // interface is given as.
+    const loopback = answers.some(
+      ({ address }) =>
+        classifyAddress(address) === "loopback" ||
+        classifyAddress(addressKey(address) ?? address) === "loopback",
+    );
+    if (loopback || keys.some((key) => key === null || own.has(key))) {
+      throw new OidcUnavailableError(
+        "address_not_allowed",
+        "Provider resolves to one of the installation's own addresses",
+      );
+    }
+  }
   for (const { address } of answers) {
     const addressClass = classifyAddress(address);
     if (
