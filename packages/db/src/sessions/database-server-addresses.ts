@@ -78,7 +78,7 @@ export function fibTrieLocalAddresses(text: string): string[] {
     const route = ROUTE.exec(line);
     if (route === null || leaf === null) throw new Error("an unknown line");
     if (route[3] !== "LOCAL") continue;
-    if (route[1] === "32" && route[2] === "host") local.add(leaf);
+    if (route[1] === "32") local.add(leaf);
     // A range the host answers for whole, other than loopback's: its
     // addresses cannot be listed one by one.
     else if (!leaf.startsWith("127.")) throw new Error("a local range");
