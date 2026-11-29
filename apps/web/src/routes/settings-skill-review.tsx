@@ -45,6 +45,7 @@ import {
   REVIEW_LABEL,
   skillFilesKey,
   skillFilesQuery,
+  skillsQuery,
   versionLabel,
 } from "./skills-data.ts";
 
@@ -172,6 +173,7 @@ function ReviewBody({
           </Text>
         ) : null}
         <ReviewActions
+          name={name}
           versionId={version.id}
           label={versionLabel(t, version)}
           review={version.archived_at === null ? version.review : null}
@@ -400,10 +402,12 @@ function FileDiff({
 }
 
 function ReviewActions({
+  name,
   versionId,
   label,
   review: state,
 }: {
+  readonly name: string;
   readonly versionId: string;
   readonly label: string;
   /** Null for an archived version, which is not reviewed. */
@@ -413,6 +417,14 @@ function ReviewActions({
   const { client } = useWerft();
   const cache = useQueryClient();
   const manages = useHasPermission("workspace.manage");
+  const skills = useQuery(skillsQuery(client));
+  // No person approves a repository's skill; rejecting it is the recall. Until
+  // the list says whose skill it is, approving is not offered.
+  const fromRepository = Boolean(
+    skills.data?.items.find((item) => item.name === name)?.git
+      ?.skill_repository_id,
+  );
+  const approvable = !skills.isPending && !fromRepository;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The button just used goes once the re-read shows the decision; focus
@@ -463,10 +475,13 @@ function ReviewActions({
   return (
     <>
       <OutcomeLine outcome={outcome} live />
+      {fromRepository ? (
+        <Text variant="sub">{t("skills.reviewPage.repositorySkill")}</Text>
+      ) : null}
       {/* Rejecting an approved version stays allowed: it is the recall. */}
       {manages && state !== null ? (
         <div ref={actions} className="flex flex-wrap gap-2">
-          {state === "approved" ? null : (
+          {state === "approved" || !approvable ? null : (
             <Button
               type="button"
               disabled={review.isPending}

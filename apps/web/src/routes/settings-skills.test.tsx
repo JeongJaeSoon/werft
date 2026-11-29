@@ -966,7 +966,8 @@ describe("승인 대기 화면", () => {
     expect(
       within(second as HTMLElement).getByText(/Write notes\./),
     ).toBeDefined();
-    expect(screen.getByRole("button", { name: "승인" })).toBeDefined();
+    // Offered once the list says the skill is not a repository's.
+    expect(await screen.findByRole("button", { name: "승인" })).toBeDefined();
     // The capped blocks scroll by keyboard, each named by its file.
     expect(
       screen.getByRole("region", { name: "scripts/collect.sh의 바뀐 줄" })
@@ -988,7 +989,7 @@ describe("승인 대기 화면", () => {
       },
     );
     expect(await screen.findByRole("button", { name: "거절" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "승인" })).toBe(null);
+    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
   });
 
   test("대체된 버전도 승인하거나 거절할 수 있다", async () => {
@@ -1272,5 +1273,116 @@ describe("에이전트 접근 탭의 스킬", () => {
     await waitFor(() =>
       expect(within(section).getAllByRole("listitem")).toHaveLength(2),
     );
+  });
+});
+
+const SKILL_REPOSITORY_ID = "5f0c2b1a-0000-4000-8000-0000000000aa";
+const repositorySkill = () =>
+  gitSkill({ skill_repository_id: SKILL_REPOSITORY_ID, sync_enabled: false });
+
+describe("저장소 스킬", () => {
+  const filesOf = (shown: SkillVersion): SkillVersionFiles => ({
+    version: shown,
+    previous_approved: null,
+    files: [
+      {
+        path: "skills/triage/SKILL.md",
+        executable: false,
+        size_bytes: 32,
+        sha256: hex("c", 64),
+        text: "---\nname: triage\n---\nTriage.\n",
+        change: "added",
+        diff: null,
+      },
+    ],
+    removed: [],
+    checks: [],
+  });
+
+  test("상세는 동기화와 워크스페이스 지정 대신 출처와 저장소 화면으로 가는 링크를 보인다", async () => {
+    const { api } = renderAt("/settings/workspace/skills/triage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(repositorySkill()),
+    });
+    expect(
+      await screen.findByRole("heading", { name: "스킬 저장소" }),
+    ).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "저장소 화면 열기" })
+        .getAttribute("href"),
+    ).toBe(`/settings/workspace/skills/repositories/${SKILL_REPOSITORY_ID}`);
+    expect(screen.getByText("skills/triage")).toBeDefined();
+    expect(
+      screen.getByText(
+        "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트 설정 화면에서 에이전트마다 지정합니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("heading", { name: "GitHub 동기화" }) === null,
+    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "지정" }) === null).toBe(true);
+    // The versions stay, each opening its files, where the current one is
+    // rejected.
+    expect(screen.getByRole("table", { name: "버전 기록" })).toBeDefined();
+    expect(api.calls.some(({ method }) => method !== "GET")).toBe(false);
+  });
+
+  test("구성원에게는 저장소 화면으로 가는 링크를 보이지 않는다", async () => {
+    renderAt("/settings/workspace/skills/triage", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...listed(repositorySkill()),
+    });
+    expect(
+      await screen.findByRole("heading", { name: "스킬 저장소" }),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("link", { name: "저장소 화면 열기" }) === null,
+    ).toBe(true);
+  });
+
+  test("버전 화면은 승인 없이 거절만 두고, 사람이 승인하지 않는다고 말한다", async () => {
+    const current = version(1, {
+      name: "triage",
+      source: "github",
+      current: true,
+      git: repositorySkill().versions[0]?.git ?? null,
+    });
+    renderAt(`/settings/workspace/skills/triage/versions/${current.id}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(repositorySkill()),
+      [`GET /v1/workspace/skills/versions/${current.id}/files`]: () =>
+        json(200, filesOf(current)),
+    });
+    expect(
+      await screen.findByText(
+        "저장소 스킬의 버전은 사람이 승인하지 않습니다. 원본이 바뀌어 자동 검사를 통과하면 새 버전이 생깁니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
+  });
+
+  test("대기 중인 저장소 스킬 버전에도 승인 단추가 없다", async () => {
+    const waiting = version(2, {
+      name: "triage",
+      source: "github",
+      review: "pending",
+      git: repositorySkill().versions[0]?.git ?? null,
+    });
+    renderAt(`/settings/workspace/skills/triage/versions/${waiting.id}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(repositorySkill()),
+      [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
+        json(200, filesOf(waiting)),
+    });
+    expect(await screen.findByRole("button", { name: "거절" })).toBeDefined();
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/저장소 스킬의 버전은 사람이 승인하지 않습니다/) ===
+          null,
+      ).toBe(false),
+    );
+    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
   });
 });
