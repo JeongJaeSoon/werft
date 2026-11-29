@@ -404,7 +404,7 @@ function locate(place: Place, path: string): Located | undefined {
   };
 }
 
-/** What each path resolved to while one line is read; the same words come back in every reading of it. */
+/** What each path resolved to while one line is read: its readings ask for the same paths again and again. */
 let resolved: Map<string, { at: string; real: string } | undefined> | undefined;
 
 /** The nearest existing path at or above `full`, and where it leads. */
@@ -3018,6 +3018,27 @@ function backtickEnd(text: string, at: number): number {
   return -1;
 }
 
+/**
+ * Where an arithmetic `$((…))` or `((…))` whose text starts at `at` ends,
+ * or -1: its `<<` and `>` are operators, not redirects. One that holds a
+ * quote, a backtick or a `$( )` is not followed.
+ */
+function arithmeticEnd(text: string, at: number): number {
+  let parens = 2;
+  for (let i = at; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === "\\") i += 1;
+    else if (c === "'" || c === '"' || c === "`") return -1;
+    else if (c === "$" && text[i + 1] === "(" && text[i + 2] !== "(") return -1;
+    else if (c === "(") parens += 1;
+    else if (c === ")") {
+      parens -= 1;
+      if (parens === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
 /** Where a `$'…'` whose text starts at `at` ends, or -1. */
 function ansiEnd(text: string, at: number): number {
   for (let i = at; i < text.length; i += 1) {
@@ -3051,7 +3072,9 @@ function wordRead(
       const end =
         c === "`"
           ? backtickEnd(text, i + 1)
-          : scan(text, i + 2, ")", depth + 1);
+          : text[i + 2] === "("
+            ? arithmeticEnd(text, i + 3)
+            : scan(text, i + 2, ")", depth + 1);
       if (end !== -1) substitutions.push([i, end]);
       return end;
     }
@@ -3111,10 +3134,12 @@ function wordRead(
  * The commands starting at `at` as the shell splits them into tokens, up to the
  * `)` that closes a `$( )` or a `<( )` under `closer`, or to the end
  * of the line: where that is, or -1 when it is not certain. Quotes,
- * substitutions, comments and heredoc bodies are followed; not followed are
- * a `case` in a substitution, whose patterns end in `)`, a `#` right after
- * a `(`, which an extended glob reads as a character, and what is left open.
- * The tokens outside substitutions are put in `tokens`.
+ * substitutions, arithmetic, comments and heredoc bodies are followed. A
+ * `case` is counted where a command starts, so that the `)` of its patterns
+ * does not close a substitution, up to its `esac`; one left open is not
+ * followed. Not followed either are a `#` right after a `(`, which an
+ * extended glob reads as a character, and what is left open. The tokens
+ * outside substitutions are put in `tokens`.
  */
 function scan(
   text: string,
@@ -3167,6 +3192,14 @@ function scan(
       if (opened) return -1;
       const stop = text.indexOf("\n", i);
       i = stop === -1 ? text.length : stop;
+      continue;
+    }
+    if (first && c === "(" && text[i + 1] === "(") {
+      const close = arithmeticEnd(text, i + 2);
+      if (close === -1) return -1;
+      tokens?.push({ kind: "word", start: i, end: close, substitutions: [] });
+      i = close;
+      first = false;
       continue;
     }
     if (c === "(") {
@@ -3227,13 +3260,18 @@ function scan(
 
 /**
  * Whether a word of the command follows `at`, past the redirects between
- * (`2>&1`, `>/dev/null`): undefined when one of those is not followed.
+ * (`2>&1`, `>/dev/null`), the line continuations and a comment that ends
+ * it: undefined when one of those redirects is not followed.
  */
 function wordAfter(text: string, at: number): boolean | undefined {
   let i = at;
   for (let read = 0; read < REDIRECTS_READ; read += 1) {
-    while (text[i] === " " || text[i] === "\t") i += 1;
-    if (i >= text.length) return false;
+    for (;;) {
+      if (text[i] === " " || text[i] === "\t") i += 1;
+      else if (text[i] === "\\" && text[i + 1] === "\n") i += 2;
+      else break;
+    }
+    if (i >= text.length || text[i] === "#") return false;
     // A `{name}` before a redirect is its descriptor, with a blank between
     // as well, as {@link shellReading} writes a glued one apart.
     const named = /\{\w+\}[ \t]+(?=[<>]|&>)/y;
@@ -3278,7 +3316,12 @@ function targetUnread(text: string): string | null {
   return null;
 }
 
-/** The line with each `{name}` before a redirect, which names the descriptor it opens (`egrep {fd}>/dev/null -r x`), as a blank; one glued to a word is read so as well. */
+/**
+ * The line with each `{name}` before a redirect, which may name the
+ * descriptor it opens (`egrep {fd}>/dev/null -r x`), as a blank: a reading
+ * added to the others. One glued to a word, or one bash takes as text
+ * (`{1}>x`), is read so as well.
+ */
 const descriptorsNamed = (line: string) =>
   line.replace(/(?<!\$)\{\w+\}(?=[<>]|&>)/g, " ");
 

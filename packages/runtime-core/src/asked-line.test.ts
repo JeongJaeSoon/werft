@@ -2803,6 +2803,28 @@ const WIDE: [string, string, string | null][] = [
     line,
     "a name that may run a command as another user",
   ]),
+  // A comment or a line continuation after a target is no word.
+  ...[
+    "ls >$(mktemp) # note",
+    "echo x >$(printf draft) 2>&1 # note",
+    "ls >$(mktemp) \\\n",
+  ].map((line): [string, string, null] => [line, line, null]),
+  [
+    "a word after a line continuation",
+    "egrep >$(echo a) \\\n-r x",
+    "a redirect target the line does not read",
+  ],
+  // Arithmetic is no redirect and no heredoc.
+  ...[
+    "printf '%s\\n' \"$((1 << 2))\"",
+    "(( n = 1 << 2 )); echo $(printf hi) y",
+    "echo $((2 > 1)) x",
+  ].map((line): [string, string, null] => [line, line, null]),
+  [
+    "a substitution in arithmetic",
+    "egrep $(( $(echo 1) )) -r x",
+    "a line whose words the reading does not follow",
+  ],
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and
