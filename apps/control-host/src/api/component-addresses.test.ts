@@ -1,0 +1,127 @@
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { createLogger } from "@werft-ai/observability";
+import {
+  COMPONENT_ADDRESSES_PATH,
+  createComponentAddressHandler,
+  routeComponentAddresses,
+} from "./component-addresses.ts";
+
+const TOKEN = "fixture";
+const logger = createLogger({ sinks: [] });
+
+function handling(record?: () => Promise<boolean>) {
+  const recorded: { instanceId: string; addresses: readonly string[] }[] = [];
+  const handler = createComponentAddressHandler({
+    record:
+      record ??
+      (async (report) => {
+        recorded.push(report);
+        return true;
+      }),
+    logger,
+    token: TOKEN,
+  });
+  const send = (
+    body: unknown,
+    init: { method?: string; authorization?: string | null } = {},
+  ) =>
+    handler(
+      new Request(`http://api:3100${COMPONENT_ADDRESSES_PATH}`, {
+        method: init.method ?? "POST",
+        headers: {
+          ...(init.authorization === null
+            ? {}
+            : { authorization: init.authorization ?? `Bearer ${TOKEN}` }),
+          "content-type": "application/json",
+        },
+        ...((init.method ?? "POST") === "POST"
+          ? { body: typeof body === "string" ? body : JSON.stringify(body) }
+          : {}),
+      }),
+    );
+  return { recorded, send };
+}
+
+describe("the egress proxy's address reports", () => {
+  test("a report under the proxy's bearer is recorded as it came: the instance and every address", async () => {
+    const { recorded, send } = handling();
+    const instance = randomUUID();
+    const response = await send({
+      instance,
+      addresses: ["172.30.0.6", "10.244.46.3", "fd24:2469::3", "127.0.0.1"],
+    });
+    expect(response.status).toBe(204);
+    expect(recorded).toEqual([
+      {
+        instanceId: instance,
+        addresses: ["172.30.0.6", "10.244.46.3", "fd24:2469::3", "127.0.0.1"],
+      },
+    ]);
+  });
+
+  test("without the proxy's bearer nothing is recorded", async () => {
+    const { recorded, send } = handling();
+    const report = { instance: randomUUID(), addresses: ["172.30.0.6"] };
+    for (const authorization of [null, "Bearer other", TOKEN, ""]) {
+      expect((await send(report, { authorization })).status).toBe(401);
+    }
+    expect(recorded).toEqual([]);
+  });
+
+  test("only a POST of an instance id and addresses is a report", async () => {
+    const { recorded, send } = handling();
+    const instance = randomUUID();
+    expect((await send(null, { method: "GET" })).status).toBe(405);
+    for (const body of [
+      "not json",
+      {},
+      { instance },
+      { instance: "proxy-1", addresses: [] },
+      // A name, a host:port and a CIDR are no address.
+      { instance, addresses: ["egress-proxy"] },
+      { instance, addresses: ["172.30.0.6:3129"] },
+      { instance, addresses: ["10.0.0.0/8"] },
+      { instance, addresses: "172.30.0.6" },
+      // Nothing else rides in: a report names no component and allows nothing.
+      { instance, addresses: ["172.30.0.6"], component: "api" },
+      { instance, addresses: ["172.30.0.6"], allow: ["10.0.0.5"] },
+      {
+        instance,
+        addresses: Array.from(
+          { length: 1025 },
+          (_, index) => `10.9.${index >> 8}.${index & 255}`,
+        ),
+      },
+    ]) {
+      expect([body, (await send(body)).status]).toEqual([body, 400]);
+    }
+    expect((await send("x".repeat(64 * 1024 + 1))).status).toBe(413);
+    expect(recorded).toEqual([]);
+  });
+
+  test("an instance id that is another component's is a conflict, and a store that is away is a 503", async () => {
+    const report = { instance: randomUUID(), addresses: ["172.30.0.6"] };
+    expect((await handling(async () => false).send(report)).status).toBe(409);
+    expect(
+      (
+        await handling(async () => {
+          throw new Error("database away");
+        }).send(report)
+      ).status,
+    ).toBe(503);
+  });
+
+  test("the path is taken off the front of the authorizer's listener, and no other", async () => {
+    const route = routeComponentAddresses(
+      async () => new Response("addresses"),
+      async () => new Response("authorizer"),
+    );
+    const to = async (path: string) =>
+      (await route(new Request(`http://api:3100${path}`))).text();
+    expect(await to("/component-addresses")).toBe("addresses");
+    expect(await to("/component-addresses?x=1")).toBe("addresses");
+    expect(await to("/authorize")).toBe("authorizer");
+    expect(await to("/component-addresses/x")).toBe("authorizer");
+  });
+});

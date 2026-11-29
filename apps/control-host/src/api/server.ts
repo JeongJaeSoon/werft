@@ -98,6 +98,7 @@ import {
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
   fillSessionParents,
+  forgetComponentAddresses,
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
@@ -110,6 +111,8 @@ import {
   recordBudgetAccountRefusal,
   recordEgressDenial,
   recordSessionLimitRefusal,
+  reportComponentAddresses,
+  reportedComponentAddresses,
   slackAppKind,
   tellConversationTurnQueue,
   workspaceRepositoryCeiling,
@@ -211,6 +214,7 @@ import {
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { startAddressReports } from "../address-reports.ts";
 import { installationProfileFromEnv } from "../installation-profile.ts";
 import { forgettingChannelsOnBindingPut } from "../wiring/chat-slack.ts";
 import {
@@ -280,6 +284,10 @@ import {
   extensionBundleSource,
 } from "./checkpoints.ts";
 import {
+  createComponentAddressHandler,
+  routeComponentAddresses,
+} from "./component-addresses.ts";
+import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
@@ -325,6 +333,7 @@ import {
   componentHostNames,
   createInstallationHosts,
   installationHostNames,
+  reportingHostNames,
 } from "./installation-hosts.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
 import {
@@ -1096,9 +1105,45 @@ if (componentHosts === null) {
     {},
   );
 }
+// The components whose processes report their own addresses; a value that
+// names none of the components stops the start.
+const reportingHosts = reportingHostNames(process.env, componentHosts);
+if (componentHosts !== null && reportingHosts === null) {
+  logger.warn(
+    "INSTALLATION_REPORTING_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
+    {},
+  );
+}
+// As long as a name's answer is remembered: a process that stopped
+// reporting may still hold its addresses.
+const COMPONENT_ADDRESS_MEMORY_MS = 5 * 60_000;
+// This process's own, for the other replicas: a name answers each of them
+// with one address of it.
+startAddressReports({
+  report: async (report) => {
+    await reportComponentAddresses(db, { component: "api", ...report });
+  },
+  failed: (error) =>
+    logger.warn(
+      "Own addresses not reported; nothing private is registered or granted by a replica that cannot tell them",
+      { error: error instanceof Error ? error.message : String(error) },
+    ),
+});
+// Rows nothing has read for an hour: processes long gone.
+setInterval(
+  () => void forgetComponentAddresses(db, 60 * 60_000).catch(() => {}),
+  10 * 60_000,
+).unref();
 const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
+  reporting: reportingHosts,
+  reported: () => reportedComponentAddresses(db, COMPONENT_ADDRESS_MEMORY_MS),
+  unreported: (host) =>
+    logger.warn(
+      "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
+      { host },
+    ),
   unanswered: (host, reason) =>
     logger.warn(
       "An installation host did not answer; nothing private is registered or granted until it does",
@@ -1928,38 +1973,56 @@ const authorizerListener =
               logger,
               token: egressAuthorizer.token,
             }),
-            createEgressAuthorizer({
-              gateway: workers,
-              logger,
-              exchanges: createProviderExchangeLedger(db, {
-                admits: async () =>
-                  admitsReservations(await installationConfig.exchangeBudget()),
+            routeComponentAddresses(
+              createComponentAddressHandler({
+                // Always a proxy's row: the bearer is the proxy's alone.
+                record: (report) =>
+                  reportComponentAddresses(db, {
+                    component: "egress-proxy",
+                    ...report,
+                  }),
+                logger,
+                token: egressAuthorizer.token,
               }),
-              budgetOf: (call) => budgetChoiceOfCall(db, call),
-              recordAccountRefusal: (refusal) =>
-                recordBudgetAccountRefusal(db, refusal),
-              recordSessionRefusal: (refusal) =>
-                recordSessionLimitRefusal(db, refusal),
-              ...(githubMcpGrantKey === null
-                ? {}
-                : {
-                    githubMcp: {
-                      handle: githubMcp,
-                      grantKey: githubMcpGrantKey,
-                    },
-                  }),
-              ...(werftMcpGrantKey === null
-                ? {}
-                : {
-                    werftMcp: { handle: werftMcp, grantKey: werftMcpGrantKey },
-                  }),
-              ...(checkpointStorage === "disabled"
-                ? {}
-                : {
-                    objectStore: checkpointObjectRouteSigner(checkpointStorage),
-                  }),
-              token: egressAuthorizer.token,
-            }),
+              createEgressAuthorizer({
+                gateway: workers,
+                logger,
+                exchanges: createProviderExchangeLedger(db, {
+                  admits: async () =>
+                    admitsReservations(
+                      await installationConfig.exchangeBudget(),
+                    ),
+                }),
+                budgetOf: (call) => budgetChoiceOfCall(db, call),
+                recordAccountRefusal: (refusal) =>
+                  recordBudgetAccountRefusal(db, refusal),
+                recordSessionRefusal: (refusal) =>
+                  recordSessionLimitRefusal(db, refusal),
+                ...(githubMcpGrantKey === null
+                  ? {}
+                  : {
+                      githubMcp: {
+                        handle: githubMcp,
+                        grantKey: githubMcpGrantKey,
+                      },
+                    }),
+                ...(werftMcpGrantKey === null
+                  ? {}
+                  : {
+                      werftMcp: {
+                        handle: werftMcp,
+                        grantKey: werftMcpGrantKey,
+                      },
+                    }),
+                ...(checkpointStorage === "disabled"
+                  ? {}
+                  : {
+                      objectStore:
+                        checkpointObjectRouteSigner(checkpointStorage),
+                    }),
+                token: egressAuthorizer.token,
+              }),
+            ),
           ),
         ),
       });

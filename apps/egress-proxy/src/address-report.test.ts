@@ -1,0 +1,169 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { interfaceAddresses, startAddressReports } from "./address-report.ts";
+import type { ProxyLogger } from "./logger.ts";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+type Heard = { authorization: string | null; path: string; body: unknown };
+
+/** An authorizer that keeps what it is sent and answers from `statuses`. */
+function authorizer(statuses: number[] = []) {
+  const heard: Heard[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      heard.push({
+        authorization: request.headers.get("authorization"),
+        path: new URL(request.url).pathname,
+        body: await request.json(),
+      });
+      return new Response(null, { status: statuses.shift() ?? 204 });
+    },
+  });
+  cleanups.push(() => server.stop(true));
+  return { heard, url: `http://127.0.0.1:${server.port}` };
+}
+
+function logging() {
+  const lines: string[] = [];
+  const write = (message: string) => {
+    lines.push(message);
+  };
+  const logger: ProxyLogger = {
+    debug: write,
+    error: write,
+    info: write,
+    warn: write,
+  };
+  return { lines, logger };
+}
+
+async function until(done: () => boolean): Promise<void> {
+  const deadline = Date.now() + 3_000;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error("not reached in 3s");
+    await Bun.sleep(5);
+  }
+}
+
+describe("startAddressReports", () => {
+  test("every interface address goes to the authorizer at once, under the proxy's bearer and one instance id", async () => {
+    const { heard, url } = authorizer();
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "fixture",
+      logger: logging().logger,
+      interfaces: () => ["172.30.0.6", "127.0.0.1", "10.244.46.3", "127.0.0.1"],
+    });
+    cleanups.push(reports.stop);
+    await until(() => heard.length === 1);
+    expect(heard[0]).toEqual({
+      authorization: "Bearer fixture",
+      path: "/component-addresses",
+      body: {
+        instance: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        addresses: ["10.244.46.3", "127.0.0.1", "172.30.0.6"],
+      },
+    });
+  });
+
+  test("a network joined after the start is reported within the watch, under the same instance id", async () => {
+    const { heard, url } = authorizer();
+    const addresses = ["172.30.0.6"];
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "fixture",
+      logger: logging().logger,
+      interfaces: () => addresses,
+      watchMs: 5,
+    });
+    cleanups.push(reports.stop);
+    await until(() => heard.length === 1);
+    await Bun.sleep(40);
+    // Unchanged, nothing more is sent before the repeat is due.
+    expect(heard).toHaveLength(1);
+    addresses.push("10.244.46.3");
+    await until(() => heard.length === 2);
+    const [first, second] = heard.map(
+      (one) => one.body as { instance: string; addresses: string[] },
+    );
+    expect(second?.addresses).toEqual(["10.244.46.3", "172.30.0.6"]);
+    expect(second?.instance).toBe(first?.instance as string);
+  });
+
+  test("the same addresses are sent again when the repeat is due, so the row stays read", async () => {
+    const { heard, url } = authorizer();
+    let clock = 0;
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "fixture",
+      logger: logging().logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 5,
+      repeatMs: 30_000,
+      now: () => clock,
+    });
+    cleanups.push(reports.stop);
+    await until(() => heard.length === 1);
+    clock = 29_999;
+    await Bun.sleep(40);
+    expect(heard).toHaveLength(1);
+    clock = 30_000;
+    await until(() => heard.length === 2);
+  });
+
+  test("a report the authorizer does not take is told once and tried again after the pause", async () => {
+    // An API from before reports answers 404; one whose database is away 503.
+    const { heard, url } = authorizer([404, 503]);
+    const { lines, logger } = logging();
+    let clock = 0;
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "fixture",
+      logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 5,
+      retryMs: 5_000,
+      now: () => clock,
+    });
+    cleanups.push(reports.stop);
+    await until(() => heard.length === 1);
+    await Bun.sleep(40);
+    // Not hammered: nothing is sent inside the pause.
+    expect(heard).toHaveLength(1);
+    clock = 5_000;
+    await until(() => heard.length === 2);
+    clock = 10_000;
+    await until(() => heard.length === 3);
+    await until(() => lines.length === 2);
+    expect(lines).toEqual([
+      "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
+      "Own addresses reported",
+    ]);
+  });
+
+  test("an authorizer that cannot be reached is told once and tried again", async () => {
+    const { lines, logger } = logging();
+    const reports = startAddressReports({
+      // Nothing listens there.
+      authorizerUrl: "http://127.0.0.1:1",
+      token: "fixture",
+      logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 5,
+      retryMs: 10,
+    });
+    cleanups.push(reports.stop);
+    await until(() => lines.length === 1);
+    await Bun.sleep(60);
+    expect(lines).toHaveLength(1);
+  });
+
+  test("the host's interfaces hold loopback", () => {
+    expect(interfaceAddresses()).toContain("127.0.0.1");
+  });
+});

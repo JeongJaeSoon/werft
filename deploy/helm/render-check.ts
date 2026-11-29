@@ -1542,6 +1542,15 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /INSTALLATION_COMPONENT_HOSTS must not be set through extraEnv or config\.limits/,
   ]),
   ...[
+    "api.extraEnv.INSTALLATION_REPORTING_HOSTS=x",
+    "api.extraEnv.INSTALLATION_REPORTING_HOSTS=",
+    "config.limits.INSTALLATION_REPORTING_HOSTS=x",
+  ].map((set): [string, string[], RegExp] => [
+    `INSTALLATION_REPORTING_HOSTS through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
+    ["-f", ciDigests, "--set", set],
+    /INSTALLATION_REPORTING_HOSTS must not be set through extraEnv or config\.limits/,
+  ]),
+  ...[
     "scheduler.extraEnv.WORKER_IMAGE=reg/worker@sha256:x",
     "scheduler.extraEnv.WORKER_IMAGES=x",
     "api.extraEnv.WORKER_IMAGE_RUNTIME=x",
@@ -1931,6 +1940,34 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
   ) {
     found.push(
       `${label}: no one headless egress-proxy Service, unready Pods included`,
+    );
+  }
+  // The names that answer with Pods are the ones whose every Pod reports
+  // its own addresses: the headless api and egress-proxy Services, both in
+  // the list above. One left out is a Pod whose other addresses nothing
+  // waits to learn.
+  const reporting: string | undefined =
+    api?.spec.template.spec.containers[0].env
+      // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+      .find((e: any) => e.name === "INSTALLATION_REPORTING_HOSTS")?.value;
+  const headless = manifests
+    .filter(
+      (m) =>
+        m.kind === "Service" &&
+        m.spec.clusterIP === "None" &&
+        ["api", "egress-proxy"].includes(
+          m.spec.selector?.["app.kubernetes.io/component"],
+        ),
+    )
+    .map((m) => m.metadata.name)
+    .sort();
+  if (
+    headless.length !== 2 ||
+    JSON.stringify((reporting ?? "").split(",").sort()) !==
+      JSON.stringify(headless)
+  ) {
+    found.push(
+      `${label}: INSTALLATION_REPORTING_HOSTS is ${reporting}, not the headless api and egress-proxy Services ${headless.join(",")}`,
     );
   }
   return found;

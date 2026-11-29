@@ -1,6 +1,8 @@
 import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
+import { interfaceAddresses } from "./address-report.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
+import { addressKey } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -87,6 +89,13 @@ export type EgressProxyOptions = {
   maxConnectionsPerClient?: number;
   policy: EgressPolicy;
   port?: number;
+  /**
+   * This proxy's own addresses, read at every dispatch: a destination that
+   * resolves to one is refused whatever the lists say. Every interface by
+   * default, loopback among them: nothing is behind them but this proxy's
+   * own listeners.
+   */
+  selfAddresses?: () => readonly string[];
   /**
    * Told of each destination refused as not allowlisted, when the request
    * carried an `egress_report` token. Called after the refusal is answered;
@@ -215,6 +224,7 @@ export async function startEgressProxy(
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
+  const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const connectTimeoutMs =
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
@@ -561,6 +571,22 @@ export async function startEgressProxy(
           }
         }
       }
+      return;
+    }
+    // Not a destination: a request sent through this proxy to one of its
+    // own listeners would arrive there as the proxy's, not as the client's.
+    const own = new Set(selfAddresses().map((address) => addressKey(address)));
+    const self = decision.addresses.find((address) =>
+      own.has(addressKey(address)),
+    );
+    if (self !== undefined) {
+      logger.warn("Egress denied", {
+        host: request.host,
+        method: request.kind,
+        port: request.port,
+        reason: `${self} is this proxy's own`,
+      });
+      reply(socket, 403, "egress denied: the destination is this proxy");
       return;
     }
     // Every address in the decision passed the same policy, so a dead first
