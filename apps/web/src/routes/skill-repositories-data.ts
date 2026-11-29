@@ -2,17 +2,20 @@ import { queryOptions } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   SkillGateFindingView,
+  SkillRepositoryNoticeView,
   SkillRepositoryCheckResult,
   SkillRepositoryDetail,
   SkillRepositorySkillStatus,
   SkillRepositorySkillView,
   SkillRepositorySyncResult,
   SkillRepositoryTriggerKind,
+  SkillRepositoryUsage,
   SkillRepositoryView,
 } from "@werft-ai/contracts";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText } from "../auth/guard.tsx";
 import type { MessageKey, Translate } from "../i18n/i18n.tsx";
+import { CHECK_RULE_LABEL } from "./skills-data.ts";
 
 export type SkillRepositoryId = SkillRepositoryView["id"];
 export type SkillRepositorySync = NonNullable<SkillRepositoryView["last_sync"]>;
@@ -30,6 +33,28 @@ export function skillRepositoryQuery(client: ApiClient, id: SkillRepositoryId) {
           params: { path: { id } },
         }),
       ) as Promise<SkillRepositoryDetail>,
+    retry: false,
+  });
+}
+
+// Under the repository's key, so what invalidates the repository reads it too.
+export const skillRepositoryUsageKey = (
+  client: ApiClient,
+  id: SkillRepositoryId,
+) => scopedKey(client, "skill-repositories", id, "usage");
+
+export function skillRepositoryUsageQuery(
+  client: ApiClient,
+  id: SkillRepositoryId,
+) {
+  return queryOptions({
+    queryKey: skillRepositoryUsageKey(client, id),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/workspace/skill-repositories/{id}/usage", {
+          params: { path: { id } },
+        }),
+      ) as Promise<SkillRepositoryUsage>,
     retry: false,
   });
 }
@@ -168,6 +193,40 @@ export const gateRuleText = (t: Translate, rule: string) => {
   const label = known(GATE_RULE_LABEL, rule);
   return label ? t(label) : rule;
 };
+
+// A notice merges the library's change checks with the gate's warnings and
+// notices; the change checks have the words a reviewer already knows.
+const NOTICE_RULE_LABEL = {
+  license_changed: "skills.repos.rule.license_changed",
+  binary_added: "skills.repos.rule.binary_added",
+} as const satisfies Record<string, MessageKey>;
+
+const SAMPLES_SHOWN = 3;
+
+/** One rule of a notice, with the hosts or code points it names. */
+export function noticeFindingText(
+  t: Translate,
+  finding: SkillGateFindingView,
+): string {
+  const label =
+    known(CHECK_RULE_LABEL, finding.rule) ??
+    known(NOTICE_RULE_LABEL, finding.rule);
+  const rule = label ? t(label) : gateRuleText(t, finding.rule);
+  if (finding.samples.length === 0) return rule;
+  const paths = finding.samples.slice(0, SAMPLES_SHOWN).join(", ");
+  const more = finding.samples.length - SAMPLES_SHOWN;
+  return more > 0
+    ? t("skills.repos.findingMore", { rule, paths, count: more })
+    : t("skills.repos.finding", { rule, paths });
+}
+
+/** A notice the skill's manager has still to see; acknowledged, it is gone. */
+export const openNotice = (
+  skill: SkillRepositorySkillView,
+): SkillRepositoryNoticeView | null =>
+  skill.notice !== null && skill.notice.acknowledged_at === null
+    ? skill.notice
+    : null;
 
 // Issues whose server sentence tells the reader what to do: this screen's
 // own sentence stands alone, for the switch beside it may be withheld.
@@ -321,6 +380,8 @@ const REFUSALS = {
   repository_removed: "skills.repos.refused.repository_removed",
   skill_name_conflict: "skills.repos.refused.skill_name_conflict",
   repository_changed: "skills.repos.refused.repository_changed",
+  no_notice: "skills.repos.refused.no_notice",
+  notice_changed: "skills.repos.refused.notice_changed",
 } as const satisfies Record<string, MessageKey>;
 
 function issuesOf(error: ApiError): SkillIssue[] {

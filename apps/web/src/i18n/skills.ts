@@ -250,6 +250,47 @@ export const skillsKo = {
     "제거하면 이 저장소의 스킬이 모두 회수됩니다. 지금 켜 둔 스킬은 {count}개입니다. 새 세션은 이 저장소의 스킬을 받지 못하고, 에이전트가 필수로 지정했어도 스킬 없이 시작합니다. 이미 시작한 세션은 고정한 버전을 끝까지 쓰며, Slack 스레드가 이어지는 세션은 오래 갈 수 있습니다. 버전과 에이전트의 지정은 지워지지 않습니다. 같은 저장소를 다시 추가하면 되살아나고, 스위치는 모두 꺼진 채로 시작합니다.",
   "skills.repos.removed":
     "{repository} 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.",
+  "skills.repos.info.usage": "쓰는 곳",
+  "skills.repos.usageValue":
+    "에이전트 {agents}개 · 끝나지 않은 세션 {sessions}개",
+  "skills.repos.usage.remove":
+    "지금 이 저장소의 스킬을 쓰는 에이전트는 {agents}개이고, 이 저장소의 스킬을 고정한 끝나지 않은 세션은 {sessions}개입니다.",
+  "skills.repos.usage.off":
+    "지금 이 스킬을 쓰는 에이전트는 {agents}개이고, 이 스킬을 고정한 끝나지 않은 세션은 {sessions}개입니다.",
+  "skills.repos.usage.loading": "쓰는 에이전트와 세션 수를 읽는 중입니다.",
+  "skills.repos.usage.failed": "쓰는 에이전트와 세션 수를 읽지 못했습니다.",
+  "skills.repos.onDialog.title": "스킬 켜기",
+  "skills.repos.onDialog.consequence":
+    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 자동 검사를 통과한 버전을 받고, 이미 시작한 세션은 그대로입니다.",
+  "skills.repos.onDialog.confirm": "켜기",
+  "skills.repos.notices.title": "업데이트 알림",
+  "skills.repos.notices.description":
+    "자동 검사를 통과해 이미 반영된 업데이트 가운데 관리자가 알아야 할 변화입니다. 확인함은 승인이 아니라 봤다는 기록이며, 누르면 알림이 사라집니다. 막힌 업데이트와 실패는 스킬 표에 보이고, 다음 확인이 풀어야 사라집니다.",
+  "skills.repos.notice.title": "{name} v{from} → v{to} 반영됨",
+  "skills.repos.notice.compare": "GitHub에서 바뀐 내용 보기",
+  "skills.repos.notice.acknowledge": "확인함",
+  "skills.repos.notice.acknowledgeFor": "{name} 알림 확인함",
+  "skills.repos.notice.acknowledging": "확인하는 중…",
+  "skills.repos.notice.acknowledged":
+    "{name} 스킬의 업데이트 알림을 확인했습니다.",
+  "skills.repos.notice.already":
+    "{name} 스킬의 업데이트 알림은 이미 확인돼 있었습니다.",
+  "skills.repos.refused.no_notice":
+    "이 스킬에는 확인할 알림이 없습니다. 그사이 알림이 사라졌습니다.",
+  "skills.repos.refused.notice_changed":
+    "그사이 새 업데이트가 반영돼 알림이 바뀌었습니다. 바뀐 알림을 읽은 뒤 다시 확인합니다.",
+  "skills.repos.rule.license_changed": "라이선스 변경",
+  "skills.repos.rule.binary_added": "이진 파일 추가",
+  "skills.repoSkill.title": "스킬 저장소",
+  "skills.repoSkill.description":
+    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 새 버전은 저장소 확인에서 자동 검사를 통과한 내용이며, 사람의 승인을 거치지 않습니다. 켜고 끄기와 지금 확인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
+  "skills.repoSkill.repository": "저장소",
+  "skills.repoSkill.path": "디렉터리",
+  "skills.repoSkill.open": "저장소 화면 열기",
+  "skills.workspace.repositorySkill":
+    "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트 설정 화면에서 에이전트마다 지정합니다.",
+  "skills.reviewPage.repositorySkill":
+    "저장소 스킬의 버전은 사람이 승인하지 않습니다. 원본이 바뀌어 자동 검사를 통과하면 새 버전이 생깁니다.",
   "skills.review.pending": "승인 대기",
   "skills.review.approved": "승인됨",
   "skills.review.rejected": "거절됨",
@@ -762,6 +803,47 @@ export const skillsEn = {
   "skills.repos.remove.consequence":
     "Removing withdraws every skill of this repository; {count} are switched on now. A new session does not get them, and where an agent requires one the session starts without it. A session that already started keeps the version it pinned to the end, and one whose Slack thread goes on can last long. The versions and the agents' attachments stay. Adding the same repository again brings it back, with every switch off.",
   "skills.repos.removed": "{repository} is removed. Its skills are withdrawn.",
+  "skills.repos.info.usage": "In use",
+  "skills.repos.usageValue": "{agents} agents · {sessions} unfinished sessions",
+  "skills.repos.usage.remove":
+    "Right now {agents} agents use this repository's skills, and {sessions} unfinished sessions hold a version of one.",
+  "skills.repos.usage.off":
+    "Right now {agents} agents use this skill, and {sessions} unfinished sessions hold a version of it.",
+  "skills.repos.usage.loading": "Reading how many agents and sessions use it.",
+  "skills.repos.usage.failed":
+    "Could not read how many agents and sessions use it.",
+  "skills.repos.onDialog.title": "Switch skill on",
+  "skills.repos.onDialog.consequence":
+    "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the version that passed the automatic check; sessions already started stay as they are.",
+  "skills.repos.onDialog.confirm": "Switch on",
+  "skills.repos.notices.title": "Update notices",
+  "skills.repos.notices.description":
+    "Updates that passed the automatic check and are already in use, with changes a manager should know about. Acknowledging approves nothing: it records that you saw the notice and clears it. Held-back updates and failures show in the skills table and clear only when a later check resolves them.",
+  "skills.repos.notice.title": "{name} v{from} → v{to} applied",
+  "skills.repos.notice.compare": "See the changes on GitHub",
+  "skills.repos.notice.acknowledge": "Acknowledge",
+  "skills.repos.notice.acknowledgeFor": "Acknowledge the {name} notice",
+  "skills.repos.notice.acknowledging": "Acknowledging…",
+  "skills.repos.notice.acknowledged":
+    "Acknowledged the update notice of {name}.",
+  "skills.repos.notice.already":
+    "The update notice of {name} was already acknowledged.",
+  "skills.repos.refused.no_notice":
+    "This skill has no notice to acknowledge. It cleared in the meantime.",
+  "skills.repos.refused.notice_changed":
+    "A newer update came in meanwhile and changed the notice. Read the new notice, then acknowledge it.",
+  "skills.repos.rule.license_changed": "License changed",
+  "skills.repos.rule.binary_added": "Binary file added",
+  "skills.repoSkill.title": "Skill repository",
+  "skills.repoSkill.description":
+    "This skill is a directory of a registered GitHub skill repository. Its new versions are content that passed the automatic check when the repository was checked, with no person's approval. Switch it on or off and check it on the repository page; to reject the current version, open it in the version history.",
+  "skills.repoSkill.repository": "Repository",
+  "skills.repoSkill.path": "Directory",
+  "skills.repoSkill.open": "Open the repository page",
+  "skills.workspace.repositorySkill":
+    "A repository skill is not attached at the workspace scope. Attach it to each agent in the agent's settings.",
+  "skills.reviewPage.repositorySkill":
+    "No person approves a repository skill's versions. When the source changes and passes the automatic check, a new version appears.",
   "skills.review.pending": "Awaiting review",
   "skills.review.approved": "Approved",
   "skills.review.rejected": "Rejected",
@@ -1277,6 +1359,49 @@ export const skillsJa = {
     "登録を解除すると、このリポジトリのスキルがすべて回収されます。現在オンのスキルは {count} 件です。新しいセッションはこのリポジトリのスキルを受け取らず、エージェントが必須に指定していてもスキルなしで始まります。すでに始まったセッションは固定したバージョンを最後まで使い、Slack スレッドが続くセッションは長く続くことがあります。バージョンとエージェントの指定は消えません。同じリポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
   "skills.repos.removed":
     "{repository} リポジトリの登録を解除しました。スキルはすべて回収されました。",
+  "skills.repos.info.usage": "利用状況",
+  "skills.repos.usageValue":
+    "エージェント {agents} 件 · 終わっていないセッション {sessions} 件",
+  "skills.repos.usage.remove":
+    "いまこのリポジトリのスキルを使うエージェントは {agents} 件、そのスキルを固定した終わっていないセッションは {sessions} 件です。",
+  "skills.repos.usage.off":
+    "いまこのスキルを使うエージェントは {agents} 件、このスキルを固定した終わっていないセッションは {sessions} 件です。",
+  "skills.repos.usage.loading":
+    "使っているエージェントとセッションの数を読み込んでいます。",
+  "skills.repos.usage.failed":
+    "使っているエージェントとセッションの数を読み込めませんでした。",
+  "skills.repos.onDialog.title": "スキルをオンにする",
+  "skills.repos.onDialog.consequence":
+    "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは自動検査を通過したバージョンを受け取り、すでに始まったセッションはそのままです。",
+  "skills.repos.onDialog.confirm": "オンにする",
+  "skills.repos.notices.title": "更新のお知らせ",
+  "skills.repos.notices.description":
+    "自動検査を通過してすでに反映された更新のうち、管理者が知っておくべき変化です。確認済みにしても承認にはならず、見たことを記録してお知らせを消します。止められた更新と失敗はスキルの表に表示され、後の確認で解消されるまで消えません。",
+  "skills.repos.notice.title": "{name} v{from} → v{to} を反映",
+  "skills.repos.notice.compare": "GitHub で変更を見る",
+  "skills.repos.notice.acknowledge": "確認済みにする",
+  "skills.repos.notice.acknowledgeFor": "{name} のお知らせを確認済みにする",
+  "skills.repos.notice.acknowledging": "確認中…",
+  "skills.repos.notice.acknowledged":
+    "{name} の更新のお知らせを確認済みにしました。",
+  "skills.repos.notice.already":
+    "{name} の更新のお知らせはすでに確認済みでした。",
+  "skills.repos.refused.no_notice":
+    "このスキルに確認するお知らせはありません。その間にお知らせが消えました。",
+  "skills.repos.refused.notice_changed":
+    "その間に新しい更新が反映され、お知らせが変わりました。新しいお知らせを読んでから、もう一度確認済みにします。",
+  "skills.repos.rule.license_changed": "ライセンスの変更",
+  "skills.repos.rule.binary_added": "バイナリファイルの追加",
+  "skills.repoSkill.title": "スキルリポジトリ",
+  "skills.repoSkill.description":
+    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。新しいバージョンはリポジトリの確認で自動検査を通過した内容で、人の承認は通りません。オン・オフと今すぐ確認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
+  "skills.repoSkill.repository": "リポジトリ",
+  "skills.repoSkill.path": "ディレクトリ",
+  "skills.repoSkill.open": "リポジトリの画面を開く",
+  "skills.workspace.repositorySkill":
+    "リポジトリのスキルはワークスペースの範囲には指定しません。エージェントの設定画面でエージェントごとに指定します。",
+  "skills.reviewPage.repositorySkill":
+    "リポジトリのスキルのバージョンは人が承認しません。元のリポジトリが変わり自動検査を通過すると、新しいバージョンができます。",
   "skills.review.pending": "承認待ち",
   "skills.review.approved": "承認済み",
   "skills.review.rejected": "却下",
