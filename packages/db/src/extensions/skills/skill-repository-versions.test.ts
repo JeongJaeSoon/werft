@@ -1601,6 +1601,43 @@ describe("an update's notice", () => {
     expect((await ws.skill()).notice).toBeNull();
   });
 
+  test("one whose current version falls back before where it started is cleared", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: three.bundle.id },
+    });
+    for (const bundleId of [two.bundle.id, three.bundle.id]) {
+      const rejected = await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      expect(rejected.outcome).toBe("reviewed");
+    }
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    const again = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    expect(again.outcome).toBe("withheld");
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
   test("one whose versions are all rejected, so none is current, is dropped", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

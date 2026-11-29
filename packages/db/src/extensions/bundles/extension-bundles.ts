@@ -415,8 +415,9 @@ async function registerRepositoryVersion(
    * version; an acknowledged one gives way.
    */
   // A notice not yet acknowledged follows every new current version, findings
-  // or not, so an acknowledgement always names the version in use; one that
-  // came back to where it started has nothing left to tell.
+  // or not, so an acknowledgement always names the version in use; one whose
+  // current version is back at or before where it started has nothing left
+  // to tell.
   // With no current version left, an open notice has nothing to end at; the
   // skill counts for its manager as having no version.
   const dropOpenNotice = async () => {
@@ -451,7 +452,7 @@ async function registerRepositoryVersion(
       .update(skillRepositorySkills)
       .set({
         notice:
-          from.versionId === to.id
+          (to.version ?? 0) <= from.version
             ? null
             : noticeJson({
                 at: git.checkedAt,

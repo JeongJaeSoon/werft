@@ -13015,7 +13015,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at `from` is cleared. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13248,7 +13248,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at `from` is cleared. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13476,7 +13476,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at `from` is cleared. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13656,7 +13656,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at `from` is cleared. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13835,7 +13835,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at `from` is cleared. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -14018,7 +14018,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at `from` is cleared. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
