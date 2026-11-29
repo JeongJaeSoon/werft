@@ -272,7 +272,11 @@ describe("workspace MCP servers in the claim", () => {
     ).toContainEqual(["fake", workspaceMcpBinding(fakeWorkspace)]);
     expect(response.runtime_config.tools).toContain("mcp__fake__search");
     const restores = response.restore_runtime_configs ?? [];
-    expect(restores.length).toBeGreaterThan(0);
+    expect(
+      restores.some((config) =>
+        (config.mcp_servers ?? []).some((server) => server.name === "fake"),
+      ),
+    ).toBe(true);
     for (const config of restores) {
       const servers = config.mcp_servers ?? [];
       const names = servers.map((server) => server.name);
