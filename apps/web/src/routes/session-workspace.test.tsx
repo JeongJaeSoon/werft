@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionDetail } from "@werft-ai/contracts";
+import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -68,6 +68,27 @@ describe("a closed session's kept workspace", () => {
     );
     expect(box.textContent).toContain(`작업 공간은 ${month}월 `);
     expect(box.textContent).toContain("까지 보관합니다");
+  });
+
+  test("shows beside why the task closed and who closed it", async () => {
+    const task: SessionTask = {
+      closing: { event_rules: true, idle_days: 14, quiet_after_limit_days: 7 },
+      limits: null,
+      turns: 1,
+      worked_ms: 60_000,
+      limits_reached: false,
+      last_activity_at: AT,
+      estimated_close_at: null,
+      estimated_close_rule: null,
+      closed_reason: "abandoned",
+      closed_by: "idle_rule",
+    };
+    show({ task, workspace_retained_until: "2099-01-01T00:00:00.000Z" });
+    const kept = await screen.findByRole("region", { name: "작업 공간 보관" });
+    const closed = screen.getByRole("region", { name: "닫힌 이유" });
+    expect(closed.textContent).toContain("닫는 조건에 따라 저절로 닫혔습니다.");
+    expect(closed.contains(kept) || kept.contains(closed)).toBe(false);
+    expect(kept.textContent).toContain("까지 보관합니다");
   });
 
   test.each([
