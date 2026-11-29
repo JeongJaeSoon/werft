@@ -10,7 +10,9 @@ import {
   RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   rememberRuleSchema,
+  SESSION_REFUSED_LIMIT_VALUES,
   type SessionEventPayload,
+  type SessionRefusedLimit,
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_NOTICE_VERSIONS,
   SLACK_USER_CHANNEL_CODE,
@@ -275,6 +277,24 @@ const budgetRefusalOfTurn = sql<NonNullable<
   END
 )`;
 
+// The session's own limit recordSessionLimitRefusal kept on a failed turn
+// (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
+// Not on one of unknown outcome: raising the limit does not decide it.
+const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
+  CASE WHEN ${turns.status} = 'failed' THEN (
+    SELECT r.payload->>'session_limit'
+    FROM events r
+    WHERE r.session_id = ${turns.sessionId}
+      AND r.attempt_id = ${turns.attemptId}
+      AND r.turn_id = ${turns.id}
+      AND r.type = 'error'
+      AND r.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND r.payload->>'session_limit' IN (${sqlLiterals(SESSION_REFUSED_LIMIT_VALUES)})
+    ORDER BY r.id
+    LIMIT 1)
+  END
+)`;
+
 // The thread's language: that of whoever started the session, its first
 // turn's actor, else the person whose message opened the link.
 const starterLocale = sql<UserLocale | null>`(
@@ -286,17 +306,32 @@ const starterLocale = sql<UserLocale | null>`(
   )
 )`;
 
+/**
+ * The language a Slack thread's notice is written in: the agent card's, as
+ * the release given fixed it, else, its card following the user, the Werft
+ * language of the person given (whoever started the session or the turn).
+ * Null for neither; the reader falls back to English.
+ */
+export function noticeLocale(
+  release: SQL,
+  person: SQL,
+): SQL<UserLocale | null> {
+  return sql<UserLocale | null>`coalesce(
+  (SELECT nr.runtime_config_snapshot ->> 'language'
+   FROM agent_releases nr
+   WHERE nr.id = ${release}
+     AND nr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
+  ${person}
+)`;
+}
+
 // The language the agent answers in, as its worker is told: its release's fixed
 // response language, else, following the user, the thread's. What the work
-// itself says in its thread reads it.
-const workLocale = sql<UserLocale | null>`coalesce(
-  (SELECT wr.runtime_config_snapshot ->> 'language'
-   FROM sessions ws
-   JOIN agent_releases wr ON wr.id = ws.agent_release_id
-   WHERE ws.id = ${sessionLinks.sessionId}
-     AND wr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
-  ${starterLocale}
-)`;
+// itself says in its thread reads it, and so do the turn's notices.
+const workLocale = noticeLocale(
+  sql`(SELECT ws.agent_release_id FROM sessions ws WHERE ws.id = ${sessionLinks.sessionId})`,
+  starterLocale,
+);
 
 // The request id of a card's key: whatever follows the link id, which holds
 // no colon (slackPromptDedupeKey).
@@ -1693,8 +1728,9 @@ export function createPostgresSlackOutboxStore(
           startFreshOffered: sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN ('completed', 'failed', 'interrupted') AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`,
           attemptId: turns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
-          locale: starterLocale,
+          locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
+          sessionLimit: sessionLimitOfTurn,
         })
         .from(sessionLinks)
         .innerJoin(sessions, eq(sessions.id, sessionLinks.sessionId))

@@ -6234,6 +6234,9 @@ export const conversationTurnPermits = pgTable(
     // Beside a budget refusal, what refused it. An older image leaves it
     // null, and a refusal of another kind clears it: null reads as budget.
     refusedBy: text("refused_by").$type<ConversationCallRefusedBy>(),
+    // Beside a refusal of the account's limit, whether the month's tokens of
+    // unknown price refused it too. An older image leaves it null: not too.
+    unknownPriceToo: boolean("unknown_price_too"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

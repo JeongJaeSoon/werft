@@ -230,8 +230,8 @@ const SESSION_LIMIT_REFUSED_MESSAGES: Record<SessionRefusedLimit, string> = {
  * at its open, where the proxy's 403 alone would leave the session no
  * reason: an `error` event with code BUDGET_EXCEEDED and the limit
  * (`session_limit`), kept as recordBudgetAccountRefusal keeps its own. The
- * session's attention reads it; a turn's Slack notice reads only an
- * account's.
+ * session's attention reads it, and so does a turn's Slack notice when no
+ * account's refusal is on the turn.
  */
 export async function recordSessionLimitRefusal(
   db: Database,
