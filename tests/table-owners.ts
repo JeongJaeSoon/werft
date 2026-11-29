@@ -663,11 +663,15 @@ function fileTableTouches(
   };
   const readSql = (text: string) => {
     // A comment or a quoted literal is not SQL; a spelling may space a
-    // qualified name out around its dot.
+    // qualified name out around its dot. Postgres folds an unquoted name to
+    // lower case and keeps a quoted one as written.
     const sql = text
       .replace(/--[^\n]*/g, "")
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/'(?:[^']|'')*'/g, "''")
+      .replace(/"(?:[^"]|"")*"|[^"]+/g, (part) =>
+        part.startsWith('"') ? part : part.toLowerCase(),
+      )
       .replace(/\s*\.\s*/g, ".");
     const writes = new Set<string>();
     for (const match of sql.matchAll(

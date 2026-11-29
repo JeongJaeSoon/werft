@@ -1127,6 +1127,8 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/limits/split.ts":
         'await db.execute(sql.raw("DELETE FR" + "OM " + name));',
+      "packages/db/src/limits/upper.ts":
+        'await db.execute(sql`UPDATE SESSIONS SET x = 1 WHERE id IN (SELECT id FROM "AGENTS")`);',
       "packages/db/src/limits/whole.ts": [
         "const q = sql.raw(input);",
         "await db.execute(sql`${q}`);",
@@ -1147,6 +1149,7 @@ describe("module map", () => {
         "packages/db/src/limits/spelled.ts -> sessions",
         `packages/db/src/limits/split.ts -> ${unknownTable}`,
         "packages/db/src/limits/tail.ts -> agents",
+        "packages/db/src/limits/upper.ts -> sessions",
         "packages/db/src/limits/walked.ts -> agents",
         "packages/db/src/limits/walked.ts -> sessions",
         `packages/db/src/sessions/rows.ts -> ${unknownTable}`,
@@ -1170,6 +1173,7 @@ describe("module map", () => {
         `packages/db/src/limits/split.ts -> ${unknownTable}`,
         `packages/db/src/limits/tail.ts -> ${unknownTable}`,
         "packages/db/src/limits/tail.ts -> agents",
+        "packages/db/src/limits/upper.ts -> sessions",
         "packages/db/src/limits/walked.ts -> agents",
         "packages/db/src/limits/walked.ts -> sessions",
         `packages/db/src/limits/whole.ts -> ${unknownTable}`,
