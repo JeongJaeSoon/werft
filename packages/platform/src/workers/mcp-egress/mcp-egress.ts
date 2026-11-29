@@ -104,8 +104,8 @@ export function forbidden(message: string): McpEgressDecision {
  * The route of a name neither built in nor one of the session's workspace
  * servers. The installation catalog MCP is retired, so nothing is granted:
  * the retired catalog server the session's release named is refused as
- * `catalog_moved` with a receipt, as when the catalog still listed it, and
- * any other name is FORBIDDEN. Neither is asked again.
+ * `catalog_moved` with a receipt, as it was once the catalog held no server,
+ * and any other name is FORBIDDEN. Neither is asked again.
  */
 export function createMcpEgress(deps: {
   store: McpEgressStore;

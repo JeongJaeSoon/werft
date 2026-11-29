@@ -668,7 +668,13 @@ describe("remote MCP servers", () => {
   };
 
   test("a catalog config that still lists one is refused, empty or not", () => {
-    for (const listed of [{}, { fake: server }]) {
+    // The last one is an entry the catalog took before it was retired.
+    const entry = {
+      ...server,
+      auth: { kind: "bearer", stored: "mcp:fake" },
+      workspaces: ["default"],
+    };
+    for (const listed of [{}, { fake: entry }]) {
       expect(
         sessionCatalogConfigSchema.safeParse({
           ...config(),

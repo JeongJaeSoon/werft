@@ -2425,8 +2425,8 @@ export function createWorkerGateway(deps: {
       });
       // A built-in server's name is its own: `werft` and `github` never go
       // to a workspace server's decision. For any other name the workspace
-      // snapshot decides the route; a name it does not hold is refused as
-      // the retired catalog server's, never granted.
+      // snapshot decides the route; a name it does not hold is never
+      // granted (`createMcpEgress`).
       const builtin =
         request.server === WERFT_MCP_SERVER
           ? decideWerftMcp
