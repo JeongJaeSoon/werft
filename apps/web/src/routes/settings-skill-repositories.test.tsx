@@ -2977,7 +2977,7 @@ describe("업데이트 알림", () => {
     await user.click(button);
     expect(
       await screen.findByText(
-        "그사이 새 업데이트가 반영돼 알림이 바뀌었습니다. 바뀐 알림을 읽은 뒤 다시 확인합니다.",
+        "그사이 알림이 바뀌었습니다. 지금의 알림을 읽은 뒤 다시 확인합니다.",
       ),
     ).toBeDefined();
     expect(await screen.findByText("pdf v3 → v5 반영됨")).toBeDefined();
@@ -4138,5 +4138,131 @@ describe("다른 관리자의 확인과 클릭 순간의 사용처", () => {
       ),
     ).toBe(true);
     expect(writes(api.calls)).toEqual([]);
+  });
+});
+
+describe("같은 화면의 제거와 사라지는 링크", () => {
+  const REMOVED_REFUSAL =
+    "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+  const REMOVED_SAID =
+    "anthropics/skills 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.";
+
+  test.each([
+    ["제거의 답이 먼저", true],
+    ["확인함의 거절이 먼저", false],
+  ] as const)(
+    "확인함을 보낸 뒤 이 화면에서 제거하면, %s 와도 제거와 거절을 함께 보인다",
+    async (_order, removalFirst) => {
+      let state: SkillRepositoryView["state"] = "active";
+      const current = () =>
+        detail(
+          [noticed(1, "pdf")],
+          state === "removed"
+            ? { state, removed_by: USER_ID, removed_at: AT }
+            : {},
+        );
+      const held: { ack?: () => void; removal?: () => void } = {};
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, current()),
+        [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+          new Promise<Response>((resolve) => {
+            held.ack = () =>
+              resolve(
+                apiError(400, "BAD_REQUEST", "removed", false, {
+                  reason_code: "repository_removed",
+                }),
+              );
+          }),
+        [`DELETE ${ONE}`]: () =>
+          new Promise<Response>((resolve) => {
+            held.removal = () => {
+              state = "removed";
+              resolve(
+                json(200, {
+                  repository: current().repository,
+                  receipt_id: RECEIPT_ID,
+                }),
+              );
+            };
+          }),
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "pdf 알림 확인함" }),
+      );
+      await waitFor(() => expect(held.ack === undefined).toBe(false));
+      await user.click(screen.getByRole("button", { name: "저장소 제거" }));
+      await user.click(
+        within(await dialog()).getByRole("button", { name: "제거" }),
+      );
+      await waitFor(() => expect(held.removal === undefined).toBe(false));
+      const [first, second] = removalFirst
+        ? [held.removal, held.ack]
+        : [held.ack, held.removal];
+      first?.();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      second?.();
+      expect(await screen.findByText(REMOVED_SAID)).toBeDefined();
+      expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+    },
+  );
+
+  test("초점이 있던 이름 링크가 다시 읽기로 사라지면 초점은 그 행의 스위치로 간다", async () => {
+    let skills = [on(1, "pdf")];
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+    });
+    const row = await rowOf("pdf");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link", { name: "pdf" }) === null).toBe(
+        false,
+      ),
+    );
+    within(row).getByRole("link", { name: "pdf" }).focus();
+    // Switched off by another manager.
+    skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(async () =>
+      expect(
+        within(await rowOf("pdf")).queryByRole("link", { name: "pdf" }) ===
+          null,
+      ).toBe(true),
+    );
+    await waitFor(async () =>
+      expect(document.activeElement === (await toggle("pdf"))).toBe(true),
+    );
+  });
+
+  test("알림의 범위가 줄어 거절되면 원인을 단정하지 않고, 줄어든 알림을 보인다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      noticed(1, "pdf", {
+        to: { version_id: THIRD_VERSION_ID, version: 5, commit: sha("c") },
+      }),
+    ];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () => {
+        // v5 was rejected meanwhile: the notice falls back to v4.
+        skills = [noticed(1, "pdf")];
+        return apiError(409, "CONFLICT", "notice changed", false, {
+          reason_code: "notice_changed",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "pdf 알림 확인함" }),
+    );
+    expect(
+      await screen.findByText(
+        "그사이 알림이 바뀌었습니다. 지금의 알림을 읽은 뒤 다시 확인합니다.",
+      ),
+    ).toBeDefined();
+    expect(await screen.findByText("pdf v3 → v4 반영됨")).toBeDefined();
   });
 });

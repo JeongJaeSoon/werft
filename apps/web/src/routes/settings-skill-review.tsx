@@ -432,6 +432,7 @@ function ReviewActions({
   // The button just used goes once the re-read shows the decision; focus
   // moves to the one that stays, so a keyboard keeps its place.
   const actions = useRef<HTMLDivElement>(null);
+  const source = useRef<HTMLDivElement>(null);
   const [refocusOn, setRefocusOn] = useState<SkillVersion["review"] | null>(
     null,
   );
@@ -471,14 +472,19 @@ function ReviewActions({
   const writing = review.isPending;
   useEffect(() => {
     if (refocusOn === null || state !== refocusOn || writing) return;
-    actions.current?.querySelector("button")?.focus();
+    // Rejected, a repository skill has no button left: its repository link
+    // takes the keyboard.
+    (
+      actions.current?.querySelector("button") ??
+      source.current?.querySelector("a")
+    )?.focus();
     setRefocusOn(null);
   }, [refocusOn, state, writing]);
   return (
     <>
       <OutcomeLine outcome={outcome} live />
       {repositoryId === null ? null : (
-        <div className="flex flex-wrap items-center gap-3">
+        <div ref={source} className="flex flex-wrap items-center gap-3">
           <Text variant="sub">{t("skills.reviewPage.repositorySkill")}</Text>
           {manages ? (
             <Button asChild variant="outline">

@@ -280,7 +280,7 @@ export const skillsKo = {
   "skills.repos.refused.no_notice":
     "이 스킬에는 확인할 알림이 없습니다. 그사이 알림이 사라졌습니다.",
   "skills.repos.refused.notice_changed":
-    "그사이 새 업데이트가 반영돼 알림이 바뀌었습니다. 바뀐 알림을 읽은 뒤 다시 확인합니다.",
+    "그사이 알림이 바뀌었습니다. 지금의 알림을 읽은 뒤 다시 확인합니다.",
   "skills.repos.rule.license_changed": "라이선스 변경",
   "skills.repos.rule.binary_added": "이진 파일 추가",
   "skills.repoSkill.title": "스킬 저장소",
@@ -835,7 +835,7 @@ export const skillsEn = {
   "skills.repos.refused.no_notice":
     "This skill has no notice to acknowledge. It cleared in the meantime.",
   "skills.repos.refused.notice_changed":
-    "A newer update came in meanwhile and changed the notice. Read the new notice, then acknowledge it.",
+    "The notice changed meanwhile. Read it as it stands now, then acknowledge it.",
   "skills.repos.rule.license_changed": "License changed",
   "skills.repos.rule.binary_added": "Binary file added",
   "skills.repoSkill.title": "Skill repository",
@@ -1395,7 +1395,7 @@ export const skillsJa = {
   "skills.repos.refused.no_notice":
     "このスキルに確認するお知らせはありません。その間にお知らせが消えました。",
   "skills.repos.refused.notice_changed":
-    "その間に新しい更新が反映され、お知らせが変わりました。新しいお知らせを読んでから、もう一度確認済みにします。",
+    "その間にお知らせが変わりました。今のお知らせを読んでから、もう一度確認済みにします。",
   "skills.repos.rule.license_changed": "ライセンスの変更",
   "skills.repos.rule.binary_added": "バイナリファイルの追加",
   "skills.repoSkill.title": "スキルリポジトリ",

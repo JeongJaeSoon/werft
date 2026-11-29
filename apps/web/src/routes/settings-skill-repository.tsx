@@ -129,6 +129,8 @@ type Said = {
   readonly shown?: boolean;
   /** Its write has read the page again since. */
   readonly settled?: boolean;
+  /** A call refused by this page's own removal, said beside it. */
+  readonly also?: Outcome;
 };
 
 /**
@@ -145,7 +147,9 @@ const RepositoryWrites = createContext<{
  * but a call it refused that the page never showed still says why.
  */
 const removalOver = (now: Said): Said | null =>
-  now.refused && !now.shown ? { outcome: now.outcome, removal: false } : null;
+  now.refused && !now.shown
+    ? { outcome: now.outcome, removal: false, refused: true }
+    : null;
 
 /** Reads on for the rows, keeping what was already left running. */
 const reading =
@@ -222,9 +226,12 @@ function Repository({
     // The answer that said it, counted now: by the time React runs the
     // update, another answer may have been counted.
     const answer = answers.current;
-    setSaid((now) =>
-      now?.removal ? now : { outcome, removal: true, answer, refused: true },
-    );
+    setSaid((now) => {
+      if (!now?.removal)
+        return { outcome, removal: true, answer, refused: true };
+      // Beside this page's own removal, not lost under it.
+      return now.refused || now.also ? now : { ...now, also: outcome };
+    });
   }, []);
   const detail = useQuery({
     ...skillRepositoryQuery(client, repositoryId),
@@ -453,6 +460,7 @@ function Repository({
               ? said.outcome
               : null
           }
+          also={removed && said?.removal ? (said.also ?? null) : null}
           onOutcome={say}
           onRemoved={sayRemoved}
           onRead={() => setWaiting(reading(waitMs))}
@@ -482,13 +490,18 @@ function Repository({
             usage={usage}
             enabled={skills.filter((skill) => skill.enabled).length}
             onOutcome={(outcome) =>
-              setSaid(
-                outcome && {
+              setSaid((now) => {
+                if (outcome === null) return null;
+                const removal = outcome.kind === "notice";
+                // A refusal the removal answered after stays beside it.
+                const also = removal && now?.refused ? now.outcome : undefined;
+                return {
                   outcome,
-                  removal: outcome.kind === "notice",
+                  removal,
                   answer: answers.current,
-                },
-              )
+                  ...(also ? { also } : {}),
+                };
+              })
             }
           />
         )}
@@ -595,6 +608,7 @@ function RepositoryInfo({
   repository,
   readAt,
   outcome,
+  also,
   onOutcome,
   onRemoved,
   onRead,
@@ -604,6 +618,8 @@ function RepositoryInfo({
   readonly repository: SkillRepositoryView;
   readonly readAt: number;
   readonly outcome: Outcome | null;
+  /** A call the removal refused, said beside it. */
+  readonly also: Outcome | null;
   readonly onOutcome: (outcome: Outcome | null) => void;
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome) => void;
@@ -794,6 +810,7 @@ function RepositoryInfo({
       }
     >
       <OutcomeLine outcome={outcome} live />
+      <OutcomeLine outcome={also} />
       {removed ? (
         <Alert variant="amber" role="status">
           <AlertDescription>{t("skills.repos.removedNotice")}</AlertDescription>
@@ -1263,6 +1280,23 @@ function SkillRow({
   // Locked by what a read brought, the switch lets go of the keyboard; a
   // removal hands it to the title instead.
   const switchRef = useRef<HTMLButtonElement>(null);
+  // The name link holding the focus, when a read takes the link away: the
+  // row's switch takes it, or the section when that is locked too.
+  const linkFocused = useRef(false);
+  const linked = libraryName !== undefined;
+  const wasLinked = useRef(linked);
+  useEffect(() => {
+    const before = wasLinked.current;
+    wasLinked.current = linked;
+    if (!before || linked || !linkFocused.current) return;
+    linkFocused.current = false;
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    const own = switchRef.current;
+    if (own && !own.disabled) own.focus();
+    else onLockedFocus();
+  }, [linked, onLockedFocus]);
   const lockedHere = locked && !removed;
   const wasLocked = useRef(lockedHere);
   useEffect(() => {
@@ -1286,6 +1320,13 @@ function SkillRow({
               <Link
                 to="/settings/workspace/skills/$name"
                 params={{ name: libraryName }}
+                onFocus={() => {
+                  linkFocused.current = true;
+                }}
+                onBlur={(event) => {
+                  // Taken away, the link may blur with nowhere to go.
+                  if (event.relatedTarget !== null) linkFocused.current = false;
+                }}
               >
                 {name}
               </Link>
