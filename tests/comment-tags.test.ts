@@ -21,11 +21,11 @@ import * as ts from "typescript";
  */
 const tag = new RegExp(
   [
-    String.raw`94S-\d+`,
-    String.raw`\([Dd](?:ecision|esign) \d+(?:\.\d+)*\)`,
+    String.raw`(?<![\w-])94S-\d+\b`,
+    String.raw`\b[Dd](?:ecision|esign) \d+(?:\.\d+)*\b`,
     String.raw`\bv\d+-[a-z]/[A-Z]+\d+`,
     String.raw`\b[a-z]\d/[A-Z]\d+`,
-    String.raw`\bS\d+-\d+`,
+    String.raw`(?<![\w-])S\d+-\d+\b`,
     String.raw`\([A-Z]\d{1,2}\)`,
   ].join("|"),
 );
@@ -40,7 +40,10 @@ export function isProductFile(path: string): boolean {
     !/\.(test|integration\.test|e2e|conformance|fixtures?|gen|d)\.tsx?$/.test(
       path,
     ) &&
-    !/(^|\/)(node_modules|dist|migrations|__tests__)\//.test(path)
+    !/(^|\/)(node_modules|dist|migrations|__tests__|__fixtures__|testing|test-support|testkit)\//.test(
+      path,
+    ) &&
+    !/(^|\/)testing\.tsx?$/.test(path)
   );
 }
 
@@ -57,10 +60,20 @@ export function taggedCommentLines(path: string, text: string): string[] {
         if (tag.test(line)) found.push(`${path}: ${line.trim()}`);
     }
   };
+  // Every token, so a comment between tokens is read; JSX text is not code.
   const visit = (node: ts.Node) => {
-    read(ts.getLeadingCommentRanges(text, node.getFullStart()));
-    read(ts.getTrailingCommentRanges(text, node.getEnd()));
-    ts.forEachChild(node, visit);
+    if (node.kind === ts.SyntaxKind.JsxText) return;
+    const children = node.getChildren(source);
+    if (children.length === 0) {
+      read(ts.getLeadingCommentRanges(text, node.getFullStart()));
+      // After `>` or `}` of JSX, what follows may be text, not trivia.
+      const jsxEdge =
+        (node.kind === ts.SyntaxKind.GreaterThanToken ||
+          node.kind === ts.SyntaxKind.CloseBraceToken) &&
+        ts.SyntaxKind[node.parent.kind].startsWith("Jsx");
+      if (!jsxEdge) read(ts.getTrailingCommentRanges(text, node.getEnd()));
+    }
+    for (const child of children) visit(child);
   };
   visit(source);
   return found;
@@ -86,6 +99,7 @@ export function againstBaseline(
 }
 
 const baseline: readonly string[] = [
+  "packages/platform/src/workers/worker-gateway.ts: // What the worker's attribution repair must not remake (decision 5, the",
   "packages/adapters/chat/slack/src/slack-session-handler.ts: * The one message of a bound thread's replies taken together (94S-2536):",
   "apps/control-host/src/api/server.ts: // M1 judges unmentioned Slack posts for the record (a1/J5), through the same",
   "apps/web/src/routes/agent-detail/conversations.tsx: * The agent's conversation turns (v1-b/V3), newest first: when, for whom,",
@@ -210,6 +224,20 @@ describe("comment tags", () => {
     ).toEqual([]);
   });
 
+  test("a comment between tokens is read, JSX text is not", () => {
+    const at = (code: string) => taggedCommentLines("apps/web/src/a.tsx", code);
+    expect(at("const a = <div>{/* 94S-1 */}</div>;")).toHaveLength(1);
+    expect(at("const xs = [1, // 94S-1\n 2];")).toHaveLength(1);
+    expect(at("function f() {\n  // 94S-1\n}")).toHaveLength(1);
+    expect(at("const a = <div>/* 94S-1 */</div>;")).toEqual([]);
+  });
+
+  test("a bare design number and a tag inside a word", () => {
+    const at = (code: string) => taggedCommentLines("apps/web/src/a.ts", code);
+    expect(at("// see decision 35\nexport {};")).toHaveLength(1);
+    expect(at("// A94S-123abc and S8-3D\nexport {};")).toEqual([]);
+  });
+
   test("a domain name that looks like a code is not a tag", () => {
     expect(
       taggedCommentLines(
@@ -227,6 +255,11 @@ describe("comment tags", () => {
       "packages/runtime-core/src/a.fixtures.ts",
       "packages/client/src/schema.gen.ts",
       "packages/db/migrations/0001_a.ts",
+      "apps/web/src/testing/a.tsx",
+      "packages/x/src/testing.ts",
+      "packages/testkit/src/a.ts",
+      "packages/x/test-support/a.ts",
+      "packages/ui/src/__fixtures__/gallery.tsx",
       "tests/a.ts",
     ])
       expect(isProductFile(path)).toBe(false);
