@@ -286,6 +286,9 @@ async function reportingContainers() {
       "-q",
       "--filter",
       `label=com.docker.compose.project=${project}`,
+      // Not a `compose run` one-off: a single pass reports nothing.
+      "--filter",
+      "label=com.docker.compose.oneoff=False",
     ])
   )
     .split("\n")
@@ -339,11 +342,12 @@ async function firstAddressReports(): Promise<void> {
       ) {
         return null;
       }
-      const live = (
-        await sql(
-          "select array_to_string(addresses, ',') || ' ' || component || ' ' || floor(extract(epoch from reported_at) * 1000) from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
-        )
-      ).map((row) => {
+      // Through Docker too: a failed read is tried again like a failed look.
+      const rows = await sql(
+        "select array_to_string(addresses, ',') || ' ' || component || ' ' || floor(extract(epoch from reported_at) * 1000) from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
+      ).catch(() => null);
+      if (rows === null) return null;
+      const live = rows.map((row) => {
         const [addresses, component, at] = row.split(" ");
         return {
           component,
