@@ -78,6 +78,22 @@ describe("connectionNetworkCheck", () => {
     expect(asked).toEqual([]);
   });
 
+  test("the installation's hosts are asked again after the endpoint resolves", async () => {
+    // The proxy restarts at a new address while the endpoint is looked up.
+    const lists = [
+      ["egress-proxy", "172.20.0.6"],
+      ["egress-proxy", "172.20.0.6", "172.20.0.9"],
+    ];
+    let calls = 0;
+    const moving = connectionNetworkCheck(
+      async () => lists[Math.min(calls++, 1)] ?? null,
+      resolving({ "rebound.corp": ["172.20.0.9"] }),
+    );
+    expect(await moving("http://rebound.corp:4000/mcp")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+
   test("a name that does not resolve is unreachable", async () => {
     expect(await check("http://unknown.corp:4000")).toEqual({
       problem: "unreachable",

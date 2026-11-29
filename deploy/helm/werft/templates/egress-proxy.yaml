@@ -109,7 +109,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "ap.proxyHost" . }}-pods
+  name: {{ include "ap.proxyPodsHost" . }}
   labels:
     {{- include "ap.labels" (dict "root" . "component" "egress-proxy") | nindent 4 }}
 spec:

@@ -110,6 +110,8 @@ describe("componentHostNames", () => {
   test("compose names every service it defines", async () => {
     const { services, components } = await composeShape();
     expect(services).toContain("egress-proxy");
+    // Written out, never interpolated: no .env or shell value shortens it.
+    expect(components).not.toContain("$");
     expect(
       [
         ...(componentHostNames({ INSTALLATION_COMPONENT_HOSTS: components }) ??
@@ -570,8 +572,9 @@ describe("Werft's own components are never a private upstream", () => {
       "ap-werft-api-internal",
       "ap-werft-api-pods",
       "ap-werft-egress-proxy",
-      "ap-werft-egress-proxy-pods",
+      "ap-werft-proxy-pods",
       "ap-werft-metrics",
+      "ap-werft-metrics-pods",
     ];
     const helm = {
       env: {
@@ -588,8 +591,9 @@ describe("Werft's own components are never a private upstream", () => {
         "ap-werft-api-internal": ["10.96.0.12"],
         "ap-werft-api-pods": ["10.244.1.3", "10.244.2.3"],
         "ap-werft-egress-proxy": ["10.96.0.20"],
-        "ap-werft-egress-proxy-pods": ["10.244.1.6", "fd00:244::6"],
+        "ap-werft-proxy-pods": ["10.244.1.6", "fd00:244::6"],
         "ap-werft-metrics": ["10.96.0.30"],
+        "ap-werft-metrics-pods": ["10.244.3.9"],
         // The Service's full name answers with the same ClusterIP.
         "ap-werft-egress-proxy.werft.svc.cluster.local": ["10.96.0.20"],
       },
@@ -598,11 +602,12 @@ describe("Werft's own components are never a private upstream", () => {
         "http://ap-werft-egress-proxy:3129/mcp",
         "http://AP-WERFT-EGRESS-PROXY.:3129/mcp",
         "http://ap-werft-egress-proxy.werft.svc.cluster.local:3129/mcp",
-        "http://ap-werft-egress-proxy-pods:3128/mcp",
+        "http://ap-werft-proxy-pods:3128/mcp",
         "http://10.96.0.20:3129/mcp",
         "http://10.244.1.6:3129/mcp",
         "http://[fd00:244::6]:3128/mcp",
         "http://ap-werft-metrics:9465/mcp",
+        "http://10.244.3.9:9464/mcp",
         "http://ap-werft-api-pods:3000/mcp",
       ],
     };
@@ -664,7 +669,7 @@ describe("Werft's own components are never a private upstream", () => {
       const { env, answers } = (await shapes())[shape];
       const named: Record<string, string[]> = answers;
       const proxyAddress = named[
-        shape === "compose" ? "egress-proxy" : "ap-werft-egress-proxy-pods"
+        shape === "compose" ? "egress-proxy" : "ap-werft-proxy-pods"
       ]?.[0] as string;
       let rebound = ["10.0.0.5"];
       const base = resolver(withAddresses({ ...answers, ...external }));

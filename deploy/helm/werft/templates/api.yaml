@@ -110,6 +110,7 @@ spec:
               value: {{ .Values.config.checkpoints.gitMemoryMb | quote }}
             {{- include "ap.removedCredentialValues" . }}
             {{- include "ap.previewEnvReserved" . }}
+            {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
             {{- if .Values.preview.enabled }}
             - name: PREVIEW_NAMESPACE
