@@ -202,6 +202,11 @@ function fileScopes(
 ): (file: string) => Scope {
   const scopes = new Map<string, Scope>();
   const exported = new Map<string, Map<string, string>>();
+  // The files whose exports or scope are being worked out, and the lowest
+  // of them a cycle cut back to: a map a cycle cut short above its own file
+  // is not final, so it is not kept.
+  const stack: string[] = [];
+  let cut = Number.POSITIVE_INFINITY;
   const moduleTables = (from: string, specifier: string) => {
     const target = moduleFile(from, specifier, files);
     if (target === schemaFile || target === dbIndex) return tables;
@@ -210,8 +215,15 @@ function fileScopes(
   const exportsOf = (file: string): Exports => {
     const known = exported.get(file);
     if (known) return known;
+    const at = stack.indexOf(file);
+    if (at >= 0) {
+      cut = Math.min(cut, at);
+      return new Map();
+    }
+    const outer = cut;
+    cut = Number.POSITIVE_INFINITY;
+    stack.push(file);
     const out = new Map<string, string>();
-    exported.set(file, out);
     const scope = scopeOf(file);
     for (const statement of scope.source.statements) {
       if (ts.isExportDeclaration(statement)) {
@@ -243,7 +255,14 @@ function fileScopes(
           const table = tableIn(scope, initializer);
           if (ts.isIdentifier(name) && table) out.set(name.text, table);
         }
+      else if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+        const table = tableIn(scope, statement.expression);
+        if (table) out.set("default", table);
+      }
     }
+    stack.pop();
+    if (cut >= stack.length) exported.set(file, out);
+    cut = Math.min(outer, cut);
     return out;
   };
   const scopeOf = (file: string): Scope => {
@@ -262,6 +281,7 @@ function fileScopes(
       loops: new Map(),
     };
     scopes.set(file, scope);
+    stack.push(file);
     const bind = (name: ts.BindingName, from: Exports) => {
       if (ts.isIdentifier(name)) scope.spaces.set(name.text, from);
       else if (ts.isObjectBindingPattern(name))
@@ -282,7 +302,10 @@ function fileScopes(
       )
         continue;
       const from = moduleTables(file, statement.moduleSpecifier.text);
-      const bindings = statement.importClause?.namedBindings;
+      const clause = statement.importClause;
+      const bindings = clause?.namedBindings;
+      const fallback = clause?.name && from?.get("default");
+      if (clause?.name && fallback) scope.bound.set(clause.name.text, fallback);
       if (!from || !bindings) continue;
       if (ts.isNamespaceImport(bindings)) bind(bindings.name, from);
       else
@@ -294,8 +317,14 @@ function fileScopes(
     const collect = (node: ts.Node) => {
       if (ts.isVariableDeclaration(node) && node.initializer) {
         const specifier = dynamicImport(node.initializer);
+        const initializer = unwrap(node.initializer);
+        // A dynamic import, or a name a module was already bound to.
         const from =
-          specifier === undefined ? undefined : moduleTables(file, specifier);
+          specifier !== undefined
+            ? moduleTables(file, specifier)
+            : ts.isIdentifier(initializer)
+              ? scope.spaces.get(initializer.text)
+              : undefined;
         if (from) bind(node.name, from);
         else if (ts.isIdentifier(node.name))
           scope.consts.set(node.name.text, node.initializer);
@@ -310,6 +339,7 @@ function fileScopes(
       ts.forEachChild(node, collect);
     };
     collect(scope.source);
+    stack.pop();
     return scope;
   };
   return scopeOf;
@@ -334,8 +364,23 @@ function tableIn(
       scope.bound.get(node.text) ??
       tableIn(scope, scope.consts.get(node.text), depth + 1)
     );
-  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression))
-    return scope.spaces.get(node.expression.text)?.get(node.name.text);
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+    const space = scope.spaces.get(node.expression.text);
+    if (space) return space.get(node.name.text);
+    // A table kept in an object literal const.
+    const holder = scope.consts.get(node.expression.text);
+    const held =
+      holder && ts.isObjectLiteralExpression(unwrap(holder))
+        ? (unwrap(holder) as ts.ObjectLiteralExpression).properties.find(
+            (property) => property.name?.getText() === node.name.text,
+          )
+        : undefined;
+    if (held && ts.isPropertyAssignment(held))
+      return tableIn(scope, held.initializer, depth + 1);
+    if (held && ts.isShorthandPropertyAssignment(held))
+      return tableIn(scope, held.name, depth + 1);
+    return undefined;
+  }
   if (
     ts.isCallExpression(node) &&
     ts.isIdentifier(node.expression) &&
@@ -343,6 +388,32 @@ function tableIn(
   )
     return tableIn(scope, node.arguments[0], depth + 1);
   return undefined;
+}
+
+/** The elements of a literal list, written out or held in a const. */
+function listIn(
+  scope: Scope,
+  node: ts.Expression,
+): ts.NodeArray<ts.Expression> | undefined {
+  let list = unwrap(node);
+  if (ts.isIdentifier(list)) {
+    const initializer = scope.consts.get(list.text);
+    list = initializer ? unwrap(initializer) : list;
+  }
+  return ts.isArrayLiteralExpression(list) ? list.elements : undefined;
+}
+
+/** Every table an expression can be: one, or each a for-of walks. */
+function tablesIn(scope: Scope, node: ts.Expression | undefined): string[] {
+  const inner = node && unwrap(node);
+  const walked =
+    inner && ts.isIdentifier(inner) && !scope.bound.has(inner.text)
+      ? scope.loops.get(inner.text)
+      : undefined;
+  const list = walked && listIn(scope, walked);
+  if (list) return list.flatMap((element) => tablesIn(scope, element));
+  const table = tableIn(scope, node);
+  return table ? [table] : [];
 }
 
 /**
@@ -370,13 +441,9 @@ function stringsIn(
   if (ts.isIdentifier(node)) {
     const walked = scope.loops.get(node.text);
     if (!walked) return next(scope.consts.get(node.text));
-    let list = unwrap(walked);
-    if (ts.isIdentifier(list)) {
-      const initializer = scope.consts.get(list.text);
-      list = initializer ? unwrap(initializer) : list;
-    }
-    if (!ts.isArrayLiteralExpression(list)) return undefined;
-    const each = list.elements.map((element) => next(element));
+    const list = listIn(scope, walked);
+    if (!list) return undefined;
+    const each = list.map((element) => next(element));
     return each.every((strings) => strings !== undefined)
       ? each.flat()
       : undefined;
@@ -435,6 +502,16 @@ function returnsTemplate(scope: Scope, node: ts.Expression): boolean {
     callee !== undefined &&
     ts.isArrowFunction(callee) &&
     ts.isTemplateLiteral(unwrap(callee.body as ts.Expression))
+  );
+}
+
+function isSqlCall(node: ts.Node, name: string): node is ts.CallExpression {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    ts.isIdentifier(node.expression.expression) &&
+    node.expression.expression.text === "sql" &&
+    node.expression.name.text === name
   );
 }
 
@@ -497,10 +574,8 @@ function fileTableTouches(
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression)
     ) {
-      if (lockedSources.has(node.expression.name.text)) {
-        const table = tableOf(node.arguments[0]);
-        if (table) into.push(table);
-      }
+      if (lockedSources.has(node.expression.name.text))
+        into.push(...tablesIn(scope, node.arguments[0]));
       queried(node.expression.expression, into, depth + 1);
     }
   };
@@ -551,33 +626,79 @@ function fileTableTouches(
       else if (word === unknownWord) touch(unknownTable, writes.has(word));
   };
   // Every spelling of a template: a span is the table it stands for; in a
-  // sql template a sql.raw or sql.identifier span is its text, any other
-  // span a bound value; in a plain template a span is the strings it can
-  // be. A span M5 cannot read where a table name stands is unknownWord;
-  // elsewhere it can only name a column or a value.
-  const templateTexts = (template: ts.TemplateLiteral, tagged: boolean) => {
+  // sql template a fragment span (fragmentTexts) is its texts, any other
+  // span a bound value or a fragment M5 cannot read; in a plain template a
+  // span is the strings it can be. A span M5 cannot read where a table name
+  // stands is unknownWord; elsewhere it names a column, a value or a
+  // fragment with its own FROM, which M5 reads where that fragment stands.
+  const templateTexts = (
+    template: ts.TemplateLiteral,
+    tagged: boolean,
+    depth = 0,
+  ): string[] => {
     if (ts.isNoSubstitutionTemplateLiteral(template)) return [template.text];
+    // A sql template that is one opaque raw span is that SQL entire.
+    const blank = [
+      template.head,
+      ...template.templateSpans.map((s) => s.literal),
+    ].every((part) => part.text.trim() === "");
     const parts: string[][] = [[template.head.text]];
     let before = template.head.text;
     for (const span of template.templateSpans) {
       const table = tableOf(span.expression);
-      const raw = tagged ? rawArgument(scope, span.expression) : undefined;
       const strings = table
         ? [table]
         : tagged
-          ? raw && stringsIn(scope, raw)
+          ? fragmentTexts(span.expression, depth + 1)
           : stringsIn(scope, span.expression);
+      const opaque =
+        (tablePosition.test(before) && !valueFrom.test(before)) ||
+        (tagged && blank && rawArgument(scope, span.expression) !== undefined);
       parts.push(
-        (
-          strings ??
-          (tablePosition.test(before) && !valueFrom.test(before)
-            ? [unknownWord]
-            : ["?"])
-        ).map((text) => ` ${text} `),
+        (strings ?? (opaque ? [unknownWord] : ["?"])).map(
+          (text) => ` ${text} `,
+        ),
         [span.literal.text],
       );
       before = span.literal.text;
     }
+    return product(parts);
+  };
+  // The texts a sql fragment can be: a sql template, sql.raw or
+  // sql.identifier of a value M5 reads, or sql.join of a literal list.
+  const fragmentTexts = (
+    node: ts.Expression,
+    depth = 0,
+  ): string[] | undefined => {
+    if (depth > 8) return undefined;
+    const inner = unwrap(node);
+    if (ts.isIdentifier(inner)) {
+      const initializer = scope.consts.get(inner.text);
+      return initializer ? fragmentTexts(initializer, depth + 1) : undefined;
+    }
+    if (
+      ts.isTaggedTemplateExpression(inner) &&
+      inner.tag.getText(source) === "sql"
+    )
+      return templateTexts(inner.template, true, depth + 1);
+    if (isRawCall(inner)) return stringsIn(scope, inner.arguments[0]);
+    if (isSqlCall(inner, "join")) return joinTexts(inner, depth + 1);
+    return undefined;
+  };
+  const joinTexts = (
+    node: ts.CallExpression,
+    depth: number,
+  ): string[] | undefined => {
+    const [chunks, separator] = node.arguments;
+    const list = chunks && listIn(scope, chunks);
+    if (!list) return undefined;
+    const between = (separator && fragmentTexts(separator, depth)) ?? [""];
+    const parts: string[][] = [];
+    list.forEach((chunk, at) => {
+      if (at > 0) parts.push(between.map((text) => ` ${text} `));
+      const table = tableOf(chunk);
+      parts.push(table ? [table] : (fragmentTexts(chunk, depth) ?? ["?"]));
+    });
     return product(parts);
   };
   const visit = (node: ts.Node) => {
@@ -587,10 +708,8 @@ function fileTableTouches(
     ) {
       const verb = node.expression.name.text;
       const [first, options] = node.arguments;
-      if (verb === "insert" || verb === "update" || verb === "delete") {
-        const table = tableOf(first);
-        if (table) touch(table, true);
-      }
+      if (verb === "insert" || verb === "update" || verb === "delete")
+        for (const table of tablesIn(scope, first)) touch(table, true);
       if (
         verb === "for" &&
         first &&
@@ -610,10 +729,8 @@ function fileTableTouches(
           const value = of.initializer;
           for (const element of ts.isArrayLiteralExpression(value)
             ? value.elements
-            : [value]) {
-            const table = tableOf(element);
-            if (table) locked.push(table);
-          }
+            : [value])
+            locked.push(...tablesIn(scope, element));
         } else queried(node.expression.expression, locked);
         for (const table of locked) touch(table, true);
       }
@@ -638,6 +755,20 @@ function fileTableTouches(
         !returnsTemplate(scope, unwrap(argument))
       )
         touch(unknownTable, false);
+    }
+    if (isSqlCall(node, "join"))
+      for (const text of joinTexts(node, 0) ?? []) readSql(text);
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+      !(
+        ts.isBinaryExpression(node.parent) &&
+        node.parent.operatorToken.kind === ts.SyntaxKind.PlusToken
+      )
+    ) {
+      const texts = stringsIn(scope, node);
+      if (texts?.some((text) => sqlText.test(text)))
+        for (const text of texts) readSql(text);
     }
     if (
       ts.isTaggedTemplateExpression(node) &&
@@ -664,6 +795,8 @@ function fileTableTouches(
       const named =
         ts.isImportSpecifier(parent) ||
         ts.isExportSpecifier(parent) ||
+        ts.isImportClause(parent) ||
+        ts.isBindingElement(parent) ||
         ((ts.isPropertyAccessExpression(parent) ||
           ts.isPropertyAssignment(parent)) &&
           parent.name === node);

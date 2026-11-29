@@ -849,23 +849,64 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/limits/relational.ts":
         "await db.query.agents.findMany();",
+      "packages/db/src/limits/default-table.ts": [
+        'import { sessions } from "../schema.ts";',
+        "export default sessions;",
+      ].join("\n"),
+      "packages/db/src/limits/defaulted.ts": [
+        'import held from "./default-table.ts";',
+        "await db.insert(held).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/unpacked.ts": [
+        'const schema = await import("../schema.ts");',
+        "const { agents: chosen } = schema;",
+        "await db.delete(chosen);",
+      ].join("\n"),
+      // A cycle of export * does not leave a map short for the file read later.
+      "packages/db/src/limits/cycle-a.ts": [
+        'export * from "./cycle-b.ts";',
+        'export { sessions } from "../schema.ts";',
+      ].join("\n"),
+      "packages/db/src/limits/cycle-b.ts": 'export * from "./cycle-a.ts";',
+      "packages/db/src/limits/cycled.ts": [
+        'import { sessions as first } from "./cycle-a.ts";',
+        'import { sessions as second } from "./cycle-b.ts";',
+        "await db.update(second).set({});",
+      ].join("\n"),
+      "packages/db/src/limits/held.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        "const kept = { s: sessions };",
+        "await db.insert(kept.s).values({});",
+        "for (const t of [agents]) await db.delete(t);",
+      ].join("\n"),
     };
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
+        "packages/db/src/limits/cycled.ts -> sessions",
+        "packages/db/src/limits/defaulted.ts -> sessions",
         "packages/db/src/limits/dynamic.ts -> sessions",
+        "packages/db/src/limits/held.ts -> agents",
+        "packages/db/src/limits/held.ts -> sessions",
         "packages/db/src/limits/indexed.ts -> sessions",
         "packages/db/src/limits/package.ts -> agents",
         "packages/db/src/limits/reexported.ts -> sessions",
         "packages/db/src/limits/star.ts -> sessions",
+        "packages/db/src/limits/unpacked.ts -> agents",
       ],
       reads: [
+        "packages/db/src/limits/cycled.ts -> sessions",
+        "packages/db/src/limits/default-table.ts -> sessions",
+        "packages/db/src/limits/defaulted.ts -> sessions",
         "packages/db/src/limits/dynamic.ts -> agents",
         "packages/db/src/limits/dynamic.ts -> sessions",
+        "packages/db/src/limits/held.ts -> agents",
+        "packages/db/src/limits/held.ts -> sessions",
         "packages/db/src/limits/indexed.ts -> sessions",
         "packages/db/src/limits/package.ts -> agents",
         "packages/db/src/limits/reexported.ts -> sessions",
         "packages/db/src/limits/relational.ts -> agents",
         "packages/db/src/limits/star.ts -> sessions",
+        "packages/db/src/limits/unpacked.ts -> agents",
       ],
     });
   });
@@ -908,10 +949,27 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/sessions/rows.ts":
         "export const wipe = (t: unknown) => db.execute(sql`DELETE FROM ${t}`);",
+      "packages/db/src/limits/joined.ts":
+        'await db.execute(sql.join([sql`DELETE FROM`, sql.identifier("sessions")], sql` `));',
+      "packages/db/src/limits/nested.ts": [
+        "const t = sql`agents`;",
+        "await db.execute(sql`DELETE FROM ${t}`);",
+      ].join("\n"),
+      "packages/db/src/limits/plus.ts": [
+        'const text = "DELETE " + "FROM sessions";',
+        "await db.execute(text);",
+      ].join("\n"),
+      "packages/db/src/limits/whole.ts": [
+        "const q = sql.raw(input);",
+        "await db.execute(sql`${q}`);",
+      ].join("\n"),
     };
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
         "packages/db/src/limits/identifier.ts -> sessions",
+        "packages/db/src/limits/joined.ts -> sessions",
+        "packages/db/src/limits/nested.ts -> agents",
+        "packages/db/src/limits/plus.ts -> sessions",
         "packages/db/src/limits/raw-const.ts -> sessions",
         `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
         "packages/db/src/limits/walked.ts -> agents",
@@ -922,12 +980,16 @@ describe("module map", () => {
         "packages/db/src/limits/columns.ts -> agents",
         `packages/db/src/limits/identifier.ts -> ${unknownTable}`,
         "packages/db/src/limits/identifier.ts -> sessions",
+        "packages/db/src/limits/joined.ts -> sessions",
+        "packages/db/src/limits/nested.ts -> agents",
         `packages/db/src/limits/opaque.ts -> ${unknownTable}`,
         "packages/db/src/limits/plain.ts -> agents",
+        "packages/db/src/limits/plus.ts -> sessions",
         "packages/db/src/limits/raw-const.ts -> sessions",
         `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
         "packages/db/src/limits/walked.ts -> agents",
         "packages/db/src/limits/walked.ts -> sessions",
+        `packages/db/src/limits/whole.ts -> ${unknownTable}`,
         `packages/db/src/sessions/rows.ts -> ${unknownTable}`,
         `packages/db/src/sql-text.ts -> ${unknownTable}`,
         "packages/db/src/sql-text.ts -> agents",
