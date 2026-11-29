@@ -2855,7 +2855,10 @@ const SHELL_VALUE_OPTIONS = ["--rcfile", "--init-file"];
 
 /** A shell reads its script from its input: piped, or given no script file. */
 function readsInput(piped: boolean, words: readonly string[]): boolean {
-  if (piped || words.some((word) => /^-[A-Za-z]*s[A-Za-z]*$/.test(word))) {
+  if (
+    piped ||
+    words.some((word) => /^-[A-Za-z]+$/.test(word) && word.includes("s"))
+  ) {
     return true;
   }
   for (let at = 1; at < words.length; at++) {
