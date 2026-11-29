@@ -47,6 +47,31 @@ export function isProductFile(path: string): boolean {
   );
 }
 
+/** Whether JSX text, not trivia, may follow the token: the `>` or `}` of a JSX child position. */
+function textMayFollow(node: ts.Node): boolean {
+  if (
+    node.kind !== ts.SyntaxKind.GreaterThanToken &&
+    node.kind !== ts.SyntaxKind.CloseBraceToken
+  )
+    return false;
+  const { parent } = node;
+  if (
+    parent.kind === ts.SyntaxKind.JsxOpeningElement ||
+    parent.kind === ts.SyntaxKind.JsxOpeningFragment
+  )
+    return true;
+  const inChildren =
+    parent.parent?.kind === ts.SyntaxKind.JsxElement ||
+    parent.parent?.kind === ts.SyntaxKind.JsxFragment;
+  return (
+    inChildren &&
+    (parent.kind === ts.SyntaxKind.JsxExpression ||
+      parent.kind === ts.SyntaxKind.JsxSelfClosingElement ||
+      parent.kind === ts.SyntaxKind.JsxClosingElement ||
+      parent.kind === ts.SyntaxKind.JsxClosingFragment)
+  );
+}
+
 /** The lines of `text`'s comments that carry a tag, as "<path>: <trimmed line>". */
 export function taggedCommentLines(path: string, text: string): string[] {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
@@ -67,11 +92,8 @@ export function taggedCommentLines(path: string, text: string): string[] {
     if (children.length === 0) {
       read(ts.getLeadingCommentRanges(text, node.getFullStart()));
       // After `>` or `}` of JSX, what follows may be text, not trivia.
-      const jsxEdge =
-        (node.kind === ts.SyntaxKind.GreaterThanToken ||
-          node.kind === ts.SyntaxKind.CloseBraceToken) &&
-        ts.SyntaxKind[node.parent.kind].startsWith("Jsx");
-      if (!jsxEdge) read(ts.getTrailingCommentRanges(text, node.getEnd()));
+      if (!textMayFollow(node))
+        read(ts.getTrailingCommentRanges(text, node.getEnd()));
     }
     for (const child of children) visit(child);
   };
@@ -230,6 +252,8 @@ describe("comment tags", () => {
     expect(at("const xs = [1, // 94S-1\n 2];")).toHaveLength(1);
     expect(at("function f() {\n  // 94S-1\n}")).toHaveLength(1);
     expect(at("const a = <div>/* 94S-1 */</div>;")).toEqual([]);
+    expect(at("const a = <X /> /* 94S-1 */;")).toHaveLength(1);
+    expect(at("const a = <div><X />/* 94S-1 */</div>;")).toEqual([]);
   });
 
   test("a bare design number and a tag inside a word", () => {
