@@ -62,6 +62,13 @@ export type StoppedWork = {
   revision: number;
   /** Which stop this is: a session stopped again after a resume is in another. */
   episode: string;
+  /** The number of its last turn: none is made while it is stopped. */
+  turns: number;
+  /**
+   * Whether an emergency stop holds in a Slack channel it works in: nothing
+   * but the stop's own notice is sent there, and no resume is taken.
+   */
+  emergencyStopHolds: boolean;
   /** The language its release fixes for its answers; null when it fixes none. */
   language: UserLocale | null;
 };
@@ -82,16 +89,29 @@ export interface BoundReplyStore {
   /** The session's work when it is stopped or paused; null for any other. */
   stoppedWork(sessionId: string): Promise<StoppedWork | null>;
   /**
-   * Where the replies a stop left unheard begin, for the first turn a
-   * resumed session takes from its thread: the earliest `heldFromTs` of the
-   * thread lines said in the stops since the session's last turn, by the
-   * outbox keys `keysOf` gives each stop. Null when no resume followed, a
-   * turn was made since, or no line was said.
+   * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
+   * where the replies the stop leaves unheard begin: `ts`, when the row has
+   * none or a later one, and the session's last turn then (`turns`). Nothing
+   * when the line has no row.
    */
-  heldSince(
-    sessionId: string,
-    keysOf: (episode: string) => string[],
-  ): Promise<string | null>;
+  holdFrom(hold: {
+    sessionId: string;
+    dedupeKey: string;
+    ts: string;
+    turns: number;
+  }): Promise<void>;
+  /**
+   * Where the replies the session's stops left unheard begin, for the next
+   * turn it takes from its thread: the earliest mark (`holdFrom`) of the
+   * lines said since its last turn. Null when no line was marked, or a turn
+   * was made since.
+   */
+  heldSince(sessionId: string): Promise<string | null>;
+  /** Those of the channel's posts that have a delete mark, Slack's or an admin's. */
+  deletedPosts(
+    place: { workspaceId: string; teamId: string; channelId: string },
+    tss: readonly string[],
+  ): Promise<string[]>;
   /**
    * Whether the post was held for its work's (`m1_to_task`) judgment: it
    * keeps that grade though the work closed while it waited.

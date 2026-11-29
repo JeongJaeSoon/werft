@@ -6,19 +6,12 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionResponseLanguage } from "./response-language.ts";
-import { RESUME } from "./resume-control.ts";
 
-/**
- * The admissions a session's work is stopped in: open work (decision 35)
- * that takes no input until it is resumed.
- */
 type PauseReason = (typeof PAUSE_REASON_VALUES)[number];
 
-const STOPPED = sql`('stopping', 'stopped', 'pausing', 'paused')`;
-
-/** A status event that says the session takes input again (alias `e`). */
-const leftStop = sql`e.type = 'status'
-  AND e.payload->>'admission_state' IN ('active', 'resuming')`;
+/** The number of the session's last turn (alias `s`); 0 before its first. */
+const lastTurn = sql`(
+  SELECT coalesce(max(t.sequence), 0) FROM turns t WHERE t.session_id = s.id)`;
 
 export type StoppedWork = {
   admission: "stopping" | "stopped" | "pausing" | "paused";
@@ -27,11 +20,13 @@ export type StoppedWork = {
   /** What a resume of it is asked against. */
   revision: number;
   /**
-   * Which stop this is: the last status event that said the session takes
-   * input ("0" when none did). Every resume writes one, so a session stopped
-   * again is in another.
+   * Which stop this is: the id of the last status event that carried the
+   * admission `active` or `resuming` ("0" when none did). A resume writes
+   * one, so a session stopped again is in another.
    */
   episode: string;
+  /** The number of its last turn: none is made while it is stopped. */
+  turns: number;
   /** The response language its release fixes; null when it follows the user. */
   language: (typeof RESPONSE_LANGUAGE_VALUES)[number] | null;
 };
@@ -52,13 +47,16 @@ export async function stoppedWork(
     pause_reason: PauseReason | null;
     revision: number;
     episode: string | null;
+    turns: number;
   }>(
     await db.execute(sql`
       SELECT s.admission_state, s.pause_reason, s.revision,
-        CASE WHEN s.admission_state IN ${STOPPED}
+        ${lastTurn}::int AS turns,
+        CASE WHEN s.admission_state IN ('stopping', 'stopped', 'pausing', 'paused')
           AND s.source_deleted_at IS NULL THEN (
           SELECT coalesce(max(e.id), 0)::text FROM events e
-          WHERE e.session_id = s.id AND ${leftStop}) END AS episode
+          WHERE e.session_id = s.id AND e.type = 'status'
+            AND e.payload->>'admission_state' IN ('active', 'resuming')) END AS episode
       FROM sessions s WHERE s.id = ${sessionId}::uuid`),
   );
   if (row === undefined || row.episode === null) return null;
@@ -67,42 +65,20 @@ export async function stoppedWork(
     pauseReason: row.pause_reason,
     revision: row.revision,
     episode: row.episode,
+    turns: row.turns,
     language: await sessionResponseLanguage(db, sessionId),
   };
 }
 
-/**
- * The stops (`StoppedWork.episode`) a session came out of since its last
- * turn was made: a resume was asked since, and no turn followed it. None for
- * any other session. The resume is looked for first, by the owner's index
- * from the last turn on, so a session never stopped reads no events.
- */
-export async function stopsSinceLastTurn(
+/** The number of the session's last turn; 0 before its first, and for none. */
+export async function lastTurnOf(
   db: Database,
   sessionId: string,
-): Promise<string[]> {
-  const last = sql`(
-    SELECT s.id, s.owner_id, coalesce(
-      (SELECT max(t.created_at) FROM turns t WHERE t.session_id = s.id),
-      s.created_at) AS at
-    FROM sessions s WHERE s.id = ${sessionId}::uuid) last`;
-  const resumed = rowsOf(
+): Promise<number> {
+  const [row] = rowsOf<{ turns: number }>(
     await db.execute(sql`
-      SELECT 1 FROM ${last} JOIN receipts r
-        ON r.owner_id = last.owner_id::text AND r.created_at > last.at
-      WHERE r.operation = ${RESUME} AND r.status <> 'failed'
-        AND r.target_ref->>'session_id' = last.id::text
-      LIMIT 1`),
+      SELECT ${lastTurn}::int AS turns
+      FROM sessions s WHERE s.id = ${sessionId}::uuid`),
   );
-  if (resumed.length === 0) return [];
-  return rowsOf<{ episode: string }>(
-    await db.execute(sql`
-      SELECT DISTINCT coalesce((
-        SELECT max(e.id) FROM events e
-        WHERE e.session_id = last.id AND ${leftStop} AND e.id < stop.id
-      ), 0)::text AS episode
-      FROM ${last} JOIN events stop ON stop.session_id = last.id
-      WHERE stop.type = 'status' AND stop.created_at > last.at
-        AND stop.payload->>'admission_state' IN ${STOPPED}`),
-  ).map((row) => row.episode);
+  return row?.turns ?? 0;
 }

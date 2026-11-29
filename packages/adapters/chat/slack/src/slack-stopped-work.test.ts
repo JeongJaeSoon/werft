@@ -13,21 +13,39 @@ describe("what a post in the thread of stopped or paused work comes to, every ca
   const cases = (["stopping", "stopped", "pausing", "paused"] as const).flatMap(
     (admission) =>
       [true, false].flatMap((called) =>
-        [true, false].map((fromBot) => ({ admission, called, fromBot })),
+        [true, false].flatMap((fromBot) =>
+          [true, false].map((emergencyStopHolds) => ({
+            admission,
+            called,
+            fromBot,
+            emergencyStopHolds,
+          })),
+        ),
       ),
   );
 
-  test("a resume is asked only for a person's call of stopped work: nothing else can open the session again", () => {
-    expect(cases).toHaveLength(16);
+  test("a resume is asked only for a person's call of stopped work with no emergency stop holding: nothing else can open the session again", () => {
+    expect(cases).toHaveLength(32);
     for (const post of cases) {
       expect(stoppedWorkHandling(post) === "resume").toBe(
-        post.admission === "stopped" && post.called && !post.fromBot,
+        post.admission === "stopped" &&
+          post.called &&
+          !post.fromBot &&
+          !post.emergencyStopHolds,
       );
     }
   });
 
+  test("while an emergency stop holds nothing is said and nothing resumed, whoever writes", () => {
+    for (const post of cases.filter((post) => post.emergencyStopHolds)) {
+      expect(stoppedWorkHandling(post)).toBe("nothing");
+    }
+  });
+
   test("a person's unmentioned reply has the thread told, whatever stopped the work; their call is answered to them alone when it resumes nothing", () => {
-    for (const post of cases.filter((post) => !post.fromBot)) {
+    for (const post of cases.filter(
+      (post) => !post.fromBot && !post.emergencyStopHolds,
+    )) {
       expect(stoppedWorkHandling(post)).toBe(
         !post.called
           ? "tell_thread"

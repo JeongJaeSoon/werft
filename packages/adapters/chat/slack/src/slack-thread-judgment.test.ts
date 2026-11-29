@@ -125,6 +125,8 @@ async function receive(options: {
     boundReplies: {
       stoppedWork: async () => options.stopped ?? null,
       heldSince: async () => null,
+      holdFrom: async () => undefined,
+      deletedPosts: async () => [],
       heldForWork: async () => options.held ?? false,
       answeredUnasked: async () => false,
       takenByTurn: async () => false,
@@ -455,7 +457,7 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
   });
 
   for (const admission of ["stopped", "paused"] as const) {
-    test(`work ${admission}: M1 is asked of no reply, and the current path tells its thread (94S-2520)`, async () => {
+    test(`work ${admission}: M1 is asked of no reply, which goes the current path (94S-2520)`, async () => {
       await expect(
         receive({
           rollout: "on",
@@ -468,6 +470,8 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
             pauseReason: null,
             revision: 3,
             episode: "0",
+            turns: 1,
+            emergencyStopHolds: false,
             language: null,
           },
         }),

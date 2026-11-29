@@ -76,7 +76,7 @@
       "unknownPriceTokens": "Usage of models with no known price has reached this month's limit. It lifts on the 1st of next month (UTC).",
       "workPaused": "This task is paused. It continues once it's resumed from its session on the web. A mention won't resume it.",
       "workPausedAwaitingInput": "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
-      "workPausedEmergencyStop": "An admin stopped the agent in this channel, so this task is paused too. It continues once the channel is turned on again. A mention won't resume it.",
+      "workPausedEmergencyStop": "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
       "workStarted": "Started working on this",
       "workStopped": "This task is stopped. To continue, mention me or resume it on the web."
     },
@@ -156,7 +156,7 @@
       "unknownPriceTokens": "単価が分からないモデルの使用量が今月の上限に達しました。来月1日（UTC）に解除されます。",
       "workPaused": "この作業は一時停止しています。Webのセッションで再開すると続きます。メンションでは再開できません。",
       "workPausedAwaitingInput": "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
-      "workPausedEmergencyStop": "管理者がこのチャンネルのエージェントを停止したため、この作業も一時停止しています。チャンネルをもう一度オンにすると続きます。メンションでは再開できません。",
+      "workPausedEmergencyStop": "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
       "workStarted": "作業を始めました",
       "workStopped": "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。"
     },
@@ -236,7 +236,7 @@
       "unknownPriceTokens": "단가를 모르는 모델 사용량이 이번 달 상한에 닿았어요. 다음 달 1일(UTC)에 풀려요.",
       "workPaused": "이 작업은 일시 정지되어 있어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
       "workPausedAwaitingInput": "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
-      "workPausedEmergencyStop": "관리자가 이 채널의 에이전트를 멈춰서 이 작업도 일시 정지됐어요. 채널을 다시 켜야 이어져요. 멘션으로는 풀리지 않아요.",
+      "workPausedEmergencyStop": "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
       "workStarted": "작업을 시작했어요",
       "workStopped": "이 작업은 멈춰 있어요. 이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요."
     }

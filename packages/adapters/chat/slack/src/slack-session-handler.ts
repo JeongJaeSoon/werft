@@ -202,28 +202,31 @@ export function stoppedWorkHandling(post: {
   /** A mention of the agent, or a DM. */
   called: boolean;
   fromBot: boolean;
+  emergencyStopHolds: boolean;
 }): StoppedWorkHandling {
-  // A bot reads no line and resumes nothing.
-  if (post.fromBot) return "nothing";
+  // A bot reads no line and resumes nothing. While an emergency stop holds
+  // nothing but its own notice is sent and no resume is taken: no line is
+  // enqueued, so the thread's is still unsaid once the channel is on again.
+  if (post.fromBot || post.emergencyStopHolds) return "nothing";
   if (!post.called) return "tell_thread";
   // Only work a person stopped comes back by a mention: a pause is lifted
   // where it says, and work still stopping has nothing to resume yet.
   return post.admission === "stopped" ? "resume" : "tell_alone";
 }
 
-/** A stop and a pause each say their line once in one stop of the work. */
-const STOPPED_WORK_KINDS = ["stopped", "paused"] as const;
-
-/** The thread line's once-key: one line a stop (`episode`) for its kind. */
+/**
+ * The thread line's once-key: one line a stop (`episode`) for its kind, so a
+ * stop and a pause in one episode each have theirs.
+ */
 function stoppedWorkLineKey(
   place: { installationId: string; surfaceRef: string; sessionId: string },
   episode: string,
-  kind: (typeof STOPPED_WORK_KINDS)[number],
+  kind: "stopped" | "paused",
 ): string {
   return `${place.installationId}:${place.surfaceRef}:stopped_work:${place.sessionId}:${episode}:${kind}`;
 }
 
-/** At most this many replies a stop left unheard go with the turn after it. */
+/** At most this many posts are read for the replies a stop left unheard. */
 export const SLACK_HELD_REPLY_MAX = 50;
 
 /** Tells the turn's model the replies written while its work was stopped are no request. */
@@ -943,8 +946,8 @@ export function createSlackSessionHandler(
       const waitMs = deps.taskReplyWaitMs ?? SLACK_TASK_REPLY_WAIT_MS;
       // A wait of none: work going on takes its replies as before.
       if (work === "open" && waitMs === 0 && !held) return "current_path";
-      // Work stopped or paused takes no reply, so M1 is asked of none: the
-      // current path tells its thread so (94S-2520).
+      // Work stopped or paused takes no reply, so M1 is asked of none not
+      // held already: the current path ends it (94S-2520).
       if (
         work === "open" &&
         !held &&
@@ -1757,9 +1760,10 @@ export function createSlackSessionHandler(
 
     /**
      * A mention of stopped work by someone who may control its session
-     * resumes it, as a closed work's mention opens work again (94S-2520): the
-     * session's own resume judges the right and the state. False when it does
-     * not: no right, or nothing a resume can bring back.
+     * resumes it (94S-2520): the session's own resume judges the right and
+     * the state. True once the resume is accepted; the mention's turn is
+     * another transaction after it, and may still be refused or put off.
+     * False when the resume is refused: no right, or nothing to restore.
      */
     const resumeStopped = async (
       caller: Caller,
@@ -1773,7 +1777,9 @@ export function createSlackSessionHandler(
       }
       await stopIfLeft();
       try {
-        // Keyed by the post: its other event and every retry are one resume.
+        // Keyed by the post: its other event and a retry ask the same resume
+        // again. Once the work is stopped again its revision differs, so the
+        // key refuses (IDEMPOTENCY_CONFLICT) and one post resumes once.
         await deps.sessions.resumeSession(caller, sessionId, {
           idempotencyKey: `slack-resume:${claim.teamId}:${event.channel}:${event.ts}`,
           body: { expected_revision: stopped.revision },
@@ -1805,11 +1811,12 @@ export function createSlackSessionHandler(
 
     /**
      * A post in the thread of work that is stopped or paused (94S-2520): no
-     * turn is made of it. An unmentioned reply has its thread told, once a
-     * stop; whoever calls the agent is told alone, each time, unless the work
-     * is stopped and they may control it: then the call resumes it (`resume`)
-     * and goes on as its turn. Whatever is unsure ends told, with no turn.
-     * True when the post ends here.
+     * turn is made of it. An unmentioned reply has a line enqueued for its
+     * thread, once a stop; whoever calls the agent has one enqueued for them
+     * alone, each time, unless the work is stopped and they may control it:
+     * then the call resumes it (`resume`) and goes on to ask for its turn.
+     * Nothing is enqueued for a bot, while an emergency stop holds, or for a
+     * mention Slack deleted. True when the post ends here.
      */
     const stoppedWorkEnds = async (
       caller: Caller,
@@ -1835,14 +1842,22 @@ export function createSlackSessionHandler(
             admission: stopped.admission,
             called,
             fromBot,
+            emergencyStopHolds: stopped.emergencyStopHolds,
           });
       if (handling === "nothing") return true;
-      if (
-        handling === "resume" &&
-        resume &&
-        (await resumeStopped(caller, sessionId, stopped))
-      ) {
-        return false;
+      if (handling === "resume" && resume) {
+        // A mention deleted before it was looked at resumes nothing, as its
+        // turn would be refused: nothing is said of it.
+        const deleted = await deps.boundReplies.deletedPosts(
+          {
+            workspaceId: agent.workspaceId,
+            teamId: claim.teamId,
+            channelId: event.channel,
+          },
+          [event.ts],
+        );
+        if (deleted.length > 0) return true;
+        if (await resumeStopped(caller, sessionId, stopped)) return false;
       }
       const line = {
         workspaceId: agent.workspaceId,
@@ -1864,38 +1879,46 @@ export function createSlackSessionHandler(
         });
         return true;
       }
+      const onceKey = stoppedWorkLineKey(
+        { installationId: agent.installationId, surfaceRef, sessionId },
+        stopped.episode,
+        stopped.admission === "stopped" || stopped.admission === "stopping"
+          ? "stopped"
+          : "paused",
+      );
       await deps.notices.recordInThread({
         ...line,
         sessionId,
         sessionLinkId: link.id,
-        onceKey: stoppedWorkLineKey(
-          { installationId: agent.installationId, surfaceRef, sessionId },
-          stopped.episode,
-          stopped.admission === "stopped" || stopped.admission === "stopping"
-            ? "stopped"
-            : "paused",
-        ),
+        onceKey,
         readerSlackUserId: event.user,
-        // Where the replies this stop leaves unheard begin: the first of
-        // the posts this one goes with, or itself.
-        heldFromTs: (batch?.posts ?? [])
+      });
+      // Where the replies this stop leaves unheard begin: the earliest of
+      // the posts this one goes with, or itself. A reply looked at after a
+      // later one moves the mark back.
+      await deps.boundReplies.holdFrom({
+        sessionId,
+        dedupeKey: slackThreadNoticeDedupeKey(onceKey),
+        ts: (batch?.posts ?? [])
           .map((post) => post.ts)
           .reduce(
             (first, ts) => (slackTsBefore(ts, first) ? ts : first),
             event.ts,
           ),
+        turns: stopped.turns,
       });
       return true;
     };
 
     /**
-     * The replies a stop left unheard, for the first turn its work takes from
-     * the thread once resumed (94S-2520): a person's unmentioned replies the
-     * agent may hear, from the one the stop's line was first said for up to
-     * this post, oldest first. Read from Slack again, so one deleted or edited
-     * since is read as it is now, and none is kept meanwhile. None when no
-     * stop came before this turn, or Slack would not give them: the turn goes
-     * on without.
+     * The replies the work's stops left unheard, for the next turn it takes
+     * from the thread (94S-2520): a person's unmentioned replies the agent
+     * may hear, from the earliest the lines said since its last turn were
+     * marked with (`holdFrom`) up to this post, oldest first, of at most
+     * SLACK_HELD_REPLY_MAX posts read. Read from Slack as they are now: one
+     * deleted there is not among them, and one edited reads as edited. None
+     * for a DM or a bot's post, when no line was marked since the last turn,
+     * or when Slack would not give them: the turn goes on without.
      */
     const heldReplies = async (
       sessionId: string,
@@ -1903,17 +1926,7 @@ export function createSlackSessionHandler(
       approvedAt: Date | null,
     ): Promise<{ ts: string; body: string; slackUserId: string }[]> => {
       if (fromBot || dm) return [];
-      const from = await deps.boundReplies.heldSince(sessionId, (episode) =>
-        STOPPED_WORK_KINDS.map((kind) =>
-          slackThreadNoticeDedupeKey(
-            stoppedWorkLineKey(
-              { installationId: agent.installationId, surfaceRef, sessionId },
-              episode,
-              kind,
-            ),
-          ),
-        ),
-      );
+      const from = await deps.boundReplies.heldSince(sessionId);
       if (from === null) return [];
       let posts: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
       try {
@@ -1933,10 +1946,7 @@ export function createSlackSessionHandler(
         return [];
       }
       const own = new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]);
-      const heard = new Map<string, boolean>();
-      const held: { ts: string; body: string; slackUserId: string }[] = [];
-      for (const post of posts) {
-        if (held.length >= SLACK_HELD_REPLY_MAX) break;
+      const written = posts.flatMap((post) => {
         if (
           post.ts === threadTs ||
           own.has(post.ts) ||
@@ -1950,37 +1960,56 @@ export function createSlackSessionHandler(
           new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(post.text) ||
           (approvedAt !== null && Number(post.ts) * 1000 < approvedAt.getTime())
         ) {
-          continue;
+          return [];
         }
         const body = unescapeSlackText(post.text);
-        if (!messageTextSchema.safeParse(body).success || isStopRequest(body)) {
-          continue;
-        }
-        let may = heard.get(post.user);
+        return messageTextSchema.safeParse(body).success && !isStopRequest(body)
+          ? [{ ts: post.ts, body, slackUserId: post.user }]
+          : [];
+      });
+      // One with a delete mark Slack still gives (an admin's delete) is left
+      // out here: the turn's transaction would refuse it each time.
+      const deleted = new Set(
+        await deps.boundReplies.deletedPosts(
+          {
+            workspaceId: agent.workspaceId,
+            teamId: claim.teamId,
+            channelId: event.channel,
+          },
+          written.map((post) => post.ts),
+        ),
+      );
+      const heard = new Map<string, boolean>();
+      const held: typeof written = [];
+      for (const post of written) {
+        if (deleted.has(post.ts)) continue;
+        let may = heard.get(post.slackUserId);
         if (may === undefined) {
           may =
             (await deps.audience.unheardReason({
               agentId: agent.agentId,
               teamId: claim.teamId,
               channelId: event.channel,
-              slackUserId: post.user,
+              slackUserId: post.slackUserId,
               botToken,
             })) === null;
-          heard.set(post.user, may);
+          heard.set(post.slackUserId, may);
         }
         if (!may) continue;
-        // A turn's already: the session read it then.
+        const place = {
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          ts: post.ts,
+        };
+        // A turn's already, or answered by an unasked turn: read then.
         if (
-          await deps.boundReplies.takenByTurn({
-            agentId: agent.agentId,
-            teamId: claim.teamId,
-            channelId: event.channel,
-            ts: post.ts,
-          })
+          (await deps.boundReplies.takenByTurn(place)) ||
+          (await deps.boundReplies.answeredUnasked(place))
         ) {
           continue;
         }
-        held.push({ ts: post.ts, body, slackUserId: post.user });
+        held.push(post);
       }
       return held;
     };
@@ -2601,8 +2630,8 @@ export function createSlackSessionHandler(
     ) {
       await waitOutClosedWork(found, sessionId);
     }
-    // Work stopped or paused: told, with no turn, unless this mention may
-    // resume it (94S-2520).
+    // Work stopped or paused: no turn, and a line enqueued, unless this
+    // mention resumes it and goes on to ask for its turn (94S-2520).
     if (
       found !== null &&
       sessionId !== null &&
@@ -2611,6 +2640,12 @@ export function createSlackSessionHandler(
     ) {
       return;
     }
+    // Read from Slack before the lease is renewed for the turn, so the slow
+    // read is not what the turn's write follows.
+    const unheard =
+      found !== null && sessionId !== null && found.openedByTs !== event.ts
+        ? await heldReplies(sessionId, botToken, allowedOn?.approvedAt ?? null)
+        : [];
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,
       channel_id: event.channel,
@@ -2732,11 +2767,8 @@ export function createSlackSessionHandler(
           },
         );
       } else {
-        const held = await heldReplies(
-          link.sessionId,
-          botToken,
-          allowedOn?.approvedAt ?? null,
-        );
+        // Read for the session this thread was found with: none for another.
+        const held = link.sessionId === sessionId ? unheard : [];
         const sent = withHeldReplies(message, held);
         const taken = batch === undefined ? {} : carriedInput(batch);
         await deps.sessions.appendMessage(caller, link.sessionId, {
@@ -2808,6 +2840,22 @@ export function createSlackSessionHandler(
       if (error.code === "IDEMPOTENCY_CONFLICT" && carried !== undefined) {
         throw new CarriedInboundChanged(
           `the Slack post leading a turn was taken alone: ${event.ts}`,
+        );
+      }
+      // The post's turn was taken under the same key with other replies
+      // beside it (a pass back after its lease read Slack at another time):
+      // looked at again, it is found taken, not told it failed.
+      if (
+        error.code === "IDEMPOTENCY_CONFLICT" &&
+        link.sessionId !== null &&
+        (await deps.sessionLinks.slackTurn(link.sessionId, {
+          teamId: claim.teamId,
+          channelId: event.channel,
+          ts: event.ts,
+        })) !== null
+      ) {
+        throw new CarriedInboundChanged(
+          `the Slack post has its turn already: ${event.ts}`,
         );
       }
       // A reply behind the claim's own that led its turn, deleted since it

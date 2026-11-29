@@ -31,9 +31,9 @@ export type {
 export { recordEvent, recordStatus } from "./session-events.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
 export {
+  lastTurnOf,
   type StoppedWork,
   stoppedWork,
-  stopsSinceLastTurn,
 } from "./stopped-work.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";

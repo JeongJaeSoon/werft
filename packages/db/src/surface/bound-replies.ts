@@ -20,8 +20,9 @@ import {
   threadWorkSession,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { CLOSE, stoppedWork, stopsSinceLastTurn } from "../sessions/index.ts";
+import { CLOSE, lastTurnOf, stoppedWork } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
@@ -106,24 +107,58 @@ export function createPostgresBoundReplyStore(
       return sessionWorkClosed(session?.admission_state) ? "closed" : "open";
     },
 
-    stoppedWork: (sessionId) => stoppedWork(db, sessionId),
+    async stoppedWork(sessionId) {
+      const stopped = await stoppedWork(db, sessionId);
+      if (stopped === null) return null;
+      return {
+        ...stopped,
+        emergencyStopHolds: await emergencyStopHolds(db, sessionId),
+      };
+    },
 
-    async heldSince(sessionId, keysOf) {
-      const keys = (await stopsSinceLastTurn(db, sessionId)).flatMap(keysOf);
-      if (keys.length === 0) return null;
-      // By the outbox's key index; a Slack ts orders as the number it reads as.
-      const [first] = rowsOf<{ ts: string }>(
+    async holdFrom(hold) {
+      // The line's row, by the outbox's key index. A Slack ts orders as the
+      // number it reads as.
+      await db.execute(sql`
+        UPDATE slack_outbox SET body = body || jsonb_build_object(
+          'held_from_ts', ${hold.ts}::text, 'held_turns', ${hold.turns}::int)
+        WHERE dedupe_key = ${hold.dedupeKey}
+          AND session_id = ${hold.sessionId}::uuid
+          AND (body->>'held_from_ts' IS NULL
+            OR (body->>'held_from_ts')::numeric > ${hold.ts}::numeric)`);
+    },
+
+    async heldSince(sessionId) {
+      // By the outbox's session index; a session never stopped has no such
+      // row, and its turns are not read.
+      const lines = rowsOf<{ ts: string; turns: number }>(
         await db.execute(sql`
-          SELECT o.body->>'held_from_ts' AS ts FROM slack_outbox o
-          WHERE o.dedupe_key IN (${sql.join(
-            keys.map((key) => sql`${key}`),
-            sql`, `,
-          )})
-            AND o.session_id = ${sessionId}::uuid
+          SELECT o.body->>'held_from_ts' AS ts,
+            (o.body->>'held_turns')::int AS turns
+          FROM slack_outbox o
+          WHERE o.session_id = ${sessionId}::uuid
+            AND o.kind = 'failure_notice'
             AND o.body->>'held_from_ts' IS NOT NULL
-          ORDER BY (o.body->>'held_from_ts')::numeric LIMIT 1`),
+          ORDER BY (o.body->>'held_from_ts')::numeric`),
       );
-      return first?.ts ?? null;
+      if (lines.length === 0) return null;
+      const last = await lastTurnOf(db, sessionId);
+      return lines.find((line) => line.turns === last)?.ts ?? null;
+    },
+
+    async deletedPosts(place, tss) {
+      if (tss.length === 0) return [];
+      return rowsOf<{ ts: string }>(
+        await db.execute(sql`
+          SELECT ts FROM deleted_sources
+          WHERE workspace_id = ${place.workspaceId}::uuid
+            AND team_id = ${place.teamId}
+            AND channel_id = ${place.channelId}
+            AND ts IN (${sql.join(
+              tss.map((ts) => sql`${ts}`),
+              sql`, `,
+            )})`),
+      ).map((row) => row.ts);
     },
 
     async closedWork(sessionId) {

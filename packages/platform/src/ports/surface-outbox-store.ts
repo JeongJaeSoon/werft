@@ -143,10 +143,12 @@ export type SurfaceOutboxBody = {
    */
   requested_by?: string;
   /**
-   * On the thread line of stopped work: the ts of the reply it was first
-   * said for, where the replies the stop left unheard begin.
+   * On the thread line of stopped work, marked after it is enqueued
+   * (`BoundReplyStore.holdFrom`): the earliest ts of the replies it was said
+   * for, and the session's last turn then.
    */
   held_from_ts?: string;
+  held_turns?: number;
 };
 
 export type SurfaceOutboxEntry = {
