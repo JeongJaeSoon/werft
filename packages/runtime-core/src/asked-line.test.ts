@@ -1741,6 +1741,83 @@ const WIDE: [string, string, string | null][] = [
   ["a quoted > is text", "echo 'a>b' | cat", null],
   ["a written file stays checked", "run0>.env ls", "a written path"],
   ["a written file behind a plain command", "ls>.env", "a written path"],
+  // A here-string only gives the command its input: the words after it are
+  // read as they are without it, glued to a name or apart.
+  ...[
+    "git<<<x -c core.pager=sh log",
+    "git <<<x -c core.pager=sh log",
+    "git <<< x -c core.pager=sh log",
+    "git 3<<<x -c core.pager=sh log",
+    "ionice git<<<x -c core.pager=sh log",
+    "flock notes/l git <<<x -c core.pager=sh log",
+    'echo "$(git <<<x -c core.pager=sh log)"',
+    "git <<<x\\\n -c core.pager=sh log",
+  ].map((line): [string, string, string] => [line, line, "an ask rule"]),
+  [
+    "git behind a here-string",
+    "setsid git<<<x difftool -x sh",
+    "runs a program",
+  ],
+  ...[
+    "egrep <<<x -r x",
+    "egrep -r <<<x x",
+    "egrep -r x <<<x",
+    "flock run0 egrep <<<x -r x",
+    "ionice -c sudoedit egrep -r <<<x x",
+  ].map((line): [string, string, string] => [line, line, "a tree the line"]),
+  ...["sudo", "sudoedit", "doas", "su", "pkexec", "runuser", "run0"].flatMap(
+    (name): [string, string, string][] =>
+      [
+        `env<<<x -S'${name} ls'`,
+        `env <<<x -S'${name} ls'`,
+        `<<<x env -S'${name} ls'`,
+      ].map((line) => [line, line, "a command run as another user"]),
+  ),
+  [
+    "a here-string before a $ quote",
+    "cat <<<word; $'cd' -",
+    "a place the line",
+  ],
+  // Where the word after a here-string starts is not certain.
+  ...[
+    'git <<<"x" -c core.pager=sh log',
+    "git <<<'a b' -c core.pager=sh log",
+    "git <<<$x -c core.pager=sh log",
+    "git <<<\\x -c core.pager=sh log",
+    "git <<< ; git status",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a here-string whose word",
+  ]),
+  ["a here-string to a plain command", "wc -l <<<x", null],
+  ["a here-string before git push", "git<<<x push", null],
+  ["a quoted here-string is text", "echo 'git <<<\"x\"' | cat", null],
+  // sh ends a command at the `&` of `&>` and runs the words after the target.
+  ...["sudo", "sudoedit", "doas", "su", "pkexec", "runuser", "run0"].map(
+    (name): [string, string, string] => [
+      `${name} after &>`,
+      `ls &>/dev/null ${name} ls`,
+      "a command sh runs after &>",
+    ],
+  ),
+  ...[
+    "ls &>>f sudo ls",
+    "ls &>|f sudo ls",
+    'ls &>"a b" sudo ls',
+    "ls &> /dev/null sudo ls",
+    "ls &>/dev/null egrep -r x",
+    "ls &>/dev/null git status",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a command sh runs after &>",
+  ]),
+  ["&> glued to a name", "ls&>/dev/null sudo ls", "a wrapper the line"],
+  ["&> as the last redirect", "ls &>/dev/null", null],
+  ["&> to a log", "bun run build &> notes/build.log", null],
+  ["&> before a chained git", "ls &>/dev/null && git status", null],
+  ["&> with a tool before it", "git log &>/dev/null", null],
   // What a wrapper runs meets the checks of that command alone as well.
   ["a read outside behind nice", "nice cat ../x", "outside the workspace"],
   [
