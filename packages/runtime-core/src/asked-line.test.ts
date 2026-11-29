@@ -2963,7 +2963,97 @@ const WIDE: [string, string, string | null][] = [
   [
     "a word case after a redirect",
     "egrep $(>/dev/null case a in a) -r x\nesac )",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after function and its name",
+    "egrep $(function f case x in a) :;; esac) -r x",
     "a search of a tree the line does not name",
+  ],
+  [
+    "a case after function and its name before git",
+    "git $(function f case x in a) :;; esac) -c core.pager=sh log",
+    "a part an ask rule names",
+  ],
+  [
+    "a case after coproc and its name",
+    "egrep $(coproc c case x in a) :;; esac) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a case after function in a wrapped script",
+    "sh -c 'egrep $(function f case x in a) :;; esac) -r x'",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a case word after do as an argument",
+    "egrep $(: do case a) -r x; case y in z) : do esac; : do esac;; w) :;; esac",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a case word after if as an argument before git",
+    "git $(: if case a) -c core.pager=sh log; : if esac; function f case y in z) :;; esac",
+    "a part an ask rule names",
+  ],
+  [
+    "a case word after || in a test",
+    "egrep $([[ x || case ]]) -r x; case y in z) [[ x || esac ]]; [[ x || esac ]];; w) :;; esac",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a case word as an argument in a redirect target",
+    "egrep >$(echo a; : do case b) -r x; case y in z) : do esac; : do esac;; w)\nesac",
+    "a redirect target the line does not read",
+  ],
+  [
+    "a case word as an argument in an &> target",
+    "egrep &>$(echo a; : do case b) -r x; case y in z) : do esac; : do esac;; w)\nesac",
+    "an &> target the line does not read",
+  ],
+  [
+    "a case word as an argument in a process substitution target",
+    "egrep > >(: do case a) -r x; case y in z) : do esac; : do esac;; w)\nesac",
+    "a redirect target the line does not read",
+  ],
+  [
+    "a top-level ) with nothing open",
+    "ls $(echo) )",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a || in a test with a substitution",
+    "if [[ -f x || -d y ]]; then echo $(date); fi",
+    null,
+  ],
+  [
+    "a case in a loop with a substitution",
+    "for f in *.ts; do case $f in *.test.ts) echo t ;; *) echo $(basename $f) ;; esac; done",
+    null,
+  ],
+  [
+    "a loop reading a process substitution",
+    'while read l; do echo "$l"; done < <(ls)',
+    null,
+  ],
+  ["a function with a substitution", "function f() { echo $(date); }; f", null],
+  ["a bare coproc", "coproc cat", null],
+  ["a named coproc", "coproc mycat { cat; }", null],
+  ["an extended glob beside a substitution", "ls @(a|b) $(echo) x", null],
+  [
+    "a case in a subshell in a substitution",
+    "echo $( ( case a in (a) echo y ;; esac ) )",
+    null,
+  ],
+  [
+    "a case with ) in a subshell in a substitution",
+    "x=$( (case $1 in a) echo a ;; *) echo b ;; esac) )",
+    null,
+  ],
+  ["a test before a substitution", "[[ $a == b ]] && echo $(date)", null],
+  [
+    "old arithmetic in a substitution with nothing after it",
+    "echo $(: $[ ) ] x",
+    "a line whose words the reading does not follow",
   ],
   [
     "old arithmetic in a substitution",

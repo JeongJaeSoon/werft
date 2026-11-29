@@ -3199,16 +3199,19 @@ function wordRead(
  * `)` that closes a `$( )` or a `<( )` under `closer`, or to the end
  * of the line: where that is, or -1 when it is not certain. Quotes,
  * substitutions, arithmetic, comments and heredoc bodies are followed. A
- * `case` is counted where a command starts (after a keyword such as `do`,
- * or `time` and its options, as well), so that the `)` of its patterns
+ * `case` is counted where a command starts, so that the `)` of its patterns
  * does not close a substitution, up to its `esac`; one left open is not
- * followed, nor is a pattern that is the word `case` itself. Not followed
- * either are a `#` right after a `(`, or anywhere in a `(` glued to a word
- * (an extended glob, whose text holds no comment), a `$((` or `((` that
- * does not end in `))`, a `$[…]`, and what is left open (a quote, a `(`, a
- * heredoc). A `)` closes the `(` it matches only where no `case` opened
- * since; else it ends a pattern. The tokens outside substitutions, comments among them, are put
- * in `tokens`.
+ * followed, nor is a pattern that is the word `case` itself. A command
+ * starts at the line's start, after an operator, after a keyword that
+ * itself stands where a command starts (such as `do`, or `time` and its
+ * options), and two words past `function` or `coproc` there; a word past a
+ * redirect does not start one, nor does an operator inside `[[ … ]]` or
+ * inside a `(` glued to a word (an extended glob). Not followed either are
+ * a `#` right after a `(` or anywhere in a glued `(`, a `$((` or `((` that
+ * does not end in `))`, a `$[…]`, a `)` that closes nothing, and what is
+ * left open (a quote, a `(`, a heredoc). A `)` closes the `(` it matches
+ * only where no `case` opened since; else it ends a pattern. The tokens
+ * outside substitutions, comments among them, are put in `tokens`.
  */
 function scan(
   text: string,
@@ -3227,6 +3230,10 @@ function scan(
   const parens: { cases: number; glued: boolean }[] = [];
   let afterParen = false;
   let first = true;
+  // Past `function` or `coproc`, the word after the next starts a command.
+  let named = false;
+  // In `[[ … ]]` an operator joins words.
+  let tested = false;
   // Past `time` and its options a command still starts.
   let timed = false;
   let i = at;
@@ -3308,6 +3315,7 @@ function scan(
       if (cases === (paren?.cases ?? 0)) {
         if (paren !== undefined) parens.pop();
         else if (closer === ")") return heredocs.length > 0 ? -1 : i + 1;
+        else return -1;
       }
       end(1);
       continue;
@@ -3343,7 +3351,8 @@ function scan(
     ends.lastIndex = i;
     const ended = ends.exec(text)?.[0];
     if (ended !== undefined) {
-      end(ended.length);
+      if (tested || parens.some((paren) => paren.glued)) i += ended.length;
+      else end(ended.length);
       continue;
     }
     const word = wordRead(text, i, depth);
@@ -3351,11 +3360,20 @@ function scan(
     const written = text.slice(i, word.end);
     if (first && written === "case") cases += 1;
     if (first && written === "esac" && cases > 0) cases -= 1;
+    if (first && written === "[[") tested = true;
+    if (written === "]]") tested = false;
     const timing: boolean = timed && written.startsWith("-");
     timed = (first && written === "time") || timing;
+    const naming: boolean =
+      first && (written === "function" || written === "coproc");
     first =
       timing ||
-      /^(?:if|then|elif|else|while|until|do|time|coproc|!|\{)$/.test(written);
+      named ||
+      (first &&
+        /^(?:if|then|elif|else|while|until|do|time|coproc|!|\{)$/.test(
+          written,
+        ));
+    named = naming;
     tokens?.push({
       kind: "word",
       start: i,
