@@ -1329,7 +1329,8 @@ afterEach(() => {
 
 /**
  * Moves the fake clock to `at` a read (3 s) at a time, so each read the page
- * makes on the way is answered before the next is due.
+ * makes on the way is answered before the next is due, and `holds` is true
+ * after every step.
  */
 const clockTo = async (
   settle: (
@@ -1338,9 +1339,12 @@ const clockTo = async (
     steps?: number,
   ) => Promise<void>,
   at: number,
+  holds: () => boolean,
 ) => {
-  for (let left = at - Date.now(); left > 0; left = at - Date.now())
+  for (let left = at - Date.now(); left > 0; left = at - Date.now()) {
     await settle(() => false, Math.min(3_000, left), 1);
+    expect(holds()).toBe(true);
+  }
 };
 
 async function polling(
@@ -1878,11 +1882,11 @@ describe("밀리거나 답이 없는 확인", () => {
       await settle(() => false, 3_000, 5);
       expect(reads).toBeGreaterThanOrEqual(before + 4);
       // Still reading in the window's last seconds: a read falls between.
-      await clockTo(settle, asked + WINDOW_MS - 6_000);
+      await clockTo(settle, asked + WINDOW_MS - 6_000, () => !said(STOPPED));
       const near = reads ?? 0;
-      await clockTo(settle, asked + WINDOW_MS - 1_000);
+      await clockTo(settle, asked + WINDOW_MS - 1_000, () => !said(STOPPED));
       expect(reads).toBeGreaterThan(near);
-      await clockTo(settle, asked + WINDOW_MS + 3_000);
+      await clockTo(settle, asked + WINDOW_MS + 3_000, () => !said(STOPPED));
       const stopped = reads;
       // Well past the window: a read the end schedules later still falls in.
       await settle(() => false, 3_000, 15);
@@ -1937,7 +1941,7 @@ describe("밀리거나 답이 없는 확인", () => {
       const asked = Date.now();
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
-      await clockTo(settle, asked + WINDOW_MS - 3_000);
+      await clockTo(settle, asked + WINDOW_MS - 3_000, () => !said(STOPPED));
       expect(said(STOPPED)).toBe(false);
       // Counted the moment the end is said, as a read the end schedules comes after.
       await settle(
@@ -2202,7 +2206,7 @@ describe("밀리거나 답이 없는 확인", () => {
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
       expect(said(UNANSWERED)).toBe(true);
-      await clockTo(settle, again + WINDOW_MS - 3_000);
+      await clockTo(settle, again + WINDOW_MS - 3_000, () => !said(STOPPED));
       expect(said(STOPPED)).toBe(false);
       await settle(
         () => said(STOPPED) || Date.now() >= again + WINDOW_MS + 3_000,
@@ -2230,9 +2234,9 @@ describe("밀리거나 답이 없는 확인", () => {
         },
       });
       await settle(() => reads > 2, 3_000, 5);
-      await clockTo(settle, opened + WINDOW_MS - 6_000);
+      await clockTo(settle, opened + WINDOW_MS - 6_000, () => !said(STOPPED));
       const near = reads;
-      await clockTo(settle, opened + WINDOW_MS - 1_000);
+      await clockTo(settle, opened + WINDOW_MS - 1_000, () => !said(STOPPED));
       expect(said(STOPPED)).toBe(false);
       expect(reads).toBeGreaterThan(near);
       await settle(
