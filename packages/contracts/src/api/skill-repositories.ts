@@ -275,7 +275,7 @@ export const skillRepositorySchema = z
     }),
     attention_count: z.number().int().nonnegative().meta({
       description:
-        "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not.",
+        "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not.",
     }),
     created_by: userIdSchema,
     created_at: timestampSchema,

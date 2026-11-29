@@ -244,6 +244,7 @@ async function switchedOn() {
       leaseToken?: string;
       grantId?: string;
       path?: string;
+      checkedAt?: Date;
     } = {},
   ) =>
     service.register({
@@ -261,7 +262,7 @@ async function switchedOn() {
           commit: over.commit ?? COMMIT_A,
         },
         trigger: { kind: "register", deliveryId: null, userId: trigger.userId },
-        checkedAt: AT,
+        checkedAt: over.checkedAt ?? AT,
         repository: {
           skillRepositoryId: ws.id,
           skillId,
@@ -1391,10 +1392,11 @@ describe("an update's notice", () => {
       paths: ["skills/pdf/SKILL.md"],
       samples: ["a.example"],
     });
-    // Back to the second version's content: approved in its day, no notice.
+    // Back to the second version's content, where the notice started: it
+    // has nothing left to tell.
     const back = await ws.check("Second.", { commit: COMMIT_D });
     expect(back.outcome).toBe("already_registered");
-    expect((await ws.skill()).notice).toEqual(raised);
+    expect((await ws.skill()).notice).toBeNull();
   });
 
   test("one not acknowledged spans on to the next update; one acknowledgement covers it all with the range in its receipt", async () => {
@@ -1510,6 +1512,59 @@ describe("an update's notice", () => {
     expect((await ws.skill()).notice).toMatchObject({
       to: { versionId: three.bundle.id },
       acknowledgedAt: expect.any(Date),
+    });
+  });
+
+  test("one a host from before notices left behind the current version catches up when that content is checked again; going back to an approved version moves it there", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    const row = eq(schema.skillRepositorySkills.id, ws.skillId);
+    const [left] = await db
+      .select({ notice: schema.skillRepositorySkills.notice })
+      .from(schema.skillRepositorySkills)
+      .where(row);
+    const three = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    // As that host leaves it: the current version moved on, the notice not.
+    await db
+      .update(schema.skillRepositorySkills)
+      .set({ notice: left?.notice })
+      .where(row);
+    expect((await ws.skill()).notice?.to.versionId).toBe(two.bundle.id);
+
+    const again = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+    });
+    expect(again.outcome).toBe("already_registered");
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id, version: 3 },
+    });
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+    // Checked again later, it already follows: when it got there stays.
+    await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+      checkedAt: new Date(AT.getTime() + 60_000),
+    });
+    expect((await ws.skill()).notice?.at).toEqual(AT);
+
+    const back = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_D,
+    });
+    expect(back.outcome).toBe("already_registered");
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: two.bundle.id, version: 2, commit: COMMIT_B },
     });
   });
 

@@ -121,7 +121,11 @@ function unchanged(skill: SkillRepositorySkill): boolean {
     skill.passedTreeSha === skill.treeSha &&
     skill.currentVersionId !== null &&
     skill.lastCheck?.result === "passed" &&
-    skill.lastCheck.versionId === skill.currentVersionId
+    skill.lastCheck.versionId === skill.currentVersionId &&
+    // An open notice behind the current version is read again to catch up.
+    (skill.notice === null ||
+      skill.notice.acknowledgedAt !== null ||
+      skill.notice.to.versionId === skill.currentVersionId)
   );
 }
 
@@ -208,7 +212,7 @@ export function needsAttention(skill: SkillRepositorySkill): boolean {
   }
   if (skill.currentVersionId === null) return skill.lastCheck !== null;
   const result = skill.lastCheck?.result;
-  return result === "blocked" || result === "rejected";
+  return result === "blocked" || result === "rejected" || result === "withheld";
 }
 
 /** The skills it is given are the repository's: `attention_count` counts them. */

@@ -426,6 +426,7 @@ async function registerRepositoryVersion(
     const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
     const kept = open !== null && open.acknowledgedAt === null ? open : null;
     if (kept === null && findings.length === 0) return;
+    if (kept !== null && kept.to.versionId === to.id) return;
     let from = kept?.from ?? null;
     if (from === null && gate?.baselineId) {
       const [baseline] = await tx
@@ -608,6 +609,9 @@ async function registerRepositoryVersion(
       const bundle = existing.current
         ? existing
         : await promote(existing, "approved");
+      // Also when it already was: a host from before notices may have made
+      // it current while an open notice pointed at an earlier one.
+      await raiseNotice(bundle);
       // One kept as the current version with no gate's pass behind it: the
       // skill's last check is not made to say it passed.
       if (existing.reviewedBy === null || basis.gate !== null) {

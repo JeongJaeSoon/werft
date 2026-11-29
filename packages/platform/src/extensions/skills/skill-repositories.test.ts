@@ -1673,6 +1673,16 @@ describe("a check of a repository whose skills are switched on", () => {
     expect(skipped).toEqual([]);
   });
 
+  test("a notice an earlier host left behind the current version reads the tree again", async () => {
+    const { service, rows, registered, skipped, id } = await following();
+    const [skill] = rows.get(id)?.skills ?? [];
+    if (!skill) throw new Error("no skill");
+    skill.notice = { ...notice, to: { ...notice.to, versionId: V5 } };
+    await service.checkNow(caller(), id);
+    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
+    expect(skipped).toEqual([]);
+  });
+
   test("a check whose lease passed to another while it skipped is not reported as checked, and logs nothing", async () => {
     const { service, store, rows, skipped, id } = await following();
     const skills = store.skills.bind(store);
@@ -1779,6 +1789,13 @@ describe("a check of a repository whose skills are switched on", () => {
     const held = await service.checkNow(caller(), id);
     expect(held.skills[0]?.status).toBe("on");
     expect(held.repository.attention_count).toBe(1);
+    const [back] = rows.get(id)?.skills ?? [];
+    if (!back?.lastCheck) throw new Error("no check");
+    // Upstream went back to a version a manager refused.
+    back.lastCheck = { ...back.lastCheck, result: "withheld" };
+    expect((await service.get(caller(), id)).repository.attention_count).toBe(
+      1,
+    );
 
     const [skill] = rows.get(id)?.skills ?? [];
     if (!skill) throw new Error("no skill");

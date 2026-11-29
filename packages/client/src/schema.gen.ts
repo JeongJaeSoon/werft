@@ -12969,7 +12969,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
@@ -13148,7 +13148,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
@@ -13202,7 +13202,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
@@ -13374,7 +13374,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
@@ -13430,7 +13430,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
@@ -13610,7 +13610,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
@@ -13789,7 +13789,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
@@ -13972,7 +13972,7 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
-                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
                 attention_count: number;
                 /** Format: uuid */
                 created_by: string;
