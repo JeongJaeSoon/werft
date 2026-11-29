@@ -3,6 +3,7 @@ import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { addressKey } from "./host-key.ts";
+import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -225,6 +226,20 @@ export async function startEgressProxy(
   const resolve = options.resolve ?? systemResolver;
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
+  /**
+   * Whether `address` is this proxy's own right now. With a loopback
+   * interface every loopback address is: all of 127.0.0.0/8 arrives at the
+   * listeners, whichever of them the interface is given as.
+   */
+  const isOwn = (address: string): boolean => {
+    const own = selfAddresses();
+    const key = addressKey(address);
+    if (own.some((mine) => addressKey(mine) === key)) return true;
+    const loopback = (one: string) => classifyAddress(one) === "loopback";
+    return (
+      (loopback(address) || loopback(key ?? address)) && own.some(loopback)
+    );
+  };
   const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const connectTimeoutMs =
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
@@ -575,18 +590,18 @@ export async function startEgressProxy(
     }
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
-    const own = new Set(selfAddresses().map((address) => addressKey(address)));
-    const self = decision.addresses.find((address) =>
-      own.has(addressKey(address)),
-    );
-    if (self !== undefined) {
+    const refuseOwn = (address: string): void => {
       logger.warn("Egress denied", {
         host: request.host,
         method: request.kind,
         port: request.port,
-        reason: `${self} is this proxy's own`,
+        reason: `${address} is this proxy's own`,
       });
       reply(socket, 403, "egress denied: the destination is this proxy");
+    };
+    const self = decision.addresses.find(isOwn);
+    if (self !== undefined) {
+      refuseOwn(self);
       return;
     }
     // Every address in the decision passed the same policy, so a dead first
@@ -600,6 +615,12 @@ export async function startEgressProxy(
       if (budget <= 0) {
         lastError = `dispatch deadline of ${dispatchTimeoutMs}ms exceeded`;
         break;
+      }
+      // Asked again: an earlier candidate may have taken long enough for
+      // this one to have become an address of this proxy.
+      if (isOwn(address)) {
+        refuseOwn(address);
+        return;
       }
       let attempt: UpstreamAttempt;
       try {

@@ -5,14 +5,17 @@ import {
   type ReportingComponent,
   reportComponentAddresses,
 } from "@werft-ai/db";
-import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
+import { createEnforcedPool } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 
 /** How often the interfaces are read: a network joined is told about this soon. */
 const WATCH_MS = 1_000;
-/** A report is sent again this often, changed or not, so its row stays read. */
-const REPEAT_MS = 30_000;
+/**
+ * A report is sent again this often, changed or not: the API takes a
+ * process for running while its last report is under 45 seconds old.
+ */
+const REPEAT_MS = 10_000;
 /** The wait after a report that failed. */
 const RETRY_MS = 5_000;
 
@@ -25,10 +28,12 @@ export function interfaceAddresses(): string[] {
 
 /**
  * Tells `report` every interface address of this process: at once, again
- * whenever they change, and every 30 seconds. The API holds them all off an
+ * whenever they change, and every 10 seconds. The API holds them all off an
  * upstream registered as on the internal network, where the process's name
  * answers with one of them alone. A report that fails is told once and
- * tried again; until one lands the API opens nothing private.
+ * tried again after a pause, or at once when the addresses change. The id
+ * a process reports under is made here, at random, and goes nowhere but
+ * into its reports.
  */
 export function startAddressReports(deps: {
   report: (report: {
@@ -47,23 +52,23 @@ export function startAddressReports(deps: {
   const now = deps.now ?? (() => performance.now());
   const repeatMs = deps.repeatMs ?? REPEAT_MS;
   const retryMs = deps.retryMs ?? RETRY_MS;
-  // What the last report that landed said, and when the next is due.
-  let sent: string | null = null;
+  // What the last report tried said, landed or not, and when the next is
+  // due: the same addresses wait for it, changed ones do not.
+  let tried: string | null = null;
   let due = Number.NEGATIVE_INFINITY;
   let sending = false;
   let failing = false;
+  let stopped = false;
 
   async function look(): Promise<void> {
-    if (sending) return;
+    if (sending || stopped) return;
     const addresses = [...new Set(interfaces())].sort();
     const spelled = addresses.join(",");
-    // After a failure nothing is sent until the pause is over, changed or
-    // not; otherwise a change is sent at once.
-    if (now() < due && (failing || spelled === sent)) return;
+    if (spelled === tried && now() < due) return;
     sending = true;
+    tried = spelled;
     try {
       await deps.report({ instanceId, addresses });
-      sent = spelled;
       failing = false;
       due = now() + repeatMs;
     } catch (error) {
@@ -73,12 +78,19 @@ export function startAddressReports(deps: {
     } finally {
       sending = false;
     }
+    // Addresses that changed while this one was on its way go out now.
+    void look();
   }
 
   void look();
   const timer = setInterval(() => void look(), deps.watchMs ?? WATCH_MS);
   timer.unref();
-  return { stop: () => clearInterval(timer) };
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
 }
 
 /**
@@ -95,7 +107,9 @@ export function startRoleAddressReports(
     databaseUrl,
     logger,
     `${component}-addresses`,
-    JOB_POOL_TIMEOUTS,
+    // One small write: a report a slow database holds is given up within
+    // 3 seconds, so stopping the role waits no longer on it than that.
+    { connectMs: 2_000, statementMs: 2_000, queryMs: 3_000 },
     { max: 1 },
   );
   const db = drizzle(pool, { schema });
@@ -106,7 +120,9 @@ export function startRoleAddressReports(
     failed: (error) =>
       logger.warn(
         "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
-        { error: error instanceof Error ? error.message : String(error) },
+        // The name alone: a failed query's message spells out what it was
+        // given, the instance id among it.
+        { error: error instanceof Error ? error.name : "error" },
       ),
   });
   return {

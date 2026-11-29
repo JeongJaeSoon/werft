@@ -55,6 +55,8 @@ async function forward(options: {
   selfAddresses?: () => readonly string[];
   allowPrivate: { host: string; port: number }[];
   resolve?: EgressResolver;
+  /** Run when a dial is made, before it fails. */
+  onDial?: (destination: string) => void;
 }): Promise<{ proxy: EgressProxyServer; dialled: string[] }> {
   const dialled: string[] = [];
   const proxy = await startEgressProxy({
@@ -64,6 +66,7 @@ async function forward(options: {
     port: 0,
     connect: async ({ hostname, port }) => {
       dialled.push(`${hostname}:${port}`);
+      options.onDial?.(`${hostname}:${port}`);
       throw new Error("nothing listens in this test");
     },
     ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
@@ -217,6 +220,57 @@ describe("the forward listener", () => {
       "HTTP/1.1 403 Forbidden",
     );
     expect(dialled).toEqual(["10.244.46.3:3129"]);
+  });
+
+  test("with a loopback interface every loopback address is the proxy's own, not only the one the interface is given as", async () => {
+    const listed = ["127.0.0.2", "127.8.9.10", "loop.test", "10.244.46.10"].map(
+      (host) => ({ host, port: 3129 }),
+    );
+    const names: EgressResolver = async (host) =>
+      host === "loop.test" ? ["127.0.0.53"] : [host];
+    const withLoopback = await forward({
+      selfAddresses: () => ["127.0.0.1", "172.30.0.6"],
+      allowPrivate: listed,
+      resolve: names,
+    });
+    for (const host of ["127.0.0.2", "127.8.9.10", "loop.test"]) {
+      for (const head of [
+        `GET http://${host}:3129/mcp HTTP/1.1\r\nhost: ${host}:3129\r\n\r\n`,
+        `CONNECT ${host}:3129 HTTP/1.1\r\nhost: ${host}:3129\r\n\r\n`,
+      ]) {
+        expect([
+          head.split(" HTTP")[0],
+          statusOf(await raw(withLoopback.proxy.port, head)),
+        ]).toEqual([head.split(" HTTP")[0], "HTTP/1.1 403 Forbidden"]);
+      }
+    }
+    expect(withLoopback.dialled).toEqual([]);
+    await raw(
+      withLoopback.proxy.port,
+      "GET http://10.244.46.10:3129/mcp HTTP/1.1\r\nhost: 10.244.46.10:3129\r\n\r\n",
+    );
+    expect(withLoopback.dialled).toEqual(["10.244.46.10:3129"]);
+  });
+
+  test("each address is asked again right before it is dialled: one taken while an earlier one was tried is not", async () => {
+    const own = ["172.30.0.6"];
+    const { proxy, dialled } = await forward({
+      selfAddresses: () => own,
+      allowPrivate: [{ host: "two.test", port: 3129 }],
+      resolve: async () => ["10.244.46.10", "10.244.46.3"],
+      // While the first address is tried, the proxy is attached to a
+      // network and given the second.
+      onDial: () => {
+        own.push("10.244.46.3");
+      },
+    });
+    const answer = await raw(
+      proxy.port,
+      "GET http://two.test:3129/mcp HTTP/1.1\r\nhost: two.test:3129\r\n\r\n",
+    );
+    expect(statusOf(answer)).toBe("HTTP/1.1 403 Forbidden");
+    expect(answer).toContain("the destination is this proxy");
+    expect(dialled).toEqual(["10.244.46.10:3129"]);
   });
 
   test("left to itself it reads the host's interfaces, loopback among them", async () => {

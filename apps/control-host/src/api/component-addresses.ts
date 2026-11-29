@@ -10,7 +10,9 @@ import { z } from "zod";
  * one, on whatever network it is attached to. On the authorizer's listener,
  * behind the same bearer. What it sends is held off every upstream
  * registered as on the internal network and is read for nothing else: no
- * address is allowed, dialled or listed because a report named it.
+ * address is allowed, dialled or listed because a report named it. The
+ * instance id a report comes under is written to its row and nowhere else:
+ * no answer and no log line carries one.
  */
 export const COMPONENT_ADDRESSES_PATH = "/component-addresses";
 
@@ -87,15 +89,19 @@ export function createComponentAddressHandler(deps: {
     try {
       taken = await deps.record({ instanceId: instance, addresses });
     } catch (error) {
+      // The name alone: a failed query's message spells out what it was
+      // given, the instance id among it.
       deps.logger.warn("Component addresses not recorded", {
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof Error ? error.name : "error",
       });
       return problem(503, "STORAGE_UNAVAILABLE", "Report not recorded");
     }
     if (!taken) {
+      // The id stays out of the log, as out of every answer: it is what
+      // confines a row to the process that wrote it.
       deps.logger.warn(
         "Component address report under another component's instance id",
-        { instance },
+        {},
       );
       return problem(409, "CONFLICT", "The instance id is not a proxy's");
     }

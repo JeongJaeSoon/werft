@@ -1942,6 +1942,47 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
       `${label}: no one headless egress-proxy Service, unready Pods included`,
     );
   }
+  // The scheduler, the reconciler and Slack report their addresses too, and
+  // the API holds them off, but it waits on no report of theirs: they have
+  // no Service to be seen by. That is sound only while nothing can be sent
+  // to them: no container port, no Service, and the no-ingress policy on
+  // their Pods. One of the three gone, they need a headless Service in the
+  // reporting list, as the api and the proxy have.
+  const noIngress = manifests
+    .find(
+      (m) =>
+        m.kind === "NetworkPolicy" && m.metadata.name === "ap-werft-no-ingress",
+    )
+    ?.spec.podSelector.matchExpressions?.find(
+      // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+      (e: any) => e.key === "app.kubernetes.io/component",
+    )?.values;
+  for (const component of ["scheduler", "reconciler", "slack"]) {
+    const workloads = manifests.filter(
+      (m) =>
+        m.kind === "Deployment" &&
+        m.metadata.labels?.["app.kubernetes.io/component"] === component,
+    );
+    const ports = workloads.flatMap((m) =>
+      // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+      m.spec.template.spec.containers.flatMap((c: any) => c.ports ?? []),
+    );
+    const services = manifests.filter(
+      (m) =>
+        m.kind === "Service" &&
+        m.spec.selector?.["app.kubernetes.io/component"] === component,
+    );
+    if (
+      workloads.length !== 1 ||
+      ports.length > 0 ||
+      services.length > 0 ||
+      noIngress?.includes(component) !== true
+    ) {
+      found.push(
+        `${label}: ${component} is not one Deployment with no container port, no Service and the no-ingress policy (${workloads.length} Deployments, ${ports.length} ports, ${services.length} Services, no-ingress on ${noIngress}); the API waits on no address report of it`,
+      );
+    }
+  }
   // The names that answer with Pods are the ones whose every Pod reports
   // its own addresses: the headless api and egress-proxy Services, both in
   // the list above. One left out is a Pod whose other addresses nothing

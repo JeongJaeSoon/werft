@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   COMPONENT_ADDRESSES_PATH,
   createComponentAddressHandler,
@@ -110,6 +110,47 @@ describe("the egress proxy's address reports", () => {
         }).send(report)
       ).status,
     ).toBe(503);
+  });
+
+  test("the instance id comes back in no answer and goes into no log line", async () => {
+    const sink = new MemoryLogSink();
+    const outcomes: Array<
+      (report: { instanceId: string }) => Promise<boolean>
+    > = [
+      async () => true,
+      async () => false,
+      // As a failed query tells it: with the parameters it was given.
+      async (report) => {
+        throw new Error(`Failed query: insert … params: ${report.instanceId}`);
+      },
+    ];
+    for (const record of outcomes) {
+      const instance = randomUUID();
+      const handler = createComponentAddressHandler({
+        record,
+        logger: createLogger({ sinks: [sink] }),
+        token: TOKEN,
+      });
+      const send = (body: unknown, authorization = `Bearer ${TOKEN}`) =>
+        handler(
+          new Request(`http://api:3100${COMPONENT_ADDRESSES_PATH}`, {
+            method: "POST",
+            headers: { authorization, "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        );
+      for (const response of [
+        await send({ instance, addresses: ["172.30.0.6"] }),
+        await send({ instance, addresses: ["not-an-address"] }),
+        await send({ instance, addresses: ["172.30.0.6"] }, "Bearer other"),
+      ]) {
+        expect(await response.text()).not.toContain(instance);
+        expect(JSON.stringify([...response.headers])).not.toContain(instance);
+      }
+      expect(JSON.stringify(sink.records)).not.toContain(instance);
+    }
+    // The refusals above were logged, so the sink was the one written to.
+    expect(sink.records.length).toBeGreaterThan(0);
   });
 
   test("the path is taken off the front of the authorizer's listener, and no other", async () => {

@@ -146,6 +146,50 @@ describe("startAddressReports", () => {
     ]);
   });
 
+  test("addresses that change inside the pause after a failure are sent at once", async () => {
+    const { heard, url } = authorizer([503, 503]);
+    const addresses = ["172.30.0.6"];
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "fixture",
+      logger: logging().logger,
+      interfaces: () => addresses,
+      watchMs: 5,
+      retryMs: 60_000,
+    });
+    cleanups.push(reports.stop);
+    await until(() => heard.length === 1);
+    await Bun.sleep(40);
+    expect(heard).toHaveLength(1);
+    addresses.push("10.244.46.3");
+    await until(() => heard.length === 2);
+    expect((heard[1]?.body as { addresses: string[] }).addresses).toEqual([
+      "10.244.46.3",
+      "172.30.0.6",
+    ]);
+  });
+
+  test("each start reports under an id of its own, made at random", async () => {
+    const { heard, url } = authorizer();
+    for (let start = 0; start < 3; start += 1) {
+      const reports = startAddressReports({
+        authorizerUrl: url,
+        token: "fixture",
+        logger: logging().logger,
+        interfaces: () => ["172.30.0.6"],
+      });
+      cleanups.push(reports.stop);
+      await until(() => heard.length === start + 1);
+    }
+    const ids = heard.map((one) => (one.body as { instance: string }).instance);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) {
+      expect(id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+    }
+  });
+
   test("an authorizer that cannot be reached is told once and tried again", async () => {
     const { lines, logger } = logging();
     const reports = startAddressReports({

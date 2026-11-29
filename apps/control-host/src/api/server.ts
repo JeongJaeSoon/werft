@@ -1105,8 +1105,9 @@ if (componentHosts === null) {
     {},
   );
 }
-// The components whose processes report their own addresses; a value that
-// names none of the components stops the start.
+// The components whose processes report their own addresses. A name the
+// component list does not hold stops the start; with none named the API
+// starts, warns and opens nothing private.
 const reportingHosts = reportingHostNames(process.env, componentHosts);
 if (componentHosts !== null && reportingHosts === null) {
   logger.warn(
@@ -1114,9 +1115,11 @@ if (componentHosts !== null && reportingHosts === null) {
     {},
   );
 }
-// As long as a name's answer is remembered: a process that stopped
-// reporting may still hold its addresses.
-const COMPONENT_ADDRESS_MEMORY_MS = 5 * 60_000;
+// Held off for as long as a name's answer is remembered: a process that
+// stopped reporting may still hold its addresses. Counted as the process
+// running now for much less: a row left by one that is gone says nothing of
+// the one now at its address. Four reports fit in it.
+const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
 // This process's own, for the other replicas: a name answers each of them
 // with one address of it.
 startAddressReports({
@@ -1126,10 +1129,12 @@ startAddressReports({
   failed: (error) =>
     logger.warn(
       "Own addresses not reported; nothing private is registered or granted by a replica that cannot tell them",
-      { error: error instanceof Error ? error.message : String(error) },
+      // The name alone: a failed query's message spells out its parameters.
+      { error: error instanceof Error ? error.name : "error" },
     ),
 });
-// Rows nothing has read for an hour: processes long gone.
+// Rows last reported over an hour ago: processes long gone, and read by
+// nothing since five minutes after that report.
 setInterval(
   () => void forgetComponentAddresses(db, 60 * 60_000).catch(() => {}),
   10 * 60_000,
@@ -1138,7 +1143,7 @@ const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
   reporting: reportingHosts,
-  reported: () => reportedComponentAddresses(db, COMPONENT_ADDRESS_MEMORY_MS),
+  reported: () => reportedComponentAddresses(db, COMPONENT_ADDRESS_TIMES),
   unreported: (host) =>
     logger.warn(
       "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
@@ -1172,7 +1177,13 @@ const workspaceMcp = createWorkspaceMcpService({
   store: workspaceMcpStore,
   secretStoreOn: secretKey !== null,
   remote: {
-    http: workspaceMcpOutbound(workspaceMcpHosts),
+    // A host on the operator's private list is held off the installation's
+    // own too: a private server's authorization server on another origin,
+    // and a server from before the network column, are sent to under this.
+    http: workspaceMcpOutbound(workspaceMcpHosts, undefined, async () => {
+      const own = await installationHosts();
+      return own === null ? null : new Set(own);
+    }),
     allowsUrl: (url) =>
       endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
   },

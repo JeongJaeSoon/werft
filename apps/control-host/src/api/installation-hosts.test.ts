@@ -993,6 +993,8 @@ describe("a component on a network its name does not answer for", () => {
     };
   const sorted = (hosts: readonly string[] | null) =>
     hosts === null ? null : [...hosts].sort();
+  /** One row, of a process still reporting. */
+  const live = (addresses: readonly string[]) => [{ addresses, live: true }];
 
   test("every address a component's process reported is in the list, beside the one its name answers with", async () => {
     const hosts = createInstallationHosts({
@@ -1002,12 +1004,14 @@ describe("a component on a network its name does not answer for", () => {
       reported: async () => [
         // The proxy: the default network, one added beside the API in
         // both families, a worker's network, and loopback.
-        "172.30.0.6",
-        "10.244.46.3",
-        "FD24:2469:0:0:0:0:0:3",
-        "172.31.7.2",
-        "127.0.0.1",
-        "172.30.0.12",
+        ...live([
+          "172.30.0.6",
+          "10.244.46.3",
+          "FD24:2469:0:0:0:0:0:3",
+          "172.31.7.2",
+          "127.0.0.1",
+        ]),
+        ...live(["172.30.0.12"]),
       ],
       interfaces: () => ["172.30.0.10", "10.244.46.2"],
       // Docker's DNS: one address a name, the default network's.
@@ -1043,7 +1047,7 @@ describe("a component on a network its name does not answer for", () => {
       names: [],
       components: ["egress-proxy"],
       reporting: ["egress-proxy"],
-      reported: async () => reported,
+      reported: async () => live(reported),
       unreported: (host) => told.push(host),
       interfaces: () => ["172.30.0.10"],
       lookup: async () => proxy.map((address) => ({ address, family: 4 })),
@@ -1075,7 +1079,7 @@ describe("a component on a network its name does not answer for", () => {
       names: [],
       components: ["ap-werft-proxy-pods", "ap-werft-egress-proxy"],
       reporting: ["ap-werft-proxy-pods"],
-      reported: async () => reported,
+      reported: async () => live(reported),
       interfaces: () => [],
       lookup: resolver({
         "ap-werft-proxy-pods": ["10.244.1.6", "10.244.2.6"],
@@ -1105,7 +1109,7 @@ describe("a component on a network its name does not answer for", () => {
       names: ["api"],
       components: ["api"],
       reporting: ["api"],
-      reported: async () => reported,
+      reported: async () => live(reported),
       interfaces: () => ["172.30.0.10", "10.244.46.2"],
       lookup: async () => api.map((address) => ({ address, family: 4 })),
     });
@@ -1116,6 +1120,94 @@ describe("a component on a network its name does not answer for", () => {
     expect(await hosts()).toBeNull();
     reported = ["172.30.0.11", "10.244.46.9"];
     expect(await hosts()).toEqual(expect.arrayContaining(["10.244.46.9"]));
+  });
+
+  test("a process that stopped reporting still has its addresses held off, and does not stand for the one now at its address", async () => {
+    let rows = [{ addresses: ["172.30.0.6", "10.244.46.3"], live: false }];
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      reporting: ["egress-proxy"],
+      reported: async () => rows,
+      interfaces: () => ["172.30.0.10"],
+      lookup: resolver({ "egress-proxy": ["172.30.0.6"] }),
+    });
+    // The proxy was recreated at the address it had, from an image that
+    // reports nothing: the row the old process left is not its report.
+    expect(await hosts()).toBeNull();
+    rows = [...rows, { addresses: ["172.30.0.6", "10.244.47.3"], live: true }];
+    expect(sorted(await hosts())).toEqual(
+      [
+        "egress-proxy",
+        "172.30.0.10",
+        "172.30.0.6",
+        "10.244.46.3",
+        "10.244.47.3",
+      ].sort(),
+    );
+  });
+
+  test("a reporting component that is gone from its name leaves no list, unless the deployment marks it as one it may leave out", async () => {
+    for (const code of ["ENOTFOUND", "ENODATA"]) {
+      const gone = resolver({
+        "egress-proxy": Object.assign(new Error("no"), { code }),
+      });
+      const base = {
+        names: [],
+        // Still reporting, from wherever its name does not show.
+        reported: async () => live(["10.244.46.3"]),
+        interfaces: () => ["172.30.0.10"],
+        lookup: gone,
+      };
+      expect([
+        code,
+        await createInstallationHosts({
+          ...base,
+          components: ["egress-proxy"],
+          reporting: ["egress-proxy"],
+        })(),
+      ]).toEqual([code, null]);
+      // Not a reporting one: held off by name, as before.
+      expect(
+        sorted(
+          await createInstallationHosts({
+            ...base,
+            components: ["egress-proxy"],
+            reporting: [],
+          })(),
+        ),
+      ).toEqual(["10.244.46.3", "172.30.0.10", "egress-proxy"]);
+      expect(
+        sorted(
+          await createInstallationHosts({
+            ...base,
+            components: ["egress-proxy?"],
+            reporting: ["egress-proxy"],
+          })(),
+        ),
+      ).toEqual(["10.244.46.3", "172.30.0.10", "egress-proxy"]);
+    }
+  });
+
+  test("the reports are read after the names answered", async () => {
+    const order: string[] = [];
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      reporting: ["egress-proxy"],
+      reported: async () => {
+        order.push("reports");
+        return live(["172.30.0.6"]);
+      },
+      interfaces: () => [],
+      lookup: async () => {
+        await Bun.sleep(5);
+        order.push("name");
+        return [{ address: "172.30.0.6", family: 4 }];
+      },
+    });
+    expect(await hosts()).toEqual(["egress-proxy", "172.30.0.6"]);
+    expect(order).toEqual(["name", "reports"]);
   });
 
   test("reports that cannot be read, or a deployment that names no reporting component, leave no list", async () => {
@@ -1131,7 +1223,7 @@ describe("a component on a network its name does not answer for", () => {
         throw new Error("database away");
       },
       // What is no address is no report.
-      async () => ["172.30.0.6", "egress-proxy"],
+      async () => live(["172.30.0.6", "egress-proxy"]),
     ]) {
       expect(
         await createInstallationHosts({
@@ -1145,7 +1237,7 @@ describe("a component on a network its name does not answer for", () => {
       await createInstallationHosts({
         ...base,
         reporting: reportingHostNames({}, base.components),
-        reported: async () => ["172.30.0.6"],
+        reported: async () => live(["172.30.0.6"]),
       })(),
     ).toBeNull();
     // Unread is not none: with every answer this process's own, what other
@@ -1177,7 +1269,7 @@ describe("a component on a network its name does not answer for", () => {
       names: [],
       components: ["slack?", "postgres", "egress-proxy"],
       reporting: ["slack", "egress-proxy"],
-      reported: async () => ["172.30.0.6"],
+      reported: async () => live(["172.30.0.6"]),
       interfaces: () => [],
       lookup: resolver({
         slack: Object.assign(new Error("no"), { code: "ENOTIMP" }),
@@ -1196,7 +1288,7 @@ describe("a component on a network its name does not answer for", () => {
         names: ["postgres"],
         components: ["egress-proxy", "scheduler?"],
         reporting: ["egress-proxy"],
-        reported: async () => reported,
+        reported: async () => live(reported),
         interfaces: () => ["172.30.0.10"],
         lookup: resolver({
           postgres: ["172.30.0.5"],
@@ -1253,7 +1345,7 @@ describe("a component on a network its name does not answer for", () => {
       reporting: reportingHostNames(env, componentHosts),
       reported: async () => [
         ...(proxyReports
-          ? [
+          ? live([
               "127.0.0.1",
               "::1",
               "172.30.0.6",
@@ -1262,11 +1354,11 @@ describe("a component on a network its name does not answer for", () => {
               "fd24:2469::3",
               // A worker's network, which the API is not on.
               "172.31.7.2",
-            ]
+            ])
           : []),
-        "172.30.0.9",
-        "172.30.0.12",
-        "172.30.0.8",
+        ...live(["172.30.0.9"]),
+        ...live(["172.30.0.12"]),
+        ...live(["172.30.0.8"]),
       ],
       interfaces: () => ["127.0.0.1", "172.30.0.10", "10.244.46.2"],
       lookup,

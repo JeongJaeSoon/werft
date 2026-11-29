@@ -68,15 +68,20 @@ export function connectionModelsOutbound(
 /**
  * What a workspace server and its authorization server are held to: https
  * and public addresses, but the private allowlist's hosts, which may be plain
- * http and must resolve privately, as the egress proxy holds them.
+ * http and must resolve privately, as the egress proxy holds them. With
+ * `own`, such a host may be none of the installation's own, by name or by
+ * what it resolves to: a private server's authorization server on another
+ * origin is sent to under this policy.
  */
 export function workspaceMcpPolicy(
   hosts: WorkspaceMcpHosts | null,
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): NetworkPolicy {
   return {
     plainHttp: "refuse",
     privateHosts: hosts?.private ?? [],
     privateHostsStayPrivate: true,
+    ...(own === undefined ? {} : { privateHostsOwn: own }),
   };
 }
 
@@ -119,8 +124,9 @@ export function workspaceMcpListed(
 export function workspaceMcpOutbound(
   hosts: WorkspaceMcpHosts | null,
   request: PinnedRequest = createProviderRequest(),
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
-  return outboundUnder(workspaceMcpPolicy(hosts), request);
+  return outboundUnder(workspaceMcpPolicy(hosts, own), request);
 }
 
 /** The console page an authorization server sends the admin back to. */

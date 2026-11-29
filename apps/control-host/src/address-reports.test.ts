@@ -90,6 +90,78 @@ describe("startAddressReports", () => {
     expect(failures).toHaveLength(1);
   });
 
+  test("each start reports under an id of its own, made at random", async () => {
+    const ids: string[] = [];
+    for (let start = 0; start < 3; start += 1) {
+      const reports: Report[] = [];
+      const started = startAddressReports({
+        report: async (report) => {
+          reports.push(report);
+        },
+        failed: () => undefined,
+        interfaces: () => ["172.30.0.9"],
+      });
+      cleanups.push(started.stop);
+      await until(() => reports.length === 1);
+      ids.push(reports[0]?.instanceId as string);
+    }
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) {
+      // A version 4 UUID: 122 random bits, nothing of the host or the time.
+      expect(id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+    }
+  });
+
+  test("addresses that change inside the pause after a failure are sent at once", async () => {
+    const tried: string[][] = [];
+    const addresses = ["172.30.0.9"];
+    const started = startAddressReports({
+      report: async (report) => {
+        tried.push([...report.addresses]);
+        throw new Error("database away");
+      },
+      failed: () => undefined,
+      interfaces: () => addresses,
+      watchMs: 5,
+      retryMs: 60_000,
+    });
+    cleanups.push(started.stop);
+    await until(() => tried.length === 1);
+    await Bun.sleep(40);
+    expect(tried).toHaveLength(1);
+    addresses.push("10.244.46.4");
+    await until(() => tried.length === 2);
+    expect(tried[1]).toEqual(["10.244.46.4", "172.30.0.9"]);
+  });
+
+  test("addresses that change while a report is on its way go out when it lands, not a tick later", async () => {
+    const sent: string[][] = [];
+    const addresses = ["172.30.0.9"];
+    let release: () => void = () => undefined;
+    const started = startAddressReports({
+      report: async (report) => {
+        sent.push([...report.addresses]);
+        if (sent.length === 1) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+      },
+      failed: () => undefined,
+      interfaces: () => addresses,
+      // No tick comes in time: only the look after the send can send it.
+      watchMs: 60_000,
+    });
+    cleanups.push(started.stop);
+    await until(() => sent.length === 1);
+    addresses.push("10.244.46.4");
+    release();
+    await until(() => sent.length === 2);
+    expect(sent[1]).toEqual(["10.244.46.4", "172.30.0.9"]);
+  });
+
   test("the host's interfaces hold loopback", () => {
     expect(interfaceAddresses()).toContain("127.0.0.1");
   });

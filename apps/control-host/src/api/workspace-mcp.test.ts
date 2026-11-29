@@ -13,7 +13,11 @@ import {
   textResponse,
 } from "@werft-ai/testkit/fake-responses";
 import { OidcUnavailableError } from "./oidc/errors.ts";
-import type { NetworkPolicy, PinnedRequest } from "./oidc/provider-http.ts";
+import {
+  createProviderRequest,
+  type NetworkPolicy,
+  type PinnedRequest,
+} from "./oidc/provider-http.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
@@ -259,6 +263,87 @@ describe("workspaceMcpOutbound", () => {
       expect((caught as OutboundRefusedError).reason).toBe(reason);
     });
   }
+});
+
+describe("a host on the operator's private list and the installation's own", () => {
+  // Where a private server's authorization server on another origin, and a
+  // server from before the network column, are sent to.
+  const hosts = workspaceMcpHostsFromEnv({
+    EGRESS_CREDENTIAL_ALLOWLIST: "auth.example:443",
+    EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "auth.lan:8080,egress-proxy:3129",
+  });
+  function sending(
+    answers: Record<string, string[]>,
+    own: ReadonlySet<string> | null,
+  ) {
+    const sent: string[] = [];
+    let asked = 0;
+    const outbound = workspaceMcpOutbound(
+      hosts,
+      createProviderRequest({
+        lookup: async (host) =>
+          (answers[host] ?? []).map((address) => ({ address, family: 4 })),
+        fetch: (async (target: URL | string) => {
+          sent.push(String(target));
+          return new Response("{}", { status: 200 });
+        }) as unknown as typeof fetch,
+      }),
+      async () => {
+        asked += 1;
+        return own;
+      },
+    );
+    const reasonOf = (url: string) =>
+      outbound({ url, method: "POST", body: "{}" }).then(
+        () => "sent",
+        (error: unknown) =>
+          error instanceof OutboundRefusedError ? error.reason : "thrown",
+      );
+    return { sent, asked: () => asked, reasonOf };
+  }
+  const OWN = new Set(["egress-proxy", "172.30.0.6", "10.244.46.3"]);
+
+  test("one that answers with an address of the installation's own is not sent to, by one answer of several or by its name", async () => {
+    for (const answers of [
+      { "auth.lan": ["10.244.46.3"] },
+      { "auth.lan": ["10.0.0.5", "10.244.46.3"] },
+      { "auth.lan": ["172.30.0.6"] },
+    ]) {
+      const { sent, reasonOf } = sending(answers, OWN);
+      expect(await reasonOf("http://auth.lan:8080/token")).toBe(
+        "address_not_allowed",
+      );
+      expect(sent).toEqual([]);
+    }
+    // Listed by the operator under the component's own name, at an address
+    // no report holds yet.
+    const byName = sending({ "egress-proxy": ["10.9.9.9"] }, OWN);
+    expect(await byName.reasonOf("http://egress-proxy:3129/token")).toBe(
+      "address_not_allowed",
+    );
+    expect(byName.sent).toEqual([]);
+  });
+
+  test("one that answers outside is sent to, and nothing is sent while the installation's hosts cannot be told", async () => {
+    const outside = sending({ "auth.lan": ["10.0.0.5"] }, OWN);
+    expect(await outside.reasonOf("http://auth.lan:8080/token")).toBe("sent");
+    expect(outside.sent).toEqual(["http://10.0.0.5:8080/token"]);
+    const unknown = sending({ "auth.lan": ["10.0.0.5"] }, null);
+    expect(await unknown.reasonOf("http://auth.lan:8080/token")).toBe(
+      "unreachable",
+    );
+    expect(unknown.sent).toEqual([]);
+  });
+
+  test("a public host is not asked about: it goes out with the installation's hosts unknown", async () => {
+    const { sent, asked, reasonOf } = sending(
+      { "auth.example": ["93.184.216.34"] },
+      null,
+    );
+    expect(await reasonOf("https://auth.example/token")).toBe("sent");
+    expect(sent).toHaveLength(1);
+    expect(asked()).toBe(0);
+  });
 });
 
 describe("workspaceMcpRedirectUri", () => {

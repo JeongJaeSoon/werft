@@ -188,9 +188,12 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
  * `reported` are the addresses the components' own processes said they
  * hold (every interface, on whatever network), and all of them are in the
  * list: a name answers with one address of a process, not with the ones it
- * has on other networks. They only ever add to it. Each address a name in
- * `reporting` answers with must be among them or this process's own; while
- * one is not, or while they cannot be read, there is no list. Null
+ * has on other networks. They only ever add to it, and are read after the
+ * names answered. Each address a name in `reporting` answers with must be
+ * among those of a process still reporting, or be this process's own; while
+ * one is not, or while they cannot be read, there is no list. A name in
+ * `reporting` has to answer too, unless it is marked `?`: one that is
+ * gone from its name may be running where the name does not show. Null
  * `reporting`, the names cannot be told, and neither can the list.
  */
 export function createInstallationHosts(deps: {
@@ -198,8 +201,13 @@ export function createInstallationHosts(deps: {
   components?: readonly string[] | null;
   /** See `reportingHostNames`. Left out, no name waits on a report. */
   reporting?: readonly string[] | null;
-  /** What the components' processes reported of late; null when unreadable. */
-  reported?: () => Promise<readonly string[] | null>;
+  /**
+   * What each component's process reported of late, and whether it is
+   * still reporting; null when unreadable.
+   */
+  reported?: () => Promise<
+    readonly { addresses: readonly string[]; live: boolean }[] | null
+  >;
   /** Told once each time a name answers with an address no report holds. */
   unreported?: (host: string) => void;
   interfaces?: () => readonly string[];
@@ -232,6 +240,12 @@ export function createInstallationHosts(deps: {
   }
   for (const name of deps.names) {
     absence.set(name, { absentOk: false, leftOut: false });
+  }
+  // A component that reports has to be there to be seen reporting.
+  for (const name of deps.reporting ?? []) {
+    if (absence.get(name)?.leftOut === false) {
+      absence.set(name, { absentOk: false, leftOut: false });
+    }
   }
   const wired = [...absence].map(([name, how]) => {
     const key = hostKey(name);
@@ -337,25 +351,33 @@ export function createInstallationHosts(deps: {
   return async () => {
     if (components === null || reporting === null) return null;
     const before = interfaces();
-    const [asked, reported] = await Promise.all([
-      Promise.all(
-        wired.map(({ name, absentOk, leftOut }) =>
-          ask(name, absentOk, leftOut),
-        ),
-      ),
-      deps.reported === undefined ? [] : deps.reported().catch(() => null),
-    ]);
+    const asked = await Promise.all(
+      wired.map(({ name, absentOk, leftOut }) => ask(name, absentOk, leftOut)),
+    );
+    // After the names: a report that landed while they were asked counts.
+    const reported =
+      deps.reported === undefined
+        ? []
+        : await deps.reported().catch(() => null);
     if (reported === null) return null;
     const hosts = new Set<string>(wired.map(({ key }) => key));
-    // This process's and the reported ones: what a name in `reporting` may
-    // answer with.
+    // This process's, and those of the processes still reporting: what a
+    // name in `reporting` may answer with.
     const held = new Set<string>();
     // Read again: an address this process took while the names were asked.
-    for (const address of [...before, ...interfaces(), ...reported]) {
+    for (const address of [...before, ...interfaces()]) {
       const key = answerKey(address);
       if (key === null) return null;
       hosts.add(key);
       held.add(key);
+    }
+    for (const { addresses, live } of reported) {
+      for (const address of addresses) {
+        const key = answerKey(address);
+        if (key === null) return null;
+        hosts.add(key);
+        if (live) held.add(key);
+      }
     }
     const at = now();
     for (const [index, { name }] of wired.entries()) {

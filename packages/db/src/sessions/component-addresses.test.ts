@@ -40,8 +40,10 @@ describe("component address reports", () => {
       `UPDATE installation_component_addresses SET reported_at = clock_timestamp() - interval '${seconds} seconds' WHERE instance_id = $1`,
       [instanceId],
     );
+  const rows = () =>
+    reportedComponentAddresses(db, { heldMs: FIVE_MINUTES, liveMs: 45_000 });
   const read = async () =>
-    (await reportedComponentAddresses(db, FIVE_MINUTES)).sort();
+    [...new Set((await rows()).flatMap((row) => row.addresses))].sort();
 
   test("every address of every process that reported is read, each once", async () => {
     const proxy = randomUUID();
@@ -133,6 +135,22 @@ describe("component address reports", () => {
       addresses: ["10.244.46.3"],
     });
     expect(await read()).toEqual(["10.244.46.3"]);
+  });
+
+  test("a row counts as a running process for 45 seconds after its last report, and is read for five minutes", async () => {
+    const proxy = randomUUID();
+    await reportComponentAddresses(db, {
+      instanceId: proxy,
+      component: "egress-proxy",
+      addresses: ["10.244.46.3"],
+    });
+    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: true }]);
+    await age(proxy, 40);
+    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: true }]);
+    await age(proxy, 46);
+    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: false }]);
+    await age(proxy, 5 * 60 + 1);
+    expect(await rows()).toEqual([]);
   });
 
   test("forgetting drops only rows unreported for the given time", async () => {

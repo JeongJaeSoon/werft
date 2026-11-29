@@ -53,22 +53,33 @@ export async function reportComponentAddresses(
   return written.length === 1;
 }
 
+/** What one process reported, and whether it is still reporting. */
+export type ReportedAddresses = {
+  addresses: readonly string[];
+  /** Reported within `liveMs`: the process is the one running now. */
+  live: boolean;
+};
+
 /**
- * Every address a process reported within `withinMs`, by the database's
- * clock: a process that stopped reporting may still hold its addresses.
+ * What each process reported within `heldMs`, by the database's clock: a
+ * process that stopped reporting may still hold its addresses. `live`
+ * marks the ones heard from within `liveMs`, the shorter time: a row from
+ * a process that is gone says nothing of the one now at its address.
  */
 export async function reportedComponentAddresses(
   db: Database,
-  withinMs: number,
-): Promise<string[]> {
-  const rows = await db
-    .select({ addresses: installationComponentAddresses.addresses })
+  times: { heldMs: number; liveMs: number },
+): Promise<ReportedAddresses[]> {
+  return db
+    .select({
+      addresses: installationComponentAddresses.addresses,
+      live: sql<boolean>`${installationComponentAddresses.reportedAt} > ${ago(times.liveMs)}`,
+    })
     .from(installationComponentAddresses)
-    .where(gt(installationComponentAddresses.reportedAt, ago(withinMs)));
-  return [...new Set(rows.flatMap((row) => row.addresses))];
+    .where(gt(installationComponentAddresses.reportedAt, ago(times.heldMs)));
 }
 
-/** Drops the rows nothing reads any more: unreported for `olderThanMs`. */
+/** Drops the rows of processes that last reported over `olderThanMs` ago. */
 export async function forgetComponentAddresses(
   db: Database,
   olderThanMs: number,
