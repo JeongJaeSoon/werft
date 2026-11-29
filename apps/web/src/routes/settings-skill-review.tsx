@@ -418,13 +418,14 @@ function ReviewActions({
   const cache = useQueryClient();
   const manages = useHasPermission("workspace.manage");
   const skills = useQuery(skillsQuery(client));
-  // No person approves a repository's skill; rejecting it is the recall. Until
-  // the list says whose skill it is, approving is not offered.
-  const fromRepository = Boolean(
-    skills.data?.items.find((item) => item.name === name)?.git
-      ?.skill_repository_id,
-  );
-  const approvable = !skills.isPending && !fromRepository;
+  // No person approves a repository's skill; rejecting it is the recall.
+  // Approving is offered once the list says the skill is not a repository's:
+  // the list leaves out a repository skill switched off or withdrawn, and a
+  // list not read says nothing.
+  const listed = skills.data?.items.find((item) => item.name === name);
+  const repositoryId = listed?.git?.skill_repository_id ?? null;
+  const fromRepository = repositoryId !== null;
+  const approvable = listed !== undefined && !fromRepository;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The button just used goes once the re-read shows the decision; focus
@@ -475,8 +476,26 @@ function ReviewActions({
   return (
     <>
       <OutcomeLine outcome={outcome} live />
-      {fromRepository ? (
-        <Text variant="sub">{t("skills.reviewPage.repositorySkill")}</Text>
+      {repositoryId === null ? null : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Text variant="sub">{t("skills.reviewPage.repositorySkill")}</Text>
+          {manages ? (
+            <Button asChild variant="outline">
+              <Link
+                to="/settings/workspace/skills/repositories/$repositoryId"
+                params={{ repositoryId }}
+              >
+                {t("skills.repoSkill.open")}
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {skills.isError ? (
+        <LoadFailure
+          error={skills.error}
+          onRetry={() => void skills.refetch()}
+        />
       ) : null}
       {/* Rejecting an approved version stays allowed: it is the recall. */}
       {manages && state !== null ? (

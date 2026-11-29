@@ -944,6 +944,7 @@ describe("승인 대기 화면", () => {
       `/settings/workspace/skills/release-notes/versions/${pending.id}`,
       {
         "GET /v1/auth/me": () => json(200, me()),
+        ...listed(skill()),
         [`GET /v1/workspace/skills/versions/${pending.id}/files`]: () =>
           json(200, files),
       },
@@ -1001,6 +1002,7 @@ describe("승인 대기 화면", () => {
       `/settings/workspace/skills/release-notes/versions/${superseded.id}`,
       {
         "GET /v1/auth/me": () => json(200, me()),
+        ...listed(skill()),
         [`GET /v1/workspace/skills/versions/${superseded.id}/files`]: () =>
           json(200, { ...files, version: superseded, previous_approved: null }),
       },
@@ -1020,7 +1022,7 @@ describe("승인 대기 화면", () => {
         // so the buttons are still off when the used one goes.
         [SKILLS]: async () => {
           if (decided) await new Promise((done) => setTimeout(done, 200));
-          return json(200, { items: [] });
+          return json(200, { items: [skill()] });
         },
         [`GET /v1/workspace/skills/versions/${pending.id}/files`]: () =>
           json(200, { ...files, version: current }),
@@ -1361,6 +1363,57 @@ describe("저장소 스킬", () => {
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
+    expect(
+      screen
+        .getByRole("link", { name: "저장소 화면 열기" })
+        .getAttribute("href"),
+    ).toBe(`/settings/workspace/skills/repositories/${SKILL_REPOSITORY_ID}`);
+  });
+
+  test("목록에 없는 스킬(꺼졌거나 회수된 저장소 스킬)의 거절된 버전에는 승인 단추가 없다", async () => {
+    const rejected = version(2, {
+      name: "triage",
+      source: "github",
+      review: "rejected",
+      git: repositorySkill().versions[0]?.git ?? null,
+    });
+    const { api } = renderAt(
+      `/settings/workspace/skills/triage/versions/${rejected.id}`,
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...listed(),
+        [`GET /v1/workspace/skills/versions/${rejected.id}/files`]: () =>
+          json(200, filesOf(rejected)),
+      },
+    );
+    await waitFor(() =>
+      expect(
+        api.calls.filter(
+          ({ path }) =>
+            path === "/v1/workspace/skills" ||
+            path === `/v1/workspace/skills/versions/${rejected.id}/files`,
+        ).length,
+      ).toBe(2),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
+  });
+
+  test("목록을 읽지 못하면 승인 단추 대신 읽지 못했다고 말한다", async () => {
+    const waiting = version(2, { name: "triage", review: "pending" });
+    renderAt(`/settings/workspace/skills/triage/versions/${waiting.id}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [SKILLS]: () => apiError(500, "INTERNAL", "boom"),
+      [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
+        json(200, filesOf(waiting)),
+    });
+    expect(
+      await screen.findByRole("button", { name: "다시 시도" }),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
+    expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
   });
 
   test("대기 중인 저장소 스킬 버전에도 승인 단추가 없다", async () => {

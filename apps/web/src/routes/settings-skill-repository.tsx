@@ -83,6 +83,7 @@ import {
   skillRepositoriesKey,
   skillRepositoriesQuery,
   skillsKey,
+  skillsQuery,
 } from "./skills-data.ts";
 
 const SKILLS = "/settings/workspace/skills";
@@ -518,6 +519,11 @@ function RepositoryInfo({
     },
   );
   const removed = repository.state === "removed";
+  // A removal closes the dialog for good: brought back, the page does not
+  // open it again by itself.
+  useEffect(() => {
+    if (removed) setChanging(false);
+  }, [removed]);
   const sync = repository.last_sync;
   const busy = check.isPending || setRef.isPending;
   return (
@@ -741,6 +747,16 @@ function RepositorySkills({
     },
   );
   const removed = repository.state === "removed";
+  useEffect(() => {
+    if (removed) setAsking(null);
+  }, [removed]);
+  // The library's name for each version: a skill switched off or withdrawn
+  // is not there, and a directory whose SKILL.md was renamed keeps its
+  // versions under the name they were registered by.
+  const library = useQuery(skillsQuery(client)).data;
+  const libraryName = new Map<string, string>();
+  for (const item of library?.items ?? [])
+    for (const version of item.versions) libraryName.set(version.id, item.name);
   const seen = lastSyncAt(repository);
   // Rows that read one name, or none, are told apart by their directory.
   const named = new Map<string, number>();
@@ -788,12 +804,22 @@ function RepositorySkills({
               ambiguous={
                 skill.name === null || (named.get(skill.name) ?? 0) > 1
               }
+              libraryName={
+                skill.current_version_id === null
+                  ? undefined
+                  : libraryName.get(skill.current_version_id)
+              }
               onFlip={(enabled) => {
                 // Only a skill agents can have been given is confirmed: off,
                 // it leaves their new sessions; on, it comes back to the
                 // agents still attached to it.
-                const agents = usageOf(usage, skill)?.agents ?? 0;
-                if (enabled ? agents > 0 : skill.current_version_id !== null)
+                // Not knowing who it comes back to asks too.
+                const use = usageOf(usage, skill);
+                if (
+                  enabled
+                    ? use === undefined || use.agents > 0
+                    : skill.current_version_id !== null
+                )
                   setAsking({ skill, enabled, open: true });
                 else flip.mutate({ skill, enabled, seen });
               }}
@@ -813,9 +839,7 @@ function RepositorySkills({
         )}
         consequence={
           asking === null ? null : asking.enabled ? (
-            t("skills.repos.onDialog.consequence", {
-              count: usageOf(usage, asking.skill)?.agents ?? 0,
-            })
+            <OnConsequence use={usageOf(usage, asking.skill)} usage={usage} />
           ) : (
             <>
               {t("skills.repos.offDialog.consequence")}
@@ -914,17 +938,38 @@ function flipOutcome(
   }
 }
 
+function OnConsequence({
+  use,
+  usage,
+}: {
+  readonly use: Use | undefined;
+  readonly usage: Usage;
+}) {
+  const { t } = useI18n();
+  if (use !== undefined)
+    return t("skills.repos.onDialog.consequence", { count: use.agents });
+  return (
+    <>
+      {t("skills.repos.onDialog.unknown")}
+      <span className="mt-2 block">{usageText(t, usage, use, () => "")}</span>
+    </>
+  );
+}
+
 function SkillRow({
   skill,
   removed,
   busy,
   ambiguous,
+  libraryName,
   onFlip,
 }: {
   readonly skill: SkillRepositorySkillView;
   readonly removed: boolean;
   readonly busy: boolean;
   readonly ambiguous: boolean;
+  /** The library's name of its current version; undefined when not there. */
+  readonly libraryName: string | undefined;
   readonly onFlip: (enabled: boolean) => void;
 }) {
   const { t, locale } = useI18n();
@@ -949,12 +994,11 @@ function SkillRow({
     <GridTableRow className="items-start">
       <GridTableCell>
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-          {skill.name !== null && skill.current_version_id !== null ? (
-            // In the library once it has a version: its history is there.
+          {libraryName !== undefined ? (
             <TextLink asChild variant="table" className="wrap-anywhere">
               <Link
                 to="/settings/workspace/skills/$name"
-                params={{ name: skill.name }}
+                params={{ name: libraryName }}
               >
                 {name}
               </Link>
@@ -1092,12 +1136,12 @@ function RepositoryNotices({
   const sectionId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  // The acknowledged notice, to hand its focus on once the list shown has
-  // let it go; a refused one stays, and so does its button.
+  // The notice pressed, to hand its focus on once the list shown has let it
+  // go, whatever the answer: acknowledged, or gone meanwhile. One that is
+  // still there keeps its button, and the focus with it.
   const [handOff, setHandOff] = useState<{
     readonly index: number;
     readonly skillId: string;
-    readonly versionId: string;
   } | null>(null);
   const open = skills.flatMap((skill) => {
     const notice = openNotice(skill);
@@ -1115,13 +1159,11 @@ function RepositoryNotices({
         ),
       ) as Promise<AcknowledgeSkillRepositoryNoticeResponse>,
     {
-      onStart: () => setOutcome(null),
-      onDone: (answer, { skill, notice, index }) => {
-        setHandOff({
-          index,
-          skillId: skill.id,
-          versionId: notice.to.version_id,
-        });
+      onStart: ({ skill, index }) => {
+        setOutcome(null);
+        setHandOff({ index, skillId: skill.id });
+      },
+      onDone: (answer, { skill }) =>
         setOutcome({
           kind: "notice",
           text: t(
@@ -1130,19 +1172,13 @@ function RepositoryNotices({
               : "skills.repos.notice.acknowledged",
             { name: skill.name ?? skill.path },
           ),
-        });
-      },
+        }),
       onRefused: (text) => setOutcome({ kind: "error", text }),
     },
   );
   const shown = open.length;
   const gone =
-    handOff !== null &&
-    !open.some(
-      ({ skill, notice }) =>
-        skill.id === handOff.skillId &&
-        notice.to.version_id === handOff.versionId,
-    );
+    handOff !== null && !open.some(({ skill }) => skill.id === handOff.skillId);
   useEffect(() => {
     if (handOff === null || !gone) return;
     setHandOff(null);

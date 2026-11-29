@@ -262,6 +262,8 @@ export const skillsKo = {
   "skills.repos.onDialog.title": "스킬 켜기",
   "skills.repos.onDialog.consequence":
     "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 자동 검사를 통과한 버전을 받고, 이미 시작한 세션은 그대로입니다.",
+  "skills.repos.onDialog.unknown":
+    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 자동 검사를 통과한 버전을 받고, 이미 시작한 세션은 그대로입니다.",
   "skills.repos.onDialog.confirm": "켜기",
   "skills.repos.notices.title": "업데이트 알림",
   "skills.repos.notices.description":
@@ -815,6 +817,8 @@ export const skillsEn = {
   "skills.repos.onDialog.title": "Switch skill on",
   "skills.repos.onDialog.consequence":
     "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the version that passed the automatic check; sessions already started stay as they are.",
+  "skills.repos.onDialog.unknown":
+    "Switched on, this skill applies again to any agents it is attached to. Their new sessions take the version that passed the automatic check; sessions already started stay as they are.",
   "skills.repos.onDialog.confirm": "Switch on",
   "skills.repos.notices.title": "Update notices",
   "skills.repos.notices.description":
@@ -1373,6 +1377,8 @@ export const skillsJa = {
   "skills.repos.onDialog.title": "スキルをオンにする",
   "skills.repos.onDialog.consequence":
     "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは自動検査を通過したバージョンを受け取り、すでに始まったセッションはそのままです。",
+  "skills.repos.onDialog.unknown":
+    "オンにすると、このスキルを指定しているエージェントがあれば、そのエージェントに再び適用されます。そのエージェントの新しいセッションは自動検査を通過したバージョンを受け取り、すでに始まったセッションはそのままです。",
   "skills.repos.onDialog.confirm": "オンにする",
   "skills.repos.notices.title": "更新のお知らせ",
   "skills.repos.notices.description":
