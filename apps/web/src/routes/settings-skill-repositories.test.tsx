@@ -1879,20 +1879,20 @@ describe("밀리거나 답이 없는 확인", () => {
       // Whose check wrote it the API does not say: the page reads on to the
       // end of its time, then stops with the last one it read.
       const before = reads ?? 0;
-      await settle(() => false, 3_000, 5);
+      // What was last said stays said through the window and after it.
+      const kept = () => said(recorded("GitHub를 읽지 못함")) && !said(STOPPED);
+      await clockTo(settle, Date.now() + 15_000, kept);
       expect(reads).toBeGreaterThanOrEqual(before + 4);
       // Still reading in the window's last seconds: a read falls between.
-      await clockTo(settle, asked + WINDOW_MS - 6_000, () => !said(STOPPED));
+      await clockTo(settle, asked + WINDOW_MS - 6_000, kept);
       const near = reads ?? 0;
-      await clockTo(settle, asked + WINDOW_MS - 1_000, () => !said(STOPPED));
+      await clockTo(settle, asked + WINDOW_MS - 1_000, kept);
       expect(reads).toBeGreaterThan(near);
-      await clockTo(settle, asked + WINDOW_MS + 3_000, () => !said(STOPPED));
+      await clockTo(settle, asked + WINDOW_MS + 3_000, kept);
       const stopped = reads;
       // Well past the window: a read the end schedules later still falls in.
-      await settle(() => false, 3_000, 15);
+      await clockTo(settle, Date.now() + 45_000, kept);
       expect<number | null>(reads).toBe(stopped);
-      expect(said(recorded("GitHub를 읽지 못함"))).toBe(true);
-      expect(said(STOPPED)).toBe(false);
     });
   });
 
