@@ -3253,7 +3253,8 @@ function scan(
     const timing: boolean = timed && written.startsWith("-");
     timed = (first && written === "time") || timing;
     first =
-      timing || /^(?:if|then|elif|else|while|until|do|time|!|\{)$/.test(written);
+      timing ||
+      /^(?:if|then|elif|else|while|until|do|time|!|\{)$/.test(written);
     tokens?.push({
       kind: "word",
       start: i,
