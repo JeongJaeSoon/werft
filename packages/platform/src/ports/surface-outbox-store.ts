@@ -142,6 +142,11 @@ export type SurfaceOutboxBody = {
    * AI line; absent when no linked person asked.
    */
   requested_by?: string;
+  /**
+   * On the thread line of stopped work: the ts of the reply it was first
+   * said for, where the replies the stop left unheard begin.
+   */
+  held_from_ts?: string;
 };
 
 export type SurfaceOutboxEntry = {

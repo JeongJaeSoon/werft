@@ -132,6 +132,16 @@ On an agent whose conversation rollout is `on`, writing only one of `그만`, `�
 - The stop message itself is not input to the task.
 - Who may stop: anyone who may control the session (the same right as **Stop this turn** on the web). That covers the person who asked for the task and members who may write to the session. In a channel whose ceiling leaves out session control, no one can stop from Slack. A stop word from someone who may not stop shows `Only the person who asked for this task can stop it` to that person alone, and goes to the task as an ordinary message.
 
+## Threads of a stopped or paused session
+
+While a session is stopped (**Terminate session** on the web, for one) or paused, messages written in its thread (channel or DM) do not go to the task. The conversation rollout does not matter.
+
+- A reply written without a mention gets one line in the thread: once per stop, and again when the session is resumed and then stopped once more. A stopped session's thread gets `This task is stopped. To continue, mention me or resume it on the web.` A paused session's line says why (someone paused it, a request waits for an answer, the channel's emergency stop) and where it is lifted, and that a mention won't resume it.
+- In a stopped session's thread, a mention of the agent (in a DM, any message) by someone who may control the session (the same right as **Resume** on the web) resumes the session, and the message is its next turn. A message from someone who may not control it, a session with no checkpoint to restore, and a paused session are not resumed: only the writer sees the line above. In a channel whose ceiling leaves out session control, no one can resume from Slack.
+- Replies written without a mention while the session was stopped are not thrown away. They go with the first turn the session takes from the thread once resumed (the mention that resumed it, or the first reply or mention after a resume on the web), marked as reference, not instructions. Werft does not keep those replies; it reads them from Slack again at that time. One deleted since is left out, and one edited since goes in as edited. If Slack does not give the thread, the turn goes in without them. A turn written on the web or through the API carries none, and once such a turn went in first, a later Slack turn carries none either.
+- The line is written in the language set on the card; for an agent that follows the user, in the Werft language of the person who wrote, and in English when they have none.
+- The thread of a session stopped because a Slack message was deleted gets nothing.
+
 ## Original Slack message link
 
 An instruction started or sent from Slack (a mention, a DM or a thread reply) keeps where that Slack message is (team, channel, `ts`, and `thread_ts` for a reply) together with the link Slack gave for it. The link comes from `chat.getPermalink`, which needs no extra scope. The web session screen shows a **View in Slack** link next to who started the session and from where in the header, and on each Slack instruction in the conversation; it opens in a new tab. Through the API, read the session's `slack_permalink` (the message that started the session) and each turn's `slack_permalink` (the message that sent that instruction).

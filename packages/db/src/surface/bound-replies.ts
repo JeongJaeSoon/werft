@@ -20,7 +20,7 @@ import {
   threadWorkSession,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { CLOSE } from "../sessions/index.ts";
+import { CLOSE, stoppedWork, stopsSinceLastTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 
@@ -104,6 +104,26 @@ export function createPostgresBoundReplyStore(
           SELECT admission_state FROM sessions WHERE id = ${sessionId}::uuid`),
       );
       return sessionWorkClosed(session?.admission_state) ? "closed" : "open";
+    },
+
+    stoppedWork: (sessionId) => stoppedWork(db, sessionId),
+
+    async heldSince(sessionId, keysOf) {
+      const keys = (await stopsSinceLastTurn(db, sessionId)).flatMap(keysOf);
+      if (keys.length === 0) return null;
+      // By the outbox's key index; a Slack ts orders as the number it reads as.
+      const [first] = rowsOf<{ ts: string }>(
+        await db.execute(sql`
+          SELECT o.body->>'held_from_ts' AS ts FROM slack_outbox o
+          WHERE o.dedupe_key IN (${sql.join(
+            keys.map((key) => sql`${key}`),
+            sql`, `,
+          )})
+            AND o.session_id = ${sessionId}::uuid
+            AND o.body->>'held_from_ts' IS NOT NULL
+          ORDER BY (o.body->>'held_from_ts')::numeric LIMIT 1`),
+      );
+      return first?.ts ?? null;
     },
 
     async closedWork(sessionId) {
