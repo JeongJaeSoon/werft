@@ -1815,6 +1815,8 @@ const WIDE: [string, string, string | null][] = [
     "echo 'a; egrep <<<x -r x",
     "cat <<.END\nit's\n.END\negrep <<<x -r x\ncat <<.END\nit's\n.END",
     'cat <<"$d"\nit\'s\n$d\negrep <<<x -r x\ncat <<"$d"\nit\'s\n$d',
+    `echo "$(case x in a) echo '"' ;; esac)"; egrep <<<x -r x`,
+    "x=$(case y in a) ls;; esac); egrep <<<x -r x",
     `egrep {${"f".repeat(300)}}<<<x -r x`,
   ].map((line): [string, string, string] => [
     line,
