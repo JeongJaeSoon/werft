@@ -1933,6 +1933,55 @@ describe("an update's notice", () => {
     });
   });
 
+  test("one whose content goes back and comes forward again tells what it told before", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const body3 = "See https://a.example/x.\nThe system prompt is below.";
+    const three = await ws.check(body3, { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const rulesOf = async () =>
+      (await ws.skill()).notice?.findings.map((finding) => finding.rule);
+    expect(await rulesOf()).toEqual(["new_url", "instruction_like"]);
+    // Back to the second version: only what it brought.
+    expect(
+      (await ws.check("See https://a.example/x.", { commit: COMMIT_D }))
+        .outcome,
+    ).toBe("already_registered");
+    expect(await rulesOf()).toEqual(["new_url"]);
+    // Back to where it started: nothing to tell, nothing to acknowledge.
+    expect((await ws.check("First.", { commit: "f".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toBeNull();
+    expect(await acknowledge(ws, one.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
+    // Forward to the third again, which the gate does not judge twice.
+    expect((await ws.check(body3, { commit: "9".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id },
+    });
+    expect(await rulesOf()).toEqual(["new_url", "instruction_like"]);
+    expect(await acknowledge(ws, three.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    expect((await ws.receiptsOf()).at(-1)).toMatchObject({
+      result: { range: "v1...v3", rules: ["new_url", "instruction_like"] },
+    });
+  });
+
   test("is refused for a skill without one, a removed repository and a member", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

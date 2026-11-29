@@ -175,9 +175,10 @@ export type NoticeStep = {
 };
 
 /**
- * A notice as stored: `findings` their union, which every host reads, and
- * `steps` each version's own, so a version taken back takes its findings
- * with it.
+ * A notice as stored: `steps` each version's own findings, and `findings`
+ * the union of those up to its end, which every host reads. Steps past the
+ * end are kept for the content coming forward again, as a version the gate
+ * passed once is not judged again.
  */
 export const noticeJson = (
   notice: Omit<
@@ -188,7 +189,11 @@ export const noticeJson = (
   at: notice.at.toISOString(),
   from: pointJson(notice.from),
   to: pointJson(notice.to),
-  findings: mergeFindings(...notice.steps.map((step) => step.findings)),
+  findings: mergeFindings(
+    ...notice.steps
+      .filter((step) => step.version <= notice.to.version)
+      .map((step) => step.findings),
+  ),
   steps: notice.steps.map((step) => ({
     version: step.version,
     findings: step.findings,
@@ -213,8 +218,9 @@ export function noticeStepsOf(
 }
 
 /**
- * A notice from `from` once `to` is its end: the steps past it dropped, and
- * none at all when `to` is back at or before its start, or nothing is left to tell.
+ * A notice from `from` once `to` is its end; none when there is no end or
+ * no step past its start has anything to tell. One whose end is back at or
+ * before its start is kept, but tells nothing until it comes forward.
  */
 export function noticeEndingAt(
   from: SkillRepositoryNoticePoint,
@@ -222,15 +228,17 @@ export function noticeEndingAt(
   to: SkillRepositoryNoticePoint | null,
   at: Date,
 ) {
-  if (to === null || to.version <= from.version) return null;
+  if (to === null) return null;
   const left = steps.filter(
-    (step) =>
-      step.version > from.version &&
-      step.version <= to.version &&
-      step.findings.length > 0,
+    (step) => step.version > from.version && step.findings.length > 0,
   );
   return left.length === 0 ? null : noticeJson({ at, from, to, steps: left });
 }
+
+/** Whether a manager is shown the notice: an acknowledged one, or one with something to tell up to its end. */
+export const tells = (notice: SkillRepositoryNotice) =>
+  notice.acknowledgedAt !== null ||
+  (notice.to.version > notice.from.version && notice.findings.length > 0);
 
 function pointOf(value: unknown): SkillRepositoryNoticePoint | null {
   const json = record(value);
@@ -723,8 +731,9 @@ export function createPostgresSkillRepositoryStore(
       const noticeFor = (skillId: string) => {
         const notice = notices.get(skillId) ?? null;
         return notice !== null &&
-          notice.acknowledgedAt === null &&
-          !standing.has(notice.from.versionId)
+          (!tells(notice) ||
+            (notice.acknowledgedAt === null &&
+              !standing.has(notice.from.versionId)))
           ? null
           : notice;
       };
@@ -1246,7 +1255,7 @@ export function createPostgresSkillRepositoryStore(
           skill.acknowledgedAt,
           skill.acknowledgedBy,
         );
-        if (notice === null) return { outcome: "no_notice" };
+        if (notice === null || !tells(notice)) return { outcome: "no_notice" };
         // A uuid in any case names the same version.
         if (
           notice.to.versionId.toLowerCase() !== input.versionId.toLowerCase()

@@ -1316,8 +1316,8 @@ export function createPostgresExtensionBundleStore(
               after?.id ?? null,
             );
           }
-          // A rejection takes the current version back, and with it what
-          // that version brought into an open notice.
+          // A rejection takes the current version back, and what that
+          // version brought out of an open notice for good.
           const open = locked.directory
             ? noticeOf(
                 locked.directory.notice,
@@ -1337,7 +1337,9 @@ export function createPostgresExtensionBundleStore(
               .set({
                 notice: noticeEndingAt(
                   open.from,
-                  noticeStepsOf(locked.directory.notice, open),
+                  noticeStepsOf(locked.directory.notice, open).filter(
+                    (step) => step.version !== row.version,
+                  ),
                   after ? noticePoint(after) : null,
                   open.at,
                 ),

@@ -13015,7 +13015,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. A version a manager rejects takes the findings it brought out with it. The notice holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. It holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13248,7 +13248,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. A version a manager rejects takes the findings it brought out with it. The notice holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. It holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13476,7 +13476,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. A version a manager rejects takes the findings it brought out with it. The notice holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. It holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13656,7 +13656,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. A version a manager rejects takes the findings it brought out with it. The notice holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. It holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13835,7 +13835,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. A version a manager rejects takes the findings it brought out with it. The notice holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. It holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -14018,7 +14018,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. A version a manager rejects takes the findings it brought out with it. The notice holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. It holds only while `from` stays an approved version: once a manager rejects `from` (archiving does not), it is not shown, and the next version is measured from the version the gate measures from. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
