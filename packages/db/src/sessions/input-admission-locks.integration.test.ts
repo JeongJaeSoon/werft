@@ -105,8 +105,8 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
     ]);
 
   /**
-   * Resolves once all of `writes` are seen waiting on a lock `pid` holds in
-   * one look. Throws as soon as one of them has ended.
+   * Resolves once one look shows all of `writes` waiting on a lock `pid`
+   * holds. Throws when a look finds one of them ended.
    */
   async function waiting(pid: number, writes: { settled(): boolean }[]) {
     const ended = () => {
