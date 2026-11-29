@@ -35,6 +35,22 @@ async function composeShape(): Promise<{
   return { services, components };
 }
 
+/** The dev overlay's list, and the services it turns off. */
+async function devShape(): Promise<{ components: string; off: string[] }> {
+  const text = await Bun.file(
+    new URL("../../../../infra/compose.dev.yml", import.meta.url),
+  ).text();
+  const components = /^ {6}INSTALLATION_COMPONENT_HOSTS: (.*)$/m.exec(
+    text,
+  )?.[1];
+  if (components === undefined)
+    throw new Error("no INSTALLATION_COMPONENT_HOSTS in the dev overlay");
+  const off = [
+    ...text.matchAll(/^ {2}([a-z0-9-]+):\n {4}profiles: !override/gm),
+  ].map((match) => match[1] as string);
+  return { components, off };
+}
+
 describe("installationHostNames", () => {
   test("reads the hosts the API is wired to, as configured and each once", () => {
     expect(
@@ -128,6 +144,19 @@ describe("componentHostNames", () => {
       "migrate?",
       "worker?",
     ]);
+  });
+
+  test("the dev overlay names the same services and marks the ones it turns off", async () => {
+    const core =
+      componentHostNames({
+        INSTALLATION_COMPONENT_HOSTS: (await composeShape()).components,
+      }) ?? [];
+    const { components, off } = await devShape();
+    expect(off.sort()).toEqual(["maintenance", "slack"]);
+    const marked = new Set(off);
+    expect(
+      componentHostNames({ INSTALLATION_COMPONENT_HOSTS: components }),
+    ).toEqual(core.map((name) => (marked.has(name) ? `${name}?` : name)));
   });
 });
 
