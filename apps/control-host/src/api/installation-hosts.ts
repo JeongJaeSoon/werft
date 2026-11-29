@@ -58,15 +58,16 @@ export function installationHostNames(
     "WORKER_GATEWAY_URL",
     "AWS_ENDPOINT_URL",
   ]) {
-    const value = env[variable]?.trim();
-    if (!value) continue;
-    if (variable === "DATABASE_URL") {
+    const given = env[variable];
+    const value = given?.trim();
+    if (variable === "DATABASE_URL" && given) {
       // Where the driver connects (a `host` parameter over the URL's own)
       // and the URL's own host besides: either may be the database. A
-      // socket path names no host to hold off.
-      // The driver parses the value as given, untrimmed.
-      const driver = connectionHost(env[variable] ?? value);
-      for (const host of [driver, URL.parse(value)?.hostname]) {
+      // socket path names no host to hold off. The driver parses the value
+      // as given, untrimmed, even one that is only blanks.
+      const driver = connectionHost(given);
+      const own = value ? URL.parse(value)?.hostname : undefined;
+      for (const host of [driver, own]) {
         if (!host) continue;
         // The driver dials an IPv6 address with its zone; the address
         // alone is what is held off, as an interface's is.
@@ -80,6 +81,7 @@ export function installationHostNames(
       }
       continue;
     }
+    if (!value) continue;
     add(variable, URL.parse(value)?.hostname ?? "");
   }
   // With no endpoint of its own the storage client is the AWS SDK's, which

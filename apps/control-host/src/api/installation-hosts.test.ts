@@ -126,6 +126,8 @@ describe("installationHostNames", () => {
       // The driver reads the value untrimmed: here no socket path but a
       // relative URL with a host parameter.
       [" /sessions?host=db.corp", ["db.corp"]],
+      // Blanks alone: the driver reads a host of its parser's into them.
+      ["\t", ["base"]],
       // An IPv6 address the driver dials with its zone is held off without
       // it.
       [
