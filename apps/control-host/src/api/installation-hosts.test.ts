@@ -96,6 +96,52 @@ describe("installationHostNames", () => {
     ).toEqual([]);
   });
 
+  test("the database is held off where the driver connects: a host parameter over the URL's own", () => {
+    for (const [url, names] of [
+      // No host in the URL: the parameter is the one host.
+      ["postgresql://user@/sessions?host=postgres", ["postgres"]],
+      // Another host in the URL: the driver connects to the parameter's,
+      // and the URL's own is held off as it was before the parameter was
+      // read.
+      [
+        "postgresql://user:pw@other:5432/sessions?host=DB.corp.",
+        ["db.corp.", "other"],
+      ],
+      [
+        "postgresql://user:pw@postgres/sessions?host=10.0.0.5",
+        ["10.0.0.5", "postgres"],
+      ],
+      // A connection string in the parameters is where the driver connects.
+      [
+        "postgresql://user@postgres/sessions?connectionString=" +
+          encodeURIComponent("postgresql://user@db.corp/sessions"),
+        ["db.corp", "postgres"],
+      ],
+      // A socket directory in the parameter names no host.
+      [
+        "postgresql://user@postgres/sessions?host=/var/run/postgresql",
+        ["postgres"],
+      ],
+      ["postgresql://user@/sessions?host=/var/run/postgresql", []],
+      // The driver reads the value untrimmed: here no socket path but a
+      // relative URL with a host parameter.
+      [" /sessions?host=db.corp", ["db.corp"]],
+      // Blanks alone: the driver reads a host of its parser's into them.
+      ["\t", ["base"]],
+      // An IPv6 address the driver dials with its zone is held off without
+      // it.
+      [
+        "postgresql://user@db.corp/sessions?host=fe80%3A%3A1%25eth0",
+        ["fe80::1", "db.corp"],
+      ],
+    ] as const) {
+      expect([url, installationHostNames({ DATABASE_URL: url })]).toEqual([
+        url,
+        [...names],
+      ]);
+    }
+  });
+
   test("a value that names no host stops the start rather than leave a hole", () => {
     expect(() =>
       installationHostNames({ EGRESS_PRIVATE_DENY_HOSTS: "vip.internal:443" }),
@@ -3022,5 +3068,526 @@ describe("an address a proxy took since its last report", () => {
         null,
       ]);
     }
+  });
+});
+
+describe("while the list cannot be told, what is known of it is held off", () => {
+  const notFound = () =>
+    Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+  const resolver =
+    (answers: Record<string, string[] | Error>, asked: string[] = []) =>
+    async (host: string) => {
+      asked.push(host);
+      const bare = host
+        .replace(/^\[|\]$/g, "")
+        .toLowerCase()
+        .replace(/\.$/, "");
+      const answer =
+        answers[bare] ?? (/^[0-9a-f:.]+$/.test(bare) ? [bare] : notFound());
+      if (answer instanceof Error) throw answer;
+      return answer.map((address) => ({
+        address,
+        family: address.includes(":") ? 6 : 4,
+      }));
+    };
+  // A managed database and a front VIP the operator lists, both public; the
+  // deployment's own components on its network.
+  const env = {
+    DATABASE_URL: "postgresql://user@db.example.net:5432/sessions",
+    EGRESS_PRIVATE_DENY_HOSTS: "vip.example.com",
+  };
+  const answers: Record<string, string[] | Error> = {
+    "db.example.net": ["93.184.216.40"],
+    "vip.example.com": ["93.184.216.50"],
+    postgres: ["172.30.0.5"],
+    "egress-proxy": ["172.30.0.6"],
+    // Endpoints an owner may register.
+    "vip-alias.example.org": ["93.184.216.50"],
+    "db-alias.example.org": ["93.184.216.40"],
+    "api.example.com": ["93.184.216.34"],
+    "llm.corp": ["10.0.0.5"],
+    "pg-alias.corp": ["172.30.0.5"],
+  };
+  const base = {
+    names: installationHostNames(env),
+    components: ["egress-proxy", "postgres"],
+    interfaces: () => ["127.0.0.1", "172.30.0.10"],
+    lookup: resolver(answers),
+    direct: [async () => ["172.30.0.5"]],
+  };
+  // Each a reason the list cannot be told, the names answering all the same.
+  const blind = {
+    "a direct ask that cannot tell": { direct: [async () => null] },
+    "a direct ask that throws": {
+      direct: [
+        async () => {
+          throw new Error("refused");
+        },
+      ],
+    },
+    "nowhere to ask directly": { direct: null },
+    "no components named": { components: null },
+    "no reporting names": { reporting: null },
+    "reports that cannot be read": { reported: async () => null },
+    "interfaces that cannot be read": {
+      interfaces: () => {
+        throw new Error("no interfaces");
+      },
+    },
+    "a component that does not answer": {
+      lookup: resolver({ ...answers, "egress-proxy": new Error("timed out") }),
+    },
+  } as const;
+
+  test("a call that leaves no list tells what it knows: every wired name and what each answered; one that gives a list tells nothing", async () => {
+    for (const [why, without] of Object.entries(blind)) {
+      const told: (readonly string[])[] = [];
+      const hosts = createInstallationHosts({ ...base, ...without });
+      expect([why, await hosts({ known: (keys) => told.push(keys) })]).toEqual([
+        why,
+        null,
+      ]);
+      expect([why, told.length]).toEqual([why, 1]);
+      const keys = told[0] ?? [];
+      // With no components named, nothing says which they are.
+      const components =
+        "components" in without
+          ? []
+          : ["postgres", "172.30.0.5", "egress-proxy"];
+      for (const key of [
+        "db.example.net",
+        "93.184.216.40",
+        "vip.example.com",
+        "93.184.216.50",
+        ...components,
+      ]) {
+        expect([why, key, keys.includes(key)]).toEqual([why, key, true]);
+      }
+    }
+    const told: (readonly string[])[] = [];
+    expect(
+      await createInstallationHosts(base)({ known: (keys) => told.push(keys) }),
+    ).not.toBeNull();
+    expect(told).toEqual([]);
+  });
+
+  test("an address a name answered within the five minutes is known while the name does not answer", async () => {
+    let at = 0;
+    let down = false;
+    const hosts = createInstallationHosts({
+      ...base,
+      now: () => at,
+      lookup: async (host) => {
+        if (down && host === "vip.example.com") throw notFound();
+        return resolver(answers)(host);
+      },
+    });
+    expect(await hosts()).toContain("93.184.216.50");
+    down = true;
+    at = 4 * 60_000;
+    let keys: readonly string[] = [];
+    const known = (told: readonly string[]) => {
+      keys = told;
+    };
+    expect(await hosts({ known })).toBeNull();
+    expect(keys).toContain("vip.example.com");
+    expect(keys).toContain("93.184.216.50");
+    at = 6 * 60_000;
+    expect(await hosts({ known })).toBeNull();
+    expect(keys).toContain("vip.example.com");
+    expect(keys).not.toContain("93.184.216.50");
+  });
+
+  test("what a direct ask gave is known beside one that cannot tell; the list is judged as before", async () => {
+    let keys: readonly string[] = [];
+    const known = (told: readonly string[]) => {
+      keys = told;
+    };
+    let asked = 0;
+    const hosts = createInstallationHosts({
+      ...base,
+      // The one that cannot tell first: the list stops there, before what
+      // the other gave is weighed.
+      direct: [
+        async () => {
+          asked += 1;
+          return null;
+        },
+        async () => ["10.244.46.5", "FD24:2469:0:0:0:0:0:5"],
+      ],
+    });
+    expect(await hosts({ known })).toBeNull();
+    expect(asked).toBe(1);
+    expect(keys).toContain("10.244.46.5");
+    expect(keys).toContain("fd24:2469::5");
+    // What the call read before the direct asks: this process's interfaces.
+    expect(keys).toContain("172.30.0.10");
+    // Past what the proxy reads is no list either, and all of it is known.
+    const many = Array.from(
+      { length: MAX_DENIED_HOSTS },
+      (_, index) => `10.99.${Math.floor(index / 250)}.${(index % 250) + 1}`,
+    );
+    expect(
+      await createInstallationHosts({
+        ...base,
+        direct: [async () => many],
+      })({ known }),
+    ).toBeNull();
+    expect(keys).toContain("10.99.0.1");
+    // The last of them, past what the proxy reads.
+    expect(keys).toContain("10.99.1.6");
+    expect(keys).toContain("vip.example.com");
+  });
+
+  test("whoever watches does not decide the list, and a name that does not answer is told once, not at every call", async () => {
+    const unanswered: string[] = [];
+    const hosts = createInstallationHosts({
+      ...base,
+      components: null,
+      lookup: resolver({ ...answers, "vip.example.com": notFound() }),
+      unanswered: (host) => unanswered.push(host),
+    });
+    for (let call = 0; call < 5; call += 1) {
+      expect(
+        await hosts({
+          known: () => {
+            throw new Error("watcher");
+          },
+        }),
+      ).toBeNull();
+    }
+    expect(unanswered).toEqual(["vip.example.com"]);
+  });
+
+  test("registration and discovery refuse what is known, public or not; a private endpoint is still unknown and a public one is open", async () => {
+    const judged = (endpoint: string, hosts: typeof base) =>
+      connectionNetworkCheck(
+        createInstallationHosts(hosts),
+        resolver(answers),
+      )(endpoint);
+    const refused = [
+      // The operator's front VIP, by name however it is written, by address,
+      // and by another name that answers with it.
+      "https://vip.example.com",
+      "https://VIP.example.com.",
+      "https://93.184.216.50",
+      "https://vip-alias.example.org",
+      // The managed database, public.
+      "https://db.example.net",
+      "https://db-alias.example.org",
+      // A component and its address: refused as the whole list refuses it.
+      "http://postgres:5432",
+      "http://pg-alias.corp:5432",
+    ];
+    for (const [why, without] of Object.entries(blind)) {
+      const hosts = { ...base, ...without } as typeof base;
+      // With no components named, a component is a private endpoint whose
+      // hosts cannot be told.
+      for (const endpoint of "components" in without
+        ? refused.slice(0, 6)
+        : refused) {
+        expect([why, endpoint, await judged(endpoint, hosts)]).toEqual([
+          why,
+          endpoint,
+          { problem: "address_not_allowed" },
+        ]);
+      }
+      expect([why, await judged("http://llm.corp:4000", hosts)]).toEqual([
+        why,
+        { problem: "installation_hosts_unavailable" },
+      ]);
+      expect([why, await judged("https://api.example.com", hosts)]).toEqual([
+        why,
+        { network: "public" },
+      ]);
+    }
+    // With the list told, the same answers, and the private one registers.
+    for (const endpoint of refused) {
+      expect([endpoint, await judged(endpoint, base)]).toEqual([
+        endpoint,
+        { problem: "address_not_allowed" },
+      ]);
+    }
+    expect(await judged("http://llm.corp:4000", base)).toEqual({
+      network: "private",
+    });
+    expect(await judged("https://api.example.com", base)).toEqual({
+      network: "public",
+    });
+  });
+});
+
+describe("what a call reads on its way is known, though the list stops short of it", () => {
+  const lookup = async (host: string) => {
+    const answer = (
+      {
+        "vip.example.com": ["93.184.216.50"],
+        postgres: ["172.30.0.5"],
+        "egress-proxy": ["172.30.0.6"],
+        "late.example.org": ["93.184.216.77"],
+      } as Record<string, string[]>
+    )[host.toLowerCase()];
+    if (answer === undefined) {
+      throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+    }
+    return answer.map((address) => ({ address, family: 4 }));
+  };
+  const base = {
+    names: installationHostNames({
+      EGRESS_PRIVATE_DENY_HOSTS: "vip.example.com",
+    }),
+    components: ["egress-proxy", "postgres"],
+    interfaces: () => ["127.0.0.1", "172.30.0.10"],
+    lookup,
+    direct: [async () => ["172.30.0.5"]],
+  };
+  const knownBy = async (
+    deps: Parameters<typeof createInstallationHosts>[0],
+  ) => {
+    let keys: readonly string[] = [];
+    const hosts = await createInstallationHosts(deps)({
+      known: (told) => {
+        keys = told;
+      },
+    });
+    return { hosts, keys };
+  };
+
+  test("an address only a report of a process no longer reporting holds is known", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      reported: async () => [{ addresses: ["93.184.216.78"], live: false }],
+      direct: [async () => null],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("93.184.216.78");
+  });
+
+  test("a report's addresses are known up to and past one that is none", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      reported: async () => [
+        { addresses: ["10.1.0.6", "not an address", "10.1.0.7"], live: true },
+        { addresses: ["10.1.0.8"], live: true },
+      ],
+    });
+    expect(hosts).toBeNull();
+    for (const key of ["10.1.0.6", "10.1.0.7", "10.1.0.8", "172.30.0.10"]) {
+      expect([key, keys.includes(key)]).toEqual([key, true]);
+    }
+  });
+
+  test("this process's interfaces are known when the reports or a later read cannot be had, and where nothing is configured", async () => {
+    for (const [why, deps] of [
+      ["reports that cannot be read", { ...base, reported: async () => null }],
+      ["no components named", { ...base, components: null }],
+      ["nowhere to ask directly", { ...base, direct: null }],
+    ] as const) {
+      const { hosts, keys } = await knownBy(deps);
+      expect([why, hosts]).toEqual([why, null]);
+      expect([why, keys.includes("172.30.0.10")]).toEqual([why, true]);
+    }
+    // Read before the names are asked, and not after.
+    let reads = 0;
+    const { hosts, keys } = await knownBy({
+      ...base,
+      interfaces: () => {
+        reads += 1;
+        if (reads > 1) throw new Error("no interfaces");
+        return ["172.30.0.11"];
+      },
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("172.30.0.11");
+  });
+
+  test("a name's answer and the last read of the interfaces are known though something in them is no address", async () => {
+    const dns = await knownBy({
+      ...base,
+      lookup: async (host) =>
+        host === "vip.example.com"
+          ? [
+              { address: "93.184.216.50", family: 4 },
+              { address: "not an address", family: 4 },
+            ]
+          : lookup(host),
+    });
+    expect(dns.hosts).toBeNull();
+    expect(dns.keys).toContain("93.184.216.50");
+    let reads = 0;
+    const last = await knownBy({
+      ...base,
+      interfaces: () => {
+        reads += 1;
+        return reads < 3
+          ? ["127.0.0.1", "172.30.0.10"]
+          : ["not an address", "172.30.0.12"];
+      },
+    });
+    expect([reads, last.hosts]).toEqual([3, null]);
+    expect(last.keys).toContain("172.30.0.12");
+  });
+
+  test("what a call read of the names' memory stays known though the memory lets it go before the call ends", async () => {
+    let at = 0;
+    let vip = "93.184.216.50";
+    let release: (() => void) | undefined;
+    const waiting: (() => void)[] = [];
+    const hosts = createInstallationHosts({
+      ...base,
+      now: () => at,
+      lookup: async (host) =>
+        host === "vip.example.com"
+          ? [{ address: vip, family: 4 }]
+          : lookup(host),
+      direct: [
+        async () => {
+          if (release === undefined) return ["172.30.0.5"];
+          await new Promise<void>((resolve) => waiting.push(resolve));
+          return null;
+        },
+      ],
+    });
+    expect(await hosts()).toContain("93.184.216.50");
+    // The name answers anew; what it said before is held from the memory,
+    // which lets it go while the direct ask waits.
+    at = 4 * 60_000;
+    vip = "93.184.216.51";
+    release = () => {
+      for (const resolve of waiting.splice(0)) resolve();
+    };
+    let keys: readonly string[] = [];
+    const pending = hosts({
+      known: (told) => {
+        keys = told;
+      },
+    });
+    while (waiting.length === 0) await Bun.sleep(1);
+    // A call beside it, while it waits, is answered with a third address.
+    vip = "93.184.216.52";
+    const beside = hosts();
+    while (waiting.length < 2) await Bun.sleep(1);
+    at = 20 * 60_000;
+    release();
+    expect(await pending).toBeNull();
+    await beside;
+    for (const key of ["93.184.216.50", "93.184.216.51", "93.184.216.52"]) {
+      expect([key, keys.includes(key)]).toEqual([key, true]);
+    }
+  });
+
+  test("a direct answer is known past an entry in it that is no address", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      direct: [async () => ["not an address", "93.184.216.77"]],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("93.184.216.77");
+  });
+
+  test("an address only the second read of the interfaces held is known", async () => {
+    let reads = 0;
+    const { hosts, keys } = await knownBy({
+      ...base,
+      interfaces: () => {
+        reads += 1;
+        return reads === 2 ? ["172.30.0.13"] : ["127.0.0.1", "172.30.0.10"];
+      },
+      direct: [async () => null],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("172.30.0.13");
+  });
+
+  test("what one direct ask heard is known when it cannot tell the whole", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      direct: [
+        async ({ known }) => {
+          known(["10.244.46.5", "not an address", "FD24:2469:0:0:0:0:0:5"]);
+          return null;
+        },
+      ],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("10.244.46.5");
+    expect(keys).toContain("fd24:2469::5");
+    // The list is judged without what was heard.
+    expect(
+      await createInstallationHosts({
+        ...base,
+        direct: [
+          async ({ known }) => {
+            known(["10.244.46.9"]);
+            return ["10.244.46.5"];
+          },
+        ],
+      })(),
+    ).not.toContain("10.244.46.9");
+  });
+
+  test("an address only the first ask of a check knew is refused when the second gives no list", async () => {
+    let calls = 0;
+    const own = async (watch?: {
+      known?: (keys: readonly string[]) => void;
+    }) => {
+      calls += 1;
+      if (calls === 1) return ["93.184.216.77"];
+      watch?.known?.([]);
+      return null;
+    };
+    expect(
+      await connectionNetworkCheck(own, lookup)("https://late.example.org"),
+    ).toEqual({ problem: "address_not_allowed" });
+    calls = 0;
+    expect(
+      await connectionNetworkCheck(own, lookup)("https://vip.example.com"),
+    ).toEqual({ network: "public" });
+  });
+
+  test("an address only the first ask of a check knew, giving no list, is refused when the second gives none either", async () => {
+    let calls = 0;
+    const check = connectionNetworkCheck(async (watch) => {
+      calls += 1;
+      watch?.known?.(calls === 1 ? ["93.184.216.77"] : []);
+      return null;
+    }, lookup);
+    expect(await check("https://late.example.org")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+
+  test("an address only the second ask of a check knew is refused", async () => {
+    let calls = 0;
+    const check = connectionNetworkCheck(async (watch) => {
+      calls += 1;
+      watch?.known?.(calls === 1 ? [] : ["93.184.216.77"]);
+      return null;
+    }, lookup);
+    expect(await check("https://late.example.org")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+
+  test("a known name is refused before it is looked up, as the proxy refuses it", async () => {
+    const looked: string[] = [];
+    const check = connectionNetworkCheck(
+      async (watch) => {
+        watch?.known?.(["vip.example.com"]);
+        return null;
+      },
+      async (host) => {
+        looked.push(host);
+        throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+      },
+    );
+    expect(await check("https://VIP.example.com.")).toEqual({
+      problem: "address_not_allowed",
+    });
+    expect(looked).toEqual([]);
+    expect(await check("https://other.example.com")).toEqual({
+      problem: "unreachable",
+    });
+    expect(looked).toEqual(["other.example.com"]);
   });
 });

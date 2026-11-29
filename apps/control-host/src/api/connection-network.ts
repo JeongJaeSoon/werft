@@ -4,7 +4,10 @@ import {
   type OutboundHttp,
   OutboundRefusedError,
 } from "@werft-ai/platform";
-import { freshLookup } from "./installation-hosts.ts";
+import {
+  freshLookup,
+  type InstallationHostsWatch,
+} from "./installation-hosts.ts";
 import {
   createProviderRequest,
   hostPortOf,
@@ -20,15 +23,17 @@ const LOOKUP_TIMEOUT_MS = 10_000;
  * Resolves a new model connection's endpoint and judges every address with
  * `registeredNetwork`. `own` is the installation's hosts as keys; when
  * they cannot be told (null) a private endpoint is not registered, since
- * nothing says it is not one of them. What `own` could not ask for this
- * call it tells `failed`, and `causeOf` words that as the refusal's cause
- * where it can; a failure of another call is none of this one's. A public
- * endpoint is judged without them.
+ * nothing says it is not one of them. What `own` still knows the
+ * installation holds then (its `known`: the wired names, what they
+ * answered, a front VIP on the operator's deny list) is refused however
+ * public it is: not knowing the whole list is no reason to open what is on
+ * it. What `own` could not ask for this call it tells `failed`, and
+ * `causeOf` words that as the refusal's cause where it can; a failure of
+ * another call is none of this one's. Any other public endpoint is judged
+ * without them.
  */
 export function connectionNetworkCheck(
-  own: (watch?: {
-    failed?: (error: unknown) => void;
-  }) => Promise<readonly string[] | null>,
+  own: (watch?: InstallationHostsWatch) => Promise<readonly string[] | null>,
   lookup: Lookup = freshLookup,
   causeOf: (error: unknown) => InstallationHostsCause | null = () => null,
 ): (endpoint: string) => Promise<EndpointNetwork> {
@@ -36,9 +41,20 @@ export function connectionNetworkCheck(
     const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
     // What either ask of the hosts could not ask, for this endpoint alone.
     const thrown: unknown[] = [];
-    const watch = { failed: (error: unknown) => thrown.push(error) };
-    // Before the name is looked up, as the proxy refuses it.
-    if (refusedHost(host, new Set((await own(watch)) ?? []))) {
+    // What either ask still knows the installation holds when it gives no
+    // list: held off as the list would hold it.
+    const known = new Set<string>();
+    const watch: InstallationHostsWatch = {
+      failed: (error) => thrown.push(error),
+      known: (keys) => {
+        for (const key of keys) known.add(key);
+      },
+    };
+    // Before the name is looked up, as the proxy refuses it. A list this
+    // ask gives is known to the next, which may give none.
+    const first = await own(watch);
+    for (const key of first ?? []) known.add(key);
+    if (refusedHost(host, first === null ? known : new Set(first))) {
       return { problem: "address_not_allowed" };
     }
     const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
@@ -61,8 +77,11 @@ export function connectionNetworkCheck(
     // Asked again after the endpoint's answer: a component that holds an
     // address it answered with and shows in this ask is refused.
     const hosts = await own(watch);
-    const known = new Set(hosts ?? []);
-    const network = registeredNetwork(host, addresses, known);
+    const network = registeredNetwork(
+      host,
+      addresses,
+      hosts === null ? known : new Set(hosts),
+    );
     if (network === null) return { problem: "address_not_allowed" };
     if (network === "private" && hosts === null) {
       for (const error of thrown) {

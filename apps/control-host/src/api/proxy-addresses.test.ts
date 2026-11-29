@@ -413,3 +413,38 @@ describe("the proxies among what is asked directly", () => {
     }
   });
 });
+
+describe("what each proxy said is heard, though another did not say", () => {
+  test("the answered proxy's addresses reach `heard` and the direct ask's `known`, and there is no list", async () => {
+    const { fetcher } = answering({
+      "172.30.0.6": saying(["172.30.0.6", "10.244.46.3"]),
+      "172.30.0.7": saying([], 404),
+    });
+    const read = createProxyAddressReader({
+      port: 3129,
+      token: "t".repeat(40),
+      fetch: fetcher,
+    });
+    const heard: (readonly string[])[] = [];
+    expect(
+      await read(["172.30.0.6", "172.30.0.7"], (said) => heard.push(said)),
+    ).toBeNull();
+    expect(heard).toEqual([["172.30.0.6", "10.244.46.3"]]);
+    // A listener that throws does not change what is said.
+    expect(
+      await read(["172.30.0.6"], () => {
+        throw new Error("listener");
+      }),
+    ).toEqual(["172.30.0.6", "10.244.46.3"]);
+    const known: (readonly string[])[] = [];
+    const ask = proxyAddressesDirect({ host: "egress-proxy", ask: read });
+    expect(
+      await ask({
+        answersOf: () => ["172.30.0.6", "172.30.0.7"],
+        last: () => {},
+        known: (addresses) => known.push(addresses),
+      }),
+    ).toBeNull();
+    expect(known).toEqual([["172.30.0.6", "10.244.46.3"]]);
+  });
+});
