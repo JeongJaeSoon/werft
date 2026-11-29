@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
+  SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "../agents/agents.ts";
 import { runtimeEnvSchema } from "../agents/env-variables.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
@@ -137,10 +137,16 @@ export const workerCapabilitiesSchema = z
     repository_pins: z.literal(true).optional(),
     /**
      * `runtime_config.mcp_servers` may hold the workspace's remote MCP servers
-     * besides a catalog server and `github`, up to
-     * `2 + AGENT_WORKSPACE_MCP_SERVERS_MAX` entries.
+     * besides a catalog server and `github`, up to 10 entries.
      */
     workspace_mcp: z.literal(true).optional(),
+    /**
+     * With `workspace_mcp`: `runtime_config.mcp_servers` may hold up to
+     * `2 + SESSION_WORKSPACE_MCP_SERVERS_MAX` entries. A worker without it is
+     * never handed a claim of more than AGENT_WORKSPACE_MCP_SERVERS_MAX
+     * workspace servers.
+     */
+    workspace_mcp_wide: z.literal(true).optional(),
     /**
      * `runtime_config.mcp_servers` may hold the built-in `werft` server. The
      * worker leaves that entry out of the checkpoint fingerprint, shows the
@@ -353,24 +359,20 @@ export const PLATFORM_PROMPT_SURFACE_VALUES = [
   "api",
 ] as const;
 
-// What the worker renders the platform's paragraph of the system prompt
+// What an older worker rendered the platform's paragraph of the system prompt
 // from: who the agent is, where the session started and its repository, as
-// the session was created. It is part of the checkpoint fingerprint, so the
-// platform stores it on the session once and never re-reads the agent or the
-// catalog for it. Whether GitHub is set up changes while a session runs, so
-// it is not here: the GitHub tools answer it. A new revision is a new
-// literal next to this one.
+// the session was created. Nothing creates it any more and a worker of this
+// release reads none of it, but the claim of a session that has it still carries it, so the
+// schema stays to parse that claim.
 export const platformPromptSchema = z
   .object({
     // 2 differs from 1 only in how the worker words `request_push`: this
     // turn's commit is pushed (AGENT_ACTION_FLOWS on at session creation).
     // 3 adds to 2 that the pull request is scheduled in the same turn and
     // that a push carries one repository's commit per turn. 4 and 5 are 1 and
-    // 3 with the paragraph for a session that starts without a repository;
-    // nothing creates them yet, and an older worker refuses them, so they are
-    // turned on only after every worker knows them. 6 pushes each repository
-    // from its own local branch in the one reply. A session keeps the
-    // revision it was created with: the wording is in its fingerprint.
+    // 3 with the paragraph for a session that starts without a repository.
+    // 6 pushes each repository
+    // from its own local branch in the one reply.
     prompt_revision: z.union([
       z.literal(1),
       z.literal(2),
@@ -492,7 +494,7 @@ export const runtimeConfigSchema = z
     mcp_servers: z
       .array(runtimeMcpServerSchema)
       .min(1)
-      .max(2 + AGENT_WORKSPACE_MCP_SERVERS_MAX)
+      .max(2 + SESSION_WORKSPACE_MCP_SERVERS_MAX)
       .refine(
         (servers) =>
           new Set(servers.map((s) => s.name)).size === servers.length,

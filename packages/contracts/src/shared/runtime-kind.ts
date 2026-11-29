@@ -33,6 +33,16 @@ export const RUNTIME_KINDS_WITH_AUTO_MODE: readonly RuntimeKind[] = [
 ];
 
 /**
+ * The runtimes whose engine takes skills. An agent on another one takes none:
+ * the console offers no skill to attach or turn on, and the server refuses a
+ * release or a session that would carry one. Held equal to the installed
+ * runtimes' descriptors by a control-host test.
+ */
+export const RUNTIME_KINDS_WITH_SKILLS: readonly RuntimeKind[] = [
+  claudeRuntime,
+];
+
+/**
  * The tool each runtime starts a subagent with. It is not in the built-in
  * tool catalog (a subagent cannot be checked from inside a subagent), so a
  * release adds it to the catalog's tools: subagents run on the release's own

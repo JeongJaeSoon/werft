@@ -23,6 +23,7 @@ export const skillsKo = {
   "skills.mode.optional": "선택",
   "skills.mode.forbidden": "금지",
   "skills.pendingMarker": "승인 대기 {count}개",
+  "skills.updateMarker": "스킬 업데이트 알림 {count}개",
   "skills.notFound": "이 이름의 스킬이 없습니다.",
   "skills.tabs.label": "스킬 화면",
   "skills.tabs.library": "라이브러리",
@@ -481,6 +482,19 @@ export const skillsKo = {
   "agentSkills.save": "지정",
   "agentSkills.saving": "지정하는 중…",
   "agentSkills.saved": "{name}을(를) 지정했습니다.",
+  "agentSkills.hidden": "관리자가 숨김",
+  "agentSkills.hiddenNote":
+    "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 새 세션은 이 스킬 없이 시작합니다.",
+  "agentSkills.withdrawn": "회수됨",
+  "agentSkills.withdrawnNote":
+    "이 스킬의 저장소가 제거되었습니다. 새 세션은 이 스킬 없이 시작합니다.",
+  "agentSkills.unsupported": "지원 안 됨",
+  "agentSkills.engineUnsupported":
+    "이 에이전트의 엔진은 스킬을 받지 않습니다. 스킬을 지정할 수 없습니다.",
+  "newSession.skillsEngineUnsupported":
+    "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
+  "newSession.skillRequiredUnsupported":
+    "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
   "newSession.skills": "선택 스킬",
   "newSession.skillsHint": "켠 스킬만 이 세션에 들어갑니다.",
   "newSession.skillsLimit":
@@ -519,6 +533,7 @@ export const skillsEn = {
   "skills.mode.optional": "Optional",
   "skills.mode.forbidden": "Forbidden",
   "skills.pendingMarker": "{count} awaiting review",
+  "skills.updateMarker": "{count} skill update notices",
   "skills.notFound": "There is no skill with this name.",
   "skills.tabs.label": "Skill pages",
   "skills.tabs.library": "Library",
@@ -981,6 +996,19 @@ export const skillsEn = {
   "agentSkills.save": "Attach",
   "agentSkills.saving": "Attaching…",
   "agentSkills.saved": "Attached {name}.",
+  "agentSkills.hidden": "Hidden by an admin",
+  "agentSkills.hiddenNote":
+    "This skill is off in the workspace settings. New sessions start without it.",
+  "agentSkills.withdrawn": "Withdrawn",
+  "agentSkills.withdrawnNote":
+    "This skill's repository was removed. New sessions start without it.",
+  "agentSkills.unsupported": "Not supported",
+  "agentSkills.engineUnsupported":
+    "This agent's engine takes no skills, so none can be attached.",
+  "newSession.skillsEngineUnsupported":
+    "This agent's engine takes no skills, so optional skills cannot be turned on.",
+  "newSession.skillRequiredUnsupported":
+    "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
   "newSession.skills": "Optional skills",
   "newSession.skillsHint": "Only the skills you turn on go into this session.",
   "newSession.skillsLimit":
@@ -1019,6 +1047,7 @@ export const skillsJa = {
   "skills.mode.optional": "任意",
   "skills.mode.forbidden": "禁止",
   "skills.pendingMarker": "承認待ち {count} 件",
+  "skills.updateMarker": "スキル更新のお知らせ {count} 件",
   "skills.notFound": "この名前のスキルはありません。",
   "skills.tabs.label": "スキルの画面",
   "skills.tabs.library": "ライブラリ",
@@ -1484,6 +1513,19 @@ export const skillsJa = {
   "agentSkills.save": "指定",
   "agentSkills.saving": "指定しています…",
   "agentSkills.saved": "{name} を指定しました。",
+  "agentSkills.hidden": "管理者が非表示",
+  "agentSkills.hiddenNote":
+    "このスキルはワークスペースの設定でオフになっています。新しいセッションはこのスキルなしで始まります。",
+  "agentSkills.withdrawn": "回収済み",
+  "agentSkills.withdrawnNote":
+    "このスキルのリポジトリは削除されました。新しいセッションはこのスキルなしで始まります。",
+  "agentSkills.unsupported": "非対応",
+  "agentSkills.engineUnsupported":
+    "このエージェントのエンジンはスキルを受け取りません。スキルは指定できません。",
+  "newSession.skillsEngineUnsupported":
+    "このエージェントのエンジンはスキルを受け取らないため、任意のスキルはオンにできません。",
+  "newSession.skillRequiredUnsupported":
+    "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
   "newSession.skills": "任意のスキル",
   "newSession.skillsHint": "オンにしたスキルだけがこのセッションに入ります。",
   "newSession.skillsLimit":

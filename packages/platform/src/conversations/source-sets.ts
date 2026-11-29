@@ -68,6 +68,11 @@ const storedSetSchema = z
 /** The stored shape: a jsonb `sources` column, snake_case like slack_message. */
 export type StoredSourceSet = z.infer<typeof storedSetSchema>;
 
+/** Whether `value` is a source set in its stored shape. */
+export function isStoredSourceSet(value: unknown): value is StoredSourceSet {
+  return storedSetSchema.safeParse(value).success;
+}
+
 function storedKey(key: SourceKey): StoredSourceSet["direct"][number] {
   return {
     ...(key.inputId === null ? {} : { input_id: key.inputId }),

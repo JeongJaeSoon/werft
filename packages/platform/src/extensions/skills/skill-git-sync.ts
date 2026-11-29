@@ -246,6 +246,7 @@ export function skillGitSourceView(
     path: source.path,
     ref: source.ref,
     sync_enabled: source.syncEnabled,
+    skill_repository_id: source.repositorySourceId,
     webhook,
     auto_approve: {
       state: source.autoApprove.state,

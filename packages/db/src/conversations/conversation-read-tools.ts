@@ -24,7 +24,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
-import { standaloneTaskOf } from "./standalone-tasks.ts";
+import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 
 // What the turn keeps of a spawn_task decision: the model's reading alone.
 const taskDraftOf = (
@@ -366,7 +366,12 @@ export function createPostgresConversationReadToolStore(
         turn.requester.id === turn.place.personUserId
           ? turn.place.personUserId
           : null;
-      const ofConversation = sql`sessions.parent_conversation_id = ${turn.conversationId}::uuid`;
+      // A DM's task is reported in its own DM thread: one in another DM (the
+      // person's Slack account before a relink) is not this DM's to hand to.
+      const ofConversation =
+        turn.place.kind === "dm"
+          ? sql`(sessions.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(sql.raw("sessions"), turn.slackInstallationId, turn.thread?.channelId ?? null)})`
+          : sql`sessions.parent_conversation_id = ${turn.conversationId}::uuid`;
       const mine =
         person === null
           ? ofConversation

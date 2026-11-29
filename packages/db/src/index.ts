@@ -118,6 +118,7 @@ export * from "./sessions/agentless-close.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
+export * from "./sessions/database-server-addresses.ts";
 export {
   deleteAttemptEgressDenials,
   EGRESS_DENIALS_PER_ATTEMPT,

@@ -143,6 +143,13 @@ export type SurfaceOutboxBody = {
    * AI line; absent when no linked person asked.
    */
   requested_by?: string;
+  /**
+   * On the thread line of stopped work, written with the row and moved by
+   * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
+   * for, and the session's last turn then.
+   */
+  held_from_ts?: string;
+  held_turns?: number;
 };
 
 export type SurfaceOutboxEntry = {

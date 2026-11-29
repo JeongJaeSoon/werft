@@ -22,9 +22,8 @@ import {
   type RefusalRecord,
   type RetiredSessionMcp,
   type SessionGitHubMcp,
-  visibleMcpTools,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { retiredMcpSettingsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -32,12 +31,10 @@ import {
   agentReleases,
   agents,
   agentVersions,
-  credentialBindings,
   receipts,
   retiredCatalogMcp,
   sessions,
   turns,
-  workspaces,
 } from "../schema.ts";
 import {
   githubPolicyColumns,
@@ -343,49 +340,27 @@ export function createPostgresMcpEgressStore(db: Database): McpEgressStore {
       const [session] = await db
         .select({
           ownerId: sessions.ownerId,
-          workspaceId: sessions.workspaceId,
-          workspaceSlug: workspaces.slug,
           agentReleaseId: sessions.agentReleaseId,
           createdByUserId: sessions.createdByUserId,
           createdByApiKeyId: sessions.createdByApiKeyId,
           mcpStart: sessions.mcpStart,
         })
         .from(sessions)
-        .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
         .where(eq(sessions.id, input.sessionId))
         .limit(1);
       if (!session || session.agentReleaseId === null) return null;
       const release = await releaseMcpOf(db, session.agentReleaseId);
       if (release === null) return null;
-      // A call still naming the retired server finds it in no catalog and is
-      // refused as `catalog_moved`.
+      // The server a claim gave the session before migration 0304, read
+      // from the session's start (else the release) and the retired rows,
+      // never the catalog's.
       const effective = await retiredEffectiveMcp(db, session, release);
-      const bound =
-        session.workspaceId === null
-          ? []
-          : await db
-              .select({ ref: credentialBindings.credentialRef })
-              .from(credentialBindings)
-              .where(
-                and(
-                  eq(credentialBindings.workspaceId, session.workspaceId),
-                  eq(credentialBindings.target, "agent"),
-                  eq(credentialBindings.targetId, release.agentId),
-                  isNull(credentialBindings.revokedAt),
-                ),
-              );
       const turnId = await runningTurnId(db, input);
       return {
         ownerId: session.ownerId,
-        workspaceSlug: session.workspaceSlug,
         agentId: release.agentId,
         releaseId: session.agentReleaseId,
         server: effective.server,
-        tools:
-          effective.server === null
-            ? []
-            : visibleMcpTools(effective.server, effective.tools),
-        boundRefs: bound.map((row) => row.ref),
         turnId,
         actor: creatorOf(session, release.agentId),
       };

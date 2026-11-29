@@ -521,7 +521,13 @@ export type SlackThreadMessage = {
 export interface SlackThreadApi {
   threadReplies(
     botToken: string,
-    input: { channelId: string; threadTs: string; limit: number },
+    input: {
+      channelId: string;
+      threadTs: string;
+      limit: number;
+      /** Only the replies from this ts on, itself included; the thread's first message comes with them. */
+      oldest?: string;
+    },
   ): Promise<SlackThreadMessage[]>;
 }
 
@@ -802,6 +808,9 @@ export function createSlackBotApi(
             channel: input.channelId,
             ts: input.threadTs,
             limit: String(input.limit),
+            ...(input.oldest === undefined
+              ? {}
+              : { oldest: input.oldest, inclusive: "true" }),
           }),
         },
         threadRepliesAnswer,

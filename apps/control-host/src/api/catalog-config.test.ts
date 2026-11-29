@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import {
+  RUNTIME_KIND_VALUES,
+  RUNTIME_KINDS_WITH_SKILLS,
+} from "@werft-ai/contracts";
 import { parseSettingsDocument } from "@werft-ai/platform";
 import {
   codexSandboxMissingFromEnv,
@@ -29,6 +33,16 @@ async function fixture(name: Fixture) {
     await Bun.file(join(REPO_ROOT, FIXTURES[name])).json(),
   );
 }
+
+// The console reads the contract's list to offer skills or say the engine
+// takes none; the server refuses by the descriptors. The two must agree.
+test("RUNTIME_KINDS_WITH_SKILLS names exactly the installed runtimes that offer skills", () => {
+  expect(
+    RUNTIME_KIND_VALUES.filter(
+      (kind) => installedRuntimes.skillCalling(kind) !== null,
+    ),
+  ).toEqual([...RUNTIME_KINDS_WITH_SKILLS]);
+});
 
 describe("codexSandboxMissingFromEnv", () => {
   const runtime = (engine: string) =>

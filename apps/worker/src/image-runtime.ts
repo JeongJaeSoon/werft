@@ -29,12 +29,9 @@ const claimSchema = bootstrapClaimResponseSchema
   .pick({ principal: true, runtime_config: true, workspace: true })
   .partial({ workspace: true });
 
-// `legacyProfileSha256` is the digest under the frozen pre-strip prompt, which
-// a worker sends as an alternate when it restores an older checkpoint.
 type ImageProfile =
   | {
       profileSha256: string;
-      legacyProfileSha256: string;
       /** What the earlier digest schemes this image resumes compute. */
       earlierSchemeProfileSha256s: string[];
     }
@@ -53,7 +50,6 @@ const HOST_STAND_IN: Pick<WorkerConfig, "egressCredentialUrl" | "runtime"> = {
 };
 
 export const imageClaimFingerprint = claimFingerprint(HOST_STAND_IN);
-const imageLegacyClaimFingerprint = claimFingerprint(HOST_STAND_IN, true);
 const imageEarlierSchemeFingerprints = earlierSchemeFingerprints(HOST_STAND_IN);
 
 export function imageRuntimeOf(
@@ -61,9 +57,6 @@ export function imageRuntimeOf(
   fingerprint: (
     claim: Parameters<typeof imageClaimFingerprint>[0],
   ) => RuntimeFingerprint = imageClaimFingerprint,
-  legacyFingerprint: (
-    claim: Parameters<typeof imageClaimFingerprint>[0],
-  ) => RuntimeFingerprint = imageLegacyClaimFingerprint,
   earlierFingerprints: (
     claim: Parameters<typeof imageClaimFingerprint>[0],
   ) => RuntimeFingerprint[] = imageEarlierSchemeFingerprints,
@@ -78,7 +71,6 @@ export function imageRuntimeOf(
       profiles[sessionId] = parsed.success
         ? {
             profileSha256: fingerprint(parsed.data).profileSha256,
-            legacyProfileSha256: legacyFingerprint(parsed.data).profileSha256,
             earlierSchemeProfileSha256s: earlierFingerprints(parsed.data).map(
               (found) => found.profileSha256,
             ),

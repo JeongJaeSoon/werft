@@ -202,7 +202,7 @@ describe("claimFingerprint", () => {
   };
   const principal = { owner_scope: "owner-a" };
   // Digest scheme 1, the one main computed.
-  const fingerprint = claimFingerprint(config, false, 1);
+  const fingerprint = claimFingerprint(config, 1);
 
   test("this image still computes the scheme 1 digest of every shipped profile as an earlier-scheme alternate", () => {
     const earlier = earlierSchemeFingerprints(config);
@@ -350,9 +350,7 @@ describe("claimFingerprint", () => {
 
   test("the engine's instructions and the workspace's AGENTS.md come from one list", () => {
     const runtimeConfig = shipped["claude-coding-real"];
-    const parts = instructionParts(runtimeConfig, {
-      repository: null,
-    });
+    const parts = instructionParts({ repository: null });
 
     expect(parts).toEqual([{ text: OUT_DIRECTORY_PROMPT }]);
     expect(

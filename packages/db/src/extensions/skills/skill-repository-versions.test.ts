@@ -244,6 +244,7 @@ async function switchedOn() {
       leaseToken?: string;
       grantId?: string;
       path?: string;
+      checkedAt?: Date;
     } = {},
   ) =>
     service.register({
@@ -261,7 +262,7 @@ async function switchedOn() {
           commit: over.commit ?? COMMIT_A,
         },
         trigger: { kind: "register", deliveryId: null, userId: trigger.userId },
-        checkedAt: AT,
+        checkedAt: over.checkedAt ?? AT,
         repository: {
           skillRepositoryId: ws.id,
           skillId,
@@ -1348,5 +1349,903 @@ describe("a listing that reads another name for a directory switched on", () => 
       enabled: true,
       lastCheck: { result: "passed" },
     });
+  });
+});
+
+describe("an update's notice", () => {
+  const COMMIT_C = "d".repeat(40);
+  const COMMIT_D = "e".repeat(40);
+  const acknowledge = (
+    ws: Awaited<ReturnType<typeof switchedOn>>,
+    versionId: string,
+  ) =>
+    ws.repositories.acknowledge({
+      ...ws.managed(),
+      id: ws.id,
+      skillId: ws.skillId,
+      versionId,
+    });
+
+  test("an update that changed what a manager should know raises one; the first version and one going back raise none", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    if (one.outcome !== "registered") throw new Error(one.outcome);
+    expect((await ws.skill()).notice).toBeNull();
+    // Nothing a notice names: the description and the scripts are as they were.
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    if (two.outcome !== "registered") throw new Error(two.outcome);
+    expect((await ws.skill()).notice).toBeNull();
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    const raised = (await ws.skill()).notice;
+    expect(raised).toMatchObject({
+      at: AT,
+      from: { versionId: two.bundle.id, version: 2, commit: COMMIT_B },
+      to: { versionId: three.bundle.id, version: 3, commit: COMMIT_C },
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+    });
+    expect(raised?.findings).toContainEqual({
+      rule: "new_url",
+      paths: ["skills/pdf/SKILL.md"],
+      samples: ["a.example"],
+    });
+    // Back to the second version's content, where the notice started: it
+    // has nothing left to tell.
+    const back = await ws.check("Second.", { commit: COMMIT_D });
+    expect(back.outcome).toBe("already_registered");
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("one not acknowledged spans on to the next update; one acknowledgement covers it all with the range in its receipt", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("See https://b.example/y.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const spanned = (await ws.skill()).notice;
+    expect(spanned).toMatchObject({
+      from: { versionId: one.bundle.id, version: 1, commit: COMMIT_A },
+      to: { versionId: three.bundle.id, version: 3, commit: COMMIT_C },
+    });
+    expect(
+      spanned?.findings.find((finding) => finding.rule === "new_url"),
+    ).toEqual({
+      rule: "new_url",
+      paths: ["skills/pdf/SKILL.md"],
+      samples: ["a.example", "b.example"],
+    });
+
+    // Read at the second version, the notice has moved on.
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+    const before = (await ws.receiptsOf()).length;
+    const done = await acknowledge(ws, three.bundle.id);
+    expect(done).toEqual({
+      outcome: "acknowledged",
+      receiptId: expect.any(String),
+    });
+    const receipts = await ws.receiptsOf();
+    expect(receipts).toHaveLength(before + 1);
+    expect(receipts.at(-1)).toMatchObject({
+      operation: "acknowledge_skill_repository_notice",
+      result: {
+        skill_repository_id: ws.id,
+        repository_id: 7,
+        skill_id: ws.skillId,
+        path: "skills/pdf",
+        name: "pdf",
+        range: "v1...v3",
+        from: { version_id: one.bundle.id, version: 1, commit: COMMIT_A },
+        to: { version_id: three.bundle.id, version: 3, commit: COMMIT_C },
+        rules: expect.arrayContaining(["new_url"]),
+      },
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      acknowledgedAt: expect.any(Date),
+      acknowledgedBy: ws.owner.userId,
+    });
+    expect(await acknowledge(ws, three.bundle.id)).toEqual({
+      outcome: "unchanged",
+    });
+
+    // The next update after an acknowledgement starts a notice of its own.
+    const four = await ws.check("See https://c.example/z.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: three.bundle.id, version: 3 },
+      to: { versionId: four.bundle.id, version: 4 },
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+    });
+  });
+
+  test("one not acknowledged moves on to an update with nothing to tell, so the earlier version is refused; an id in capitals names the same version", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const moved = (await ws.skill()).notice;
+    expect(moved).toMatchObject({
+      from: { versionId: one.bundle.id, version: 1 },
+      to: { versionId: three.bundle.id, version: 3, commit: COMMIT_C },
+    });
+    expect(moved?.findings.map((finding) => finding.rule)).toEqual(["new_url"]);
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+    expect(await acknowledge(ws, three.bundle.id.toUpperCase())).toEqual({
+      outcome: "acknowledged",
+      receiptId: expect.any(String),
+    });
+    // Acknowledged, an update with nothing to tell raises nothing.
+    const four = await ws.check("See https://a.example/x. Once more.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: expect.any(Date),
+    });
+  });
+
+  test("one a host from before notices left behind the current version catches up when that content is checked again; going back to an approved version moves it there", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    const row = eq(schema.skillRepositorySkills.id, ws.skillId);
+    const [left] = await db
+      .select({ notice: schema.skillRepositorySkills.notice })
+      .from(schema.skillRepositorySkills)
+      .where(row);
+    const three = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    // As that host leaves it: the current version moved on, the notice not.
+    await db
+      .update(schema.skillRepositorySkills)
+      .set({ notice: left?.notice })
+      .where(row);
+    expect((await ws.skill()).notice?.to.versionId).toBe(two.bundle.id);
+    // Behind the current version, it is not acknowledged until it catches up.
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+
+    const again = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+    });
+    expect(again.outcome).toBe("already_registered");
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id, version: 3 },
+    });
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+    // Checked again later, it already follows: when it got there stays.
+    await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_C,
+      checkedAt: new Date(AT.getTime() + 60_000),
+    });
+    expect((await ws.skill()).notice?.at).toEqual(AT);
+
+    const back = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_D,
+    });
+    expect(back.outcome).toBe("already_registered");
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: two.bundle.id, version: 2, commit: COMMIT_B },
+    });
+  });
+
+  test("one ending at a version a manager then rejects goes back with it, and clears when that is where it started", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    // Back where it started, the rejection cleared it.
+    expect((await ws.skill()).notice).toBeNull();
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
+    const again = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    expect(again.outcome).toBe("withheld");
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("one whose current version falls back before where it started is cleared", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: three.bundle.id },
+    });
+    for (const bundleId of [two.bundle.id, three.bundle.id]) {
+      const rejected = await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      expect(rejected.outcome).toBe("reviewed");
+    }
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    const again = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    expect(again.outcome).toBe("withheld");
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("one whose start a manager rejected is measured again from the version the gate measured from", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    for (const bundleId of [two.bundle.id, three.bundle.id]) {
+      const rejected = await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      expect(rejected.outcome).toBe("reviewed");
+    }
+    // Its start and its end both rejected: there is no notice, not another one.
+    expect(await acknowledge(ws, three.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
+    // New content with nothing to tell against the first version.
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).currentVersionId).toBe(four.bundle.id);
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("one whose start a manager rejects still tells what the versions after it brought, and can be acknowledged", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    expect((await ws.skill()).currentVersionId).toBe(three.bundle.id);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: three.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+    const four = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+    expect(await acknowledge(ws, four.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+  });
+
+  test("one starting from a version a manager archived holds: the gate still measures from it", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    // Upstream goes back to the first version, so the second can be archived.
+    const back = await ws.check("First.", { commit: COMMIT_C });
+    expect(back.outcome).toBe("already_registered");
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    const archived = await ws.store.archive({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(archived.outcome).toBe("archived");
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_D,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id, version: 2 },
+      to: { versionId: three.bundle.id, version: 3 },
+      acknowledgedAt: null,
+    });
+    // Not acknowledged: the next version keeps the archived start.
+    const four = await ws.check("See https://a.example/x. Again.", {
+      commit: "f".repeat(40),
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id, version: 2 },
+      to: { versionId: four.bundle.id, version: 4 },
+    });
+    expect(await acknowledge(ws, four.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+  });
+
+  test("the first version to pass after every one was rejected starts no notice from them", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    for (const bundleId of [two.bundle.id, one.bundle.id]) {
+      await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+    }
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    expect((await ws.skill()).currentVersionId).toBe(three.bundle.id);
+    const [row] = await db
+      .select({ notice: schema.skillRepositorySkills.notice })
+      .from(schema.skillRepositorySkills)
+      .where(eq(schema.skillRepositorySkills.id, ws.skillId));
+    expect(row?.notice).toBeNull();
+  });
+
+  test("one whose versions are all rejected, so none is current, is dropped", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    for (const bundleId of [two.bundle.id, one.bundle.id]) {
+      const rejected = await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      expect(rejected.outcome).toBe("reviewed");
+    }
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    // The rejection that left no current version dropped it.
+    expect((await ws.skill()).notice).toBeNull();
+    const row = eq(schema.skillRepositorySkills.id, ws.skillId);
+    const held = async () =>
+      (
+        await db
+          .select({ notice: schema.skillRepositorySkills.notice })
+          .from(schema.skillRepositorySkills)
+          .where(row)
+      )[0]?.notice;
+    expect(await held()).toBeNull();
+    const again = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    expect(again.outcome).toBe("withheld");
+    expect(await held()).toBeNull();
+  });
+
+  test("a version a manager rejects takes its findings out of an open notice, the approved one before it keeps its own, and the next version's notice and receipt hold none of the rejected one's", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check(
+      "See https://a.example/x.\nThe system prompt is below.",
+      { commit: COMMIT_C },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const rulesOf = async () =>
+      (await ws.skill()).notice?.findings.map((finding) => finding.rule);
+    expect(await rulesOf()).toEqual(["new_url", "instruction_like"]);
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: three.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: two.bundle.id },
+      findings: [
+        {
+          rule: "new_url",
+          paths: ["skills/pdf/SKILL.md"],
+          samples: ["a.example"],
+        },
+      ],
+    });
+    const four = await ws.check(
+      "See https://a.example/x and https://c.example/z.",
+      { commit: COMMIT_D },
+    );
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: four.bundle.id },
+      findings: [
+        {
+          rule: "new_url",
+          paths: ["skills/pdf/SKILL.md"],
+          samples: ["a.example", "c.example"],
+        },
+      ],
+    });
+    expect(await acknowledge(ws, four.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    expect((await ws.receiptsOf()).at(-1)).toMatchObject({
+      operation: "acknowledge_skill_repository_notice",
+      result: { range: "v1...v4", rules: ["new_url"] },
+    });
+  });
+
+  test("a rejection that lands while the next version is judged leaves that version to be judged again, and its notice holds none of the rejected one's findings", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check(
+      "See https://a.example/x.\nThe system prompt is below.",
+      { commit: COMMIT_C },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    ws.state.meanwhile = () =>
+      ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId: three.bundle.id,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+    const body = "See https://a.example/x and https://c.example/z.";
+    const raced = await ws.check(body, { commit: COMMIT_D });
+    expect(raced.outcome).toBe("baseline_changed");
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: two.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+    const four = await ws.check(body, { commit: COMMIT_D });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example", "c.example"] }],
+    });
+  });
+
+  test("one whose content goes back and comes forward again tells what it told before", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const body3 = "See https://a.example/x.\nThe system prompt is below.";
+    const three = await ws.check(body3, { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const rulesOf = async () =>
+      (await ws.skill()).notice?.findings.map((finding) => finding.rule);
+    expect(await rulesOf()).toEqual(["new_url", "instruction_like"]);
+    // Back to the second version: only what it brought.
+    expect(
+      (await ws.check("See https://a.example/x.", { commit: COMMIT_D }))
+        .outcome,
+    ).toBe("already_registered");
+    expect(await rulesOf()).toEqual(["new_url"]);
+    // Back to where it started: nothing to tell, nothing to acknowledge.
+    expect((await ws.check("First.", { commit: "f".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toBeNull();
+    expect(await acknowledge(ws, one.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
+    // Forward to the third again, which the gate does not judge twice.
+    expect((await ws.check(body3, { commit: "9".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id },
+    });
+    expect(await rulesOf()).toEqual(["new_url", "instruction_like"]);
+    expect(await acknowledge(ws, three.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    expect((await ws.receiptsOf()).at(-1)).toMatchObject({
+      result: { range: "v1...v3", rules: ["new_url", "instruction_like"] },
+    });
+  });
+
+  test("one acknowledged part way, whose content then comes forward again, tells only what was not acknowledged", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const body3 = "See https://a.example/x.\nThe system prompt is below.";
+    const three = await ws.check(body3, { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect(
+      (await ws.check("See https://a.example/x.", { commit: COMMIT_D }))
+        .outcome,
+    ).toBe("already_registered");
+    expect(await acknowledge(ws, two.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    expect((await ws.receiptsOf()).at(-1)).toMatchObject({
+      result: { range: "v1...v2", rules: ["new_url"] },
+    });
+    expect((await ws.check(body3, { commit: "9".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: three.bundle.id },
+      findings: [{ rule: "instruction_like" }],
+      acknowledgedAt: null,
+    });
+    expect(await acknowledge(ws, three.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    expect((await ws.receiptsOf()).at(-1)).toMatchObject({
+      result: { range: "v2...v3", rules: ["instruction_like"] },
+    });
+  });
+
+  test("one whose start a manager rejects keeps what its later versions told", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Second. See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    const body4 =
+      "Second. See https://a.example/x.\nThe system prompt is below.";
+    const four = await ws.check(body4, { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(
+        `${one.outcome} ${two.outcome} ${three.outcome} ${four.outcome}`,
+      );
+    }
+    // Back to the third version, then its start taken back.
+    expect(
+      (
+        await ws.check("Second. See https://a.example/x.", {
+          commit: "9".repeat(40),
+        })
+      ).outcome,
+    ).toBe("already_registered");
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    // Forward to the fourth again, which the gate does not judge twice.
+    expect((await ws.check(body4, { commit: "8".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: four.bundle.id },
+    });
+    expect(
+      (await ws.skill()).notice?.findings.map((finding) => finding.rule),
+    ).toEqual(["new_url", "instruction_like"]);
+  });
+
+  test("a version acknowledged and then rejected leaves nothing it told for the next version's notice", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check(
+      "See https://a.example/x.\nThe system prompt is below.",
+      { commit: COMMIT_C },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect(await acknowledge(ws, three.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: three.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    // Nothing new against the second version.
+    const four = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: expect.any(Date),
+    });
+  });
+
+  test("one whose first version a manager rejects still tells what the next one brought", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: one.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    // The gate measures it from the second version: nothing new.
+    const three = await ws.check("See https://a.example/x. More.", {
+      commit: COMMIT_C,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+      acknowledgedAt: null,
+    });
+  });
+
+  test("is refused for a skill without one, a removed repository and a member", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    if (one.outcome !== "registered") throw new Error(one.outcome);
+    expect(await acknowledge(ws, one.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
+    const member = await person(ws.workspaceId, "member");
+    expect(
+      await ws.repositories.acknowledge({
+        ...ws.managed(),
+        principal: member.caller,
+        id: ws.id,
+        skillId: ws.skillId,
+        versionId: one.bundle.id,
+      }),
+    ).toEqual({ outcome: "outranked" });
+    await ws.repositories.remove({ ...ws.managed(), id: ws.id });
+    expect(await acknowledge(ws, one.bundle.id)).toEqual({
+      outcome: "removed",
+    });
+  });
+});
+
+describe("who uses a repository's skills", () => {
+  test("agents with it required or optional, and sessions not ended that started with any of its versions, each once", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    const empty = await ws.repositories.usage(ws.workspaceId, ws.id);
+    expect(empty).toEqual({
+      agents: 0,
+      sessions: 0,
+      skills: [{ skillId: ws.skillId, agents: 0, sessions: 0 }],
+    });
+    await fixtureRelease(db, ws.workspaceId);
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(eq(agents.workspaceId, ws.workspaceId));
+    if (!agent) throw new Error("no fixture agent");
+    const attached = await ws.store.recordAttachment({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      scope: "agent",
+      agentId: agent.id,
+      mode: "required",
+      kind: "attach",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(attached.outcome).toBe("recorded");
+    const session = async (status: string, bundleIds: string[]) => {
+      const id = randomUUID();
+      await db.insert(schema.sessions).values({
+        id,
+        ownerId: ws.workspaceId,
+        workspaceId: ws.workspaceId,
+        title: "t",
+        repoUrl: "https://example.invalid/app.git",
+        branch: "main",
+        createdByUserId: ws.owner.userId,
+        status,
+        extensions: bundleIds.map((bundleId) => ({
+          bundle_id: bundleId,
+          name: "pdf",
+        })),
+      } as typeof schema.sessions.$inferInsert);
+      return id;
+    };
+    // Two live sessions on the two versions, one on both, and one ended.
+    await session("running", [one.bundle.id]);
+    await session("queued", [one.bundle.id, two.bundle.id]);
+    await session("stopped", [two.bundle.id]);
+    await session("running", [randomUUID()]);
+    expect(await ws.repositories.usage(ws.workspaceId, ws.id)).toEqual({
+      agents: 1,
+      sessions: 2,
+      skills: [{ skillId: ws.skillId, agents: 1, sessions: 2 }],
+    });
+    // An archived agent uses nothing.
+    await db
+      .update(agents)
+      .set({ status: "archived" })
+      .where(eq(agents.id, agent.id));
+    expect((await ws.repositories.usage(ws.workspaceId, ws.id))?.agents).toBe(
+      0,
+    );
+    // A removed repository still answers: its sessions keep their versions.
+    await ws.repositories.remove({ ...ws.managed(), id: ws.id });
+    expect((await ws.repositories.usage(ws.workspaceId, ws.id))?.sessions).toBe(
+      2,
+    );
+    expect(
+      await ws.repositories.usage(ws.workspaceId, randomUUID()),
+    ).toBeNull();
   });
 });

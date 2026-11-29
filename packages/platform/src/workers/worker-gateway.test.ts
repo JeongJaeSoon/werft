@@ -1923,7 +1923,7 @@ describe("WorkerGateway", () => {
           };
         },
       }),
-      catalog: { ...testCatalog(), mcp_servers: {} },
+      catalog: testCatalog(),
       checkpoints: acceptAllCheckpoints,
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },

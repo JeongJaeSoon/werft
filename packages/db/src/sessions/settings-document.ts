@@ -36,7 +36,6 @@ import { lockCatalogWrites } from "../github/catalog-repositories.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
-  mcpServers,
   providerConnections,
   receipts,
   secretValues,
@@ -397,13 +396,12 @@ async function decideSeedIn(tx: Database): Promise<SettingsSeedDecision> {
   if (generation?.decidedAt) {
     return { outcome: "decided", decided_at: generation.decidedAt };
   }
-  // A connection or MCP server row, disabled ones too. Repositories alone do
-  // not count: the document's connections still seed an installation that
-  // holds only repository rows.
+  // A connection row, disabled ones too. Repositories alone do not count:
+  // the document's connections still seed an installation that holds only
+  // repository rows.
   const [row] = rowsOf<{ held: boolean }>(
     await tx.execute(
-      sql`SELECT EXISTS (SELECT 1 FROM ${providerConnections})
-          OR EXISTS (SELECT 1 FROM ${mcpServers}) AS held`,
+      sql`SELECT EXISTS (SELECT 1 FROM ${providerConnections}) AS held`,
     ),
   );
   if (row?.held !== true) return { outcome: "empty" };

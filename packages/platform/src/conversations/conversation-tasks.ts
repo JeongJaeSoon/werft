@@ -66,6 +66,8 @@ export type PendingConversationTask = {
   };
   /** A DM's task is its person's; a private channel's, its members'. */
   shareScope: "private" | "private_channel" | null;
+  /** The turn is in a DM: its refusals are told there, not by ephemeral. */
+  dm: boolean;
   releaseId: string | null;
   requesterUserId: string;
   draft: ConversationTaskDraft;
@@ -98,7 +100,7 @@ export interface ConversationTaskStore {
   settle(
     task: PendingConversationTask,
     effect: ConversationTaskEffect,
-    line: SlackNoticeMessage | null,
+    line: SlackNotice | null,
   ): Promise<boolean>;
   /** Takes back a link this effect reserved that never got its session. */
   dropUnopenedLink(link: SessionLinkRecord): Promise<void>;
@@ -155,6 +157,11 @@ export const reasonCodeOf = (details: unknown): string | undefined =>
  * is posted: the new session's own message is the notice, and a refusal is the
  * server's line. Run again for the same turn, it makes one link, one session
  * and one line.
+ *
+ * From a DM, the task is the person's alone (`private`) and bound to the DM
+ * thread. A refusal for a Slack account not linked (or no longer) is the
+ * account link notice a DM from an unlinked person gets, once per thread; any
+ * other refusal is the server's line in the thread.
  */
 export async function spawnConversationTask(
   deps: {
@@ -167,6 +174,15 @@ export async function spawnConversationTask(
       task: PendingConversationTask,
       notice: SlackNotice,
     ): Promise<boolean>;
+    /**
+     * The account link notice of a DM, queued as a DM from an unlinked
+     * person queues it: to the requester alone, once per thread.
+     */
+    tellLinkInDm(
+      task: PendingConversationTask,
+      notice: SlackNotice,
+      reason: AuthorizationReason,
+    ): Promise<void>;
     /** The web page where a person links their Slack account. */
     connectUrl: string;
     newRequestId?: () => string;
@@ -187,7 +203,11 @@ export async function spawnConversationTask(
     reason: string,
   ): Promise<ConversationTaskOutcome> => {
     deps.logger.info("Conversation task not started", { ...ids, reason });
-    await deps.store.settle(task, effect, line);
+    await deps.store.settle(
+      task,
+      effect,
+      line === null ? null : { message: line },
+    );
     return effect;
   };
 
@@ -245,9 +265,30 @@ export async function spawnConversationTask(
       ...ids,
       reason: decision.reason_code,
     });
+    if (task.dm) {
+      if (CONNECT_REASONS.has(decision.reason_code)) {
+        await deps.tellLinkInDm(
+          task,
+          { message: "connect", link_url: deps.connectUrl },
+          decision.reason_code,
+        );
+        await deps.store.settle(task, "refused", null);
+      } else {
+        await deps.store.settle(
+          task,
+          "refused",
+          taskRefusalNotice(decision.reason_code, deps.connectUrl),
+        );
+      }
+      return "refused";
+    }
     const notice = taskRefusalNotice(decision.reason_code, deps.connectUrl);
     const heard = await deps.tellRequester(task, notice);
-    await deps.store.settle(task, "refused", heard ? null : "taskFailed");
+    await deps.store.settle(
+      task,
+      "refused",
+      heard ? null : { message: "taskFailed" },
+    );
     return "refused";
   }
 

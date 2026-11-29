@@ -2,6 +2,7 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
+  formatSurfaceRef,
   SLACK_NOTICE_MESSAGES,
   type SlackNotice,
 } from "@werft-ai/contracts";
@@ -114,6 +115,7 @@ import {
   type SlackInboxDrain,
   type SlackNoticeSink,
   setMentionThreadStatus,
+  slackOriginWording,
   slackOutboxText,
 } from "../wiring/chat-slack.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
@@ -373,6 +375,7 @@ function slackSessionServices(deps: {
   });
   const agentStore = createPostgresAgentStore(db);
   const sessions = createSessionService({
+    originWording: slackOriginWording,
     authorization,
     inputs: createPostgresSessionUnitOfWork(db),
     controls: createPostgresSessionControl(db, {
@@ -478,9 +481,33 @@ export function slackConversationTasks(deps: {
       }
     },
   };
+  const notices = createOutboxSlackNoticeSink(deps.outbox);
   const tasks = {
     ...shared,
     store: createPostgresConversationTasks(db, deps.secretKey),
+    // The receive path's own notice for a DM from an unlinked person: the
+    // same once key, so a thread told it already is not told again.
+    async tellLinkInDm(
+      task: PendingConversationTask,
+      notice: SlackNotice,
+      reason: string,
+    ) {
+      const slackUserId = task.subject?.slackUserId;
+      if (slackUserId === undefined || task.thread.slackAppId === null) return;
+      await notices.record({
+        workspaceId: task.workspaceId,
+        agentId: task.agentId,
+        installationId: task.thread.installationId,
+        slackAppId: task.thread.slackAppId,
+        teamId: task.thread.teamId,
+        channelId: task.thread.channelId,
+        threadTs: task.thread.threadTs,
+        slackUserId,
+        reason,
+        notice,
+        onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}`,
+      });
+    },
   };
   const routes = {
     ...shared,

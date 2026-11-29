@@ -103,6 +103,28 @@ export type RegisterBundleResult =
     };
 
 /**
+ * The review checks that say what an update changed, for a repository skill's
+ * notice. The gate's own warnings already read hidden characters and
+ * instruction-like lines; a first version is no update.
+ */
+const UPDATE_RULES = new Set([
+  "large_change",
+  "scripts_added",
+  "description_changed",
+  "new_url",
+]);
+function updateNotices(
+  before: Parameters<typeof checkSkillVersion>[0],
+  after: Parameters<typeof checkSkillVersion>[1],
+  hosts: HostExtractor | undefined,
+): SkillGateFindingRecord[] {
+  if (before === null) return [];
+  return checkSkillVersion(before, after, hosts)
+    .filter((finding) => UPDATE_RULES.has(finding.rule))
+    .map(({ rule, paths, samples }) => ({ rule, paths, samples }));
+}
+
+/**
  * The only way a bundle gets into the store. The upload is thrown away after
  * validation: what is hashed, packed and stored is the tree the validator
  * rebuilt, so a bundle with hooks/, .mcp.json or bin/ has no path in.
@@ -235,8 +257,9 @@ export function createExtensionBundleService(deps: {
             ) {
               git.repository = { ...approval, gate: null };
             } else {
+              const previous = (await before())?.files ?? null;
               const judgment = await judgeRepositoryVersion(deps.gate, {
-                before: (await before())?.files ?? null,
+                before: previous,
                 after: bundle.files,
                 repositoryRootFiles: rootFiles,
               });
@@ -251,7 +274,10 @@ export function createExtensionBundleService(deps: {
                 gate: {
                   baselineId: baseline?.id ?? null,
                   warnings: judgment.warnings,
-                  notices: judgment.notices,
+                  notices: [
+                    ...updateNotices(previous, bundle.files, deps.hosts),
+                    ...judgment.notices,
+                  ],
                 },
               };
             }

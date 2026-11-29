@@ -1724,8 +1724,9 @@ export function createPostgresSlackOutboxStore(
           terminalReason: turns.terminalReason,
           sessionPaused: sql<boolean>`${sessions.admissionState} = 'paused'`,
           // startFreshPlan's revoke and source checks and noCommittedCheckpoint
-          // in recovery-control.ts, spelled in SQL.
-          startFreshOffered: sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN ('completed', 'failed', 'interrupted') AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`,
+          // in recovery-control.ts, spelled in SQL; a closed session takes no
+          // decision.
+          startFreshOffered: sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN ('completed', 'failed', 'interrupted') AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`,
           attemptId: turns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
@@ -2138,7 +2139,12 @@ export function createPostgresSlackOutboxStore(
                   WHERE ct.session_id = session_links.session_id
                 ) || CASE sessions.task_closed_reason
                   WHEN 'cancelled' THEN ':cancelled'
-                  WHEN 'abandoned' THEN ':abandoned' ELSE '' END END,
+                  -- Abandoned by the system for want of a recovery decision:
+                  -- only that close keeps the workspace (close-control.ts), and
+                  -- the mark stays on the row whatever archival moves.
+                  WHEN 'abandoned' THEN CASE
+                    WHEN sessions.workspace_retained_until IS NOT NULL
+                    THEN ':undecided' ELSE ':abandoned' END ELSE '' END END,
                 -- A worker waiting for room, as the session's wait_reason reads it.
                 (SELECT 'capacity_wait:' || wl.execution_id || ':' || wl.generation
                  FROM worker_launches wl
