@@ -13015,7 +13015,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. `from` only bounds the versions told, whatever became of the version it names. An acknowledged one gives way to the next with something to tell, which starts where it ended. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13248,7 +13248,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. `from` only bounds the versions told, whatever became of the version it names. An acknowledged one gives way to the next with something to tell, which starts where it ended. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13476,7 +13476,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. `from` only bounds the versions told, whatever became of the version it names. An acknowledged one gives way to the next with something to tell, which starts where it ended. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13656,7 +13656,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. `from` only bounds the versions told, whatever became of the version it names. An acknowledged one gives way to the next with something to tell, which starts where it ended. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -13835,7 +13835,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. `from` only bounds the versions told, whatever became of the version it names. An acknowledged one gives way to the next with something to tell, which starts where it ended. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
@@ -14018,7 +14018,7 @@ export interface components {
                      * @description When the last version it spans became the current one.
                      */
                     at: string;
-                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each current version as its `to`, whether that version has findings or not, and `findings` holds what the versions after `from` up to `to` brought. While the current version is back at or before `from` it is not shown, and it tells again what it told once that content comes forward; with no current version left it is cleared. Rejecting the current version takes what that version brought out for good. `from` only bounds the versions told, whatever became of the version it names. An acknowledged one gives way to the next with something to tell, which starts where it ended. */
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
                     from: {
                         /** Format: uuid */
                         version_id: string;
