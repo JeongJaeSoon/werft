@@ -17,11 +17,22 @@ k8s=true
 domains=$all_domains
 count=0
 
+# A changelog fragment, which a release pull request moves into CHANGELOG.md.
+# The release lookup reads CHANGELOG.md, which stays outside the prose list.
+is_fragment_path() {
+  case "$1" in
+    changelog.d/*/*) return 1 ;;
+    changelog.d/*.md) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Paths that only carry prose or repository metadata. THIRD_PARTY_NOTICES.md is
 # generated from the lockfile, so it is not prose. Everything under .claude
 # counts: the verify skill's scripts, which workflows and tests run, live in
 # scripts/verify.
 is_doc_path() {
+  is_fragment_path "$1" && return 0
   case "$1" in
     THIRD_PARTY_NOTICES.md | CHANGELOG.md) return 1 ;;
     README.md) return 0 ;;
@@ -59,6 +70,7 @@ is_k8s_path() {
 # --frozen-lockfile` reads them all), root files other than prose, and any
 # top-level directory the lists below and the plan above do not know.
 is_ci_core_path() {
+  is_fragment_path "$1" && return 1
   case "$1" in
     .github/workflows/* | .github/scripts/ci-plan.sh | .github/scripts/ci-reuse.sh | \
       .github/actions/* | bun.lock | package.json | */package.json) return 0 ;;

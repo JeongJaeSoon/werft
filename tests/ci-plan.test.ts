@@ -200,6 +200,7 @@ const isCore = (path: string) =>
   /(^|\/)package\.json$/.test(path) ||
   (!path.includes("/") && !path.endsWith(".md")) ||
   (path.includes("/") &&
+    !/^changelog\.d\/[^/]+\.md$/.test(path) &&
     !/^(apps|packages|tests|docs|deploy|scripts|infra|\.github|\.claude)\//.test(
       path,
     ));
@@ -276,6 +277,61 @@ test("generated, executable and workflow files next to prose are not prose", () 
   ]) {
     expect(plan(fixture(undefined, [path])).output).toEqual(prPlan(path));
   }
+});
+
+describe("changelog fragments", () => {
+  const fragment = "changelog.d/94S-1.md";
+  const prose = {
+    ...shared,
+    tests: "false",
+    product: "false",
+    quickstart: "false",
+    docs_only: "true",
+    domains: "[]",
+  };
+
+  test("a pull request of fragments alone runs the documentation checks only", () => {
+    for (const paths of [
+      [fragment],
+      [fragment, "changelog.d/94S-2.md", "docs/a.md"],
+    ]) {
+      const result = plan(fixture(undefined, paths));
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toEqual(prose);
+    }
+  });
+
+  test("a main push of a fragment alone plans no code job", () => {
+    const result = plan(fixture(undefined, [fragment]), "push");
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual(prose);
+  });
+
+  test("a fragment next to code turns on no job its code does not", () => {
+    for (const path of ["packages/db/src/a.ts", "apps/web/src/app.tsx"]) {
+      expect(plan(fixture(undefined, [path, fragment])).output).toEqual(
+        plan(fixture(undefined, [path])).output,
+      );
+    }
+  });
+
+  // Only a .md file directly in changelog.d/ is a fragment; the release
+  // tests refuse anything else there, so it keeps the plan of an unknown path.
+  test("anything else under changelog.d/ is not prose", () => {
+    for (const path of ["changelog.d/94S-1.txt", "changelog.d/a/94S-1.md"]) {
+      expect(plan(fixture(undefined, [path])).output).toEqual(prPlan(path));
+    }
+  });
+
+  test("a release pull request that collects the fragments keeps the code jobs", () => {
+    const f = fixture(["README.md", "CHANGELOG.md", fragment]);
+    rmSync(join(f.repo, fragment));
+    put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+    commit(f.repo);
+    const result = plan(f);
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual(prPlan("CHANGELOG.md"));
+  });
 });
 
 test("a web-only PR drops the domains, chart jobs and guides no changed path reaches", () => {
@@ -645,7 +701,11 @@ describe("a main commit a release needs runs the kind jobs", () => {
   });
 
   test("a later push while that version has no tag, a docs-only one too", () => {
-    for (const path of ["packages/db/src/a.ts", "docs/a.md"]) {
+    for (const path of [
+      "packages/db/src/a.ts",
+      "docs/a.md",
+      "changelog.d/94S-1.md",
+    ]) {
       expect(push(["v0.2.0"], "untagged", path)).toBe("true");
     }
   });
@@ -658,6 +718,7 @@ describe("a main commit a release needs runs the kind jobs", () => {
   test("not an ordinary push after the release is tagged", () => {
     expect(push(["v0.2.0"], "tagged")).toBe("false");
     expect(push(["v0.2.0"], "tagged", "docs/a.md")).toBe("false");
+    expect(push(["v0.2.0"], "tagged", "changelog.d/94S-1.md")).toBe("false");
   });
 });
 
