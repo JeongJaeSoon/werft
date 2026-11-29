@@ -508,6 +508,117 @@ describe("a reply the thread-reply rule judged", () => {
   });
 });
 
+describe("a reply that takes the thread's other replies with it (94S-2536)", () => {
+  /** The agent's Slack inbox: each call leaves one post's row in it. */
+  async function inboxOf(s: Stage) {
+    const slackAppId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_apps (
+        id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url
+      ) VALUES (
+        ${slackAppId}::uuid, ${s.workspaceId}::uuid, 'agent', ${s.agentId}::uuid,
+        'created', 'A0INBOX', '1.1', 'https://console.example/cb'
+      )`);
+    return async (status: "received" | "processed" = "received") => {
+      const id = randomUUID();
+      await db.execute(sql`
+        INSERT INTO slack_inbound_events (
+          id, workspace_id, agent_id, slack_app_id, team_id, app_id,
+          event_id, event_type, status, payload
+        ) VALUES (
+          ${id}::uuid, ${s.workspaceId}::uuid, ${s.agentId}::uuid,
+          ${slackAppId}::uuid, ${TEAM}, 'A0INBOX', ${`Ev${id}`}, 'message',
+          ${status}, ${status === "received" ? "{}" : null}::jsonb
+        )`);
+      return id;
+    };
+  }
+
+  /** The row's status, and whether its payload is still kept. */
+  const inboxRow = async (id: string) =>
+    rowsOf<{ status: string; payload: boolean }>(
+      await db.execute(sql`
+        SELECT status, payload IS NOT NULL AS payload
+        FROM slack_inbound_events WHERE id = ${id}::uuid`),
+    )[0];
+  const ENDED = { status: "processed", payload: false };
+
+  /** The topic's inputs the session's turns took, in the topic's order. */
+  const inputsOf = async (sessionId: string) =>
+    rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT i.slack_ts AS ts, i.topic_id::text AS topic, i.requester_kind,
+          i.requester_id, t.sequence
+        FROM conversation_inputs i JOIN turns t ON t.id = i.turn_id
+        WHERE t.session_id = ${sessionId}::uuid
+        ORDER BY i.seq`),
+    );
+
+  const bound = (s: Stage, more: object) => ({
+    slackInput: { topicId: s.topicId, engagement: "bound" as const, ...more },
+  });
+
+  test("the replies it carries are its topic's inputs beside its own, each under its poster, and their inbox rows end with it", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const inbox = await inboxOf(s);
+    const carriedRow = await inbox();
+    const result = await append(
+      s,
+      sessionId,
+      bound(s, {
+        carried: [
+          {
+            ts: THIRD,
+            requester: { kind: "slack_user", id: "U0CONTEXT" },
+            inboundEventId: carriedRow,
+          },
+        ],
+      }),
+    );
+    expect(result.outcome).toBe("accepted");
+    const own = { requester_kind: "user", requester_id: s.userId };
+    expect(await inputsOf(sessionId)).toEqual([
+      { ts: FIRST, topic: s.topicId, ...own, sequence: 1 },
+      { ts: SECOND, topic: s.topicId, ...own, sequence: 2 },
+      {
+        ts: THIRD,
+        topic: s.topicId,
+        requester_kind: "slack_user",
+        requester_id: "U0CONTEXT",
+        sequence: 2,
+      },
+    ]);
+    expect(await inboxRow(carriedRow)).toEqual(ENDED);
+  });
+
+  test("a turn that names its own post's inbox row (`ownInboundEventId`) ends that row with it", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const ownRow = await (await inboxOf(s))();
+    const result = await append(
+      s,
+      sessionId,
+      bound(s, { ownInboundEventId: ownRow }),
+    );
+    expect(result.outcome).toBe("accepted");
+    expect(await inboxRow(ownRow)).toEqual(ENDED);
+  });
+
+  test("a turn whose own post's inbox row is no longer waiting is undone, and writes nothing", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const ownRow = await (await inboxOf(s))("processed");
+    const before = await written();
+    const was = await stored(sessionId);
+    await expect(
+      append(s, sessionId, bound(s, { ownInboundEventId: ownRow })),
+    ).rejects.toThrow("is no longer waiting");
+    expect(await written()).toEqual(before);
+    expect(await stored(sessionId)).toEqual(was);
+  });
+});
+
 describe("an input a conversation turn hands to a session: its key space", () => {
   const handed = (s: Stage, turnId: string, key: string) => ({
     idempotencyKey: key,
