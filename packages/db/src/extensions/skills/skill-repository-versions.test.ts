@@ -1638,6 +1638,38 @@ describe("an update's notice", () => {
     expect((await ws.skill()).notice).toBeNull();
   });
 
+  test("one whose start a manager rejected is measured again from the version the gate measured from", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    for (const bundleId of [two.bundle.id, three.bundle.id]) {
+      const rejected = await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      expect(rejected.outcome).toBe("reviewed");
+    }
+    // New content with nothing to tell against the first version.
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).currentVersionId).toBe(four.bundle.id);
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
   test("one whose versions are all rejected, so none is current, is dropped", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

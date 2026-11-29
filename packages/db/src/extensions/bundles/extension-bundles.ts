@@ -435,30 +435,38 @@ async function registerRepositoryVersion(
         ? []
         : mergeFindings(gate.warnings, gate.notices);
     const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
-    const kept = open !== null && open.acknowledgedAt === null ? open : null;
+    let kept = open !== null && open.acknowledgedAt === null ? open : null;
     if (kept === null && findings.length === 0) return;
     if (kept !== null && kept.to.versionId === to.id) return;
-    let from = kept?.from ?? null;
-    if (from === null && gate?.baselineId) {
-      const [baseline] = await tx
-        .select()
-        .from(extensionBundles)
-        .where(eq(extensionBundles.id, gate.baselineId))
-        .limit(1);
-      from = baseline ? noticePoint(baseline) : null;
-    }
+    const [baseline] =
+      judged && gate?.baselineId
+        ? await tx
+            .select()
+            .from(extensionBundles)
+            .where(eq(extensionBundles.id, gate.baselineId))
+            .limit(1)
+        : [];
+    // The gate measured from an approved version before the notice's start
+    // (a manager rejected the start since): what it held no longer stands.
+    const restarted =
+      kept !== null &&
+      baseline !== undefined &&
+      (baseline.version ?? 0) < kept.from.version;
+    if (restarted) kept = null;
+    const from = kept?.from ?? (baseline ? noticePoint(baseline) : null);
     if (from === null) return;
+    const all = mergeFindings(kept?.findings ?? [], findings);
     await tx
       .update(skillRepositorySkills)
       .set({
         notice:
-          (to.version ?? 0) <= from.version
+          (to.version ?? 0) <= from.version || all.length === 0
             ? null
             : noticeJson({
                 at: git.checkedAt,
                 from,
                 to: noticePoint(to),
-                findings: mergeFindings(kept?.findings ?? [], findings),
+                findings: all,
               }),
         acknowledgedAt: null,
         acknowledgedBy: null,
