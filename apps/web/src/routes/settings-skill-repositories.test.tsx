@@ -4330,6 +4330,61 @@ describe("같은 화면의 제거와 사라지는 링크", () => {
     expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
   });
 
+  test("제거 대화상자를 연 사이 다른 관리자가 제거해 확인함이 거절되고 이 화면의 제거가 실패해도, 거절을 보인다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    const current = () =>
+      detail(
+        [noticed(1, "pdf")],
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT }
+          : {},
+      );
+    let holding = false;
+    const parked: (() => void)[] = [];
+    const held: { ack?: () => void } = {};
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        holding
+          ? new Promise<Response>((resolve) => {
+              parked.push(() => resolve(json(200, current())));
+            })
+          : json(200, current()),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+        new Promise<Response>((resolve) => {
+          held.ack = () =>
+            resolve(
+              apiError(400, "BAD_REQUEST", "removed", false, {
+                reason_code: "repository_removed",
+              }),
+            );
+        }),
+      [`DELETE ${ONE}`]: () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "pdf 알림 확인함" }),
+    );
+    await waitFor(() => expect(held.ack === undefined).toBe(false));
+    await user.click(screen.getByRole("button", { name: "저장소 제거" }));
+    const confirm = within(await dialog()).getByRole("button", {
+      name: "제거",
+    });
+    state = "removed";
+    holding = true;
+    held.ack?.();
+    await waitFor(() => expect(parked.length > 0).toBe(true));
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.method === "DELETE")).toBe(true),
+    );
+    holding = false;
+    for (const release of parked.splice(0)) release();
+    expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+  });
+
   test("초점이 있던 이름 링크가 다시 읽기로 사라지면 초점은 그 행의 스위치로 간다", async () => {
     let skills = [on(1, "pdf")];
     const { services } = renderAt(PAGE, {
@@ -4450,5 +4505,128 @@ describe("열린 화면 아래에서 바뀐 읽기", () => {
     const title = screen.getByRole("heading", { level: 1 });
     expect(title === loading).toBe(true);
     expect(document.activeElement === title).toBe(true);
+  });
+});
+
+describe("다른 요청이 바꾼 행과 이름", () => {
+  test("읽기가 캐시에 들어오고 화면이 바뀌기 전에 켜기를 눌러도, 이름이 바뀐 스킬에는 보내지 않는다", async () => {
+    const path = skill(1, "pdf").path;
+    const skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${ONE}/usage`]: () =>
+        json(200, {
+          agents: 2,
+          sessions: 0,
+          skills: [{ skill_id: skillId(1), agents: 2, sessions: 0 }],
+        }),
+    });
+    const user = await setupUser();
+    await screen.findByText("지정된 에이전트 2개 · 끝나지 않은 세션 0개");
+    await user.click(await toggle("pdf"));
+    const confirm = within(await dialog()).getByRole("button", {
+      name: "켜기",
+    });
+    const query = services.queryClient
+      .getQueryCache()
+      .findAll()
+      .find((entry) => {
+        const data = entry.state.data as { skills?: unknown } | undefined;
+        return (
+          entry.queryKey.includes("skill-repositories") &&
+          !entry.queryKey.includes("usage") &&
+          data?.skills !== undefined
+        );
+      });
+    expect(query === undefined).toBe(false);
+    // In the cache, not yet rendered: the click runs before React does.
+    services.queryClient.setQueryData(
+      query?.queryKey ?? [],
+      detail([{ ...skill(1, "docx"), path, current_version_id: VERSION_ID }]),
+    );
+    fireEvent.click(confirm);
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("끄는 답이 그사이 다시 켜진 행을 담으면 껐다고만 하지 않는다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        json(200, {
+          ...detail([on(1, "pdf")]),
+          receipt_id: RECEIPT_ID,
+          check: null,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "끄기" }),
+    );
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 껐지만 그사이 다시 켜졌습니다. 지금 스위치는 켜져 있습니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.queryByText(
+        "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+      ) === null,
+    ).toBe(true);
+  });
+
+  test("SKILL.md 이름이 바뀐 디렉터리의 알림은 그 버전이 등록된 이름으로, 같은 이름의 알림은 디렉터리로 구별해 보인다", async () => {
+    const pdfPath = skill(1, "pdf").path;
+    const otherPath = "skills/pdf-tools";
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            // Renamed in its directory; v4 is the library's "pdf".
+            {
+              ...noticed(1, "pdf", {
+                to: {
+                  version_id: NEXT_VERSION_ID,
+                  version: 4,
+                  commit: sha("b"),
+                },
+              }),
+              name: "docx",
+            },
+            {
+              ...noticed(2, "pdf", {
+                to: {
+                  version_id: THIRD_VERSION_ID,
+                  version: 5,
+                  commit: sha("c"),
+                },
+              }),
+              path: otherPath,
+            },
+          ]),
+        ),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf", NEXT_VERSION_ID)] }),
+    });
+    expect(
+      await screen.findByRole("button", {
+        name: `pdf (${pdfPath}) 알림 확인함`,
+      }),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: `pdf (${otherPath}) 알림 확인함` }),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "docx 알림 확인함" }) === null,
+    ).toBe(true);
   });
 });

@@ -238,6 +238,8 @@ export const skillsKo = {
     "{name} 스킬은 워크스페이스의 다른 스킬이 먼저 이름을 가져가서 켜지 못했습니다.",
   "skills.repos.switch.off":
     "{name} 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+  "skills.repos.switch.offTurnedOn":
+    "{name} 스킬을 껐지만 그사이 다시 켜졌습니다. 지금 스위치는 켜져 있습니다.",
   "skills.repos.switch.changed":
     "그사이 {name} 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
   "skills.repos.offDialog.title": "스킬 끄기",
@@ -798,6 +800,8 @@ export const skillsEn = {
     "{name} could not be switched on: another skill of the workspace took the name first.",
   "skills.repos.switch.off":
     "{name} is switched off. A new session starts without it.",
+  "skills.repos.switch.offTurnedOn":
+    "{name} was switched off, but it was switched on again meanwhile. Its switch is on now.",
   "skills.repos.switch.changed":
     "{name} changed meanwhile, so its switch was not changed. Check the row as it is now and choose again.",
   "skills.repos.offDialog.title": "Switch the skill off",
@@ -1359,6 +1363,8 @@ export const skillsJa = {
     "{name} スキルは、ワークスペースの別のスキルが先に名前を取ったため、オンにできませんでした。",
   "skills.repos.switch.off":
     "{name} スキルをオフにしました。新しいセッションはこのスキルなしで始まります。",
+  "skills.repos.switch.offTurnedOn":
+    "{name} スキルをオフにしましたが、その間に再びオンになりました。いまスイッチはオンです。",
   "skills.repos.switch.changed":
     "その間に {name} スキルが変わったため、スイッチは変えていません。今の行を確かめてから、もう一度選びます。",
   "skills.repos.offDialog.title": "スキルをオフにする",

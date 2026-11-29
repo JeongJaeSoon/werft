@@ -501,6 +501,10 @@ function Repository({
                 // already made: its answer says it beside.
                 if (outcome === null) return now?.refused ? now : null;
                 const removal = outcome.kind === "notice";
+                // Failed, the removal is said beside that refusal, which
+                // the page shows once it reads the repository gone.
+                if (!removal && now?.refused && now.removal)
+                  return { ...now, also: outcome };
                 // A refusal the removal answered after stays beside it.
                 const also = removal && now?.refused ? now.outcome : undefined;
                 return {
@@ -1168,8 +1172,15 @@ function RepositorySkills({
           // A read under the open dialog can change the row: a SKILL.md
           // renamed in the same directory keeps the id, so the call would
           // go to a skill the dialog does not name.
-          const now = skills.find((item) => item.id === asking.skill.id);
+          // The cache holds a read the last render may not have shown yet.
+          const read = cache.getQueryData<SkillRepositoryDetail>(
+            skillRepositoryKey(client, repository.id),
+          );
+          const now = (read?.skills ?? skills).find(
+            (item) => item.id === asking.skill.id,
+          );
           if (
+            read?.repository.state === "removed" ||
             now === undefined ||
             now.name !== asking.skill.name ||
             now.enabled === asking.enabled ||
@@ -1184,7 +1195,11 @@ function RepositorySkills({
             });
             return;
           }
-          flip.mutate({ skill: now, enabled: asking.enabled, seen });
+          flip.mutate({
+            skill: now,
+            enabled: asking.enabled,
+            seen: read ? lastSyncAt(read.repository) : seen,
+          });
         }}
       />
     </SettingsSection>
@@ -1220,7 +1235,14 @@ function flipOutcome(
     kind: "error",
     text: t(key, { name }),
   });
-  if (!enabled) return notice("skills.repos.switch.off");
+  // Switched on again by another call before the answer read the row.
+  if (!enabled)
+    return notice(
+      answer.repository.state !== "removed" &&
+        answer.skills.find((item) => item.id === asked.id)?.enabled === true
+        ? "skills.repos.switch.offTurnedOn"
+        : "skills.repos.switch.off",
+    );
   if (answer.repository.state === "removed")
     return error("skills.repos.refused.repository_removed");
   // Off again: by its check, whose reason the row keeps, or by someone else.
@@ -1472,6 +1494,8 @@ function SkillRow({
 type Acknowledging = {
   readonly skill: SkillRepositorySkillView;
   readonly notice: SkillRepositoryNoticeView;
+  /** The name the notice was shown under. */
+  readonly name: string;
   /** Where it stood when pressed; by the end the list has moved on. */
   readonly index: number;
 };
@@ -1510,10 +1534,34 @@ function RepositoryNotices({
     readonly index: number;
     readonly skillId: string;
   } | null>(null);
-  const open = skills.flatMap((skill) => {
+  // A directory whose SKILL.md was renamed keeps its notice; the library
+  // names the notice's version by the name it was registered by, and two
+  // notices under one name tell their directories apart.
+  const library = useQuery(skillsQuery(client)).data;
+  const versionName = new Map<string, string>();
+  for (const item of library?.items ?? [])
+    for (const version of item.versions) versionName.set(version.id, item.name);
+  const named = skills.flatMap((skill) => {
     const notice = openNotice(skill);
-    return notice ? [{ skill, notice }] : [];
+    return notice
+      ? [
+          {
+            skill,
+            notice,
+            name:
+              versionName.get(notice.to.version_id) ?? skill.name ?? skill.path,
+          },
+        ]
+      : [];
   });
+  const open = named.map((row) =>
+    named.filter((other) => other.name === row.name).length > 1
+      ? {
+          ...row,
+          name: `${row.name} (${row.skill.path === "" ? t("skills.repos.skills.root") : row.skill.path})`,
+        }
+      : row,
+  );
   const acknowledge = useRepositoryWrite(
     ({ skill, notice }: Acknowledging) =>
       unwrap(
@@ -1530,14 +1578,14 @@ function RepositoryNotices({
         setOutcome(null);
         setHandOff({ index, skillId: skill.id });
       },
-      onDone: (answer, { skill }) =>
+      onDone: (answer, { name }) =>
         setOutcome({
           kind: "notice",
           text: t(
             answer.receipt_id === null
               ? "skills.repos.notice.already"
               : "skills.repos.notice.acknowledged",
-            { name: skill.name ?? skill.path },
+            { name },
           ),
         }),
       onRefused: (text, error) => {
@@ -1611,8 +1659,7 @@ function RepositoryNotices({
           className="m-0 flex list-none flex-col gap-3 p-0"
           aria-label={t("skills.repos.notices.title")}
         >
-          {open.map(({ skill, notice }, index) => {
-            const name = skill.name ?? skill.path;
+          {open.map(({ skill, notice, name }, index) => {
             const compare = compareUrl(notice);
             const pending =
               acknowledge.isPending &&
@@ -1666,7 +1713,7 @@ function RepositoryNotices({
                     aria-disabled={acknowledge.isPending || undefined}
                     onClick={() => {
                       if (!acknowledge.isPending)
-                        acknowledge.mutate({ skill, notice, index });
+                        acknowledge.mutate({ skill, notice, name, index });
                     }}
                   >
                     {pending
