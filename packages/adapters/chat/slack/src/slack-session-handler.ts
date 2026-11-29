@@ -1675,6 +1675,14 @@ export function createSlackSessionHandler(
             ts: event.ts,
           });
     if (found !== null && sessionId !== null && taken !== null) {
+      // Another claim's reply leading this turn has its own turn already (its
+      // pass stalled past its lease, then went on): the claim's reply is
+      // looked at again, without it.
+      if (carried !== undefined && carried.lead.inboundEventId !== null) {
+        throw new CarriedInboundChanged(
+          `the Slack post leading a turn has its own: ${event.ts}`,
+        );
+      }
       // The session was made but the pass died before the link learned it.
       if (found.sessionId === null) {
         const attached = await deps.sessionLinks.attachSession(
@@ -2379,6 +2387,13 @@ export function createSlackSessionHandler(
         code: error.code,
         reason_code: reasonCodeOf(error.details),
       });
+      // A post the turn carries taken alone under the same key since it was
+      // read (a pass back after its lease): looked at again without it.
+      if (error.code === "IDEMPOTENCY_CONFLICT" && carried !== undefined) {
+        throw new CarriedInboundChanged(
+          `the Slack post leading a turn was taken alone: ${event.ts}`,
+        );
+      }
       // A reply behind the claim's own that led its turn, deleted since it
       // was read: the claim's reply is looked at again without it.
       if (error.code === "SOURCE_DELETED" && carried !== undefined) {
