@@ -538,15 +538,21 @@ is what no range holds.
 {{- join "," (compact (append $own (.Values.config.egress.privateDenyHosts | default ""))) -}}
 {{- end -}}
 {{- /* Every Service this chart renders, by name: the API holds an upstream registered as private off each and what it resolves to, whatever config.egress.privateDenyHosts says. The scheduler, reconciler, Slack and conversation runtime have no Service and serve nothing (networkPolicies.yaml holds their Pods' ingress). render-check.ts compares the list with the rendered Services. */}}
-{{- /* Fails when a value names INSTALLATION_COMPONENT_HOSTS: the chart's own list is the floor, and no value may shorten it. */}}
+{{- /* Fails when a value names INSTALLATION_COMPONENT_HOSTS or INSTALLATION_REPORTING_HOSTS: the chart's own lists are the floor, and no value may shorten them. */}}
 {{- define "ap.componentHostsReserved" -}}
 {{- $names := keys .Values.config.limits -}}
 {{- range $key := list "api" "scheduler" "reconciler" "slack" "egressProxy" "metrics" -}}
 {{- $names = concat $names (keys (index $.Values $key).extraEnv) -}}
 {{- end -}}
-{{- if has "INSTALLATION_COMPONENT_HOSTS" $names -}}
-{{- fail "INSTALLATION_COMPONENT_HOSTS must not be set through extraEnv or config.limits; the chart names its own Services, and config.egress.privateDenyHosts adds the operator's" -}}
+{{- range $reserved := list "INSTALLATION_COMPONENT_HOSTS" "INSTALLATION_REPORTING_HOSTS" -}}
+{{- if has $reserved $names -}}
+{{- fail (printf "%s must not be set through extraEnv or config.limits; the chart names its own Services, and config.egress.privateDenyHosts adds the operator's" $reserved) -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- /* The component hosts that answer with Pods, each of which reports every address it holds: the two headless Services. */}}
+{{- define "ap.reportingHosts" -}}
+{{- printf "%s-pods,%s" (include "ap.apiHost" .) (include "ap.proxyPodsHost" .) -}}
 {{- end -}}
 {{- define "ap.componentHosts" -}}
 {{- $api := include "ap.apiHost" . -}}

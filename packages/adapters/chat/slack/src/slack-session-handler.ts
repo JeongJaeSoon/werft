@@ -170,7 +170,7 @@ function closedNotice(cancelled: number) {
 /** At most this many posts behind a reply are read for its work's one turn. */
 export const SLACK_TASK_REPLY_BATCH_MAX = 20;
 
-/** A post of a bound thread's replies taken as one turn of its work (94S-2536). */
+/** A post of a bound thread's replies taken as one turn of its work. */
 type BatchPost = {
   ts: string;
   slackUserId: string;
@@ -340,7 +340,7 @@ export function createSlackSessionHandler(
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
 
   // `carried`: the replies a bound thread's head took as one turn, this
-  // event the lead of them under the head's claim (94S-2536).
+  // event the lead of them under the head's claim.
   const run = async (
     claim: SurfaceInboundClaim,
     raw: unknown,
@@ -524,7 +524,7 @@ export function createSlackSessionHandler(
     let editedText: string | undefined;
     // A reply its hold for its work's judgment sent to that work's session.
     let heldReply = false;
-    // The replies this event's turn takes with its own (94S-2536).
+    // The replies this event's turn takes with its own.
     let batch: CarriedBatch | undefined = carried;
 
     /**
@@ -606,11 +606,11 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * The replies behind this one that its work's turn takes with it
-     * (94S-2536), each held and judged on its own as this one is. While this
-     * one waits (`pull`), the ones that came meanwhile are held; once it
-     * is judged, only those held so far go with it, and later ones are the
-     * next turn's. `waiting`: one of them is still judged.
+     * The replies behind this one that its work's turn takes with it, each
+     * held and judged on its own as this one is. While this one waits
+     * (`pull`), the ones that came meanwhile are held; once it is judged,
+     * only those held so far go with it, and later ones are the next turn's.
+     * `waiting`: one of them is still judged.
      */
     const repliesBehind = async (
       topicId: ConversationTopicId,
@@ -685,7 +685,7 @@ export function createSlackSessionHandler(
     /**
      * Who asks of the replies taken together: the first request by a person
      * the thread's session lets submit leads the turn, under its own
-     * decision (94S-2536). A request by anyone else is context. Null when no
+     * decision. A request by anyone else is context. Null when no
      * one may ask.
      */
     const leadOf = async (
@@ -798,7 +798,7 @@ export function createSlackSessionHandler(
         deps.logger.info("Slack reply answered by an unasked turn", ids);
         return null;
       }
-      // Taken into another reply's turn of its work (94S-2536).
+      // Taken into another reply's turn of its work.
       if (
         await deps.boundReplies.takenByTurn({
           agentId: agent.agentId,
@@ -1226,11 +1226,11 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * The posts behind this mention in its thread that its one turn takes
-     * (94S-2536): those a link's close released with it, in the order they
-     * came. Another person's mention is a request when the person may ask,
-     * decided as this one was; a reply the agent would judge in the thread
-     * is context. Stops at the first post that is neither. Null when none.
+     * The posts behind this mention in its thread that its one turn takes:
+     * those a link's close released with it, in the order they came. Another
+     * person's mention is a request when the person may ask, decided as this
+     * one was; a reply the agent would judge in the thread is context. Stops
+     * at the first post that is neither. Null when none.
      */
     const mentionsBehind = async (
       own: string,
@@ -2207,7 +2207,7 @@ export function createSlackSessionHandler(
     }
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
-      // together are one turn (94S-2536 Q3). Elsewhere each is its own.
+      // together are one turn. Elsewhere each is its own.
       const released =
         (
           await deps.sessionLinks.closedSessions(

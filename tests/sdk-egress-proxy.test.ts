@@ -121,6 +121,8 @@ async function startProxyFor(
   proxy = await startEgressProxy({
     hostname: "127.0.0.1",
     logger,
+    // The endpoint is on loopback, which a proxy holds as its own.
+    selfAddresses: () => [],
     policy: {
       allow: [],
       allowPrivate: [{ host: target.hostname, port: Number(target.port) }],

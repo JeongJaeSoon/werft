@@ -547,15 +547,17 @@ describe("the D2 gate workflow", () => {
     }
   });
 
-  test("runs on ready for review, pushes to main and by hand, never on a pull request's push", () => {
+  test("runs on ready for review, once a day and by hand, never on a push to main or a pull request's push", () => {
     const { on, concurrency, jobs } = Bun.YAML.parse(text) as {
-      on: Record<string, Record<string, unknown> | null>;
+      on: Record<string, Record<string, unknown> | null> & {
+        schedule?: { cron: string }[];
+      };
       concurrency: Record<string, string>;
       jobs: Record<string, { if?: string; needs?: string }>;
     };
     expect(Object.keys(on).sort()).toEqual([
       "pull_request",
-      "push",
+      "schedule",
       "workflow_dispatch",
     ]);
     expect(on.pull_request?.types).toEqual(["ready_for_review"]);
@@ -566,12 +568,15 @@ describe("the D2 gate workflow", () => {
     ]);
     expect(jobs["d2-gate"]?.if).toBeUndefined();
     expect(jobs["d2-gate"]?.needs).toBeUndefined();
-    // No path filter on main: it is what covers the paths a pull request skips.
-    expect(on.push).toEqual({ branches: ["main"] });
-    // A manual run shares no group, so a later push cannot replace it.
+    // The daily run is what covers the paths a pull request skips: once a day,
+    // never on a push (each one cost a full stack run with nothing reused).
+    expect(on.schedule).toEqual([
+      { cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) },
+    ]);
+    // Neither a scheduled nor a manual run shares a group, so none is replaced.
     expect(concurrency).toEqual({
       group:
-        "${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}",
+        "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
       "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     });
   });
