@@ -1766,7 +1766,8 @@ export function createWorkerGateway(deps: {
   // it; null for any other token, and for one that is unknown, expired,
   // used up or bound to another exchange, which the session route then
   // refuses as any token it does not know. Its account was held when it was
-  // issued, so nothing is judged here but the token.
+  // issued, so nothing is judged here but the token and, after the bind,
+  // the private mark its upstream goes out with.
   async function authorizedConversationEgress(
     token: string,
     path: string | undefined,
@@ -1867,7 +1868,7 @@ export function createWorkerGateway(deps: {
         return result;
     }
     // No model check here: the call is committed by now, and a regrant
-    // carries on one already sent.
+    // carries on the one recorded for this exchange.
     const connection = connectionOf(catalog, result.connectionId);
     if (!connection) moved("call's connection");
     requireProviderPath(connection.provider.kind, path);

@@ -1490,6 +1490,8 @@ describe("startCredentialProxy", () => {
       }),
     );
     const server = proxy(auth.url, 1, {
+      // The grant's list alone holds the address off.
+      selfAddresses: () => [],
       logger: createProxyLogger("debug", (line) => lines.push(line)),
       resolve: async (host) => {
         looked.push(host);
