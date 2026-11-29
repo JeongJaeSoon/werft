@@ -60,15 +60,19 @@ function textMayFollow(node: ts.Node): boolean {
     parent.kind === ts.SyntaxKind.JsxOpeningFragment
   )
     return true;
-  const inChildren =
-    parent.parent?.kind === ts.SyntaxKind.JsxElement ||
-    parent.parent?.kind === ts.SyntaxKind.JsxFragment;
+  const isParentOf = (child: ts.Node | undefined) =>
+    child?.kind === ts.SyntaxKind.JsxElement ||
+    child?.kind === ts.SyntaxKind.JsxFragment;
+  // A closing tag ends its element: what follows is text only if that element is a child too.
+  if (
+    parent.kind === ts.SyntaxKind.JsxClosingElement ||
+    parent.kind === ts.SyntaxKind.JsxClosingFragment
+  )
+    return isParentOf(parent.parent?.parent);
   return (
-    inChildren &&
     (parent.kind === ts.SyntaxKind.JsxExpression ||
-      parent.kind === ts.SyntaxKind.JsxSelfClosingElement ||
-      parent.kind === ts.SyntaxKind.JsxClosingElement ||
-      parent.kind === ts.SyntaxKind.JsxClosingFragment)
+      parent.kind === ts.SyntaxKind.JsxSelfClosingElement) &&
+    isParentOf(parent.parent)
   );
 }
 
@@ -253,6 +257,9 @@ describe("comment tags", () => {
     expect(at("function f() {\n  // 94S-1\n}")).toHaveLength(1);
     expect(at("const a = <div>/* 94S-1 */</div>;")).toEqual([]);
     expect(at("const a = <X /> /* 94S-1 */;")).toHaveLength(1);
+    expect(at("const a = <X></X> /* 94S-1 */;")).toHaveLength(1);
+    expect(at("const a = <></> /* 94S-1 */;")).toHaveLength(1);
+    expect(at("const a = <p><X></X>/* 94S-1 */</p>;")).toEqual([]);
     expect(at("const a = <div><X />/* 94S-1 */</div>;")).toEqual([]);
   });
 
