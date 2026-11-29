@@ -56,7 +56,8 @@ export function readMessageOrigin(
   };
 }
 
-// The message's place as the conversation tables keep it, and nothing more.
+// The message's place in the formats the conversation tables keep it in,
+// and nothing more.
 const refSchema = slackMessageRefSchema
   .extend({
     team_id: slackScopeSegmentSchema,

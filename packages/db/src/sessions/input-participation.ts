@@ -54,8 +54,9 @@ export type OriginRead = {
  */
 export type SessionInputParticipation = {
   /**
-   * The input's origin read once, for a request that is not answered as
-   * one sent before, ahead of every other part. Null when its surface is not this part's or the origin
+   * The input's origin read once, ahead of every other part, for a request
+   * not answered as one sent before and whose origin passed the
+   * acceptance's own checks (see originOf). Null when its surface is not this part's or the origin
    * cannot be read: the input is refused, and the transaction commits
    * nothing.
    */

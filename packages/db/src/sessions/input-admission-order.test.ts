@@ -1039,8 +1039,9 @@ describe("an input given by its origin (94S-2631)", () => {
       const s = await stage();
       const sessionId = await created(s);
       await client.query("SET session_replication_role = replica");
+      const outboxId = randomUUID();
       await db.insert(schema.slackOutbox).values({
-        id: randomUUID(),
+        id: outboxId,
         workspaceId: s.workspaceId,
         agentId: s.agentId,
         slackAppId: randomUUID(),
@@ -1066,12 +1067,13 @@ describe("an input given by its origin (94S-2631)", () => {
           SELECT id::text FROM conversation_inputs WHERE slack_ts = ${SECOND}
             AND topic_id = ${s.topicId}::uuid`),
       );
+      if (input === undefined) throw new Error("no input for the reply");
       const [outbox] = await db
         .select({ sources: schema.slackOutbox.sources })
         .from(schema.slackOutbox)
-        .where(eq(schema.slackOutbox.sessionId, sessionId));
+        .where(eq(schema.slackOutbox.id, outboxId));
       expect(outbox?.sources as unknown).toEqual({
-        direct: [{ input_id: input?.id, ...place(SECOND) }],
+        direct: [{ input_id: input.id, ...place(SECOND) }],
         inherited: [],
       });
     }

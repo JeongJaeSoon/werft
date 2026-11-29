@@ -67,6 +67,7 @@ describe("a Slack input's origin", () => {
       { ...origin, ref: { ...MESSAGE, ts: "a while ago" } as never },
       { ...origin, ref: { ...MESSAGE, thread_ts: "root" } as never },
       { ...origin, ref: { ...MESSAGE, channel_id: "C 0A1" } as never },
+      { ...origin, ref: { ...MESSAGE, team_id: "T/0A1" } as never },
       ...[
         { ...CARRIED, ts: "a while ago" },
         { ...CARRIED, requester: { kind: "member", id: "U0A2" } },
@@ -83,6 +84,15 @@ describe("a Slack input's origin", () => {
           topic: {
             ...TOPICS,
             judgment: { rule: { decision: "none", reason: "default_reply" } },
+          },
+        },
+      },
+      {
+        ...origin,
+        intake: {
+          topic: {
+            ...TOPICS,
+            judgment: { rule: { decision: "reply", reason: "stray_reply" } },
           },
         },
       },
