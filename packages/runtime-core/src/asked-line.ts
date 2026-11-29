@@ -2617,9 +2617,10 @@ function quotedInScript(
  * as well: a redirect glued to a word in a quote, where the text may be a
  * script (`sh -c 'run0>/dev/null ls'`), a `$'…'` with what its escapes give
  * (`$'su\x64o'` as `'sudo'`), in a double-quoted script as well, a `$"…"` in a
- * single-quoted one as the quote it is; null then when a `$'…'` holds an
- * escape {@link ansiC} does not read, or one in a double quote is not followed
- * to its end. A `$'…'` beside a heredoc, whose body may be text, is left as
+ * single-quoted one as the quote it is, and `$$` as the shell's own number,
+ * not the start of a `$'…'`; null then when a `$'…'` holds an escape
+ * {@link ansiC} does not read, or one in a double quote is not followed to
+ * its end. A `$'…'` beside a heredoc, whose body may be text, is left as
  * written. Undefined when the line reads as it is written, null when a
  * here-string's word is not plain text (a quote, a `$`, a backslash, a
  * backtick, a `#` first, an extended glob's `(` after it, a blank other than
@@ -2708,6 +2709,10 @@ function shellReading(
       // (`'s$'\''u'\''do ls'`): the `$` is left out.
       if (!(quotes && /^\$(?:"|'\\')/.test(written.slice(i, i + 4)))) out += c;
       if (c === "'") open.pop();
+    } else if (quotes && c === "$" && written[i + 1] === "$") {
+      // The shell's own number: a quote after it (`$$'x'`) is a plain one.
+      out += "$$";
+      i += 1;
     } else if (
       quotes &&
       !heredoc &&
@@ -2990,7 +2995,7 @@ function spellings(name: string): string[] {
         "",
       ),
   ]);
-  for (let deep = 0; deep < SPELLINGS_READ; deep += 1) {
+  for (let deep = 0; deep <= SPELLINGS_READ; deep += 1) {
     const next = new Set<string>();
     let braced = false;
     for (const text of all) {
@@ -3000,7 +3005,13 @@ function spellings(name: string): string[] {
         continue;
       }
       braced = true;
-      for (const choice of (brace[1] as string).split(",")) {
+      // A comma in a quote or after a backslash is a character of its choice.
+      const choices = (brace[1] as string)
+        .replace(/'[^']*'|"[^"]*"|\\.|,/g, (part) =>
+          part === "," ? "\0" : part,
+        )
+        .split("\0");
+      for (const choice of choices) {
         next.add(
           text.slice(0, brace.index) +
             choice +

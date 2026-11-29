@@ -2159,6 +2159,9 @@ const WIDE: [string, string, string | null][] = [
     "egrep &>a\\\\$(echo a) -r x",
     "egrep &>$x$(echo a) -r x",
     "egrep &>'a'$(echo a) -r x",
+    // Where a comment starts is not followed: one that holds the form goes
+    // to a person as well.
+    "echo ok # &> $(printf draft)",
     "git &> >(cat) -c core.pager=sh log",
     "ls &>$(echo a)",
     "egrep &>$'a\\';b' -r x",
@@ -2225,8 +2228,7 @@ const WIDE: [string, string, string | null][] = [
     "sh -c 'x=1; ls>/dev/null' | cat",
     null,
   ],
-  // After `$$` the reading as written does not settle (`$$'x'`): the reading
-  // of quotes is taken as it comes out.
+  // `$$` is the shell's own number: the quote after it is a plain one.
   ...[
     "echo $$'x'; run0>/dev/null ls",
     'echo $$"x"; sudo>/dev/null ls',
@@ -2248,6 +2250,7 @@ const WIDE: [string, string, string | null][] = [
     "a git option before its command",
   ],
   ["a glued redirect after $$'x'", "echo $$'x'; ls>/dev/null", null],
+  ["a backslash in a quote after $$", "echo $$'draft\\q'", null],
   // The here-string reading does not follow `$$'x'`: as before, to a person.
   ...["echo $$'x'; cat<<<x", "echo $$'a\\tb'; cat<<<x"].map(
     (line): [string, string, string] => [
@@ -2464,7 +2467,7 @@ const WIDE: [string, string, string | null][] = [
     "s{u,x}do{a,}{b,}{c,}{d,}{e,}{,} ls",
     "su{,}{,}{,}{,}{,}{,}{,}do ls",
     `su{${",".repeat(64)}}do ls`,
-    `su${"{,}".repeat(63)}do ls`,
+    `su${"{,}".repeat(64)}do ls`,
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -2547,7 +2550,10 @@ const WIDE: [string, string, string | null][] = [
     // A name with more spellings than are read, or with braces deeper than
     // that, is not spelled out.
     "s{u,x}do{a,}{b,}{c,}{d,}{e,}{f,} ls",
-    `su${"{,}".repeat(64)}do ls`,
+    `su${"{,}".repeat(65)}do ls`,
+    // A comma in a quote is a character of its choice.
+    "{'a,sudo',b} ls",
+    "{a\\,sudo,b} ls",
     // Ordinary names with many spellings.
     "make target{a,b,c,d,e,f,g,h,i}{1,2,3,4,5,6,7,8}",
     "x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} ls",
