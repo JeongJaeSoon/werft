@@ -2362,9 +2362,6 @@ const MOVERS = ["cd", "pushd", "popd", "chdir"];
 const MOVER_PREFIXES = [
   "command",
   "builtin",
-  "if",
-  "while",
-  "until",
   "then",
   "do",
   "else",
@@ -2373,6 +2370,12 @@ const MOVER_PREFIXES = [
   "!",
   "time",
 ];
+/**
+ * Words a move may stand behind as well. Kept out of MOVER_PREFIXES, which
+ * also finds the command that decides whether a word may be written: behind
+ * `if`, a reader would no longer be asked about a kept path.
+ */
+const MOVER_KEYWORDS = ["if", "while", "until"];
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 
 /**
@@ -2385,7 +2388,10 @@ function movedTo(
   bases: readonly string[],
 ): string[] | string | undefined {
   const at = words.findIndex(
-    (word) => !MOVER_PREFIXES.includes(word) && !ASSIGNMENT.test(word),
+    (word) =>
+      !MOVER_PREFIXES.includes(word) &&
+      !MOVER_KEYWORDS.includes(word) &&
+      !ASSIGNMENT.test(word),
   );
   const name = words[at];
   if (name === undefined || !MOVERS.includes(name)) return undefined;
@@ -2565,7 +2571,7 @@ function commandKept(
   place: Place,
   depth: number,
   line: string,
-  feeder?: WCommand,
+  fed: readonly WCommand[] = [],
 ): string | null {
   const words = command.words.map((word) => word.text);
   const written = command.words.map((word) => word.written);
@@ -2653,40 +2659,41 @@ function commandKept(
   const shell = SHELLS.includes(nameOf(name).toLowerCase());
   // A shell with no `-c` reads its script from its input. What the line
   // itself spells there (a here-string, what `echo` or `printf` pipes in) is
-  // read as that script. A heredoc body is not read yet.
+  // read as that script. A heredoc body is not read yet. Any command before
+  // it may write into the pipe (a group, a substitution in its words), so a
+  // piped one reads what every printer before it prints.
   if (
     shell &&
     nameOf(name) !== "eval" &&
     !words.slice(1).some((word) => /^-[A-Za-z]*c/.test(word))
   ) {
-    const printer =
-      command.piped && feeder !== undefined
-        ? toolOf(feeder.words[0]?.text ?? "")
-        : "";
-    const given = feeder?.words.slice(1) ?? [];
-    const plain = given.every(
-      (word) => !word.opaque && !word.loose && !word.text.includes("\\"),
-    );
-    let printed: string[] = [];
-    if (printer === "echo") {
-      if (!plain || given.some((word) => word.text.startsWith("-"))) {
-        return "a script the line does not show";
+    const printed: string[] = [];
+    for (const feeder of command.piped ? fed : []) {
+      const printer = toolOf(feeder.words[0]?.text ?? "");
+      const given = feeder.words.slice(1);
+      const plain = given.every(
+        (word) => !word.opaque && !word.loose && !word.text.includes("\\"),
+      );
+      if (printer === "echo") {
+        if (!plain || given.some((word) => word.text.startsWith("-"))) {
+          return "a script the line does not show";
+        }
+        printed.push(given.map((word) => word.text).join(" "));
+      } else if (printer === "printf") {
+        const format = given[0]?.written ?? "";
+        if (
+          !["'%s\\n'", '"%s\\n"', "%s", "'%s'"].includes(format) ||
+          !given.slice(1).every((word) => !word.opaque && !word.loose)
+        ) {
+          return "a script the line does not show";
+        }
+        printed.push(
+          given
+            .slice(1)
+            .map((word) => word.text)
+            .join("\n"),
+        );
       }
-      printed = [given.map((word) => word.text).join(" ")];
-    } else if (printer === "printf") {
-      const format = given[0]?.written ?? "";
-      if (
-        !["'%s\\n'", '"%s\\n"', "%s", "'%s'"].includes(format) ||
-        !given.slice(1).every((word) => !word.opaque && !word.loose)
-      ) {
-        return "a script the line does not show";
-      }
-      printed = [
-        given
-          .slice(1)
-          .map((word) => word.text)
-          .join("\n"),
-      ];
     }
     for (const text of [...printed, ...command.strings.map((w) => w.text)]) {
       const kept =
@@ -2769,6 +2776,7 @@ function commandKept(
         place,
         depth,
         line,
+        fed,
       );
     }
     return partKept(
@@ -2794,7 +2802,7 @@ function commandsKept(
   line: string,
 ): string | string[] {
   let bases = [...from];
-  let feeder: WCommand | undefined;
+  const fed: WCommand[] = [];
   for (const command of commands) {
     const moved = movedTo(
       command.words.map((word) => word.text),
@@ -2803,10 +2811,10 @@ function commandsKept(
     );
     if (typeof moved === "string") return moved;
     for (const base of bases) {
-      const kept = commandKept(command, { root, base }, depth, line, feeder);
+      const kept = commandKept(command, { root, base }, depth, line, fed);
       if (kept !== null) return kept;
     }
-    feeder = command;
+    fed.push(command);
     if (moved !== undefined) {
       const next = placesAfter(bases, moved);
       if (typeof next === "string") return next;

@@ -2675,6 +2675,68 @@ const WIDE: [string, string, string | null][] = [
     "awk 'f(x) { print x }' notes/sample.txt",
     null,
   ],
+  [
+    "a reader behind if still asks about a kept path",
+    "if cat .claude/settings.json | head; then :; fi",
+    "a path that goes to a person",
+  ],
+  [
+    "a reader behind while still asks about a kept path",
+    "while cat .git/HEAD | grep x; do sleep 1; done",
+    "a path that goes to a person",
+  ],
+  [
+    "a reader behind until still asks about a kept path",
+    "until ls .mcp.json | head; do :; done",
+    "a path that goes to a person",
+  ],
+  [
+    "a substitution in a shell's words writes into its pipe",
+    "echo 'sudo ls' | sh $(true)",
+    "a command run as another user",
+  ],
+  [
+    "a backtick in a shell's words writes into its pipe",
+    "echo 'sudo ls' | sh `true`",
+    "a command run as another user",
+  ],
+  [
+    "a group whose last command is no printer feeds a shell",
+    "{ echo 'sudo ls'; true; } | sh",
+    "a command run as another user",
+  ],
+  [
+    "a subshell whose last command is no printer feeds a shell",
+    "(echo 'sudo ls'; true) | sh",
+    "a command run as another user",
+  ],
+  ["a file piped into a shell", "cat script.sh | sh", null],
+  [
+    "a pager option echoed into a shell behind a substitution",
+    "echo 'git -c core.pager=sh log' | sh $(true)",
+    "a part an ask rule names",
+  ],
+  [
+    "every printer of a group feeds a shell",
+    "{ echo 'sudo ls'; echo hi; } | sh",
+    "a command run as another user",
+  ],
+  [
+    "a printer in a shell's words feeds it as well",
+    "echo 'sudo ls' | sh $(echo hi)",
+    "a command run as another user",
+  ],
+  [
+    "a shell behind env reads its pipe",
+    "echo 'sudo ls' | env sh",
+    "a command run as another user",
+  ],
+  [
+    "a shell behind nice reads its pipe",
+    "echo 'sudo ls' | nice sh",
+    "a command run as another user",
+  ],
+  ["a plain script echoed into a shell", "echo ls | sh", null],
   // Past the bound of tries, the targets of one command count as asked.
   [
     "a command with more targets than are tried",
