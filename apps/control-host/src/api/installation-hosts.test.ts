@@ -123,6 +123,12 @@ describe("installationHostNames", () => {
         ["postgres"],
       ],
       ["postgresql://user@/sessions?host=/var/run/postgresql", []],
+      // An IPv6 address the driver dials with its zone is held off without
+      // it.
+      [
+        "postgresql://user@db.corp/sessions?host=fe80%3A%3A1%25eth0",
+        ["fe80::1", "db.corp"],
+      ],
     ] as const) {
       expect([url, installationHostNames({ DATABASE_URL: url })]).toEqual([
         url,
