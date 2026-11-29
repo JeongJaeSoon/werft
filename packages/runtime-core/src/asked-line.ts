@@ -2997,7 +2997,7 @@ const REDIRECTS_READ = 16;
 const SCAN_DEPTH = 32;
 /** A redirect where a command's token starts: a descriptor or a `{name}` before it, a here-string or a heredoc. */
 const REDIRECT_OP =
-  /(?:\d+|\{\w+\})?(?:&>>?|&>\||<<<|<<-?|>>|>\||>&|<&|<>|>(?!\()|<(?!\())/y;
+  /(?:\d+|\{\w+\})?(?:&>\||&>>?|<<<|<<-?|>>|>\||>&|<&|<>|>(?!\()|<(?!\())/y;
 
 type ShellToken = {
   kind: "word" | "redirect" | "end";
@@ -3138,7 +3138,7 @@ function wordRead(
  * `case` is counted where a command starts (after a keyword such as `do`,
  * or `time` and its options, as well), so that the `)` of its patterns
  * does not close a substitution, up to its `esac`; one left open is not
- * followed. Not followed either are a `#` right after a `(`, which an
+ * followed, nor is a pattern that is the word `case` itself. Not followed either are a `#` right after a `(`, which an
  * extended glob reads as a character, and what is left open. The tokens
  * outside substitutions are put in `tokens`.
  */
@@ -3228,7 +3228,7 @@ function scan(
       while (text[i] === " " || text[i] === "\t") i += 1;
       const target = wordRead(text, i, depth);
       if (target.end === -1 || target.end === i) return -1;
-      if (op.endsWith("<<") || op.endsWith("<<-")) {
+      if (/^(?:\d+|\{\w+\})?<<-?$/.test(op)) {
         heredocs.push({
           delimiter: text.slice(i, target.end).replace(/['"\\]/g, ""),
           tabs: op.endsWith("-"),
@@ -3341,8 +3341,9 @@ const APART_UNSURE = /(?:[<>]|&>)[ \t]*['"$`]|[<>]\(|\$\(|`|\{\w+\}[<>]/;
  * the shell splits it: a redirect whose target holds a blank, an operator or
  * a substitution, with its target (`egrep 2>"a;b" -r x` as `egrep -r x`), and
  * a substitution in a word another word of its command follows, as the
- * nothing it may give (`egrep $(echo) -r x` as `egrep -r x`), or a `<( )`
- * as the one word it gives. Undefined when
+ * nothing it may give (`egrep $(echo) -r x` as `egrep -r x`), a `<( )`
+ * as the one word it gives and arithmetic as a number. A reading added to
+ * the others: what it takes out may be text the shell keeps. Undefined when
  * nothing is taken out, null when the line is not followed to its end.
  */
 function wordsApart(line: string): string | null | undefined {
@@ -3369,8 +3370,13 @@ function wordsApart(line: string): string | null | undefined {
         cuts.push([t.start, target.end, " "]);
       } else if (t.substitutions?.length && words.at(-1) !== t) {
         for (const [from, to] of t.substitutions) {
-          // A `<( )` gives a path, a word of its own.
-          cuts.push([from, to, /[<>]/.test(line[from] as string) ? "_" : ""]);
+          // A `<( )` gives a path, a word of its own; arithmetic a number.
+          const put = /[<>]/.test(line[from] as string)
+            ? "_"
+            : line.startsWith("$((", from)
+              ? "0"
+              : "";
+          cuts.push([from, to, put]);
         }
       }
     }

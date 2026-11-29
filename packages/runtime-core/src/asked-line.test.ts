@@ -2848,6 +2848,19 @@ const WIDE: [string, string, string | null][] = [
     'echo "$(time -p case x in x) printf yes;; esac)"',
     null,
   ],
+  // A here-string is no heredoc; `&>|` is one operator; arithmetic gives a
+  // word.
+  ...[
+    'cat <<<hello; echo "$(printf done)"',
+    "cat {in}<<<hello",
+    "echo ready &>|$(printf notes/check.log)",
+    "egrep $((1)) -r x",
+  ].map((line): [string, string, null] => [line, line, null]),
+  [
+    "an &>| target a word follows",
+    "egrep &>|$(echo a) -r x",
+    "an &> target the line does not read",
+  ],
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and
