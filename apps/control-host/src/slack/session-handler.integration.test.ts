@@ -12490,25 +12490,18 @@ describe.each(ENGINES)(
       expect(await told(fixture)).toEqual([]);
     });
 
-    test("the lines are written in the language the work's release fixes, whatever its writer reads; with none fixed, in the writer's Werft language", async () => {
+    test("with a language fixed by the work's release, the thread's line and the line one person sees are both in it, whatever their writer reads", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await db
         .update(users)
-        .set({ locale: "ja" })
+        .set({ locale: "en" })
         .where(eq(users.id, fixture.ownerId));
       await db
         .update(surfaceBindings)
         .set({ ceilingActions: ["session.read", "session.submit"] })
         .where(eq(surfaceBindings.id, fixture.bindingId));
-      await control(sessionId, "terminate");
-      await deliver(fixture, reply(1, "and the next step"));
-      await drain(handle);
       // A release row never changes: the session runs one that answers in
-      // Korean from here on, and its writer reads English.
-      await db
-        .update(users)
-        .set({ locale: "en" })
-        .where(eq(users.id, fixture.ownerId));
+      // Korean.
       const [release] = await db
         .select()
         .from(schema.agentReleases)
@@ -12526,12 +12519,80 @@ describe.each(ENGINES)(
         .update(sessions)
         .set({ agentReleaseId: korean })
         .where(eq(sessions.id, sessionId));
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "and the next step"));
+      await drain(handle);
+      expect(await told(fixture)).toEqual([
+        inThread(SLACK_NOTICE_MESSAGES.ko.workStopped),
+      ]);
       await deliver(fixture, call(2, "carry on"));
       await drain(handle);
       expect(await told(fixture)).toEqual([
-        inThread(SLACK_NOTICE_MESSAGES.ja.workStopped),
+        inThread(SLACK_NOTICE_MESSAGES.ko.workStopped),
         alone(SLACK_NOTICE_MESSAGES.ko.workStopped),
       ]);
+    });
+
+    test("with no language fixed, both lines are in the Werft language of the person who wrote the post, not of the one who started the work", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await db
+        .update(users)
+        .set({ locale: "ko" })
+        .where(eq(users.id, fixture.ownerId));
+      // Another member of the workspace, linked to their Slack account.
+      const second = randomUUID();
+      await db.insert(users).values({
+        id: second,
+        email: `${second}@example.invalid`,
+        displayName: "second",
+        locale: "ja",
+      });
+      await db.insert(memberships).values({
+        workspaceId: fixture.workspaceId,
+        userId: second,
+        role: "admin",
+      });
+      await db.insert(linkedAccounts).values({
+        id: randomUUID(),
+        workspaceId: fixture.workspaceId,
+        userId: second,
+        provider: "slack",
+        externalTenant: TEAM,
+        externalUserId: "U0SECOND",
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+      await db
+        .update(surfaceBindings)
+        .set({ ceilingActions: ["session.read", "session.submit"] })
+        .where(eq(surfaceBindings.id, fixture.bindingId));
+      await control(sessionId, "terminate");
+      await deliver(
+        fixture,
+        reply(1, "and the next step", { user: "U0SECOND" }),
+      );
+      await drain(handle);
+      expect(await told(fixture)).toEqual([
+        inThread(SLACK_NOTICE_MESSAGES.ja.workStopped),
+      ]);
+      await deliver(
+        fixture,
+        mention(at(2), {
+          thread_ts: THREAD,
+          text: `<@${BOT_USER}> carry on`,
+          user: "U0SECOND",
+        }),
+      );
+      await drain(handle);
+      expect(await told(fixture)).toEqual([
+        inThread(SLACK_NOTICE_MESSAGES.ja.workStopped),
+        {
+          kind: "notice",
+          to: "U0SECOND",
+          text: SLACK_NOTICE_MESSAGES.ja.workStopped,
+        },
+      ]);
+      expect((await rowOf(sessionId)).admission).toBe("stopped");
     });
 
     test("someone who is no Werft user is answered in English, by the prompt to link an account: no line of the stop, whatever language the work's starter reads", async () => {
@@ -12546,6 +12607,12 @@ describe.each(ENGINES)(
         reply(1, "and the next step", { user: "U0STRANGER" }),
       );
       await drain(handle);
+      const prompt = {
+        kind: "notice" as const,
+        to: "U0STRANGER",
+        text: SLACK_NOTICE_MESSAGES.en.connect,
+      };
+      expect(await told(fixture)).toEqual([prompt]);
       await deliver(
         fixture,
         mention(at(2), {
@@ -12555,13 +12622,8 @@ describe.each(ENGINES)(
         }),
       );
       await drain(handle);
-      expect(await told(fixture)).toEqual([
-        {
-          kind: "notice",
-          to: "U0STRANGER",
-          text: SLACK_NOTICE_MESSAGES.en.connect,
-        },
-      ]);
+      // Once a thread for a person: the mention adds none.
+      expect(await told(fixture)).toEqual([prompt]);
       expect((await rowOf(sessionId)).admission).toBe("stopped");
     });
 
