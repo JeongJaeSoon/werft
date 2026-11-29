@@ -12,7 +12,9 @@ import { z } from "zod";
  * registered as on the internal network and is read for nothing else: no
  * address is allowed, dialled or listed because a report named it. The
  * instance id a report comes under is written to its row and nowhere else:
- * no answer and no log line carries one.
+ * no answer and no log line carries one. A proxy on its way out sends one
+ * last report with `stopped`: its addresses stay held off, and its row no
+ * longer stands for whatever answers at them next.
  */
 export const COMPONENT_ADDRESSES_PATH = "/component-addresses";
 
@@ -25,6 +27,8 @@ const reportSchema = z
     addresses: z
       .array(z.string().refine((address) => isIP(address) !== 0))
       .max(MAX_REPORTED_ADDRESSES),
+    // Never false: a proxy that is running leaves it out.
+    stopped: z.literal(true).optional(),
   })
   .strict();
 
@@ -44,10 +48,14 @@ function problem(status: number, code: string, message: string): Response {
 }
 
 export function createComponentAddressHandler(deps: {
-  /** False when the instance id is another component's. */
+  /**
+   * False when the instance id is another component's, or when a stop
+   * found no row of the proxy's under it.
+   */
   record: (report: {
     instanceId: string;
     addresses: readonly string[];
+    stopped?: true;
   }) => Promise<boolean>;
   logger: StructuredLogger;
   token: string;
@@ -84,10 +92,14 @@ export function createComponentAddressHandler(deps: {
     if (!parsed.success) {
       return problem(400, "VALIDATION_ERROR", "Not an address report");
     }
-    const { instance, addresses } = parsed.data;
+    const { instance, addresses, stopped } = parsed.data;
     let taken: boolean;
     try {
-      taken = await deps.record({ instanceId: instance, addresses });
+      taken = await deps.record({
+        instanceId: instance,
+        addresses,
+        ...(stopped === true ? { stopped } : {}),
+      });
     } catch (error) {
       // The name alone: a failed query's message spells out what it was
       // given, the instance id among it.
@@ -100,7 +112,9 @@ export function createComponentAddressHandler(deps: {
       // The id stays out of the log, as out of every answer: it is what
       // confines a row to the process that wrote it.
       deps.logger.warn(
-        "Component address report under another component's instance id",
+        stopped === true
+          ? "Component stop for an instance id with no row of the proxy's"
+          : "Component address report under another component's instance id",
         {},
       );
       return problem(409, "CONFLICT", "The instance id is not a proxy's");

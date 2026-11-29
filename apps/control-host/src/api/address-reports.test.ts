@@ -7,8 +7,9 @@ import {
 } from "./address-reports.ts";
 
 const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
+// Waited for: a reporter's last report is over before the next test starts.
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 async function until(done: () => boolean): Promise<void> {
@@ -19,7 +20,11 @@ async function until(done: () => boolean): Promise<void> {
   }
 }
 
-type Report = { instanceId: string; addresses: readonly string[] };
+type Report = {
+  instanceId: string;
+  addresses: readonly string[];
+  stopped?: true;
+};
 
 describe("startAddressReports", () => {
   test("every interface address is reported at once, each once, under one instance id", async () => {
@@ -215,6 +220,133 @@ describe("startAddressReports", () => {
     broken = false;
     await until(() => reports.length === 2);
     expect(reports[1]?.addresses).toEqual(["172.30.0.9"]);
+  });
+
+  test("stopping says so once, under the same id, and nothing is reported after it", async () => {
+    const reports: Report[] = [];
+    const addresses = ["172.30.0.9"];
+    let clock = 0;
+    const started = startAddressReports({
+      report: async (report) => {
+        reports.push(report);
+      },
+      failed: () => undefined,
+      interfaces: () => addresses,
+      watchMs: 60_000,
+      repeatMs: 10,
+      now: () => clock,
+    });
+    await until(() => reports.length === 1);
+    addresses.push("10.244.46.4");
+    await Promise.all([started.stop(), started.stop()]);
+    // The word marks the row its reports wrote; the interfaces are not
+    // read for it.
+    expect(reports).toEqual([
+      {
+        instanceId: reports[0]?.instanceId as string,
+        addresses: ["172.30.0.9"],
+      },
+      {
+        instanceId: reports[0]?.instanceId as string,
+        addresses: ["172.30.0.9"],
+        stopped: true,
+      },
+    ]);
+    // Due again by the clock, and changed: a stopped process says no more.
+    clock = 60_000;
+    addresses.push("10.244.46.5");
+    await Bun.sleep(40);
+    await started.stop();
+    expect(reports).toHaveLength(2);
+  });
+
+  test("a report on its way lands before the one that says stopped, so the row's last word is stopped", async () => {
+    const landed: Report[] = [];
+    let release: () => void = () => undefined;
+    const started = startAddressReports({
+      report: async (report) => {
+        if (report.stopped !== true) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        landed.push(report);
+      },
+      failed: () => undefined,
+      interfaces: () => ["172.30.0.9"],
+      watchMs: 60_000,
+    });
+    await Bun.sleep(10);
+    const stopping = started.stop();
+    await Bun.sleep(40);
+    // Held behind the report still on its way.
+    expect(landed).toEqual([]);
+    release();
+    await stopping;
+    expect(landed.map((report) => report.stopped)).toEqual([undefined, true]);
+  });
+
+  test("while no report has landed a stop says nothing: there is no row to mark, and the word must write none", async () => {
+    const tried: Report[] = [];
+    const unsaid: unknown[] = [];
+    const unlanded = startAddressReports({
+      report: async (report) => {
+        tried.push(report);
+        throw new Error("database away");
+      },
+      failed: () => undefined,
+      unsaid: (error) => unsaid.push(error),
+      interfaces: () => ["172.30.0.9"],
+      watchMs: 60_000,
+    });
+    await until(() => tried.length === 1);
+    await unlanded.stop();
+    expect(tried.map((report) => report.stopped)).toEqual([undefined]);
+    expect(unsaid).toEqual([]);
+
+    const none: Report[] = [];
+    const unread = startAddressReports({
+      report: async (report) => {
+        none.push(report);
+      },
+      failed: () => undefined,
+      interfaces: () => {
+        throw new Error("uv_interface_addresses");
+      },
+      watchMs: 60_000,
+    });
+    await unread.stop();
+    expect(none).toEqual([]);
+  });
+
+  test("a stop whose report cannot be written still ends, and is told as a stop unsaid, not as addresses unreported", async () => {
+    const failures: unknown[] = [];
+    const unsaid: unknown[] = [];
+    const started = startAddressReports({
+      report: async (report) => {
+        if (report.stopped === true) throw new Error("database away");
+      },
+      failed: (error) => failures.push(error),
+      unsaid: (error) => unsaid.push((error as Error).message),
+      interfaces: () => ["172.30.0.9"],
+      watchMs: 60_000,
+    });
+    await Bun.sleep(10);
+    await started.stop();
+    expect(failures).toEqual([]);
+    expect(unsaid).toEqual(["database away"]);
+
+    // One that was written tells nothing.
+    const said = startAddressReports({
+      report: async () => undefined,
+      failed: (error) => failures.push(error),
+      unsaid: (error) => unsaid.push(error),
+      interfaces: () => ["172.30.0.9"],
+      watchMs: 60_000,
+    });
+    await Bun.sleep(10);
+    await said.stop();
+    expect(unsaid).toHaveLength(1);
   });
 
   test("the pool the reports go on is small and gives a statement up within seconds", () => {

@@ -147,6 +147,47 @@ export function reportingHostNames(
   return names.size === 0 ? null : [...names];
 }
 
+/**
+ * Where every egress proxy process says what its own addresses are at that
+ * moment, as the deployment renders it and never from the operator's
+ * values: `http://<name>:<port>`, the name one of `reporting` that answers
+ * with each proxy process (compose's service, the chart's headless Service)
+ * and the port of their credential routes. A report is as old as the
+ * proxy's watch of its interfaces; asked itself, a proxy says the address
+ * it took a moment ago. Unset or empty, nothing says where to ask: null,
+ * and no private upstream is registered or granted. Throws on a value that
+ * is not that, or whose name `reporting` does not hold: one never asked.
+ */
+export function proxyAddressesEndpoint(
+  env: Record<string, string | undefined>,
+  reporting: readonly string[] | null,
+): { host: string; port: number } | null {
+  const value = env.INSTALLATION_PROXY_ADDRESSES_URL?.trim() ?? "";
+  if (value === "") return null;
+  const url = URL.parse(value);
+  if (
+    url === null ||
+    url.protocol !== "http:" ||
+    url.port === "" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new Error(
+      "INSTALLATION_PROXY_ADDRESSES_URL is not http://<name>:<port>",
+    );
+  }
+  const host = url.hostname.toLowerCase();
+  if (reporting?.includes(host) !== true) {
+    throw new Error(
+      "INSTALLATION_PROXY_ADDRESSES_URL names a host INSTALLATION_REPORTING_HOSTS does not",
+    );
+  }
+  return { host, port: Number(url.port) };
+}
+
 /** The resolver's code for a failed question, or null when it gave none. */
 function failureCode(error: unknown): string | null {
   const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -227,13 +268,23 @@ export function createInstallationHosts(deps: {
    * awaited.
    * What one throws is told to `failed` of the call that asked it, and to
    * no other call.
-   * `answersOf` is what a name answered this call with, as keys. Null,
+   * `answersOf` is what a name answered the questions asked of it since
+   * this call began with, as keys: those a call beside this one asked
+   * among them. Null,
    * what to ask cannot be told, and neither can the list; left out, nothing
    * is asked.
+   * `last` takes a check to be held to at the very end: after all of the
+   * above was weighed again, and with nothing awaited between it and the
+   * list. One that says false, or throws, leaves no list; one given once
+   * the checks were run is not held to. For what only
+   * the one that asked can tell (whether everything a name answered with
+   * was asked): an address in the list already is not new to it, whoever
+   * was or was not asked there.
    */
   direct?:
     | readonly ((ctx: {
         answersOf: (host: string) => readonly string[];
+        last: (check: () => boolean) => void;
       }) => Promise<readonly string[] | null>)[]
     | null;
   interfaces?: () => readonly string[];
@@ -464,10 +515,16 @@ export function createInstallationHosts(deps: {
         .flatMap(({ keys }) => keys);
       return [...new Set(answered)];
     };
+    const checks: (() => boolean)[] = [];
     const told = await Promise.all(
       asks.map(async (ask) => {
         try {
-          return await ask({ answersOf });
+          return await ask({
+            answersOf,
+            last: (check) => {
+              checks.push(check);
+            },
+          });
         } catch (error) {
           try {
             failed?.(error);
@@ -506,6 +563,15 @@ export function createInstallationHosts(deps: {
         const key = answerKey(address);
         if (key === null) return null;
         hosts.add(key);
+      }
+    }
+    // Nothing is awaited from here to the list: what a check sees is what
+    // the list is given on.
+    for (const check of checks) {
+      try {
+        if (!check()) return null;
+      } catch {
+        return null;
       }
     }
     return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];

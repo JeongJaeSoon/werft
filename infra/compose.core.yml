@@ -320,6 +320,15 @@ services:
       # with an address no process reported, as an image from before does,
       # the API registers and grants nothing private. Not a value to set.
       INSTALLATION_REPORTING_HOSTS: api,egress-proxy,scheduler,reconciler,slack
+      # Where the API asks each egress proxy process for the addresses it
+      # holds at that moment, under the authorizer's token, each time it
+      # tells the installation's own hosts: an address the proxy took on a
+      # network joined while running is in no report for a moment, and asked
+      # itself the proxy says it at once. The name answers with every proxy
+      # process; the port is the credential listener's. While one of them
+      # does not say, as an image from before does not, the API registers
+      # and grants nothing private. Not a value to set.
+      INSTALLATION_PROXY_ADDRESSES_URL: http://egress-proxy:3129
       # Read by the API alone: every lease it grants carries its deadline
       # into the database, and the reconciler refuses to start with its own.
       HEARTBEAT_TTL_SEC: ${HEARTBEAT_TTL_SEC:-30}
