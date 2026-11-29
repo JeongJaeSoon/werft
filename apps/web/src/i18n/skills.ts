@@ -258,7 +258,7 @@ export const skillsKo = {
   "agentSkills.saved": "{name}을(를) 지정했습니다.",
   "agentSkills.hidden": "관리자가 숨김",
   "agentSkills.hiddenNote":
-    "관리자가 이 스킬을 숨겼습니다. 새 세션은 이 스킬 없이 시작합니다.",
+    "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 새 세션은 이 스킬 없이 시작합니다.",
   "agentSkills.withdrawn": "회수됨",
   "agentSkills.withdrawnNote":
     "이 스킬의 저장소가 제거되었습니다. 새 세션은 이 스킬 없이 시작합니다.",
@@ -542,7 +542,7 @@ export const skillsEn = {
   "agentSkills.saved": "Attached {name}.",
   "agentSkills.hidden": "Hidden by an admin",
   "agentSkills.hiddenNote":
-    "An admin hid this skill. New sessions start without it.",
+    "This skill is off in the workspace settings. New sessions start without it.",
   "agentSkills.withdrawn": "Withdrawn",
   "agentSkills.withdrawnNote":
     "This skill's repository was removed. New sessions start without it.",
@@ -828,7 +828,7 @@ export const skillsJa = {
   "agentSkills.saved": "{name} を指定しました。",
   "agentSkills.hidden": "管理者が非表示",
   "agentSkills.hiddenNote":
-    "管理者がこのスキルを非表示にしました。新しいセッションはこのスキルなしで始まります。",
+    "このスキルはワークスペースの設定でオフになっています。新しいセッションはこのスキルなしで始まります。",
   "agentSkills.withdrawn": "回収済み",
   "agentSkills.withdrawnNote":
     "このスキルのリポジトリは削除されました。新しいセッションはこのスキルなしで始まります。",

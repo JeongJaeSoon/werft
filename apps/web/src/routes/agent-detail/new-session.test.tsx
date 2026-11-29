@@ -272,14 +272,23 @@ describe("이 에이전트로 새 세션", () => {
 
   test("스킬을 받지 않는 엔진의 릴리스는 선택 스킬을 내지 않고 그 이유를 보이며 스킬 없이 보낸다", async () => {
     const server = await released();
+    const release = server.detail().active_release;
+    if (!release) throw new Error("no active release");
     const { api } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
-      ...connectionsRoute(server, (items) =>
-        items.map((item) =>
-          item.id === main ? { ...item, kind: "openai_responses" } : item,
+      // The release pins the engine; the connection list need not be read.
+      [`GET ${PATH}`]: () =>
+        json(
+          200,
+          withRelease(server.detail(), {
+            runtime_config_snapshot: {
+              ...release.runtime_config_snapshot,
+              runtime: { kind: "codex_app_server", version: "0.167.0" },
+            },
+          }),
         ),
-      ),
+      "GET /v1/connections": () => apiError(500, "INTERNAL", "boom"),
       [`GET ${PATH}/skills`]: () =>
         json(200, {
           items: [

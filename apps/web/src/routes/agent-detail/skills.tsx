@@ -24,7 +24,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
-import { connectionsQuery } from "../../api/queries.ts";
 import { permissionReason, refusalText, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -65,14 +64,9 @@ export function AgentSkills({
   const manages = useManagesAgent();
   const agentId = detail.agent.id;
   const attached = useQuery(agentSkillsQuery(client, agentId));
-  const connections = useQuery(connectionsQuery(client));
-  // The release it runs, or the one waiting to: either refuses a skill.
-  const { applied, draft } = detail.effective_behavior;
-  const unsupported = [applied, draft].some(
-    (behavior) =>
-      behavior !== null &&
-      takesNoSkills(behavior.connection_id, connections.data?.items),
-  );
+  // The release that runs now: a draft on another engine says nothing until
+  // it is released, and its release is refused then.
+  const unsupported = takesNoSkills(detail.active_release);
   const refused = (error: ApiError) => {
     const known = skillRefusalKey(error);
     onOutcome({

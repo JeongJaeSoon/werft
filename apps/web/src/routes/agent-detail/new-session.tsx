@@ -15,7 +15,7 @@ import {
   waitingSessionsQuery,
 } from "@werft-ai/core";
 import {
-  RUNTIME_KIND_OF_PROVIDER,
+  RUNTIME_KIND_VALUES,
   RUNTIME_KINDS_WITH_SKILLS,
 } from "@werft-ai/core/forms";
 import { useWerft } from "@werft-ai/react";
@@ -105,18 +105,18 @@ export function unreadableActiveRelease(detail: AgentDetail): string | null {
 }
 
 /**
- * Whether a release on the connection runs an engine that takes no skills.
- * False while the connection is not known here: the server still refuses.
+ * Whether the release runs an engine that takes no skills, by the runtime its
+ * snapshot pins, which is what the server judges a session's skills by. A
+ * snapshot without a runtime is one the server does not judge either.
  */
 export function takesNoSkills(
-  connectionId: string,
-  connections: readonly ConnectionOption[] | undefined,
+  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
 ): boolean {
-  const kind = connections?.find((listed) => listed.id === connectionId)?.kind;
-  return (
-    kind !== undefined &&
-    !RUNTIME_KINDS_WITH_SKILLS.includes(RUNTIME_KIND_OF_PROVIDER[kind])
-  );
+  const runtime = release?.runtime_config_snapshot.runtime as
+    | { kind?: unknown }
+    | undefined;
+  const kind = RUNTIME_KIND_VALUES.find((known) => known === runtime?.kind);
+  return kind !== undefined && !RUNTIME_KINDS_WITH_SKILLS.includes(kind);
 }
 
 export interface NewSessionStart {
@@ -143,9 +143,7 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   const stopped = consolePolicyBlock(detail.agent);
   const unreadable = unreadableActiveRelease(detail);
   const releaseId = unreadable === null ? (release?.id ?? null) : null;
-  const skillsUnsupported =
-    release !== null &&
-    takesNoSkills(release.connection_id, connections.data?.items);
+  const skillsUnsupported = takesNoSkills(release);
   const blocked = (reason: string | undefined) => ({
     releaseId,
     reason,
