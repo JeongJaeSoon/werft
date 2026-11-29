@@ -2853,6 +2853,11 @@ const WIDE: [string, string, string | null][] = [
     "a script the line does not show",
   ],
   [
+    "a printf spelled in capitals before a piped shell",
+    "PRINTF '\\163udo ls\\n' | sh",
+    "a script the line does not show",
+  ],
+  [
     "an echo behind builtin before a piped shell",
     "builtin echo -e 'sud\\0157 ls' | bash",
     "a script the line does not show",
