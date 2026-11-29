@@ -457,25 +457,6 @@ export type SessionCatalogView = {
 };
 
 /**
- * The installation catalog server a claim gave the session before migration
- * 0304 retired it, with its URL and credential name as `retired_catalog_mcp`
- * holds them: offered in restore configs only, never run.
- */
-export type RetiredSessionMcp = {
-  releaseId: string;
-  server: string;
-  url: string;
-  credentialRef: string;
-  /** The `mcp__<server>__*` tools the claim gave it (`effectiveMcp`). */
-  tools: string[];
-  /**
-   * The session began before the server was retired, so a checkpoint of it
-   * may name the server; a later session never claimed it.
-   */
-  restorable: boolean;
-};
-
-/**
  * A workspace remote MCP server the session started with
  * (`sessions.workspace_mcp_start`), as claimed. Fixed for the session, so
  * its checkpoints restore into every later claim: what changed since is
@@ -505,51 +486,6 @@ export function workspaceMcpBinding(
     workspace_server_id: server.serverId,
     url: server.url,
   });
-}
-
-/**
- * What an MCP egress token is held to: the release, and the server's URL
- * and credential name as the catalog had them at the claim. A catalog edit
- * since refuses the route, and the checkpoint fingerprint names this in
- * place of the token, so a server or credential renamed makes another
- * digest.
- */
-export function mcpBinding(
-  releaseId: string,
-  serverId: string,
-  server: { url: string; credential_ref: string },
-): string {
-  return sha256({
-    release_id: releaseId,
-    server_id: serverId,
-    url: server.url,
-    credential_ref: server.credential_ref,
-  });
-}
-
-function pinnedWith(
-  serverId: string,
-  perTool: Readonly<Record<string, string>>,
-  wanted: string,
-): string[] {
-  const prefix = `${MCP_TOOL_PREFIX}${serverId}__`;
-  return Object.entries(perTool)
-    .filter(
-      ([tool, policy]) =>
-        tool.startsWith(prefix) &&
-        tool.length > prefix.length &&
-        policy === wanted,
-    )
-    .map(([tool]) => tool)
-    .sort();
-}
-
-/** The release's MCP tools a session runs: its `allow` pins for the server. */
-export function pinnedMcpTools(
-  serverId: string,
-  perTool: Readonly<Record<string, string>>,
-): string[] {
-  return pinnedWith(serverId, perTool, "allow");
 }
 
 /**

@@ -142,7 +142,7 @@ import {
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import {
-  retiredSessionMcpOf,
+  retiredCatalogServerOfSession,
   sessionGitHubMcpOf,
 } from "../github/mcp-egress.ts";
 import {
@@ -1855,14 +1855,14 @@ async function noteRetiredCatalogMcp(
   input: {
     sessionId: string;
     attemptId: string;
-    retired: WorkerBinding["retiredMcp"];
+    server: string | null;
     now: Date;
   },
 ): Promise<void> {
-  if (input.retired == null) return;
+  if (input.server === null) return;
   const [noted] = await tx
     .insert(retiredCatalogMcpNotices)
-    .values({ sessionId: input.sessionId, server: input.retired.server })
+    .values({ sessionId: input.sessionId, server: input.server })
     .onConflictDoNothing()
     .returning({ sessionId: retiredCatalogMcpNotices.sessionId });
   if (noted === undefined) return;
@@ -1872,7 +1872,7 @@ async function noteRetiredCatalogMcp(
     payload: catalogMcpSkippedEventDataSchema.parse({
       type: "system",
       subtype: "catalog_mcp_skipped",
-      server: input.retired.server,
+      server: input.server,
     }),
     turnRowId: null,
     attemptId: input.attemptId,
@@ -1905,7 +1905,6 @@ async function bindingOf(
     )),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
-    retiredMcp: await retiredSessionMcpOf(tx, session),
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
@@ -2709,7 +2708,7 @@ export function createPostgresWorkerUnitOfWork(
         await noteRetiredCatalogMcp(tx, {
           sessionId: session.id,
           attemptId: attempt.id,
-          retired: binding.retiredMcp,
+          server: await retiredCatalogServerOfSession(tx, session),
           now: input.now,
         });
         return {

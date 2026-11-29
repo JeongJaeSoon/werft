@@ -1909,12 +1909,6 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onRestoreConfigsDropped: ({ sessionId, dropped }) => {
-    logger.warn("claim.retired_catalog_restore_dropped", {
-      session_id: sessionId,
-      dropped,
-    });
-  },
   onToolAudit: ({ dropped, conflicts, unverified, sessionId, attemptId }) => {
     // Counts only: what the worker sent is never put in a log.
     const fields = { session_id: sessionId, attempt_id: attemptId };

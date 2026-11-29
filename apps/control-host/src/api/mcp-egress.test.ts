@@ -15,23 +15,13 @@ import {
   TEST_CONNECTION_ID,
   TEST_MODEL,
 } from "@werft-ai/db/testing/spec-pins";
-import { createLogger } from "@werft-ai/observability";
-import {
-  createWorkerGateway,
-  mcpBinding,
-  type SessionCatalog,
-} from "@werft-ai/platform";
+import { createWorkerGateway, type SessionCatalog } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
-import {
-  createEgressAuthorizer,
-  EGRESS_AUTHORIZER_PATH,
-} from "./egress-authorizer.ts";
 
-const AUTHORIZER_BEARER = "authorizer-test-value";
 const RETIRED = {
   name: "fake",
   url: "http://fake-mcp:4020/mcp",
@@ -60,7 +50,6 @@ const catalog: SessionCatalog = testCatalog({
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
-let authorize: (request: Request) => Promise<Response>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 
 beforeEach(async () => {
@@ -75,11 +64,6 @@ beforeEach(async () => {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 60_000,
     },
-  });
-  authorize = createEgressAuthorizer({
-    gateway,
-    logger: createLogger({ sinks: [] }),
-    token: AUTHORIZER_BEARER,
   });
 });
 
@@ -190,19 +174,6 @@ async function seeded() {
   return { releaseId, claim: await claimOnce(), claimOnce };
 }
 
-function ask(body: unknown) {
-  return authorize(
-    new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${AUTHORIZER_BEARER}`,
-      },
-      body: JSON.stringify(body),
-    }),
-  );
-}
-
 const skipped = (sessionId: string) =>
   db
     .select({ payload: schema.events.payload })
@@ -221,35 +192,17 @@ describe("a session of a release that named a retired catalog server", () => {
     expect(claim.runtime_config.tools).toEqual(["Read"]);
   });
 
-  test("is offered first the config a claim gave before, for a checkpoint taken with the server", async () => {
-    const { releaseId, claim } = await seeded();
-    const [first] = claim.restore_runtime_configs ?? [];
-    expect(first?.tools).toEqual(["Read", "mcp__fake__whoami"]);
-    expect(first?.mcp_servers).toEqual([
-      {
-        name: "fake",
-        endpoint: RETIRED.url,
-        binding: mcpBinding(releaseId, "fake", {
-          url: RETIRED.url,
-          credential_ref: RETIRED.credentialRef,
-        }),
-        access: { kind: "egress_token", token: expect.any(String) },
-      },
-    ]);
-  });
-
-  test("a call to the server after a restore is refused", async () => {
+  // The worker offers to restore only under the configs a claim hands it,
+  // so a checkpoint taken with the server matches none and is refused as
+  // incompatible, which holds the session in recovery_required.
+  test("is offered no config with the server or its tools, so a checkpoint taken with it does not restore", async () => {
     const { claim } = await seeded();
-    const token =
-      claim.restore_runtime_configs?.[0]?.mcp_servers?.[0]?.access.token;
-    const refused = await ask({
-      token,
-      purpose: "mcp",
-      server: "fake",
-      rpc: { method: "tools/call", tool: "whoami" },
-    });
-    // The claim held no server, so no MCP token was issued to call it with.
-    expect(refused.status).toBe(401);
+    const named = (claim.restore_runtime_configs ?? []).filter(
+      (config) =>
+        (config.mcp_servers ?? []).some((server) => server.name === "fake") ||
+        config.tools.includes("mcp__fake__whoami"),
+    );
+    expect(named).toEqual([]);
   });
 
   test("the skip is one line of the session, and a claim again adds none", async () => {

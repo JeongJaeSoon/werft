@@ -16,8 +16,6 @@ import {
   describeConfigError,
   type JudgeProvider,
   judgeUpstreamOf,
-  mcpBinding,
-  pinnedMcpTools,
   providerUpstreamOf,
   repositoryBinding,
   repositoryUpstreamOf,
@@ -683,33 +681,6 @@ describe("remote MCP servers", () => {
       ).toBe(false);
     }
     expect(load(config())).not.toHaveProperty("mcp_servers");
-  });
-
-  test("the binding moves with the release, server, URL and credential name only", () => {
-    const binding = mcpBinding("rel-1", "fake", server);
-    expect(binding).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(mcpBinding("rel-1", "fake", { ...server })).toBe(binding);
-    for (const moved of [
-      mcpBinding("rel-2", "fake", server),
-      mcpBinding("rel-1", "other", server),
-      mcpBinding("rel-1", "fake", { ...server, url: "http://x.test/mcp" }),
-      mcpBinding("rel-1", "fake", { ...server, credential_ref: "mcp/other" }),
-    ]) {
-      expect(moved).not.toBe(binding);
-    }
-  });
-
-  test("a session runs the server's allowed tools only", () => {
-    expect(
-      pinnedMcpTools("fake", {
-        mcp__fake__whoami: "allow",
-        mcp__fake__other: "ask",
-        mcp__fake__gone: "deny",
-        mcp__fake__: "allow",
-        mcp__fakery__x: "allow",
-        Read: "allow",
-      }),
-    ).toEqual(["mcp__fake__whoami"]);
   });
 });
 
