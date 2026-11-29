@@ -322,6 +322,7 @@ import {
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
 import {
+  componentHostNames,
   createInstallationHosts,
   installationHostNames,
 } from "./installation-hosts.ts";
@@ -1089,6 +1090,8 @@ const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
 const installationHosts = createInstallationHosts({
+  // Null when the deployment names none: no private upstream then.
+  components: componentHostNames(process.env),
   names: [
     ...new Set([
       ...installationHostNames(process.env),

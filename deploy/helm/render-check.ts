@@ -1863,6 +1863,48 @@ function checkPrivateDenyHosts(
   return found;
 }
 
+/**
+ * What the API always holds a private upstream off: every Service the chart
+ * renders, the egress proxy's among them with a headless one that answers
+ * with every proxy Pod. A Service left out is one a workspace MCP server
+ * could be registered at.
+ */
+function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
+  const found: string[] = [];
+  const api = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+  );
+  const value: string | undefined = api?.spec.template.spec.containers[0].env
+    // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+    .find((e: any) => e.name === "INSTALLATION_COMPONENT_HOSTS")?.value;
+  const services = manifests
+    .filter((m) => m.kind === "Service")
+    .map((m) => m.metadata.name)
+    .sort();
+  if (
+    JSON.stringify((value ?? "").split(",").sort()) !== JSON.stringify(services)
+  ) {
+    found.push(
+      `${label}: INSTALLATION_COMPONENT_HOSTS is ${value}, not every Service ${services.join(",")}`,
+    );
+  }
+  const proxyPods = manifests.filter(
+    (m) =>
+      m.kind === "Service" &&
+      m.spec.clusterIP === "None" &&
+      m.spec.selector?.["app.kubernetes.io/component"] === "egress-proxy",
+  );
+  if (
+    proxyPods.length !== 1 ||
+    proxyPods[0]?.spec.publishNotReadyAddresses !== true
+  ) {
+    found.push(
+      `${label}: no one headless egress-proxy Service, unready Pods included`,
+    );
+  }
+  return found;
+}
+
 const errors = [
   ...check("default", render(["-f", ciDigests]), true),
   ...check("slack off", slackOff, true),
@@ -2485,6 +2527,18 @@ errors.push(
     { restricted: false, denied: [] },
   ),
   ...checkPrivateDenyHosts("default", render(["-f", ciDigests]), []),
+  ...checkComponentHosts("component hosts, default", render(["-f", ciDigests])),
+  ...checkComponentHosts(
+    "component hosts, both metrics on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "api.metrics.enabled=true",
+      "--set",
+      "metrics.enabled=true",
+    ]),
+  ),
   ...checkPrivateDenyHosts(
     "private deny hosts, api metrics and the operator's",
     render([

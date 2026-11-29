@@ -89,6 +89,37 @@ export function installationHostNames(
 }
 
 /**
+ * The installation's own components by name, as its deployment renders
+ * them and never from the operator's values: the egress proxy and its
+ * listeners, the scheduler, the reconciler, Slack and the rest (compose
+ * service names, the chart's Services). Unset or empty, nothing says which
+ * hosts they are: null, and no private upstream is registered or granted.
+ * Throws on an entry that names no host, as `installationHostNames` does.
+ */
+export function componentHostNames(
+  env: Record<string, string | undefined>,
+): string[] | null {
+  const names = new Set<string>();
+  for (const entry of (env.INSTALLATION_COMPONENT_HOSTS ?? "").split(",")) {
+    const host = entry.trim();
+    if (host === "") continue;
+    if (hostKey(host) === null) {
+      throw new Error(
+        "INSTALLATION_COMPONENT_HOSTS names no host a private upstream can be held off",
+      );
+    }
+    names.add(host.toLowerCase());
+  }
+  return names.size === 0 ? null : [...names];
+}
+
+/** A resolver's answer that the name has no address, as against no answer. */
+function noSuchName(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOTFOUND" || code === "ENODATA";
+}
+
+/**
  * The installation's own hosts as keys, for a private grant's deny list
  * and for refusing one at registration: every address of this process's
  * interfaces and each of `names` with the addresses it resolves to, and
@@ -98,9 +129,14 @@ export function installationHostNames(
  * name cannot be resolved, when a later question of a name failed while
  * this call waited, or when the list would pass what the proxy reads: the
  * caller then gives no private grant, never a shorter list.
+ *
+ * `components` are held off the same way, except that one the resolver
+ * says has no address (a component that is not running) is held off by
+ * name alone. Null, they cannot be told, and neither can the list.
  */
 export function createInstallationHosts(deps: {
   names: readonly string[];
+  components?: readonly string[] | null;
   interfaces?: () => readonly string[];
   lookup?: Lookup;
   /** A clock that never steps back; what it counts from does not matter. */
@@ -116,11 +152,19 @@ export function createInstallationHosts(deps: {
       ));
   // The key each name is compared by, and the spelling the resolver is
   // asked: a trailing dot keeps a name off the search domains.
-  const wired = deps.names.map((name) => {
-    const key = hostKey(name);
-    if (key === null) throw new Error("A wired host names no host");
-    return { key, name: name.replace(/^\[|\]$/g, "") };
-  });
+  const required = new Set(deps.names);
+  const wired = [...new Set([...deps.names, ...(deps.components ?? [])])].map(
+    (name) => {
+      const key = hostKey(name);
+      if (key === null) throw new Error("A wired host names no host");
+      return {
+        key,
+        name: name.replace(/^\[|\]$/g, ""),
+        absentOk: !required.has(name),
+      };
+    },
+  );
+  const components = deps.components;
   // Per name: each address it answered with and when that lapses, and the
   // newest question of it that failed. One per name for the life of the
   // process; the addresses are only ever added to and aged.
@@ -133,7 +177,7 @@ export function createInstallationHosts(deps: {
   let questions = 0;
 
   /** Which question `name` answered, or null when it did not. */
-  async function ask(name: string): Promise<number | null> {
+  async function ask(name: string, absentOk: boolean): Promise<number | null> {
     questions += 1;
     const question = questions;
     // An address names itself; its key is already in the list.
@@ -161,13 +205,16 @@ export function createInstallationHosts(deps: {
           );
         }),
       ]);
-    } catch {
-      return failed();
+    } catch (error) {
+      if (absentOk && noSuchName(error)) answers = [];
+      else return failed();
     } finally {
       clearTimeout(timer);
     }
     const keys = answers.map(({ address }) => answerKey(address));
-    if (keys.length === 0 || keys.includes(null)) return failed();
+    if ((keys.length === 0 && !absentOk) || keys.includes(null)) {
+      return failed();
+    }
     const at = now();
     for (const key of keys) until.set(key as string, at + MEMORY_MS);
     for (const [address, end] of until) {
@@ -177,8 +224,11 @@ export function createInstallationHosts(deps: {
   }
 
   return async () => {
+    if (components === null) return null;
     const before = interfaces();
-    const asked = await Promise.all(wired.map(({ name }) => ask(name)));
+    const asked = await Promise.all(
+      wired.map(({ name, absentOk }) => ask(name, absentOk)),
+    );
     const hosts = new Set<string>(wired.map(({ key }) => key));
     // Read again: an address this process took while the names were asked.
     for (const address of [...before, ...interfaces()]) {

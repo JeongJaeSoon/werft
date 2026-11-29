@@ -535,6 +535,15 @@ is what no range holds.
 {{- if .Values.api.metrics.enabled }}{{- $own = append $own (printf "%s-metrics" $api) }}{{- end -}}
 {{- join "," (compact (append $own (.Values.config.egress.privateDenyHosts | default ""))) -}}
 {{- end -}}
+{{- /* Every Service this chart renders, by name: the API holds an upstream registered as private off each and what it resolves to, whatever config.egress.privateDenyHosts says. The scheduler, reconciler, Slack and conversation runtime have no Service and serve nothing (networkPolicies.yaml holds their Pods' ingress). render-check.ts compares the list with the rendered Services. */}}
+{{- define "ap.componentHosts" -}}
+{{- $api := include "ap.apiHost" . -}}
+{{- $proxy := include "ap.proxyHost" . -}}
+{{- $hosts := list $api (printf "%s-authorizer" $api) (include "ap.apiInternalHost" .) (printf "%s-pods" $api) $proxy (printf "%s-pods" $proxy) -}}
+{{- if .Values.api.metrics.enabled }}{{- $hosts = append $hosts (printf "%s-metrics" $api) }}{{- end -}}
+{{- if .Values.metrics.enabled }}{{- $hosts = append $hosts (printf "%s-metrics" (include "ap.fullname" .)) }}{{- end -}}
+{{- join "," $hosts -}}
+{{- end -}}
 {{- /* The peers of the proxy's egress: every address of both families but exceptCidrs. Nothing when none is named: a rule with no `to` is every peer. */}}
 {{- define "ap.proxyEgressPeers" -}}
 {{- with .Values.networkPolicy.egressProxy.exceptCidrs -}}
