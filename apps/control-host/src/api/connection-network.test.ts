@@ -329,6 +329,48 @@ describe("carryOperatorPrivateConnections", () => {
       }),
     ).toEqual({ carried: [], left: [] });
   });
+
+  test("a row judged while the installation's hosts are not known yet is asked again, and kept once they are", async () => {
+    let asked = 0;
+    let waited = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => ({ outcome: "carried" }),
+        privateHosts: ["llm.corp:4000"],
+        // The scheduler comes up after the API: its name answers late.
+        network: async () =>
+          (asked += 1) < 3
+            ? { problem: "installation_hosts_unavailable" }
+            : { network: "private" },
+        wait: async () => {
+          waited += 1;
+        },
+      }),
+    ).toEqual({ carried: ["inside"], left: [] });
+    expect([asked, waited]).toEqual([3, 2]);
+  });
+
+  test("hosts that stay unknown leave the row named, after a bounded wait", async () => {
+    let asked = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => ({ outcome: "carried" }),
+        privateHosts: ["llm.corp:4000"],
+        network: async () => {
+          asked += 1;
+          return { problem: "installation_hosts_unavailable" };
+        },
+        wait: async () => {},
+      }),
+    ).toEqual({ carried: [], left: ["inside"] });
+    expect(asked).toBe(24);
+  });
 });
 
 describe("carryOperatorPrivateMcpServers", () => {

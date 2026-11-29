@@ -406,6 +406,8 @@ describe("createInstallationHosts", () => {
       // Not implemented is absence only of one that may be left out.
       [[], ["egress-proxy"], { "egress-proxy": notImplemented }],
       [["migrate"], ["migrate?"], { migrate: notImplemented }],
+      [[], ["migrate", "migrate?"], { migrate: notImplemented }],
+      [[], ["migrate?", "migrate"], { migrate: notImplemented }],
       [[], ["egress-proxy"], { "egress-proxy": ["not-an-address"] }],
       // Wired and absent stays a hole, even when it is a component too.
       [["postgres"], ["postgres"], {}],

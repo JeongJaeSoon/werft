@@ -109,6 +109,7 @@ export async function carryOperatorPrivateConnections(deps: {
   carry: (id: string) => Promise<{ outcome: "carried" | "unchanged" }>;
   privateHosts: readonly string[];
   network: (endpoint: string) => Promise<EndpointNetwork>;
+  wait?: () => Promise<void>;
 }): Promise<{ carried: string[]; left: string[] }> {
   if (deps.privateHosts.length === 0) return { carried: [], left: [] };
   return carryListed(
@@ -141,6 +142,7 @@ export async function carryOperatorPrivateMcpServers(deps: {
   ) => Promise<{ outcome: "carried" | "unchanged" }>;
   privateHosts: readonly string[];
   network: (url: string) => Promise<EndpointNetwork>;
+  wait?: () => Promise<void>;
 }): Promise<{ carried: string[]; left: string[] }> {
   if (deps.privateHosts.length === 0) return { carried: [], left: [] };
   return carryListed(
@@ -152,6 +154,9 @@ export async function carryOperatorPrivateMcpServers(deps: {
   );
 }
 
+const UNKNOWN_HOSTS_RETRY_MS = 5_000;
+const UNKNOWN_HOSTS_TRIES = 24;
+
 async function carryListed<T>(
   rows: readonly T[],
   urlOf: (row: T) => string | null,
@@ -160,15 +165,30 @@ async function carryListed<T>(
   deps: {
     privateHosts: readonly string[];
     network: (url: string) => Promise<EndpointNetwork>;
+    /** Between questions while the installation's hosts are not known. */
+    wait?: () => Promise<void>;
   },
 ): Promise<{ carried: string[]; left: string[] }> {
+  const wait = deps.wait ?? (() => Bun.sleep(UNKNOWN_HOSTS_RETRY_MS));
   const carried: string[] = [];
   const left: string[] = [];
   for (const row of rows) {
     const raw = urlOf(row);
     const url = raw === null ? null : URL.parse(raw);
     if (url === null || !deps.privateHosts.includes(hostPortOf(url))) continue;
-    const judged = await deps.network(url.href);
+    let judged = await deps.network(url.href);
+    // Not known yet is not a verdict: at start a component may come up
+    // after the API (the scheduler waits for it), and this pass runs once.
+    for (
+      let tried = 1;
+      "problem" in judged &&
+      judged.problem === "installation_hosts_unavailable" &&
+      tried < UNKNOWN_HOSTS_TRIES;
+      tried += 1
+    ) {
+      await wait();
+      judged = await deps.network(url.href);
+    }
     if ("network" in judged && judged.network === "private") {
       if ((await carry(row)).outcome === "carried") carried.push(idOf(row));
     } else {

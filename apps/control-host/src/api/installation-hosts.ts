@@ -179,7 +179,10 @@ export function createInstallationHosts(deps: {
   const absence = new Map<string, { absentOk: boolean; leftOut: boolean }>();
   for (const entry of deps.components ?? []) {
     const name = entry.replace(/\?$/, "");
-    const leftOut = entry !== name || absence.get(name)?.leftOut === true;
+    // Unmarked anywhere is unmarked: a mark never widens what an entry
+    // without one asks.
+    const prior = absence.get(name);
+    const leftOut = entry !== name && (prior === undefined || prior.leftOut);
     absence.set(name, { absentOk: true, leftOut });
   }
   for (const name of deps.names) {
