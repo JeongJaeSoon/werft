@@ -1640,10 +1640,8 @@ export const PAIRS: Record<string, [string, string][]> = {
     ["watch 'git -c core.pager=sh log'", "git -c core.pager=sh log"],
     ["watch -n egrep -r x", "egrep -r x"],
     ["watch -q egrep -r x", "egrep -r x"],
-    ["chrt -o egrep -r x", "egrep -r x"],
     ["chrt -p 1 egrep -r x", "egrep -r x"],
     ["chrt -T egrep 1 ls", "ls"],
-    ["taskset -c egrep -r x", "egrep -r x"],
     ["taskset -p 1 egrep -r x", "egrep -r x"],
     ["taskset egrep -r x", "egrep -r x"],
     ["setsid -c egrep -r x", "egrep -r x"],
@@ -1976,6 +1974,8 @@ export const NOT_SAME: string[] = [
   "git>(printf '%s' ')') -c core.pager=sh log",
   "git >(printf '%s' ')') -c core.pager=sh log",
   "GIT_EDITOR='echo marker' git commit --amend || true",
+  "chrt -o egrep -r x",
+  "taskset -c egrep -r x",
 ];
 
 /** Passing is right: the command is given the words another way than the plain line shows. */
