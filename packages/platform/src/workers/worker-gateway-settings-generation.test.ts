@@ -41,7 +41,6 @@ function snapshot(
     connections,
     judge_connections: {},
     repositories: {},
-    mcp_servers: {},
     left_out: [],
     unavailable_repositories: new Set(),
     unavailable_connections: new Set(),

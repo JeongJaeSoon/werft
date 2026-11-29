@@ -3,6 +3,7 @@ import {
   type AgentCard,
   agentCardRequestSchema,
   MCP_TOOL_PREFIX,
+  retiredCatalogServerOf,
 } from "@werft-ai/contracts";
 import { cardContentSha256 } from "@werft-ai/platform";
 import { and, eq, max, sql } from "drizzle-orm";
@@ -20,8 +21,8 @@ export function withoutRetiredCatalog(
   card: AgentCard,
   retiredRef: string | null,
 ): AgentCard {
-  const server = card.capabilities.mcp?.[0]?.server;
-  if (server === undefined) return card;
+  const server = retiredCatalogServerOf(card);
+  if (server === null) return card;
   const prefix = `${MCP_TOOL_PREFIX}${server}__`;
   const { tool_policy: policy, credential_refs: refs } = card.capabilities;
   const perTool = Object.fromEntries(
@@ -97,8 +98,8 @@ async function cleanDraft(
   if (draft === undefined || draft.versionId === null) return "none";
   const parsed = agentCardRequestSchema.safeParse(draft.card);
   if (!parsed.success) return "unreadable";
-  const server = parsed.data.capabilities.mcp?.[0]?.server;
-  if (server === undefined) return "none";
+  const server = retiredCatalogServerOf(parsed.data);
+  if (server === null) return "none";
   const [retired] = await tx
     .select({ credentialRef: retiredCatalogMcp.credentialRef })
     .from(retiredCatalogMcp)

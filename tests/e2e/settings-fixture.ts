@@ -53,6 +53,5 @@ export async function fixtureCatalog(
   return {
     connections: snapshot.connections,
     repositories: snapshot.repositories,
-    mcp_servers: snapshot.mcp_servers,
   };
 }
