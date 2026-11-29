@@ -160,6 +160,7 @@ domains:
       - tests/agent-sdk-compat/
       - tests/architecture.
       - tests/baseline-ratchet.
+      - tests/comment-tags.
       - tests/a0-deferred-paths.
       - tests/module-load.
       - tests/module-map.

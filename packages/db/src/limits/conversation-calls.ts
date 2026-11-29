@@ -877,11 +877,11 @@ export function createPostgresConversationCalls(
                   )
                   .returning({ ts: conversationEngagements.ts });
           if (engaged === undefined) throw new MentionEngaged();
-          // The posts released with the mention, its one turn's too
-          // (94S-2536): a mention among them is engaged by it, so its other
-          // event finds it taken. As a reply: the turn's mention, which its
-          // readers take it by, stays the one it was written for.
-          // Their owner takes them, in this transaction (94S-2536).
+          // The posts released with the mention, its one turn's too: a mention
+          // among them is engaged by it, so its other event finds it taken. As
+          // a reply: the turn's mention, which its readers take it by, stays
+          // the one it was written for. Their owner takes them, in this
+          // transaction.
           if (input.carried !== undefined || input.retryOf !== undefined) {
             if (options.mentionCarried === undefined) {
               if (input.carried !== undefined) {
