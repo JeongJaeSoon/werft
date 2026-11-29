@@ -1373,7 +1373,7 @@ export const LINES: Row[] = [
   ["comments-2440-2452", "plain", "cat <<<word; cd -", null, "k", "k"],
   ["comments-2440-2452", "pair", "echo \"<<EOF\"; $'cd' -", null, "k", "p"],
   ["comments-2440-2452", "plain", 'echo "<<EOF"; cd -', null, "k", "k"],
-  ["comments-2440-2452", "pair", "ls # <<EOF\n$'cd' -", null, "k", "p"],
+  ["comments-2440-2452", "pair", "ls # <<EOF\n$'cd' -", null, "k", "k"],
   ["comments-2440-2452", "plain", "ls # <<EOF\ncd -", null, "k", "k"],
   ["comments-2440-2452", "pair", "echo \"<<\"; $'cd' -", null, "k", "k"],
   ["comments-2440-2452", "plain", 'echo "<<"; cd -', null, "k", "k"],
@@ -1956,7 +1956,6 @@ export const KNOWN_PAIR_VIOLATIONS: Record<string, string[]> = {
     "cat>/dev/null /dev/null | cat",
     "echo \"<<EOF\"; $'cd' -",
     "echo foo\\ #bar; $'cd' -",
-    "ls # <<EOF\n$'cd' -",
   ],
 };
 

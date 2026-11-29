@@ -3000,7 +3000,7 @@ const REDIRECT_OP =
   /(?:\d+|\{\w+\})?(?:&>\||&>>?|<<<|<<-?|>>|>\||>&|<&|<>|>(?!\()|<(?!\())/y;
 
 type ShellToken = {
-  kind: "word" | "redirect" | "end";
+  kind: "word" | "redirect" | "end" | "comment";
   start: number;
   end: number;
   /** A redirect's target or a heredoc's delimiter. */
@@ -3031,6 +3031,9 @@ function arithmeticEnd(
   substitutions: [number, number][],
 ): number {
   let parens = 2;
+  // The shell reads it as arithmetic only where it ends in `))`; else
+  // (`$((cd x) ; ls)`) as commands in a subshell.
+  let one = -1;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (c === "\\") i += 1;
@@ -3049,7 +3052,8 @@ function arithmeticEnd(
     } else if (c === "(") parens += 1;
     else if (c === ")") {
       parens -= 1;
-      if (parens === 0) return i + 1;
+      if (parens === 1) one = i;
+      if (parens === 0) return one === i - 1 ? i + 1 : -1;
     }
   }
   return -1;
@@ -3067,9 +3071,10 @@ function ansiEnd(text: string, at: number): number {
 /**
  * The word that starts at `at`, followed as the shell reads it: where it
  * ends (-1 when that is not certain: a quote or a substitution left open, a
- * single quote in a `${…}` left open or inside a double quote, one of the
- * cases {@link scan} does not follow), the substitutions it holds outside single quotes, and whether one started
- * in it, followed to its end or not.
+ * single quote, a `$'` or a double quote in a `${…}` left open or inside a
+ * double quote, one of the cases {@link scan} does not follow), the
+ * substitutions it holds outside single quotes, and whether one started in
+ * it, followed to its end or not.
  */
 function wordRead(
   text: string,
@@ -3084,6 +3089,8 @@ function wordRead(
     const c = text[i];
     const next = text[i + 1];
     if (c === "\\") return i + 1 < text.length ? i + 2 : -1;
+    // `$$` is a parameter: a quote after it is a quote of its own.
+    if (c === "$" && next === "$") return i + 2;
     if (c === "`" || (c === "$" && next === "(")) {
       computes = true;
       const end =
@@ -3175,6 +3182,12 @@ function wordRead(
     if (end === -1) return { end: -1, substitutions, computes };
     i = end ?? i + 1;
   }
+  // A `(` glued to it opens a glob, which is not followed: no comment is
+  // in an extended one (`@( #x)`), and zsh runs a command in one
+  // (`*(e:…:)`). `f()` and `a=(…)` are not globs.
+  if (i > at && text[i] === "(" && text[i - 1] !== "=" && text[i + 1] !== ")") {
+    return { end: -1, substitutions, computes: true };
+  }
   return { end: i, substitutions, computes };
 }
 
@@ -3187,9 +3200,11 @@ function wordRead(
  * or `time` and its options, as well), so that the `)` of its patterns
  * does not close a substitution, up to its `esac`; one left open is not
  * followed, nor is a pattern that is the word `case` itself. Not followed
- * either are a `#` right after a `(`, which an extended glob reads as a
- * character, and what is left open (a quote, a `(`, a heredoc). The tokens
- * outside substitutions are put in `tokens`.
+ * either are a `#` right after a `(`, a `(` glued to a word (an extended
+ * glob, whose text holds no comment; `f()` and `a=(…)` aside), a `$((` or
+ * `((` that does not end in `))`, and what is left open (a quote, a `(`, a
+ * heredoc). The tokens outside substitutions, comments among them, are put
+ * in `tokens`.
  */
 function scan(
   text: string,
@@ -3260,7 +3275,9 @@ function scan(
     if (c === "#") {
       if (opened) return -1;
       const stop = text.indexOf("\n", i);
-      i = stop === -1 ? text.length : stop;
+      const to = stop === -1 ? text.length : stop;
+      tokens?.push({ kind: "comment", start: i, end: to });
+      i = to;
       continue;
     }
     if (first && c === "(" && text[i + 1] === "(") {
@@ -3413,7 +3430,8 @@ const descriptorsNamed = (line: string) =>
   line.replace(/(?<!\$)\{\w+\}(?=[<>]|&>)/g, " ");
 
 /** What {@link wordsApart} would take out of a line it does not follow to its end. */
-const APART_UNSURE = /(?:[<>]|&>)[ \t]*['"$`]|[<>]\(|\$\(|`|\{\w+\}[<>]/;
+const APART_UNSURE =
+  /(?:[<>]|&>)[ \t]*[^\s;&|()<>]*['"\\$`]|[<>]\(|\$\(|`|\{\w+\}[<>]/;
 
 /**
  * The line with what cuts its words apart in the text reading taken out, as
@@ -3421,9 +3439,10 @@ const APART_UNSURE = /(?:[<>]|&>)[ \t]*['"$`]|[<>]\(|\$\(|`|\{\w+\}[<>]/;
  * a substitution, with its target (`egrep 2>"a;b" -r x` as `egrep -r x`), and
  * a substitution in a word another word of its command follows, as the
  * nothing it may give (`egrep $(echo) -r x` as `egrep -r x`), a `<( )`
- * as the one word it gives and arithmetic as a number. A reading added to
- * the others: what it takes out may be text the shell keeps. Undefined when
- * nothing is taken out, null when the line is not followed to its end.
+ * as the one word it gives and arithmetic as a number; comments go. A
+ * reading added to the others: what it takes out may be text the shell
+ * keeps. Undefined when nothing is taken out, null when the line is not
+ * followed to its end.
  */
 function wordsApart(line: string): string | null | undefined {
   const tokens: ShellToken[] = [];
@@ -3447,6 +3466,8 @@ function wordsApart(line: string): string | null | undefined {
         /[\s;&|()<>`]/.test(line.slice(target.start, target.end))
       ) {
         cuts.push([t.start, target.end, " "]);
+      } else if (t.kind === "comment") {
+        cuts.push([t.start, t.end, ""]);
       } else if (t.substitutions?.length && !t.target && words.at(-1) !== t) {
         for (const [from, to] of t.substitutions) {
           // A `<( )` gives a path, a word of its own; arithmetic a number.
@@ -3700,6 +3721,12 @@ function keptIn(
     }
   };
   const written = quoted === undefined ? [command] : [command, quoted];
+  // The shell joins a line continuation before it splits words
+  // (`egrep {fd}\⏎>/dev/null -r x`).
+  for (const line of [...written]) {
+    const joined = line.replace(/\\\n/g, "");
+    if (joined !== line) written.push(joined);
+  }
   add(quoted);
   for (const line of written) add(elevatorsSpelled(line));
   for (const line of written) {

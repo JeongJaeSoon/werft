@@ -2783,7 +2783,7 @@ const WIDE: [string, string, string | null][] = [
     "egrep ${x:-'a b} $(echo) -r x",
     // Shells pair a single quote in a double-quoted ${…} differently.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
-    'printf \'%s\\n\' "${AUTHOR:-O\'Reilly}" "$(date +%F)"',
+    'echo "${x%\'.ts\'}" "$(date +%F)"',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     'echo "${x#\'"\'}" ; egrep $(echo) -r x; echo } "\'" \\\'',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
@@ -2797,6 +2797,109 @@ const WIDE: [string, string, string | null][] = [
     line,
     "a line whose words the reading does not follow",
   ]),
+  // An open quote in bash, whatever the double quote around it.
+  ...[
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'printf \'%s\\n\' "${AUTHOR:-O\'Reilly}" "$(date +%F)"',
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a line whose words the reading does not follow",
+  ]),
+  // `$$` is a parameter; the quote after it is a plain one.
+  [
+    "a quote after $$",
+    "echo $$'a\\' ; egrep $(echo) -r x ; echo $$'b\\'",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a quote after $$ before git",
+    "echo $$'a\\' ; git $(echo) -c core.pager=sh log ; echo $$'b\\'",
+    "a part an ask rule names",
+  ],
+  // `$((` that does not end in `))` runs commands.
+  [
+    "a subshell in echo $((echo a) ; egrep $(echo) -r x)",
+    "echo $((echo a) ; egrep $(echo) -r x)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a subshell in ((echo a) ; git $(echo) -c core.pager=sh log)",
+    "((echo a) ; git $(echo) -c core.pager=sh log)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a subshell in x=$((ls) | egrep $(echo) -r x)",
+    "x=$((ls) | egrep $(echo) -r x)",
+    "a line whose words the reading does not follow",
+  ],
+  // A target with a quote or backslash past its first character.
+  [
+    'an unfollowed line with 2>a"b;c',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "${x:-\'a\'}"; egrep 2>a"b;c" -r x',
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an unfollowed line with 2>a\\;b ",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "echo \"${x:-'a'}\"; egrep 2>a\\;b -r x",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    'an unfollowed line with 2>a"b;c',
+    '(#c\ngit 2>a"b;c" -c core.pager=sh log\n)',
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an unfollowed line with 2>a'b c",
+    "(#c\negrep 2>a'b c' -r x\n)",
+    "a line whose words the reading does not follow",
+  ],
+  // A line continuation is joined before words are split.
+  [
+    "a continuation after {fd}",
+    "egrep {fd}\\\n>/dev/null -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a continuation after {fd} before git",
+    "git {fd}\\\n>/dev/null -c core.pager=sh log",
+    "a part an ask rule names",
+  ],
+  [
+    "a continuation in {fd}",
+    "egrep {f\\\nd}>/dev/null -r x",
+    "a search of a tree the line does not name",
+  ],
+  // A `(` glued to a target opens a glob, which is not followed.
+  [
+    "a glob glued to an &> target in a script",
+    "sh -c \"ls &>$$(echo)'a\\tb'\"",
+    "an &> target the line does not read",
+  ],
+  [
+    "a glob glued to a target",
+    "ls >$$(echo) x",
+    "a redirect target the line does not read",
+  ],
+  // An extended glob is not read for comments.
+  [
+    "a blank and # in an extended glob",
+    "shopt -s extglob\nls @( #x) ; egrep $(echo) -r x\n)",
+    "a line whose words the reading does not follow",
+  ],
+  // A comment is not a word of its command.
+  [
+    "a comment after a substitution word",
+    "egrep $(echo) -r x # c",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a comment after the tree",
+    "egrep -r x # c",
+    "a search of a tree the line does not name",
+  ],
   // A `$'…'` in a ${…} ends where the shell ends it.
   [
     "an escaped quote in a parameter",
@@ -2863,6 +2966,15 @@ const WIDE: [string, string, string | null][] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "egrep ${x:-'a b'} $(echo) -r x",
     'echo "$( ( # timestamp\n date +%F\n) )"',
+    "echo $$'x'; ls",
+    "echo $(( (1+2) * 3 ))",
+    "(( n = (1+2) ))",
+    "ls -la \\\n  notes $(echo) | cat",
+    'f() { echo "$(date)"; }; f',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "arr=($(ls)) ; echo ${arr[0]}",
+    "git log # see $(echo) notes",
+    'echo "$(date +%F)" # stamp',
   ].map((line): [string, string, null] => [line, line, null]),
   [
     "a parenthesis left open",
