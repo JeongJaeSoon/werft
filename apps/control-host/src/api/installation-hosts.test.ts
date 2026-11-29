@@ -3384,6 +3384,33 @@ describe("what a call reads on its way is known, though the list stops short of 
     expect(keys).toContain("172.30.0.11");
   });
 
+  test("a name's answer and the last read of the interfaces are known though something in them is no address", async () => {
+    const dns = await knownBy({
+      ...base,
+      lookup: async (host) =>
+        host === "vip.example.com"
+          ? [
+              { address: "93.184.216.50", family: 4 },
+              { address: "not an address", family: 4 },
+            ]
+          : lookup(host),
+    });
+    expect(dns.hosts).toBeNull();
+    expect(dns.keys).toContain("93.184.216.50");
+    let reads = 0;
+    const last = await knownBy({
+      ...base,
+      interfaces: () => {
+        reads += 1;
+        return reads < 3
+          ? ["127.0.0.1", "172.30.0.10"]
+          : ["172.30.0.12", "not an address"];
+      },
+    });
+    expect([reads, last.hosts]).toEqual([3, null]);
+    expect(last.keys).toContain("172.30.0.12");
+  });
+
   test("what one direct ask heard is known when it cannot tell the whole", async () => {
     const { hosts, keys } = await knownBy({
       ...base,

@@ -391,11 +391,15 @@ export function createInstallationHosts(deps: {
   // clock, which may read the same for two of them.
   let questions = 0;
 
-  /** Which question `name` answered, or null when it did not. */
+  /**
+   * Which question `name` answered, or null when it did not. `heard` is
+   * told every address the answer holds, even one that leaves no list.
+   */
   async function ask(
     name: string,
     absentOk: boolean,
     leftOut: boolean,
+    heard: (keys: readonly string[]) => void,
   ): Promise<number | null> {
     questions += 1;
     const question = questions;
@@ -445,6 +449,7 @@ export function createInstallationHosts(deps: {
       clearTimeout(timer);
     }
     const keys = answers.map(({ address }) => answerKey(address));
+    heard(keys.filter((key): key is string => key !== null));
     if (keys.length === 0 && !absentOk) return failed("no address");
     if (keys.includes(null)) return failed("an answer that is no address");
     // An answer to a question asked before the newest failure says nothing
@@ -489,7 +494,9 @@ export function createInstallationHosts(deps: {
     // Asked even when no list can follow: what the names answer is known
     // all the same, and held off where a judgment takes what is known.
     const asked = await Promise.all(
-      wired.map(({ name, absentOk, leftOut }) => ask(name, absentOk, leftOut)),
+      wired.map(({ name, absentOk, leftOut }) =>
+        ask(name, absentOk, leftOut, note),
+      ),
     );
     if (!configured || before === null) return null;
     // After the names: a report that landed while they were asked counts.
