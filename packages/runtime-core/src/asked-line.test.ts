@@ -2872,16 +2872,61 @@ const WIDE: [string, string, string | null][] = [
     "egrep {f\\\nd}>/dev/null -r x",
     "a search of a tree the line does not name",
   ],
-  // A `(` glued to a target opens a glob, which is not followed.
+  // `$$(` is read as `$` and a substitution, as before.
   [
-    "a glob glued to an &> target in a script",
+    "$$ before a substitution in an &> target in a script",
     "sh -c \"ls &>$$(echo)'a\\tb'\"",
     "an &> target the line does not read",
   ],
   [
-    "a glob glued to a target",
+    "$$ before a substitution in a target",
     "ls >$$(echo) x",
     "a redirect target the line does not read",
+  ],
+  // A script in the line, or the line with its continuations joined, that is
+  // not followed is not read either.
+  [
+    "a zsh glob after git in a script",
+    "zsh -c 'git $(echo) -c core.pager=sh log; ls *(.)'",
+    "a part an ask rule names",
+  ],
+  [
+    "a zsh glob after egrep in a script",
+    "zsh -c 'egrep $(echo) -r x; ls *(.)'",
+    "a search of a tree the line does not name",
+  ],
+  [
+    'unfollowed: bash -c \'git 2>"a;b" -c core.pager=sh lo',
+    "bash -c 'git 2>\"a;b\" -c core.pager=sh log; echo $((echo) )'",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "eval with a substitution in arithmetic",
+    "eval 'egrep $(echo) -r x; echo $((echo) )'",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "ssh with a substitution in arithmetic",
+    "ssh host 'egrep $(echo) -r x; echo $((echo) )'",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a script with a quote in a quoted parameter",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "bash -c 'git $(echo) -c core.pager=sh log; echo \"${a:-$'\"'\"'x'\"'\"'}\"'",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a joined substitution word before a quoted parameter",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "egrep $\\\n(echo) -r x ; echo \"${y:-'a'}\"",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a joined substitution word before git",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "git $\\\n(echo) -c core.pager=sh log ; echo \"${y:-'a'}\"",
+    "a line whose words the reading does not follow",
   ],
   // An extended glob is not read for comments.
   [
@@ -2966,6 +3011,12 @@ const WIDE: [string, string, string | null][] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "egrep ${x:-'a b'} $(echo) -r x",
     'echo "$( ( # timestamp\n date +%F\n) )"',
+    'rg -n "=> f(x)" src',
+    'rg -n "onClick={() => setOpen(true)}" apps/web/src',
+    "rg 'items.map((x) => f(x))' packages",
+    'rg "(a) > b(c)" src',
+    "rg -n 'x -> y(z)' docs",
+    "bash -c 'echo \"$(date)\"'",
     "echo $$'x'; ls",
     "echo $(( (1+2) * 3 ))",
     "(( n = (1+2) ))",

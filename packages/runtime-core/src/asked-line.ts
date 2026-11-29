@@ -406,6 +406,12 @@ function locate(place: Place, path: string): Located | undefined {
 
 /** What each path resolved to while one line is read: its readings ask for the same paths again and again. */
 let resolved: Map<string, { at: string; real: string } | undefined> | undefined;
+/**
+ * Whether a reading of the line read now, or of a script in it, was not
+ * followed to its end though it holds what would be taken out: the line then
+ * goes to a person where nothing else keeps it.
+ */
+let unfollowed = false;
 
 /** The nearest existing path at or above `full`, and where it leads. */
 function existing(root: string, full: string) {
@@ -3071,7 +3077,7 @@ function ansiEnd(text: string, at: number): number {
 /**
  * The word that starts at `at`, followed as the shell reads it: where it
  * ends (-1 when that is not certain: a quote or a substitution left open, a
- * single quote, a `$'` or a double quote in a `${…}` left open or inside a
+ * quote left open in a `${…}`, a single quote or `$'` in a `${…}` inside a
  * double quote, one of the cases {@link scan} does not follow), the
  * substitutions it holds outside single quotes, and whether one started in
  * it, followed to its end or not.
@@ -3089,8 +3095,9 @@ function wordRead(
     const c = text[i];
     const next = text[i + 1];
     if (c === "\\") return i + 1 < text.length ? i + 2 : -1;
-    // `$$` is a parameter: a quote after it is a quote of its own.
-    if (c === "$" && next === "$") return i + 2;
+    // `$$` is a parameter: a quote after it is a quote of its own. Before
+    // a `(`, which bash refuses, it is read as `$` and a `$( )`.
+    if (c === "$" && next === "$" && text[i + 2] !== "(") return i + 2;
     if (c === "`" || (c === "$" && next === "(")) {
       computes = true;
       const end =
@@ -3182,12 +3189,6 @@ function wordRead(
     if (end === -1) return { end: -1, substitutions, computes };
     i = end ?? i + 1;
   }
-  // A `(` glued to it opens a glob, which is not followed: no comment is
-  // in an extended one (`@( #x)`), and zsh runs a command in one
-  // (`*(e:…:)`). `f()` and `a=(…)` are not globs.
-  if (i > at && text[i] === "(" && text[i - 1] !== "=" && text[i + 1] !== ")") {
-    return { end: -1, substitutions, computes: true };
-  }
   return { end: i, substitutions, computes };
 }
 
@@ -3200,9 +3201,9 @@ function wordRead(
  * or `time` and its options, as well), so that the `)` of its patterns
  * does not close a substitution, up to its `esac`; one left open is not
  * followed, nor is a pattern that is the word `case` itself. Not followed
- * either are a `#` right after a `(`, a `(` glued to a word (an extended
- * glob, whose text holds no comment; `f()` and `a=(…)` aside), a `$((` or
- * `((` that does not end in `))`, and what is left open (a quote, a `(`, a
+ * either are a `#` right after a `(`, or after blanks past a `(` glued to
+ * a word (an extended glob, whose text holds no comment), a `$((` or `((`
+ * that does not end in `))`, and what is left open (a quote, a `(`, a
  * heredoc). The tokens outside substitutions, comments among them, are put
  * in `tokens`.
  */
@@ -3218,7 +3219,9 @@ function scan(
   let parens = 0;
   // A `case` pattern ends in a `)` of its own.
   let cases = 0;
-  let afterParen = false;
+  // Past a `(`: "open" up to a blank, "glued" (to a word, an extended glob
+  // that holds no comment: `@( #x)`) up to a word.
+  let afterParen: false | "open" | "glued" = false;
   let first = true;
   // Past `time` and its options a command still starts.
   let timed = false;
@@ -3233,7 +3236,7 @@ function scan(
     const c = text[i] as string;
     if (c === " " || c === "\t") {
       i += 1;
-      afterParen = false;
+      if (afterParen === "open") afterParen = false;
       continue;
     }
     if (c === "\\" && text[i + 1] === "\n") {
@@ -3290,9 +3293,10 @@ function scan(
       continue;
     }
     if (c === "(") {
+      const glued = i > at && !/[\s;&|()<>=]/.test(text[i - 1] as string);
       parens += 1;
       end(1);
-      afterParen = true;
+      afterParen = glued ? "glued" : "open";
       continue;
     }
     if (c === ")") {
@@ -3681,9 +3685,10 @@ function elevatorsSpelled(line: string): string | undefined {
 /**
  * The wide reading of a line whose shell may stand in any of the places
  * given: the line as it is written, then with what stands in or beside a
- * quote read as the shell reads it, then each of the two with the names
- * that may spell a command run as another user spelled out, and each of the
- * two with a `{name}` before a redirect taken out and with a redirect whose
+ * quote read as the shell reads it, each of the two also with its line
+ * continuations joined, then each of these with the names
+ * that may spell a command run as another user spelled out, and each
+ * with a `{name}` before a redirect taken out and with a redirect whose
  * target the text reading cuts, or a substitution between words, taken out
  * as the shell would leave it. Each reading is added to the ones before it:
  * none of them reads a line as less than they did.
@@ -3732,7 +3737,9 @@ function keptIn(
   for (const line of written) {
     const named = descriptorsNamed(line);
     add(named);
-    for (const apart of apartReadings(named) ?? []) add(apart);
+    const apart = apartReadings(named);
+    if (apart === null && APART_UNSURE.test(line)) unfollowed = true;
+    for (const reading of apart ?? []) add(reading);
   }
   for (const line of lines) {
     const kept = keptAsWritten(line, root, from, depth);
@@ -3829,6 +3836,7 @@ export function keptForPerson(command: string, at: LinePlace): string | null {
   const place = placeOf(at);
   if (typeof place === "string") return place;
   resolved = new Map();
+  unfollowed = false;
   try {
     return widelyKept(command, place);
   } finally {
@@ -3840,11 +3848,7 @@ function widelyKept(command: string, place: Place): string | null {
   const kept = keptIn(command, place.root, [place.base], 0);
   const read = kept === MAY_ELEVATE ? namesFitted(command, place) : kept;
   if (read !== null) return read;
-  // What the line would have taken out where it is not followed to its end.
-  const named = descriptorsNamed(command);
-  return apartReadings(named) === null && APART_UNSURE.test(command)
-    ? "a line whose words the reading does not follow"
-    : null;
+  return unfollowed ? "a line whose words the reading does not follow" : null;
 }
 
 /**
