@@ -224,7 +224,7 @@ export const skillRepositoryNoticeSchema = z
     }),
     from: skillRepositoryNoticePointSchema.meta({
       description:
-        "The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. It holds only while `from` stays an approved version: once a manager rejects or archives it, the notice is not shown, and the next version is measured from the version the gate measures from.",
+        "The approved version the change is measured from. A notice not yet acknowledged keeps its `from` and takes each later current version as its `to`, whether that version has findings or not; one whose current version is back at or before `from`, or that has no current version left, is cleared. It holds only while `from` stays an approved version: once a manager rejects it (archiving does not), the notice is not shown, and the next version is measured from the version the gate measures from.",
     }),
     to: skillRepositoryNoticePointSchema,
     findings: z.array(skillGateFindingSchema).meta({

@@ -447,21 +447,18 @@ async function registerRepositoryVersion(
             .limit(1)
         : [];
     // A notice holds only while its start is an approved version the gate
-    // measures from or past: one a manager rejected or archived since, or one
-    // past what the gate measured from, leaves the change to be measured again.
+    // measures from or past (archived ones too, as the gate's baseline): one a
+    // manager rejected since, or one past what the gate measured from, leaves
+    // the change to be measured again.
     if (kept !== null) {
       const start = kept.from.versionId;
       const [held] = await tx
-        .select({
-          review: extensionBundles.review,
-          archivedAt: extensionBundles.archivedAt,
-        })
+        .select({ review: extensionBundles.review })
         .from(extensionBundles)
         .where(eq(extensionBundles.id, start))
         .limit(1);
       const restarted =
         held?.review !== "approved" ||
-        held.archivedAt !== null ||
         (baseline !== undefined && (baseline.version ?? 0) < kept.from.version);
       if (restarted) kept = null;
     }

@@ -1663,6 +1663,10 @@ describe("an update's notice", () => {
       });
       expect(rejected.outcome).toBe("reviewed");
     }
+    // Its start and its end both rejected: there is no notice, not another one.
+    expect(await acknowledge(ws, three.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
     // New content with nothing to tell against the first version.
     const four = await ws.check("Fourth.", { commit: COMMIT_D });
     if (four.outcome !== "registered") throw new Error(four.outcome);
@@ -1708,6 +1712,48 @@ describe("an update's notice", () => {
       .from(schema.skillRepositorySkills)
       .where(eq(schema.skillRepositorySkills.id, ws.skillId));
     expect(row?.notice).toBeNull();
+  });
+
+  test("one starting from a version a manager archived holds: the gate still measures from it", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    // Upstream goes back to the first version, so the second can be archived.
+    const back = await ws.check("First.", { commit: COMMIT_C });
+    expect(back.outcome).toBe("already_registered");
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    const archived = await ws.store.archive({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(archived.outcome).toBe("archived");
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_D,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id, version: 2 },
+      to: { versionId: three.bundle.id, version: 3 },
+      acknowledgedAt: null,
+    });
+    // Not acknowledged: the next version keeps the archived start.
+    const four = await ws.check("See https://a.example/x. Again.", {
+      commit: "f".repeat(40),
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id, version: 2 },
+      to: { versionId: four.bundle.id, version: 4 },
+    });
+    expect(await acknowledge(ws, four.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
   });
 
   test("the first version to pass after every one was rejected starts no notice from them", async () => {
