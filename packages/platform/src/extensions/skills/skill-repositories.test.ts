@@ -88,7 +88,13 @@ function treeOf(
       path: dir,
       mode: "040000",
       type: "tree",
-      sha: `tree:${dir}`,
+      // As git's: a directory's sha changes with anything under it.
+      sha: `tree:${dir}:${Bun.hash(
+        Object.entries(files)
+          .filter(([path]) => path.startsWith(`${dir}/`))
+          .map(([path, text]) => `${path}=${text}:${mode[path] ?? "100644"}`)
+          .join("\n"),
+      ).toString(16)}`,
       size: 0,
     });
   }
@@ -224,6 +230,7 @@ type Row = SkillRepository & {
       grantId?: string | null;
       skillName?: string | null;
       currentVersionId?: string | null;
+      passedTreeSha?: string | null;
       lastCheck?: StoredSkill["lastCheck"];
     }
   >;
@@ -283,6 +290,7 @@ function memoryStore() {
           skillName: skill.skillName ?? null,
           currentVersionId: skill.currentVersionId ?? null,
           lastCheck: skill.lastCheck ?? null,
+          passedTreeSha: skill.passedTreeSha ?? null,
           nameOwner:
             skill.skillName != null && skill.skillName === skill.name
               ? ("github" as const)
@@ -507,6 +515,7 @@ function setup(
   const registered: BundleInput[] = [];
   const failures: Array<{ error: unknown; fields: Record<string, unknown> }> =
     [];
+  const skipped: Array<Record<string, unknown>> = [];
   const bundle = {
     /** What the version's write answers; unset: it passes, as the store writes a pass. */
     answer: null as ((input: BundleInput) => BundleResult) | null,
@@ -519,6 +528,7 @@ function setup(
     if (!input.git || !basis || !skill) throw new Error("not a check");
     skill.skillName = input.slug;
     skill.currentVersionId = `version:${input.slug}`;
+    skill.passedTreeSha = basis.treeSha;
     skill.lastCheck = {
       at: input.git.checkedAt,
       trigger: basis.trigger,
@@ -554,6 +564,7 @@ function setup(
       },
     },
     failed: (error, fields) => failures.push({ error, fields }),
+    skipped: (fields) => skipped.push(fields),
     now: () => new Date("2026-11-28T00:00:00.000Z"),
   });
   return {
@@ -562,6 +573,7 @@ function setup(
     listedFor,
     registered,
     failures,
+    skipped,
     bundle,
     ...memory,
   };
@@ -1234,7 +1246,7 @@ describe("switching a skill on and off", () => {
   });
 
   test("only the one switched on is checked then; a check of the repository checks every skill switched on, each under a lease it extended", async () => {
-    const { service, registered, extended, id, skills, on } = await listed({
+    const { service, state, registered, extended, id, skills, on } = await listed({
       "skills/docx/SKILL.md": skillFile("docx"),
       "skills/pdf/SKILL.md": skillFile("pdf"),
       "skills/xlsx/SKILL.md": skillFile("xlsx"),
@@ -1246,6 +1258,12 @@ describe("switching a skill on and off", () => {
     expect(registered.map((input) => input.slug)).toEqual(["pdf", "docx"]);
     registered.length = 0;
     extended.length = 0;
+    // Both changed upstream: a tree that passed is not read again.
+    state.trees[COMMIT_A] = treeOf({
+      "skills/docx/SKILL.md": `${skillFile("docx")}More.\n`,
+      "skills/pdf/SKILL.md": `${skillFile("pdf")}More.\n`,
+      "skills/xlsx/SKILL.md": skillFile("xlsx"),
+    });
     const checked = await service.checkNow(caller(), id);
     expect(checked.outcome).toBe("checked");
     expect(registered.map((input) => input.slug)).toEqual(["docx", "pdf"]);
@@ -1493,6 +1511,13 @@ describe("what a check of a skill switched on keeps when it wrote no version", (
   });
 });
 
+/** skills/pdf at COMMIT_A as upstream changed it. */
+function changed(state: State, more = "More.") {
+  state.trees[COMMIT_A] = treeOf({
+    "skills/pdf/SKILL.md": `${skillFile("pdf")}${more}\n`,
+  });
+}
+
 describe("a check of a repository whose skills are switched on", () => {
   async function following() {
     const all = setup();
@@ -1533,6 +1558,7 @@ describe("a check of a repository whose skills are switched on", () => {
 
   test("the owner changing between the listing and a skill's files stops that skill with nothing written", async () => {
     const { service, state, registered, sourceChecks, id } = await following();
+    changed(state);
     state.read = () => {
       state.repository = { ...REPOSITORY, ownerId: 71 };
       return filesOf("pdf");
@@ -1545,10 +1571,11 @@ describe("a check of a repository whose skills are switched on", () => {
   });
 
   test("the daily pass checks what is due under its own trigger, and one repository failing leaves the next its check", async () => {
-    const { service, bundle, registered, failures, due, dueAsked, id } =
+    const { service, state, bundle, registered, failures, due, dueAsked, id } =
       await following();
     due.push({ workspaceId: WORKSPACE, id: crypto.randomUUID() });
     due.push({ workspaceId: WORKSPACE, id });
+    changed(state);
     expect(await service.daily()).toBe(2);
     expect(dueAsked).toEqual([
       {
@@ -1567,6 +1594,7 @@ describe("a check of a repository whose skills are switched on", () => {
     bundle.answer = () => {
       throw new Error("the store is down");
     };
+    changed(state, "Again.");
     due.push({ workspaceId: WORKSPACE, id });
     expect(await service.daily()).toBe(1);
     expect(failures).toMatchObject([
@@ -1575,5 +1603,62 @@ describe("a check of a repository whose skills are switched on", () => {
         fields: { workspace_id: WORKSPACE, skill_repository_id: id },
       },
     ]);
+  });
+
+  test("a skill whose tree is the one that passed is not read again, and the log names it; a change upstream is read", async () => {
+    const { service, state, registered, skipped, id } = await following();
+    const checked = await service.checkNow(caller(), id);
+    expect(checked.outcome).toBe("checked");
+    expect(registered).toEqual([]);
+    expect(state.calls.filter((call) => call.startsWith("read"))).toEqual([]);
+    expect(skipped).toEqual([
+      {
+        workspace_id: WORKSPACE,
+        skill_repository_id: id,
+        trigger: "manual",
+        commit: COMMIT_A,
+        paths: ["skills/pdf"],
+      },
+    ]);
+    // The version, and the check that passed it, stay as they were.
+    expect(checked.skills[0]).toMatchObject({
+      status: "on",
+      current_version_id: "version:pdf",
+      last_check: { result: "passed", trigger: { kind: "enable" } },
+    });
+
+    changed(state);
+    skipped.length = 0;
+    await service.checkNow(caller(), id);
+    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
+    expect(skipped).toEqual([]);
+  });
+
+  test("a held-back update that upstream takes back reads the tree that passed again, so its block clears", async () => {
+    const { service, state, bundle, registered, id } = await following();
+    const passedTree = state.trees[COMMIT_A];
+    changed(state);
+    bundle.answer = () => ({ outcome: "blocked", blocks: [] }) as never;
+    const blocked = await service.checkNow(caller(), id);
+    expect(blocked.skills[0]).toMatchObject({
+      status: "on",
+      last_check: { result: "blocked" },
+    });
+
+    if (passedTree) state.trees[COMMIT_A] = passedTree;
+    bundle.answer = null;
+    registered.length = 0;
+    const back = await service.checkNow(caller(), id);
+    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
+    expect(back.skills[0]).toMatchObject({ last_check: { result: "passed" } });
+  });
+
+  test("switched on again, a skill is read whatever its tree", async () => {
+    const { service, registered, skipped, id } = await following();
+    const [pdf] = (await service.get(caller(), id)).skills;
+    await service.setSwitch(caller(), id, pdf?.id ?? "", false);
+    await service.setSwitch(caller(), id, pdf?.id ?? "", true);
+    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
+    expect(skipped).toEqual([]);
   });
 });

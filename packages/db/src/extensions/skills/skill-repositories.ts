@@ -565,6 +565,7 @@ export function createPostgresSkillRepositoryStore(
         skillName: skillAt.get(skill.path) ?? null,
         currentVersionId: currentOf.get(skillAt.get(skill.path) ?? "") ?? null,
         lastCheck: skillCheckOf(skill.lastGate),
+        passedTreeSha: skill.passedTreeSha,
         nameOwner:
           skill.name === null || !ownerOf.has(skill.name)
             ? null

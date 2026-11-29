@@ -109,6 +109,8 @@ export type SkillRepositorySkill = SkillListingEntry & {
   skillName: string | null;
   /** That skill's current version; null while it has none. */
   currentVersionId: string | null;
+  /** The directory's git tree at the last check that passed; null before one. */
+  passedTreeSha: string | null;
   /** The last check since the switch was last turned on. */
   lastCheck: SkillRepositorySkillCheck | null;
   /**

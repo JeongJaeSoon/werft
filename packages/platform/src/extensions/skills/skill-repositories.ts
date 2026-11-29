@@ -80,6 +80,8 @@ export type SkillRepositoryServiceDeps = {
   bundles: Pick<ReturnType<typeof createExtensionBundleService>, "register">;
   /** A check that failed outside GitHub, or a gate with no answer; never a secret or file content. */
   failed?: (error: unknown, fields: Record<string, unknown>) => void;
+  /** Skills a check left unread because their tree is the one that passed. */
+  skipped?: (fields: Record<string, unknown>) => void;
   now?: () => Date;
   /** How long a listing holds its repository; a replica that died lets go then. */
   leaseMs?: number;
@@ -101,6 +103,24 @@ type Listing =
   /** The ref names no commit, or the repository is gone or no longer public. */
   | { kind: "missing"; commit: string | null; what: "ref" | "repository" }
   | { kind: "refused"; commit: string; issues: SkillSyncIssue[] };
+
+/**
+ * The directory's tree is the one whose content last passed the gate, and that
+ * content is the current version: reading it again would write nothing new.
+ * A git tree sha covers every path, mode and byte under it. Any other last
+ * check (a blocked update, a withdrawn version) reads the files again, so an
+ * upstream that went back to what passed clears what that check said.
+ */
+function unchanged(skill: SkillRepositorySkill): boolean {
+  return (
+    skill.present &&
+    skill.passedTreeSha !== null &&
+    skill.passedTreeSha === skill.treeSha &&
+    skill.currentVersionId !== null &&
+    skill.lastCheck?.result === "passed" &&
+    skill.lastCheck.versionId === skill.currentVersionId
+  );
+}
 
 /** The trigger a version, and the skill's own source row, keep of a repository's check. */
 function skillTrigger(
@@ -568,10 +588,15 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     }
     let held = true;
     let failure: { error: unknown } | null = null;
+    const skipped: string[] = [];
     for (const skill of await store.skills(workspaceId, id)) {
       const { grantId } = skill;
       if (!skill.enabled || grantId === null) continue;
       if (only !== null && skill.id !== only) continue;
+      if (unchanged(skill)) {
+        skipped.push(skill.path);
+        continue;
+      }
       // Each skill gets the whole lease: many take longer than one.
       if (!(await store.extend(workspaceId, id, leaseMs, token))) return false;
       try {
@@ -590,6 +615,15 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         // One skill failing off GitHub leaves the others their check.
         failure ??= { error };
       }
+    }
+    if (skipped.length > 0) {
+      deps.skipped?.({
+        workspace_id: workspaceId,
+        skill_repository_id: id,
+        trigger: trigger.kind,
+        commit: listing.read.commit,
+        paths: skipped,
+      });
     }
     if (failure !== null) throw failure.error;
     return held;
