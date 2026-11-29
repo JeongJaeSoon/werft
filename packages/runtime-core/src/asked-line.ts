@@ -3067,8 +3067,8 @@ function ansiEnd(text: string, at: number): number {
 /**
  * The word that starts at `at`, followed as the shell reads it: where it
  * ends (-1 when that is not certain: a quote or a substitution left open, a
- * `${…}` that holds a quote, one of the cases {@link scan} does not follow),
- * the substitutions it holds outside single quotes, and whether one started
+ * quote left open in a `${…}`, one of the cases {@link scan} does not
+ * follow), the substitutions it holds outside single quotes, and whether one started
  * in it, followed to its end or not.
  */
 function wordRead(
@@ -3102,7 +3102,14 @@ function wordRead(
       let j = i + 2;
       for (; j < text.length && braces > 0; ) {
         const d = text[j] as string;
-        if (d === "'") return -1;
+        // In a double quote a single quote here is a character; outside one
+        // it quotes up to the next.
+        if (d === "'" && !quoted) {
+          const close = text.indexOf("'", j + 1);
+          if (close === -1) return -1;
+          j = close + 1;
+          continue;
+        }
         // A double quote in it (`${x:-"$(date)"}`) is followed as one.
         if (d === '"') {
           for (j += 1; text[j] !== '"'; ) {
@@ -3177,8 +3184,9 @@ function wordRead(
  * `case` is counted where a command starts (after a keyword such as `do`,
  * or `time` and its options, as well), so that the `)` of its patterns
  * does not close a substitution, up to its `esac`; one left open is not
- * followed, nor is a pattern that is the word `case` itself. Not followed either are a `#` right after a `(`, which an
- * extended glob reads as a character, and what is left open. The tokens
+ * followed, nor is a pattern that is the word `case` itself. Not followed
+ * either are a `#` right after a `(`, which an extended glob reads as a
+ * character, and what is left open (a quote, a `(`, a heredoc). The tokens
  * outside substitutions are put in `tokens`.
  */
 function scan(
@@ -3208,6 +3216,7 @@ function scan(
     const c = text[i] as string;
     if (c === " " || c === "\t") {
       i += 1;
+      afterParen = false;
       continue;
     }
     if (c === "\\" && text[i + 1] === "\n") {
@@ -3325,7 +3334,12 @@ function scan(
     });
     i = word.end;
   }
-  return closer === undefined && heredocs.length === 0 && cases === 0 ? i : -1;
+  return closer === undefined &&
+    heredocs.length === 0 &&
+    cases === 0 &&
+    parens === 0
+    ? i
+    : -1;
 }
 
 /**

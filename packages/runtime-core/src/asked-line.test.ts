@@ -2778,8 +2778,9 @@ const WIDE: [string, string, string | null][] = [
   ],
   ...[
     "egrep @(#x) $(echo) -r x",
+    "egrep @(#x\n) $(echo) -r x",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
-    "egrep ${x:-'a b'} $(echo) -r x",
+    "egrep ${x:-'a b} $(echo) -r x",
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -2828,6 +2829,18 @@ const WIDE: [string, string, string | null][] = [
     'echo "${value:-"$(date +%F)"}"',
     'echo `printf %s \\" \\$(date +%F)`',
   ].map((line): [string, string, null] => [line, line, null]),
+  ...[
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "egrep ${x:-'a b'} $(echo) -r x",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'printf \'%s\\n\' "${AUTHOR:-O\'Reilly}" "$(date +%F)"',
+    'echo "$( ( # timestamp\n date +%F\n) )"',
+  ].map((line): [string, string, null] => [line, line, null]),
+  [
+    "a parenthesis left open",
+    'echo "$(date +%F)"; (echo draft',
+    "a line whose words the reading does not follow",
+  ],
   [
     "a command in a quoted default",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
