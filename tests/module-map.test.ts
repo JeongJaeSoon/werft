@@ -1197,8 +1197,14 @@ describe("module map", () => {
     expect(
       tableTouchProblems(
         {
-          writes: ["packages/db/src/limits/budget.ts -> sessions"],
-          reads: ["packages/db/src/limits/budget.ts -> sessions"],
+          writes: [
+            "packages/db/src/limits/budget.ts -> sessions",
+            `packages/db/src/limits/dynamic.ts -> ${unknownTable}`,
+          ],
+          reads: [
+            "packages/db/src/limits/budget.ts -> sessions",
+            `packages/db/src/limits/dynamic.ts -> ${unknownTable}`,
+          ],
         },
         {
           writes: [],
@@ -1211,7 +1217,38 @@ describe("module map", () => {
       ),
     ).toEqual([
       "packages/db/src/limits/budget.ts -> sessions: writes a table outside its owner folder; call an entrance function in packages/db/src/sessions/index.ts (add one if there is none) or move the write there",
+      `packages/db/src/limits/dynamic.ts -> ${unknownTable}: reads through SQL whose table M5 cannot read (sql.raw or sql.identifier of a value no literal or const gives, or a span where a table name stands); name the table in the SQL, a const or a literal list`,
+      `packages/db/src/limits/dynamic.ts -> ${unknownTable}: writes through SQL whose table M5 cannot read (sql.raw or sql.identifier of a value no literal or const gives, or a span where a table name stands); name the table in the SQL, a const or a literal list`,
       "packages/db/src/limits/old.ts -> agents: tests/table-owners.baseline.ts lists it under reads, the code no longer does it; drop the line",
     ]);
+  });
+
+  test("M5 joins sql.join chunks with the separator alone, follows @werft-ai/db/<path> imports and counts FOR NO KEY UPDATE as a write", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/limits/join-word.ts":
+        'await db.execute(sql`DELETE FROM ${sql.join([sql.raw("sess"), sql.raw("ons")], sql.raw("i"))}`);',
+      "packages/db/src/limits/join-bare.ts":
+        'await db.execute(sql`DELETE FROM ${sql.join([sql.raw("age"), sql.raw("nts")])}`);',
+      "packages/db/src/limits/subpath.ts": [
+        'import { sessions } from "@werft-ai/db/schema";',
+        "await db.insert(sessions).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/no-key.ts":
+        "await db.execute(sql`SELECT id FROM agents FOR NO KEY UPDATE`);",
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/join-bare.ts -> agents",
+        "packages/db/src/limits/join-word.ts -> sessions",
+        "packages/db/src/limits/no-key.ts -> agents",
+        "packages/db/src/limits/subpath.ts -> sessions",
+      ],
+      reads: [
+        "packages/db/src/limits/join-bare.ts -> agents",
+        "packages/db/src/limits/join-word.ts -> sessions",
+        "packages/db/src/limits/no-key.ts -> agents",
+        "packages/db/src/limits/subpath.ts -> sessions",
+      ],
+    });
   });
 });
