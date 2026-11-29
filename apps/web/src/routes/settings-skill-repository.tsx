@@ -1,0 +1,797 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import type {
+  CheckSkillRepositoryResponse,
+  PutSkillRepositoryRefResponse,
+  PutSkillRepositorySkillSwitchResponse,
+  RemoveSkillRepositoryResponse,
+  SkillRepositoryDetail,
+  SkillRepositorySkillView,
+  SkillRepositoryView,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Code,
+  ConfirmDialog,
+  DangerZone,
+  DangerZoneRow,
+  EmptyState,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  GridTable,
+  GridTableCell,
+  GridTableColumnHeader,
+  GridTableHeader,
+  GridTableRow,
+  Input,
+  Page,
+  PageBreadcrumb,
+  PageBreadcrumbCurrent,
+  PageBreadcrumbLink,
+  RelativeTime,
+  SettingRow,
+  SettingsSection,
+  Skeleton,
+  Switch,
+  Text,
+  Link as TextLink,
+} from "@werft-ai/ui";
+import { useId, useState } from "react";
+import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { StatusScreen } from "../components/status-screen.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { formatBytes } from "./session-outputs.tsx";
+import { FormDialog } from "./settings-entries.tsx";
+import {
+  gateRuleText,
+  repositoryRefusalText,
+  type SkillRepositoryId,
+  STATUS_BADGE,
+  STATUS_LABEL,
+  SYNC_ALERT,
+  SYNC_RESULT_LABEL,
+  skillReasons,
+  skillRepositoriesKey,
+  skillRepositoryQuery,
+  syncText,
+  updateHeld,
+} from "./skill-repositories-data.ts";
+import { digestShort, skillsKey } from "./skills-data.ts";
+
+const SKILLS = "/settings/workspace/skills";
+const POLL_MS = 3_000;
+const WAIT_MS = 2 * 60_000;
+
+/**
+ * A check the page waits on after a call. A skill's shows as `checking`
+ * until it has written; a listing queued behind a running one has written
+ * once `last_sync` is no longer the one the answer carried (`sync`).
+ */
+type Waiting = {
+  readonly until: number;
+  readonly sync?: string | null;
+};
+
+const waitFor = (repository?: SkillRepositoryView): Waiting => ({
+  until: Date.now() + WAIT_MS,
+  ...(repository ? { sync: repository.last_sync?.at ?? null } : {}),
+});
+
+export function SkillRepositoryScreen() {
+  // Owners and admins only, as the API answers; a member's request is not sent.
+  if (!useHasPermission("workspace.manage"))
+    return <StatusScreen kind="forbidden" />;
+  return <Repository />;
+}
+
+function Repository() {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const { repositoryId } = useParams({
+    from: "/authed/settings/workspace/skills/repositories/$repositoryId",
+  });
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const detail = useQuery({
+    ...skillRepositoryQuery(client, repositoryId),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (waiting === null || data === undefined) return false;
+      if (Date.now() >= waiting.until) return false;
+      const checking = data.skills.some((skill) => skill.status === "checking");
+      const queued =
+        waiting.sync !== undefined &&
+        (data.repository.last_sync?.at ?? null) === waiting.sync;
+      return checking || queued ? POLL_MS : false;
+    },
+  });
+  const name = detail.data?.repository.repository;
+  const breadcrumb = (
+    <PageBreadcrumb label={t("shell.breadcrumb")}>
+      <PageBreadcrumbLink asChild>
+        <Link to={SKILLS} search={{}} activeOptions={{ exact: true }}>
+          {t("skills.title")}
+        </Link>
+      </PageBreadcrumbLink>
+      <PageBreadcrumbLink asChild>
+        <Link
+          to={SKILLS}
+          search={{ tab: "repositories" }}
+          activeOptions={{ exact: true }}
+        >
+          {t("skills.repos.breadcrumb")}
+        </Link>
+      </PageBreadcrumbLink>
+      {name === undefined ? null : (
+        <PageBreadcrumbCurrent>{name}</PageBreadcrumbCurrent>
+      )}
+    </PageBreadcrumb>
+  );
+  const title = name ?? t("skills.repos.table");
+  if (detail.isPending)
+    return (
+      <Page title={title} breadcrumb={breadcrumb}>
+        <Skeleton width="60%" label={t("status.loading.title")} />
+      </Page>
+    );
+  if (detail.isError)
+    return (
+      <Page title={title} breadcrumb={breadcrumb}>
+        {isApiError(detail.error, "NOT_FOUND") ? (
+          <EmptyState framed title={t("skills.repos.notFound")} />
+        ) : (
+          <LoadFailure
+            error={detail.error}
+            onRetry={() => void detail.refetch()}
+          />
+        )}
+      </Page>
+    );
+  const { repository, skills } = detail.data;
+  const removed = repository.state === "removed";
+  return (
+    <Page
+      title={title}
+      breadcrumb={breadcrumb}
+      actions={
+        <Badge variant={removed ? "gray" : "green"}>
+          {t(
+            removed
+              ? "skills.repos.state.removed"
+              : "skills.repos.state.active",
+          )}
+        </Badge>
+      }
+    >
+      <RepositoryInfo
+        repository={repository}
+        readAt={detail.dataUpdatedAt}
+        outcome={outcome}
+        onOutcome={setOutcome}
+        onWait={setWaiting}
+      />
+      <RepositorySkills
+        repository={repository}
+        skills={skills}
+        onWait={setWaiting}
+      />
+      {removed ? null : (
+        <RemoveRepository
+          repository={repository}
+          enabled={skills.filter((skill) => skill.enabled).length}
+          onOutcome={setOutcome}
+        />
+      )}
+    </Page>
+  );
+}
+
+/**
+ * A write on one repository: refusals in the screen's words, and the
+ * repository, the list and the library read again before it counts as done.
+ * A call that was refused or ran out of time may still have changed it.
+ */
+function useRepositoryWrite<V, A>(
+  write: (variables: V) => Promise<A>,
+  handlers: {
+    readonly onStart?: (variables: V) => void;
+    readonly onDone: (answer: A, variables: V) => void;
+    readonly onRefused: (text: string) => void;
+    readonly onEnd?: (variables: V) => void;
+  },
+) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const role = useRole();
+  return useMutation<A, ApiError, V>({
+    mutationFn: write,
+    onMutate: (variables) => handlers.onStart?.(variables),
+    onSuccess: (answer, variables) => handlers.onDone(answer, variables),
+    onError: (error) =>
+      handlers.onRefused(repositoryRefusalText(t, error, role)),
+    onSettled: async (_answer, _error, variables) => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: skillRepositoriesKey(client) }),
+        cache.invalidateQueries({ queryKey: skillsKey(client) }),
+      ]);
+      handlers.onEnd?.(variables);
+    },
+  });
+}
+
+function RepositoryInfo({
+  repository,
+  readAt,
+  outcome,
+  onOutcome,
+  onWait,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly readAt: number;
+  readonly outcome: Outcome | null;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+  readonly onWait: (waiting: Waiting) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const [changing, setChanging] = useState(false);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const [refError, setRefError] = useState<string | null>(null);
+  const path = { id: repository.id };
+  const check = useRepositoryWrite(
+    () =>
+      unwrap(
+        client.POST("/v1/workspace/skill-repositories/{id}/check", {
+          params: { path },
+        }),
+      ) as Promise<CheckSkillRepositoryResponse>,
+    {
+      onStart: () => onOutcome(null),
+      onDone: (answer) => {
+        const sync = answer.repository.last_sync;
+        // A listing queued or taken over writes later; so does the check of
+        // each skill that is on.
+        onWait(
+          waitFor(answer.outcome === "checked" ? undefined : answer.repository),
+        );
+        onOutcome({
+          kind: "notice",
+          text:
+            answer.outcome === "checked" && sync !== null
+              ? t("skills.repos.check.checked", {
+                  result: t(SYNC_RESULT_LABEL[sync.result]),
+                })
+              : t(
+                  answer.outcome === "lease_lost"
+                    ? "skills.repos.check.lease_lost"
+                    : "skills.repos.check.queued",
+                ),
+        });
+      },
+      onRefused: (text) => onOutcome({ kind: "error", text }),
+    },
+  );
+  const setRef = useRepositoryWrite(
+    (ref: string) =>
+      unwrap(
+        client.PUT("/v1/workspace/skill-repositories/{id}/ref", {
+          params: { path },
+          body: { ref },
+        }),
+      ) as Promise<PutSkillRepositoryRefResponse>,
+    {
+      onStart: () => setRefError(null),
+      onDone: (answer) => {
+        setChanging(false);
+        onWait(
+          waitFor(
+            answer.check === null || answer.check === "checked"
+              ? undefined
+              : answer.repository,
+          ),
+        );
+        onOutcome({
+          kind: "notice",
+          text:
+            answer.receipt_id === null
+              ? t("skills.repos.refUnchanged")
+              : t("skills.repos.refChanged", { ref: answer.repository.ref }),
+        });
+      },
+      onRefused: setRefError,
+    },
+  );
+  const removed = repository.state === "removed";
+  const sync = repository.last_sync;
+  const busy = check.isPending || setRef.isPending;
+  return (
+    <SettingsSection
+      title={t("skills.repos.info.title")}
+      rows={
+        <>
+          <SettingRow
+            title={t("skills.repos.info.ref")}
+            meta={<Code className="wrap-anywhere">{repository.ref}</Code>}
+            actions={
+              removed ? undefined : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={(event) => {
+                    setRefError(null);
+                    setOpener(event.currentTarget);
+                    setChanging(true);
+                  }}
+                >
+                  {t("skills.repos.info.changeRef")}
+                </Button>
+              )
+            }
+          />
+          <SettingRow
+            title={t("skills.repos.info.commit")}
+            meta={
+              repository.last_commit === null ? (
+                t("skills.repos.info.noCommit")
+              ) : (
+                <Code title={repository.last_commit}>
+                  {digestShort(repository.last_commit)}
+                </Code>
+              )
+            }
+          />
+          <SettingRow
+            title={t("skills.repos.info.license")}
+            meta={repository.license ?? t("skills.repos.info.noLicense")}
+          />
+          <SettingRow
+            title={t("skills.repos.info.lastSync")}
+            meta={
+              sync === null ? (
+                t("skills.repos.neverSynced")
+              ) : (
+                <Text as="span" variant="meta" className="wrap-anywhere">
+                  <RelativeTime value={sync.at} locale={locale} now={readAt} />
+                  {" · "}
+                  {syncText(t, sync)}
+                </Text>
+              )
+            }
+            actions={
+              removed ? undefined : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => check.mutate(undefined)}
+                >
+                  {check.isPending
+                    ? t("skills.repos.info.checking")
+                    : t("skills.repos.info.checkNow")}
+                </Button>
+              )
+            }
+          />
+        </>
+      }
+    >
+      <OutcomeLine outcome={outcome} live />
+      {removed ? (
+        <Alert variant="amber" role="status">
+          <AlertDescription>{t("skills.repos.removedNotice")}</AlertDescription>
+        </Alert>
+      ) : sync !== null && sync.result !== "listed" ? (
+        <Alert variant="amber" role="status">
+          <AlertDescription>
+            {t(SYNC_ALERT[sync.result])}
+            {sync.issues.map((issue) => (
+              <Text
+                key={`${issue.path}:${issue.code}`}
+                as="span"
+                variant="meta"
+                className="wrap-anywhere block"
+              >
+                {issue.message}
+              </Text>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <FormDialog
+        open={changing}
+        opener={opener}
+        onOpenChange={setChanging}
+        pending={setRef.isPending}
+        title={t("skills.repos.refDialog.title")}
+        description={t("skills.repos.refDialog.description")}
+        error={refError}
+        submitLabel={t("skills.repos.refDialog.submit")}
+        pendingLabel={t("skills.repos.refDialog.pending")}
+        onSubmit={(form) => setRef.mutate(String(form.get("ref")).trim())}
+      >
+        <Field>
+          <FieldLabel>{t("skills.repos.addDialog.ref")}</FieldLabel>
+          <Input
+            name="ref"
+            required
+            maxLength={255}
+            defaultValue={repository.ref}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <FieldDescription>
+            {t("skills.repos.addDialog.refHint")}
+          </FieldDescription>
+        </Field>
+      </FormDialog>
+    </SettingsSection>
+  );
+}
+
+type Flip = {
+  readonly skill: SkillRepositorySkillView;
+  readonly enabled: boolean;
+};
+
+function RepositorySkills({
+  repository,
+  skills,
+  onWait,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly skills: SkillRepositoryDetail["skills"];
+  readonly onWait: (waiting: Waiting) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // Each switch waits on its own call; several can be in flight.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const [turningOff, setTurningOff] = useState<{
+    readonly skill: SkillRepositorySkillView;
+    readonly open: boolean;
+  } | null>(null);
+  const flip = useRepositoryWrite(
+    ({ skill, enabled }: Flip) =>
+      unwrap(
+        client.PUT(
+          "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
+          {
+            params: { path: { id: repository.id, skill_id: skill.id } },
+            body: { enabled },
+          },
+        ),
+      ) as Promise<PutSkillRepositorySkillSwitchResponse>,
+    {
+      onStart: ({ skill }) => {
+        setOutcome(null);
+        setBusy((ids) => new Set(ids).add(skill.id));
+        // The check may outlast the request, which then answers an error
+        // while the check goes on.
+        onWait(waitFor());
+      },
+      onDone: (answer, { skill, enabled }) => {
+        const now = answer.skills.find((item) => item.id === skill.id);
+        setOutcome(flipOutcome(t, now ?? skill, enabled));
+      },
+      onRefused: (text) => setOutcome({ kind: "error", text }),
+      onEnd: ({ skill }) => {
+        setBusy((ids) => {
+          const left = new Set(ids);
+          left.delete(skill.id);
+          return left;
+        });
+        setTurningOff((asked) =>
+          asked?.skill.id === skill.id ? { ...asked, open: false } : asked,
+        );
+      },
+    },
+  );
+  const removed = repository.state === "removed";
+  return (
+    <SettingsSection
+      title={t("skills.repos.skills.title")}
+      description={t("skills.repos.skills.description")}
+    >
+      <OutcomeLine outcome={outcome} live />
+      {skills.length === 0 ? (
+        <EmptyState framed title={t("skills.repos.skills.empty")} />
+      ) : (
+        <GridTable
+          className="[--werft-row-padding-x:var(--werft-space-4)]"
+          aria-label={t("skills.repos.skills.title")}
+          columns="minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.3fr) max-content"
+          align={["start", "start", "start", "end"]}
+          narrowAt={640}
+          narrowCards
+          framed
+        >
+          <GridTableHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.skill")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.content")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.status")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.use")}
+            </GridTableColumnHeader>
+          </GridTableHeader>
+          {skills.map((skill) => (
+            <SkillRow
+              key={skill.id}
+              skill={skill}
+              removed={removed}
+              busy={busy.has(skill.id)}
+              onFlip={(enabled) => {
+                // Only a skill agents can have been given is confirmed: off,
+                // it leaves their new sessions.
+                if (!enabled && skill.current_version_id !== null)
+                  setTurningOff({ skill, open: true });
+                else flip.mutate({ skill, enabled });
+              }}
+            />
+          ))}
+        </GridTable>
+      )}
+      <ConfirmDialog
+        open={turningOff?.open === true}
+        onOpenChange={(open) =>
+          setTurningOff((asked) => (asked ? { ...asked, open } : asked))
+        }
+        title={t("skills.repos.offDialog.title")}
+        consequence={t("skills.repos.offDialog.consequence")}
+        target={turningOff?.skill.name ?? turningOff?.skill.path}
+        confirmLabel={t("skills.repos.offDialog.confirm")}
+        cancelLabel={t("common.cancel")}
+        busy={turningOff !== null && busy.has(turningOff.skill.id)}
+        onConfirm={() => {
+          if (turningOff)
+            flip.mutate({ skill: turningOff.skill, enabled: false });
+        }}
+      />
+    </SettingsSection>
+  );
+}
+
+/** What a switch came to, by the skill's status in the answer. */
+function flipOutcome(
+  t: ReturnType<typeof useI18n>["t"],
+  skill: SkillRepositorySkillView,
+  enabled: boolean,
+): Outcome {
+  const name = skill.name ?? skill.path;
+  if (!enabled)
+    return { kind: "notice", text: t("skills.repos.switch.off", { name }) };
+  switch (skill.status) {
+    case "on":
+      return { kind: "notice", text: t("skills.repos.switch.on", { name }) };
+    case "checking":
+      return {
+        kind: "notice",
+        text: t("skills.repos.switch.onChecking", { name }),
+      };
+    case "failed":
+      return {
+        kind: "error",
+        text: t("skills.repos.switch.onFailed", { name }),
+      };
+    default:
+      // The switch is off again: the name went to another skill meanwhile.
+      return {
+        kind: "error",
+        text: t("skills.repos.switch.onConflict", { name }),
+      };
+  }
+}
+
+function SkillRow({
+  skill,
+  removed,
+  busy,
+  onFlip,
+}: {
+  readonly skill: SkillRepositorySkillView;
+  readonly removed: boolean;
+  readonly busy: boolean;
+  readonly onFlip: (enabled: boolean) => void;
+}) {
+  const { t, locale } = useI18n();
+  const reasonsId = useId();
+  const name = skill.name ?? t("skills.repos.skills.unnamed");
+  const reasons = skillReasons(t, skill);
+  const warnings =
+    skill.enabled && skill.last_check ? skill.last_check.warnings : [];
+  // Off stays possible whatever keeps a skill from being switched on.
+  const locked =
+    removed ||
+    (!skill.enabled &&
+      (skill.status === "unavailable" ||
+        skill.status === "conflict" ||
+        !skill.present));
+  return (
+    <GridTableRow className="items-start">
+      <GridTableCell>
+        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+          {skill.name !== null && skill.current_version_id !== null ? (
+            <TextLink asChild>
+              <Link
+                to="/settings/workspace/skills/$name"
+                params={{ name: skill.name }}
+                className="wrap-anywhere"
+              >
+                {name}
+              </Link>
+            </TextLink>
+          ) : (
+            <Text as="span" weight="medium" className="wrap-anywhere">
+              {name}
+            </Text>
+          )}
+          <Code className="wrap-anywhere">
+            {skill.path === "" ? t("skills.repos.skills.root") : skill.path}
+          </Code>
+          {skill.description ? (
+            <Text
+              as="span"
+              variant="meta"
+              className="line-clamp-2 wrap-anywhere"
+              title={skill.description}
+            >
+              {skill.description}
+            </Text>
+          ) : null}
+        </div>
+      </GridTableCell>
+      <GridTableCell cardLabel={t("skills.repos.skills.column.content")}>
+        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+          <Text as="span" variant="meta" className="wrap-anywhere">
+            {skill.license
+              ? t("skills.repos.skills.license", { license: skill.license })
+              : t("skills.repos.skills.noLicense")}
+          </Text>
+          <Text as="span" variant="meta">
+            {t("skills.repos.skills.files", {
+              count: skill.file_count,
+              size: formatBytes(skill.size_bytes, locale),
+            })}
+          </Text>
+          {skill.has_scripts ? (
+            <Text as="span" variant="meta">
+              {t("skills.repos.skills.scripts")}
+            </Text>
+          ) : null}
+        </div>
+      </GridTableCell>
+      <GridTableCell cardLabel={t("skills.repos.skills.column.status")}>
+        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+          <div className="flex flex-wrap gap-1">
+            <Badge variant={STATUS_BADGE[skill.status]}>
+              {t(STATUS_LABEL[skill.status])}
+            </Badge>
+            {updateHeld(skill) ? (
+              <Badge variant="amber">{t("skills.repos.tag.updateHeld")}</Badge>
+            ) : null}
+            {skill.present ? null : (
+              <Badge variant="amber">{t("skills.repos.tag.gone")}</Badge>
+            )}
+          </div>
+          {reasons.length > 0 ? (
+            <ul
+              id={reasonsId}
+              className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0"
+            >
+              {reasons.map((reason) => (
+                <li key={[reason.text, ...reason.details].join("|")}>
+                  <Text as="span" variant="meta" className="wrap-anywhere">
+                    {reason.text}
+                  </Text>
+                  {reason.details.map((detail) => (
+                    <Code key={detail} className="wrap-anywhere block">
+                      {detail}
+                    </Code>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {warnings.length > 0 ? (
+            <Text as="span" variant="meta" className="wrap-anywhere">
+              {t("skills.repos.skills.warnings", {
+                count: warnings.length,
+                rules: warnings
+                  .map((finding) => gateRuleText(t, finding.rule))
+                  .join(", "),
+              })}
+            </Text>
+          ) : null}
+        </div>
+      </GridTableCell>
+      <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
+        <Switch
+          aria-label={t("skills.repos.skills.useOf", { name })}
+          aria-describedby={reasons.length > 0 ? reasonsId : undefined}
+          aria-disabled={busy || undefined}
+          checked={skill.enabled}
+          disabled={locked}
+          onCheckedChange={(next) => {
+            if (!busy) onFlip(next);
+          }}
+        />
+      </GridTableCell>
+    </GridTableRow>
+  );
+}
+
+function RemoveRepository({
+  repository,
+  enabled,
+  onOutcome,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly enabled: number;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const [confirming, setConfirming] = useState(false);
+  const id: SkillRepositoryId = repository.id;
+  const remove = useRepositoryWrite(
+    () =>
+      unwrap(
+        client.DELETE("/v1/workspace/skill-repositories/{id}", {
+          params: { path: { id } },
+        }),
+      ) as Promise<RemoveSkillRepositoryResponse>,
+    {
+      onStart: () => onOutcome(null),
+      onDone: (answer) =>
+        onOutcome({
+          kind: "notice",
+          text: t("skills.repos.removed", {
+            repository: answer.repository.repository,
+          }),
+        }),
+      onRefused: (text) => onOutcome({ kind: "error", text }),
+      // Refused or done, the answer is on the page behind the dialog.
+      onEnd: () => setConfirming(false),
+    },
+  );
+  return (
+    <>
+      <DangerZone title={t("workspace.danger")}>
+        <DangerZoneRow
+          title={t("skills.repos.remove.row")}
+          description={t("skills.repos.remove.rowDescription")}
+          actionLabel={t("skills.repos.remove.action")}
+          onAction={() => setConfirming(true)}
+        />
+      </DangerZone>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t("skills.repos.remove.row")}
+        consequence={t("skills.repos.remove.consequence", { count: enabled })}
+        target={repository.repository}
+        confirmLabel={t("skills.repos.remove.action")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        busy={remove.isPending}
+        onConfirm={() => remove.mutate(undefined)}
+      />
+    </>
+  );
+}
