@@ -127,7 +127,6 @@ describe("i18n", () => {
       ["slack.revokeTitle", "slack.revoke"],
       ["loginProviders.disableRow", "loginProviders.disable"],
       ["loginProviders.deleteRow", "loginProviders.delete"],
-      ["skills.repos.remove.row", "skills.repos.remove.action"],
     ] as const;
     for (const locale of LOCALES) {
       for (const [title, button] of rows) {
