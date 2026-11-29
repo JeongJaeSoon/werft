@@ -46,6 +46,34 @@ export type SkillRepositorySkillCheck = {
   notices: SkillGateFindingRecord[];
 };
 
+/** One version an update notice spans from or to. */
+export type SkillRepositoryNoticePoint = {
+  versionId: string;
+  version: number;
+  commit: string | null;
+};
+
+/**
+ * What the updates that passed since the last acknowledgement changed. A
+ * version that passes while one is not acknowledged extends it: `to` moves
+ * on, `findings` merge.
+ */
+export type SkillRepositoryNotice = {
+  at: Date;
+  from: SkillRepositoryNoticePoint;
+  to: SkillRepositoryNoticePoint;
+  findings: SkillGateFindingRecord[];
+  acknowledgedAt: Date | null;
+  acknowledgedBy: string | null;
+};
+
+/** Agents and sessions not ended that use a skill, or any of a repository's. */
+export type SkillRepositoryUse = { agents: number; sessions: number };
+
+export type SkillRepositoryUsage = SkillRepositoryUse & {
+  skills: Array<SkillRepositoryUse & { skillId: string }>;
+};
+
 /** One skill directory as a listing read it. */
 export type SkillListingEntry = {
   /** The directory holding SKILL.md; empty for the repository root. */
@@ -109,6 +137,9 @@ export type SkillRepositorySkill = SkillListingEntry & {
   skillName: string | null;
   /** That skill's current version; null while it has none. */
   currentVersionId: string | null;
+  /** The directory's git tree at the last check that passed; null before one. */
+  passedTreeSha: string | null;
+  notice: SkillRepositoryNotice | null;
   /** The last check since the switch was last turned on. */
   lastCheck: SkillRepositorySkillCheck | null;
   /**
@@ -169,6 +200,17 @@ export type SetSkillRepositorySwitchResult =
   | { outcome: "unavailable" | "missing" }
   /** Turning on a name another skill of the workspace holds. */
   | { outcome: "name_conflict"; owner: "upload" | "github" }
+  | Refused;
+
+export type AcknowledgeSkillRepositoryNoticeResult =
+  | { outcome: "acknowledged"; receiptId: string }
+  | { outcome: "unchanged" }
+  /** No such repository or directory; `removed`: the repository is removed. */
+  | { outcome: "not_found" | "removed" }
+  /** The directory has no notice. */
+  | { outcome: "no_notice" }
+  /** The notice now spans to another version than the one acknowledged. */
+  | { outcome: "changed" }
   | Refused;
 
 /**
@@ -281,6 +323,15 @@ export interface SkillRepositoryStore {
       issues: SkillSyncIssue[];
     } | null;
   }): Promise<boolean>;
+  /**
+   * Acknowledges the directory's notice when it spans to `versionId`, with
+   * `acknowledge_skill_repository_notice` naming the versions it covers.
+   */
+  acknowledge(
+    input: Managed & { id: string; skillId: string; versionId: string },
+  ): Promise<AcknowledgeSkillRepositoryNoticeResult>;
+  /** Who uses the repository's skills now; null for no such repository. */
+  usage(workspaceId: string, id: string): Promise<SkillRepositoryUsage | null>;
   /** Holds the repository `leaseMs` longer; false when `token` no longer holds it. */
   extend(
     workspaceId: string,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  acknowledgeSkillRepositoryNoticeResponseSchema,
   checkSkillRepositoryResponseSchema,
   putSkillRepositoryRefResponseSchema,
   putSkillRepositorySkillSwitchResponseSchema,
@@ -8,6 +9,7 @@ import {
   type SkillRepositoryDetail,
   skillRepositoryDetailSchema,
   skillRepositoryListSchema,
+  skillRepositoryUsageSchema,
 } from "@werft-ai/contracts";
 import {
   currentDeadline,
@@ -60,6 +62,7 @@ const DETAIL: SkillRepositoryDetail = {
       issues: [],
     },
     skill_count: 1,
+    attention_count: 0,
     created_by: ADMIN,
     created_at: "2026-11-28T00:00:00.000Z",
     removed_by: null,
@@ -79,6 +82,7 @@ const DETAIL: SkillRepositoryDetail = {
       present: true,
       enabled: false,
       current_version_id: null,
+      notice: null,
       last_check: null,
       tree_sha: "b".repeat(40),
       file_count: 2,
@@ -407,6 +411,99 @@ describe("a skill's switch", () => {
         ),
       ).toEqual([expected, code, reason]);
     }
+  });
+});
+
+describe("a skill's update notice", () => {
+  const SKILL = DETAIL.skills[0]?.id ?? "";
+  const path = `${one}/skills/${SKILL}/acknowledge`;
+  const VERSION = "019a0000-0000-7000-8000-00000000e0a1";
+
+  test("is acknowledged at the version it was read at", async () => {
+    const seen: unknown[] = [];
+    const acknowledged = await send(
+      {
+        acknowledge: async (_caller, id, skillId, versionId) => {
+          seen.push([id, skillId, versionId]);
+          return { ...DETAIL, receipt_id: ID };
+        },
+      },
+      "POST",
+      path,
+      { version_id: VERSION },
+    );
+    expect(acknowledged.status).toBe(200);
+    expect(
+      acknowledgeSkillRepositoryNoticeResponseSchema.parse(
+        await acknowledged.json(),
+      ).receipt_id,
+    ).toBe(ID);
+    expect(seen).toEqual([[ID, SKILL, VERSION]]);
+  });
+
+  test("its refusals", async () => {
+    let reached = 0;
+    const acknowledge: SkillRepositoryService["acknowledge"] = async () => {
+      reached += 1;
+      throw new Error("not reached");
+    };
+    for (const body of [
+      {},
+      { version_id: "v3" },
+      { version_id: VERSION, all: true },
+    ]) {
+      expect((await send({ acknowledge }, "POST", path, body)).status).toBe(
+        400,
+      );
+    }
+    expect(reached).toBe(0);
+    for (const [code, reason, expected] of [
+      ["BAD_REQUEST", "no_notice", 400],
+      ["BAD_REQUEST", "repository_removed", 400],
+      ["FORBIDDEN", "web_session_required", 403],
+      ["NOT_FOUND", undefined, 404],
+      ["REVISION_CONFLICT", "notice_changed", 409],
+    ] as const) {
+      expect(
+        await status(
+          send({ acknowledge: fail(code, reason) }, "POST", path, {
+            version_id: VERSION,
+          }),
+        ),
+      ).toEqual([expected, code, reason]);
+    }
+  });
+});
+
+describe("who uses a repository's skills", () => {
+  const path = `${one}/usage`;
+
+  test("in total and by skill; a refusal is 403 and an unknown id 404", async () => {
+    const usage = {
+      agents: 2,
+      sessions: 1,
+      skills: [
+        { skill_id: DETAIL.skills[0]?.id ?? "", agents: 2, sessions: 1 },
+      ],
+    };
+    const read = await send(
+      {
+        usage: async (_caller, id) => {
+          expect(id).toBe(ID);
+          return usage;
+        },
+      },
+      "GET",
+      path,
+    );
+    expect(read.status).toBe(200);
+    expect(skillRepositoryUsageSchema.parse(await read.json())).toEqual(usage);
+    expect(
+      await status(send({ usage: fail("FORBIDDEN") }, "GET", path)),
+    ).toEqual([403, "FORBIDDEN", undefined]);
+    expect((await send({ usage: fail("NOT_FOUND") }, "GET", path)).status).toBe(
+      404,
+    );
   });
 });
 

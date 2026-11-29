@@ -52,7 +52,16 @@ import {
   lockedSource,
   recordCheckInTx,
 } from "../skills/skill-git-sources.ts";
-import { SWITCH_OFF, skillCheckJson } from "../skills/skill-repositories.ts";
+import {
+  mergeFindings,
+  noticeEndingAt,
+  noticeOf,
+  noticePoint,
+  noticeStepsOf,
+  SWITCH_OFF,
+  skillCheckJson,
+  tells,
+} from "../skills/skill-repositories.ts";
 
 type Row = typeof extensionBundles.$inferSelect;
 
@@ -400,6 +409,88 @@ async function registerRepositoryVersion(
       })
       .where(eq(skillRepositorySkills.id, skill.id));
 
+  /**
+   * What an update the gate passed changed, for a manager to acknowledge.
+   * The gate runs only on content no version holds yet, or on one still
+   * waiting, so a version raises its notice once; going back to one that
+   * already was raises none. One not yet acknowledged spans on to this
+   * version; an acknowledged one gives way.
+   */
+  // A notice not yet acknowledged follows every new current version, findings
+  // or not, so an acknowledgement always names the version in use; one whose
+  // current version is back at or before where it started has nothing left
+  // to tell.
+  // With no current version left, an open notice has nothing to end at; the
+  // skill counts for its manager as having no version.
+  const dropOpenNotice = async () => {
+    const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
+    if (open === null || open.acknowledgedAt !== null) return;
+    await tx
+      .update(skillRepositorySkills)
+      .set({ notice: null, updatedAt: DB_NOW })
+      .where(eq(skillRepositorySkills.id, skill.id));
+  };
+  const raiseNotice = async (to: Row, judged = true) => {
+    const gate = basis.gate;
+    const findings =
+      !judged || gate === null || gate.baselineId === null
+        ? []
+        : mergeFindings(gate.warnings, gate.notices);
+    const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
+    const acknowledged = open !== null && open.acknowledgedAt !== null;
+    // Every step the row holds, acknowledged or not: a version the gate
+    // passed once is not judged again, so what it told stays for its content
+    // coming back.
+    const ledger = open === null ? [] : noticeStepsOf(skill.notice, open);
+    // An acknowledged notice gives way to one starting where it ended.
+    let start = open === null ? null : acknowledged ? open.to : open.from;
+    if (start === null && findings.length === 0) return;
+    if (open !== null && !acknowledged && open.to.versionId === to.id) return;
+    const [baseline] =
+      judged && gate?.baselineId
+        ? await tx
+            .select()
+            .from(extensionBundles)
+            .where(eq(extensionBundles.id, gate.baselineId))
+            .limit(1)
+        : [];
+    // Each step holds what its version told against the one the gate measured
+    // it from, so `from` only bounds the steps told: a gate that measured from
+    // further back widens it, whatever became of the version it names.
+    if (
+      start !== null &&
+      baseline !== undefined &&
+      (baseline.version ?? 0) < start.version
+    ) {
+      start = null;
+    }
+    const from = start ?? (baseline ? noticePoint(baseline) : null);
+    if (from === null) {
+      if (open !== null && !acknowledged) await dropOpenNotice();
+      return;
+    }
+    const end = noticePoint(to);
+    const steps = [
+      ...ledger.filter(
+        (step) => findings.length === 0 || step.version !== end.version,
+      ),
+      ...(findings.length > 0 ? [{ version: end.version, findings }] : []),
+    ];
+    const next = noticeEndingAt(from, steps, end, git.checkedAt);
+    // An acknowledged one stays until another has something to tell.
+    const told = next === null ? null : noticeOf(next, null, null);
+    if (acknowledged && (told === null || !tells(told))) return;
+    await tx
+      .update(skillRepositorySkills)
+      .set({
+        notice: next,
+        acknowledgedAt: null,
+        acknowledgedBy: null,
+        updatedAt: DB_NOW,
+      })
+      .where(eq(skillRepositorySkills.id, skill.id));
+  };
+
   // The name is this directory's when its source row says so, and free when
   // nothing of the workspace carries it. Anything else is another skill's:
   // an upload, a GitHub skill, another repository's or directory's.
@@ -531,6 +622,10 @@ async function registerRepositoryVersion(
     }
     // What a manager rejected or archived stays out, whatever upstream holds.
     if (existing.review === "rejected" || existing.archivedAt !== null) {
+      // An open notice may still end at the version a manager turned down.
+      const current = await currentOf(tx, workspaceId, name);
+      if (current) await raiseNotice(current, false);
+      else await dropOpenNotice();
       await checked("withheld", existing.id);
       await sourceChecked("unchanged", existing.id);
       return { outcome: "withheld", bundle: bundleOf(existing) };
@@ -553,6 +648,9 @@ async function registerRepositoryVersion(
       const bundle = existing.current
         ? existing
         : await promote(existing, "approved");
+      // Also when it already was: a host from before notices may have made
+      // it current while an open notice pointed at an earlier one.
+      await raiseNotice(bundle);
       // One kept as the current version with no gate's pass behind it: the
       // skill's last check is not made to say it passed.
       if (existing.reviewedBy === null || basis.gate !== null) {
@@ -572,6 +670,7 @@ async function registerRepositoryVersion(
       return { outcome: "baseline_changed" };
     }
     const bundle = await promote(existing, existing.review);
+    await raiseNotice(bundle);
     await checked("passed", existing.id);
     await sourceChecked("unchanged", existing.id);
     return { outcome: "already_registered", bundle: bundleOf(bundle) };
@@ -659,6 +758,7 @@ async function registerRepositoryVersion(
     },
   });
   const bundle = await promote(inserted, null);
+  await raiseNotice(bundle);
   await checked("passed", inserted.id);
   await sourceChecked("created", inserted.id);
   return {
@@ -699,6 +799,9 @@ export function createPostgresExtensionBundleStore(
       managerRoles: readonly WorkspaceRole[];
       bundleId: string;
     },
+    // A review moves the current version, which an open notice follows: its
+    // directory's row is locked before the bundle, as a promotion takes them.
+    withDirectory = false,
   ): Promise<
     | { outcome: "actor_inactive" | "outranked" | "not_found" }
     | {
@@ -706,6 +809,7 @@ export function createPostgresExtensionBundleStore(
         row: Row;
         /** Whether the bundle is a version of a registered repository's skill. */
         repositorySkill: boolean;
+        directory?: typeof skillRepositorySkills.$inferSelect;
       }
   > {
     const actor = await managerCheck(
@@ -722,6 +826,29 @@ export function createPostgresExtensionBundleStore(
       found.version === null
         ? undefined
         : await lockSkill(tx, input.workspaceId, found.name);
+    let directory: typeof skillRepositorySkills.$inferSelect | undefined;
+    if (withDirectory && source?.repositorySourceId) {
+      await tx
+        .select({ id: skillRepositories.id })
+        .from(skillRepositories)
+        .where(eq(skillRepositories.id, source.repositorySourceId))
+        .limit(1)
+        .for("share");
+      [directory] = await tx
+        .select()
+        .from(skillRepositorySkills)
+        .where(
+          and(
+            eq(
+              skillRepositorySkills.skillRepositoryId,
+              source.repositorySourceId,
+            ),
+            eq(skillRepositorySkills.path, source.path),
+          ),
+        )
+        .limit(1)
+        .for("update");
+    }
     const [row] = await tx
       .select()
       .from(extensionBundles)
@@ -739,6 +866,7 @@ export function createPostgresExtensionBundleStore(
       row,
       repositorySkill:
         source !== undefined && source.repositorySourceId !== null,
+      ...(directory ? { directory } : {}),
     };
   }
 
@@ -1136,7 +1264,7 @@ export function createPostgresExtensionBundleStore(
 
     review(input) {
       return db.transaction(async (tx) => {
-        const locked = await lockBundleForManager(tx, input);
+        const locked = await lockBundleForManager(tx, input, true);
         if ("outcome" in locked) return locked;
         const { actor, row } = locked;
         if (row.archivedAt !== null) return { outcome: "archived" };
@@ -1192,6 +1320,44 @@ export function createPostgresExtensionBundleStore(
               row.name,
               after?.id ?? null,
             );
+          }
+          // A rejection takes the current version back, and what that
+          // version brought out of the notice's steps for good.
+          const open = locked.directory
+            ? noticeOf(
+                locked.directory.notice,
+                locked.directory.acknowledgedAt,
+                null,
+              )
+            : null;
+          if (
+            locked.directory &&
+            open !== null &&
+            input.review === "rejected" &&
+            after !== null
+          ) {
+            const steps = noticeStepsOf(locked.directory.notice, open).filter(
+              (step) => step.version !== row.version,
+            );
+            await tx
+              .update(skillRepositorySkills)
+              .set({
+                notice:
+                  open.acknowledgedAt === null
+                    ? noticeEndingAt(
+                        open.from,
+                        steps,
+                        after ? noticePoint(after) : null,
+                        open.at,
+                      )
+                    : // What was acknowledged stays as it was.
+                      {
+                        ...(locked.directory.notice as Record<string, unknown>),
+                        steps,
+                      },
+                updatedAt: DB_NOW,
+              })
+              .where(eq(skillRepositorySkills.id, locked.directory.id));
           }
         }
         const moved = after !== null;

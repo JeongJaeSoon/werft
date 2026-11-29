@@ -253,6 +253,10 @@ export const skillGitSourceSchema = z
     path: z.string(),
     ref: z.string(),
     sync_enabled: z.boolean(),
+    skill_repository_id: z.uuid().nullable().meta({
+      description:
+        "The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own.",
+    }),
     webhook: z.enum(SKILL_WEBHOOK_STATE_VALUES),
     auto_approve: z
       .object({

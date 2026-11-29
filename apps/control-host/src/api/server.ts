@@ -1829,6 +1829,11 @@ const skillRepositories =
             ...fields,
             error_name: error instanceof Error ? error.name : typeof error,
           }),
+        skipped: (fields) =>
+          logger.info(
+            "A skill repository check skipped skills whose tree already passed",
+            fields,
+          ),
       });
 if (skillRepositories !== undefined) {
   // Beside the per-skill pass above: a repository's listing and every skill

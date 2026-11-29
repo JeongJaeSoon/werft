@@ -14,6 +14,8 @@ import {
   achievementRuleRequestSchema,
   achievementTypeChangeResponseSchema,
   achievementTypeParamsSchema,
+  acknowledgeSkillRepositoryNoticeRequestSchema,
+  acknowledgeSkillRepositoryNoticeResponseSchema,
   activateAgentRequestSchema,
   activateAgentResponseSchema,
   activationCredentialUnboundDetailsSchema,
@@ -352,6 +354,7 @@ import {
   skillRepositoryListSchema,
   skillRepositoryParamsSchema,
   skillRepositorySkillParamsSchema,
+  skillRepositoryUsageSchema,
   skillSyncResponseSchema,
   skillVersionChangeResponseSchema,
   skillVersionFilesSchema,
@@ -827,6 +830,11 @@ const responseComponents = {
     putSkillRepositorySkillSwitchRequestSchema,
   PutSkillRepositorySkillSwitchResponse:
     putSkillRepositorySkillSwitchResponseSchema,
+  AcknowledgeSkillRepositoryNoticeRequest:
+    acknowledgeSkillRepositoryNoticeRequestSchema,
+  AcknowledgeSkillRepositoryNoticeResponse:
+    acknowledgeSkillRepositoryNoticeResponseSchema,
+  SkillRepositoryUsage: skillRepositoryUsageSchema,
   CheckSkillResponse: checkSkillResponseSchema,
   PutSkillSyncRequest: putSkillSyncRequestSchema,
   SkillSyncResponse: skillSyncResponseSchema,
@@ -1277,6 +1285,7 @@ const EXAMPLE_SKILL_REPOSITORY = {
     issues: [],
   },
   skill_count: 1,
+  attention_count: 0,
   created_by: EXAMPLE_USER_ID,
   created_at: "2026-11-28T09:00:00.000Z",
   removed_by: null,
@@ -1298,6 +1307,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
       present: true,
       enabled: false,
       current_version_id: null,
+      notice: null,
       last_check: null,
       tree_sha: "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
       file_count: 3,
@@ -1359,6 +1369,7 @@ const EXAMPLE_SKILL_GIT_SOURCE = {
   path: "skills/release-notes",
   ref: "main",
   sync_enabled: true,
+  skill_repository_id: null,
   auto_approve: { state: "off", enabled_by: null },
   webhook: "no_public_url",
   last_check: EXAMPLE_SKILL_LAST_CHECK,
@@ -6971,6 +6982,60 @@ export const API_ROUTE_DECLARATIONS = [
         "Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if the switch is still not as wanted.",
     },
     idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
+    operationId: "acknowledgeSkillRepositoryNotice",
+    tag: "Workspace settings",
+    summary: "Acknowledge a repository skill's update notice",
+    description: `${SKILL_MANAGERS} An update the gate passed is already the skill's current version; its \`notice\` says what it changed that a manager should know, and acknowledging approves nothing. Send the notice's \`to.version_id\` as it was read: a notice that has spanned on to a later version since answers 409 \`REVISION_CONFLICT\` \`notice_changed\`, so read it again. One acknowledgement covers every version the notice spans. The repository's \`attention_count\` drops by one unless the skill also has a held-back update or no version. Refused with 400 \`no_notice\` for a skill without one and \`repository_removed\`. Writes an \`acknowledge_skill_repository_notice\` receipt with the versions and commits the notice spans (\`range\`, for example \`v3...v5\`) and its rules; a notice already acknowledged answers \`receipt_id: null\`. An \`Idempotency-Key\` is not read.`,
+    auth: "session",
+    body: "AcknowledgeSkillRepositoryNoticeRequest",
+    requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID },
+    success: {
+      status: 200,
+      schema: "AcknowledgeSkillRepositoryNoticeResponse",
+      description: "The repository and its skills, the notice acknowledged.",
+      example: {
+        ...EXAMPLE_SKILL_REPOSITORY_DETAIL,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here no revision is sent: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/skill-repositories/{id}/usage",
+    operationId: "getSkillRepositoryUsage",
+    tag: "Workspace settings",
+    summary: "Who uses a skill repository's skills",
+    description:
+      "The agents and the sessions not ended that use the repository's skills now, in total and for each listed directory: what removing the repository, or switching a skill off, takes from them. An agent counts where a skill is attached to it as `required` or `optional` and it is not archived. A session counts where it started with a version of the skill and has not ended; it keeps that version to its end. The totals count an agent or a session once, however many of the repository's skills it has. A removed repository answers too. Owners and admins read it.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SkillRepositoryUsage",
+      description: "Who uses the repository's skills.",
+      example: {
+        agents: 2,
+        sessions: 1,
+        skills: [
+          {
+            skill_id: EXAMPLE_SKILL_REPOSITORY_DETAIL.skills[0]?.id,
+            agents: 2,
+            sessions: 1,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "post",
