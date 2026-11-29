@@ -1202,17 +1202,23 @@ describe("저장소 제거", () => {
 });
 
 // See settings-skills.test.tsx: the interval needs Query's browser answer.
+// The clock is the whole process's: a test moves it no further than it has
+// to, a little past the two-minute window at most.
 async function polling(
   run: (
-    settle: (until: () => boolean, stepMs?: number) => Promise<void>,
+    settle: (
+      until: () => boolean,
+      stepMs?: number,
+      steps?: number,
+    ) => Promise<void>,
   ) => Promise<void>,
 ) {
   const server = environmentManager.isServer();
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
   try {
-    await run(async (until, stepMs = 50) => {
-      for (let step = 0; step < 200 && !until(); step++)
+    await run(async (until, stepMs = 50, steps = 200) => {
+      for (let step = 0; step < steps && !until(); step++)
         await act(async () => {
           jest.advanceTimersByTime(stepMs);
         });
@@ -1669,10 +1675,10 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(said(recorded("GitHub를 읽지 못함"))).toBe(true);
       // Whose check wrote it the API does not say: the page reads on to the
       // end of its time, then stops with the last one it read.
-      await settle(() => false, 1_000);
+      await settle(() => false, 3_000, 45);
       const stopped = reads;
       expect(stopped).toBeGreaterThan(4);
-      await settle(() => false, 1_000);
+      await settle(() => false, 3_000, 5);
       expect<number | null>(reads).toBe(stopped);
       expect(said(recorded("GitHub를 읽지 못함"))).toBe(true);
       expect(said(STOPPED)).toBe(false);
@@ -1723,11 +1729,11 @@ describe("밀리거나 답이 없는 확인", () => {
       await settle(() => checkNow() !== null);
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
-      await settle(() => said(STOPPED), 1_000);
+      await settle(() => said(STOPPED), 3_000, 45);
       expect(said(STOPPED)).toBe(true);
       expect(said(UNANSWERED)).toBe(false);
       const stopped = reads;
-      await settle(() => false, 1_000);
+      await settle(() => false, 3_000, 5);
       expect(reads).toBe(stopped);
     });
   });
@@ -1979,7 +1985,7 @@ describe("밀리거나 답이 없는 확인", () => {
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
       expect(said(UNANSWERED)).toBe(true);
-      await settle(() => said(STOPPED), 1_000);
+      await settle(() => said(STOPPED), 3_000, 45);
       expect(said(STOPPED)).toBe(true);
     });
   });
@@ -1997,11 +2003,11 @@ describe("밀리거나 답이 없는 확인", () => {
           );
         },
       });
-      await settle(() => said(STOPPED), 1_000);
+      await settle(() => said(STOPPED), 3_000, 45);
       expect(said(STOPPED)).toBe(true);
       expect(reads).toBeGreaterThan(2);
       const stopped = reads;
-      await settle(() => false, 1_000);
+      await settle(() => false, 3_000, 5);
       expect(reads).toBe(stopped);
     });
   });
@@ -2048,7 +2054,7 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
             null,
         ).toBe(false);
         const stopped = reads;
-        await settle(() => false, 1_000);
+        await settle(() => false, 3_000, 45);
         expect(reads).toBe(stopped);
         expect(
           screen.queryByText(
