@@ -531,18 +531,13 @@ describe("the decision tools as the control host answers them", () => {
     }
   });
 
-  test("a DM's turn is refused spawn_task by the server, whatever its runtime loaded", async () => {
+  test("a DM's turn may decide spawn_task, as a channel's", async () => {
     const spawn = ALL.find((decision) => decision.tool === "spawn_task");
     if (spawn === undefined) throw new Error("no spawn_task sample");
     const s = setup(
       turnOf({ place: { kind: "dm", personUserId: crypto.randomUUID() } }),
     );
-    expect(await s.decide(spawn)).toEqual({
-      outcome: "refused",
-      reason: "tool_not_allowed",
-    });
-    expect(s.seen.decisions).toEqual([]);
-    // A channel's turn is not.
+    expect(await s.decide(spawn)).toEqual({ outcome: "accepted" });
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
   });
 

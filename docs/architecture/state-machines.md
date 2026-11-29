@@ -704,6 +704,22 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 | `decided`, `task_effect` 없음 | `voided` | 턴이 읽은 글에 지움 표식이 있다 | 턴 끝내기 pass |
 | 끝 상태 | (없음) | 다시 돌려도 바뀌지 않는다 | — |
 
+DM 턴도 같은 표를 따른다. 다른 것은 묶는 표면과 알리는 자리다.
+
+| 지금 상태 | 다음 상태 | 조건 (DM) | 누가 일으키나 |
+| --- | --- | --- | --- |
+| `decided`, `task_effect` 없음 | `opened` | `task.spawn`이 허용됐다. 세션은 공유 범위 `private`이고, 부모는 그 사람의 DM 대화다. 링크는 DM binding(설치당 하나, 채널을 적지 않는다) 아래 그 DM 스레드다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `refused` | `task.spawn`이 `unlinked`·`stale_link`·`requester_unresolved`·`requester_revoked`로 거절됐다. 연결하지 않은 사람의 DM이 받는 계정 연결 안내(`connect`)를 요청자에게만 보낸다. outbox notice이고 키는 receive path와 같다(`<설치>:<DM 채널>:<스레드>:<Slack 사용자>`). 스레드에는 줄이 없다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `refused` | 그 밖의 `task.spawn` 거절(DM의 사람이 요청자가 아니면 정책이 거절한다), 열린 작업 한도, 쓸 수 없는 저장소. 그 DM 스레드에 서버 한 줄을 단다. ephemeral은 없다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `failed`, `voided` | 채널과 같다 | 턴 끝내기 pass |
+
+지키는 성질(DM):
+
+- DM에서 연 작업은 요청자만 본다(`private`). 공유받지 않은 사람에게는 보이지 않는다. 시험: `apps/control-host/src/slack/dm-task.integration.test.ts`의 `the DM's task is the person's alone: another member does not see it`.
+- 진행 메시지는 그 DM 스레드에 간다. 시험: 같은 파일의 `a DM turn ending in spawn_task opens the person's private task, bound to the DM thread, its progress there`.
+- 계정 연결 거절은 스레드마다 안내 한 번이다. receive path가 이미 보냈으면 다시 보내지 않는다. 시험: `a DM thread the receive path told to link the account already is not told again`, `a DM's task.spawn refused as %s: …`.
+- 다른 거절은 ephemeral 없이 스레드 한 줄이다. 시험: `a DM's other refusal is a line in the DM thread, no ephemeral`.
+
 ### 청하지 않은 턴
 
 M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는데 에이전트가 대화 턴으로 답한다(v1-b/U1). 대화 rollout이 `on`일 때만 턴을 낸다. 판단 하나(`conversation_judgments`의 한 줄)가 턴 하나를 낳고, 그 줄의 `target_ts`(답할 글), `turn_id`(낸 턴), `answer`(어떻게 끝났나)에 상태가 남는다. 버퍼의 묶음 판단(`buffer_m1`)과 최근 관여한 스레드의 답글 판단(`m1_engaged`)이 턴을 낸다. 닫힌 작업에 묶인 스레드의 답글(`m1`)은 rollout `on`에서 세션에 가지 않고 판단 버퍼에 보류된 채 판단받으므로, `speak`면 턴을 낸다. 같은 답글이 `shadow`·`off`에서 이미 세션의 턴이 된 뒤 판단받았으면 세션이 답하고 판단은 기록만 남는다. 작업 스레드의 답글(`m1_to_task`)은 작업이 열려 있으면 턴을 낳지 않고, `speak`면 작업의 다음 턴이 된다. 기다리는 사이 그 작업이 닫혔으면 턴을 낸다(아래 "작업 스레드의 답글").

@@ -14,6 +14,7 @@ import type {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  conversationKindOf,
   keptTurnRequest,
   lockedDeletedSource,
   releaseKeptTurnRequest,
@@ -34,6 +35,7 @@ export function createPostgresConversationTasks(
 ): ConversationTaskStore {
   return {
     async pending(turnId) {
+      const kind = conversationKindOf(sql.raw("t.conversation_id"));
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
@@ -65,11 +67,10 @@ export function createPostgresConversationTasks(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             b.id AS binding_id, b.surface_kind,
-            c.kind AS conversation_kind,
+            ${kind} AS conversation_kind,
             tp.slack_thread_ts AS thread_ts,
             e.team_id, e.channel_id, e.ts
           FROM conversation_turns t
-          JOIN conversations c ON c.id = t.conversation_id
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A person's mention alone opens a task (G2), never unsolicited talk.
           JOIN conversation_engagements e ON e.conversation_turn_id = t.id
@@ -80,7 +81,7 @@ export function createPostgresConversationTasks(
               AND sb.agent_id = t.agent_id
               AND sb.status = 'ready'
               -- A DM binding names no channel: one per installation.
-              AND CASE WHEN c.kind = 'dm'
+              AND CASE WHEN ${kind} = 'dm'
                 THEN sb.surface_kind = 'dm' AND sb.revoked_at IS NULL
                 ELSE sb.external_surface_id = e.channel_id END
             ORDER BY sb.created_at DESC LIMIT 1) b ON true
