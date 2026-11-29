@@ -3533,6 +3533,18 @@ describe("what a call reads on its way is known, though the list stops short of 
     ).toEqual({ network: "public" });
   });
 
+  test("an address only the first ask of a check knew, giving no list, is refused when the second gives none either", async () => {
+    let calls = 0;
+    const check = connectionNetworkCheck(async (watch) => {
+      calls += 1;
+      watch?.known?.(calls === 1 ? ["93.184.216.77"] : []);
+      return null;
+    }, lookup);
+    expect(await check("https://late.example.org")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+
   test("an address only the second ask of a check knew is refused", async () => {
     let calls = 0;
     const check = connectionNetworkCheck(async (watch) => {
