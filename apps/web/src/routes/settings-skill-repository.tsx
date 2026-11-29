@@ -52,6 +52,7 @@ import {
 } from "@werft-ai/ui";
 import {
   createContext,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -212,15 +213,14 @@ function Repository({
   const answers = useRef(0);
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
-  const sayRemoved = useCallback(
-    (outcome: Outcome) =>
-      setSaid((now) =>
-        now?.removal
-          ? now
-          : { outcome, removal: true, answer: answers.current, refused: true },
-      ),
-    [],
-  );
+  const sayRemoved = useCallback((outcome: Outcome) => {
+    // The answer that said it, counted now: by the time React runs the
+    // update, another answer may have been counted.
+    const answer = answers.current;
+    setSaid((now) =>
+      now?.removal ? now : { outcome, removal: true, answer, refused: true },
+    );
+  }, []);
   const detail = useQuery({
     ...skillRepositoryQuery(client, repositoryId),
     refetchInterval: (query) => {
@@ -278,13 +278,17 @@ function Repository({
   // write has read again does an active read end it.
   const readAt = detail.dataUpdatedAt;
   useEffect(() => {
-    if (state === undefined || readAt === 0) return;
-    setSaid((now) => {
-      if (!now?.removal) return now;
-      if (state === "removed") return now.shown ? now : { ...now, shown: true };
-      return now.settled ? removalOver(now) : now;
-    });
+    if (state !== "active" || readAt === 0) return;
+    setSaid((now) => (now?.removal && now.settled ? removalOver(now) : now));
   }, [state, readAt]);
+  // Removed, the page shows it as soon as it is said.
+  const unshown = state === "removed" && said?.removal && !said.shown;
+  useEffect(() => {
+    if (unshown)
+      setSaid((now) =>
+        now?.removal && !now.shown ? { ...now, shown: true } : now,
+      );
+  }, [unshown]);
   const writes = useMemo(
     () => ({
       answered: () => ++answers.current,
@@ -444,6 +448,7 @@ function Repository({
           repository={repository}
           skills={skills}
           usage={usage}
+          titleRef={titleRef}
           onRemoved={sayRemoved}
           onRead={() => setWaiting(reading(waitMs))}
           onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
@@ -842,6 +847,7 @@ function RepositorySkills({
   repository,
   skills,
   usage,
+  titleRef,
   onRemoved,
   onRead,
   onLeft,
@@ -849,6 +855,7 @@ function RepositorySkills({
   readonly repository: SkillRepositoryView;
   readonly skills: SkillRepositoryDetail["skills"];
   readonly usage: Usage;
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome) => void;
   readonly onRead: () => void;
@@ -1077,8 +1084,11 @@ function RepositorySkills({
             : "skills.repos.offDialog.confirm",
         )}
         cancelLabel={t("common.cancel")}
-        // A switch its write locked cannot take the keyboard back.
-        fallbackFocus={() => document.getElementById(sectionId)}
+        // A switch its write locked cannot take the keyboard back; a removal
+        // that closed the dialog hands it to the title, as the page does.
+        fallbackFocus={() =>
+          removed ? titleRef.current : document.getElementById(sectionId)
+        }
         busy={asking !== null && busy.has(asking.skill.id)}
         onConfirm={() => {
           if (asking)
@@ -1416,9 +1426,9 @@ function RepositoryNotices({
           ),
         }),
       onRefused: (text, error) => {
-        setOutcome({ kind: "error", text });
-        // This section goes with the repository; the page says it on.
+        // This section goes with the repository; the page says it, once.
         if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        else setOutcome({ kind: "error", text });
       },
     },
   );

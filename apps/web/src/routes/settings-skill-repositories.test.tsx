@@ -3911,3 +3911,97 @@ describe("제거 뒤 읽기의 실패", () => {
     ).toBeDefined();
   });
 });
+
+describe("제거 화면에 보인 거절과 닫힌 대화상자", () => {
+  const REMOVED_REFUSAL =
+    "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+  const removedOr = (state: SkillRepositoryView["state"]) =>
+    state === "removed" ? { state, removed_by: USER_ID, removed_at: AT } : {};
+
+  test("제거 화면에 보인 확인의 거절은, 그 확인이 다시 읽어 되살아난 저장소를 보면 지워진다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    const heldCheck: { answer?: () => void } = {};
+    const heldRead: { answer?: () => void } = {};
+    let holdRead = false;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        if (!holdRead)
+          return json(200, detail([on(1, "pdf")], removedOr(state)));
+        holdRead = false;
+        return new Promise<Response>((resolve) => {
+          heldRead.answer = () =>
+            resolve(json(200, detail([on(1, "pdf")], removedOr(state))));
+        });
+      },
+      [`POST ${ONE}/check`]: () => {
+        state = "removed";
+        return new Promise<Response>((resolve) => {
+          heldCheck.answer = () =>
+            resolve(
+              apiError(400, "BAD_REQUEST", "removed", false, {
+                reason_code: "repository_removed",
+              }),
+            );
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(heldCheck.answer === undefined).toBe(false));
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    expect(await screen.findByText("제거됨")).toBeDefined();
+    holdRead = true;
+    heldCheck.answer?.();
+    expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+    await waitFor(() => expect(heldRead.answer === undefined).toBe(false));
+    // Added again elsewhere before the check's own read answers.
+    state = "active";
+    heldRead.answer?.();
+    await waitFor(() =>
+      expect(screen.queryByText("제거됨") === null).toBe(true),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(REMOVED_REFUSAL) === null).toBe(true);
+  });
+
+  test("되살아난 저장소에서 제거로 거절된 확인함은 그 이유를 한 곳에만 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      // Removed and added again before the page read it.
+      [`GET ${ONE}`]: () => json(200, detail([noticed(1, "pdf")])),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+        apiError(400, "BAD_REQUEST", "removed", false, {
+          reason_code: "repository_removed",
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "pdf 알림 확인함" }),
+    );
+    expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(REMOVED_REFUSAL).length).toBe(1);
+  });
+
+  test("스위치 대화상자가 열린 채 저장소가 제거되면 초점은 페이지 제목으로 간다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")], removedOr(state))),
+    });
+    const user = await setupUser();
+    (await toggle("pdf")).focus();
+    await user.keyboard(" ");
+    await dialog();
+    state = "removed";
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    const title = screen.getByRole("heading", { level: 1 });
+    await waitFor(() => expect(document.activeElement === title).toBe(true));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(document.activeElement === title).toBe(true);
+  });
+});
