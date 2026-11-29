@@ -470,6 +470,12 @@ describe("module map", () => {
       for (const file of files)
         if (isDbProductFile(file)) sources[file] = read(file);
       expect(Object.keys(sources).length).toBeGreaterThan(100);
+      // M5 compares sets and the baseline ratchet counts lines, so a pair
+      // listed twice would let one line go while a new pair comes in.
+      for (const list of [tableTouchBaseline.writes, tableTouchBaseline.reads])
+        expect(list.filter((pair, at) => list.indexOf(pair) !== at)).toEqual(
+          [],
+        );
       expect(
         tableTouchProblems(
           nonOwnerTouches(sources, schema, owners),
@@ -1121,6 +1127,14 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/limits/split.ts":
         'await db.execute(sql.raw("DELETE FR" + "OM " + name));',
+      "packages/db/src/limits/upper.ts":
+        'await db.execute(sql`UPDATE SESSIONS SET x = 1 WHERE id IN (SELECT id FROM "AGENTS")`);',
+      "packages/db/src/limits/upper-alias.ts":
+        'await db.execute(sql`SELECT 1 AS ${sql.identifier("AGENTS")}`);',
+      "packages/db/src/limits/quoted-note.ts":
+        "await db.execute(sql`WITH seed AS (SELECT 1 AS \"agent's count\") UPDATE sessions SET title = NULL -- owner's note`);",
+      "packages/db/src/limits/dashes.ts":
+        "await db.execute(sql`SELECT regexp_replace(title, '--+', '-') FROM sessions`);",
       "packages/db/src/limits/whole.ts": [
         "const q = sql.raw(input);",
         "await db.execute(sql`${q}`);",
@@ -1134,6 +1148,7 @@ describe("module map", () => {
         "packages/db/src/limits/plus.ts -> sessions",
         `packages/db/src/limits/qualified.ts -> ${unknownTable}`,
         "packages/db/src/limits/qualified.ts -> sessions",
+        "packages/db/src/limits/quoted-note.ts -> sessions",
         "packages/db/src/limits/raw-const.ts -> sessions",
         `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
         `packages/db/src/limits/spelled.ts -> ${unknownTable}`,
@@ -1141,12 +1156,14 @@ describe("module map", () => {
         "packages/db/src/limits/spelled.ts -> sessions",
         `packages/db/src/limits/split.ts -> ${unknownTable}`,
         "packages/db/src/limits/tail.ts -> agents",
+        "packages/db/src/limits/upper.ts -> sessions",
         "packages/db/src/limits/walked.ts -> agents",
         "packages/db/src/limits/walked.ts -> sessions",
         `packages/db/src/sessions/rows.ts -> ${unknownTable}`,
       ],
       reads: [
         "packages/db/src/limits/columns.ts -> agents",
+        "packages/db/src/limits/dashes.ts -> sessions",
         `packages/db/src/limits/identifier.ts -> ${unknownTable}`,
         "packages/db/src/limits/identifier.ts -> sessions",
         "packages/db/src/limits/joined.ts -> sessions",
@@ -1156,6 +1173,7 @@ describe("module map", () => {
         "packages/db/src/limits/plus.ts -> sessions",
         `packages/db/src/limits/qualified.ts -> ${unknownTable}`,
         "packages/db/src/limits/qualified.ts -> sessions",
+        "packages/db/src/limits/quoted-note.ts -> sessions",
         "packages/db/src/limits/raw-const.ts -> sessions",
         `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
         `packages/db/src/limits/spelled.ts -> ${unknownTable}`,
@@ -1164,6 +1182,7 @@ describe("module map", () => {
         `packages/db/src/limits/split.ts -> ${unknownTable}`,
         `packages/db/src/limits/tail.ts -> ${unknownTable}`,
         "packages/db/src/limits/tail.ts -> agents",
+        "packages/db/src/limits/upper.ts -> sessions",
         "packages/db/src/limits/walked.ts -> agents",
         "packages/db/src/limits/walked.ts -> sessions",
         `packages/db/src/limits/whole.ts -> ${unknownTable}`,
@@ -1178,8 +1197,14 @@ describe("module map", () => {
     expect(
       tableTouchProblems(
         {
-          writes: ["packages/db/src/limits/budget.ts -> sessions"],
-          reads: ["packages/db/src/limits/budget.ts -> sessions"],
+          writes: [
+            "packages/db/src/limits/budget.ts -> sessions",
+            `packages/db/src/limits/dynamic.ts -> ${unknownTable}`,
+          ],
+          reads: [
+            "packages/db/src/limits/budget.ts -> sessions",
+            `packages/db/src/limits/dynamic.ts -> ${unknownTable}`,
+          ],
         },
         {
           writes: [],
@@ -1192,7 +1217,38 @@ describe("module map", () => {
       ),
     ).toEqual([
       "packages/db/src/limits/budget.ts -> sessions: writes a table outside its owner folder; call an entrance function in packages/db/src/sessions/index.ts (add one if there is none) or move the write there",
+      `packages/db/src/limits/dynamic.ts -> ${unknownTable}: reads through SQL whose table M5 cannot read (sql.raw or sql.identifier of a value no literal or const gives, or a span where a table name stands); name the table in the SQL, a const or a literal list`,
+      `packages/db/src/limits/dynamic.ts -> ${unknownTable}: writes through SQL whose table M5 cannot read (sql.raw or sql.identifier of a value no literal or const gives, or a span where a table name stands); name the table in the SQL, a const or a literal list`,
       "packages/db/src/limits/old.ts -> agents: tests/table-owners.baseline.ts lists it under reads, the code no longer does it; drop the line",
     ]);
+  });
+
+  test("M5 joins sql.join chunks with the separator alone, follows @werft-ai/db/<path> imports and counts FOR NO KEY UPDATE as a write", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/limits/join-word.ts":
+        'await db.execute(sql`DELETE FROM ${sql.join([sql.raw("sess"), sql.raw("ons")], sql.raw("i"))}`);',
+      "packages/db/src/limits/join-bare.ts":
+        'await db.execute(sql`DELETE FROM ${sql.join([sql.raw("age"), sql.raw("nts")])}`);',
+      "packages/db/src/limits/subpath.ts": [
+        'import { sessions } from "@werft-ai/db/schema";',
+        "await db.insert(sessions).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/no-key.ts":
+        "await db.execute(sql`SELECT id FROM agents FOR NO KEY UPDATE`);",
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/join-bare.ts -> agents",
+        "packages/db/src/limits/join-word.ts -> sessions",
+        "packages/db/src/limits/no-key.ts -> agents",
+        "packages/db/src/limits/subpath.ts -> sessions",
+      ],
+      reads: [
+        "packages/db/src/limits/join-bare.ts -> agents",
+        "packages/db/src/limits/join-word.ts -> sessions",
+        "packages/db/src/limits/no-key.ts -> agents",
+        "packages/db/src/limits/subpath.ts -> sessions",
+      ],
+    });
   });
 });

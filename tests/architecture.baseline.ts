@@ -4,7 +4,9 @@
  *
  * Each baseline is today's violations, written down as they are. It only
  * shrinks: a PR that removes a violation deletes (or lowers) its entry, and a
- * violation missing from the list fails the test. Nothing is ever added.
+ * violation missing from the list fails the test. Nothing is ever added:
+ * .github/scripts/baseline-ratchet.ts fails a pull request whose list is
+ * longer than its base's, unless the PR carries the baseline-grows label.
  * A move PR that only changes a path rewrites the key; it does not add one.
  * The one exception is a move that brings files a rule did not read into its
  * view: what they already did is written down then, under a comment that

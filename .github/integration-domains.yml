@@ -159,6 +159,7 @@ domains:
       - packages/testkit/src/workspace.
       - tests/agent-sdk-compat/
       - tests/architecture.
+      - tests/baseline-ratchet.
       - tests/a0-deferred-paths.
       - tests/module-load.
       - tests/module-map.

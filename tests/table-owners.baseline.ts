@@ -4,7 +4,9 @@ import type { TableTouches } from "./table-owners.ts";
  * The tables files outside their owner folder (docs/architecture/table-owners.md)
  * touch today, as "<file> -> <table>". M5 in tests/module-map.test.ts fails on
  * a pair that is not here and on a line here the code no longer needs: the
- * lists only shrink. `reads` holds every pair, writes included. A pair with
+ * lists only shrink, and .github/scripts/baseline-ratchet.ts fails a pull
+ * request whose list is longer than its base's unless it carries the
+ * baseline-grows label. `reads` holds every pair, writes included. A pair with
  * "(unknown table)" is SQL whose table name M5 cannot read in that file.
  */
 export const tableTouchBaseline: TableTouches = {
