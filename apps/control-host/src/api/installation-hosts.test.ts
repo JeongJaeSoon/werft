@@ -92,6 +92,10 @@ describe("componentHostNames", () => {
         INSTALLATION_COMPONENT_HOSTS: " egress-proxy , Slack,,slack.,10.0.0.7",
       }),
     ).toEqual(["egress-proxy", "slack", "slack.", "10.0.0.7"]);
+    // The mark of one that may be left out is kept for the list.
+    expect(
+      componentHostNames({ INSTALLATION_COMPONENT_HOSTS: "migrate?,Worker?" }),
+    ).toEqual(["migrate?", "worker?"]);
   });
 
   test("none named is none known, never an empty list", () => {
@@ -112,12 +116,18 @@ describe("componentHostNames", () => {
     expect(services).toContain("egress-proxy");
     // Written out, never interpolated: no .env or shell value shortens it.
     expect(components).not.toContain("$");
-    expect(
-      [
-        ...(componentHostNames({ INSTALLATION_COMPONENT_HOSTS: components }) ??
-          []),
-      ].sort(),
-    ).toEqual([...services].sort());
+    const named =
+      componentHostNames({ INSTALLATION_COMPONENT_HOSTS: components }) ?? [];
+    expect(named.map((name) => name.replace(/\?$/, "")).sort()).toEqual(
+      [...services].sort(),
+    );
+    // Only what is not always running may be absent on not implemented:
+    // a service that keeps running is never one Docker's DNS lacks.
+    expect(named.filter((name) => name.endsWith("?")).sort()).toEqual([
+      "conversation-runtime?",
+      "migrate?",
+      "worker?",
+    ]);
   });
 });
 
@@ -357,7 +367,7 @@ describe("createInstallationHosts", () => {
         "egress-proxy",
         "slack",
         "conversation-runtime",
-        "migrate",
+        "migrate?",
         "scheduler",
       ],
       interfaces: () => [],
@@ -366,8 +376,8 @@ describe("createInstallationHosts", () => {
         "egress-proxy": ["172.20.0.6", "172.21.0.6"],
         slack: ["172.20.0.8"],
         // conversation-runtime is off: the resolver knows no such name.
-        // A one-shot that exited and one not started yet, as Docker's DNS
-        // answers them where the host's resolver takes no single label.
+        // A one-shot that exited, as Docker's DNS answers it where the
+        // host's resolver takes no single label.
         migrate: Object.assign(new Error("no"), { code: "ENOTIMP" }),
         scheduler: Object.assign(new Error("no"), { code: "ENODATA" }),
       }),
@@ -389,9 +399,13 @@ describe("createInstallationHosts", () => {
   });
 
   test("a component the resolver cannot answer for, and a wired name that does not exist, leave no list", async () => {
+    const notImplemented = Object.assign(new Error("no"), { code: "ENOTIMP" });
     for (const [names, components, answers] of [
       // Asked and not answered: it may be running at an address unknown.
       [[], ["egress-proxy"], { "egress-proxy": new Error("EAI_AGAIN") }],
+      // Not implemented is absence only of one that may be left out.
+      [[], ["egress-proxy"], { "egress-proxy": notImplemented }],
+      [["migrate"], ["migrate?"], { migrate: notImplemented }],
       [[], ["egress-proxy"], { "egress-proxy": ["not-an-address"] }],
       // Wired and absent stays a hole, even when it is a component too.
       [["postgres"], ["postgres"], {}],
@@ -431,6 +445,34 @@ describe("createInstallationHosts", () => {
       "egress-proxy EAI_AGAIN",
       "egress-proxy an answer that is no address",
     ]);
+  });
+
+  test("an answer to a question older than the newest failure does not count as answering again", async () => {
+    const told: string[] = [];
+    let release: (value: { address: string; family: number }[]) => void =
+      () => {};
+    let calls = 0;
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      interfaces: () => [],
+      lookup: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return new Promise((resolve) => {
+            release = resolve;
+          });
+        }
+        throw Object.assign(new Error("again"), { code: "EAI_AGAIN" });
+      },
+      unanswered: (host, reason) => told.push(`${host} ${reason}`),
+    });
+    const slow = hosts();
+    await hosts();
+    release([{ address: "172.20.0.5", family: 4 }]);
+    await slow;
+    await hosts();
+    expect(told).toEqual(["egress-proxy EAI_AGAIN"]);
   });
 
   test("with no components named there is no list at all", async () => {
