@@ -169,18 +169,24 @@ function Repository({
   });
   // The menus count from the list, which this page's later reads can leave
   // behind: a check that ends after its call's answer changes the count.
+  // The list is only watched here; the menus are what read it.
   const attention = detail.data?.repository.attention_count;
+  const listed = useQuery({
+    ...skillRepositoriesQuery(client, false),
+    select: (list) =>
+      list.items.find((item) => item.id === repositoryId)?.attention_count,
+  }).data;
+  const refused = isApiError(detail.error, "FORBIDDEN");
   useEffect(() => {
-    if (attention === undefined) return;
-    const listed = cache
-      .getQueryData(skillRepositoriesQuery(client).queryKey)
-      ?.items.find((item) => item.id === repositoryId)?.attention_count;
-    if (listed !== undefined && listed !== attention)
+    if (refused || attention === undefined || listed === undefined) return;
+    // Once for a pair of numbers: a list that answers the same again is not
+    // asked a third time.
+    if (listed !== attention)
       void cache.invalidateQueries({
         queryKey: skillRepositoriesKey(client),
         exact: true,
       });
-  }, [attention, cache, client, repositoryId]);
+  }, [refused, attention, listed, cache, client]);
   const state = detail.data?.repository.state;
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;

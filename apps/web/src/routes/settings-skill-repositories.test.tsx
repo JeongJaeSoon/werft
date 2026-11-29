@@ -1063,6 +1063,88 @@ describe("검사 중에 연 화면", () => {
       expect([reads, listReads]).toEqual([2, 2]);
     });
   });
+
+  test("첫 목록 응답이 화면이 읽은 뒤에 와도, 수가 다르면 메뉴의 수를 다시 읽는다", async () => {
+    let reads = 0;
+    let listReads = 0;
+    const first: { answer: (() => void) | null } = { answer: null };
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${LIST}`]: () => {
+          if (++listReads > 1)
+            return json(200, {
+              items: [repository({ attention_count: 1 })],
+            });
+          // Read before the check ended, answered after the page saw it end.
+          return new Promise<Response>((resolve) => {
+            first.answer = () =>
+              resolve(
+                json(200, { items: [repository({ attention_count: 0 })] }),
+              );
+          });
+        },
+        [`GET ${ONE}`]: () =>
+          json(
+            200,
+            ++reads >= 2
+              ? detail([WEB_ARTIFACTS], { attention_count: 1 })
+              : detail([
+                  skill(5, "web-artifacts-builder", {
+                    status: "checking",
+                    enabled: true,
+                  }),
+                ]),
+          ),
+      });
+      const row = () =>
+        screen
+          .queryByRole("switch", { name: "web-artifacts-builder" })
+          ?.closest("[role=row]")?.textContent ?? "";
+      const marked = () => screen.queryAllByText(/스킬 업데이트 알림 1개/);
+      await settle(() => row().includes("실패") && first.answer !== null);
+      expect(row()).toContain("실패");
+      expect(listReads).toBe(1);
+      first.answer?.();
+      await settle(() => marked().length > 0);
+      expect(marked().length).toBeGreaterThan(0);
+      expect(listReads).toBe(2);
+    });
+  });
+
+  test("목록이 같은 수를 다시 답하면, 화면을 다시 읽을 때마다 목록을 묻지 않는다", async () => {
+    let reads = 0;
+    let listReads = 0;
+    const docx = skill(2, "docx", { status: "checking", enabled: true });
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${LIST}`]: () => {
+          listReads++;
+          return json(200, { items: [repository({ attention_count: 0 })] });
+        },
+        [`GET ${ONE}`]: () =>
+          json(
+            200,
+            ++reads >= 2
+              ? detail([WEB_ARTIFACTS, docx], { attention_count: 1 })
+              : detail([
+                  skill(5, "web-artifacts-builder", {
+                    status: "checking",
+                    enabled: true,
+                  }),
+                  docx,
+                ]),
+          ),
+      });
+      await settle(() => reads >= 2 && listReads === 2);
+      expect(listReads).toBe(2);
+      // docx is still being checked, so the page reads on.
+      await settle(() => reads >= 5, 3_000, 10);
+      expect(reads).toBeGreaterThanOrEqual(5);
+      expect(listReads).toBe(2);
+    });
+  });
 });
 
 describe("저장소 확인과 ref", () => {
@@ -1664,6 +1746,50 @@ describe("서버가 읽기를 거절한 저장소 화면", () => {
     );
     expect(screen.queryByText("anthropics/skills") === null).toBe(true);
     expect(screen.queryByRole("switch") === null).toBe(true);
+  });
+
+  test("권한으로 거절된 저장소 화면을 다시 열어도 메뉴의 수를 다시 읽지 않는다", async () => {
+    let allowed = true;
+    let listReads = 0;
+    const refusal = () => apiError(403, "FORBIDDEN", "Not a manager");
+    const { container, history } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${LIST}`]: () => {
+        listReads++;
+        return allowed
+          ? json(200, { items: [repository({ attention_count: 0 })] })
+          : refusal();
+      },
+      [`GET ${ONE}`]: () =>
+        allowed
+          ? json(200, detail(ANTHROPIC, { attention_count: 2 }))
+          : refusal(),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        allowed = false;
+        return refusal();
+      },
+    });
+    const forbidden = () =>
+      container.querySelector('[data-status="forbidden"]') !== null;
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(forbidden()).toBe(true));
+    // The page's first read differed from the list (one more read), and the
+    // refused switch read both again.
+    await waitFor(() => expect(listReads).toBe(3));
+
+    await act(async () => {
+      history.push("/settings/workspace/skills");
+    });
+    await waitFor(() => expect(forbidden()).toBe(false));
+    await act(async () => {
+      history.push(PAGE);
+    });
+    await waitFor(() => expect(forbidden()).toBe(true));
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(listReads).toBe(3);
   });
 });
 
