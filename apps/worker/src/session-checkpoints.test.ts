@@ -126,7 +126,6 @@ function harness(
     fingerprint?:
       | RuntimeFingerprint
       | ((claim: BootstrapClaimResponse) => RuntimeFingerprint);
-    legacyFingerprint?: (claim: BootstrapClaimResponse) => RuntimeFingerprint;
     earlierSchemeFingerprints?: (
       claim: BootstrapClaimResponse,
     ) => RuntimeFingerprint[];
@@ -154,9 +153,6 @@ function harness(
     error: (event, fields) => errors.push({ event, fields }),
   };
   const port = new SessionCheckpoints({
-    ...(options.legacyFingerprint === undefined
-      ? {}
-      : { legacyFingerprint: options.legacyFingerprint }),
     ...(options.earlierSchemeFingerprints === undefined
       ? {}
       : { earlierSchemeFingerprints: options.earlierSchemeFingerprints }),
@@ -1859,7 +1855,6 @@ function restoring(
     fingerprint?:
       | RuntimeFingerprint
       | ((claim: BootstrapClaimResponse) => RuntimeFingerprint);
-    legacyFingerprint?: (claim: BootstrapClaimResponse) => RuntimeFingerprint;
     earlierSchemeFingerprints?: (
       claim: BootstrapClaimResponse,
     ) => RuntimeFingerprint[];
@@ -1877,9 +1872,6 @@ function restoring(
     ...(options.fingerprint === undefined
       ? {}
       : { fingerprint: options.fingerprint }),
-    ...(options.legacyFingerprint === undefined
-      ? {}
-      : { legacyFingerprint: options.legacyFingerprint }),
     ...(options.earlierSchemeFingerprints === undefined
       ? {}
       : { earlierSchemeFingerprints: options.earlierSchemeFingerprints }),
@@ -2241,31 +2233,6 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(claudeCheckpointCodec.decode(bytes).runtime.profileSha256).toBe(
       switched.profileSha256,
     );
-  });
-
-  test("a checkpoint made under the frozen legacy prompt resumes, and the next is stamped with the current digest", async () => {
-    const from = await published();
-    await replaceWorkspaceWithLeftovers();
-    const legacy = { ...runtime, profileSha256: "d".repeat(64) };
-    const current = { ...runtime, profileSha256: "e".repeat(64) };
-    const h = restoring(from, {
-      fingerprint: () => current,
-      legacyFingerprint: () => legacy,
-    });
-    const claim = await claimOf(h.gateway);
-    // The stored manifest carries the runtime it was taken under.
-    const bytes = await from.objects.get(from.ref.manifest_ref);
-    if (bytes === undefined) throw new Error("manifest missing");
-    expect(claudeCheckpointCodec.decode(bytes).runtime.profileSha256).toBe(
-      runtime.profileSha256,
-    );
-
-    await h.port.restorePlan(claim, neverStopped()).catch(() => undefined);
-
-    expect(h.gateway.restorePlans[0]).toMatchObject({
-      runtime: { profile_sha256: current.profileSha256 },
-      alternate_profile_sha256s: [legacy.profileSha256],
-    });
   });
 
   test("a checkpoint stamped under the earlier digest scheme is offered as an alternate for every config", async () => {

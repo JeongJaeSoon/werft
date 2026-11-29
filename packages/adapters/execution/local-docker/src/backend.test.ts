@@ -17,7 +17,6 @@ import {
   isolationStampFor,
   LABELS,
   LocalDockerBackend,
-  legacyIsolationStampFor,
   NetworkIsolationError,
   NO_PROXY_VALUE,
   networkNameFor,
@@ -1120,18 +1119,10 @@ test("under off, a container started under other measured limits is stale", () =
 
 // Every running container carries one of these; a different value marks them
 // all stale at once.
-test("the isolation stamps of this config are pinned", () => {
-  const base = configFor("unix:///fake.sock");
-  const got = { maxTurnSeconds: 900, providerMaxRetries: 2 };
-  expect([
-    isolationStampFor(base),
-    legacyIsolationStampFor(base, got),
-    legacyIsolationStampFor(base, null),
-  ]).toEqual([
+test("the isolation stamp of this config is pinned", () => {
+  expect(isolationStampFor(configFor("unix:///fake.sock"))).toBe(
     "7:fb5e57a1b912665c",
-    "7:fffbdeddc7b2ee40",
-    "7:9a3522d0af15ca6a",
-  ]);
+  );
 });
 
 test("the isolation stamp leaves the worker limits to the launch", () => {
@@ -1141,18 +1132,6 @@ test("the isolation stamp leaves the worker limits to the launch", () => {
     workerLimits: { maxTurnSeconds: 900, providerMaxRetries: 2 },
   };
   expect(isolationStampFor(limited)).toBe(isolationStampFor(base));
-  // What a host from before the pin stamped: the limits its worker got, or
-  // none before they existed. Neither is what this host stamps.
-  const got = { maxTurnSeconds: 900, providerMaxRetries: 2 };
-  expect(legacyIsolationStampFor(base, got)).not.toBe(isolationStampFor(base));
-  expect(legacyIsolationStampFor(base, null)).not.toBe(isolationStampFor(base));
-  expect(
-    legacyIsolationStampFor(base, { ...got, maxTurnSeconds: 1800 }),
-  ).not.toBe(legacyIsolationStampFor(base, got));
-  // The limits this host was configured with play no part in it.
-  expect(legacyIsolationStampFor(limited, got)).toBe(
-    legacyIsolationStampFor(base, got),
-  );
 });
 
 test("starts the worker with the limits its launch was reserved with", () => {
@@ -1563,35 +1542,15 @@ describe("LocalDockerBackend.ensureExecution", () => {
     expect(result.providerRef).not.toBe(stale.id);
   });
 
-  test("a container a host from before the pin built is adopted when its stamp names the limits its worker got", async () => {
-    // This host is configured with no limits: the container's env speaks.
+  test("a container a host from before the pin built is replaced, even with its worker's limits in its stamp", async () => {
     const limits = { maxTurnSeconds: 900, providerMaxRetries: 2 };
     const intent = intentFor({
       resources: { ...intentFor().resources, workerLimits: limits },
     });
     const body = await createBodyOf(intent);
-    body.Labels[LABELS.isolation] = legacyIsolationStampFor(
-      configFor(docker.host),
-      limits,
-    );
-    const old = docker.add(containerNameFor(intent, "test-a"), body);
-
-    expect(await backend.ensureExecution(intent)).toMatchObject({
-      created: false,
-      providerRef: old.id,
-    });
-  });
-
-  test("a container whose old stamp names other limits than its worker got is replaced", async () => {
-    const limits = { maxTurnSeconds: 900, providerMaxRetries: 2 };
-    const intent = intentFor({
-      resources: { ...intentFor().resources, workerLimits: limits },
-    });
-    const body = await createBodyOf(intent);
-    body.Labels[LABELS.isolation] = legacyIsolationStampFor(
-      configFor(docker.host),
-      { ...limits, maxTurnSeconds: 1800 },
-    );
+    // What a v0.3.0 host stamped this config's container with, its worker
+    // given `limits`.
+    body.Labels[LABELS.isolation] = "7:fffbdeddc7b2ee40";
     const old = docker.add(containerNameFor(intent, "test-a"), body);
 
     const result = await backend.ensureExecution(intent);
