@@ -177,7 +177,18 @@ export const mcpStartSchema = z.object({
 });
 export type McpStart = z.infer<typeof mcpStartSchema>;
 
+/** How many workspace servers the API lets an agent have on. */
 export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
+
+/**
+ * How many workspace servers a session's snapshot and claim may carry: a
+ * guard on their size, not a limit on agents, and above the workspace's own
+ * WORKSPACE_MCP_SERVERS_MAX. A reader older than it read a snapshot of more
+ * than AGENT_WORKSPACE_MCP_SERVERS_MAX as no servers, and its worker refuses a
+ * claim with more, so such a session is claimed only by a worker that
+ * announced `workspace_mcp_wide`.
+ */
+export const SESSION_WORKSPACE_MCP_SERVERS_MAX = 64;
 
 /**
  * The workspace MCP servers an agent had on as a session starts
@@ -197,7 +208,7 @@ export const workspaceMcpStartSchema = z.object({
         tools: z.array(mcpToolNameSchema),
       }),
     )
-    .max(AGENT_WORKSPACE_MCP_SERVERS_MAX),
+    .max(SESSION_WORKSPACE_MCP_SERVERS_MAX),
 });
 export type WorkspaceMcpStart = z.infer<typeof workspaceMcpStartSchema>;
 

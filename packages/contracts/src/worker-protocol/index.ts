@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
+  SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "../agents/agents.ts";
 import { runtimeEnvSchema } from "../agents/env-variables.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
@@ -137,10 +137,16 @@ export const workerCapabilitiesSchema = z
     repository_pins: z.literal(true).optional(),
     /**
      * `runtime_config.mcp_servers` may hold the workspace's remote MCP servers
-     * besides a catalog server and `github`, up to
-     * `2 + AGENT_WORKSPACE_MCP_SERVERS_MAX` entries.
+     * besides a catalog server and `github`, up to 10 entries.
      */
     workspace_mcp: z.literal(true).optional(),
+    /**
+     * With `workspace_mcp`: `runtime_config.mcp_servers` may hold up to
+     * `2 + SESSION_WORKSPACE_MCP_SERVERS_MAX` entries. A worker without it is
+     * never claimed a session of more than AGENT_WORKSPACE_MCP_SERVERS_MAX
+     * workspace servers.
+     */
+    workspace_mcp_wide: z.literal(true).optional(),
     /**
      * `runtime_config.mcp_servers` may hold the built-in `werft` server. The
      * worker leaves that entry out of the checkpoint fingerprint, shows the
@@ -492,7 +498,7 @@ export const runtimeConfigSchema = z
     mcp_servers: z
       .array(runtimeMcpServerSchema)
       .min(1)
-      .max(2 + AGENT_WORKSPACE_MCP_SERVERS_MAX)
+      .max(2 + SESSION_WORKSPACE_MCP_SERVERS_MAX)
       .refine(
         (servers) =>
           new Set(servers.map((s) => s.name)).size === servers.length,

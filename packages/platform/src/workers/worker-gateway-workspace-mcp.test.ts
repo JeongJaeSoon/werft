@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   bootstrapClaimResponseSchema,
   MAX_RESTORE_CONFIGS,
   type RuntimeConfig,
@@ -94,7 +95,7 @@ function gatewayWith(
 
 function claimWith(
   result: ClaimResult,
-  capabilities?: { workspace_mcp: true },
+  capabilities?: { workspace_mcp: true; workspace_mcp_wide?: true },
 ): { claim: Promise<unknown>; asked: ClaimInput[] } {
   const asked: ClaimInput[] = [];
   const gateway = gatewayWith({
@@ -189,6 +190,39 @@ describe("workspace MCP servers in the claim", () => {
       retryable: true,
     });
     expect(asked[0]?.workspaceMcp).toBeUndefined();
+  });
+
+  test("a worker that announced workspace_mcp_wide is claimed more servers than an older worker parses", async () => {
+    const many = Array.from(
+      { length: AGENT_WORKSPACE_MCP_SERVERS_MAX + 1 },
+      (_, i): SessionWorkspaceMcp => ({
+        ...docs,
+        serverId: `6f9a2d4e-1b3c-4d5e-8f70-${String(i).padStart(12, "0")}`,
+        name: `docs${i}`,
+        tools: [`mcp__docs${i}__search`],
+      }),
+    );
+    const { claim, asked } = claimWith(
+      { outcome: "claimed", binding: { ...binding, workspaceMcp: many } },
+      { workspace_mcp: true, workspace_mcp_wide: true },
+    );
+    const response = (await claim) as Claimed;
+    expect(asked[0]?.workspaceMcpWide).toBe(true);
+    expect(response.runtime_config.mcp_servers).toHaveLength(many.length + 1);
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
+  });
+
+  test("a worker that did not announce workspace_mcp_wide is told to wait for one: 503, retryable", async () => {
+    const { claim, asked } = claimWith(
+      { outcome: "workspace_mcp_wide_unsupported" },
+      { workspace_mcp: true },
+    );
+    await expect(claim).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(asked[0]?.workspaceMcpWide).toBeUndefined();
   });
 
   test("a resumed session is offered its config without the workspace servers, for checkpoints of a control-host that did not claim them", async () => {

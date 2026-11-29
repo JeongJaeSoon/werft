@@ -1,5 +1,6 @@
 import {
   AFTER_TURN_FIELD,
+  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   budgetEndedTerminal,
   type CheckpointBlockReason,
   type CheckpointRef,
@@ -2436,11 +2437,17 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             return { outcome: "user_env_unsupported" };
           }
-          if (
-            input.workspaceMcp !== true &&
-            (await sessionWorkspaceMcpOf(tx, bound.session)).length > 0
-          ) {
+          const workspaceServers = (
+            await sessionWorkspaceMcpOf(tx, bound.session)
+          ).length;
+          if (input.workspaceMcp !== true && workspaceServers > 0) {
             return { outcome: "workspace_mcp_unsupported" };
+          }
+          if (
+            input.workspaceMcpWide !== true &&
+            workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
+          ) {
+            return { outcome: "workspace_mcp_wide_unsupported" };
           }
           // A retry can land on a replica whose catalog lost this
           // connection. Rotating the token first would revoke the old one,
@@ -2612,12 +2619,18 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { outcome: "user_env_unsupported" };
         }
-        // Same for the workspace servers it started with.
-        if (
-          input.workspaceMcp !== true &&
-          (await sessionWorkspaceMcpOf(tx, locked)).length > 0
-        ) {
+        // Same for the workspace servers it started with, and for more of
+        // them than an older worker's claim schema takes.
+        const workspaceServers = (await sessionWorkspaceMcpOf(tx, locked))
+          .length;
+        if (input.workspaceMcp !== true && workspaceServers > 0) {
           return { outcome: "workspace_mcp_unsupported" };
+        }
+        if (
+          input.workspaceMcpWide !== true &&
+          workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
+        ) {
+          return { outcome: "workspace_mcp_wide_unsupported" };
         }
 
         // Read once: the binding hands the worker exactly the restore the

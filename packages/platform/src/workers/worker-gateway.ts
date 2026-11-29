@@ -2068,6 +2068,9 @@ export function createWorkerGateway(deps: {
         ...(request.capabilities?.workspace_mcp === true
           ? { workspaceMcp: true as const }
           : {}),
+        ...(request.capabilities?.workspace_mcp_wide === true
+          ? { workspaceMcpWide: true as const }
+          : {}),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2122,6 +2125,15 @@ export function createWorkerGateway(deps: {
             503,
             "BACKEND_UNAVAILABLE",
             "The session has workspace MCP servers and this worker does not carry them yet",
+            true,
+          );
+        // Retryable, nothing consumed, as above: the session waits for a
+        // worker that announces `workspace_mcp_wide`.
+        case "workspace_mcp_wide_unsupported":
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The session has more workspace MCP servers than this worker carries yet",
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.
