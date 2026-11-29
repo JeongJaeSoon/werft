@@ -12494,7 +12494,7 @@ describe.each(ENGINES)(
       const { fixture, handle, sessionId } = await workThread();
       await db
         .update(users)
-        .set({ locale: "en" })
+        .set({ locale: "ja" })
         .where(eq(users.id, fixture.ownerId));
       await db
         .update(surfaceBindings)
@@ -12575,6 +12575,12 @@ describe.each(ENGINES)(
       expect(await told(fixture)).toEqual([
         inThread(SLACK_NOTICE_MESSAGES.ja.workStopped),
       ]);
+      // Each line reads its own post's writer: the two swap languages.
+      await db
+        .update(users)
+        .set({ locale: "ja" })
+        .where(eq(users.id, fixture.ownerId));
+      await db.update(users).set({ locale: "ko" }).where(eq(users.id, second));
       await deliver(
         fixture,
         mention(at(2), {
@@ -12589,7 +12595,7 @@ describe.each(ENGINES)(
         {
           kind: "notice",
           to: "U0SECOND",
-          text: SLACK_NOTICE_MESSAGES.ja.workStopped,
+          text: SLACK_NOTICE_MESSAGES.ko.workStopped,
         },
       ]);
       expect((await rowOf(sessionId)).admission).toBe("stopped");
