@@ -15,8 +15,9 @@ export type OriginRef = { readonly [originRef]: true };
 export type InputOrigin = { surface: string; ref: OriginRef };
 
 /**
- * `value` as a surface this build knows, or null. A decision on a surface
- * goes through it, so an unknown one is refused, and a read shows it as none.
+ * `value` as a surface this build knows, or null. The session acceptance
+ * refuses an input's origin of an unknown surface by it, and the session and
+ * turn reads show a stored unknown one as none.
  */
 export function knownSurface(value: unknown): SurfaceKind | null {
   return SURFACE_KIND_VALUES.find((surface) => surface === value) ?? null;

@@ -13,6 +13,7 @@ const TOPIC = {
   topicId: "00000000-0000-4000-8000-0000000000c1",
   engagement: "bound",
 } as never;
+const TOPICS = TOPIC as object;
 const SOURCES = {
   direct: [{ team_id: "T0A1", channel_id: "C0A1", ts: "1792800000.000300" }],
   inherited: [],
@@ -20,10 +21,10 @@ const SOURCES = {
 
 describe("a Slack input's origin", () => {
   test("reads back the message and the intake it was made of, the same objects", () => {
-    const read = readMessageOrigin(
-      messageOrigin(MESSAGE, { topic: TOPIC, sources: SOURCES }),
-    );
+    const intake = { topic: TOPIC, sources: SOURCES };
+    const read = readMessageOrigin(messageOrigin(MESSAGE, intake));
     expect(read?.message).toBe(MESSAGE);
+    expect(read?.intake).toBe(intake);
     expect(read?.intake.topic).toBe(TOPIC);
     expect(read?.intake.sources).toBe(SOURCES);
     expect(readMessageOrigin(messageOrigin(MESSAGE))?.intake).toEqual({});
@@ -36,11 +37,22 @@ describe("a Slack input's origin", () => {
       { ...origin, surface: "teams" },
       { ...origin, ref: { ...MESSAGE, ts: "" } as never },
       { ...origin, ref: { channel_id: "C0A1", ts: "1" } as never },
+      // More than the message's place.
+      { ...origin, ref: { ...MESSAGE, text: "the post" } as never },
       { ...origin, intake: null },
       { ...origin, intake: [] },
       { ...origin, intake: { topic: TOPIC, who: "U0A1" } },
       { ...origin, intake: { topic: { topicId: TOPIC } } },
       { ...origin, intake: { sources: { direct: [] } } },
+      { ...origin, intake: { sources: { direct: [null], inherited: [] } } },
+      { ...origin, intake: { topic: { ...TOPICS, engagement: "heard" } } },
+      { ...origin, intake: { topic: { ...TOPICS, topicId: "t1" } } },
+      {
+        ...origin,
+        intake: { topic: { ...TOPICS, judgment: { rule: "reply" } } },
+      },
+      { ...origin, intake: { topic: { ...TOPICS, carried: [{ ts: "1.2" }] } } },
+      { ...origin, intake: { topic: { ...TOPICS, ownInboundEventId: 7 } } },
     ]) {
       expect(readMessageOrigin(unread)).toBeNull();
     }

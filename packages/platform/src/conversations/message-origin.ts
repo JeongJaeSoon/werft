@@ -1,13 +1,17 @@
 import {
+  conversationTopicIdSchema,
+  engagementKindSchema,
   type OriginRef,
   type SlackMessageRef,
   slackMessageRefSchema,
+  slackTsSchema,
 } from "@werft-ai/contracts";
+import { z } from "zod";
 import type {
   SessionInputOrigin,
   TurnInputTopic,
 } from "../sessions/ports/session-unit-of-work.ts";
-import type { StoredSourceSet } from "./source-sets.ts";
+import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 
 /**
  * What Slack's part in the acceptance takes of an input from a Slack message,
@@ -39,32 +43,58 @@ export function readMessageOrigin(
   origin: SessionInputOrigin,
 ): { message: SlackMessageRef; intake: MessageIntake } | null {
   if (origin.surface !== "slack") return null;
-  if (!slackMessageRefSchema.safeParse(origin.ref).success) return null;
-  const intake = origin.intake === undefined ? {} : origin.intake;
-  if (!isIntake(intake)) return null;
-  return { message: origin.ref as unknown as SlackMessageRef, intake };
-}
-
-function isIntake(value: unknown): value is MessageIntake {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
+  // Strict: a ref that holds more than the message's place is none.
+  if (!slackMessageRefSchema.strict().safeParse(origin.ref).success) {
+    return null;
   }
-  const { topic, sources, ...rest } = value as Record<string, unknown>;
-  return (
-    Object.keys(rest).length === 0 &&
-    (topic === undefined || isTopic(topic)) &&
-    (sources === undefined || sources === null || isSources(sources))
-  );
+  const intake = origin.intake === undefined ? {} : origin.intake;
+  if (!intakeSchema.safeParse(intake).success) return null;
+  const { sources } = intake as { sources?: unknown };
+  if (sources != null && !isStoredSourceSet(sources)) return null;
+  return {
+    message: origin.ref as unknown as SlackMessageRef,
+    intake: intake as MessageIntake,
+  };
 }
 
-function isTopic(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const { topicId, engagement } = value as Record<string, unknown>;
-  return typeof topicId === "string" && typeof engagement === "string";
-}
-
-function isSources(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const { direct, inherited } = value as Record<string, unknown>;
-  return Array.isArray(direct) && Array.isArray(inherited);
-}
+const intakeSchema = z
+  .object({
+    topic: z
+      .object({
+        topicId: conversationTopicIdSchema,
+        engagement: engagementKindSchema,
+        judgment: z
+          .object({
+            rule: z
+              .object({
+                decision: z.enum(["reply", "skip"]),
+                reason: z.enum(["addressed_to_other_user", "default_reply"]),
+              })
+              .strict(),
+          })
+          .strict()
+          .optional(),
+        carried: z
+          .array(
+            z
+              .object({
+                ts: slackTsSchema,
+                requester: z
+                  .object({
+                    kind: z.enum(["user", "slack_user"]),
+                    id: z.string().min(1),
+                  })
+                  .strict(),
+                inboundEventId: z.string().min(1).nullable(),
+              })
+              .strict(),
+          )
+          .optional(),
+        ownInboundEventId: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
+    // Read by isStoredSourceSet.
+    sources: z.unknown().optional(),
+  })
+  .strict();

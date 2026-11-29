@@ -480,9 +480,12 @@ export async function lockedNotRunnable(
 /**
  * The input's origin in the fields of the form it replaces, as its surface's
  * part reads it; undefined when it gives none. One the acceptance does not
- * take throws, so nothing is written: a surface this build does not know,
- * another than the request's, one its part cannot read, one given beside the
- * old form's fields, or what a conversation turn read where none hands it on.
+ * take throws inside its transaction, which then commits nothing: a surface
+ * this build does not know, another than the request's, one its part cannot
+ * read, one given beside the old form's fields, or what a conversation turn
+ * read for a new session that opens no task (`handedOn` false). An append
+ * takes that as the old form's `carriedSources`, with or without a turn
+ * that hands it on: a Slack reply carries what it read with none (94S-2701).
  */
 function originOf(
   participation: SessionInputParticipation,

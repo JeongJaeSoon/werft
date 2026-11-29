@@ -607,6 +607,51 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
     expect(await inboxRow(ownRow)).toEqual(ENDED);
   });
 
+  test("given by its origin (94S-2631), the posts it carries and its own post's row end the same", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const inbox = await inboxOf(s);
+    const carriedRow = await inbox();
+    const ownRow = await inbox();
+    const {
+      slackMessage: _m,
+      slackInput: _i,
+      ...rest
+    } = slackReply(s, sessionId);
+    const result = await uow().appendInputAtomic({
+      ...rest,
+      origin: messageOrigin(message(SECOND), {
+        topic: {
+          topicId: s.topicId,
+          engagement: "bound",
+          carried: [
+            {
+              ts: THIRD,
+              requester: { kind: "slack_user", id: "U0CONTEXT" },
+              inboundEventId: carriedRow,
+            },
+          ],
+          ownInboundEventId: ownRow,
+        },
+      }),
+    });
+    expect(result.outcome).toBe("accepted");
+    const own = { requester_kind: "user", requester_id: s.userId };
+    expect(await inputsOf(sessionId)).toEqual([
+      { ts: FIRST, topic: s.topicId, ...own, sequence: 1 },
+      { ts: SECOND, topic: s.topicId, ...own, sequence: 2 },
+      {
+        ts: THIRD,
+        topic: s.topicId,
+        requester_kind: "slack_user",
+        requester_id: "U0CONTEXT",
+        sequence: 2,
+      },
+    ]);
+    expect(await inboxRow(carriedRow)).toEqual(ENDED);
+    expect(await inboxRow(ownRow)).toEqual(ENDED);
+  });
+
   test("a turn whose own post's inbox row is no longer waiting is undone, and writes nothing", async () => {
     const s = await stage();
     const sessionId = await created(s);
@@ -1016,8 +1061,17 @@ describe("an input given by its origin (94S-2631)", () => {
     ] satisfies Partial<AppendMessageInput>[]) {
       await expect(appendBy(s, sessionId, more)).rejects.toThrow(REFUSED);
     }
-    // Given beside the old form's fields.
-    await expect(append(s, sessionId, { origin })).rejects.toThrow(REFUSED);
+    // Given beside one of the old form's fields, or with no surface.
+    const given = byOrigin(slackReply(s, sessionId, { origin }));
+    const { channel: _channel, ...unplaced } = given;
+    for (const input of [
+      { ...given, slackMessage: message(SECOND) },
+      { ...given, slackInput: bound(s) },
+      { ...given, carriedSources: null },
+      unplaced,
+    ]) {
+      await expect(uow().appendInputAtomic(input)).rejects.toThrow(REFUSED);
+    }
     expect(await written()).toEqual(before);
     expect(await stored(sessionId)).toEqual(was);
   });
@@ -1034,12 +1088,19 @@ describe("an input given by its origin (94S-2631)", () => {
           sources: { direct: [place(FIRST)], inherited: [] },
         }),
       },
-      // A task's sources given twice, in both forms.
+      // A task's sources in the old form beside an origin.
       { origin, task: task() },
     ] satisfies Partial<AcceptSessionInput>[]) {
       await expect(createBy(s, more)).rejects.toThrow(REFUSED);
     }
-    await expect(create(s, { origin })).rejects.toThrow(REFUSED);
+    // Given beside one of the old form's fields.
+    const given = byOrigin(slackStart(s, { origin }));
+    for (const input of [
+      { ...given, slackMessage: message(FIRST) },
+      { ...given, slackInput: mention(s) },
+    ]) {
+      await expect(uow().acceptInputAtomic(input)).rejects.toThrow(REFUSED);
+    }
     expect(await written()).toEqual(NOTHING);
   });
 

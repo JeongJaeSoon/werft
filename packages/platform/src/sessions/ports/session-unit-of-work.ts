@@ -108,7 +108,11 @@ export type AcceptSessionTask = {
   requestText: string;
   interpretation: TaskInterpretation;
   closing: TaskClosing;
-  /** Left out when the input's `origin` brings what the turn read. */
+  /**
+   * What the conversation turn read; null, nothing. Left out when the
+   * input's `origin` brings it; left out of both, turn 1's sources are its
+   * own message's, as a session's that opens no task.
+   */
   sources?: StoredSourceSet | null;
   openLimits: { conversation: number; agent: number };
 };
@@ -116,7 +120,8 @@ export type AcceptSessionTask = {
 /**
  * Where an input came from, given in place of the Slack fields beside it,
  * never with them. `intake` is what the surface's part in the acceptance
- * takes of it; the acceptance hands it on and stores none of it.
+ * takes of it; the acceptance hands it to that part and does not keep the
+ * object itself.
  */
 export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 

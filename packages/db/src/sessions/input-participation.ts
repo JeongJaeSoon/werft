@@ -56,7 +56,8 @@ export type SessionInputParticipation = {
   /**
    * The input's origin read once, right after a request sent again is
    * answered. Null when its surface is not this part's or the origin
-   * cannot be read: the input is refused, and nothing is written.
+   * cannot be read: the input is refused, and the transaction commits
+   * nothing.
    */
   readOrigin(origin: SessionInputOrigin): OriginRead | null;
   /**
