@@ -1,6 +1,8 @@
 // Test fixtures only: an agent bound to a Slack channel and a member who
-// speaks to it through their Slack link, with the inputs the Slack handler
-// asks the session write for.
+// speaks to it through their Slack link, with inputs for the session write
+// shaped as the Slack handler's requests reach it. They are built here, not by
+// the handler: no thread link is reserved, and `payloadHash` is a stand-in
+// for the hash the session service makes of the request's body.
 import { randomUUID } from "node:crypto";
 import {
   type ConversationId,
@@ -10,6 +12,8 @@ import {
   type SlackMessageRef,
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
+  TASK_OPEN_LIMIT_PER_AGENT,
+  TASK_OPEN_LIMIT_PER_CONVERSATION,
 } from "@werft-ai/contracts";
 import type {
   AcceptSessionInput,
@@ -116,6 +120,10 @@ export async function slackAcceptanceStage(db: Database) {
   // As the Slack channel hands a person's message to the write.
   const caller: Caller = {
     ...member,
+    subject: {
+      ...member.subject,
+      surface: { kind: "slack", channel_id: SLACK_CHANNEL },
+    },
     actor: {
       ...actor,
       principal: { kind: "installation", id: installationId },
@@ -167,11 +175,14 @@ export const slackTask = (overrides: Partial<Task> = {}): Task => ({
   },
   closing: TASK_CLOSING_DEFAULT,
   sources: { direct: [slackPlaceAt(FIRST_TS)], inherited: [] },
-  openLimits: { conversation: 3, agent: 5 },
+  openLimits: {
+    conversation: TASK_OPEN_LIMIT_PER_CONVERSATION,
+    agent: TASK_OPEN_LIMIT_PER_AGENT,
+  },
   ...overrides,
 });
 
-/** A session the mention at FIRST_TS opens, as the Slack handler asks for it. */
+/** A session the mention at FIRST_TS opens. */
 export const slackStart = (
   stage: SlackAcceptanceStage,
   overrides: Partial<AcceptSessionInput> = {},
@@ -179,8 +190,9 @@ export const slackStart = (
   principal: stage.caller,
   idempotencyKey: randomUUID(),
   payloadHash: "create",
+  callerSubject: stage.caller.subject,
   channel: "slack",
-  title: "the notes",
+  title: "write the notes",
   titleSource: "derived",
   repository: "none",
   agentReleaseId: stage.releaseId,
@@ -193,7 +205,7 @@ export const slackStart = (
   ...overrides,
 });
 
-/** The reply at SECOND_TS in the session's thread, as the Slack handler asks for it. */
+/** The reply at SECOND_TS in the session's thread. */
 export const slackReply = (
   stage: SlackAcceptanceStage,
   sessionId: string,
@@ -203,6 +215,7 @@ export const slackReply = (
   sessionId,
   idempotencyKey: `${SLACK_TEAM}:${SLACK_CHANNEL}:${SECOND_TS}`,
   payloadHash: "append",
+  callerSubject: stage.caller.subject,
   channel: "slack",
   slackMessage: slackMessageAt(SECOND_TS),
   slackInput: { topicId: stage.topicId, engagement: "bound" },

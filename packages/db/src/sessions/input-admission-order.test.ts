@@ -38,11 +38,12 @@ import {
 } from "./postgres-unit-of-work.ts";
 
 // What the acceptance of a session's input holds to today, for an input that
-// came from Slack: the order its refusals come in, that a refusal writes
-// nothing, that a request sent again is answered before anything is judged,
-// the key space a conversation turn's hand-off has to itself, and the rows an
-// acceptance writes. Each is what a later change of the acceptance's shape
-// must leave as it is.
+// came from Slack: the order its refusals come in, that these refusals leave
+// the rows an acceptance writes as they were, that a request sent again is
+// answered before any of them is judged, the key space a conversation turn's
+// hand-off has to itself, and what an acceptance writes. Each is what a later
+// change of the acceptance's shape must leave as it is. The inputs are built
+// here, not by the Slack handler (testing/slack-acceptance.ts).
 
 const TEAM = SLACK_TEAM;
 const CHANNEL = SLACK_CHANNEL;
@@ -86,11 +87,11 @@ async function created(s: Stage, overrides: Partial<AcceptSessionInput> = {}) {
   return result.response.session_id;
 }
 
-const deleteAt = (s: Stage, ts: string) =>
+const deleteAt = (s: Stage, ts: string, channelId = CHANNEL) =>
   createPostgresSlackSourceMarkStore(db).markDeleted({
     workspaceId: s.workspaceId,
     teamId: TEAM,
-    channelId: CHANNEL,
+    channelId,
     ts,
     at: new Date(),
   });
@@ -112,7 +113,7 @@ const turnOn = (s: Stage) =>
     .set({ mode: "on", emergencyStoppedAt: null, emergencyStopReason: null })
     .where(eq(surfaceBindings.id, s.bindingId));
 
-/** How many rows an acceptance writes there are, in the whole database. */
+/** How many rows there are in the tables an acceptance writes. */
 async function written() {
   const [row] = rowsOf<Record<string, number>>(
     await db.execute(sql`
@@ -123,9 +124,23 @@ async function written() {
         (SELECT count(*)::int FROM conversation_inputs) AS inputs,
         (SELECT count(*)::int FROM conversation_engagements) AS engagements,
         (SELECT count(*)::int FROM receipts) AS receipts,
-        (SELECT count(*)::int FROM idempotency_keys) AS keys`),
+        (SELECT count(*)::int FROM idempotency_keys) AS keys,
+        (SELECT count(*)::int FROM queue_messages) AS queued,
+        (SELECT count(*)::int FROM unassigned_sessions) AS unassigned`),
   );
   return row;
+}
+
+/** The session's row and its turns, whole: what a refusal must not touch. */
+async function stored(sessionId: string) {
+  return rowsOf<{ stored: unknown }>(
+    await db.execute(sql`
+      SELECT jsonb_build_object(
+        'session', to_jsonb(s),
+        'turns', (SELECT jsonb_agg(to_jsonb(t) ORDER BY t.sequence)
+          FROM turns t WHERE t.session_id = s.id)) AS stored
+      FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+  )[0]?.stored;
 }
 
 const NOTHING = {
@@ -136,6 +151,8 @@ const NOTHING = {
   engagements: 0,
   receipts: 0,
   keys: 0,
+  queued: 0,
+  unassigned: 0,
 };
 
 describe("a new session from Slack: the order of its refusals", () => {
@@ -198,10 +215,17 @@ describe("a new session from Slack: the order of its refusals", () => {
     expect(await written()).toEqual(NOTHING);
   });
 
-  test("a stop of another channel, and a delete of another message, refuse nothing", async () => {
+  test("a delete of another message of the channel, or of the same ts in another channel, refuses nothing", async () => {
     const s = await stage();
     await deleteAt(s, SECOND);
+    await deleteAt(s, FIRST, "C0ELSE");
+    expect((await create(s)).outcome).toBe("accepted");
+  });
+
+  test("a stop of another channel refuses nothing", async () => {
+    const s = await stage();
     await stopChannel(s);
+    expect((await create(s)).outcome).toBe("emergency_stopped");
     expect(
       (
         await create(s, {
@@ -209,6 +233,16 @@ describe("a new session from Slack: the order of its refusals", () => {
         })
       ).outcome,
     ).toBe("accepted");
+  });
+
+  test("a declared variable with no value is said before a deleted source and a stop, with its receipt", async () => {
+    const s = await stage();
+    await deleteAt(s, FIRST);
+    await stopChannel(s);
+    expect((await create(s, { envNames: ["A1_UNSET"] })).outcome).toBe(
+      "variables_refused",
+    );
+    expect(await written()).toEqual({ ...NOTHING, receipts: 1 });
   });
 });
 
@@ -224,6 +258,8 @@ describe("a new session from Slack: what an acceptance writes, and when", () => 
       engagements: 1,
       receipts: 1,
       keys: 1,
+      queued: 1,
+      unassigned: 1,
     });
   });
 
@@ -273,6 +309,7 @@ describe("a new session from Slack: a request sent again", () => {
     await deleteAt(s, FIRST);
     await stopChannel(s);
     const before = await written();
+    const untouched = await stored(first.response.session_id);
     const again = await create(s, {
       idempotencyKey: key,
       limits: FULL,
@@ -280,6 +317,7 @@ describe("a new session from Slack: a request sent again", () => {
     });
     expect(again).toEqual({ outcome: "replayed", response: first.response });
     expect(await written()).toEqual(before);
+    expect(await stored(first.response.session_id)).toEqual(untouched);
   });
 
   test("with another body is a conflict, and writes nothing", async () => {
@@ -319,6 +357,7 @@ describe("an input to a Slack session: the order of its refusals", () => {
     const s = await stage();
     const sessionId = await created(s);
     const before = await written();
+    const untouched = await stored(sessionId);
 
     await deleteAt(s, SECOND);
     expect(await append(s, sessionId, { limits: FULL })).toEqual({
@@ -331,15 +370,22 @@ describe("an input to a Slack session: the order of its refusals", () => {
     expect(await append(s, sessionId, { ...third, limits: FULL })).toEqual({
       outcome: "storage_exhausted",
     });
+    expect(await stored(sessionId)).toEqual(untouched);
 
     await stopChannel(s);
     await db
       .update(sessions)
       .set({ admissionState: "paused" })
       .where(eq(sessions.id, sessionId));
+    const paused = await stored(sessionId);
     expect(await append(s, sessionId, third)).toEqual({
       outcome: "emergency_stopped",
     });
+    // The stop is said before the reply's own deleted message is.
+    expect(await append(s, sessionId)).toEqual({
+      outcome: "emergency_stopped",
+    });
+    expect(await stored(sessionId)).toEqual(paused);
     await turnOn(s);
     expect(await append(s, sessionId, third)).toEqual({
       outcome: "rejected",
@@ -386,6 +432,7 @@ describe("an input to a Slack session: a request sent again", () => {
     await stopChannel(s);
     await deleteAt(s, SECOND);
     const before = await written();
+    const untouched = await stored(sessionId);
     expect(await append(s, sessionId, { limits: FULL })).toEqual({
       outcome: "replayed",
       response: first.response,
@@ -394,31 +441,55 @@ describe("an input to a Slack session: a request sent again", () => {
       outcome: "conflict",
     });
     expect(await written()).toEqual(before);
+    expect(await stored(sessionId)).toEqual(untouched);
   });
 });
 
 describe("a reply the thread-reply rule judged", () => {
-  test("is taken as any reply while M1's gate is closed: its input, and no judgment asked for", async () => {
+  const judged = (s: Stage) => ({
+    slackInput: {
+      topicId: s.topicId,
+      engagement: "bound" as const,
+      judgment: {
+        rule: { decision: "reply" as const, reason: "default_reply" as const },
+      },
+    },
+  });
+
+  const judgments = async () =>
+    rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT j.grade, j.refs, j.rule_decision, j.rule_reason,
+          j.work_session_id::text AS work_session_id, i.slack_ts AS input_ts
+        FROM conversation_judgments j
+        JOIN conversation_inputs i ON i.id = j.input_id`),
+    );
+
+  test("with the agent's conversation switch off is taken as any reply, and leaves no judgment", async () => {
     const s = await stage();
     const sessionId = await created(s);
-    expect(
-      (
-        await append(s, sessionId, {
-          slackInput: {
-            topicId: s.topicId,
-            engagement: "bound",
-            judgment: { rule: { decision: "reply", reason: "default_reply" } },
-          },
-        })
-      ).outcome,
-    ).toBe("accepted");
+    expect((await append(s, sessionId, judged(s))).outcome).toBe("accepted");
     expect(await written()).toMatchObject({ turns: 2, inputs: 2 });
-    const [asked] = rowsOf<{ n: number }>(
-      await db.execute(
-        sql`SELECT count(*)::int AS n FROM conversation_judgments`,
-      ),
-    );
-    expect(asked?.n).toBe(0);
+    expect(await judgments()).toEqual([]);
+  });
+
+  test("with the switch raised leaves its judgment to make, beside its input, with the rule's answer", async () => {
+    const s = await stage();
+    await db.execute(sql`
+      UPDATE agents SET conversation_rollout = 'shadow'
+      WHERE id = ${s.agentId}::uuid`);
+    const sessionId = await created(s);
+    expect((await append(s, sessionId, judged(s))).outcome).toBe("accepted");
+    expect(await judgments()).toEqual([
+      {
+        grade: "m1_to_task",
+        refs: [SECOND],
+        rule_decision: "reply",
+        rule_reason: "default_reply",
+        work_session_id: sessionId,
+        input_ts: SECOND,
+      },
+    ]);
   });
 });
 
@@ -432,6 +503,27 @@ describe("an input a conversation turn hands to a session: its key space", () =>
     },
     carriedSources: { direct: [place(THIRD)], inherited: [] },
   });
+
+  /** The conversation turn, decided to hand its message to the session. */
+  async function decided(
+    s: Stage,
+    sessionId: string,
+    turnId: string,
+    effect: string | null,
+  ) {
+    await client.exec("SET session_replication_role = replica");
+    await db.execute(sql`
+      INSERT INTO conversation_turns (
+        id, workspace_id, agent_id, conversation_id, origin, state,
+        requester_kind, requester_id, decision, ended_at,
+        routed_session_id, task_effect
+      ) VALUES (
+        ${turnId}::uuid, ${s.workspaceId}::uuid, ${s.agentId}::uuid,
+        ${s.conversationId}::uuid, 'm2', 'decided', 'user', ${s.userId},
+        'route_to_task', now(), ${sessionId}::uuid, ${effect}
+      )`);
+    await client.exec("SET session_replication_role = DEFAULT");
+  }
 
   const keys = async () =>
     rowsOf<{ operation: string; resource: string; key: string }>(
@@ -463,7 +555,8 @@ describe("an input a conversation turn hands to a session: its key space", () =>
       { operation: CREATE_SESSION, resource: SESSIONS_RESOURCE, key: link },
     ]);
 
-    // The same turn under any other key, and another body: its first answer.
+    // The same turn under any other key: its first answer. With another body:
+    // a conflict.
     expect(await append(s, sessionId, handed(s, turnId, "another"))).toEqual({
       outcome: "replayed",
       response: first.response,
@@ -505,18 +598,7 @@ describe("an input a conversation turn hands to a session: its key space", () =>
     const sessionId = await created(s);
     const before = await written();
     const turnId = randomUUID();
-    await client.exec("SET session_replication_role = replica");
-    await db.execute(sql`
-        INSERT INTO conversation_turns (
-          id, workspace_id, agent_id, conversation_id, origin, state,
-          requester_kind, requester_id, decision, ended_at,
-          routed_session_id, task_effect
-        ) VALUES (
-          ${turnId}::uuid, ${s.workspaceId}::uuid, ${s.agentId}::uuid,
-          ${s.conversationId}::uuid, 'm2', 'decided', 'user', ${s.userId},
-          'route_to_task', now(), ${sessionId}::uuid, ${effect}
-        )`);
-    await client.exec("SET session_replication_role = DEFAULT");
+    await decided(s, sessionId, turnId, effect);
     const result = await append(
       s,
       sessionId,
@@ -525,11 +607,42 @@ describe("an input a conversation turn hands to a session: its key space", () =>
     expect(result.outcome).toBe(outcome);
     if (outcome === "conflict") expect(await written()).toEqual(before);
   });
+
+  test("a hand-off accepted before its turn ended otherwise is answered as it was", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const turnId = randomUUID();
+    const input = handed(s, turnId, `conversation_route:${turnId}`);
+    const first = await append(s, sessionId, input);
+    if (first.outcome !== "accepted") throw new Error(first.outcome);
+    await decided(s, sessionId, turnId, "refused");
+    expect(await append(s, sessionId, input)).toEqual({
+      outcome: "replayed",
+      response: first.response,
+    });
+  });
+
+  test("a hand-off carrying a source Slack deleted is refused, and writes nothing", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const before = await written();
+    await deleteAt(s, THIRD);
+    const turnId = randomUUID();
+    expect(
+      await append(
+        s,
+        sessionId,
+        handed(s, turnId, `conversation_route:${turnId}`),
+      ),
+    ).toEqual({ outcome: "source_deleted" });
+    expect(await written()).toEqual(before);
+  });
 });
 
 /**
- * Every row an acceptance wrote for the session, with each id replaced by
- * what it names, or by its order of appearance when the write made it.
+ * What the acceptances wrote for the session, as far as these columns go,
+ * with each id replaced by what it names, or by its order of appearance when
+ * the write made it.
  */
 async function rowsWritten(
   s: Stage,
@@ -567,6 +680,12 @@ async function rowsWritten(
     conversation_engagements: await read(sql`
       SELECT workspace_id, agent_id, team_id, channel_id, ts, kind
       FROM conversation_engagements WHERE session_id = ${id} ORDER BY ts`),
+    queue_messages: await read(sql`
+      SELECT t.sequence AS turn, q.kind, q.payload, q.claimed_by
+      FROM queue_messages q JOIN turns t ON t.id = q.turn_id
+      WHERE q.session_id = ${id} ORDER BY q.id`),
+    unassigned_sessions: await read(sql`
+      SELECT partition FROM unassigned_sessions WHERE session_id = ${id}`),
     acceptances: await read(sql`
       SELECT k.principal, k.operation, k.resource, k.key, k.payload_hash,
         r.owner_id, r.actor, r.request_id IS NOT NULL AS request,
@@ -598,9 +717,8 @@ async function rowsWritten(
 }
 
 // The rows as main wrote them before the session contract moved to a neutral
-// origin. A change of the contract's shape leaves the file as it is: a host of
-// the build before and one of the build after write the same rows to one
-// database.
+// origin, for these inputs and these columns. A change of the contract's
+// shape leaves the file as it is.
 const GOLDEN = join(
   import.meta.dir,
   "../../../../tests/fixtures/golden/db/session-acceptance.json",

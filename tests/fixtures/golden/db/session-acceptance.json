@@ -6,7 +6,7 @@
         "workspace_id": "<workspace>",
         "channel": "slack",
         "parent_conversation_id": "<conversation>",
-        "title": "the notes",
+        "title": "write the notes",
         "title_source": "derived",
         "status": "queued",
         "admission_state": "active",
@@ -96,6 +96,21 @@
         "kind": "mention"
       }
     ],
+    "queue_messages": [
+      {
+        "turn": 1,
+        "kind": "message",
+        "payload": {
+          "message": "write the notes"
+        },
+        "claimed_by": null
+      }
+    ],
+    "unassigned_sessions": [
+      {
+        "partition": "default"
+      }
+    ],
     "acceptances": [
       {
         "principal": "<workspace>",
@@ -136,7 +151,7 @@
         "workspace_id": "<workspace>",
         "channel": "slack",
         "parent_conversation_id": "<conversation>",
-        "title": "the notes",
+        "title": "write the notes",
         "title_source": "derived",
         "status": "queued",
         "admission_state": "active",
@@ -294,6 +309,29 @@
         "kind": "bound"
       }
     ],
+    "queue_messages": [
+      {
+        "turn": 1,
+        "kind": "message",
+        "payload": {
+          "message": "write the notes"
+        },
+        "claimed_by": null
+      },
+      {
+        "turn": 2,
+        "kind": "message",
+        "payload": {
+          "message": "and the summary"
+        },
+        "claimed_by": null
+      }
+    ],
+    "unassigned_sessions": [
+      {
+        "partition": "default"
+      }
+    ],
     "acceptances": [
       {
         "principal": "<workspace>",
@@ -362,7 +400,7 @@
         "workspace_id": "<workspace>",
         "channel": "slack",
         "parent_conversation_id": "<conversation>",
-        "title": "the notes",
+        "title": "write the notes",
         "title_source": "derived",
         "status": "queued",
         "admission_state": "active",
@@ -472,6 +510,21 @@
         "kind": "mention"
       }
     ],
+    "queue_messages": [
+      {
+        "turn": 1,
+        "kind": "message",
+        "payload": {
+          "message": "write the notes"
+        },
+        "claimed_by": null
+      }
+    ],
+    "unassigned_sessions": [
+      {
+        "partition": "default"
+      }
+    ],
     "acceptances": [
       {
         "principal": "<workspace>",
@@ -512,7 +565,7 @@
         "workspace_id": "<workspace>",
         "channel": "slack",
         "parent_conversation_id": "<conversation>",
-        "title": "the notes",
+        "title": "write the notes",
         "title_source": "derived",
         "status": "queued",
         "admission_state": "active",
@@ -693,6 +746,29 @@
         "channel_id": "C0A1",
         "ts": "1792800000.000200",
         "kind": "mention"
+      }
+    ],
+    "queue_messages": [
+      {
+        "turn": 1,
+        "kind": "message",
+        "payload": {
+          "message": "write the notes"
+        },
+        "claimed_by": null
+      },
+      {
+        "turn": 2,
+        "kind": "message",
+        "payload": {
+          "message": "and the summary"
+        },
+        "claimed_by": null
+      }
+    ],
+    "unassigned_sessions": [
+      {
+        "partition": "default"
       }
     ],
     "acceptances": [
