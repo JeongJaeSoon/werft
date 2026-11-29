@@ -55,9 +55,9 @@ migrateのSQL上限は各300秒です。手動db:migrateとHelm hookなどが重
 <a id="db-서버의-주소를-읽는-함수" />
 ## DBサーバーのアドレスを読む関数
 
-migrationが関数 `installation_database_network_files()` を作ります。`DATABASE_URL` のhostがインストール自身のコンポーネント名のとき（Composeの `postgres`）、APIは内部ネットワークの宛先一覧を作るたびにこの関数を呼んでDBサーバーのinterfaceアドレスを読み、内部ネットワークのMCPサーバーとモデル接続がそのアドレスに届かないよう拒否します（[環境変数とHelm values](/run-server/self-hosting/reference/configuration)の `EGRESS_PRIVATE_DENY_HOSTS`）。値は保持しないので、postgresを止めて起動し直しても、別のネットワークに接続しても、次の一覧にすぐ反映されます。チャートと外部・マネージドDBでは呼びません。
+migrationが関数 `installation_database_network_files()` を作ります。`DATABASE_URL` のhost（ドライバーが接続するhost。`?host=` パラメーターがあればその値）がインストール自身のコンポーネント名のとき（Composeの `postgres`）、APIは内部ネットワークの宛先一覧を作るたびにこの関数を呼んでDBサーバーのinterfaceアドレスを読み、内部ネットワークのMCPサーバーとモデル接続がそのアドレスに届かないよう拒否します（[環境変数とHelm values](/run-server/self-hosting/reference/configuration)の `EGRESS_PRIVATE_DENY_HOSTS`）。値は保持しないので、postgresを止めて起動し直しても、別のネットワークに接続しても、次の一覧にすぐ反映されます。チャートと外部・マネージドDBでは呼びません。
 
-関数は引数を取らず、DBサーバーの `/proc/net/fib_trie` と `/proc/net/if_inet6` の二つのファイルだけを読みます。呼び出したroleではなく関数の所有者の権限で動き（`SECURITY DEFINER`）、`search_path` は `pg_catalog, pg_temp` に固定されています。`PUBLIC` は実行できません。
+関数は引数を取らず、DBサーバーの `/proc/net/fib_trie` と `/proc/net/if_inet6` の二つのファイルだけを読みます。呼び出したroleではなく関数の所有者の権限で動き（`SECURITY DEFINER`）、`search_path` は `pg_catalog, pg_temp` に固定されています。`PUBLIC` は実行できません。APIはこの関数を `public` schemaのものとして呼ぶため（`public.installation_database_network_files()`）、API roleの `search_path` で前にあるschema（role名と同じ `"$user"` schemaなど）に同じ名前の関数があっても、それは読みません。関数が `public` の外にあるインストールでは読み取りが失敗し、下の答えを読めない場合と同じく閉じます。
 
 関数の所有者はmigrationを実行したroleです。このroleがsuperuserであるか `pg_read_server_files` を持っている場合にだけ、関数はファイルを読めます。Composeの既定構成はsuperuserでmigrateするので、することはありません。サーバーのファイルを読む権限のないrole（superuserではなく、`pg_read_server_files` も持たないrole）でmigrateした場合は関数が拒否されるので、次のどちらかで解消してください。migrationはこれを自分では直しません。
 

@@ -50,9 +50,9 @@ migrate job은 문장마다 최대 300초를 쓴다. migrate가 둘 겹치면(�
 
 ## DB 서버의 주소를 읽는 함수
 
-migration이 함수 `installation_database_network_files()`를 만든다. `DATABASE_URL`의 host가 설치 자신의 컴포넌트 이름일 때(Compose의 `postgres`) API는 내부 네트워크 대상의 목록을 만들 때마다 이 함수를 불러 DB 서버의 interface 주소를 읽고, 내부 네트워크 MCP 서버와 모델 연결이 그 주소에 닿지 못하게 막는다([환경 변수와 Helm values](/run-server/self-hosting/reference/configuration)의 `EGRESS_PRIVATE_DENY_HOSTS`). 값을 기억해 두지 않으므로 postgres를 껐다 켜거나 다른 네트워크에 붙여도 다음 목록에 바로 반영된다. 차트와 외부·관리형 DB에서는 부르지 않는다.
+migration이 함수 `installation_database_network_files()`를 만든다. `DATABASE_URL`의 host(드라이버가 붙는 host. `?host=` 매개변수가 있으면 그 값)가 설치 자신의 컴포넌트 이름일 때(Compose의 `postgres`) API는 내부 네트워크 대상의 목록을 만들 때마다 이 함수를 불러 DB 서버의 interface 주소를 읽고, 내부 네트워크 MCP 서버와 모델 연결이 그 주소에 닿지 못하게 막는다([환경 변수와 Helm values](/run-server/self-hosting/reference/configuration)의 `EGRESS_PRIVATE_DENY_HOSTS`). 값을 기억해 두지 않으므로 postgres를 껐다 켜거나 다른 네트워크에 붙여도 다음 목록에 바로 반영된다. 차트와 외부·관리형 DB에서는 부르지 않는다.
 
-함수는 인자를 받지 않고 DB 서버의 `/proc/net/fib_trie`와 `/proc/net/if_inet6` 두 파일만 읽는다. 부른 role이 아니라 함수 주인의 권한으로 돌고(`SECURITY DEFINER`), `search_path`는 `pg_catalog, pg_temp`로 고정돼 있다. `PUBLIC`은 실행할 수 없다.
+함수는 인자를 받지 않고 DB 서버의 `/proc/net/fib_trie`와 `/proc/net/if_inet6` 두 파일만 읽는다. 부른 role이 아니라 함수 주인의 권한으로 돌고(`SECURITY DEFINER`), `search_path`는 `pg_catalog, pg_temp`로 고정돼 있다. `PUBLIC`은 실행할 수 없다. API는 이 함수를 `public` schema의 것으로 부르므로(`public.installation_database_network_files()`), API role의 `search_path`에서 앞서는 schema(role 이름과 같은 `"$user"` schema 등)에 같은 이름의 함수가 있어도 그것을 읽지 않는다. 함수가 `public` 밖에 있는 설치에서는 읽기가 실패하고, 아래의 답을 읽지 못할 때와 같이 닫힌다.
 
 함수의 주인은 migration을 돌린 role이다. 이 role이 superuser이거나 `pg_read_server_files`를 받았어야 함수가 파일을 읽는다. Compose의 기본 구성은 superuser로 migrate하므로 할 일이 없다. 서버 파일을 읽을 권한이 없는 role(superuser가 아니고 `pg_read_server_files`도 받지 않은 role)로 migrate했다면 함수가 거절되며, 다음 둘 중 하나로 푼다. migration은 이것을 스스로 고치지 않는다.
 
