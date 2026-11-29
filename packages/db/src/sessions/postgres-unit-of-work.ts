@@ -11,6 +11,7 @@ import {
   createSessionResponseSchema,
   executionObservationSchema,
   type InputWait,
+  knownSurface,
   type ListSessionsQuery,
   type ListTurnsQuery,
   PAUSE_REASON_VALUES,
@@ -55,6 +56,7 @@ import type {
   ReadEventsQuery,
   RecordedActor,
   SessionDetailRecord,
+  SessionInputOrigin,
   SessionReader,
   SessionRecord,
   SessionUnitOfWork,
@@ -187,6 +189,7 @@ import { eventWithNeutralFields } from "./event-payload.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import {
   type InputFrom,
+  type OriginRead,
   type SessionInputParticipation,
   type StartFrom,
   type TurnSources,
@@ -475,6 +478,37 @@ export async function lockedNotRunnable(
 }
 
 /**
+ * The input's origin in the fields of the form it replaces, as its surface's
+ * part reads it; undefined when it gives none. One the acceptance does not
+ * take throws inside its transaction, which then commits nothing: a surface
+ * this build does not know, another than the request's, one its part cannot
+ * read, one given beside the old form's fields, or what a conversation turn
+ * read for a new session that opens no task (`handedOn` false). An append
+ * takes that as the old form's `carriedSources`, with or without a turn
+ * that hands it on: a Slack reply carries the posts its turn takes together
+ * with none.
+ */
+function originOf(
+  participation: SessionInputParticipation,
+  input: { origin?: SessionInputOrigin; channel?: SurfaceKind },
+  given: { oldForm: boolean; handedOn: boolean },
+): OriginRead | undefined {
+  const origin = input.origin;
+  if (origin === undefined) return undefined;
+  const surface = knownSurface(origin.surface);
+  const read =
+    !given.oldForm && surface !== null && surface === input.channel
+      ? participation.readOrigin(origin)
+      : null;
+  if (read === null || (!given.handedOn && read.sources !== undefined)) {
+    throw new Error(
+      `the acceptance takes no input of this origin (${surface ?? "a surface this build does not know"})`,
+    );
+  }
+  return read;
+}
+
+/**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
@@ -485,13 +519,6 @@ export function createPostgresSessionUnitOfWork(
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
-      // What the input brought from its surface, read once: every use below
-      // is of these values (see SessionInputParticipation).
-      const from: StartFrom = {
-        slackMessage: input.slackMessage,
-        slackInput: input.slackInput,
-        taskSources: input.task?.sources,
-      };
       const scope: IdempotencyScope = {
         principal: input.principal.ownerId,
         actor: receiptActorOf(input.principal),
@@ -512,6 +539,27 @@ export function createPostgresSessionUnitOfWork(
             response: createSessionResponseSchema.parse(existing.result),
           };
         }
+        // What the input brought from its surface, read once: every use
+        // below is of these values (see SessionInputParticipation).
+        const origin = originOf(participation, input, {
+          oldForm:
+            input.slackMessage !== undefined ||
+            input.slackInput !== undefined ||
+            input.task?.sources !== undefined,
+          handedOn: input.task !== undefined,
+        });
+        const from: StartFrom =
+          origin === undefined
+            ? {
+                slackMessage: input.slackMessage,
+                slackInput: input.slackInput,
+                taskSources: input.task?.sources,
+              }
+            : {
+                slackMessage: origin.slackMessage,
+                slackInput: origin.slackInput,
+                taskSources: origin.sources,
+              };
         const unbound = async (releaseId: string) => {
           const { receiptId } = await recordUnboundRefusal(tx, {
             ownerId: scope.principal,
@@ -865,14 +913,7 @@ export function createPostgresSessionUnitOfWork(
       // uuid columns compare case-insensitively but the idempotency resource
       // is text: normalise so "ABC…" and "abc…" share one scope (codex P2).
       const sessionId = input.sessionId.toLowerCase();
-      // What the input brought from its surface, read once: every use below
-      // is of these values (see SessionInputParticipation).
-      const from: InputFrom = {
-        slackMessage: input.slackMessage,
-        slackInput: input.slackInput,
-        carriedSources: input.carriedSources,
-        conversationTurnId: input.conversationTurnId,
-      };
+      const conversationTurnId = input.conversationTurnId;
       const scope: IdempotencyScope = {
         principal: input.principal.ownerId,
         actor: receiptActorOf(input.principal),
@@ -884,13 +925,13 @@ export function createPostgresSessionUnitOfWork(
         resource:
           input.continueTurn !== undefined
             ? `${sessionId}:continue`
-            : from.conversationTurnId !== undefined
+            : conversationTurnId !== undefined
               ? conversationTurnInputScope(sessionId)
               : sessionId,
         key:
           input.continueTurn !== undefined
             ? String(input.continueTurn)
-            : (from.conversationTurnId ?? input.idempotencyKey),
+            : (conversationTurnId ?? input.idempotencyKey),
       };
       return acceptanceTransaction(db, async (tx) => {
         await lockIdempotencyScope(tx, scope);
@@ -922,6 +963,24 @@ export function createPostgresSessionUnitOfWork(
               ),
             );
         }
+        // What the input brought from its surface, read once: every use
+        // below is of these values (see SessionInputParticipation).
+        const origin = originOf(participation, input, {
+          oldForm:
+            input.slackMessage !== undefined ||
+            input.slackInput !== undefined ||
+            input.carriedSources !== undefined,
+          handedOn: true,
+        });
+        const from: InputFrom = {
+          slackMessage:
+            origin === undefined ? input.slackMessage : origin.slackMessage,
+          slackInput:
+            origin === undefined ? input.slackInput : origin.slackInput,
+          carriedSources:
+            origin === undefined ? input.carriedSources : origin.sources,
+          conversationTurnId,
+        };
         // What handed the input on may have ended otherwise since: it then
         // hands nothing on.
         if (await participation.handedOnEnded(tx, from)) {
@@ -1431,7 +1490,8 @@ function summarizeTurn(
     // Its instruction was deleted in Slack: withheld, not erased.
     message: sourceDeletedAt === null ? row.message : "",
     source_deleted_at: sourceDeletedAt?.toISOString() ?? null,
-    channel: row.channel,
+    // One a newer build wrote reads as none.
+    channel: knownSurface(row.channel),
     slack_permalink: row.slackMessage?.permalink ?? null,
     created_by:
       row.actorId === null || creatorName === null
@@ -1913,7 +1973,8 @@ export function createPostgresSessionReader(
         created_by:
           creators.find((creator) => creator.user_id === starterOf(row)) ??
           null,
-        channel: row.channel,
+        // One a newer build wrote reads as none.
+        channel: knownSurface(row.channel),
         slack_permalink: firstTurnOf(row)?.slackMessage?.permalink ?? null,
         revision: row.revision,
         admission_state: row.admissionState,
@@ -2306,6 +2367,13 @@ export function createPostgresSessionReader(
                   : (checkpoint?.transcriptBytes ?? null),
               ),
             start_fresh_available: await startFreshAvailable(tx, sessionId),
+            // A removal begun before the close (taken while it was paused)
+            // may still be running or have run: no keep to promise then.
+            workspace_retained_until:
+              row.workspaceReclaimedAt === null &&
+              row.workspaceReclaimId === null
+                ? (row.workspaceRetainedUntil?.toISOString() ?? null)
+                : null,
             cost_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,

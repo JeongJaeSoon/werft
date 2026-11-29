@@ -270,6 +270,140 @@ describe("이 에이전트로 새 세션", () => {
     });
   });
 
+  test("스킬을 받지 않는 엔진의 릴리스는 선택 스킬을 내지 않고 그 이유를 보이며 스킬 없이 보낸다", async () => {
+    const server = await released();
+    const release = server.detail().active_release;
+    if (!release) throw new Error("no active release");
+    const { api } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      // The release pins the engine; the connection list need not be read.
+      [`GET ${PATH}`]: () =>
+        json(
+          200,
+          withRelease(server.detail(), {
+            runtime_config_snapshot: {
+              ...release.runtime_config_snapshot,
+              runtime: { kind: "codex_app_server", version: "0.167.0" },
+            },
+          }),
+        ),
+      "GET /v1/connections": () => apiError(500, "INTERNAL", "boom"),
+      [`GET ${PATH}/skills`]: () =>
+        json(200, {
+          items: [
+            {
+              name: "notes",
+              scope: "agent",
+              mode: "optional",
+              follows: false,
+              availability: "ok",
+              version: {
+                id: "9a8b7c6d-0000-4000-8000-000000000001",
+                name: "notes",
+                version: 1,
+                digest: "1".repeat(64),
+                source: "upload",
+                git: null,
+                size_bytes: 512,
+                has_scripts: false,
+                review: "approved",
+                registered_by: null,
+                registered_at: "2026-11-21T03:00:00.000Z",
+                reviewed_by: null,
+                reviewed_at: null,
+                archived_at: null,
+                current: true,
+              },
+            },
+          ],
+        }),
+      "POST /v1/sessions": created,
+    });
+    const { user, dialog } = await openDialog();
+    await within(dialog).findByText(
+      "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
+    );
+    expect(within(dialog).queryByRole("switch", { name: "notes 켜기" })).toBe(
+      null,
+    );
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await waitFor(() =>
+      expect(
+        api.calls.find(
+          (call) => call.method === "POST" && call.path === "/v1/sessions",
+        )?.body,
+      ).toEqual({
+        agent_release_id: server.detail().active_release?.id,
+        message: "요약해 줘",
+      }),
+    );
+  });
+
+  test("스킬을 받지 않는 엔진에서 필수 스킬로 거절되면 스위치 대신 그 지정을 빼라고 안내한다", async () => {
+    const server = await released();
+    const release = server.detail().active_release;
+    if (!release) throw new Error("no active release");
+    let engine = "codex_app_server";
+    const { services } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET ${PATH}`]: () =>
+        json(
+          200,
+          withRelease(server.detail(), {
+            runtime_config_snapshot: {
+              ...release.runtime_config_snapshot,
+              runtime: { kind: engine, version: "0.167.0" },
+            },
+          }),
+        ),
+      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
+      "POST /v1/sessions": async () => {
+        // The detail turns back to Claude before the refusal lands.
+        engine = "claude_agent_sdk";
+        await services.queryClient.refetchQueries({ type: "active" });
+        return apiError(
+          409,
+          "UNSUPPORTED_CAPABILITY",
+          "carries skills",
+          false,
+          {
+            reason_code: "feature_unsupported",
+            bundle: "lint",
+          },
+        );
+      },
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await within(dialog).findByText(
+      "이 에이전트의 엔진은 스킬을 받지 않는데 lint 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 lint을(를) 빼야 세션을 시작할 수 있습니다.",
+    );
+  });
+
+  test("스킬 이름 없이 엔진이 스킬을 받지 않는다고 거절되면 지정 안내 대신 일반 안내를 보인다", async () => {
+    const server = await released();
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
+      "POST /v1/sessions": () =>
+        apiError(409, "UNSUPPORTED_CAPABILITY", "no bundles", false, {
+          reason_code: "feature_unsupported",
+          bundle: "",
+        }),
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await within(dialog).findByText(
+      "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 스킬을 끄고 보내세요.",
+    );
+  });
+
   test("켠 뒤 스킬 목록을 다시 읽지 못해도 켠 스킬을 싣는다", async () => {
     const server = await released();
     let failing = false;

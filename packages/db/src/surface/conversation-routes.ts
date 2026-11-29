@@ -104,6 +104,7 @@ async function openTaskThread(
       JOIN session_links sl ON sl.session_id = s.id
         AND sl.role = 'primary'
         AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
+        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}
       WHERE s.id = ${route.sessionId}::uuid
         AND s.workspace_id = ${route.workspaceId}::uuid
         AND s.parent_conversation_id = ${route.conversationId}::uuid

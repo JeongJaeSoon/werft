@@ -1,6 +1,5 @@
 import {
   type CatalogConnection,
-  type CatalogMcpServer,
   type CatalogRepository,
   type CredentialRef,
   credentialRefOf,
@@ -26,7 +25,6 @@ export type SettingsSnapshot = {
    */
   judge_connections: Readonly<Record<string, JudgeProvider>>;
   repositories: Readonly<Record<string, CatalogRepository>>;
-  mcp_servers: Readonly<Record<string, CatalogMcpServer>>;
   /** Rows this read leaves out, each with why; never a value. */
   left_out: ReadonlyArray<{ entry: string; reason: string }>;
   /**
@@ -117,8 +115,6 @@ export function settingsSnapshot(
     connections,
     judge_connections,
     repositories,
-    // The installation catalog MCP is retired: no host reads one.
-    mcp_servers: {},
     left_out,
     unavailable_repositories: unavailable,
     unavailable_connections: unavailableConnections,
@@ -183,7 +179,6 @@ export function settingsView(
     ),
     judge_connections: {},
     repositories,
-    mcp_servers: {},
     left_out: settings.invalid.map((entry) => ({
       entry,
       reason: "does not parse",

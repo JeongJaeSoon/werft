@@ -762,11 +762,11 @@ export function createWorkerGateway(deps: {
   // Issues the credential of a GitHub repository. Absent, a repository
   // whose credential GitHub issues (`github_app`) is refused.
   github?: GitHubGate;
-  // Absent, the remote MCP route is refused: nothing can say whether the
-  // agent's credential is still bound.
+  // Absent, the route of a name neither built in nor a workspace server
+  // is 503: nothing can write the retired catalog server's receipt.
   mcp?: McpEgressStore;
-  // Absent, a workspace server's route is refused; the catalog's and
-  // `github` stay as they are.
+  // Absent, a workspace server's route is refused; the retired catalog
+  // server's and `github` stay as they are.
   workspaceMcp?: {
     store: WorkspaceMcpEgressStore;
     credentialFor: (
@@ -1101,7 +1101,6 @@ export function createWorkerGateway(deps: {
     deps.mcp === undefined
       ? null
       : createMcpEgress({
-          catalog,
           store: deps.mcp,
           ...(deps.onMcpReceiptError === undefined
             ? {}
@@ -2078,6 +2077,9 @@ export function createWorkerGateway(deps: {
         ...(request.capabilities?.workspace_mcp === true
           ? { workspaceMcp: true as const }
           : {}),
+        ...(request.capabilities?.workspace_mcp_wide === true
+          ? { workspaceMcpWide: true as const }
+          : {}),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2132,6 +2134,15 @@ export function createWorkerGateway(deps: {
             503,
             "BACKEND_UNAVAILABLE",
             "The session has workspace MCP servers and this worker does not carry them yet",
+            true,
+          );
+        // Retryable, nothing consumed, as above: the session waits for a
+        // worker that announces `workspace_mcp_wide`.
+        case "workspace_mcp_wide_unsupported":
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The session has more workspace MCP servers than this worker carries yet",
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.
@@ -2413,9 +2424,9 @@ export function createWorkerGateway(deps: {
         purpose: "mcp",
       });
       // A built-in server's name is its own: `werft` and `github` never go
-      // to a workspace server's decision. A workspace server's name never
-      // equals a catalog id in one session (the claim refuses it), so for
-      // any other name the snapshot decides the route.
+      // to a workspace server's decision. For any other name the workspace
+      // snapshot decides the route; a name it does not hold is never
+      // granted (`createMcpEgress`).
       const builtin =
         request.server === WERFT_MCP_SERVER
           ? decideWerftMcp

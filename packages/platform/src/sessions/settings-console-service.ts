@@ -33,6 +33,10 @@ import {
   resolveCredential,
 } from "../catalog/index.ts";
 import { rsaPrivateKey } from "../github/index.ts";
+import {
+  type InstallationHostsCause,
+  installationHostsUnknown,
+} from "../ports/installation-hosts.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 import type {
@@ -74,6 +78,8 @@ export type EndpointNetwork =
         | "unreachable"
         /** A private endpoint, and the installation's own hosts are not known. */
         | "installation_hosts_unavailable";
+      /** Why they are not known, where something says. */
+      cause?: InstallationHostsCause;
     };
 
 const OUTRANKED = () =>
@@ -357,7 +363,7 @@ export function createSettingsConsoleService(deps: {
       if (judged.problem === "installation_hosts_unavailable") {
         throw refused(
           judged.problem,
-          `connections.${id}.endpoint: this installation's own addresses could not be told just now; nothing was saved, try again`,
+          `connections.${id}.endpoint: ${installationHostsUnknown(judged.cause)}; nothing was saved, try again`,
           "BACKEND_UNAVAILABLE",
         );
       }

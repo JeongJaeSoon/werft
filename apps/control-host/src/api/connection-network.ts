@@ -1,5 +1,6 @@
 import {
   type EndpointNetwork,
+  type InstallationHostsCause,
   type OutboundHttp,
   OutboundRefusedError,
 } from "@werft-ai/platform";
@@ -19,16 +20,25 @@ const LOOKUP_TIMEOUT_MS = 10_000;
  * Resolves a new model connection's endpoint and judges every address with
  * `registeredNetwork`. `own` is the installation's hosts as keys; when
  * they cannot be told (null) a private endpoint is not registered, since
- * nothing says it is not one of them.
+ * nothing says it is not one of them. What `own` could not ask for this
+ * call it tells `failed`, and `causeOf` words that as the refusal's cause
+ * where it can; a failure of another call is none of this one's. A public
+ * endpoint is judged without them.
  */
 export function connectionNetworkCheck(
-  own: () => Promise<readonly string[] | null>,
+  own: (watch?: {
+    failed?: (error: unknown) => void;
+  }) => Promise<readonly string[] | null>,
   lookup: Lookup = freshLookup,
+  causeOf: (error: unknown) => InstallationHostsCause | null = () => null,
 ): (endpoint: string) => Promise<EndpointNetwork> {
   return async (endpoint) => {
     const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
+    // What either ask of the hosts could not ask, for this endpoint alone.
+    const thrown: unknown[] = [];
+    const watch = { failed: (error: unknown) => thrown.push(error) };
     // Before the name is looked up, as the proxy refuses it.
-    if (refusedHost(host, new Set((await own()) ?? []))) {
+    if (refusedHost(host, new Set((await own(watch)) ?? []))) {
       return { problem: "address_not_allowed" };
     }
     const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
@@ -50,11 +60,17 @@ export function connectionNetworkCheck(
     if (addresses.length === 0) return { problem: "unreachable" };
     // Asked again after the endpoint's answer: a component that holds an
     // address it answered with and shows in this ask is refused.
-    const hosts = await own();
+    const hosts = await own(watch);
     const known = new Set(hosts ?? []);
     const network = registeredNetwork(host, addresses, known);
     if (network === null) return { problem: "address_not_allowed" };
     if (network === "private" && hosts === null) {
+      for (const error of thrown) {
+        const cause = causeOf(error);
+        if (cause !== null) {
+          return { problem: "installation_hosts_unavailable", cause };
+        }
+      }
       return { problem: "installation_hosts_unavailable" };
     }
     return { network };

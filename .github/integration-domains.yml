@@ -164,6 +164,7 @@ domains:
       - tests/a0-deferred-paths.
       - tests/module-load.
       - tests/module-map.
+      - tests/server-file-read.
       - tests/message-keys.
       - tests/korean-copy.
       - tests/slack-notice-setting-labels.
