@@ -1131,6 +1131,8 @@ describe("module map", () => {
         'await db.execute(sql`UPDATE SESSIONS SET x = 1 WHERE id IN (SELECT id FROM "AGENTS")`);',
       "packages/db/src/limits/upper-alias.ts":
         'await db.execute(sql`SELECT 1 AS ${sql.identifier("AGENTS")}`);',
+      "packages/db/src/limits/quoted-note.ts":
+        "await db.execute(sql`WITH seed AS (SELECT 1 AS \"agent's count\") UPDATE sessions SET title = NULL -- owner's note`);",
       "packages/db/src/limits/dashes.ts":
         "await db.execute(sql`SELECT regexp_replace(title, '--+', '-') FROM sessions`);",
       "packages/db/src/limits/whole.ts": [
@@ -1146,6 +1148,7 @@ describe("module map", () => {
         "packages/db/src/limits/plus.ts -> sessions",
         `packages/db/src/limits/qualified.ts -> ${unknownTable}`,
         "packages/db/src/limits/qualified.ts -> sessions",
+        "packages/db/src/limits/quoted-note.ts -> sessions",
         "packages/db/src/limits/raw-const.ts -> sessions",
         `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
         `packages/db/src/limits/spelled.ts -> ${unknownTable}`,
@@ -1170,6 +1173,7 @@ describe("module map", () => {
         "packages/db/src/limits/plus.ts -> sessions",
         `packages/db/src/limits/qualified.ts -> ${unknownTable}`,
         "packages/db/src/limits/qualified.ts -> sessions",
+        "packages/db/src/limits/quoted-note.ts -> sessions",
         "packages/db/src/limits/raw-const.ts -> sessions",
         `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
         `packages/db/src/limits/spelled.ts -> ${unknownTable}`,

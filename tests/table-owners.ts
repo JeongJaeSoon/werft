@@ -666,8 +666,10 @@ function fileTableTouches(
     // qualified name out around its dot. Postgres folds an unquoted name to
     // lower case and keeps a quoted one as written.
     const sql = text
-      .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, (part) =>
-        part.startsWith("'") ? "''" : " ",
+      .replace(
+        /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g,
+        (part) =>
+          part.startsWith("'") ? "''" : part.startsWith('"') ? part : " ",
       )
       .replace(/"(?:[^"]|"")*"|[^"]+/g, (part) =>
         part.startsWith('"') ? part : part.toLowerCase(),
