@@ -1881,7 +1881,8 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(reads).toBeGreaterThan(near);
       await clockTo(settle, asked + WINDOW_MS + 3_000);
       const stopped = reads;
-      await settle(() => false, 3_000, 5);
+      // Well past the window: a read the end schedules later still falls in.
+      await settle(() => false, 3_000, 15);
       expect<number | null>(reads).toBe(stopped);
       expect(said(recorded("GitHub를 읽지 못함"))).toBe(true);
       expect(said(STOPPED)).toBe(false);
@@ -1939,7 +1940,8 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(said(STOPPED)).toBe(true);
       expect(said(UNANSWERED)).toBe(false);
       const stopped = reads;
-      await settle(() => false, 3_000, 5);
+      // Well past the window: a read the end schedules later still falls in.
+      await settle(() => false, 3_000, 15);
       expect(reads).toBe(stopped);
     });
   });
@@ -2225,7 +2227,8 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(said(STOPPED)).toBe(true);
       expect(reads).toBeGreaterThan(2);
       const stopped = reads;
-      await settle(() => false, 3_000, 5);
+      // Well past the window: a read the end schedules later still falls in.
+      await settle(() => false, 3_000, 15);
       expect(reads).toBe(stopped);
     });
   });
