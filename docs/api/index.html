@@ -14872,6 +14872,7 @@
               "remove_skill_repository",
               "update_skill_repository_ref",
               "set_skill_repository_switch",
+              "acknowledge_skill_repository_notice",
               "create_login_provider",
               "update_login_provider",
               "refresh_login_provider_discovery",
@@ -36032,6 +36033,12 @@
                 "maximum": 9007199254740991,
                 "description": "Skill directories the last listing found."
               },
+              "attention_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+              },
               "created_by": {
                 "type": "string",
                 "format": "uuid",
@@ -36081,6 +36088,7 @@
               "last_commit",
               "last_sync",
               "skill_count",
+              "attention_count",
               "created_by",
               "created_at",
               "removed_by",
@@ -36200,6 +36208,156 @@
                     }
                   ],
                   "description": "The skill's current version; null while it has none, and for a directory that holds no skill of the workspace."
+                },
+                "notice": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the last version it spans became the current one."
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false,
+                          "description": "The approved version the change is measured from. A notice not yet acknowledged when a later version passes takes that version as its `to` and keeps its `from`."
+                        },
+                        "to": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more."
+                        },
+                        "compare_url": {
+                          "description": "GitHub's comparison of the two commits; null when either is unknown or they are the same.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acknowledged_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "acknowledged_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "from",
+                        "to",
+                        "findings",
+                        "compare_url",
+                        "acknowledged_at",
+                        "acknowledged_by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was."
                 },
                 "last_check": {
                   "anyOf": [
@@ -36450,6 +36608,7 @@
                 "present",
                 "enabled",
                 "current_version_id",
+                "notice",
                 "last_check",
                 "tree_sha",
                 "file_count",
@@ -36654,6 +36813,12 @@
                   "maximum": 9007199254740991,
                   "description": "Skill directories the last listing found."
                 },
+                "attention_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+                },
                 "created_by": {
                   "type": "string",
                   "format": "uuid",
@@ -36703,6 +36868,7 @@
                 "last_commit",
                 "last_sync",
                 "skill_count",
+                "attention_count",
                 "created_by",
                 "created_at",
                 "removed_by",
@@ -36887,6 +37053,12 @@
                 "maximum": 9007199254740991,
                 "description": "Skill directories the last listing found."
               },
+              "attention_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+              },
               "created_by": {
                 "type": "string",
                 "format": "uuid",
@@ -36936,6 +37108,7 @@
               "last_commit",
               "last_sync",
               "skill_count",
+              "attention_count",
               "created_by",
               "created_at",
               "removed_by",
@@ -37055,6 +37228,156 @@
                     }
                   ],
                   "description": "The skill's current version; null while it has none, and for a directory that holds no skill of the workspace."
+                },
+                "notice": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the last version it spans became the current one."
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false,
+                          "description": "The approved version the change is measured from. A notice not yet acknowledged when a later version passes takes that version as its `to` and keeps its `from`."
+                        },
+                        "to": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more."
+                        },
+                        "compare_url": {
+                          "description": "GitHub's comparison of the two commits; null when either is unknown or they are the same.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acknowledged_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "acknowledged_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "from",
+                        "to",
+                        "findings",
+                        "compare_url",
+                        "acknowledged_at",
+                        "acknowledged_by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was."
                 },
                 "last_check": {
                   "anyOf": [
@@ -37305,6 +37628,7 @@
                 "present",
                 "enabled",
                 "current_version_id",
+                "notice",
                 "last_check",
                 "tree_sha",
                 "file_count",
@@ -37492,6 +37816,12 @@
                 "maximum": 9007199254740991,
                 "description": "Skill directories the last listing found."
               },
+              "attention_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+              },
               "created_by": {
                 "type": "string",
                 "format": "uuid",
@@ -37541,6 +37871,7 @@
               "last_commit",
               "last_sync",
               "skill_count",
+              "attention_count",
               "created_by",
               "created_at",
               "removed_by",
@@ -37738,6 +38069,12 @@
                 "maximum": 9007199254740991,
                 "description": "Skill directories the last listing found."
               },
+              "attention_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+              },
               "created_by": {
                 "type": "string",
                 "format": "uuid",
@@ -37787,6 +38124,7 @@
               "last_commit",
               "last_sync",
               "skill_count",
+              "attention_count",
               "created_by",
               "created_at",
               "removed_by",
@@ -37906,6 +38244,156 @@
                     }
                   ],
                   "description": "The skill's current version; null while it has none, and for a directory that holds no skill of the workspace."
+                },
+                "notice": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the last version it spans became the current one."
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false,
+                          "description": "The approved version the change is measured from. A notice not yet acknowledged when a later version passes takes that version as its `to` and keeps its `from`."
+                        },
+                        "to": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more."
+                        },
+                        "compare_url": {
+                          "description": "GitHub's comparison of the two commits; null when either is unknown or they are the same.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acknowledged_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "acknowledged_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "from",
+                        "to",
+                        "findings",
+                        "compare_url",
+                        "acknowledged_at",
+                        "acknowledged_by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was."
                 },
                 "last_check": {
                   "anyOf": [
@@ -38156,6 +38644,7 @@
                 "present",
                 "enabled",
                 "current_version_id",
+                "notice",
                 "last_check",
                 "tree_sha",
                 "file_count",
@@ -38368,6 +38857,12 @@
                 "maximum": 9007199254740991,
                 "description": "Skill directories the last listing found."
               },
+              "attention_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+              },
               "created_by": {
                 "type": "string",
                 "format": "uuid",
@@ -38417,6 +38912,7 @@
               "last_commit",
               "last_sync",
               "skill_count",
+              "attention_count",
               "created_by",
               "created_at",
               "removed_by",
@@ -38536,6 +39032,156 @@
                     }
                   ],
                   "description": "The skill's current version; null while it has none, and for a directory that holds no skill of the workspace."
+                },
+                "notice": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the last version it spans became the current one."
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false,
+                          "description": "The approved version the change is measured from. A notice not yet acknowledged when a later version passes takes that version as its `to` and keeps its `from`."
+                        },
+                        "to": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more."
+                        },
+                        "compare_url": {
+                          "description": "GitHub's comparison of the two commits; null when either is unknown or they are the same.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acknowledged_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "acknowledged_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "from",
+                        "to",
+                        "findings",
+                        "compare_url",
+                        "acknowledged_at",
+                        "acknowledged_by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was."
                 },
                 "last_check": {
                   "anyOf": [
@@ -38786,6 +39432,7 @@
                 "present",
                 "enabled",
                 "current_version_id",
+                "notice",
                 "last_check",
                 "tree_sha",
                 "file_count",
@@ -39016,6 +39663,12 @@
                 "maximum": 9007199254740991,
                 "description": "Skill directories the last listing found."
               },
+              "attention_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+              },
               "created_by": {
                 "type": "string",
                 "format": "uuid",
@@ -39065,6 +39718,7 @@
               "last_commit",
               "last_sync",
               "skill_count",
+              "attention_count",
               "created_by",
               "created_at",
               "removed_by",
@@ -39184,6 +39838,156 @@
                     }
                   ],
                   "description": "The skill's current version; null while it has none, and for a directory that holds no skill of the workspace."
+                },
+                "notice": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the last version it spans became the current one."
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false,
+                          "description": "The approved version the change is measured from. A notice not yet acknowledged when a later version passes takes that version as its `to` and keeps its `from`."
+                        },
+                        "to": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more."
+                        },
+                        "compare_url": {
+                          "description": "GitHub's comparison of the two commits; null when either is unknown or they are the same.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acknowledged_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "acknowledged_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "from",
+                        "to",
+                        "findings",
+                        "compare_url",
+                        "acknowledged_at",
+                        "acknowledged_by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was."
                 },
                 "last_check": {
                   "anyOf": [
@@ -39434,6 +40238,7 @@
                 "present",
                 "enabled",
                 "current_version_id",
+                "notice",
                 "last_check",
                 "tree_sha",
                 "file_count",
@@ -39481,6 +40286,854 @@
           "check"
         ],
         "additionalProperties": false
+      },
+      "AcknowledgeSkillRepositoryNoticeRequest": {
+        "type": "object",
+        "properties": {
+          "version_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The notice's `to.version_id` as it was read: a notice that has since moved on to a later version is not acknowledged."
+          }
+        },
+        "required": [
+          "version_id"
+        ],
+        "additionalProperties": false
+      },
+      "AcknowledgeSkillRepositoryNoticeResponse": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "repository_id": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "repository": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "public"
+                ]
+              },
+              "connection_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "installation_id": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "owner_id": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The owning GitHub account's id when it was registered."
+              },
+              "license": {
+                "description": "The repository's license as GitHub names it (an SPDX id) at the last listing; null when GitHub names none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "removed"
+                ],
+                "description": "`removed`: its skills are withdrawn. Registering the same repository again brings the row back."
+              },
+              "last_commit": {
+                "description": "The commit of the listing shown.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_sync": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "trigger": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "register",
+                              "manual",
+                              "ref",
+                              "daily",
+                              "enable"
+                            ]
+                          },
+                          "user_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "user_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "commit": {
+                        "description": "The commit the ref named; null when it was not resolved.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "result": {
+                        "type": "string",
+                        "enum": [
+                          "listed",
+                          "github_unavailable",
+                          "source_missing",
+                          "rejected",
+                          "owner_changed"
+                        ]
+                      },
+                      "issues": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "code",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "Why the listing was refused; empty otherwise."
+                      }
+                    },
+                    "required": [
+                      "at",
+                      "trigger",
+                      "commit",
+                      "result",
+                      "issues"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "skill_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skill directories the last listing found."
+              },
+              "attention_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back, or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not."
+              },
+              "created_by": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "removed_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "removed_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "repository_id",
+              "repository",
+              "ref",
+              "access",
+              "connection_id",
+              "installation_id",
+              "owner_id",
+              "license",
+              "state",
+              "last_commit",
+              "last_sync",
+              "skill_count",
+              "attention_count",
+              "created_by",
+              "created_at",
+              "removed_by",
+              "removed_at"
+            ],
+            "additionalProperties": false
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The directory holding `SKILL.md`; empty for the root."
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The `SKILL.md` frontmatter `name`; null when it could not be read."
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "license": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "off",
+                    "unavailable",
+                    "conflict",
+                    "checking",
+                    "on",
+                    "failed"
+                  ]
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on."
+                },
+                "name_owner": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "upload",
+                        "github"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The source of the workspace skill that holds this name; null when none does."
+                },
+                "name_shared": {
+                  "type": "boolean",
+                  "description": "Another listed directory, in this or another registered repository, reads the same name."
+                },
+                "present": {
+                  "type": "boolean",
+                  "description": "False once the directory is gone from the repository."
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given."
+                },
+                "current_version_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The skill's current version; null while it has none, and for a directory that holds no skill of the workspace."
+                },
+                "notice": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "description": "When the last version it spans became the current one."
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false,
+                          "description": "The approved version the change is measured from. A notice not yet acknowledged when a later version passes takes that version as its `to` and keeps its `from`."
+                        },
+                        "to": {
+                          "type": "object",
+                          "properties": {
+                            "version_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "commit": {
+                              "description": "The commit the version was read at.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "version_id",
+                            "version",
+                            "commit"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more."
+                        },
+                        "compare_url": {
+                          "description": "GitHub's comparison of the two commits; null when either is unknown or they are the same.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acknowledged_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "acknowledged_by": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "from",
+                        "to",
+                        "findings",
+                        "compare_url",
+                        "acknowledged_at",
+                        "acknowledged_by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was."
+                },
+                "last_check": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "trigger": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "register",
+                                "manual",
+                                "ref",
+                                "daily",
+                                "enable"
+                              ]
+                            },
+                            "user_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "user_id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "commit": {
+                          "description": "The commit the content was read at; null when none was.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "result": {
+                          "type": "string",
+                          "enum": [
+                            "passed",
+                            "blocked",
+                            "rejected",
+                            "source_missing",
+                            "github_unavailable",
+                            "gate_unavailable",
+                            "withheld",
+                            "baseline_changed",
+                            "name_conflict"
+                          ]
+                        },
+                        "version_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version the content is, when it is one (`passed`, `withheld`); null otherwise."
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Why the checker refused the tree; empty unless `rejected`."
+                        },
+                        "blocks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The rules that refused the content; empty unless `blocked`."
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What the gate found and let through, in what changed since the approved version before it."
+                        },
+                        "notices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rule": {
+                                "type": "string",
+                                "description": "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more."
+                              },
+                              "paths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 stored-tree paths the rule matched."
+                              },
+                              "samples": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret."
+                              }
+                            },
+                            "required": [
+                              "rule",
+                              "paths",
+                              "samples"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "trigger",
+                        "commit",
+                        "result",
+                        "version_id",
+                        "issues",
+                        "blocks",
+                        "warnings",
+                        "notices"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays."
+                },
+                "tree_sha": {
+                  "type": "string"
+                },
+                "file_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "size_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "has_scripts": {
+                  "type": "boolean",
+                  "description": "A file with an execute bit or without a document extension, as the tree names them."
+                }
+              },
+              "required": [
+                "id",
+                "path",
+                "name",
+                "description",
+                "license",
+                "status",
+                "issues",
+                "name_owner",
+                "name_shared",
+                "present",
+                "enabled",
+                "current_version_id",
+                "notice",
+                "last_check",
+                "tree_sha",
+                "file_count",
+                "size_bytes",
+                "has_scripts"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every skill directory listed, by path."
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the notice already was acknowledged."
+          }
+        },
+        "required": [
+          "repository",
+          "skills",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "SkillRepositoryUsage": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Agents not archived with the skill attached as `required` or `optional`; `forbidden` uses nothing."
+          },
+          "sessions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Sessions not ended (`failed`, `stopped`) that started with a version of the skill. They keep that version to their end, whatever happens to the repository."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "skill_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "agents": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Agents not archived with the skill attached as `required` or `optional`; `forbidden` uses nothing."
+                },
+                "sessions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Sessions not ended (`failed`, `stopped`) that started with a version of the skill. They keep that version to their end, whatever happens to the repository."
+                }
+              },
+              "required": [
+                "skill_id",
+                "agents",
+                "sessions"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every listed directory, by path. The totals above count an agent or a session once, however many of the repository's skills it has."
+          }
+        },
+        "required": [
+          "agents",
+          "sessions",
+          "skills"
+        ],
+        "additionalProperties": false,
+        "description": "Who uses the repository's skills now: what removing it, or switching a skill off, takes from them."
       },
       "CheckSkillResponse": {
         "type": "object",
@@ -95125,6 +96778,7 @@
                         "issues": []
                       },
                       "skill_count": 1,
+                      "attention_count": 0,
                       "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                       "created_at": "2026-11-28T09:00:00.000Z",
                       "removed_by": null,
@@ -95325,6 +96979,7 @@
                       "issues": []
                     },
                     "skill_count": 1,
+                    "attention_count": 0,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-11-28T09:00:00.000Z",
                     "removed_by": null,
@@ -95344,6 +96999,7 @@
                       "present": true,
                       "enabled": false,
                       "current_version_id": null,
+                      "notice": null,
                       "last_check": null,
                       "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                       "file_count": 3,
@@ -95673,6 +97329,7 @@
                       "issues": []
                     },
                     "skill_count": 1,
+                    "attention_count": 0,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-11-28T09:00:00.000Z",
                     "removed_by": null,
@@ -95692,6 +97349,7 @@
                       "present": true,
                       "enabled": false,
                       "current_version_id": null,
+                      "notice": null,
                       "last_check": null,
                       "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                       "file_count": 3,
@@ -95925,6 +97583,7 @@
                       "issues": []
                     },
                     "skill_count": 1,
+                    "attention_count": 0,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-11-28T09:00:00.000Z",
                     "removed_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -96195,6 +97854,7 @@
                       "issues": []
                     },
                     "skill_count": 1,
+                    "attention_count": 0,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-11-28T09:00:00.000Z",
                     "removed_by": null,
@@ -96214,6 +97874,7 @@
                       "present": true,
                       "enabled": false,
                       "current_version_id": null,
+                      "notice": null,
                       "last_check": null,
                       "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                       "file_count": 3,
@@ -96532,6 +98193,7 @@
                       "issues": []
                     },
                     "skill_count": 1,
+                    "attention_count": 0,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-11-28T09:00:00.000Z",
                     "removed_by": null,
@@ -96551,6 +98213,7 @@
                       "present": true,
                       "enabled": false,
                       "current_version_id": null,
+                      "notice": null,
                       "last_check": null,
                       "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                       "file_count": 3,
@@ -96952,6 +98615,7 @@
                       "issues": []
                     },
                     "skill_count": 1,
+                    "attention_count": 0,
                     "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-11-28T09:00:00.000Z",
                     "removed_by": null,
@@ -96971,6 +98635,7 @@
                       "present": true,
                       "enabled": true,
                       "current_version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
+                      "notice": null,
                       "last_check": {
                         "at": "2026-11-28T09:05:00.000Z",
                         "trigger": {
@@ -97223,6 +98888,594 @@
           },
           "503": {
             "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if the switch is still not as wanted.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge": {
+      "post": {
+        "operationId": "acknowledgeSkillRepositoryNotice",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Acknowledge a repository skill's update notice",
+        "description": "Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. An update the gate passed is already the skill's current version; its `notice` says what it changed that a manager should know, and acknowledging approves nothing. Send the notice's `to.version_id` as it was read: a notice that has spanned on to a later version since answers 409 `REVISION_CONFLICT` `notice_changed`, so read it again. One acknowledgement covers every version the notice spans. The repository's `attention_count` drops by one unless the skill also has a held-back update or no version. Refused with 400 `no_notice` for a skill without one and `repository_removed`. Writes an `acknowledge_skill_repository_notice` receipt with the versions and commits the notice spans (`range`, for example `v3...v5`) and its rules; a notice already acknowledged answers `receipt_id: null`. An `Idempotency-Key` is not read.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The skill repository's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "description": "The listed skill directory's id, as the repository's `skills` give it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeSkillRepositoryNoticeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The repository and its skills, the notice acknowledged.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "repository": {
+                    "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
+                    "repository_id": 123456789,
+                    "repository": "acme/skills",
+                    "ref": "main",
+                    "access": "public",
+                    "connection_id": "019a0000-0000-7000-8000-0000000000b1",
+                    "installation_id": 4242,
+                    "owner_id": 9919,
+                    "license": "Apache-2.0",
+                    "state": "active",
+                    "last_commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                    "last_sync": {
+                      "at": "2026-11-28T09:00:00.000Z",
+                      "trigger": {
+                        "kind": "register",
+                        "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                      },
+                      "commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                      "result": "listed",
+                      "issues": []
+                    },
+                    "skill_count": 1,
+                    "attention_count": 0,
+                    "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                    "created_at": "2026-11-28T09:00:00.000Z",
+                    "removed_by": null,
+                    "removed_at": null
+                  },
+                  "skills": [
+                    {
+                      "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
+                      "path": "skills/release-notes",
+                      "name": "release-notes",
+                      "description": "Drafts release notes from merged pull requests.",
+                      "license": "Apache-2.0",
+                      "status": "off",
+                      "issues": [],
+                      "name_owner": null,
+                      "name_shared": false,
+                      "present": true,
+                      "enabled": false,
+                      "current_version_id": null,
+                      "notice": null,
+                      "last_check": null,
+                      "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                      "file_count": 3,
+                      "size_bytes": 4096,
+                      "has_scripts": false
+                    }
+                  ],
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AcknowledgeSkillRepositoryNoticeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent: the notice spans to another version than `version_id` (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/skill-repositories/{id}/usage": {
+      "get": {
+        "operationId": "getSkillRepositoryUsage",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Who uses a skill repository's skills",
+        "description": "The agents and the sessions not ended that use the repository's skills now, in total and for each listed directory: what removing the repository, or switching a skill off, takes from them. An agent counts where a skill is attached to it as `required` or `optional` and it is not archived. A session counts where it started with a version of the skill and has not ended; it keeps that version to its end. The totals count an agent or a session once, however many of the repository's skills it has. A removed repository answers too. Owners and admins read it.\n\n**Auth:** cookie session only; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The skill repository's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Who uses the repository's skills.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "agents": 2,
+                  "sessions": 1,
+                  "skills": [
+                    {
+                      "skill_id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
+                      "agents": 2,
+                      "sessions": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SkillRepositoryUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"

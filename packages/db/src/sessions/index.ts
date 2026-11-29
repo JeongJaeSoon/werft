@@ -5,6 +5,7 @@ export { CLOSE, openDrainReceipt } from "./drain.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
+export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {
   actionableNow,

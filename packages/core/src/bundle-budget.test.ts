@@ -66,9 +66,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // ./schemas 213 bytes over 159, so it moves to 160. The skill
   // repository's switch and its check results, on top of that, put
   // ./schemas 169 bytes over 160 and ./forms 630 bytes over 157, so they
-  // move to 161 and 158.
-  "./schemas": 161 * 1024,
-  "./forms": 158 * 1024,
+  // move to 161 and 158. A repository skill's update notice, its
+  // acknowledgement and who uses the repository's skills put ./schemas 20
+  // bytes over 161 and ./forms 426 bytes over 158, so they move to 162 and
+  // 159.
+  "./schemas": 162 * 1024,
+  "./forms": 159 * 1024,
 };
 
 test("every entry has a budget", () => {

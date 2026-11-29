@@ -52,7 +52,14 @@ import {
   lockedSource,
   recordCheckInTx,
 } from "../skills/skill-git-sources.ts";
-import { SWITCH_OFF, skillCheckJson } from "../skills/skill-repositories.ts";
+import {
+  mergeFindings,
+  noticeJson,
+  noticeOf,
+  noticePoint,
+  SWITCH_OFF,
+  skillCheckJson,
+} from "../skills/skill-repositories.ts";
 
 type Row = typeof extensionBundles.$inferSelect;
 
@@ -400,6 +407,42 @@ async function registerRepositoryVersion(
       })
       .where(eq(skillRepositorySkills.id, skill.id));
 
+  /**
+   * What an update the gate passed changed, for a manager to acknowledge.
+   * The gate runs only on content no version holds yet, or on one still
+   * waiting, so a version raises its notice once; going back to one that
+   * already was raises none. One not yet acknowledged spans on to this
+   * version; an acknowledged one gives way.
+   */
+  const raiseNotice = async (to: Row) => {
+    const gate = basis.gate;
+    if (gate === null || gate.baselineId === null) return;
+    const findings = mergeFindings(gate.warnings, gate.notices);
+    if (findings.length === 0) return;
+    const [from] = await tx
+      .select()
+      .from(extensionBundles)
+      .where(eq(extensionBundles.id, gate.baselineId))
+      .limit(1);
+    if (!from) return;
+    const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
+    const kept = open !== null && open.acknowledgedAt === null ? open : null;
+    await tx
+      .update(skillRepositorySkills)
+      .set({
+        notice: noticeJson({
+          at: git.checkedAt,
+          from: kept?.from ?? noticePoint(from),
+          to: noticePoint(to),
+          findings: mergeFindings(kept?.findings ?? [], findings),
+        }),
+        acknowledgedAt: null,
+        acknowledgedBy: null,
+        updatedAt: DB_NOW,
+      })
+      .where(eq(skillRepositorySkills.id, skill.id));
+  };
+
   // The name is this directory's when its source row says so, and free when
   // nothing of the workspace carries it. Anything else is another skill's:
   // an upload, a GitHub skill, another repository's or directory's.
@@ -572,6 +615,7 @@ async function registerRepositoryVersion(
       return { outcome: "baseline_changed" };
     }
     const bundle = await promote(existing, existing.review);
+    await raiseNotice(bundle);
     await checked("passed", existing.id);
     await sourceChecked("unchanged", existing.id);
     return { outcome: "already_registered", bundle: bundleOf(bundle) };
@@ -659,6 +703,7 @@ async function registerRepositoryVersion(
     },
   });
   const bundle = await promote(inserted, null);
+  await raiseNotice(bundle);
   await checked("passed", inserted.id);
   await sourceChecked("created", inserted.id);
   return {

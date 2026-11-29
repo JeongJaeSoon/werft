@@ -147,6 +147,8 @@ import {
   putGitHubUserLinkAppResponseSchema,
   putSkillRepositoryRefResponseSchema,
   putSkillRepositorySkillSwitchResponseSchema,
+  acknowledgeSkillRepositoryNoticeResponseSchema,
+  skillRepositoryUsageSchema,
   putSlackBindingResponseSchema,
   putSlackConfigTokenResponseSchema,
   putSlackSecretResponseSchema,
@@ -486,6 +488,9 @@ export const responseSchemas = {
     putSkillRepositoryRefResponseSchema,
   "PUT /v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch":
     putSkillRepositorySkillSwitchResponseSchema,
+  "POST /v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge":
+    acknowledgeSkillRepositoryNoticeResponseSchema,
+  "GET /v1/workspace/skill-repositories/{id}/usage": skillRepositoryUsageSchema,
   "POST /v1/workspace/skills/{name}/revert": revertSkillResponseSchema,
   "GET /v1/workspace/skills/versions/{id}/files": skillVersionFilesSchema,
   "POST /v1/workspace/skills/versions/{id}/review":
