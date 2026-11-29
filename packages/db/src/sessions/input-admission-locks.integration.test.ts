@@ -104,10 +104,17 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
       s.bindingId,
     ]);
 
-  /** Resolves once `count` backends wait on a lock `pid` holds. */
-  async function waiting(pid: number, count: number) {
+  /**
+   * Resolves once every one of `writes` waits on a lock `pid` holds; one
+   * that ended first never waited, and is said at once.
+   */
+  async function waiting(pid: number, writes: { settled(): boolean }[]) {
+    const count = writes.length;
     const until = Date.now() + 10_000;
     while (Date.now() < until) {
+      if (writes.some((write) => write.settled())) {
+        throw new Error(`a write ended before it waited on ${pid}`);
+      }
       const [row] = rowsOf<{ n: number }>(
         await db.execute(sql`
           SELECT count(*)::int AS n FROM pg_stat_activity
@@ -176,7 +183,7 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
           ),
         ),
       );
-      await waiting(pid, 2);
+      await waiting(pid, accepting);
       await client.query("COMMIT");
       const results = await Promise.all(accepting.map((write) => write.result));
       expect(results.map((result) => result.outcome).sort()).toEqual([

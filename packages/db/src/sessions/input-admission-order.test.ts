@@ -113,7 +113,7 @@ const turnOn = (s: Stage) =>
     .set({ mode: "on", emergencyStoppedAt: null, emergencyStopReason: null })
     .where(eq(surfaceBindings.id, s.bindingId));
 
-/** How many rows there are in the tables an acceptance writes. */
+/** How many rows these tables hold, each written by an acceptance. */
 async function written() {
   const [row] = rowsOf<Record<string, number>>(
     await db.execute(sql`
@@ -353,7 +353,7 @@ describe("a new session from Slack: a request sent again", () => {
 });
 
 describe("an input to a Slack session: the order of its refusals", () => {
-  test("a session stopped for a deleted source says so before an emergency stop, the stop before its admission; a deleted message before a full installation; each writes nothing", async () => {
+  test("a session stopped for a deleted source says so before an emergency stop, the stop before its admission; a deleted message after a stop and a held checkpoint, before a full installation; each leaves the session as it was", async () => {
     const s = await stage();
     const sessionId = await created(s);
     const before = await written();
@@ -372,35 +372,44 @@ describe("an input to a Slack session: the order of its refusals", () => {
     });
     expect(await stored(sessionId)).toEqual(untouched);
 
+    // On the session as it runs, the reply's own deleted message is said
+    // after a stop of its channel, and after a checkpoint that holds work.
     await stopChannel(s);
-    await db
-      .update(sessions)
-      .set({ admissionState: "paused" })
-      .where(eq(sessions.id, sessionId));
+    expect(await append(s, sessionId)).toEqual({
+      outcome: "emergency_stopped",
+    });
+    await turnOn(s);
+    const set = (values: Partial<typeof sessions.$inferInsert>) =>
+      db.update(sessions).set(values).where(eq(sessions.id, sessionId));
+    await set({ checkpointPendingReason: "a reason no build knows" });
+    expect(await append(s, sessionId)).toEqual({
+      outcome: "checkpoint_unavailable",
+      reason: "a reason no build knows",
+    });
+    await set({ checkpointPendingReason: null });
+    expect(await stored(sessionId)).toEqual(untouched);
+
+    await stopChannel(s);
+    await set({ admissionState: "paused" });
     const paused = await stored(sessionId);
     expect(await append(s, sessionId, third)).toEqual({
       outcome: "emergency_stopped",
     });
-    // The stop is said before the reply's own deleted message is.
-    expect(await append(s, sessionId)).toEqual({
-      outcome: "emergency_stopped",
-    });
-    expect(await stored(sessionId)).toEqual(paused);
     await turnOn(s);
     expect(await append(s, sessionId, third)).toEqual({
       outcome: "rejected",
       admissionState: "paused",
     });
+    expect(await stored(sessionId)).toEqual(paused);
 
     await stopChannel(s);
-    await db
-      .update(sessions)
-      .set({ sourceDeletedAt: new Date() })
-      .where(eq(sessions.id, sessionId));
+    await set({ sourceDeletedAt: new Date() });
+    const stopped = await stored(sessionId);
     expect(await append(s, sessionId, third)).toEqual({
       outcome: "source_deleted",
       sessionStopped: true,
     });
+    expect(await stored(sessionId)).toEqual(stopped);
     expect(await written()).toEqual(before);
   });
 
@@ -462,7 +471,7 @@ describe("a reply the thread-reply rule judged", () => {
         SELECT j.grade, j.refs, j.rule_decision, j.rule_reason,
           j.work_session_id::text AS work_session_id, i.slack_ts AS input_ts
         FROM conversation_judgments j
-        JOIN conversation_inputs i ON i.id = j.input_id`),
+        LEFT JOIN conversation_inputs i ON i.id = j.input_id`),
     );
 
   test("with the agent's conversation switch off is taken as any reply, and leaves no judgment", async () => {
@@ -626,6 +635,7 @@ describe("an input a conversation turn hands to a session: its key space", () =>
     const s = await stage();
     const sessionId = await created(s);
     const before = await written();
+    const untouched = await stored(sessionId);
     await deleteAt(s, THIRD);
     const turnId = randomUUID();
     expect(
@@ -636,6 +646,7 @@ describe("an input a conversation turn hands to a session: its key space", () =>
       ),
     ).toEqual({ outcome: "source_deleted" });
     expect(await written()).toEqual(before);
+    expect(await stored(sessionId)).toEqual(untouched);
   });
 });
 
