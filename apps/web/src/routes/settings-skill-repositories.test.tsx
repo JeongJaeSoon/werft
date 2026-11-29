@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { environmentManager } from "@tanstack/react-query";
 import type {
   SkillRepositoryDetail,
@@ -924,11 +924,7 @@ describe("스킬 스위치", () => {
   test("켠 뒤 검사가 밀리면 끝날 때까지 다시 읽는다", async () => {
     let skills = [skill(1, "pdf")];
     let readsAfterOn: number | null = null;
-    // See settings-skills.test.tsx: the interval needs Query's browser answer.
-    const server = environmentManager.isServer();
-    environmentManager.setIsServer(() => false);
-    jest.useFakeTimers();
-    try {
+    await polling(async (settle) => {
       renderAt(PAGE, {
         ...asOwner,
         [`GET ${ONE}`]: () => {
@@ -946,12 +942,6 @@ describe("스킬 스위치", () => {
           });
         },
       });
-      const settle = async (until: () => boolean) => {
-        for (let step = 0; step < 200 && !until(); step++)
-          await act(async () => {
-            jest.advanceTimersByTime(50);
-          });
-      };
       const control = () => screen.queryByRole("switch", { name: "pdf" });
       await settle(() => control() !== null);
       fireEvent.click(control() as HTMLElement);
@@ -973,20 +963,14 @@ describe("스킬 스위치", () => {
       // Nothing is left to wait for, so the reads stop.
       await settle(() => false);
       expect<number | null>(readsAfterOn).toBe(3);
-    } finally {
-      jest.useRealTimers();
-      environmentManager.setIsServer(() => server);
-    }
+    });
   });
 });
 
 describe("검사 중에 연 화면", () => {
   test("검사 중인 스킬이 있는 화면을 열면 누르지 않아도 끝날 때까지 다시 읽는다", async () => {
     let reads = 0;
-    const server = environmentManager.isServer();
-    environmentManager.setIsServer(() => false);
-    jest.useFakeTimers();
-    try {
+    await polling(async (settle) => {
       renderAt(PAGE, {
         ...asOwner,
         [`GET ${ONE}`]: () =>
@@ -999,12 +983,6 @@ describe("검사 중에 연 화면", () => {
             ]),
           ),
       });
-      const settle = async (until: () => boolean) => {
-        for (let step = 0; step < 200 && !until(); step++)
-          await act(async () => {
-            jest.advanceTimersByTime(50);
-          });
-      };
       const row = () =>
         screen.queryByRole("switch", { name: "pdf" })?.closest("[role=row]")
           ?.textContent ?? "";
@@ -1014,10 +992,7 @@ describe("검사 중에 연 화면", () => {
       expect(row()).toContain("유효");
       await settle(() => false);
       expect(reads).toBe(2);
-    } finally {
-      jest.useRealTimers();
-      environmentManager.setIsServer(() => server);
-    }
+    });
   });
 
   test("늦게 끝난 검사가 살펴볼 스킬 수를 바꾸면 메뉴의 수도 다시 읽는다", async () => {
@@ -1332,6 +1307,26 @@ describe("저장소 제거", () => {
 // See settings-skills.test.tsx: the interval needs Query's browser answer.
 // The clock is the whole process's: a test moves it no further than it has
 // to, a little past the two-minute window at most.
+const WINDOW_MS = 2 * 60_000;
+
+/**
+ * The polling run of the test now running. A test that runs out of time is
+ * failed while its body runs on; that body must not move or give back the
+ * clock under the next test. The hook takes the clock back, and the body
+ * stops at its next step.
+ */
+let polled: { stale: boolean } | null = null;
+let serverBefore = false;
+const parked = new Promise<never>(() => {});
+
+afterEach(() => {
+  if (polled === null) return;
+  polled.stale = true;
+  polled = null;
+  jest.useRealTimers();
+  environmentManager.setIsServer(() => serverBefore);
+});
+
 async function polling(
   run: (
     settle: (
@@ -1341,19 +1336,27 @@ async function polling(
     ) => Promise<void>,
   ) => Promise<void>,
 ) {
-  const server = environmentManager.isServer();
+  const own = { stale: false };
+  polled = own;
+  serverBefore = environmentManager.isServer();
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
   try {
-    await run(async (until, stepMs = 50, steps = 200) => {
-      for (let step = 0; step < steps && !until(); step++)
+    await run(async (until, stepMs = 250, steps = 40) => {
+      for (let step = 0; step < steps && !until(); step++) {
+        if (own.stale) return parked;
         await act(async () => {
           jest.advanceTimersByTime(stepMs);
         });
+      }
+      if (own.stale) return parked;
     });
   } finally {
-    jest.useRealTimers();
-    environmentManager.setIsServer(() => server);
+    if (polled === own) {
+      polled = null;
+      jest.useRealTimers();
+      environmentManager.setIsServer(() => serverBefore);
+    }
   }
 }
 
@@ -1847,9 +1850,11 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(said(recorded("GitHub를 읽지 못함"))).toBe(true);
       // Whose check wrote it the API does not say: the page reads on to the
       // end of its time, then stops with the last one it read.
-      await settle(() => false, 3_000, 45);
+      const before = reads ?? 0;
+      await settle(() => false, 3_000, 5);
+      expect(reads).toBeGreaterThanOrEqual(before + 4);
+      await settle(() => false, WINDOW_MS, 1);
       const stopped = reads;
-      expect(stopped).toBeGreaterThan(4);
       await settle(() => false, 3_000, 5);
       expect<number | null>(reads).toBe(stopped);
       expect(said(recorded("GitHub를 읽지 못함"))).toBe(true);
@@ -1901,7 +1906,7 @@ describe("밀리거나 답이 없는 확인", () => {
       await settle(() => checkNow() !== null);
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
-      await settle(() => said(STOPPED), 3_000, 45);
+      await settle(() => said(STOPPED), WINDOW_MS, 2);
       expect(said(STOPPED)).toBe(true);
       expect(said(UNANSWERED)).toBe(false);
       const stopped = reads;
@@ -2157,7 +2162,7 @@ describe("밀리거나 답이 없는 확인", () => {
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
       expect(said(UNANSWERED)).toBe(true);
-      await settle(() => said(STOPPED), 3_000, 45);
+      await settle(() => said(STOPPED), WINDOW_MS, 2);
       expect(said(STOPPED)).toBe(true);
     });
   });
@@ -2175,7 +2180,8 @@ describe("밀리거나 답이 없는 확인", () => {
           );
         },
       });
-      await settle(() => said(STOPPED), 3_000, 45);
+      await settle(() => reads > 2, 3_000, 5);
+      await settle(() => said(STOPPED), WINDOW_MS, 2);
       expect(said(STOPPED)).toBe(true);
       expect(reads).toBeGreaterThan(2);
       const stopped = reads;
@@ -2226,7 +2232,8 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
             null,
         ).toBe(false);
         const stopped = reads;
-        await settle(() => false, 3_000, 45);
+        await settle(() => false, 3_000, 5);
+        await settle(() => false, WINDOW_MS, 1);
         expect(reads).toBe(stopped);
         expect(
           screen.queryByText(
