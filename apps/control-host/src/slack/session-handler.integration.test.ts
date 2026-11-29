@@ -10916,11 +10916,63 @@ describe.each(ENGINES)(
           await drain(handle);
         }
         expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
-        const open = await db
-          .select({ id: slackInboundEvents.id })
-          .from(slackInboundEvents)
-          .where(eq(slackInboundEvents.status, "received"));
-        expect(open).toEqual([]);
+        // Ended quietly, not failed through their tries: the mention and the
+        // two replies.
+        expect(await inboxStatuses()).toEqual([
+          "processed",
+          "processed",
+          "processed",
+        ]);
+      });
+
+      test("a reply deleted after the first read it behind, and gone from the rows behind when the refusal is read, is looked at again: the first is no lost request (94S-2701)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message(REPLY, { thread_ts: THREAD, text: "first" }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", { thread_ts: THREAD, text: "second" }),
+        );
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        // Slack deletes the second between its read and the turn's write, and
+        // the read after the refusal no longer has it (pushed past the limit
+        // behind a post that came late).
+        let reads = 0;
+        const racing = handler({
+          followers: async (fence, limit) => {
+            const rows = await createPostgresSlackInboundEventStore(
+              db,
+            ).followers(fence, limit);
+            reads += 1;
+            if (reads === 1) {
+              await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+                workspaceId: fixture.workspaceId,
+                teamId: TEAM,
+                channelId: CHANNEL,
+                ts: "100.000201",
+                at: new Date(),
+              });
+              return rows;
+            }
+            return rows.filter((row) => !row.deleted);
+          },
+        });
+        await due();
+        expect(await drain(racing.handle)).toMatchObject({ deferred: 1 });
+        expect(reads).toBe(2);
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
       });
 
       test("replies taken together in a thread whose first message was deleted make no turn, and every event ends (94S-2701)", async () => {
@@ -10949,11 +11001,13 @@ describe.each(ENGINES)(
           await drain(handle);
         }
         expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
-        const open = await db
-          .select({ id: slackInboundEvents.id })
-          .from(slackInboundEvents)
-          .where(eq(slackInboundEvents.status, "received"));
-        expect(open).toEqual([]);
+        // Ended quietly, not failed through their tries: the mention and the
+        // two replies.
+        expect(await inboxStatuses()).toEqual([
+          "processed",
+          "processed",
+          "processed",
+        ]);
       });
 
       test("a quiet first reply goes with the next one's request as context, the turn that one's, each input under its poster (94S-2536)", async () => {

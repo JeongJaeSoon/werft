@@ -2437,16 +2437,24 @@ export function createSlackSessionHandler(
       }
       // A post of the batch, deleted since it was read (the one leading the
       // turn, or one it carries, which the turn holds among its sources): the
-      // claim's reply is looked at again without it. Another deleted source,
+      // claim's reply is looked at again without it. So is one no longer
+      // among the rows behind it (ended, or past the limit behind a post that
+      // came late), which the next read leaves out. Another deleted source,
       // such as the thread's first message, ends it as below: looking again
       // would meet the same refusal every time.
       if (error.code === "SOURCE_DELETED" && batch !== undefined) {
-        const rows = new Set(batch.posts.map((post) => post.inboundEventId));
-        const followers = await deps.inbox.followers(
-          claim,
-          SLACK_TASK_REPLY_BATCH_MAX,
+        const behind = new Map(
+          (await deps.inbox.followers(claim, SLACK_TASK_REPLY_BATCH_MAX)).map(
+            (row) => [row.id, row.deleted],
+          ),
         );
-        if (followers.some((row) => row.deleted && rows.has(row.id))) {
+        if (
+          batch.posts.some(
+            (post) =>
+              post.inboundEventId !== null &&
+              behind.get(post.inboundEventId) !== false,
+          )
+        ) {
           throw new CarriedInboundChanged(
             `a Slack post of the turn was deleted: ${event.ts}`,
           );
