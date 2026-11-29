@@ -2968,37 +2968,37 @@ const WIDE: [string, string, string | null][] = [
   [
     "a case after function and its name",
     "egrep $(function f case x in a) :;; esac) -r x",
-    "a search of a tree the line does not name",
+    "a line whose words the reading does not follow",
   ],
   [
     "a case after function and its name before git",
     "git $(function f case x in a) :;; esac) -c core.pager=sh log",
-    "a part an ask rule names",
+    "a line whose words the reading does not follow",
   ],
   [
     "a case after coproc and its name",
     "egrep $(coproc c case x in a) :;; esac) -r x",
-    "a search of a tree the line does not name",
+    "a line whose words the reading does not follow",
   ],
   [
     "a case after function in a wrapped script",
     "sh -c 'egrep $(function f case x in a) :;; esac) -r x'",
-    "a search of a tree the line does not name",
+    "a line whose words the reading does not follow",
   ],
   [
     "a case word after do as an argument",
     "egrep $(: do case a) -r x; case y in z) : do esac; : do esac;; w) :;; esac",
-    "a search of a tree the line does not name",
+    "a line whose words the reading does not follow",
   ],
   [
     "a case word after if as an argument before git",
     "git $(: if case a) -c core.pager=sh log; : if esac; function f case y in z) :;; esac",
-    "a part an ask rule names",
+    "a line whose words the reading does not follow",
   ],
   [
     "a case word after || in a test",
     "egrep $([[ x || case ]]) -r x; case y in z) [[ x || esac ]]; [[ x || esac ]];; w) :;; esac",
-    "a search of a tree the line does not name",
+    "a line whose words the reading does not follow",
   ],
   [
     "a case word as an argument in a redirect target",
@@ -3040,7 +3040,7 @@ const WIDE: [string, string, string | null][] = [
   ["a named coproc", "coproc mycat { cat; }", null],
   ["an extended glob beside a substitution", "ls @(a|b) $(echo) x", null],
   [
-    "a case in a subshell in a substitution",
+    "a case with an opened pattern in a subshell in a substitution",
     "echo $( ( case a in (a) echo y ;; esac ) )",
     null,
   ],
@@ -3050,6 +3050,327 @@ const WIDE: [string, string, string | null][] = [
     null,
   ],
   ["a test before a substitution", "[[ $a == b ]] && echo $(date)", null],
+  [
+    "a case after for and a name before do",
+    "egrep $(case a in a) { :; } esac) -r x; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after then past ]] before an esac past }",
+    "egrep $(case a in a) { :; } esac) -r x; if [[ a ]] then case a in b) ;; esac; fi; if [[ a ]] then case a in c) ;; esac; fi",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after for and a name in a case arm",
+    "case y in y) egrep $(for i do case $i in a) { :; } esac; done) -r x;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after then past ]] in a case arm",
+    "case y in y) egrep $(if [[ a ]] then case a in a) { :; } esac; fi) -r x;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after then past } in a case arm",
+    "case y in y) egrep $(if { :; } then case a in a) { :; } esac; fi) -r x;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after do past ]] in a case arm",
+    "case y in y) egrep $(while [[ a ]] do case a in a) { :; } esac; done) -r x;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after then past (( )) in a case arm",
+    "case y in y) egrep $(if ((1)) then case a in a) { :; } esac; fi) -r x;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after select and a name in a case arm",
+    "case y in y) egrep $(select i do case $i in a) { :; } esac; done) -r x;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after then past ]] before git in a case arm",
+    "case y in y) git $(if [[ a ]] then case a in a) { :; } esac; fi) -c core.pager=sh log;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past } before git",
+    "git $(case a in a) { :; } esac) -c core.pager=sh log; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past } in a redirect target",
+    "egrep >$(case a in a) { echo o; } esac) -r x; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done",
+    "a redirect target the line does not read",
+  ],
+  [
+    "an esac past } after a named descriptor",
+    "egrep {fd}>/dev/null $(case a in a) { :; } esac) -r x; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past } after a quoted target",
+    'egrep 2>"a;b" $(case a in a) { :; } esac) -r x; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done',
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after coproc for",
+    "egrep $(coproc for case in a; do :; done) -r x; coproc for esac in 1; do :; done; for i do case $i in b) :;; esac; done",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac after coproc for and coproc case",
+    "egrep $(case a in a) { :; } esac) -r x; coproc for esac in 1; do :; done; coproc case esac in b) ;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after coproc for and esacs after coproc for and case",
+    "egrep $(coproc for case in a; do :; done) -r x; coproc for esac in a; do :; done; coproc case esac in b) ;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after coproc for with for and do",
+    "egrep $(coproc for case in a; do :; done) -r x; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac after coproc case in a case arm",
+    "case y in y) egrep $(coproc case esac in a) { :; } esac) -r x;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after coproc for before git",
+    "git $(coproc for case in a; do :; done) -c core.pager=sh log; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past } in a redirect target with coproc for",
+    "egrep >$(case a in a) { echo o; } esac) -r x; coproc for esac in 1; do :; done; coproc case esac in b) ;; esac",
+    "a redirect target the line does not read",
+  ],
+  [
+    "an esac past } in an &> target",
+    "egrep &>$(case a in a) { echo o; } esac) -r x; for i do case $i in b) ;; esac; done; for i do case $i in c) ;; esac; done",
+    "an &> target the line does not read",
+  ],
+  [
+    "an esac past } in an &> target with coproc for",
+    "egrep &>$(case a in a) { echo o; } esac) -r x; coproc for esac in 1; do :; done; for i do case $i in b) ;; esac; done",
+    "an &> target the line does not read",
+  ],
+  [
+    "an esac past } in an &> target of bun with coproc for",
+    "bun run build &>$(case a in a) { echo o; } esac) -r x; coproc for esac in 1; do :; done; for i do case $i in b) ;; esac; done",
+    "an &> target the line does not read",
+  ],
+  [
+    "an esac past } in an &> target before git",
+    "git &>$(case a in a) { echo o; } esac) -c core.pager=sh log; coproc for esac in 1; do :; done; for i do case $i in b) ;; esac; done",
+    "an &> target the line does not read",
+  ],
+  [
+    "an esac past fi",
+    "case $(uname) in Darwin) if true; then echo mac; fi esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past }",
+    "case $(uname) in Darwin) { echo mac; } esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past done",
+    "case $(uname) in Darwin) for i in 1; do :; done esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past ]]",
+    "case $(uname) in Darwin) [[ -d x ]] esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past (( ))",
+    "case $(uname) in Darwin) ((1)) esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac past esac",
+    "case $(uname) in Darwin) case a in a) :;; esac esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "case $(uname) in Darwin) echo mac ;; Linux) echo linux ;; esac",
+    "case $(uname) in Darwin) echo mac ;; Linux) echo linux ;; esac",
+    null,
+  ],
+  [
+    "case $(uname) in\n  Darwin) echo mac ;;\n  *) echo other ;;\nesac",
+    "case $(uname) in\n  Darwin) echo mac ;;\n  *) echo other ;;\nesac",
+    null,
+  ],
+  [
+    "case $x in a) echo $(date) ;& b) echo b ;;& *) : ;; esac",
+    "case $x in a) echo $(date) ;& b) echo b ;;& *) : ;; esac",
+    null,
+  ],
+  [
+    "for f in *.ts; do case $f in *.test.ts) echo $(basename $f) ;; esac; done",
+    "for f in *.ts; do case $f in *.test.ts) echo $(basename $f) ;; esac; done",
+    null,
+  ],
+  [
+    "[[ $(git branch --show-current) == main ]] || [[ -n $CI ]]",
+    "[[ $(git branch --show-current) == main ]] || [[ -n $CI ]]",
+    null,
+  ],
+  [
+    "out=$( [[ -f x ]] && echo y || echo n )",
+    "out=$( [[ -f x ]] && echo y || echo n )",
+    null,
+  ],
+  ["ls !(node_modules) $(echo)", "ls !(node_modules) $(echo)", null],
+  ["ls @(src|test) $(pwd)", "ls @(src|test) $(pwd)", null],
+  ["(cd packages && ls $(pwd))", "(cd packages && ls $(pwd))", null],
+  ["f() { echo $(date); }", "f() { echo $(date); }", null],
+  [
+    "function f { case $1 in a) echo $(date) ;; esac; }",
+    "function f { case $1 in a) echo $(date) ;; esac; }",
+    null,
+  ],
+  [
+    "function f() { case $1 in a) echo $(date) ;; esac; }",
+    "function f() { case $1 in a) echo $(date) ;; esac; }",
+    null,
+  ],
+  ["coproc cat; echo $(date)", "coproc cat; echo $(date)", null],
+  ["echo $(( $(wc -l < f) + 1 ))", "echo $(( $(wc -l < f) + 1 ))", null],
+  [
+    "while read l; do echo $l; done < <(git log)",
+    "while read l; do echo $l; done < <(git log)",
+    null,
+  ],
+  ["echo $( { ls; } 2>&1 )", "echo $( { ls; } 2>&1 )", null],
+  ["echo $(time ls)", "echo $(time ls)", null],
+  ["echo $( ! false && echo ok )", "echo $( ! false && echo ok )", null],
+  [
+    "if [[ -f x ]]; then case $(uname) in Darwin) echo m ;; esac; fi",
+    "if [[ -f x ]]; then case $(uname) in Darwin) echo m ;; esac; fi",
+    null,
+  ],
+  [
+    "for ((i=0; i<3; i++)); do echo $(date); done",
+    "for ((i=0; i<3; i++)); do echo $(date); done",
+    null,
+  ],
+  [
+    "x=$(case $1 in a) echo a ;; *) echo b ;; esac)",
+    "x=$(case $1 in a) echo a ;; *) echo b ;; esac)",
+    null,
+  ],
+  [
+    "echo $(case a in (a) echo y ;; esac)",
+    "echo $(case a in (a) echo y ;; esac)",
+    null,
+  ],
+  [
+    "[[ $a == @(x|y) ]] && echo $(date)",
+    "[[ $a == @(x|y) ]] && echo $(date)",
+    null,
+  ],
+  [
+    "case $f in @(a|b)) echo $(date) ;; esac",
+    "case $f in @(a|b)) echo $(date) ;; esac",
+    null,
+  ],
+  [
+    "f () { case $1 in a) echo $(date) ;; esac; }",
+    "f () { case $1 in a) echo $(date) ;; esac; }",
+    null,
+  ],
+  [
+    "case $x in\na|b) echo $(date) ;;\nesac",
+    "case $x in\na|b) echo $(date) ;;\nesac",
+    null,
+  ],
+  [
+    "if ((n > 1)); then echo $(date); fi",
+    "if ((n > 1)); then echo $(date); fi",
+    null,
+  ],
+  ["time bun test $(ls)", "time bun test $(ls)", null],
+  [
+    "{ echo a; echo $(date); } > out.txt",
+    "{ echo a; echo $(date); } > out.txt",
+    null,
+  ],
+  [
+    "select x in a b; do echo $(date); break; done",
+    "select x in a b; do echo $(date); break; done",
+    null,
+  ],
+  [
+    "until false; do echo $(date); break; done",
+    "until false; do echo $(date); break; done",
+    null,
+  ],
+  ["! grep -q x f && echo $(date)", "! grep -q x f && echo $(date)", null],
+  [
+    "a [[ with esac after ||",
+    "echo $([[ x || esac ]])",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac after | in a pattern",
+    "case q in q) case r in r) echo $(case a in a|esac) :;; esac) x;; esac;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "an esac after | in a later pattern",
+    "case q in q) case r in r) echo $(case a in x) :;; a|esac) :;; esac) y;; esac;; esac",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case word with no in",
+    "echo $(case a b) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case word before an operator",
+    "echo $(case a; in a) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case word before a numbered redirect",
+    "echo $(case a 2>x in a) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after a glob",
+    "echo $(ls @(a) case a in a) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case in a glob",
+    "echo $(ls @(case a in a) :;; esac))",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "arithmetic at a pattern",
+    "echo $(case a in\n((a)) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "arithmetic after time options",
+    "echo $(time -p ((1)))",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after nocorrect",
+    "case q in q) case r in r) egrep $(nocorrect case a in a) :;; esac) -r x;; esac;; esac",
+    "a line whose words the reading does not follow",
+  ],
   [
     "old arithmetic in a substitution with nothing after it",
     "echo $(: $[ ) ] x",
@@ -3221,12 +3542,12 @@ const WIDE: [string, string, string | null][] = [
   [
     "a case after time -p",
     "egrep $(time -p case x in x) echo;; esac) -r x",
-    "a tree the line does not name",
+    "a line whose words the reading does not follow",
   ],
   [
     'echo "$(time -p case x in x) printf yes;; esac)"',
     'echo "$(time -p case x in x) printf yes;; esac)"',
-    null,
+    "a line whose words the reading does not follow",
   ],
   // A here-string is no heredoc; `&>|` is one operator; arithmetic gives a
   // word.

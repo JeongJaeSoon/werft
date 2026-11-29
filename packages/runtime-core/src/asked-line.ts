@@ -3199,19 +3199,24 @@ function wordRead(
  * `)` that closes a `$( )` or a `<( )` under `closer`, or to the end
  * of the line: where that is, or -1 when it is not certain. Quotes,
  * substitutions, arithmetic, comments and heredoc bodies are followed. A
- * `case` is counted where a command starts, so that the `)` of its patterns
- * does not close a substitution, up to its `esac`; one left open is not
- * followed, nor is a pattern that is the word `case` itself. A command
- * starts at the line's start, after an operator, after a keyword that
- * itself stands where a command starts (such as `do`, or `time` and its
- * options), and two words past `function` or `coproc` there; a word past a
- * redirect does not start one, nor does an operator inside `[[ … ]]` or
- * inside a `(` glued to a word (an extended glob). Not followed either are
- * a `#` right after a `(` or anywhere in a glued `(`, a `$((` or `((` that
- * does not end in `))`, a `$[…]`, a `)` that closes nothing, and what is
- * left open (a quote, a `(`, a heredoc). A `)` closes the `(` it matches
- * only where no `case` opened since; else it ends a pattern. The tokens
- * outside substitutions, comments among them, are put in `tokens`.
+ * `case` is counted where bash and zsh both start a command, so that the `)`
+ * of its patterns does not close a substitution, up to its `esac`; one left
+ * open is not followed. Both start one at the line's start, after an
+ * operator, a `(` or a `)` (but not one of an extended glob, a `(` glued to
+ * a word), after `if`, `then`, `elif`, `else`, `while`, `until`, `do`,
+ * `time`, `coproc`, `!` or `{` that stand there themselves, and at the `{`
+ * of `function name {`. Neither starts one inside `[[ … ]]` or a glob, past
+ * a redirect, or at a pattern, where only `esac` (not past `|`) ends the
+ * `case`. A `case`, `esac`, `[[` or `((` where either shell may start a
+ * command and not both (past `fi`, `done`, `esac`, `}`, `]]`, `((…))`,
+ * `time` options, a word past `function`, `coproc` or `repeat`, …) is
+ * not followed, nor is a `case` whose word is not followed by `in`. Not
+ * followed either are a `#` right after a `(` or anywhere in a glob, a
+ * `$((` or `((` that does not end in `))`, a `$[…]`, a `)` that closes
+ * nothing, and what is left open (a quote, a `(`, a heredoc). A `)` closes
+ * the `(` it matches only where no `case` opened since; else it ends a
+ * pattern. The tokens outside substitutions, comments among them, are put in
+ * `tokens`.
  */
 function scan(
   text: string,
@@ -3229,19 +3234,34 @@ function scan(
   // extended glob, whose text holds no comment (`@(a #b)`).
   const parens: { cases: number; glued: boolean }[] = [];
   let afterParen = false;
+  // Where bash and zsh both start a command: a `case` here is one.
   let first = true;
-  // Past `function` or `coproc`, the word after the next starts a command.
-  let named = false;
+  // Where either may start one (a keyword anywhere, past `function`,
+  // `coproc` or `repeat` and a word, past `time` options, past a redirect
+  // where one would start). A `case`, `esac`, `[[` or `((` here and not at
+  // `first` is a keyword to one reading and not the other: not followed.
+  let loose = true;
+  // At a `case` pattern, where only `esac` is a keyword, and not past `|`.
+  let pattern = false;
+  let barred = false;
+  // Past `case`: 1 while its word is next, 2 while its `in` is.
+  let expect = 0;
+  // Past `function`: 1 while its name is next, 2 while a `{` would open it.
+  let named = 0;
   // In `[[ … ]]` an operator joins words.
   let tested = false;
-  // Past `time` and its options a command still starts.
   let timed = false;
+  let prior: string | undefined;
   let i = at;
+  const inside = () => tested || parens.some((paren) => paren.glued);
   const end = (length: number) => {
     tokens?.push({ kind: "end", start: i, end: i + length });
     i += length;
-    first = true;
+    first = !inside() && !pattern;
+    loose = true;
     timed = false;
+    named = 0;
+    prior = undefined;
   };
   while (i < text.length) {
     const c = text[i] as string;
@@ -3253,6 +3273,14 @@ function scan(
     if (c === "\\" && text[i + 1] === "\n") {
       i += 2;
       continue;
+    }
+    // A `case` takes a word, then `in` past any newlines.
+    if (
+      expect !== 0 &&
+      (expect === 1 || c !== "\n") &&
+      /[\n#()<>;&|]/.test(c)
+    ) {
+      return -1;
     }
     const opened = afterParen;
     afterParen = false;
@@ -3294,6 +3322,7 @@ function scan(
       i = to;
       continue;
     }
+    if (c === "(" && text[i + 1] === "(" && loose && !first) return -1;
     if (first && c === "(" && text[i + 1] === "(") {
       const substitutions: [number, number][] = [];
       const close = arithmeticEnd(text, i + 2, depth, substitutions);
@@ -3301,6 +3330,8 @@ function scan(
       tokens?.push({ kind: "word", start: i, end: close, substitutions });
       i = close;
       first = false;
+      loose = true;
+      prior = undefined;
       continue;
     }
     if (c === "(") {
@@ -3312,17 +3343,26 @@ function scan(
     }
     if (c === ")") {
       const paren = parens.at(-1);
+      // Past a glob a word goes on; past `name()` a function body starts.
+      let starts = true;
       if (cases === (paren?.cases ?? 0)) {
         if (paren !== undefined) parens.pop();
         else if (closer === ")") return heredocs.length > 0 ? -1 : i + 1;
         else return -1;
+        if (paren.glued) {
+          starts =
+            text[i - 1] === "(" && !/[?*+@!]/.test(text[i - 2] as string);
+        }
       }
+      if (paren?.glued !== true || starts) pattern = false;
       end(1);
+      if (!starts) first = false;
       continue;
     }
     REDIRECT_OP.lastIndex = i;
     const op = REDIRECT_OP.exec(text)?.[0];
     if (op !== undefined) {
+      if (expect !== 0) return -1;
       tokens?.push({ kind: "redirect", start: i, end: i + op.length });
       i += op.length;
       while (text[i] === " " || text[i] === "\t") i += 1;
@@ -3343,37 +3383,69 @@ function scan(
         substitutions: target.substitutions,
       });
       i = target.end;
-      // A word past a redirect is no keyword (`>x case`).
+      // A word past a redirect is no keyword to bash (`>x case`).
       first = false;
+      named = 0;
+      prior = undefined;
       continue;
     }
     const ends = /&&|\|\||;;&?|;&|\|&|[;&|]/y;
     ends.lastIndex = i;
     const ended = ends.exec(text)?.[0];
     if (ended !== undefined) {
-      if (tested || parens.some((paren) => paren.glued)) i += ended.length;
-      else end(ended.length);
+      if (cases > 0 && /^;[;&]/.test(ended)) pattern = true;
+      const bar = pattern && ended === "|";
+      end(ended.length);
+      barred = bar;
       continue;
     }
     const word = wordRead(text, i, depth);
     if (word.end === -1 || word.end === i) return -1;
     const written = text.slice(i, word.end);
-    if (first && written === "case") cases += 1;
-    if (first && written === "esac" && cases > 0) cases -= 1;
-    if (first && written === "[[") tested = true;
-    if (written === "]]") tested = false;
+    let sure: boolean = first || (named === 2 && written === "{");
+    if (pattern) sure = written === "esac" && !barred;
+    if (expect === 1) {
+      expect = 2;
+      sure = false;
+    } else if (expect === 2) {
+      if (written !== "in") return -1;
+      expect = 0;
+      pattern = true;
+      sure = false;
+    } else if (
+      !sure &&
+      (loose || pattern) &&
+      /^(?:case|esac|\[\[)$/.test(written)
+    ) {
+      return -1;
+    }
+    if (sure && written === "case") {
+      cases += 1;
+      expect = 1;
+    }
+    if (sure && written === "esac") {
+      if (cases > 0) cases -= 1;
+      pattern = false;
+    }
+    if (sure && written === "[[") tested = true;
+    if (tested && written === "]]") tested = false;
     const timing: boolean = timed && written.startsWith("-");
-    timed = (first && written === "time") || timing;
-    const naming: boolean =
-      first && (written === "function" || written === "coproc");
+    timed = written === "time" || timing;
+    named = sure && written === "function" ? 1 : named === 1 ? 2 : 0;
     first =
+      sure &&
+      /^(?:if|then|elif|else|while|until|do|time|coproc|!|\{)$/.test(written);
+    loose =
+      first ||
+      pattern ||
       timing ||
-      named ||
-      (first &&
-        /^(?:if|then|elif|else|while|until|do|time|coproc|!|\{)$/.test(
-          written,
-        ));
-    named = naming;
+      /^(?:if|then|elif|else|fi|while|until|do|done|time|coproc|!|\{|\}|\]\]|esac|in|nocorrect|noglob|always|end)$/.test(
+        written,
+      ) ||
+      (prior !== undefined && /^(?:function|coproc|repeat)$/.test(prior));
+    if (pattern) first = false;
+    barred = false;
+    prior = written;
     tokens?.push({
       kind: "word",
       start: i,
