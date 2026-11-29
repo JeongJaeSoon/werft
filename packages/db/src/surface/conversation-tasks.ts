@@ -49,6 +49,7 @@ export function createPostgresConversationTasks(
         slack_app_id: string | null;
         binding_id: string | null;
         surface_kind: string | null;
+        conversation_kind: string;
         thread_ts: string | null;
         team_id: string | null;
         channel_id: string | null;
@@ -64,9 +65,11 @@ export function createPostgresConversationTasks(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             b.id AS binding_id, b.surface_kind,
+            c.kind AS conversation_kind,
             tp.slack_thread_ts AS thread_ts,
             e.team_id, e.channel_id, e.ts
           FROM conversation_turns t
+          JOIN conversations c ON c.id = t.conversation_id
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A person's mention alone opens a task (G2), never unsolicited talk.
           JOIN conversation_engagements e ON e.conversation_turn_id = t.id
@@ -75,8 +78,11 @@ export function createPostgresConversationTasks(
             SELECT sb.id, sb.surface_kind FROM surface_bindings sb
             WHERE sb.installation_id = t.slack_installation_id
               AND sb.agent_id = t.agent_id
-              AND sb.external_surface_id = e.channel_id
               AND sb.status = 'ready'
+              -- A DM binding names no channel: one per installation.
+              AND CASE WHEN c.kind = 'dm'
+                THEN sb.surface_kind = 'dm' AND sb.revoked_at IS NULL
+                ELSE sb.external_surface_id = e.channel_id END
             ORDER BY sb.created_at DESC LIMIT 1) b ON true
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
             AND t.state = 'decided' AND t.decision = 'spawn_task'
@@ -111,11 +117,12 @@ export function createPostgresConversationTasks(
           messageTs: turn.ts,
         },
         shareScope:
-          turn.surface_kind === "dm"
+          turn.conversation_kind === "dm"
             ? "private"
             : turn.surface_kind === "private_channel"
               ? "private_channel"
               : null,
+        dm: turn.conversation_kind === "dm",
         releaseId: turn.release_id,
         requesterUserId: turn.requester_id,
         draft: turn.task_draft,
@@ -166,6 +173,7 @@ export function createPostgresConversationTasks(
         await releaseKeptTurnRequest(tx, task.turnId);
         if (written.length === 0) return false;
         if (line === null || task.thread.slackAppId === null) return true;
+        const { message, count: _count, ...link } = line;
         const [requester] = rowsOf<{ locale: UserLocale | null }>(
           await tx.execute(sql`
             SELECT locale FROM users WHERE id::text = ${task.requesterUserId}`),
@@ -182,7 +190,11 @@ export function createPostgresConversationTasks(
           slackUserId: null,
           sessionLinkId: null,
           sessionId: null,
-          body: { text: SLACK_NOTICE_MESSAGES[locale][line], locale },
+          body: {
+            text: SLACK_NOTICE_MESSAGES[locale][message],
+            locale,
+            ...link,
+          },
           // One line per turn, as its answer would be.
           dedupeKey: conversationReplyDedupeKey(task.turnId),
           sources: task.sources,
