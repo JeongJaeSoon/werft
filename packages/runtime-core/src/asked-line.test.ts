@@ -2162,6 +2162,8 @@ const WIDE: [string, string, string | null][] = [
     // Where a comment starts is not followed: one that holds the form goes
     // to a person as well.
     "echo ok # &> $(printf draft)",
+    // So does one in a heredoc body the reader does not take out as text.
+    "cat <<EOF\n&> $(echo a)\nEOF",
     "git &> >(cat) -c core.pager=sh log",
     "ls &>$(echo a)",
     "egrep &>$'a\\';b' -r x",
@@ -2455,6 +2457,7 @@ const WIDE: [string, string, string | null][] = [
     "true && run0${IFS}ls",
     "{sudo,'a b'} ls",
     "{sudo,a\\ b} ls",
+    's{u,"\\""}do ls',
     's{u,"}"}do ls',
     "{sudo,x} ls",
     "s{u,x}do ls",

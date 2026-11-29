@@ -2970,14 +2970,14 @@ const SPELLINGS_READ = 64;
  * brace or a blank in a quote or after a backslash is a character.
  */
 const BRACE =
-  /\{((?:[^{},'"\\]|\\.|'[^']*'|"[^"]*")*,(?:[^{}'"\\]|\\.|'[^']*'|"[^"]*")*)\}/;
+  /\{((?:[^{},'"\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*")*,(?:[^{}'"\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*")*)\}/;
 /** A `$( )`, which may hold one `( )`. */
 const DOLLAR_PARENS = String.raw`\$\((?:[^()]|\([^()]*\))*\)`;
 const BACKTICKS = "`[^`]*`";
 /** A `${…}`, which may hold another or a brace. */
 const PARAMETER = String.raw`\$\{(?:[^{}]|\{[^{}]*\})*\}`;
 /** A brace, with the blanks its quotes hold or a backslash keeps. */
-const BRACED = String.raw`\{(?:[^{}\s'"\\]|\\.|'[^']*'|"[^"]*")*\}`;
+const BRACED = String.raw`\{(?:[^{}\s'"\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*")*\}`;
 const SUBSTITUTION = new RegExp(`${DOLLAR_PARENS}|${BACKTICKS}`, "g");
 
 /**
@@ -3012,7 +3012,7 @@ function spellings(name: string): string[] {
       braced = true;
       // A comma in a quote or after a backslash is a character of its choice.
       const choices = (brace[1] as string)
-        .replace(/'[^']*'|"[^"]*"|\\.|,/g, (part) =>
+        .replace(/'[^']*'|"(?:\\.|[^"\\])*"|\\.|,/g, (part) =>
           part === "," ? "\0" : part,
         )
         .split("\0");
