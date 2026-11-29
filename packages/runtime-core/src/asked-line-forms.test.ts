@@ -16,7 +16,6 @@ import {
   KNOWN_PAIR_VIOLATIONS,
   LINES,
   MORE_BLOCKED,
-  NOT_SAME,
   PAIRS,
   type Verdict,
 } from "./asked-line-forms.fixtures.ts";
@@ -133,12 +132,7 @@ describe("the plain line against the line with a form", () => {
   for (const [name, pairs] of Object.entries(PAIRS)) {
     test(`${name}: no line is read as less than its plain line`, () => {
       const found = pairs
-        .filter(
-          ([line, plain]) =>
-            !NOT_SAME.includes(line) &&
-            wide(plain) === "k" &&
-            wide(line) === "p",
-        )
+        .filter(([line, plain]) => wide(plain) === "k" && wide(line) === "p")
         .map(([line]) => line)
         .filter((line) => !ALLOWED_LESS.includes(line))
         .sort();
@@ -161,10 +155,17 @@ describe("the plain line against the line with a form", () => {
 });
 
 describe("the lines that go to a person more than their plain line", () => {
-  // Text read as a command, so a line goes to a person that need not. A known
-  // cost, kept as rows so a change in either direction shows.
-  test.each(MORE_BLOCKED)("%s", (line, expected) => {
-    expect(wide(line)).toBe(expected);
+  // Text read as a command, or a form read as the spaced one on purpose, so a
+  // line goes to a person that need not. A known cost, kept as rows so a
+  // change in either direction shows.
+  test.each(MORE_BLOCKED)("%s", (line, plain) => {
+    expect([wide(line), wide(plain)]).toEqual(["k", "p"]);
+  });
+});
+
+describe("the plain lines the forms are put on", () => {
+  test("they keep their verdicts", () => {
+    expect(BASES.map(([base]) => [base, wide(base)])).toEqual(BASES);
   });
 });
 
@@ -404,11 +405,10 @@ describe("a form put on a line", () => {
 
   test("it never reads as less than the plain line, but for the known violations", () => {
     const found: string[] = [];
-    const plain = new Map(BASES.map((base) => [base, wide(base)] as const));
     const times = new Map<string, number>();
     for (const form of FORMS) {
-      for (const base of BASES) {
-        if (plain.get(base) !== "k") continue;
+      for (const [base, verdictOfBase] of BASES) {
+        if (verdictOfBase !== "k") continue;
         const line = applied(form, base);
         if (line === null) continue;
         times.set(form.name, (times.get(form.name) ?? 0) + 1);
@@ -427,7 +427,7 @@ describe("a form put on a line", () => {
   test("the narrow reading is never looser", () => {
     const looser: string[] = [];
     for (const form of FORMS) {
-      for (const base of BASES) {
+      for (const [base] of BASES) {
         const line = applied(form, base);
         if (line === null) continue;
         if (narrow(base) === "k" && narrow(line) === "p")
