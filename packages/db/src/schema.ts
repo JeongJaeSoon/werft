@@ -4890,6 +4890,13 @@ export const workspaceMcpServers = pgTable(
     name: text().notNull(),
     url: text().notNull(),
     authKind: text("auth_kind").$type<"oauth" | "bearer" | "none">().notNull(),
+    /**
+     * What the URL's name resolved to at registration: `public`, or
+     * `private` once a manager acknowledged it, or carried over from the
+     * operator's private allowlist. Null on a row from before: the egress
+     * proxy's own lists then decide, as they did. Set once, like the URL.
+     */
+    network: text().$type<"public" | "private">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
     tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
@@ -4922,6 +4929,10 @@ export const workspaceMcpServers = pgTable(
     check(
       "workspace_mcp_servers_auth_kind_check",
       sql`${table.authKind} IN ('oauth', 'bearer', 'none')`,
+    ),
+    check(
+      "workspace_mcp_servers_network_check",
+      sql`${table.network} IN ('public', 'private')`,
     ),
     check(
       "workspace_mcp_servers_oauth_check",

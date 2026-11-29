@@ -281,6 +281,7 @@ import {
 } from "./checkpoints.ts";
 import {
   carryOperatorPrivateConnections,
+  carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
 } from "./connection-network.ts";
@@ -336,7 +337,7 @@ import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
-import { oneHostOutbound } from "./outbound-http.ts";
+import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -456,7 +457,6 @@ import { werftMcpParts } from "./werft-mcp.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
-  workspaceMcpAddressCheck,
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
   workspaceMcpOutbound,
@@ -1106,18 +1106,31 @@ const installationHosts = createInstallationHosts({
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 const connectionNetwork = connectionNetworkCheck(installationHosts);
+const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
-  store: createPostgresWorkspaceMcpStore(db, secretKey),
+  store: workspaceMcpStore,
   secretStoreOn: secretKey !== null,
   remote: {
     http: workspaceMcpOutbound(workspaceMcpHosts),
     allowsUrl: (url) =>
       endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
   },
-  serverUrlProblem: (url) =>
-    workspaceMcpServerUrlProblem(workspaceMcpHosts, url),
-  serverAddressProblem: workspaceMcpAddressCheck(workspaceMcpHosts),
+  serverUrlProblem: workspaceMcpServerUrlProblem,
+  // The one judgment a model connection's endpoint has too.
+  serverNetwork: connectionNetwork,
+  publicRemote: {
+    http: outboundUnder({ plainHttp: "refuse", privateHosts: [] }),
+    allowsUrl: (url) =>
+      endpointProblem(url, { plainHttp: "refuse", privateHosts: [] }) === null,
+  },
+  privateRemote: {
+    http: privateConnectionOutbound(installationHosts),
+    allowsUrl: (url) => {
+      const { protocol } = new URL(url);
+      return protocol === "https:" || protocol === "http:";
+    },
+  },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
@@ -1200,6 +1213,33 @@ void carryOperatorPrivateConnections({
   })
   .catch((error: unknown) => {
     logger.warn("Connections on the private allowlist were not carried", {
+      error_name: error instanceof Error ? error.name : typeof error,
+    });
+  });
+// The same for workspace MCP servers. Not awaited: until a server is
+// carried the proxy's own lists hold it as they did.
+void carryOperatorPrivateMcpServers({
+  rows: () => workspaceMcpStore.unjudged(),
+  carry: (workspaceId, serverId) =>
+    workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+  privateHosts: workspaceMcpHosts?.private ?? [],
+  network: connectionNetwork,
+})
+  .then(({ carried, left }) => {
+    if (carried.length > 0) {
+      logger.info("MCP servers on the private allowlist kept as private", {
+        server_ids: carried,
+      });
+    }
+    if (left.length > 0) {
+      logger.warn(
+        "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
+        { server_ids: left },
+      );
+    }
+  })
+  .catch((error: unknown) => {
+    logger.warn("MCP servers on the private allowlist were not carried", {
       error_name: error instanceof Error ? error.name : typeof error,
     });
   });

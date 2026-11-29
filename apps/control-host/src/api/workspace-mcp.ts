@@ -1,13 +1,9 @@
 import { isIP } from "node:net";
 import type { OutboundHttp } from "@werft-ai/platform";
 import { entryHostPort, parseEgressAllowlist } from "./egress-allowlist.ts";
-import { OidcUnavailableError } from "./oidc/errors.ts";
 import {
   createProviderRequest,
-  defaultLookup,
   hostPortOf,
-  judgedAddresses,
-  type Lookup,
   type NetworkPolicy,
   type PinnedRequest,
 } from "./oidc/provider-http.ts";
@@ -86,50 +82,20 @@ export function workspaceMcpPolicy(
 
 /**
  * Why a workspace admin may not register this server URL, before anything
- * is resolved: https, but plain http for a host on the private allowlist,
- * and an https host named, not an address, since the egress proxy checks a
- * certificate for a name only. Null when the URL may go on.
+ * is resolved: http or https, and an https host named, not an address,
+ * since the egress proxy checks a certificate for a name only. Plain http
+ * is told after the name is resolved: only a private server may have it.
+ * Null when the URL may go on.
  */
 export function workspaceMcpServerUrlProblem(
-  hosts: WorkspaceMcpHosts | null,
   value: string,
 ): "url_insecure" | "url_invalid" | null {
   const url = new URL(value);
-  if (url.protocol !== "https:") {
-    const inside = (hosts?.private ?? []).includes(hostPortOf(url));
-    return url.protocol === "http:" && inside ? null : "url_insecure";
-  }
+  if (url.protocol === "http:") return null;
+  if (url.protocol !== "https:") return "url_insecure";
   return isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0
     ? null
     : "url_invalid";
-}
-
-/**
- * Resolves the server's name and judges every address under
- * `workspaceMcpPolicy`: `unreachable` when it did not resolve in ten
- * seconds, `address_not_allowed` when an answer is refused.
- */
-export function workspaceMcpAddressCheck(
-  hosts: WorkspaceMcpHosts | null,
-  lookup: Lookup = defaultLookup,
-): (url: string) => Promise<"address_not_allowed" | "unreachable" | null> {
-  const policy = workspaceMcpPolicy(hosts);
-  return async (url) => {
-    try {
-      await judgedAddresses(
-        new URL(url),
-        policy,
-        lookup,
-        AbortSignal.timeout(10_000),
-      );
-      return null;
-    } catch (error) {
-      if (!(error instanceof OidcUnavailableError)) throw error;
-      return error.kind === "address_not_allowed"
-        ? "address_not_allowed"
-        : "unreachable";
-    }
-  };
 }
 
 /**

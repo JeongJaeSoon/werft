@@ -3096,7 +3096,7 @@ export interface paths {
         put?: never;
         /**
          * Register a remote MCP server for the workspace
-         * @description Owners and admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. `auth_kind: none` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 `no_credential`. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. The URL is held to discovery's rules; a `bearer` or `none` server's name is resolved and judged before anything is stored. Writes a `create_workspace_mcp_server` receipt, never the token.
+         * @description Owners and admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. `auth_kind: none` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 `no_credential`. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. Before anything is sent to it, whatever it signs in with, the URL's name is resolved and every address judged as a model connection's endpoint is: https with a named host, not an address (400 `url_insecure`, `url_invalid`); metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`. A server on the internal network (every address private) is registered as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; only it may be plain http. For a public server, metadata or an authorization server it names at another origin is reached only over https at public addresses. 503 `installation_hosts_unavailable` when the installation's own addresses cannot be told just then. Writes a `create_workspace_mcp_server` receipt with the `network` (and `acknowledged_private` for a private one), never the token.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3118,7 +3118,7 @@ export interface paths {
         put?: never;
         /**
          * Read what a remote MCP server asks for before registering it
-         * @description Owners and admins signed in to the console as a person; never an API key. Sends the server an unauthenticated `initialize` and follows its protected resource metadata to the authorization server's. `oauth` null: the server asks for no OAuth, register it with a static token. The URL must be https with a named host, not an address (400 `url_insecure`, `url_invalid`), and every address it resolves to public (400 `address_not_allowed`); plain http and private addresses only for a host:port on the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and not on its `EGRESS_CREDENTIAL_ALLOWLIST`, which must then resolve privately. A name that does not resolve or a server that does not answer is 503 `mcp_unreachable`. Writes nothing.
+         * @description Owners and admins signed in to the console as a person; never an API key. Sends the server an unauthenticated `initialize` and follows its protected resource metadata to the authorization server's. `oauth` null: the server asks for no OAuth, register it with a static token. `acknowledge_private` and the address rules are registration's: nothing is sent to a server on the internal network before a manager acknowledges it. A name that does not resolve or a server that does not answer is 503 `mcp_unreachable`. Writes nothing.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -12623,6 +12623,7 @@ export interface components {
         };
         DiscoverWorkspaceMcpServerRequest: {
             url: string;
+            acknowledge_private?: boolean;
         };
         DiscoverWorkspaceMcpServerResponse: {
             url: string;
@@ -12636,18 +12637,21 @@ export interface components {
         CreateWorkspaceMcpServerRequest: {
             name: string;
             url: string;
+            acknowledge_private?: boolean;
             /** @constant */
             auth_kind: "bearer";
             token: string;
         } | {
             name: string;
             url: string;
+            acknowledge_private?: boolean;
             /** @constant */
             auth_kind: "oauth";
             scope?: string;
         } | {
             name: string;
             url: string;
+            acknowledge_private?: boolean;
             /** @constant */
             auth_kind: "none";
         };
