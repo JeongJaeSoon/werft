@@ -128,12 +128,59 @@ SELECT
     WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
 ```
 
-- `catalog_drafts`: 카탈로그 MCP 서버를 적은 에이전트 초안(`v0.4.0`부터 옮겼다, 로그 `Drafts naming a retired catalog MCP server reconciled`). 정리가 카드를 읽지 못한 초안(로그의 `unreadable`)은 옮기지 못한다. 콘솔에서 그 에이전트를 열 수 있으면 그 서버를 빼고 저장한다. 열 수 없으면 아래처럼 그 초안이 카탈로그 서버를 적은 채 남을 뿐이다.
+- `catalog_drafts`: 카탈로그 MCP 서버를 적은 에이전트 초안(`v0.4.0`부터 옮겼다, 로그 `Drafts naming a retired catalog MCP server reconciled`). 정리가 카드를 읽지 못한 초안(로그의 `unreadable`)은 옮기지 못한다. 콘솔에서 저장해도 그 서버는 빠지지 않는다. 올린 뒤라면 아래 "정리 없이 이미 올렸다면"의 API 절차를 쓰고, 그 절차로도 읽히지 않으면 그 초안은 카탈로그 서버를 적은 채 남는다.
 - `agentless_sessions`: release 없는 열린 세션(`v0.4.0`부터 닫았다, 로그 `Sessions without an agent release closed`).
 - `web_inputs_without_turn`: migration `0345` 전에 받은 웹 입력(`v0.5.0`부터 턴 줄을 줬다, 로그 `Web inputs given their turn rows`).
 - `model_notices_to_people`: 앞선 release가 사람에게 쓴 모델 안내(`v0.6.0`부터 정리했다, 로그 `Model notices taken off people's direct messages`).
 
 남은 줄이 있어도 이 릴리스는 뜬다. 다만 남은 줄은 더 정리되지 않는다. 초안은 카탈로그 서버를 적은 채 남고, release 없는 세션은 열린 채 남는다. 사람에게 쓴 모델 안내 중 보내지 않은 줄(`pending`)은 보내지 않은 채 남는다. 턴 줄이 없는 웹 입력은 자기 본문 사본으로 읽힌다.
+
+**정리 없이 이미 올렸다면.** 정리 없이 올렸어도 데이터 손실은 없다. 할 수 있는 정리는 둘이다. `v0.6.2`로 되돌려 api나 다른 역할을 띄우지 않는다. 먼저 아래 SQL로 대상을 찾는다. 둘 다 읽기만 하고, 위 `agentless_sessions`·`catalog_drafts`와 같은 기준이다.
+
+```sql
+SELECT id, owner_id, admission_state FROM sessions
+  WHERE agent_release_id IS NULL AND admission_state <> 'closed' ORDER BY id;
+
+SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
+  FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+  WHERE card_names_catalog_mcp(v.card) ORDER BY a.id;
+```
+
+**release 없는 열린 세션.** 첫 SQL의 `id`마다 아래 명령을 한 번 실행한다. `<api-container>`는 실행 중인 api 컨테이너다. 닫힌 세션의 `status` 이벤트에는 `actor.by`가 `operator_cli`로 남는다. 이미 닫힌 세션은 `already_closed`로 끝난다. 닫힌 세션의 작업 공간은 회수되므로 남길 파일은 먼저 꺼낸다. 명령이 닫지 못한다고 답하면 그 줄의 안내와 [세션 복구](/run-server/self-hosting/recover-sessions)를 따른다.
+
+```bash
+docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
+```
+
+**카탈로그 서버를 적은 초안.** 남겨 두면 그 에이전트의 카드·연결 저장이 422 `UNSUPPORTED_CAPABILITY`로 거절된다. 콘솔 저장은 그 서버를 그대로 보내므로 API로 고친다. 아래는 초안 카드를 읽어 `capabilities.mcp`만 `null`로 바꿔 `activate: false`로 저장한다. 배포한 release는 바뀌지 않는다. 시작 정리와 달리 그 서버의 `tool_policy` 항목과 credential 이름은 카드에 남는다. `curl`과 `jq`가 있는 곳에서 bash로 실행한다. `BASE`는 콘솔에 접속하는 주소, `AGENT_ID`와 `VERSION_ID`는 둘째 SQL의 값으로 바꾼다. 계정은 비밀번호로 로그인할 수 있는 그 workspace의 owner나 admin이다. 비밀번호는 입력 창으로 받고, 세션 cookie는 본인만 읽는 임시 파일에 두었다가 끝나면 지운다. 출력의 `status`가 `failed`여도 새 카드 버전과 초안은 저장된다. 아래 SQL로 확인한다. 이 명령은 둘째 SQL에 나온 줄에만 실행한다. 이미 고친 초안의 `VERSION_ID`로 다시 실행하면 그 뒤에 만든 초안을 덮는다. `curl`이 401을 내면 이메일이나 비밀번호가 틀린 것이다. GET의 404나 PATCH의 403 `FORBIDDEN`은 로그인한 사람에게 owner·admin 권한이 없다는 뜻이니 owner나 admin으로 다시 로그인한다. 422는 저장하려는 카드의 칸을 이 릴리스가 받지 않는다는 뜻이고 응답의 `message`가 그 칸으로 시작한다. `card.capabilities.mcp`면 보낸 본문에 그 서버가 남은 것이니 `capabilities.mcp`를 `null`로 바꾸는 줄을 확인하고, 다른 칸이면 이 절차로는 고쳐지지 않으니 그 초안은 남겨 둔다. 삭제한 에이전트의 초안은 저장할 일이 없으므로 그대로 둔다.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  BASE='http://localhost:3000'
+  AGENT_ID='<agent_id>'
+  VERSION_ID='<version_id>'
+  JAR="$(mktemp)"
+  api() { curl -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
+  read -r -p 'email: ' EMAIL
+  read -r -s -p 'password: ' PASSWORD
+  echo
+  EMAIL="$EMAIL" PASSWORD="$PASSWORD" jq -n '{email: env.EMAIL, password: env.PASSWORD}' \
+    | api --data-binary @- "$BASE/v1/auth/login" >/dev/null
+  BODY="$(api "$BASE/v1/agents/$AGENT_ID" \
+    | jq -e --arg v "$VERSION_ID" '.versions[] | select(.id == $v) | {card: (.card | .capabilities.mcp = null), activate: false}')"
+  printf '%s' "$BODY" | api -X PATCH --data-binary @- "$BASE/v1/agents/$AGENT_ID" | jq '.release // .'
+)
+```
+
+**그대로 두는 둘.**
+
+- 턴 줄이 없는 웹 입력(`web_inputs_without_turn`): 본문과 재시도 비교를 입력 줄의 자기 사본으로 읽는다.
+- 사람에게 쓴 모델 안내(`model_notices_to_people`): 보내지 않은 줄(`pending`)은 api와 slack 역할이 보내지 않고, 나머지는 지난 기록이다.
+
+**확인.** 위 네 수를 다시 센다. 할 수 있는 둘(`agentless_sessions`, `catalog_drafts`)은 0이고, 나머지 둘(`web_inputs_without_turn`, `model_notices_to_people`)은 남아도 해가 없다. 삭제한 에이전트나 읽히지 않는 초안은 `catalog_drafts`에 남을 수 있다.
 
 ### 프로필 제거의 롤백 하한
 

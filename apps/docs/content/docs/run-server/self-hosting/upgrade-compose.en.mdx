@@ -143,12 +143,59 @@ SELECT
     WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
 ```
 
-- `catalog_drafts`: agent drafts naming a catalog MCP server (moved from `v0.4.0`, log `Drafts naming a retired catalog MCP server reconciled`). A draft whose card the pass could not read (`unreadable` in the log) is not moved. If the console opens that agent, remove the server and save it; if not, the draft only keeps naming the catalog server, as below.
+- `catalog_drafts`: agent drafts naming a catalog MCP server (moved from `v0.4.0`, log `Drafts naming a retired catalog MCP server reconciled`). A draft whose card the pass could not read (`unreadable` in the log) is not moved. Saving in the console does not remove the server. After upgrading, use the API procedure under "If you have already upgraded without the passes" below; if that cannot read it either, the draft keeps naming the catalog server.
 - `agentless_sessions`: open sessions without an agent release (closed from `v0.4.0`, log `Sessions without an agent release closed`).
 - `web_inputs_without_turn`: web inputs taken before migration `0345` (given turn rows from `v0.5.0`, log `Web inputs given their turn rows`).
 - `model_notices_to_people`: model notices an earlier release wrote to a person (cleaned from `v0.6.0`, log `Model notices taken off people's direct messages`).
 
 This release starts even with rows left, but nothing cleans them any more. A draft keeps naming the catalog server, a session without a release stays open, a model notice to a person not yet sent (`pending`) stays unsent, and a web input without a turn row is read from its own copy of the text.
+
+**If you have already upgraded without the passes.** No data is lost by upgrading without them. Two cleanups are open to you. Do not go back to `v0.6.2` to start the api or any other role. First find the targets with the SQL below. Both queries only read, and use the same conditions as `agentless_sessions` and `catalog_drafts` above.
+
+```sql
+SELECT id, owner_id, admission_state FROM sessions
+  WHERE agent_release_id IS NULL AND admission_state <> 'closed' ORDER BY id;
+
+SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
+  FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+  WHERE card_names_catalog_mcp(v.card) ORDER BY a.id;
+```
+
+**Open sessions without a release.** Run the command below once for each `id` of the first query. `<api-container>` is the running api container. The `status` event of a session closed this way records `operator_cli` as `actor.by`. A session already closed ends with `already_closed`. The workspace of a closed session is reclaimed, so take out any file you need first. If the command answers that it cannot close one, follow that line and [session recovery](/run-server/self-hosting/recover-sessions).
+
+```bash
+docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
+```
+
+**Drafts naming a catalog server.** While one is left, saving that agent's card or connection is refused with 422 `UNSUPPORTED_CAPABILITY`. A console save sends the server along, so fix it through the API. The block below reads the draft card, sets only `capabilities.mcp` to `null`, and saves it with `activate: false`. The released versions in use do not change. Unlike the start passes, it leaves that server's `tool_policy` entries and credential name on the card. Run it with bash where `curl` and `jq` are available. Set `BASE` to the address you open the console at, and `AGENT_ID` and `VERSION_ID` to the values of the second query. The account is an owner or admin of that workspace who can sign in with a password. The password is typed at a prompt, and the session cookie is kept in a temporary file only you can read, removed at the end. Even when the printed `status` is `failed`, the new card version and the draft are saved; check with the SQL below. Run it only for rows the second query returns: running it again with the `VERSION_ID` of a draft already fixed overwrites a draft made since. A 401 from `curl` means a wrong email or password. A 404 on the GET or a 403 `FORBIDDEN` on the PATCH means the person signed in has no owner or admin right, so sign in again as an owner or admin. A 422 means this release does not accept a field of the card being saved, and the `message` of the response starts with that field. If it is `card.capabilities.mcp`, the body sent still held the server, so check the line that sets `capabilities.mcp` to `null`; for any other field this procedure cannot fix the draft, so leave it. Leave the draft of a deleted agent as it is, since nothing saves it again.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  BASE='http://localhost:3000'
+  AGENT_ID='<agent_id>'
+  VERSION_ID='<version_id>'
+  JAR="$(mktemp)"
+  api() { curl -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
+  read -r -p 'email: ' EMAIL
+  read -r -s -p 'password: ' PASSWORD
+  echo
+  EMAIL="$EMAIL" PASSWORD="$PASSWORD" jq -n '{email: env.EMAIL, password: env.PASSWORD}' \
+    | api --data-binary @- "$BASE/v1/auth/login" >/dev/null
+  BODY="$(api "$BASE/v1/agents/$AGENT_ID" \
+    | jq -e --arg v "$VERSION_ID" '.versions[] | select(.id == $v) | {card: (.card | .capabilities.mcp = null), activate: false}')"
+  printf '%s' "$BODY" | api -X PATCH --data-binary @- "$BASE/v1/agents/$AGENT_ID" | jq '.release // .'
+)
+```
+
+**The two to leave.**
+
+- Web inputs without a turn row (`web_inputs_without_turn`): their text and retry comparison are read from the input row's own copy.
+- Model notices to people (`model_notices_to_people`): the api and slack roles do not send an unsent row (`pending`), and the rest are past records.
+
+**Check.** Count the four numbers above again. The two you can clean (`agentless_sessions`, `catalog_drafts`) are 0, and the other two (`web_inputs_without_turn`, `model_notices_to_people`) do no harm if left. A deleted agent or an unreadable draft can remain in `catalog_drafts`.
 
 <a id="프로필-제거의-롤백-하한" />
 ### Rollback floor of the profile removal
