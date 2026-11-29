@@ -20,8 +20,30 @@ const WATCH_MS = 250;
  * process for running while its last report is under 45 seconds old.
  */
 const REPEAT_MS = 10_000;
-/** The wait after a report that failed. */
-const RETRY_MS = 5_000;
+/** The wait after a report that failed, once one has landed. */
+export const RETRY_MS = 5_000;
+/**
+ * The waits after the first, second and later reports in a row that did
+ * not land, while none has yet. Until one lands the API holds everything
+ * private closed for this process, and the API is often still starting (this
+ * process may be up first): it is tried again soon, a second apart at most.
+ */
+export const FIRST_RETRY_MS = [250, 500, 1_000] as const;
+
+/**
+ * How long to wait after the `failures`-th report in a row that did not
+ * land: the pause once one has, and a short one before. Never longer than
+ * `retryMs`.
+ */
+export function retryWait(
+  failures: number,
+  landed: boolean,
+  retryMs: number = RETRY_MS,
+): number {
+  if (landed) return retryMs;
+  const index = Math.min(Math.max(failures, 1), FIRST_RETRY_MS.length) - 1;
+  return Math.min(FIRST_RETRY_MS[index] ?? retryMs, retryMs);
+}
 
 /** What a process logs when its last report, that it stopped, did not land. */
 export const STOP_UNSAID =
@@ -42,7 +64,8 @@ export function interfaceAddresses(): string[] {
  * whenever they change, and every 10 seconds. The API holds them all off an
  * upstream registered as on the internal network, where the process's name
  * answers with one of them alone. A report that fails is told once and
- * tried again after a pause, or at once when the addresses change. The id
+ * tried again, at once when the addresses change: soon while none has
+ * landed, after a pause once one has. The id
  * a process reports under is made here, at random, and goes nowhere but
  * into its reports.
  *
@@ -82,6 +105,8 @@ export function startAddressReports(deps: {
   // The report on its way, settled either way.
   let under: Promise<void> = Promise.resolve();
   let failing = false;
+  // Reports that did not land; read only while none has.
+  let failures = 0;
   // Whether any report was written: until one is, there is no row.
   let landed = false;
   let stopped = false;
@@ -117,7 +142,8 @@ export function startAddressReports(deps: {
     } catch (error) {
       if (!failing) deps.failed(error);
       failing = true;
-      due = now() + retryMs;
+      failures += 1;
+      due = now() + retryWait(failures, landed, retryMs);
     } finally {
       sending = false;
     }

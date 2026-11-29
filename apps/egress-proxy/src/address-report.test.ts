@@ -118,31 +118,51 @@ describe("startAddressReports", () => {
     await until(() => heard.length === 2);
   });
 
-  test("a report the authorizer does not take is told once and tried again after the pause", async () => {
+  test("a report the authorizer does not take is told once and tried again: soon while none has landed, after the pause once one has", async () => {
     // An API from before reports answers 404; one whose database is away 503.
-    const { heard, url } = authorizer([404, 503]);
+    const { heard, url } = authorizer([404, 503, 503, 503, 204, 503, 204]);
     const { lines, logger } = logging();
     let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
       authorizerUrl: url,
       token: "fixture",
       logger,
-      interfaces: () => ["172.30.0.6"],
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       retryMs: 5_000,
       now: () => clock,
     });
     cleanups.push(reports.stop);
-    await until(() => heard.length === 1);
-    await Bun.sleep(40);
-    // Not hammered: nothing is sent inside the pause.
-    expect(heard).toHaveLength(1);
-    clock = 5_000;
-    await until(() => heard.length === 2);
-    clock = 10_000;
-    await until(() => heard.length === 3);
-    await until(() => lines.length === 2);
+    // Sent at `at` and not a moment before, as the n-th report. The clock
+    // moves on only once that one has settled: a look reads the interfaces
+    // again only when no report is on its way.
+    const sentAt = async (at: number, n: number) => {
+      clock = at - 1;
+      await Bun.sleep(40);
+      expect(heard).toHaveLength(n - 1);
+      clock = at;
+      await until(() => heard.length === n);
+      const before = reads;
+      await until(() => reads > before);
+    };
+    await until(() => heard.length === 1 && reads > 1);
+    // None landed: the API may be starting, and holds everything private
+    // closed until one does. Soon, then a second apart, never hammered.
+    await sentAt(250, 2);
+    await sentAt(750, 3);
+    await sentAt(1_750, 4);
+    await sentAt(2_750, 5);
+    // Landed; the repeat fails, and the row it wrote stands meanwhile.
+    await sentAt(12_750, 6);
+    await sentAt(17_750, 7);
+    await until(() => lines.length === 4);
     expect(lines).toEqual([
+      "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
+      "Own addresses reported",
       "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
       "Own addresses reported",
     ]);
@@ -158,6 +178,8 @@ describe("startAddressReports", () => {
       interfaces: () => addresses,
       watchMs: 5,
       retryMs: 60_000,
+      // Never due: only the change sends it.
+      now: () => 0,
     });
     cleanups.push(reports.stop);
     await until(() => heard.length === 1);

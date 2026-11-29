@@ -19,8 +19,30 @@ const WATCH_MS = 250;
  * for running while its last report is under 45 seconds old.
  */
 const REPEAT_MS = 10_000;
-/** The wait after a report that failed. */
-const RETRY_MS = 5_000;
+/** The wait after a report that failed, once one has landed. */
+export const RETRY_MS = 5_000;
+/**
+ * The waits after the first, second and later reports in a row that did
+ * not land, while none has yet. Until one lands the API holds everything
+ * private closed for this proxy, and the API is often still starting (this
+ * proxy may be up first): it is tried again soon, a second apart at most.
+ */
+export const FIRST_RETRY_MS = [250, 500, 1_000] as const;
+
+/**
+ * How long to wait after the `failures`-th report in a row that did not
+ * land: the pause once one has, and a short one before. Never longer than
+ * `retryMs`.
+ */
+export function retryWait(
+  failures: number,
+  landed: boolean,
+  retryMs: number = RETRY_MS,
+): number {
+  if (landed) return retryMs;
+  const index = Math.min(Math.max(failures, 1), FIRST_RETRY_MS.length) - 1;
+  return Math.min(FIRST_RETRY_MS[index] ?? retryMs, retryMs);
+}
 const TIMEOUT_MS = 5_000;
 /**
  * How long the last report, the one that says stopped, may take: with a
@@ -35,8 +57,9 @@ const STOP_TIMEOUT_MS = 2_000;
  * worker, an operator to one of their own), and every 10 seconds. The API
  * holds them all off an upstream registered as on the internal network,
  * where this proxy's name answers with one of them alone. A report that
- * fails is told once and tried again after a pause, or at once when the
- * addresses change: an API from before reports answers 404. The id it
+ * fails is told once and tried again, at once when the addresses change:
+ * soon while none has landed (the API may still be starting), after a
+ * pause once one has. An API from before reports answers 404. The id it
  * reports under is made here, at random, and goes nowhere but into its
  * reports.
  *
@@ -71,6 +94,8 @@ export function startAddressReports(options: {
   // The report on its way; it never rejects.
   let under: Promise<unknown> = Promise.resolve();
   let failing = false;
+  // Reports that did not land; read only while none has.
+  let failures = 0;
   // Whether the API took any report: until it has, there is no row.
   let landed = false;
   let stopped = false;
@@ -147,7 +172,8 @@ export function startAddressReports(options: {
       due = now() + (options.repeatMs ?? REPEAT_MS);
     } else {
       failed(why);
-      due = now() + (options.retryMs ?? RETRY_MS);
+      failures += 1;
+      due = now() + retryWait(failures, landed, options.retryMs);
     }
     sending = false;
     // Addresses that changed while this one was on its way go out now.
