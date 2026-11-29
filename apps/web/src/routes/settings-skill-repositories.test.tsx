@@ -2272,8 +2272,8 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
             null,
         ).toBe(false);
         const stopped = reads;
-        await settle(() => false, 3_000, 5);
-        await settle(() => false, WINDOW_MS, 1);
+        // Step by step, as a read a removal schedules later would come between steps.
+        await settle(() => false, 3_000, 45);
         expect(reads).toBe(stopped);
         expect(
           screen.queryByText(
