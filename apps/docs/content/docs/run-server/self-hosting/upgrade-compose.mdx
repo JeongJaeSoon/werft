@@ -163,7 +163,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
   AGENT_ID='<agent_id>'
   VERSION_ID='<version_id>'
   JAR="$(mktemp)"
-  api() { curl -q -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  api() { curl -q -sS --noproxy localhost --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
   fail() { printf '%s\n' "$1" >&2; exit 1; }
   trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
   IFS= read -r -p 'email: ' EMAIL
@@ -182,7 +182,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
 )
 ```
 
-출력의 `status`가 `failed`여도 고친 카드와 초안은 저장된다. `unchanged`면 고친 카드가 지금 release와 같아 초안이 비워진다. 명령이 실패하면 둘째 SQL로 지금 초안을 다시 본 뒤 이어 간다. PATCH를 보낸 뒤의 실패는 저장이 됐을 수도 있다.
+출력의 `status`가 `failed`여도 고친 카드와 초안은 저장된다. `unchanged`면 고친 카드의 실행 동작이 지금 release와 같아 초안이 비워지고, 고친 카드 버전은 남는다. 명령이 실패하면 둘째 SQL로 지금 초안을 다시 본 뒤 이어 간다. PATCH를 보낸 뒤의 실패는 저장이 됐을 수도 있다.
 
 - 401: 로그인에서는 이메일·비밀번호가 틀렸거나 그 계정으로 비밀번호 로그인을 할 수 없다(비밀번호 로그인 제한, 비활성 계정, 멤버십 없음). 로그인 뒤의 요청에서는 세션이 유효하지 않으니 다시 실행한다.
 - GET의 404, PATCH의 403 `FORBIDDEN`: 로그인한 사람에게 권한이 없다. owner나 admin으로 다시 로그인한다. 403의 `message`가 `Refused:`로 시작하면 권한이 아니라 CSRF 검사의 거절이니 `BASE`가 콘솔 주소인지 확인한다. 404는 `AGENT_ID`가 틀렸거나 삭제한 에이전트이거나 다른 workspace의 에이전트여도 난다. 삭제한 에이전트의 초안은 저장할 일이 없으니 그대로 둔다.

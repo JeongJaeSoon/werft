@@ -178,7 +178,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
   AGENT_ID='<agent_id>'
   VERSION_ID='<version_id>'
   JAR="$(mktemp)"
-  api() { curl -q -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  api() { curl -q -sS --noproxy localhost --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
   fail() { printf '%s\n' "$1" >&2; exit 1; }
   trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
   IFS= read -r -p 'email: ' EMAIL
@@ -197,7 +197,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
 )
 ```
 
-出力の `status` が `failed` でも、直したカードと下書きは保存される。`unchanged` なら直したカードが今の release と同じなので、下書きは空になる。コマンドが失敗したら、二つ目の SQL で今の下書きを確かめてから続ける。PATCH を送った後の失敗では保存されていることもある。
+出力の `status` が `failed` でも、直したカードと下書きは保存される。`unchanged` なら直したカードの実行の動きが今の release と同じなので下書きは空になり、直したカードのバージョンは残る。コマンドが失敗したら、二つ目の SQL で今の下書きを確かめてから続ける。PATCH を送った後の失敗では保存されていることもある。
 
 - 401: ログインではメールアドレスかパスワードが違うか、そのアカウントはパスワードでログインできない(パスワードログインの制限、無効なアカウント、メンバーシップなし)。ログイン後の要求ではセッションが無効なので、もう一度実行する。
 - GET の 404、PATCH の 403 `FORBIDDEN`: ログインした人に権限がない。owner か admin でログインし直す。403 の `message` が `Refused:` で始まる場合は権限ではなく CSRF 検査の拒否なので、`BASE` がコンソールのアドレスか確かめる。404 は `AGENT_ID` の誤り、削除したエージェント、別の workspace のエージェントでも出る。削除したエージェントの下書きは保存することがないので、そのままにする。

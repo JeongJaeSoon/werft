@@ -178,7 +178,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
   AGENT_ID='<agent_id>'
   VERSION_ID='<version_id>'
   JAR="$(mktemp)"
-  api() { curl -q -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  api() { curl -q -sS --noproxy localhost --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
   fail() { printf '%s\n' "$1" >&2; exit 1; }
   trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
   IFS= read -r -p 'email: ' EMAIL
@@ -197,7 +197,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
 )
 ```
 
-Even when the printed `status` is `failed`, the fixed card and the draft are saved. On `unchanged`, the fixed card equals the current release and the draft is cleared. When the command fails, check the current draft with the second query before going on. A failure after the PATCH was sent may still have saved.
+Even when the printed `status` is `failed`, the fixed card and the draft are saved. On `unchanged`, the fixed card runs the same as the current release, so the draft is cleared and the fixed card version stays. When the command fails, check the current draft with the second query before going on. A failure after the PATCH was sent may still have saved.
 
 - 401: at sign-in, the email or password is wrong, or that account cannot sign in with a password (password sign-in restricted, disabled account, no membership). On a request after sign-in, the session is not valid, so run it again.
 - 404 on the GET, 403 `FORBIDDEN` on the PATCH: the person signed in has no right to it. Sign in again as an owner or admin. A 403 whose `message` starts with `Refused:` is a refusal of the CSRF check, not of the right: check that `BASE` is the console address. A 404 also comes from a wrong `AGENT_ID`, a deleted agent or an agent of another workspace. Leave the draft of a deleted agent as it is, since nothing saves it again.
