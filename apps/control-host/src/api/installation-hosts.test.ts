@@ -3234,6 +3234,7 @@ describe("while the list cannot be told, what is known of it is held off", () =>
       })({ known }),
     ).toBeNull();
     expect(keys).toContain("10.99.0.1");
+    expect(keys).toContain(many.at(-1));
     expect(keys).toContain("vip.example.com");
   });
 
