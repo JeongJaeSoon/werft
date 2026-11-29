@@ -85,6 +85,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import { additionalRepositoryAllowed } from "./additional-repositories.ts";
+import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
   RecoveryDecisionResult,
   SessionControl,
@@ -325,7 +326,18 @@ export function callerLimitedError(
   );
 }
 
+// Said when the deployment gives no surface's words.
+const PLAIN_ORIGIN_WORDS: Record<OriginRefusal, string> = {
+  source_deleted: "This session holds a deleted message",
+  session_source_deleted:
+    "A message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
+  emergency_stopped:
+    "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
+};
+
 export function createSessionService(deps: {
+  // The words of the surface whose part in the acceptance refuses an input.
+  originWording?: OriginWording;
   authorization: AuthorizationPolicy;
   inputs: InputAcceptance;
   controls: SessionControl;
@@ -471,6 +483,10 @@ export function createSessionService(deps: {
     };
   }
 
+  function originWords(refusal: OriginRefusal): string {
+    return (deps.originWording ?? ((r) => PLAIN_ORIGIN_WORDS[r]))(refusal);
+  }
+
   function revisionConflict(currentRevision: number): never {
     throw new SessionServiceError(
       "REVISION_CONFLICT",
@@ -481,7 +497,7 @@ export function createSessionService(deps: {
   function sessionSourceDeleted(): never {
     throw new SessionServiceError(
       "SOURCE_DELETED",
-      "A Slack message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
+      originWords("session_source_deleted"),
     );
   }
 
@@ -489,7 +505,7 @@ export function createSessionService(deps: {
   function sessionEmergencyStopped(): never {
     throw new SessionServiceError(
       "FORBIDDEN",
-      "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again",
+      originWords("emergency_stopped"),
     );
   }
 
@@ -625,7 +641,7 @@ export function createSessionService(deps: {
   function sourceDeleted() {
     return new SessionServiceError(
       "SOURCE_DELETED",
-      "This session holds a deleted Slack message",
+      originWords("source_deleted"),
     );
   }
 

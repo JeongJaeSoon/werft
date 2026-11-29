@@ -7,6 +7,7 @@ import type {
   CallerLimitGate,
 } from "../access-control/ports/agent-caller-limits-store.ts";
 import { testCatalog } from "../testing/catalog-fakes.ts";
+import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
   AcceptSessionInput,
   AcceptSessionResult,
@@ -14,6 +15,16 @@ import type {
   AppendMessageResult,
 } from "./ports/session-unit-of-work.ts";
 import { createSessionService } from "./session-service.ts";
+
+// A stand-in for the words the API and Slack processes are put together with.
+const SLACK_WORDS: Record<OriginRefusal, string> = {
+  source_deleted: "This session holds a deleted Slack message",
+  session_source_deleted:
+    "A Slack message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
+  emergency_stopped:
+    "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again",
+};
+const slackWords: OriginWording = (refusal) => SLACK_WORDS[refusal];
 
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
@@ -25,11 +36,13 @@ function setup(options: {
   gate?: CallerLimitDimension | null;
   accept?: AcceptSessionResult;
   append?: AppendMessageResult;
+  plainWords?: true;
 }) {
   const asked: Parameters<CallerLimitGate["startRefusal"]>[0][] = [];
   const accepted: AcceptSessionInput[] = [];
   const appended: AppendMessageInput[] = [];
   const service = createSessionService({
+    ...(options.plainWords ? {} : { originWording: slackWords }),
     authorization: {
       async authorize() {
         return {
@@ -339,6 +352,26 @@ describe("a write Slack's side of the acceptance refuses, in the words the API g
       ),
     );
     expect(error.message).toBe("This session holds a deleted Slack message");
+  });
+
+  test("given no surface's words, the refusals name no surface", async () => {
+    const said = await Promise.all(
+      (["emergency_stopped", "source_deleted"] as const).map(
+        async (outcome) =>
+          (
+            await failure(
+              setup({
+                accept: { outcome },
+                plainWords: true,
+              }).service.createSession(actor, start as never),
+            )
+          ).message,
+      ),
+    );
+    expect(said).toEqual([
+      "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
+      "This session holds a deleted message",
+    ]);
   });
 
   test.each(["conversation", "agent"] as const)(

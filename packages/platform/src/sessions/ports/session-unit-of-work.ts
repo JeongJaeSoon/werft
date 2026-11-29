@@ -10,6 +10,7 @@ import type {
   EngagementKind,
   EnvRefusal,
   GitHubPolicySource,
+  InputOrigin,
   ListSessionsQuery,
   ListTurnsQuery,
   PermissionWaitRequest,
@@ -107,14 +108,24 @@ export type AcceptSessionTask = {
   requestText: string;
   interpretation: TaskInterpretation;
   closing: TaskClosing;
-  sources: StoredSourceSet | null;
+  /** Left out when the input's `origin` brings what the turn read. */
+  sources?: StoredSourceSet | null;
   openLimits: { conversation: number; agent: number };
 };
+
+/**
+ * Where an input came from, given in place of the Slack fields beside it,
+ * never with them. `intake` is what the surface's part in the acceptance
+ * takes of it; the acceptance hands it on and stores none of it.
+ */
+export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 
 export type AcceptSessionInput = {
   principal: Principal;
   idempotencyKey: string;
   payloadHash: string;
+  // Where the first input came from: its surface is `channel`'s.
+  origin?: SessionInputOrigin;
   // The surface the creating request came from, kept as the session's
   // channel; left out, the session records none.
   channel?: SurfaceKind;
@@ -230,6 +241,8 @@ export type AppendMessageInput = {
   payloadHash: string;
   message: string;
   limits: InputLimitsSource;
+  // Where the input came from, as AcceptSessionInput.origin.
+  origin?: SessionInputOrigin;
   // Where the input came from; left out, the turn records none.
   channel?: SurfaceKind;
   slackMessage?: SlackMessageRef;

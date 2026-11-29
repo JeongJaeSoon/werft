@@ -1,6 +1,7 @@
 import type {
   AcceptSessionInput,
   AppendMessageInput,
+  SessionInputOrigin,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
@@ -34,6 +35,17 @@ export type InputFrom = {
 };
 
 /**
+ * An input's origin as its surface reads it, in the fields of the form the
+ * origin replaces: `sources` is what the conversation turn that handed the
+ * input on read.
+ */
+export type OriginRead = {
+  slackMessage: NonNullable<AcceptSessionInput["slackMessage"]>;
+  slackInput: AcceptSessionInput["slackInput"];
+  sources: AppendMessageInput["carriedSources"];
+};
+
+/**
  * The part the surface an input came from has in its acceptance: what it
  * refuses the input for, the locks it needs, and the rows it keeps beside
  * the turn. Each is called at one place of the acceptance's transaction,
@@ -41,6 +53,12 @@ export type InputFrom = {
  * of the refusals and of the locks is that order of calls.
  */
 export type SessionInputParticipation = {
+  /**
+   * The input's origin read once, right after a request sent again is
+   * answered. Null when its surface is not this part's or the origin
+   * cannot be read: the input is refused, and nothing is written.
+   */
+  readOrigin(origin: SessionInputOrigin): OriginRead | null;
   /**
    * A new session: what its surface refuses the input for. Called after the
    * agent's own refusals and before the input is counted against a limit.
@@ -114,6 +132,9 @@ const NEEDS_SURFACE =
  * accepted at all. No turn it writes carries a source.
  */
 export const withoutSurface: SessionInputParticipation = {
+  readOrigin() {
+    return null;
+  },
   async startRefused(_tx, { from }) {
     if (
       from.slackMessage !== undefined ||
