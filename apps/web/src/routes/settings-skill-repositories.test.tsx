@@ -1328,17 +1328,20 @@ afterEach(() => {
 });
 
 /**
- * Moves the fake clock to `at` in one step: the page reads once on the way,
- * however many reads were due.
+ * Moves the fake clock to `at` a read (3 s) at a time, so each read the page
+ * makes on the way is answered before the next is due.
  */
-const clockTo = (
+const clockTo = async (
   settle: (
     until: () => boolean,
     stepMs?: number,
     steps?: number,
   ) => Promise<void>,
   at: number,
-) => settle(() => false, Math.max(1, at - Date.now()), 1);
+) => {
+  for (let left = at - Date.now(); left > 0; left = at - Date.now())
+    await settle(() => false, Math.min(3_000, left), 1);
+};
 
 async function polling(
   run: (
