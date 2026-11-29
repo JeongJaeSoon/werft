@@ -273,8 +273,8 @@ export function createInstallationHosts(deps: {
    * is asked.
    * `last` takes a check to be held to at the very end: after all of the
    * above was weighed again, and with nothing awaited between it and the
-   * list. One that says false, or throws, leaves no list; one given after
-   * its reader answered is not held to. For what only
+   * list. One that says false, or throws, leaves no list; one given once
+   * the checks were run is not held to. For what only
    * the one that asked can tell (whether everything a name answered with
    * was asked): an address in the list already is not new to it, whoever
    * was or was not asked there.
