@@ -2051,6 +2051,42 @@ const WIDE: [string, string, string | null][] = [
     "a here-string whose word",
   ],
   [
+    "egrep behind a quoted &> target with $ and ;",
+    'egrep &>"$v;b" -r x',
+    "an &> target the line does not read",
+  ],
+  [
+    "git behind a quoted &> target with $ and ;",
+    'git &>"$v;b" -c core.pager=sh log',
+    "an &> target the line does not read",
+  ],
+  [
+    "egrep behind a quoted &> target with a substitution",
+    'egrep &>"$(pwd)/o" -r x',
+    "an &> target the line does not read",
+  ],
+  [
+    "egrep behind an escaped ; in an &> target",
+    "egrep &>a\\;b -r x",
+    "an &> target the line does not read",
+  ],
+  [
+    "egrep behind an escaped quote in an &> target",
+    'egrep &>"a\\";b" -r x',
+    "an &> target the line does not read",
+  ],
+  [
+    "egrep behind a quoted >& target",
+    'egrep >&"a;b" -r x',
+    "a search of a tree the line",
+  ],
+  [
+    "git behind a quoted >& target",
+    'git >&"a;b" -c core.pager=sh log',
+    "an ask rule",
+  ],
+  ["a log under a variable", 'cmd &>"$HOME/x.log"', null],
+  [
     "git in a later command after &>",
     'ls &>/dev/null; echo "done"; git status',
     null,

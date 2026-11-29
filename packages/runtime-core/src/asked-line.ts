@@ -2837,17 +2837,19 @@ function keptIn(
     }
     // A quoted `&>` target (`&>"a;b"`) cuts the words around it apart in the
     // text reading, so the line is read without it as well; one that also
-    // holds a `$`, a backtick or a backslash (`&>"$v b"`) is not read.
+    // holds a `$`, a backtick or a backslash with a blank or an operator in a
+    // quote or after a backslash (`&>"$v;b"`) is not read. `>&"a;b"` is read so
+    // in bash too.
     for (const match of command.matchAll(
-      /&>[>|]?[ \t]*((?:"[^"]*"|'[^']*'|[^\s;&|()<>'"])+)/g,
+      /&>[>|]?[ \t]*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;&|()<>'"\\])+)/g,
     )) {
       const target = match[1] ?? "";
-      if (/["'][^"']*\s/.test(target) && /[$`\\]/.test(target)) {
+      if (/["'\\][^"']*[\s;&|()<>]/.test(target) && /[$`\\]/.test(target)) {
         return "an &> target the line does not read";
       }
     }
     const bare = command.replace(
-      /&>[>|]?[ \t]*(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*(?:"[^"$`\\]*"|'[^']*')(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*/g,
+      /(?:&>[>|]?|>&)[ \t]*(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*(?:"[^"$`\\]*"|'[^']*')(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*/g,
       " ",
     );
     if (bare !== command) {
