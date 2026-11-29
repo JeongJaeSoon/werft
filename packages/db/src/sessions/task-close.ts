@@ -102,6 +102,9 @@ const IDLE_DAYS = sql`make_interval(days => (s.task_closing ->> 'idleDays')::int
 const QUIET_DAYS = sql`make_interval(
   days => (s.task_closing ->> 'quietAfterLimitDays')::int)`;
 
+/** One waiting on a recovery decision gets its full idle days to decide. */
+const QUIET_RULE_STATES = sql`s.admission_state <> 'recovery_required'`;
+
 /**
  * When task `s`'s time rules come due, for the session detail's estimate:
  * TIME_RULE_DUE's own bounds turned around, idle days after its last
@@ -110,20 +113,23 @@ const QUIET_DAYS = sql`make_interval(
  * microsecond; across a shift they can differ by the shift.
  */
 const TIME_RULE_DUE_AT = sql`least(a.at + ${IDLE_DAYS},
-  CASE WHEN ${LIMITS_REACHED} THEN a.at + ${QUIET_DAYS} END)`;
+  CASE WHEN ${LIMITS_REACHED} AND ${QUIET_RULE_STATES}
+    THEN a.at + ${QUIET_DAYS} END)`;
 
 /**
  * The states a time rule closes a task from: closeAtomic's. One settling
- * (pausing, stopping, resuming, recovery_required decided) is taken once it
- * is in one.
+ * (pausing, stopping, resuming) is taken once it is in one.
  */
-const TIME_RULE_STATES = sql`s.admission_state IN ('active', 'paused', 'stopped')`;
+const TIME_RULE_STATES = sql`s.admission_state IN
+  ('active', 'paused', 'stopped', 'recovery_required')`;
 
 /**
  * A task's time rules (v1-b/C2), on the database clock, over sessions `s`
  * joined to their turns as `a` (`TURN_CLOCK`): no activity for the idle
  * days of its closing rules, or for the quiet days once its turns or their
- * working hours reached its limits. Never while a turn is queued or running.
+ * working hours reached its limits; only the idle days for one waiting on a
+ * recovery decision. Never while a turn is queued or running, but for input
+ * that waits on that decision.
  * A session without closing rules is no task and is never due.
  */
 const TIME_RULE_DUE = sql`
@@ -131,9 +137,11 @@ const TIME_RULE_DUE = sql`
   AND s.task_closed_reason IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM turns q
-    WHERE q.session_id = s.id AND q.status IN ('queued', 'running'))
+    WHERE q.session_id = s.id AND (q.status = 'running'
+      OR (q.status = 'queued' AND s.admission_state <> 'recovery_required')))
   AND (a.at <= now() - ${IDLE_DAYS}
-    OR (a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}))`;
+    OR (a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}
+      AND ${QUIET_RULE_STATES}))`;
 
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
@@ -279,7 +287,7 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
 
     async closeOnPullRequests(limit) {
       // Driven by the pull requests that settled: few next to the sessions.
-      // The states listed are the ones closeAtomic closes from.
+      // The states listed are the ones closeAtomic closes a task from.
       // Candidates only: each close judges its reason again under its lock.
       const due = rowsOf<{ id: string }>(
         await db.execute(sql`
@@ -288,7 +296,8 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
           JOIN session_outcomes o ON o.session_id = s.id
             AND o.type = 'github_pull_request'
           WHERE s.task_closed_reason IS NULL
-            AND s.admission_state IN ('active', 'paused', 'stopped')
+            AND s.admission_state IN
+              ('active', 'paused', 'stopped', 'recovery_required')
             AND (s.task_closing ->> 'eventRules')::boolean
             AND (${after}::uuid IS NULL OR s.id > ${after}::uuid)
           GROUP BY s.id
@@ -386,7 +395,8 @@ export async function readSessionTask(
         CASE WHEN s.task_closed_reason IS NULL AND ${TIME_RULE_STATES}
           THEN ${TIME_RULE_DUE_AT} END AS due_at,
         (s.task_closing ->> 'quietAfterLimitDays')::int
-          < (s.task_closing ->> 'idleDays')::int AS quiet_first
+          < (s.task_closing ->> 'idleDays')::int
+          AND ${QUIET_RULE_STATES} AS quiet_first
       FROM ${sessions} s ${TURN_CLOCK}
       WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
   );

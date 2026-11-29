@@ -29,7 +29,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Its task closed as cancelled, by its requester or its pull request.
   progressCancelled: "작업을 취소했어요",
   // Its task closed as abandoned on its time rules (v1-b/C2).
-  progressAbandoned: "오래 답이 없어 작업을 닫았어요.",
+  progressAbandoned:
+    "오래 답이 없어 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
+  // Its task closed by its own rules while it waited on a recovery decision.
+  progressUndecided:
+    "복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
   // The progress message's buttons that close its task (v1-b/C1).
   taskCloseComplete: "완료",
   taskCloseCancel: "취소",
@@ -191,7 +195,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     progressStarted: "開始",
     progressClosed: "作業を終えました",
     progressCancelled: "作業を取り消しました",
-    progressAbandoned: "長い間動きがないため作業を閉じました。",
+    progressAbandoned:
+      "長い間動きがないため作業を閉じました。続けるには私をメンションしてください。",
+    progressUndecided:
+      "復旧の判断がないまま期限が過ぎたため、作業を閉じました。続けるには私をメンションしてください。",
     taskCloseComplete: "完了",
     taskCloseCancel: "取り消す",
     workStarted: "作業を始めました",
@@ -316,7 +323,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     progressClosed: "This task is done",
     progressCancelled: "This task was cancelled",
     progressAbandoned:
-      "This task was closed after a long time without activity.",
+      "This task was closed after a long time without activity. Mention me to continue.",
+    progressUndecided:
+      "This task was closed because its time ran out without a recovery decision. Mention me to continue.",
     taskCloseComplete: "Done",
     taskCloseCancel: "Cancel",
     workStarted: "Started working on this",
