@@ -222,7 +222,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 복원에 실패해 `paused`로 돌아온 세션(status 이벤트가 없는 전이)의 답글도 다음 resume 뒤 첫 턴에 붙는다("paused again after a resume that found no room: the replies of both pauses go with the first turn ...").
 - 늦게 처리된 더 이른 답글도 붙는다("a reply looked at after a later one is still among them: ..."). 줄의 행은 표시와 함께 쓰이고, 옛 턴 번호의 표시는 새로 적힌다("the line's row is written with its mark; ...").
 - 웹 턴이 먼저 들어가면 그 뒤 Slack 턴에는 붙지 않는다("a turn written on the web first: the Slack turn after it carries none of them").
-- 붙은 글은 턴의 source다. 나중에 지우면 세션이 멈춘다("a reply carried for reference and deleted in Slack afterwards stops the work, as any source of a turn does").
+- 붙은 글은 턴의 source다. 나중에 지우면 턴의 글이 가려지고, 열린 작업이면 세션이 멈춘다("a reply carried for reference and deleted in Slack afterwards stops the work, as any source of a turn does").
 - 참고 줄마다 글쓴이와 쓴 시각이 붙는다(`slack-stopped-work.test.ts`의 "the post stays the instruction; ...", 위 "the replies a stop left unheard go with the mention ..." 시험).
 - 맥락 글은 data block을 닫지 못한다. 줄마다 접두를 달아 넣는다(`slack-stopped-work.test.ts`의 "a reply that would end the block cannot: ..."). 모델이 그 글을 지시로 읽지 않는다는 것까지 문자열이 보장하지는 않는다. 청하지 않은 턴의 맥락과 같은 한계다.
 - Slack에서 지운 답글, 삭제 표식이 있는데 Slack이 아직 주는 답글은 맥락에 들지 않고 턴을 막지도 않는다(위 "resumed on the web ..." 시험, "a reply with a delete mark that Slack still gives is left out, ...").
@@ -230,7 +230,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 알려진 한계:
 
-- 웹·API에서 쓴 턴에는 맥락을 넣지 않는다. 웹에서 resume한 뒤 웹에서 먼저 턴을 넣으면, 멈춘 동안의 답글은 그 뒤 Slack 턴에도 붙지 않는다(마지막 턴 번호가 바뀌었다). park된 요청에 답해 이어 하는 턴, `start_fresh` 복구가 다시 넣는 턴도 같다. `stopped` 세션에 끝난 park(답했거나 기한이 지난)가 남아 있으면 멘션의 resume이 그 park를 잇는 턴을 같은 transaction에서 먼저 만든다. 그러면 resume한 멘션의 턴에도 붙지 않는다.
+- 웹·API에서 쓴 턴에는 맥락을 넣지 않는다. 웹에서 resume한 뒤 웹에서 먼저 턴을 넣으면, 멈춘 동안의 답글은 그 뒤 Slack 턴에도 붙지 않는다(마지막 턴 번호가 바뀌었다). 봇의 Slack 턴이 먼저 들어가도 같다. park된 요청에 답해 이어 하는 턴, `start_fresh` 복구가 다시 넣는 턴도 같다. `stopped` 세션에 끝난 park(답했거나 기한이 지난)가 남아 있으면 멘션의 resume이 그 park를 잇는 턴을 같은 transaction에서 먼저 만든다. 그러면 resume한 멘션의 턴에도 붙지 않는다.
 - 웹 턴이 Slack 글의 맥락 읽기와 append 사이에 먼저 commit되면, 그 Slack 턴에는 맥락이 붙는다(첫 턴이 아닌데도). 거의 같은 때 쓴 글의 턴에 참고 줄이 붙을 뿐이고, 같은 답글이 두 턴에 붙지는 않는다. 막으려면 append transaction이 마지막 턴 번호를 다시 봐야 하는데, 접수 경로는 고치지 않았다.
 - 멈춤 → resume → 턴 없이 다시 멈춤이면, 그 사이 `active`였던 동안 M1이 답하지 않기로 한 멘션 없는 글도 다음 첫 턴의 참고에 들어갈 수 있다. 읽는 범위가 구간별이 아니라 가장 이른 표시부터라서다. 참고 줄이 몇 개 더 붙을 뿐이다.
 - 멘션의 삭제 표식은 resume 앞에서 본다. 표식이 그 확인과 resume의 commit 사이에 들어오면 세션은 턴 없이 다시 시작된 채 남는다. 막으려면 resume transaction이 Slack source lock을 잡아야 하는데, control 경로는 고치지 않았다. 세션은 웹에서 보이고 다시 멈출 수 있다.
@@ -242,11 +242,13 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - Slack에 한 번, 51개(`SLACK_HELD_REPLY_MAX` + 1)까지 청한다. 받은 것에서 스레드 첫 글을 빼고 오래된 답글 50개까지만 본다("at most 50 replies go with the turn, ..."). 봇의 글과 멘션도 그 수에 든다. 더 있는 글은 읽지 않는다. 메시지 한도(32KiB)에 들어가지 않는 글은 새 글부터 뺀다.
 - 답글은 Slack에서 읽은 때의 글이다. 읽은 뒤 턴이 들어가기 전에 고친 글은 다시 대조하지 않는다. 그 사이 지운 글은 턴의 transaction이 거절하고, 글을 다시 볼 때 표식으로 걸러진다("a reply deleted between the Slack read and the turn is left out at the next look; ...").
 - 줄이 달린 적 없는 구간(권한 판정이 거절한 글만 온 회차 등)의 답글은 그 구간만으로는 맥락이 되지 않는다. 같은 턴 번호에 더 이른 줄이 있으면 그 줄부터 읽는 범위에 든다.
-- resume과 턴의 append는 따로인 두 transaction이다. resume 뒤 append가 다시 해 볼 수 있는 실패로 끝나면 inbox의 재시도가 그 글을 처음부터 다시 본다(그때의 상태와 권한으로, 턴의 idempotency key는 같다). 다시 해 볼 수 없는 거절(저장 한도 등)이면 세션은 다시 시작된 채 턴 없이 남고 그 거절의 안내가 나간다. 그 글 자체가 지워졌으면 안내 없이 끝난다.
+- resume과 턴의 append는 따로인 두 transaction이다. resume 뒤 append가 다시 해 볼 수 있는 실패로 끝나면 inbox의 재시도가 그 글을 처음부터 다시 본다(그때의 상태와 권한으로, 턴의 idempotency key는 같다). 다시 해 볼 수 없는 거절(저장 한도 등)이면 세션은 다시 시작된 채 턴 없이 남고 그 거절의 안내가 나간다. 다시 해 볼 수 있는 실패가 이어져 inbox가 그 글을 포기하면 안내 없이 끝난다. 그 글 자체가 지워졌으면 안내 없이 끝난다.
 - 세션의 revision이 읽은 뒤 바뀌어 resume이 `REVISION_CONFLICT`로 거절되면 글을 2초 뒤 다시 본다(`SLACK_TASK_REPLY_RECHECK_MS`). 충돌이 이어지는 동안은 시도 횟수를 쓰지 않고 계속 미룬다.
 - 회차는 지금 `events` 표에 남아 있는 status 이벤트로 읽는다. 이벤트가 archive로 옮겨지면 회차가 더 앞선 값(없으면 0)으로 읽혀, 같은 멈춤에 줄이 한 번 더 달리거나 앞선 회차의 키와 겹쳐 줄이 달리지 않을 수 있다. 겹친 행의 표시는 지금 턴 번호로 다시 적힌다. 전이가 아닌데 admission을 같이 싣는 status 이벤트(worker의 소유권 상실 등)가 멈춘 동안 앞선 값을 실어 쓰이면 회차가 바뀐다. 그 경우에도 줄이 한 번 더 달릴 뿐이다.
 - `resuming`(pause에서 돌아오는 중)인 세션의 글은 이 절이 다루지 않는다. 세션 append까지 간 글은 지금처럼 `SESSION_RESUMING`으로 거절되고 일반 실패 문구가 본인에게만 간다.
 - 스레드 줄을 처음 단 답글이 그 뒤 지워져도 줄은 남는다.
+- 삭제 표식은 있는 동안만 글을 거른다. 아무것도 가리키지 않는 글의 표식은 보존 기한(`SLACK_SOURCE_MARK_UNKNOWN_RETENTION_MS`) 뒤 정리된다. 관리자가 대화 기록을 지워 표식만 남은 글이 Slack에는 남아 있고, 그 표식이 정리된 뒤 그 글이 읽는 범위에 들면(위 "턴 없이 다시 멈춤"의 경우) 참고로 붙을 수 있다.
+- `bot_id` 없이 사용자로 글을 쓰는 봇은 인입에서 사람으로 분류된다(이 절이 바꾼 것이 아니다). 그런 계정의 글은 이 절에서도 사람의 글로 판정된다. 참고로 붙는 답글에서는 뺀다.
 - 롤링 업그레이드 중 앞선 image는 이 판정을 모른다. 앞선 image가 받아 세션 append까지 간 답글·멘션은 지금처럼 세션의 거절로 끝나고 일반 실패 문구가 본인에게만 간다(봇에게는 가지 않는다). 줄도 resume도 없다. 앞선 image가 resume 뒤 첫 Slack 턴을 넣으면 그 턴에는 맥락이 없고, 그 뒤 턴에도 붙지 않는다.
 
 ### 작업 닫기(시간 규칙: 14일 방치, 상한 뒤 7일 답 없음)가 일으키는 전이
