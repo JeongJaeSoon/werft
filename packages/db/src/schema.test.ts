@@ -214,6 +214,7 @@ describe("database schema", () => {
       "github_workspace_settings",
       "grants",
       "idempotency_keys",
+      "installation_component_addresses",
       "installation_config",
       "invites",
       "judgment_batches",

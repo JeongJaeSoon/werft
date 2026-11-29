@@ -87,6 +87,11 @@ spec:
             # not a value. Empty, no private upstream is registered at all.
             - name: INSTALLATION_COMPONENT_HOSTS
               value: {{ include "ap.componentHosts" . | quote }}
+            # The two headless names among them: every api and proxy Pod
+            # reports all of its own addresses, and while a Pod one of these
+            # answers with has not, nothing private is registered. Not a value.
+            - name: INSTALLATION_REPORTING_HOSTS
+              value: {{ include "ap.reportingHosts" . | quote }}
             - name: AUTH_MODE
               value: {{ .Values.config.authMode | quote }}
             {{- if .Values.codexSandbox.enabled }}

@@ -1542,6 +1542,15 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /INSTALLATION_COMPONENT_HOSTS must not be set through extraEnv or config\.limits/,
   ]),
   ...[
+    "api.extraEnv.INSTALLATION_REPORTING_HOSTS=x",
+    "api.extraEnv.INSTALLATION_REPORTING_HOSTS=",
+    "config.limits.INSTALLATION_REPORTING_HOSTS=x",
+  ].map((set): [string, string[], RegExp] => [
+    `INSTALLATION_REPORTING_HOSTS through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
+    ["-f", ciDigests, "--set", set],
+    /INSTALLATION_REPORTING_HOSTS must not be set through extraEnv or config\.limits/,
+  ]),
+  ...[
     "scheduler.extraEnv.WORKER_IMAGE=reg/worker@sha256:x",
     "scheduler.extraEnv.WORKER_IMAGES=x",
     "api.extraEnv.WORKER_IMAGE_RUNTIME=x",
@@ -1931,6 +1940,105 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
   ) {
     found.push(
       `${label}: no one headless egress-proxy Service, unready Pods included`,
+    );
+  }
+  // The scheduler, the reconciler and Slack report their addresses too, and
+  // the API holds them off, but it waits on no report of theirs: they have
+  // no Service to be seen by. That is sound only while nothing can be sent
+  // to them: no container port, no Service, and the no-ingress policy on
+  // their Pods. One of the three gone, they need a headless Service in the
+  // reporting list, as the api and the proxy have.
+  const noIngress = manifests.find(
+    (m) =>
+      m.kind === "NetworkPolicy" && m.metadata.name === "ap-werft-no-ingress",
+  )?.spec;
+  // The policy as it selects, not as it is spelled: it lets nothing in,
+  // and a Pod is under it by its labels.
+  const letsNothingIn =
+    noIngress?.policyTypes?.includes("Ingress") === true &&
+    Array.isArray(noIngress.ingress) &&
+    noIngress.ingress.length === 0;
+  // A label selector as Kubernetes reads one.
+  // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+  const selects = (selector: any, labels: Record<string, string>): boolean =>
+    Object.entries(selector?.matchLabels ?? {}).every(
+      ([key, value]) => labels[key] === value,
+    ) &&
+    // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+    (selector?.matchExpressions ?? []).every((e: any) => {
+      const has = Object.hasOwn(labels, e.key);
+      if (e.operator === "In") return has && e.values.includes(labels[e.key]);
+      if (e.operator === "NotIn")
+        return !has || !e.values.includes(labels[e.key]);
+      return e.operator === "Exists" ? has : !has;
+    });
+  const underNoIngress = (labels: Record<string, string>): boolean =>
+    letsNothingIn && selects(noIngress?.podSelector, labels);
+  for (const component of ["scheduler", "reconciler", "slack"]) {
+    const workloads = manifests.filter(
+      (m) =>
+        m.kind === "Deployment" &&
+        m.metadata.labels?.["app.kubernetes.io/component"] === component,
+    );
+    const ports = workloads.flatMap((m) =>
+      // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+      m.spec.template.spec.containers.flatMap((c: any) => c.ports ?? []),
+    );
+    const labels: Record<string, string> =
+      workloads[0]?.spec.template.metadata?.labels ?? {};
+    // By what selects its Pods, whatever labels the selector goes by.
+    const services = manifests.filter(
+      (m) =>
+        m.kind === "Service" &&
+        Object.keys(m.spec.selector ?? {}).length > 0 &&
+        selects({ matchLabels: m.spec.selector }, labels),
+    );
+    // Policies add up: one that lets something in opens what the
+    // no-ingress one closes.
+    const opened = manifests.filter(
+      (m) =>
+        m.kind === "NetworkPolicy" &&
+        (m.spec.ingress ?? []).length > 0 &&
+        selects(m.spec.podSelector, labels),
+    );
+    const closed = underNoIngress(labels) && opened.length === 0;
+    if (
+      workloads.length !== 1 ||
+      ports.length > 0 ||
+      services.length > 0 ||
+      !closed
+    ) {
+      found.push(
+        `${label}: ${component} is not one Deployment with no container port, no Service and the no-ingress policy alone on its Pods (${workloads.length} Deployments, ${ports.length} ports, ${services.length} Services, under the policy: ${underNoIngress(labels)}, policies that let in: ${opened.map((m) => m.metadata.name).join(",") || "none"}); the API waits on no address report of it`,
+      );
+    }
+  }
+  // The names that answer with Pods are the ones whose every Pod reports
+  // its own addresses: the headless api and egress-proxy Services, both in
+  // the list above. One left out is a Pod whose other addresses nothing
+  // waits to learn.
+  const reporting: string | undefined =
+    api?.spec.template.spec.containers[0].env
+      // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+      .find((e: any) => e.name === "INSTALLATION_REPORTING_HOSTS")?.value;
+  const headless = manifests
+    .filter(
+      (m) =>
+        m.kind === "Service" &&
+        m.spec.clusterIP === "None" &&
+        ["api", "egress-proxy"].includes(
+          m.spec.selector?.["app.kubernetes.io/component"],
+        ),
+    )
+    .map((m) => m.metadata.name)
+    .sort();
+  if (
+    headless.length !== 2 ||
+    JSON.stringify((reporting ?? "").split(",").sort()) !==
+      JSON.stringify(headless)
+  ) {
+    found.push(
+      `${label}: INSTALLATION_REPORTING_HOSTS is ${reporting}, not the headless api and egress-proxy Services ${headless.join(",")}`,
     );
   }
   return found;

@@ -48,6 +48,10 @@ async function exchange(port: number, head: string): Promise<string> {
   return text;
 }
 
+// The upstreams of these tests listen on loopback, which a proxy holds as
+// its own and refuses as a destination.
+const noSelf = (): string[] => [];
+
 describe("reportTokenOf", () => {
   test("reads the password of Basic credentials", () => {
     expect(reportTokenOf(basic("werft", TOKEN))).toBe(TOKEN);
@@ -92,6 +96,7 @@ describe("the forward port reports what it refused", () => {
     };
     const silent = recordingLogger().logger;
     proxy = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       policy,
       port: 0,
@@ -99,6 +104,7 @@ describe("the forward port reports what it refused", () => {
       reportDenial: (denial) => reported.push(denial),
     });
     throwing = await startEgressProxy({
+      selfAddresses: noSelf,
       logger: silent,
       policy,
       port: 0,
