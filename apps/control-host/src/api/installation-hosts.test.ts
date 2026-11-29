@@ -108,7 +108,7 @@ describe("installationHostNames", () => {
     ] as const) {
       expect([url, installationHostNames({ DATABASE_URL: url })]).toEqual([
         url,
-        names,
+        [...names],
       ]);
     }
   });
