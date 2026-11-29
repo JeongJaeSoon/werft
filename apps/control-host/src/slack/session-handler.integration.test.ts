@@ -1153,6 +1153,36 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await inputsOf(fixture)).toHaveLength(1);
   });
 
+  test("a receipt whose own post another turn took already ends its row with nothing written, not a pass that throws each time (94S-2536)", async () => {
+    const fixture = await agentInSlack();
+    await deliver(fixture, mention("100.000100"));
+    await deliver(fixture, mention("200.000100"));
+    await drain(handler().handle);
+    const second = (await links()).find((row) => row.threadId === "200.000100");
+    const [first] = await db
+      .select({ id: schema.conversationTopics.id })
+      .from(schema.conversationTopics)
+      .where(eq(schema.conversationTopics.slackThreadTs, "100.000100"));
+    if (!second?.sessionId || first === undefined) throw new Error("no task");
+    // The first post's other event, and a receipt an older image's pass
+    // could hand its completion: that post, as the second session's turn.
+    await deliver(fixture, message("100.000100"));
+    const [claim] = await claimAll(30_000);
+    if (claim === undefined) throw new Error("nothing claimed");
+    const inbox = createPostgresSlackInboundEventStore(db);
+    expect(
+      await inbox.complete(claim, {
+        topicId: conversationTopicIdSchema.parse(first.id),
+        channelId: CHANNEL,
+        ts: "100.000100",
+        turn: { sessionId: second.sessionId, sequence: 1 },
+        engagement: "mention",
+      }),
+    ).toBe(true);
+    expect(await inboxStatuses()).toEqual(Array(3).fill("processed"));
+    expect(await inputsOf(fixture)).toHaveLength(2);
+  });
+
   test("a row that lost its lease completes nothing; its turn's input stands", async () => {
     const fixture = await agentInSlack();
     await deliver(fixture, mention("100.000100"));
@@ -7095,6 +7125,55 @@ describe.each(ENGINES)(
           .sort(),
       ).toEqual(["mention", "reply"]);
       await answerOnce(fixture, turn);
+    });
+
+    test("a released mention deleted before the answer is sent voids the answer, as the turn holds it among its sources, and a try again holds them too (94S-2536)", async () => {
+      const fixture = await releasedTogether();
+      const turn = await leased();
+      const sourcesOf = async () =>
+        (
+          await db
+            .select({ sources: schema.conversationTurns.sources })
+            .from(schema.conversationTurns)
+            .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+            .orderBy(schema.conversationTurns.createdAt)
+        ).map((row) => JSON.stringify(row.sources));
+      const [, held] = await sourcesOf();
+      expect(held).toContain("100.000400");
+      expect(held).toContain("100.000500");
+      // A try that ends with text and no decision is tried again.
+      await report(turn, { outcome: "completed", text: "hm" });
+      expect(await endings()).toMatchObject({ retried: 1 });
+      const again = await sourcesOf();
+      expect(again).toHaveLength(3);
+      expect(again[2]).toBe(held);
+      const retry = await leased();
+      const call = await callOn(retry);
+      expect(call.outcome).toBe("ok");
+      await call.settle();
+      const body = "For the build: it is green. For the docs: they are fixed.";
+      expect(await decide(retry, body)).toMatchObject({ outcome: "recorded" });
+      await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+        workspaceId: fixture.workspaceId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: "100.000400",
+        at: new Date(),
+      });
+      await report(retry, {
+        outcome: "completed",
+        text: body,
+        decision: { tool: "reply", body, reason: "asked" },
+      });
+      await endingsPastWait();
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(
+        postsIn("100.000100").filter((post) => post.text.includes(body)),
+      ).toEqual([]);
+      expect(
+        (await conversationRepliesOf(fixture)).map((row) => row.status),
+      ).toContain("voided_by_delete");
     });
 
     test("a released mention by someone who may not ask the agent goes with the first as context, not a request, and gets no refusal of its own (94S-2536 Q2)", async () => {

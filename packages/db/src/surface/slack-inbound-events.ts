@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   CarriedInboundChanged,
+  InboundPostTaken,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
   type SurfaceInboundFence,
@@ -314,7 +315,21 @@ export function createPostgresSlackInboundEventStore(
           }
           return true;
         }
-        await takeSlackTurnInput(tx, row, received);
+        // In a savepoint: a post another turn took already (an older
+        // image's receipt, or a pass back after its lease) leaves its row
+        // ended with nothing written, not a pass that throws each time.
+        try {
+          await tx.transaction((inner) =>
+            takeSlackTurnInput(inner, row, received),
+          );
+        } catch (error) {
+          if (!(error instanceof InboundPostTaken)) throw error;
+          options.logger?.info("Slack post taken by another turn", {
+            workspace_id: row.workspaceId,
+            agent_id: row.agentId,
+            channel_id: received.channelId,
+          });
+        }
         return true;
       });
       // After the commit, so a rolled-back hold logs nothing.

@@ -709,8 +709,19 @@ export function createPostgresConversationCalls(
 
     issueMentionTurnAtomic(input) {
       const { message } = input;
-      const sources = storedSourceSet({
-        direct: [placeSource(message)],
+      // The mentions and replies it carries are its sources too: one deleted
+      // before the answer is sent voids it, as the answer is theirs as well.
+      const first = storedSourceSet({
+        direct: [
+          placeSource(message),
+          ...(input.carried?.posts ?? []).map((ts) =>
+            placeSource({
+              teamId: message.teamId,
+              channelId: message.channelId,
+              ts,
+            }),
+          ),
+        ],
         inherited: [],
         overflow: false,
       });
@@ -718,6 +729,16 @@ export function createPostgresConversationCalls(
         .transaction(async (tx) => {
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // A try again carries nothing: it answers what the try it follows
+          // held, so it holds that try's sources.
+          const [followed] =
+            input.retryOf === undefined
+              ? []
+              : await tx
+                  .select({ sources: conversationTurns.sources })
+                  .from(conversationTurns)
+                  .where(eq(conversationTurns.id, input.retryOf));
+          const sources = followed?.sources ?? first;
           // The message's mark lock first: a delete under way is waited for
           // and refuses the turn, and one after it finds the turn holding it.
           const deleted = await lockedDeletedSource(tx, {
