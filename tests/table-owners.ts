@@ -674,17 +674,26 @@ function fileTableTouches(
       // and the aliases they go by. OF names one of them, by alias when it
       // has one; a subquery's tables are not followed, so a lock OF a
       // subquery's alias reads as no write.
-      const sources = [
-        ...lockedQuery(sql, lock.index).matchAll(
-          new RegExp(
-            `\\b(?:from|join)(?:\\s+|(?="))${sqlName}(?:\\s+(?:as\\s+)?(\\w+))?`,
-            "gi",
-          ),
-        ),
-      ].map((match) => {
-        const alias = match[2] ?? "";
-        return [match[1] ?? "", sqlWord.test(alias) ? "" : alias] as const;
-      });
+      // FROM may list several tables, split by commas.
+      const query = lockedQuery(sql, lock.index);
+      const source = `${sqlName}(?:\\s+(?:as\\s+)?(\\w+))?`;
+      const sources: (readonly [string, string])[] = [];
+      for (const match of query.matchAll(
+        new RegExp(`\\b(from|join)(?:\\s+|(?="))${source}`, "gi"),
+      )) {
+        let [table, alias] = [match[2] ?? "", match[3] ?? ""];
+        let at = (match.index ?? 0) + match[0].length;
+        for (;;) {
+          sources.push([table, sqlWord.test(alias) ? "" : alias]);
+          if (sqlWord.test(alias) || match[1]?.toLowerCase() !== "from") break;
+          const next = new RegExp(`^\\s*,\\s*${source}`, "i").exec(
+            query.slice(at),
+          );
+          if (!next) break;
+          [table, alias] = [next[1] ?? "", next[2] ?? ""];
+          at += next[0].length;
+        }
+      }
       const locked =
         lock[1]
           ?.split(",")
@@ -749,6 +758,12 @@ function fileTableTouches(
   ): string[] | undefined => {
     if (depth > 8) return undefined;
     const inner = unwrap(node);
+    // An absent fragment adds no SQL.
+    if (
+      inner.kind === ts.SyntaxKind.NullKeyword ||
+      (ts.isIdentifier(inner) && inner.text === "undefined")
+    )
+      return [""];
     if (ts.isIdentifier(inner)) {
       const initializer = scope.consts.get(inner.text);
       return initializer ? fragmentTexts(initializer, depth + 1) : undefined;
@@ -833,7 +848,10 @@ function fileTableTouches(
         for (const table of tablesIn(scope, first)) touch(table, true);
       if (
         verb === "for" &&
-        stringsIn(scope, first)?.some((mode) => lockModes.has(mode))
+        // A mode M5 cannot read may be a write lock.
+        (stringsIn(scope, first) ?? ["update"]).some((mode) =>
+          lockModes.has(mode),
+        )
       ) {
         const of =
           options && ts.isObjectLiteralExpression(options)

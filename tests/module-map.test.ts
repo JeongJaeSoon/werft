@@ -735,6 +735,11 @@ describe("module map", () => {
         'import { agents, sessions } from "../schema.ts";',
         'await db.select().from(agents).innerJoin(sessions, on).for("update", { of: agents });',
       ].join("\n"),
+      // A mode M5 cannot read counts as a write lock.
+      "packages/db/src/limits/lock-param.ts": [
+        'import { agents } from "../schema.ts";',
+        'export const of = (lock?: "update" | "share") => db.select().from(agents).for(lock);',
+      ].join("\n"),
       "packages/db/src/limits/share.ts": [
         'import { agents } from "../schema.ts";',
         'await db.select().from(agents).for("share");',
@@ -751,6 +756,11 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/checkpoints/locked.ts":
         "await db.execute(sql`SELECT 1 FROM agents a JOIN sessions s ON true FOR UPDATE OF a`);",
+      "packages/db/src/checkpoints/listed.ts":
+        "await db.execute(sql`SELECT 1 FROM agents a, sessions s WHERE true FOR UPDATE OF s`);",
+      // An absent branch adds no SQL, so the other branch's lock counts.
+      "packages/db/src/checkpoints/optional.ts":
+        "await db.execute(sql`SELECT 1 FROM sessions ${lock ? sql`FOR UPDATE` : undefined}`);",
       // The lock ends the inner query; the outer one and the literal only read.
       "packages/db/src/checkpoints/nested.ts":
         "await db.execute(sql`SELECT (SELECT 1 FROM sessions s FOR UPDATE SKIP LOCKED), 'DELETE FROM agents' FROM agents`);",
@@ -776,10 +786,13 @@ describe("module map", () => {
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
         "packages/db/src/checkpoints/derived.ts -> sessions",
+        "packages/db/src/checkpoints/listed.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
         "packages/db/src/checkpoints/nested.ts -> sessions",
+        "packages/db/src/checkpoints/optional.ts -> sessions",
         "packages/db/src/limits/budget.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
+        "packages/db/src/limits/lock-param.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
         "packages/db/src/limits/lock.ts -> sessions",
         "packages/db/src/limits/raw.ts -> agents",
@@ -789,14 +802,18 @@ describe("module map", () => {
       reads: [
         "packages/db/src/checkpoints/derived.ts -> agents",
         "packages/db/src/checkpoints/derived.ts -> sessions",
+        "packages/db/src/checkpoints/listed.ts -> agents",
+        "packages/db/src/checkpoints/listed.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
         "packages/db/src/checkpoints/locked.ts -> sessions",
         "packages/db/src/checkpoints/nested.ts -> agents",
         "packages/db/src/checkpoints/nested.ts -> sessions",
+        "packages/db/src/checkpoints/optional.ts -> sessions",
         "packages/db/src/limits/budget.ts -> agents",
         "packages/db/src/limits/budget.ts -> sessions",
         "packages/db/src/limits/lock-of.ts -> agents",
         "packages/db/src/limits/lock-of.ts -> sessions",
+        "packages/db/src/limits/lock-param.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
         "packages/db/src/limits/lock.ts -> sessions",
         "packages/db/src/limits/raw.ts -> agents",
