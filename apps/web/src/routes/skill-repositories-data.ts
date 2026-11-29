@@ -207,13 +207,22 @@ export interface SkillReason {
 // The server's sentence is English and says exactly which value failed, so
 // it stays under the sentence this screen has for the code. Issues of one
 // code share that sentence.
-function issueReasons(
+export function issueReasons(
   t: Translate,
   issues: readonly SkillIssue[],
 ): SkillReason[] {
   const reasons: { text: string; details: string[] }[] = [];
   const byCode = new Map<string, { text: string; details: string[] }>();
-  for (const issue of issues.slice(0, ISSUES_SHOWN)) {
+  // One issue sent twice is one issue, for what shows and for the count.
+  const distinct = [
+    ...new Map(
+      issues.map((issue) => [
+        [issue.code, issue.path, issue.message].join("\n"),
+        issue,
+      ]),
+    ).values(),
+  ];
+  for (const issue of distinct.slice(0, ISSUES_SHOWN)) {
     const detail =
       issue.path === ""
         ? issue.message
@@ -224,7 +233,7 @@ function issueReasons(
     const label = known(ISSUE_LABEL, issue.code);
     const same = byCode.get(issue.code);
     if (same) {
-      if (!same.details.includes(detail)) same.details.push(detail);
+      same.details.push(detail);
       continue;
     }
     const reason =
@@ -235,7 +244,7 @@ function issueReasons(
     if (label !== null) byCode.set(issue.code, reason);
     reasons.push(reason);
   }
-  const more = issues.length - ISSUES_SHOWN;
+  const more = distinct.length - ISSUES_SHOWN;
   if (more > 0)
     reasons.push({
       text: t("skills.refused.moreIssues", { count: more }),

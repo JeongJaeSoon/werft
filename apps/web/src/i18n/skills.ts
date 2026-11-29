@@ -99,10 +99,12 @@ export const skillsKo = {
   "skills.repos.info.checkNow": "지금 확인",
   "skills.repos.info.checking": "확인하는 중…",
   "skills.repos.check.checked": "확인이 끝났습니다. 결과: {result}",
+  "skills.repos.check.observed":
+    "마지막 확인이 새로 기록됐습니다. 결과: {result}",
   "skills.repos.check.queued":
     "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.",
   "skills.repos.check.lease_lost":
-    "다른 확인이 이 저장소를 넘겨받았습니다. 그 확인이 끝나면 결과가 마지막 확인에 보입니다.",
+    "다른 확인이 이 저장소를 넘겨받았습니다. 그 확인이 결과를 기록하면 마지막 확인에 보입니다.",
   "skills.repos.syncAlert.github_unavailable":
     "마지막 확인에서 GitHub를 읽지 못했습니다. 스킬은 그대로입니다. 지금 확인을 누르거나 다음 확인 때 다시 읽습니다.",
   "skills.repos.syncAlert.source_missing":
@@ -127,7 +129,6 @@ export const skillsKo = {
   "skills.repos.skills.column.content": "내용",
   "skills.repos.skills.column.status": "상태",
   "skills.repos.skills.column.use": "켜기",
-  "skills.repos.skills.useOf": "{name} 켜기",
   "skills.repos.skills.unnamed": "이름을 읽지 못함",
   "skills.repos.skills.root": "저장소 루트",
   "skills.repos.skills.files": "파일 {count}개 · {size}",
@@ -143,17 +144,17 @@ export const skillsKo = {
   "skills.repos.status.failed": "실패",
   "skills.repos.status.withdrawn": "회수됨",
   "skills.repos.switch.onKept":
-    "{name} 스킬을 켰습니다. 앞서 통과한 버전이 에이전트 설정 화면에 보이고, 새 검사가 끝나면 표의 상태가 바뀝니다.",
+    "{name} 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보입니다. 새 내용을 검사하면 그 결과가 표의 이 행에 보입니다.",
   "skills.repos.switch.onHeld":
-    "{name} 스킬을 켰습니다. 앞서 통과한 버전이 에이전트 설정 화면에 보입니다. 새 내용은 검사를 통과하지 못했고, 이유는 표에 보입니다.",
+    "{name} 스킬을 켰습니다. 현재 버전을 계속 씁니다. 마지막 검사는 통과하지 못했고, 이유는 표에 보입니다.",
   "skills.repos.switch.onTurnedOff":
-    "{name} 스킬을 켜지 못했습니다. 스위치는 꺼져 있고, 이유는 표에 보입니다.",
+    "{name} 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
   "skills.repos.refused.unanswered":
-    "서버가 시간 안에 답하지 못했습니다. 요청이 적용됐을 수 있고 검사는 계속될 수 있습니다. 화면이 다시 읽은 상태를 확인한 뒤 필요하면 다시 시도합니다.",
+    "서버가 요청에 답하지 못했습니다. 요청이 적용됐을 수 있고, 시작된 확인은 계속될 수 있습니다. 화면이 잠시 다시 읽으니, 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.",
   "skills.repos.wait.expired":
-    "확인이 아직 끝나지 않았습니다. 잠시 뒤 화면을 다시 열거나 지금 확인을 눌러 다시 읽습니다.",
+    "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
   "skills.repos.reason.noVersion":
-    "현재 버전이 없습니다. 통과한 버전을 관리자가 거절했거나 보관했습니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+    "현재 버전이 없습니다. 통과한 버전이 있었다면 관리자가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
   "skills.repos.issue.name_changed":
     "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 지금 보이는 이름으로 다시 켭니다.",
   "skills.repos.issue.tree_truncated":
@@ -165,7 +166,7 @@ export const skillsKo = {
   "skills.repos.tag.updateHeld": "업데이트 막힘",
   "skills.repos.tag.gone": "원본에서 사라짐",
   "skills.repos.reason.updateHeld":
-    "새 내용이 검사를 통과하지 못해 앞 버전을 계속 씁니다.",
+    "마지막 검사가 통과하지 못해 현재 버전을 계속 씁니다.",
   "skills.repos.reason.gone":
     "원본 저장소에서 이 디렉터리가 사라졌습니다. 새 버전은 오지 않습니다.",
   "skills.repos.reason.conflict.upload":
@@ -181,7 +182,7 @@ export const skillsKo = {
     "자동 검사가 내용을 막았습니다. 이 내용은 저장하지 않았습니다.",
   "skills.repos.result.rejected": "검사기가 스킬의 구조를 거절했습니다.",
   "skills.repos.result.source_missing":
-    "확인한 커밋에서 이 디렉터리를 읽지 못했습니다. 디렉터리가 사라졌거나 저장소가 공개가 아니게 됐습니다.",
+    "확인한 커밋에서 이 디렉터리를 읽지 못했습니다. 디렉터리가 사라졌거나 저장소를 더는 읽을 수 없습니다.",
   "skills.repos.result.github_unavailable":
     "GitHub를 읽지 못했습니다. 다음 확인 때 다시 검사합니다.",
   "skills.repos.result.gate_unavailable":
@@ -227,7 +228,7 @@ export const skillsKo = {
   "skills.repos.switch.on":
     "{name} 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
   "skills.repos.switch.onFailed":
-    "{name} 스킬을 켰지만 검사를 통과하지 못했습니다. 이유는 표에 보입니다. 스위치는 켜진 채이고 다음 확인 때 다시 검사합니다.",
+    "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채이고, 다음 확인 때 다시 검사합니다.",
   "skills.repos.switch.onChecking":
     "{name} 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
   "skills.repos.switch.onConflict":
@@ -593,10 +594,11 @@ export const skillsEn = {
   "skills.repos.info.checkNow": "Check now",
   "skills.repos.info.checking": "Checking…",
   "skills.repos.check.checked": "The check has ended. Result: {result}",
+  "skills.repos.check.observed": "A new check was recorded. Result: {result}",
   "skills.repos.check.queued":
     "A check is already running; the listing is read once more when it ends.",
   "skills.repos.check.lease_lost":
-    "Another check took this repository over. Its result shows under Last check when it ends.",
+    "Another check took this repository over. What it records shows under Last check.",
   "skills.repos.syncAlert.github_unavailable":
     "The last check could not read GitHub. The skills stay as they are. Check now, or the next check, reads again.",
   "skills.repos.syncAlert.source_missing":
@@ -621,7 +623,6 @@ export const skillsEn = {
   "skills.repos.skills.column.content": "Content",
   "skills.repos.skills.column.status": "Status",
   "skills.repos.skills.column.use": "On",
-  "skills.repos.skills.useOf": "Switch {name} on",
   "skills.repos.skills.unnamed": "Name not read",
   "skills.repos.skills.root": "Repository root",
   "skills.repos.skills.files": "{count} files · {size}",
@@ -637,17 +638,17 @@ export const skillsEn = {
   "skills.repos.status.failed": "Failed",
   "skills.repos.status.withdrawn": "Withdrawn",
   "skills.repos.switch.onKept":
-    "{name} is switched on. The version that passed before shows in agent settings, and the table changes when the new check ends.",
+    "{name} is switched on. Its current version shows in agent settings. When its new content is checked, the result shows in its row.",
   "skills.repos.switch.onHeld":
-    "{name} is switched on. The version that passed before shows in agent settings. The new content did not pass the check; the table shows why.",
+    "{name} is switched on. Its current version stays in use. The last check did not pass; the table shows why.",
   "skills.repos.switch.onTurnedOff":
-    "{name} could not be switched on. The switch is off, and the table shows why.",
+    "The switch of {name} is off again. If a check turned it off, the table shows why.",
   "skills.repos.refused.unanswered":
-    "The server did not answer in time. The request may have been applied, and a check may still be running. Look at the state the page read again, then try again if needed.",
+    "The server did not answer the request. It may have been applied, and a check it started may still be running. The page keeps reading for a while: look at the state it shows, then try again if needed.",
   "skills.repos.wait.expired":
-    "The check has not ended yet. Open the page again in a while, or press Check now, to read it again.",
+    "The page stopped reading again. A check may not have ended yet. What shows is the state last read; opening the page again reads it anew.",
   "skills.repos.reason.noVersion":
-    "There is no current version: a manager rejected or archived the one that passed. A new one comes once the source changes and a check passes.",
+    "There is no current version. If one passed before, a manager rejected or archived it. A new one comes once the source changes and a check passes.",
   "skills.repos.issue.name_changed":
     "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switch it on again under the name it shows now.",
   "skills.repos.issue.tree_truncated":
@@ -660,7 +661,7 @@ export const skillsEn = {
   "skills.repos.tag.updateHeld": "Update held back",
   "skills.repos.tag.gone": "Gone from the source",
   "skills.repos.reason.updateHeld":
-    "The new content did not pass the check, so the version before it stays in use.",
+    "The last check did not pass, so the current version stays in use.",
   "skills.repos.reason.gone":
     "The directory is gone from the repository. No new version comes in.",
   "skills.repos.reason.conflict.upload":
@@ -677,7 +678,7 @@ export const skillsEn = {
     "The automatic check blocked the content. None of it was stored.",
   "skills.repos.result.rejected": "The checker refused the skill's structure.",
   "skills.repos.result.source_missing":
-    "The directory could not be read at the commit that was checked: it is gone, or the repository is no longer public.",
+    "The directory could not be read at the commit that was checked: it is gone, or the repository can no longer be read.",
   "skills.repos.result.github_unavailable":
     "GitHub could not be read. The next check tries again.",
   "skills.repos.result.gate_unavailable":
@@ -724,7 +725,7 @@ export const skillsEn = {
   "skills.repos.switch.on":
     "{name} is switched on. It passed the automatic check and shows in agent settings.",
   "skills.repos.switch.onFailed":
-    "{name} is switched on but did not pass the check. The table shows why. The switch stays on, and the next check runs again.",
+    "{name} is switched on but has no version to use. The table shows why. The switch stays on, and the next check runs again.",
   "skills.repos.switch.onChecking":
     "{name} is switched on. Its status changes when the check ends.",
   "skills.repos.switch.onConflict":
@@ -1090,10 +1091,11 @@ export const skillsJa = {
   "skills.repos.info.checkNow": "今すぐ確認",
   "skills.repos.info.checking": "確認中…",
   "skills.repos.check.checked": "確認が終わりました。結果: {result}",
+  "skills.repos.check.observed": "新しい確認が記録されました。結果: {result}",
   "skills.repos.check.queued":
     "すでに実行中の確認があるため、それが終わったらもう一度読みます。",
   "skills.repos.check.lease_lost":
-    "別の確認がこのリポジトリを引き継ぎました。その確認が終わると、結果が「最後の確認」に表示されます。",
+    "別の確認がこのリポジトリを引き継ぎました。その確認が結果を記録すると「最後の確認」に表示されます。",
   "skills.repos.syncAlert.github_unavailable":
     "最後の確認で GitHub を読めませんでした。スキルはそのままです。「今すぐ確認」を押すか、次の確認でもう一度読みます。",
   "skills.repos.syncAlert.source_missing":
@@ -1118,7 +1120,6 @@ export const skillsJa = {
   "skills.repos.skills.column.content": "内容",
   "skills.repos.skills.column.status": "状態",
   "skills.repos.skills.column.use": "オン",
-  "skills.repos.skills.useOf": "{name} をオンにする",
   "skills.repos.skills.unnamed": "名前を読めません",
   "skills.repos.skills.root": "リポジトリのルート",
   "skills.repos.skills.files": "ファイル {count} 件 · {size}",
@@ -1134,17 +1135,17 @@ export const skillsJa = {
   "skills.repos.status.failed": "失敗",
   "skills.repos.status.withdrawn": "回収済み",
   "skills.repos.switch.onKept":
-    "{name} スキルをオンにしました。以前に通ったバージョンがエージェントの設定画面に表示され、新しい検査が終わると表の状態が変わります。",
+    "{name} スキルをオンにしました。現在のバージョンがエージェントの設定画面に表示されます。新しい内容を検査すると、その結果が表のこの行に表示されます。",
   "skills.repos.switch.onHeld":
-    "{name} スキルをオンにしました。以前に通ったバージョンがエージェントの設定画面に表示されます。新しい内容は検査を通らず、理由は表に表示されます。",
+    "{name} スキルをオンにしました。現在のバージョンを引き続き使います。最後の検査は通らず、理由は表に表示されます。",
   "skills.repos.switch.onTurnedOff":
-    "{name} スキルをオンにできませんでした。スイッチはオフで、理由は表に表示されます。",
+    "{name} スキルのスイッチが再びオフになりました。検査がオフにした場合は、理由が表に表示されます。",
   "skills.repos.refused.unanswered":
-    "サーバーが時間内に応答しませんでした。リクエストが適用された可能性があり、検査が続いていることもあります。画面が読み直した状態を確認し、必要ならもう一度試します。",
+    "サーバーがリクエストに応答しませんでした。リクエストが適用された可能性があり、始まった確認が続いていることもあります。画面がしばらく読み直すので、表示された状態を確認し、必要ならもう一度試します。",
   "skills.repos.wait.expired":
-    "確認はまだ終わっていません。しばらくしてから画面を開き直すか、「今すぐ確認」を押して読み直します。",
+    "画面は読み直しを止めました。確認や検査がまだ終わっていない可能性があります。表示されているのは最後に読んだ状態で、画面を開き直すと新しく読みます。",
   "skills.repos.reason.noVersion":
-    "現在のバージョンがありません。通ったバージョンを管理者が却下またはアーカイブしました。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
+    "現在のバージョンがありません。以前に通ったバージョンがあったなら、管理者が却下またはアーカイブしたものです。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
   "skills.repos.issue.name_changed":
     "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。現在表示されている名前でもう一度オンにします。",
   "skills.repos.issue.tree_truncated":
@@ -1158,7 +1159,7 @@ export const skillsJa = {
   "skills.repos.tag.updateHeld": "更新を保留",
   "skills.repos.tag.gone": "元から消失",
   "skills.repos.reason.updateHeld":
-    "新しい内容が検査を通らなかったため、前のバージョンを引き続き使います。",
+    "最後の検査が通らなかったため、現在のバージョンを引き続き使います。",
   "skills.repos.reason.gone":
     "元のリポジトリからこのディレクトリがなくなりました。新しいバージョンは届きません。",
   "skills.repos.reason.conflict.upload":
@@ -1175,7 +1176,7 @@ export const skillsJa = {
     "自動検査が内容を止めました。この内容は保存していません。",
   "skills.repos.result.rejected": "検査がスキルの構造を拒否しました。",
   "skills.repos.result.source_missing":
-    "確認したコミットでこのディレクトリを読めませんでした。ディレクトリがなくなったか、リポジトリが公開ではなくなりました。",
+    "確認したコミットでこのディレクトリを読めませんでした。ディレクトリがなくなったか、リポジトリを読めなくなりました。",
   "skills.repos.result.github_unavailable":
     "GitHub を読めませんでした。次の確認でもう一度検査します。",
   "skills.repos.result.gate_unavailable":
@@ -1222,7 +1223,7 @@ export const skillsJa = {
   "skills.repos.switch.on":
     "{name} スキルをオンにしました。自動検査を通り、エージェントの設定画面に表示されます。",
   "skills.repos.switch.onFailed":
-    "{name} スキルをオンにしましたが、検査を通りませんでした。理由は表に表示されます。スイッチはオンのままで、次の確認でもう一度検査します。",
+    "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままで、次の確認でもう一度検査します。",
   "skills.repos.switch.onChecking":
     "{name} スキルをオンにしました。検査が終わると状態が変わります。",
   "skills.repos.switch.onConflict":
