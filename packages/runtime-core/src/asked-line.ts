@@ -3135,7 +3135,8 @@ function wordRead(
  * `)` that closes a `$( )` or a `<( )` under `closer`, or to the end
  * of the line: where that is, or -1 when it is not certain. Quotes,
  * substitutions, arithmetic, comments and heredoc bodies are followed. A
- * `case` is counted where a command starts, so that the `)` of its patterns
+ * `case` is counted where a command starts (after a keyword such as `do`,
+ * or `time` and its options, as well), so that the `)` of its patterns
  * does not close a substitution, up to its `esac`; one left open is not
  * followed. Not followed either are a `#` right after a `(`, which an
  * extended glob reads as a character, and what is left open. The tokens
@@ -3155,11 +3156,14 @@ function scan(
   let cases = 0;
   let afterParen = false;
   let first = true;
+  // Past `time` and its options a command still starts.
+  let timed = false;
   let i = at;
   const end = (length: number) => {
     tokens?.push({ kind: "end", start: i, end: i + length });
     i += length;
     first = true;
+    timed = false;
   };
   while (i < text.length) {
     const c = text[i] as string;
@@ -3246,7 +3250,10 @@ function scan(
     const written = text.slice(i, word.end);
     if (first && written === "case") cases += 1;
     if (first && written === "esac" && cases > 0) cases -= 1;
-    first = /^(?:if|then|elif|else|while|until|do|time|!|\{)$/.test(written);
+    const timing: boolean = timed && written.startsWith("-");
+    timed = (first && written === "time") || timing;
+    first =
+      timing || /^(?:if|then|elif|else|while|until|do|time|!|\{)$/.test(written);
     tokens?.push({
       kind: "word",
       start: i,
@@ -3600,8 +3607,9 @@ function keptAsWritten(
     // holds a `$`, a backtick or a backslash with a blank or an operator in a
     // quote or after a backslash (`&>"$v;b"`) is not read. `>&"a;b"` is read so
     // in bash too. A substitution in the target (`&>$(echo a)`, `&> >(cat)`)
-    // cuts the words apart the same way: the line is not read either, once
-    // nothing after the target has sent it to a person.
+    // cuts the words apart the same way: where a word follows it or its end
+    // is not followed, the line is not read ({@link targetUnread}, which looks
+    // at the other redirects' targets as well).
     for (const match of command.matchAll(
       /&>[>|]?[ \t]*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;&|()<>'"\\])+)/g,
     )) {
@@ -3663,7 +3671,7 @@ function widelyKept(command: string, place: Place): string | null {
   if (read !== null) return read;
   // What the line would have taken out where it is not followed to its end.
   const named = descriptorsNamed(command);
-  return wordsApart(named) === null && APART_UNSURE.test(named)
+  return wordsApart(named) === null && APART_UNSURE.test(command)
     ? "a line whose words the reading does not follow"
     : null;
 }

@@ -2825,6 +2825,29 @@ const WIDE: [string, string, string | null][] = [
     "egrep $(( $(echo 1) )) -r x",
     "a line whose words the reading does not follow",
   ],
+  // The redirect check reads the text: a `>` in arithmetic is looked at too.
+  [
+    "a substitution after > in arithmetic",
+    'printf "%s\\n" "$(( a > $(printf 1) + 1 ))"',
+    "a redirect target the line does not read",
+  ],
+  // A named descriptor with no target is not followed.
+  [
+    "a named descriptor left open",
+    "echo {fd}>",
+    "a line whose words the reading does not follow",
+  ],
+  // A command starts past `time` and its options: its `case` is counted.
+  [
+    "a case after time -p",
+    "egrep $(time -p case x in x) echo;; esac) -r x",
+    "a tree the line does not name",
+  ],
+  [
+    'echo "$(time -p case x in x) printf yes;; esac)"',
+    'echo "$(time -p case x in x) printf yes;; esac)"',
+    null,
+  ],
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and
