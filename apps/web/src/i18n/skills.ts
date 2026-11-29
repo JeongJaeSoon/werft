@@ -141,6 +141,7 @@ export const skillsKo = {
   "skills.repos.status.checking": "검사 중",
   "skills.repos.status.on": "유효",
   "skills.repos.status.failed": "실패",
+  "skills.repos.status.withdrawn": "회수됨",
   "skills.repos.tag.updateHeld": "업데이트 막힘",
   "skills.repos.tag.gone": "원본에서 사라짐",
   "skills.repos.reason.updateHeld":
@@ -613,6 +614,7 @@ export const skillsEn = {
   "skills.repos.status.checking": "Checking",
   "skills.repos.status.on": "Active",
   "skills.repos.status.failed": "Failed",
+  "skills.repos.status.withdrawn": "Withdrawn",
   "skills.repos.tag.updateHeld": "Update held back",
   "skills.repos.tag.gone": "Gone from the source",
   "skills.repos.reason.updateHeld":
@@ -1088,6 +1090,7 @@ export const skillsJa = {
   "skills.repos.status.checking": "検査中",
   "skills.repos.status.on": "有効",
   "skills.repos.status.failed": "失敗",
+  "skills.repos.status.withdrawn": "回収済み",
   "skills.repos.tag.updateHeld": "更新を保留",
   "skills.repos.tag.gone": "元から消失",
   "skills.repos.reason.updateHeld":

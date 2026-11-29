@@ -129,6 +129,11 @@ const CLAUDE_API = skill(2, "claude-api", {
       code: "bad_frontmatter",
       message: '"description" is at most 1024 characters.',
     },
+    {
+      path: "SKILL.md",
+      code: "bad_frontmatter",
+      message: '"compatibility" is at most 500 characters.',
+    },
   ],
 });
 const SKILL_CREATOR = skill(3, "skill-creator", {
@@ -560,6 +565,14 @@ describe("스킬 저장소 상세", () => {
     expect(claudeApi.textContent).toContain(
       'SKILL.md: "description" is at most 1024 characters.',
     );
+    // Two issues of one kind share the sentence that words it.
+    expect(claudeApi.textContent).toContain(
+      'SKILL.md: "compatibility" is at most 500 characters.',
+    );
+    expect(
+      claudeApi.textContent?.split("SKILL.md 앞머리(frontmatter)가 규칙에")
+        .length,
+    ).toBe(2);
     const skillCreator = await rowOf("skill-creator");
     expect(skillCreator.textContent).toContain("켤 수 없음");
     expect(skillCreator.textContent).toContain(
@@ -766,7 +779,7 @@ describe("스킬 스위치", () => {
     );
     const row = await rowOf("pdf");
     expect(row.textContent).toContain("유효");
-    // A skill with a version opens in the library, where its versions are.
+    // A skill that is on opens in the library, where its versions are.
     expect(
       within(row).getByRole("link", { name: "pdf" }).getAttribute("href"),
     ).toBe("/settings/workspace/skills/pdf");
@@ -967,6 +980,48 @@ describe("스킬 스위치", () => {
   });
 });
 
+describe("검사 중에 연 화면", () => {
+  test("검사 중인 스킬이 있는 화면을 열면 누르지 않아도 끝날 때까지 다시 읽는다", async () => {
+    let reads = 0;
+    const server = environmentManager.isServer();
+    environmentManager.setIsServer(() => false);
+    jest.useFakeTimers();
+    try {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          json(
+            200,
+            detail([
+              ++reads >= 2
+                ? on(1, "pdf")
+                : skill(1, "pdf", { status: "checking", enabled: true }),
+            ]),
+          ),
+      });
+      const settle = async (until: () => boolean) => {
+        for (let step = 0; step < 200 && !until(); step++)
+          await act(async () => {
+            jest.advanceTimersByTime(50);
+          });
+      };
+      const row = () =>
+        screen
+          .queryByRole("switch", { name: "pdf 사용" })
+          ?.closest("[role=row]")?.textContent ?? "";
+      await settle(() => row().includes("검사 중"));
+      expect(row()).toContain("검사 중");
+      await settle(() => row().includes("유효"));
+      expect(row()).toContain("유효");
+      await settle(() => false);
+      expect(reads).toBe(2);
+    } finally {
+      jest.useRealTimers();
+      environmentManager.setIsServer(() => server);
+    }
+  });
+});
+
 describe("저장소 확인과 ref", () => {
   test("지금 확인은 목록을 다시 읽은 결과를 말한다", async () => {
     const { api } = renderAt(PAGE, {
@@ -1099,9 +1154,15 @@ describe("저장소 제거", () => {
     expect(
       screen.getByText(/제거된 저장소입니다\. 스킬은 모두 회수되어/),
     ).toBeDefined();
-    // Nothing of a removed repository can be changed from here.
-    for (const control of screen.getAllByRole("switch"))
+    // Nothing of a removed repository can be changed from here, and its
+    // skills read as withdrawn whatever their switches said.
+    for (const control of screen.getAllByRole("switch")) {
       expect(control.hasAttribute("disabled")).toBe(true);
+      expect(control.getAttribute("aria-checked")).toBe("false");
+    }
+    const table = screen.getByRole("table", { name: "스킬" });
+    expect(within(table).getAllByText("회수됨")).toHaveLength(3);
+    expect(within(table).queryByText("유효") === null).toBe(true);
     expect(screen.queryByRole("button", { name: "지금 확인" }) === null).toBe(
       true,
     );

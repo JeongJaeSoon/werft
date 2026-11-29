@@ -200,35 +200,40 @@ export interface SkillReason {
 }
 
 // The server's sentence is English and says exactly which value failed, so
-// it stays under the sentence this screen has for the code.
-function issueReason(t: Translate, issue: SkillIssue): SkillReason {
-  const detail =
-    issue.path === ""
-      ? issue.message
-      : t("skills.repos.issueDetail", {
-          path: issue.path,
-          message: issue.message,
-        });
-  const label = known(ISSUE_LABEL, issue.code);
-  return label
-    ? { text: t(label), details: [detail] }
-    : { text: detail, details: [] };
-}
-
+// it stays under the sentence this screen has for the code. Issues of one
+// code share that sentence.
 function issueReasons(
   t: Translate,
   issues: readonly SkillIssue[],
 ): SkillReason[] {
-  const shown = issues
-    .slice(0, ISSUES_SHOWN)
-    .map((issue) => issueReason(t, issue));
+  const reasons: { text: string; details: string[] }[] = [];
+  for (const issue of issues.slice(0, ISSUES_SHOWN)) {
+    const detail =
+      issue.path === ""
+        ? issue.message
+        : t("skills.repos.issueDetail", {
+            path: issue.path,
+            message: issue.message,
+          });
+    const label = known(ISSUE_LABEL, issue.code);
+    if (label === null) {
+      reasons.push({ text: detail, details: [] });
+      continue;
+    }
+    const text = t(label);
+    const same = reasons.find(
+      (reason) => reason.text === text && reason.details.length > 0,
+    );
+    if (same) same.details.push(detail);
+    else reasons.push({ text, details: [detail] });
+  }
   const more = issues.length - ISSUES_SHOWN;
-  return more > 0
-    ? [
-        ...shown,
-        { text: t("skills.refused.moreIssues", { count: more }), details: [] },
-      ]
-    : shown;
+  if (more > 0)
+    reasons.push({
+      text: t("skills.refused.moreIssues", { count: more }),
+      details: [],
+    });
+  return reasons;
 }
 
 /** A current version beside a check that did not pass: the update waits. */

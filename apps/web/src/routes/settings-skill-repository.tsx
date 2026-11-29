@@ -47,7 +47,7 @@ import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { formatBytes } from "./session-outputs.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
@@ -98,7 +98,8 @@ function Repository() {
   const { repositoryId } = useParams({
     from: "/authed/settings/workspace/skills/repositories/$repositoryId",
   });
-  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  // A page opened while a check runs waits for it as one it asked for.
+  const [waiting, setWaiting] = useState<Waiting | null>(() => waitFor());
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const detail = useQuery({
     ...skillRepositoryQuery(client, repositoryId),
@@ -396,7 +397,7 @@ function RepositoryInfo({
             {t(SYNC_ALERT[sync.result])}
             {sync.issues.map((issue) => (
               <Text
-                key={`${issue.path}:${issue.code}`}
+                key={`${issue.path}:${issue.code}:${issue.message}`}
                 as="span"
                 variant="meta"
                 className="wrap-anywhere block"
@@ -569,7 +570,7 @@ function RepositorySkills({
 
 /** What a switch came to, by the skill's status in the answer. */
 function flipOutcome(
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
   skill: SkillRepositorySkillView,
   enabled: boolean,
 ): Outcome {
@@ -612,9 +613,13 @@ function SkillRow({
   const { t, locale } = useI18n();
   const reasonsId = useId();
   const name = skill.name ?? t("skills.repos.skills.unnamed");
-  const reasons = skillReasons(t, skill);
+  // Removed, the repository's skills are withdrawn whatever their switches
+  // say; bringing it back starts every one off.
+  const reasons = removed ? [] : skillReasons(t, skill);
   const warnings =
-    skill.enabled && skill.last_check ? skill.last_check.warnings : [];
+    !removed && skill.enabled && skill.last_check
+      ? skill.last_check.warnings
+      : [];
   // Off stays possible whatever keeps a skill from being switched on.
   const locked =
     removed ||
@@ -626,7 +631,8 @@ function SkillRow({
     <GridTableRow className="items-start">
       <GridTableCell>
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-          {skill.name !== null && skill.current_version_id !== null ? (
+          {/* The library lists a repository's skill only while it is on. */}
+          {skill.name !== null && skill.status === "on" && !removed ? (
             <TextLink asChild>
               <Link
                 to="/settings/workspace/skills/$name"
@@ -678,17 +684,23 @@ function SkillRow({
       </GridTableCell>
       <GridTableCell cardLabel={t("skills.repos.skills.column.status")}>
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-          <div className="flex flex-wrap gap-1">
-            <Badge variant={STATUS_BADGE[skill.status]}>
-              {t(STATUS_LABEL[skill.status])}
-            </Badge>
-            {updateHeld(skill) ? (
-              <Badge variant="amber">{t("skills.repos.tag.updateHeld")}</Badge>
-            ) : null}
-            {skill.present ? null : (
-              <Badge variant="amber">{t("skills.repos.tag.gone")}</Badge>
-            )}
-          </div>
+          {removed ? (
+            <Badge variant="gray">{t("skills.repos.status.withdrawn")}</Badge>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              <Badge variant={STATUS_BADGE[skill.status]}>
+                {t(STATUS_LABEL[skill.status])}
+              </Badge>
+              {updateHeld(skill) ? (
+                <Badge variant="amber">
+                  {t("skills.repos.tag.updateHeld")}
+                </Badge>
+              ) : null}
+              {skill.present ? null : (
+                <Badge variant="amber">{t("skills.repos.tag.gone")}</Badge>
+              )}
+            </div>
+          )}
           {reasons.length > 0 ? (
             <ul
               id={reasonsId}
@@ -725,7 +737,7 @@ function SkillRow({
           aria-label={t("skills.repos.skills.useOf", { name })}
           aria-describedby={reasons.length > 0 ? reasonsId : undefined}
           aria-disabled={busy || undefined}
-          checked={skill.enabled}
+          checked={skill.enabled && !removed}
           disabled={locked}
           onCheckedChange={(next) => {
             if (!busy) onFlip(next);
