@@ -67,6 +67,8 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/conversations/session-parents.ts -> sessions",
     "packages/db/src/conversations/standalone-tasks.ts -> sessions",
     "packages/db/src/conversations/turn-sources.ts -> sessions",
+    "packages/db/src/conversations/turn-sources.ts -> slack_outbox",
+    "packages/db/src/conversations/turn-sources.ts -> turns",
     "packages/db/src/github/agent-github.ts -> agents",
     "packages/db/src/github/agent-github.ts -> receipts",
     "packages/db/src/github/catalog-repositories.ts -> receipts",
@@ -195,6 +197,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/members.ts -> sessions",
     "packages/db/src/access-control/model-cut-notices.ts -> agents",
     "packages/db/src/access-control/model-cut-notices.ts -> slack_outbox",
+    "packages/db/src/access-control/release-card-refs.ts -> retired_catalog_mcp",
     "packages/db/src/access-control/requester-locks.ts -> agent_releases",
     "packages/db/src/access-control/requester-locks.ts -> agents",
     "packages/db/src/access-control/requester-locks.ts -> session_shares",
@@ -677,5 +680,23 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/usage/usage-reader.ts -> turns",
     "packages/db/src/usage/usage-reader.ts -> users",
     "packages/db/src/usage/usage-reader.ts -> worker_launches",
+  ],
+};
+
+/**
+ * Pairs the M5 reader cannot see yet (94S-2679 teaches it): the table name
+ * reaches `sql.raw` as a loop variable or in an untagged template. M5 adds
+ * these to what it finds, so each must also stand in the lists above, and
+ * it checks the file still names the table.
+ */
+export const unseenTouches: TableTouches = {
+  writes: [
+    // turn-sources.ts:225-237 locks (FOR UPDATE) and updates both tables.
+    "packages/db/src/conversations/turn-sources.ts -> slack_outbox",
+    "packages/db/src/conversations/turn-sources.ts -> turns",
+  ],
+  reads: [
+    // release-card-refs.ts:12-16 selects from retired_catalog_mcp.
+    "packages/db/src/access-control/release-card-refs.ts -> retired_catalog_mcp",
   ],
 };

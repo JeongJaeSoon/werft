@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { tableTouchBaseline } from "./table-owners.baseline.ts";
+import { tableTouchBaseline, unseenTouches } from "./table-owners.baseline.ts";
 import {
   isDbProductFile,
   nonOwnerTouches,
@@ -469,13 +469,18 @@ describe("module map", () => {
       for (const file of files)
         if (isDbProductFile(file)) sources[file] = read(file);
       expect(Object.keys(sources).length).toBeGreaterThan(100);
+      const found = nonOwnerTouches(sources, schema, owners);
+      const withUnseen = {
+        writes: [...new Set([...found.writes, ...unseenTouches.writes])].sort(),
+        reads: [...new Set([...found.reads, ...unseenTouches.reads])].sort(),
+      };
       expect(
-        tableTouchProblems(
-          nonOwnerTouches(sources, schema, owners),
-          tableTouchBaseline,
-          owners,
-        ),
+        tableTouchProblems(withUnseen, tableTouchBaseline, owners),
       ).toEqual([]);
+      for (const pair of [...unseenTouches.writes, ...unseenTouches.reads]) {
+        const [file = "", table = ""] = pair.split(" -> ");
+        expect(sources[file]).toContain(table);
+      }
     },
     slow,
   );
