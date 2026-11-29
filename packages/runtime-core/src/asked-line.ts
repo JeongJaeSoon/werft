@@ -2511,7 +2511,8 @@ function literalOf(word: string, written: string): string | undefined {
  * command its input, is taken out with its word (`git<<<x -c …` as
  * `git -c …`). Undefined when the line reads as it is written, null when a
  * here-string's word is not plain text (a quote, an expansion, an escape, a
- * `#` first, an extended glob's `(` after it) or is missing, and where the
+ * `#` first, an extended glob's `(` after it, a blank other than a space or a
+ * tab) or is missing, and where the
  * next word starts is not certain.
  */
 function shellReading(
@@ -2578,12 +2579,15 @@ function shellReading(
       if (/^(\d+|\{\w+\})$/.test(word)) {
         out = out.slice(0, out.length - word.length);
       }
-      const operand = /^[ \t]*([^\s;&|()<>]*)/.exec(line.slice(i + 3));
+      // The shell ends the word only at a space, a tab, a line break or an
+      // operator, which other readers here do not follow.
+      const operand = /^[ \t]*([^ \t\n;&|()<>]*)/.exec(line.slice(i + 3));
       const text = operand?.[1] ?? "";
       const end = i + 3 + (operand?.[0].length ?? 0);
       // An extended glob (`@(x)`) goes on past its `(`; a `#` after a
-      // blank starts a comment, not the word.
-      if (text === "" || /^#|['"\\$`]/.test(text) || line[end] === "(") {
+      // blank starts a comment, not the word; another blank inside it is split
+      // on by the text reading.
+      if (text === "" || /^#|['"\\$`\s]/.test(text) || line[end] === "(") {
         return null;
       }
       out += " ";
@@ -2644,7 +2648,10 @@ function runAfterAmpersand(command: string): string | null {
     const rest = text.slice((match.index ?? 0) + match[0].length);
     if (
       (target === "" || /['"\\$`]/.test(target) || rest.startsWith("(")) &&
-      rest.split(/\s+/).map(unquoted).some(mentionsTool)
+      rest
+        .split(/[\s;&|()<>`]+/)
+        .map(unquoted)
+        .some(mentionsTool)
     ) {
       return "a command sh runs after &>";
     }

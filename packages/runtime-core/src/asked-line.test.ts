@@ -1802,6 +1802,8 @@ const WIDE: [string, string, string | null][] = [
     "git <<< ; git status",
     "egrep <<<@(x) -r x",
     "egrep <<<+(x|y) -r x",
+    "egrep <<<x\u{a0}y -r x",
+    "egrep <<<x\vy -r x",
     "cat <<< # stop",
   ].map((line): [string, string, string] => [
     line,
@@ -1828,6 +1830,7 @@ const WIDE: [string, string, string | null][] = [
     "ls &>/dev/null git status",
     'ls &>"a b;ls" egrep -r x',
     "ls &>$(printf f)ls egrep -r x",
+    "ls &>\"$(printf 'a;b')\" git;",
   ].map((line): [string, string, string] => [
     line,
     line,
