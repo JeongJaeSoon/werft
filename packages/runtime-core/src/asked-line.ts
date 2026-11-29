@@ -2855,15 +2855,17 @@ const SHELL_VALUE_OPTIONS = ["--rcfile", "--init-file"];
 
 /** A shell reads its script from its input: piped, or given no script file. */
 function readsInput(piped: boolean, words: readonly string[]): boolean {
-  if (piped || words.includes("-s")) return true;
+  if (piped || words.some((word) => /^-[A-Za-z]*s[A-Za-z]*$/.test(word))) {
+    return true;
+  }
   for (let at = 1; at < words.length; at++) {
     const word = words[at] as string;
-    // `-o posix`, `+O extglob`, `-eo pipefail`: the value is no script.
-    if (
-      SHELL_VALUE_OPTIONS.includes(word) ||
-      /^[-+][A-Za-z]*[oO]$/.test(word)
-    ) {
+    if (SHELL_VALUE_OPTIONS.includes(word)) {
       at += 1;
+    } else if (/^[-+][A-Za-z]+$/.test(word)) {
+      // Each `o` or `O` in `-o posix`, `+O extglob`, `-oe pipefail` takes
+      // the next word as its value: no script.
+      at += (word.match(/[oO]/g) ?? []).length;
     } else if (!/^[-+]/.test(word)) {
       return false;
     }

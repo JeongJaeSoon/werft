@@ -2853,6 +2853,26 @@ const WIDE: [string, string, string | null][] = [
     "a script the line does not show",
   ],
   [
+    "a shell told to read its input in an option cluster",
+    "{ echo 'sudo ls'; sh -es arg; } | cat",
+    "a command run as another user",
+  ],
+  [
+    "a set option first in a cluster in a group behind a pipe",
+    "echo 'sudo ls' | { true; bash -oe pipefail; }",
+    "a command run as another user",
+  ],
+  [
+    "two set options in one cluster in a group behind a pipe",
+    "echo 'sudo ls' | { true; bash -oo posix pipefail; }",
+    "a command run as another user",
+  ],
+  [
+    "a script file after a cluster's option value",
+    "echo 'sudo ls' | cat; bash -oe pipefail scripts/x.sh",
+    null,
+  ],
+  [
     "a printf spelled in capitals before a piped shell",
     "PRINTF '\\163udo ls\\n' | sh",
     "a script the line does not show",
