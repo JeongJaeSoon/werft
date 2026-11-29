@@ -733,7 +733,19 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     const [session] = await sessionsOf(fixture);
     if (session === undefined) throw new Error("no task opened");
     expect(await visibleTo(fixture.ownerId)).toContain(session.id);
-    expect(await visibleTo(randomUUID())).not.toContain(session.id);
+    const memberId = randomUUID();
+    await db.insert(users).values({
+      id: memberId,
+      email: `${memberId}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "member",
+    });
+    await db.insert(memberships).values({
+      workspaceId: fixture.workspaceId,
+      userId: memberId,
+      role: "member",
+    });
+    expect(await visibleTo(memberId)).not.toContain(session.id);
   });
 
   test.each(["unlinked", "stale_link"] as const)(
@@ -814,5 +826,117 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       `${SLACK_NOTICE_MESSAGES.en.taskRepository}\n\nAI agent · Werft`,
     ]);
     expect(ephemerals()).toEqual([]);
+  });
+
+  test("a DM thread told another notice first is not told to link the account: one notice per thread and person", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    await deliver(fixture, dmMessage("100.000100"));
+    await drain(handler().handle);
+    await spawnDecided();
+    await db.delete(linkedAccounts);
+    const [installation] = await db.select().from(slackInstallations);
+    if (installation === undefined) throw new Error("no installation");
+    await createOutboxSlackNoticeSink(
+      schema.createPostgresSlackOutboxStore(db),
+    ).record({
+      workspaceId: fixture.workspaceId,
+      agentId: fixture.agentId,
+      installationId: installation.id,
+      slackAppId: fixture.slackAppId,
+      teamId: TEAM,
+      channelId: DM_CHANNEL,
+      threadTs: "100.000100",
+      slackUserId: PERSON,
+      reason: "guest_disabled",
+      notice: { message: "guestDisabled" },
+      onceKey: `${installation.id}:${formatSurfaceRef(DM_CHANNEL, "100.000100")}:${PERSON}`,
+    });
+    expect(await endings()).toMatchObject({ spawned: 0 });
+    await sendOutbox();
+    expect(ephemerals().map((posted) => posted.text)).toEqual([
+      `${SLACK_NOTICE_MESSAGES.en.guestDisabled}\n\nAI agent · Werft`,
+    ]);
+    expect(threadPosts()).toEqual([]);
+  });
+
+  test("after a Slack relink a DM's task is not the new DM's: not listed there, and a route to it is not handed", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    await deliver(fixture, dmMessage("100.000100"));
+    await drain(handler().handle);
+    await spawnDecided();
+    expect(await endings()).toMatchObject({ spawned: 1 });
+    const [task] = await sessionsOf(fixture);
+    if (task === undefined) throw new Error("no task opened");
+    // The person links another Slack account; its DM is another channel.
+    await db.update(linkedAccounts).set({ externalUserId: "U0RELINKED" });
+    await deliver(fixture, {
+      ...dmMessage("100.000200"),
+      channel: "D0RELINKED",
+      user: "U0RELINKED",
+      text: "carry on with the report",
+    });
+    await drain(handler().handle);
+    const turn = await leased();
+    const store = createPostgresConversationReadToolStore(db);
+    const admitted = await store.admit({
+      turnId: turn.turn_id,
+      leaseId: conversationTurnLeaseIdSchema.parse(turn.lease_id),
+      runtimeId: RUNTIME,
+      tool: "list_open_tasks",
+      now: new Date(),
+    });
+    if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
+    expect(String(admitted.turn.conversationId)).toBe(
+      task.parentConversationId ?? "missing",
+    );
+    const listed = async (channelId: string) =>
+      (
+        await store.openTasks({
+          turn:
+            admitted.turn.thread === null
+              ? admitted.turn
+              : {
+                  ...admitted.turn,
+                  thread: { ...admitted.turn.thread, channelId },
+                },
+          viewer: {
+            userId: fixture.ownerId,
+            apiKeyId: null,
+            privateChannels: [],
+          },
+          limit: 20,
+        })
+      ).map((row) => row.sessionId);
+    expect(await listed("D0RELINKED")).toEqual([]);
+    // The same turn in the task's own DM would list it.
+    expect(await listed(DM_CHANNEL)).toEqual([task.id]);
+    const decision: ConversationDecision = {
+      tool: "route_to_task",
+      task_id: task.id,
+      reason: "that task",
+    };
+    await store.recordDecision({
+      turnId: turn.turn_id,
+      leaseId: conversationTurnLeaseIdSchema.parse(turn.lease_id),
+      runtimeId: RUNTIME,
+      decision,
+    });
+    await report(turn, {
+      outcome: "completed",
+      text: "MODEL-TEXT handing it over.",
+      decision,
+    });
+    expect(await endings()).toMatchObject({ routed: 0 });
+    expect(await taskOfTurn(turn.turn_id)).toMatchObject({ effect: "failed" });
+    const taskInputs = await db
+      .select({ message: schema.turns.message })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, task.id));
+    expect(taskInputs.map((row) => row.message)).not.toContain(
+      "carry on with the report",
+    );
+    expect(
+      (await links()).filter((link) => link.sessionId === task.id),
+    ).toMatchObject([{ channelId: DM_CHANNEL, threadId: "100.000100" }]);
   });
 });

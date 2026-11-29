@@ -35,6 +35,21 @@ export const standaloneTaskOf = (
 )`;
 
 /**
+ * A DM task whose open thread is in this DM: the installation's and the DM
+ * channel's. False when either is unknown.
+ */
+export const dmTaskHere = (
+  session: SQL,
+  installationId: string | null,
+  channelId: string | null,
+) => sql`EXISTS (SELECT 1 FROM session_links dsl
+  WHERE dsl.session_id = ${session}.id
+    AND dsl.role = 'primary'
+    AND dsl.closed_at IS NULL AND dsl.revoked_at IS NULL
+    AND dsl.installation_id = ${installationId}::uuid
+    AND dsl.channel_id = ${channelId})`;
+
+/**
  * The closing rules a standalone session handed to from a DM takes: those
  * a task the DM opens gets (spawn_task), so the close button, the time
  * rules and the pull request close treat it as the DM's other tasks.
