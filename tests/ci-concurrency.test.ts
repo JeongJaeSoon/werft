@@ -240,36 +240,223 @@ describe("pages.yml deploys what the site should be, not the run's ref", () => {
     }
   });
 });
+/**
+ * Evaluates the `${{ }}` parts of a workflow string the way GitHub Actions
+ * expressions do, for the subset concurrency groups use: literals, property
+ * and index access, ! == != && || (which return an operand), parentheses and
+ * contains/startsWith/format. Strings compare ignoring case; null, false, 0
+ * and '' are falsy, and an array or object is truthy even when empty.
+ */
+function interpolate(text: string, context: Record<string, unknown>): string {
+  return text.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, source: string) =>
+    String(evaluate(source, context) ?? ""),
+  );
+}
+
+function evaluate(source: string, context: Record<string, unknown>): unknown {
+  const tokens =
+    source.match(
+      /'(?:[^']|'')*'|\d+|[A-Za-z_][\w-]*|==|!=|&&|\|\||[!().,[\]]/g,
+    ) ?? [];
+  let at = 0;
+  const peek = () => tokens[at];
+  const take = (expected?: string) => {
+    const token = tokens[at++];
+    if (expected !== undefined && token !== expected)
+      throw new Error(`expected ${expected}, got ${token} in ${source}`);
+    return token;
+  };
+  const truthy = (v: unknown) =>
+    !(v === null || v === undefined || v === false || v === 0 || v === "");
+  const text = (v: unknown) =>
+    v === null || v === undefined ? "" : typeof v === "object" ? "" : String(v);
+  const same = (a: unknown, b: unknown) =>
+    typeof a === "string" && typeof b === "string"
+      ? a.toLowerCase() === b.toLowerCase()
+      : (a ?? null) === (b ?? null);
+  const functions: Record<string, (...args: unknown[]) => unknown> = {
+    contains: (search, item) =>
+      Array.isArray(search)
+        ? search.some((e) => same(e, item))
+        : text(search).toLowerCase().includes(text(item).toLowerCase()),
+    startswith: (s, prefix) =>
+      text(s).toLowerCase().startsWith(text(prefix).toLowerCase()),
+    format: (f, ...args) =>
+      text(f).replace(/\{(\d+)\}/g, (_, i: string) => text(args[Number(i)])),
+  };
+  const primary = (): unknown => {
+    const token = take();
+    if (token === "(") {
+      const value = or();
+      take(")");
+      return value;
+    }
+    if (token === "!") return !truthy(primary());
+    if (token?.startsWith("'")) return token.slice(1, -1).replaceAll("''", "'");
+    if (/^\d+$/.test(token ?? "")) return Number(token);
+    if (token === "true" || token === "false") return token === "true";
+    if (token === "null") return null;
+    if (peek() === "(") {
+      take("(");
+      const args: unknown[] = [];
+      while (peek() !== ")") {
+        args.push(or());
+        if (peek() === ",") take(",");
+      }
+      take(")");
+      const fn = functions[(token ?? "").toLowerCase()];
+      if (!fn) throw new Error(`no function ${token}`);
+      return fn(...args);
+    }
+    let value: unknown = context[token ?? ""];
+    for (;;) {
+      if (peek() === ".") {
+        take(".");
+        const key = take() ?? "";
+        value = (value as Record<string, unknown> | null)?.[key];
+      } else if (peek() === "[") {
+        take("[");
+        const key = or();
+        take("]");
+        value = (value as Record<string, unknown> | null)?.[String(key)];
+      } else return value ?? null;
+    }
+  };
+  const compare = (): unknown => {
+    let left = primary();
+    while (peek() === "==" || peek() === "!=") {
+      const op = take();
+      const right = primary();
+      left = op === "==" ? same(left, right) : !same(left, right);
+    }
+    return left;
+  };
+  const and = (): unknown => {
+    let left = compare();
+    while (peek() === "&&") {
+      take();
+      const right = compare();
+      left = truthy(left) ? right : left;
+    }
+    return left;
+  };
+  const or = (): unknown => {
+    let left = and();
+    while (peek() === "||") {
+      take();
+      const right = and();
+      left = truthy(left) ? left : right;
+    }
+    return left;
+  };
+  const value = or();
+  if (at !== tokens.length)
+    throw new Error(`unread ${tokens.slice(at)} in ${source}`);
+  return value;
+}
 
 describe("ci.yml main push group", () => {
   const ci = workflows.find((w) => w.file === "ci.yml")?.workflow;
+  const sha = "5831371f23e0f3d92496ef3ce7f8860e6158bde9";
+  /**
+   * A push run's github context. Its event carries what a run on
+   * JeongJaeSoon/werft-sandbox printed (#2457): commits and head_commit with
+   * id, message and tree, and no added, modified or removed lists.
+   */
+  const push = (...messages: string[]) => {
+    const commits = messages.map((message, i) => ({
+      id: i === messages.length - 1 ? sha : `${i}`.repeat(40),
+      message,
+      distinct: true,
+    }));
+    return {
+      workflow: "CI",
+      event_name: "push",
+      ref: "refs/heads/main",
+      sha,
+      run_id: "99",
+      event: { commits, head_commit: commits.at(-1) ?? null },
+    };
+  };
+  const group = (github: Record<string, unknown>) =>
+    interpolate(ci?.concurrency?.group ?? "", { github });
 
-  test("main pushes share one group, and a release commit's push keeps its own", () => {
-    // One main push runs and only the last queued waits; a running one is
-    // never cancelled by the group, so a burst of merges still finishes runs.
+  test("the evaluator reads expressions as GitHub Actions does", () => {
+    const github = { event: { list: [], commits: [{ id: "a" }] } };
+    expect(evaluate("github.event.list && 'yes' || 'no'", { github })).toBe(
+      "yes",
+    );
+    expect(evaluate("github.event.list[0] && 'yes' || 'no'", { github })).toBe(
+      "no",
+    );
+    expect(evaluate("!github.event.commits[1]", { github })).toBe(true);
+    expect(evaluate("contains('Chore(Release): v1', 'release')", {})).toBe(
+      true,
+    );
+    expect(
+      evaluate("contains(github.event.missing.message, 'x')", { github }),
+    ).toBe(false);
+    expect(evaluate("'Main' == 'main' && 0 || 'x'", {})).toBe("x");
+  });
+
+  test("main pushes share one group, and a running one is never cancelled", () => {
+    // One main push runs and only the last queued waits, so a burst of merges
+    // still finishes runs.
     expect(ci?.concurrency?.["cancel-in-progress"]).toBe(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: workflow text
       "${{ github.event_name != 'push' }}",
     );
-    // release-auto.sh ci waits for the push run of the release commit itself,
-    // and a release commit is the one that adds a CHANGELOG.md heading. A push
-    // of several commits may carry one before its head, and a payload without
-    // the file list proves nothing.
-    expect(ci?.concurrency?.group).toEndWith(
-      "|| (github.event_name == 'push' && github.ref == 'refs/heads/main'" +
-        " && !github.event.commits[1] && github.event.head_commit.modified" +
-        " && !contains(github.event.head_commit.added, 'CHANGELOG.md')" +
-        " && !contains(github.event.head_commit.modified, 'CHANGELOG.md')" +
-        " && 'main') || github.sha }}",
-    );
+    for (const message of [
+      "[확인] fix(web): 새 세션 대화상자를 고친다 (94S-1) (#1)",
+      "[CI] ci: D2를 하루 한 번 돌린다 (#2471)",
+      "docs: 설치 안내를 고친다\n\nRefs 94S-2",
+    ]) {
+      expect(group(push(message))).toBe("CI-push-main");
+    }
+  });
+
+  test("a push that may carry a release commit keeps a group of its own", () => {
+    // release-auto.sh ci waits for the ci.yml push run of the release commit
+    // itself. A push of several commits may carry one before its head.
+    for (const messages of [
+      ["chore(release): v0.6.1 (#2427)"],
+      ["docs(changelog): v0.6.2 릴리스 절 (#2459)"],
+      ["[CI] Chore(Release): v1.0.0 (#3)"],
+      ["fix: a", "fix: b"],
+      ["fix: a", "chore(release): v0.7.0"],
+    ]) {
+      expect(group(push(...messages))).toBe(`CI-push-${sha}`);
+    }
     const release = readFileSync(
       join(dir, "..", "scripts", "release-auto.sh"),
       "utf8",
     );
-    expect(release).toContain('git show "$1:CHANGELOG.md"');
     expect(release).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
       "actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}",
     );
+  });
+
+  test("pull request and manual runs keep their groups", () => {
+    expect(
+      group({
+        workflow: "CI",
+        event_name: "pull_request",
+        sha,
+        event: { pull_request: { number: 12 } },
+      }),
+    ).toBe("CI-pull_request-12");
+    const manual = (allow_parallel: string) => ({
+      workflow: "CI",
+      event_name: "workflow_dispatch",
+      ref: "refs/heads/main",
+      sha,
+      run_id: "99",
+      event: { inputs: { only: "e2e", allow_parallel } },
+    });
+    expect(group(manual("false"))).toBe(
+      `CI-workflow_dispatch-refs/heads/main-${sha}-e2e`,
+    );
+    expect(group(manual("true"))).toBe("CI-workflow_dispatch-99");
   });
 });
