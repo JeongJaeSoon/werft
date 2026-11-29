@@ -242,6 +242,47 @@ describe("workspace MCP servers in the claim", () => {
     ).toContainEqual(["github"]);
   });
 
+  test("a workspace server named like a retired catalog server is claimed with its own binding and tools, once per config", async () => {
+    const fakeWorkspace = {
+      ...docs,
+      name: "fake",
+      tools: ["mcp__fake__search"],
+    };
+    const { claim } = claimWith(
+      {
+        outcome: "claimed",
+        binding: {
+          ...binding,
+          workspaceMcp: [fakeWorkspace],
+          restore: {
+            revision: 1,
+            manifest_ref: "m",
+            manifest_sha256: "0".repeat(64),
+          },
+        },
+      },
+      { workspace_mcp: true },
+    );
+    const response = (await claim) as Claimed;
+    expect(
+      response.runtime_config.mcp_servers?.map((server) => [
+        server.name,
+        server.binding,
+      ]),
+    ).toContainEqual(["fake", workspaceMcpBinding(fakeWorkspace)]);
+    expect(response.runtime_config.tools).toContain("mcp__fake__search");
+    expect(response.runtime_config.tools).not.toContain("mcp__fake__whoami");
+    for (const config of response.restore_runtime_configs ?? []) {
+      const servers = config.mcp_servers ?? [];
+      const names = servers.map((server) => server.name);
+      expect(new Set(names).size).toBe(names.length);
+      for (const server of servers.filter((entry) => entry.name === "fake")) {
+        expect(server.binding).toBe(workspaceMcpBinding(fakeWorkspace));
+      }
+    }
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
+  });
+
   test("the egress token is held to the first workspace server", async () => {
     const { claim, asked } = claimWith(
       { outcome: "claimed", binding },
