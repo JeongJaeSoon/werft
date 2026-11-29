@@ -3251,6 +3251,8 @@ function scan(
   // In `[[ … ]]` an operator joins words.
   let tested = false;
   let timed = false;
+  // Past `|` (and newlines), bash reads `time` as a command, zsh as a keyword.
+  let piped = false;
   let prior: string | undefined;
   let i = at;
   const inside = () => tested || parens.some((paren) => paren.glued);
@@ -3331,6 +3333,7 @@ function scan(
       i = close;
       first = false;
       loose = true;
+      piped = false;
       prior = undefined;
       continue;
     }
@@ -3339,6 +3342,7 @@ function scan(
       const glued = i > at && !/[\s;&|()<>]/.test(text[i - 1] as string);
       parens.push({ cases, glued });
       end(1);
+      piped = false;
       afterParen = true;
       continue;
     }
@@ -3357,6 +3361,7 @@ function scan(
       }
       if (paren?.glued !== true || starts) pattern = false;
       end(1);
+      piped = false;
       if (!starts) first = false;
       continue;
     }
@@ -3387,6 +3392,7 @@ function scan(
       // A word past a redirect is no keyword to bash (`>x case`).
       first = false;
       named = 0;
+      piped = false;
       prior = undefined;
       continue;
     }
@@ -3398,12 +3404,16 @@ function scan(
       const bar = pattern && ended === "|";
       end(ended.length);
       barred = bar;
+      piped = !pattern && (ended === "|" || ended === "|&");
       continue;
     }
     const word = wordRead(text, i, depth);
     if (word.end === -1 || word.end === i) return -1;
     const written = text.slice(i, word.end);
-    let sure: boolean = first || (named === 2 && written === "{");
+    let sure: boolean =
+      (first && !(piped && written === "time")) ||
+      (named === 2 && written === "{");
+    piped = false;
     if (pattern) sure = written === "esac" && !barred;
     if (expect === 1) {
       expect = 2;

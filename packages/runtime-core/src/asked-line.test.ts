@@ -3426,6 +3426,47 @@ const WIDE: [string, string, string | null][] = [
     null,
   ],
   [
+    "a case after time past a pipe",
+    "echo $(ls | time case a in a) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after time past a pipe and a newline",
+    "egrep $(ls |\ntime case a in a) :;; esac) -r x",
+    "a line whose words the reading does not follow",
+  ],
+  ["ls | time wc -l", "ls | time wc -l", null],
+  ["echo $(ls | time wc -l)", "echo $(ls | time wc -l)", null],
+  ["ls | if true; then cat; fi", "ls | if true; then cat; fi", null],
+  ["time (ls | wc -l)", "time (ls | wc -l)", null],
+  ["x=$(time ls 2>&1)", "x=$(time ls 2>&1)", null],
+  ["ls |\n  grep x |\n  wc -l", "ls |\n  grep x |\n  wc -l", null],
+  [
+    "a case keyword split by a continuation",
+    "egrep $(ca\\\nse a in a) :;; es\\\nac) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "an esac keyword split by a continuation",
+    "egrep $(case a in a) :;; es\\\nac) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a ) in a heredoc in a substitution",
+    "egrep $(cat <<E\n)\nE\n) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a ) in a comment in a substitution",
+    "egrep $(: # )\n) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "a time keyword split by a continuation",
+    "egrep $(ti\\\nme case a in a) :;; esac) -r x",
+    "a search of a tree the line does not name",
+  ],
+  [
     "old arithmetic in a substitution with nothing after it",
     "echo $(: $[ ) ] x",
     "a line whose words the reading does not follow",
