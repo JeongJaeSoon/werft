@@ -397,6 +397,29 @@ describe("createInstallationHosts", () => {
     }
   });
 
+  test("a name that stops answering is told once, with why, and again after it answered", async () => {
+    const told: string[] = [];
+    const answers: Record<string, string[] | Error> = {
+      "egress-proxy": Object.assign(new Error("again"), { code: "EAI_AGAIN" }),
+    };
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      interfaces: () => [],
+      lookup: answering(answers),
+      unanswered: (host, reason) => told.push(`${host} ${reason}`),
+    });
+    expect([await hosts(), await hosts()]).toEqual([null, null]);
+    answers["egress-proxy"] = ["172.20.0.5"];
+    expect(await hosts()).not.toBeNull();
+    answers["egress-proxy"] = ["not-an-address"];
+    await hosts();
+    expect(told).toEqual([
+      "egress-proxy EAI_AGAIN",
+      "egress-proxy an answer that is no address",
+    ]);
+  });
+
   test("with no components named there is no list at all", async () => {
     const hosts = createInstallationHosts({
       names: ["postgres"],

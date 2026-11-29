@@ -142,6 +142,8 @@ export function createInstallationHosts(deps: {
   lookup?: Lookup;
   /** A clock that never steps back; what it counts from does not matter. */
   now?: () => number;
+  /** Told once each time a name stops answering, with why. */
+  unanswered?: (host: string, reason: string) => void;
 }): () => Promise<readonly string[] | null> {
   const lookup = deps.lookup ?? freshLookup;
   const now = deps.now ?? (() => performance.now());
@@ -171,7 +173,7 @@ export function createInstallationHosts(deps: {
   // process; the addresses are only ever added to and aged.
   const known = new Map<
     string,
-    { until: Map<string, number>; failed: number }
+    { until: Map<string, number>; failed: number; told: boolean }
   >();
   // Questions are told apart by the order they were asked in, not by the
   // clock, which may read the same for two of them.
@@ -185,12 +187,14 @@ export function createInstallationHosts(deps: {
     if (isIP(name) !== 0) return question;
     let state = known.get(name);
     if (state === undefined) {
-      state = { until: new Map(), failed: 0 };
+      state = { until: new Map(), failed: 0, told: false };
       known.set(name, state);
     }
     const { until } = state;
-    const failed = () => {
+    const failed = (reason: string) => {
       state.failed = Math.max(state.failed, question);
+      if (!state.told) deps.unanswered?.(name, reason);
+      state.told = true;
       return null;
     };
     let answers: readonly { address: string }[];
@@ -208,14 +212,17 @@ export function createInstallationHosts(deps: {
       ]);
     } catch (error) {
       if (absentOk && noSuchName(error)) answers = [];
-      else return failed();
+      else {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        return failed(code ?? (error as Error | null)?.message ?? "failed");
+      }
     } finally {
       clearTimeout(timer);
     }
     const keys = answers.map(({ address }) => answerKey(address));
-    if ((keys.length === 0 && !absentOk) || keys.includes(null)) {
-      return failed();
-    }
+    if (keys.length === 0 && !absentOk) return failed("no address");
+    if (keys.includes(null)) return failed("an answer that is no address");
+    state.told = false;
     const at = now();
     for (const key of keys) until.set(key as string, at + MEMORY_MS);
     for (const [address, end] of until) {

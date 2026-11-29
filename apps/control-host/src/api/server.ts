@@ -1092,6 +1092,11 @@ const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
 const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHostNames(process.env),
+  unanswered: (host, reason) =>
+    logger.warn(
+      "An installation host did not answer; nothing private is registered or granted until it does",
+      { host, reason },
+    ),
   names: [
     ...new Set([
       ...installationHostNames(process.env),
