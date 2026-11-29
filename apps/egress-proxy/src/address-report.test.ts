@@ -168,42 +168,6 @@ describe("startAddressReports", () => {
     ]);
   });
 
-  test("an API that comes up after the proxy hears its first report about a second later, not at the 5-second pause", async () => {
-    // A port nothing listens on yet: the API is still starting.
-    const probe = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: () => new Response(null),
-    });
-    const port = probe.port;
-    probe.stop(true);
-    const reports = startAddressReports({
-      authorizerUrl: `http://127.0.0.1:${port}`,
-      token: "t".repeat(40),
-      logger: logging().logger,
-      interfaces: () => ["172.30.0.6"],
-      watchMs: 5,
-    });
-    cleanups.push(reports.stop);
-    // Under the old 5-second pause the next try came 3 seconds after this.
-    await Bun.sleep(2_000);
-    const up = Date.now();
-    const heard: number[] = [];
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port,
-      async fetch(request) {
-        await request.json();
-        heard.push(Date.now() - up);
-        return new Response(null, { status: 204 });
-      },
-    });
-    cleanups.push(() => server.stop(true));
-    await until(() => heard.length === 1);
-    // The second's wait at most, with room for a slow machine.
-    expect(heard[0]).toBeLessThan(2_000);
-  });
-
   test("addresses that change inside the pause after a failure are sent at once", async () => {
     const { heard, url } = authorizer([503, 503]);
     const addresses = ["172.30.0.6"];

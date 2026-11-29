@@ -277,11 +277,11 @@ const REPORTING = ["api", "egress-proxy", "scheduler", "reconciler", "slack"];
 
 /**
  * Waits until every address of every reporting container this stack runs
- * is in one live report (not stopped, under 45 seconds old), as the API
- * asks before it opens anything private: until then a discover answers
- * 503. The egress proxy is often up before the API and reports only after
- * it is. A row left by a container before this one does not count: its
- * addresses are not this container's.
+ * is in one live report of its own component (not stopped, under 45
+ * seconds old), as the API asks before it opens anything private: until
+ * then a discover answers 503. The egress proxy is often up before the API
+ * and reports only after it is. A report from before the container started
+ * is another process's, at the same addresses or not, and does not count.
  */
 async function firstAddressReports(): Promise<void> {
   const ids = (
@@ -299,17 +299,23 @@ async function firstAddressReports(): Promise<void> {
     await docker([
       "inspect",
       "--format",
-      '{{index .Config.Labels "com.docker.compose.service"}}{{range .NetworkSettings.Networks}} {{.IPAddress}}{{end}}',
+      '{{index .Config.Labels "com.docker.compose.service"}} {{.State.StartedAt}}{{range .NetworkSettings.Networks}} {{.IPAddress}} {{.GlobalIPv6Address}}{{end}}',
       ...ids,
     ])
   )
     .split("\n")
     .map((line) => line.trim().split(/\s+/))
     .filter(([service]) => REPORTING.includes(service ?? ""))
-    .map(([service, ...addresses]) => ({
+    .map(([service, startedAt, ...addresses]) => ({
       service,
+      // Docker gives nanoseconds; Date reads milliseconds.
+      started: Date.parse((startedAt ?? "").replace(/(\.\d{3})\d*/, "$1")),
       addresses: addresses.filter((address) => address !== ""),
     }));
+  for (const container of containers) {
+    expect(container.addresses.length).toBeGreaterThan(0);
+    expect(Number.isFinite(container.started)).toBe(true);
+  }
   const services = containers.map((container) => container.service).join(", ");
   expect(services).toContain("egress-proxy");
   const since = Date.now();
@@ -319,12 +325,22 @@ async function firstAddressReports(): Promise<void> {
     async () => {
       const live = (
         await sql(
-          "select array_to_string(addresses, ',') from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
+          "select array_to_string(addresses, ',') || ' ' || component || ' ' || floor(extract(epoch from reported_at) * 1000) from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
         )
-      ).map((row) => new Set(row.split(",")));
+      ).map((row) => {
+        const [addresses, component, at] = row.split(" ");
+        return {
+          component,
+          at: Number(at),
+          addresses: new Set((addresses ?? "").split(",")),
+        };
+      });
       return containers.every((container) =>
-        live.some((row) =>
-          container.addresses.every((address) => row.has(address)),
+        live.some(
+          (row) =>
+            row.component === container.service &&
+            row.at >= container.started &&
+            container.addresses.every((address) => row.addresses.has(address)),
         ),
       )
         ? true
