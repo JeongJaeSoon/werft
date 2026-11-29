@@ -10754,6 +10754,162 @@ describe.each(ENGINES)(
         expect(open).toEqual([]);
       });
 
+      // Another person's reply in the work's thread, alone as before 94S-2536
+      // or carried behind the first: its delete in Slack stops the work and
+      // hides the turn's text either way (94S-2701).
+      for (const shape of [
+        "its own turn",
+        "carried behind another's",
+      ] as const) {
+        test(`another person's reply that is ${shape}, deleted in Slack, stops the work and hides the turn's text (94S-2701)`, async () => {
+          const { fixture, handle, sessionId } = await workThread("queued");
+          const SECOND = "U0SECOND";
+          const userId = randomUUID();
+          await db.insert(users).values({
+            id: userId,
+            email: `${userId}@example.invalid`,
+            passwordHash: "argon2id$placeholder",
+            displayName: "second",
+          });
+          await db.insert(memberships).values({
+            workspaceId: fixture.workspaceId,
+            userId,
+            role: "admin",
+          });
+          await db.insert(linkedAccounts).values({
+            id: randomUUID(),
+            workspaceId: fixture.workspaceId,
+            userId,
+            provider: "slack",
+            externalTenant: TEAM,
+            externalUserId: SECOND,
+            verifiedVia: "slack_oidc",
+            verifiedAt: new Date(),
+          });
+          // Theirs: one alone, or two behind the first; the last is deleted.
+          const theirs =
+            shape === "its own turn"
+              ? ["100.000201"]
+              : ["100.000201", "100.000202"];
+          if (shape === "carried behind another's") {
+            await deliver(
+              fixture,
+              message(REPLY, { thread_ts: THREAD, text: "first" }),
+            );
+            expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          }
+          for (const [n, ts] of theirs.entries()) {
+            await deliver(
+              fixture,
+              message(ts, {
+                thread_ts: THREAD,
+                text: `second ${n}`,
+                user: SECOND,
+              }),
+            );
+          }
+          await due();
+          await drain(handle);
+          await judgeReplies("speak");
+          await due();
+          expect(await drain(handle)).toMatchObject({ failed: 0 });
+          const second =
+            shape === "its own turn"
+              ? "second 0"
+              : slackBatchMessage([
+                  { slackUserId: PERSON, text: "first", role: "request" },
+                  { slackUserId: SECOND, text: "second 0", role: "request" },
+                  { slackUserId: SECOND, text: "second 1", role: "request" },
+                ]);
+          expect(await messagesOf(sessionId)).toEqual([
+            "summarize the thread",
+            second,
+          ]);
+          // Every post the turn took is a direct source of it.
+          const [written] = await db
+            .select({ sources: turns.sources })
+            .from(turns)
+            .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+          expect(
+            (written?.sources as { direct: { ts: string }[] }).direct
+              .map((key) => key.ts)
+              .sort(),
+          ).toEqual(
+            shape === "its own turn" ? theirs : [REPLY, ...theirs].sort(),
+          );
+
+          await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+            workspaceId: fixture.workspaceId,
+            teamId: TEAM,
+            channelId: CHANNEL,
+            ts: theirs.at(-1) as string,
+            at: new Date(),
+          });
+
+          const [stopped] = await db
+            .select({
+              admissionState: sessions.admissionState,
+              sourceDeletedAt: sessions.sourceDeletedAt,
+              ownerId: sessions.ownerId,
+            })
+            .from(sessions)
+            .where(eq(sessions.id, sessionId));
+          const listed = await createPostgresSessionReader(db).listTurns(
+            stopped?.ownerId ?? "",
+            sessionId,
+            { limit: 10 },
+          );
+          expect({
+            stopped: stopped?.sourceDeletedAt != null,
+            admission: stopped?.admissionState,
+            turns: listed?.items.map((turn) => ({
+              message: turn.message,
+              hidden: turn.source_deleted_at !== null,
+            })),
+          }).toEqual({
+            stopped: true,
+            admission: "paused",
+            turns: [
+              { message: "summarize the thread", hidden: false },
+              { message: "", hidden: true },
+            ],
+          });
+        });
+      }
+
+      test("replies taken together in a thread whose first message was deleted make no turn, and every event ends (94S-2701)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: fixture.workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: THREAD,
+          at: new Date(),
+        });
+        await deliver(
+          fixture,
+          message(REPLY, { thread_ts: THREAD, text: "first" }),
+        );
+        await drain(handle);
+        await deliver(
+          fixture,
+          message("100.000201", { thread_ts: THREAD, text: "second" }),
+        );
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        for (let look = 0; look < 4; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        const open = await db
+          .select({ id: slackInboundEvents.id })
+          .from(slackInboundEvents)
+          .where(eq(slackInboundEvents.status, "received"));
+        expect(open).toEqual([]);
+      });
+
       test("a quiet first reply goes with the next one's request as context, the turn that one's, each input under its poster (94S-2536)", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await deliver(

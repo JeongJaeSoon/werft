@@ -46,9 +46,12 @@ import {
   inboundHandling,
   isStopRequest,
   type LifecycleStop,
+  placeSource,
   type SessionService,
   SessionServiceError,
   type SessionStop,
+  type StoredSourceSet,
+  storedSourceSet,
   type TableHandling,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -199,6 +202,24 @@ function carriedInput(
       ? {}
       : { ownInboundEventId: batch.lead.inboundEventId }),
   };
+}
+
+/**
+ * The posts the turn carries beside its own, as direct sources of the turn:
+ * one deleted in Slack stops the work and hides the turn's text, as its own
+ * post's delete does (94S-2701).
+ */
+function carriedSourcesOf(
+  batch: CarriedBatch,
+  place: { teamId: string; channelId: string },
+): StoredSourceSet | null {
+  return storedSourceSet({
+    direct: batch.posts
+      .filter((post) => post !== batch.lead)
+      .map((post) => placeSource({ ...place, ts: post.ts })),
+    inherited: [],
+    overflow: false,
+  });
 }
 
 /**
@@ -2369,6 +2390,14 @@ export function createSlackSessionHandler(
             ...(await replyJudgment()),
             ...(batch === undefined ? {} : carriedInput(batch)),
           },
+          ...(batch === undefined
+            ? {}
+            : {
+                carriedSources: carriedSourcesOf(batch, {
+                  teamId: claim.teamId,
+                  channelId: event.channel,
+                }),
+              }),
         });
       }
       // The turn's insert marks the thread's status due; the outbox pass
@@ -2412,6 +2441,21 @@ export function createSlackSessionHandler(
         throw new CarriedInboundChanged(
           `the Slack post leading a turn was deleted: ${event.ts}`,
         );
+      }
+      // A reply behind the claim's own that its turn carries, deleted since it
+      // was read: the turn holds it among its sources (94S-2701), so the
+      // claim's reply is looked at again without it.
+      if (error.code === "SOURCE_DELETED" && batch !== undefined) {
+        const rows = new Set(batch.posts.map((post) => post.inboundEventId));
+        const followers = await deps.inbox.followers(
+          claim,
+          SLACK_TASK_REPLY_BATCH_MAX,
+        );
+        if (followers.some((row) => row.deleted && rows.has(row.id))) {
+          throw new CarriedInboundChanged(
+            `a Slack post the turn carries was deleted: ${event.ts}`,
+          );
+        }
       }
       // Slack deleted what the turn would come from, or the poster was already
       // told of the stop's refusal: nothing is said, the warning above is the
