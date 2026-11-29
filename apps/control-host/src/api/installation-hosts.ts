@@ -113,10 +113,14 @@ export function componentHostNames(
   return names.size === 0 ? null : [...names];
 }
 
-/** A resolver's answer that the name has no address, as against no answer. */
+/**
+ * A resolver's answer that the name has no address, as against no answer.
+ * Docker's DNS answers a name no container holds with what the host's
+ * resolver says, and one that takes no single label says not implemented.
+ */
 function noSuchName(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOTFOUND" || code === "ENODATA";
+  return code === "ENOTFOUND" || code === "ENODATA" || code === "ENOTIMP";
 }
 
 /**

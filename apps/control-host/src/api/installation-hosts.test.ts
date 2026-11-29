@@ -352,13 +352,24 @@ describe("createInstallationHosts", () => {
   test("a component is held off by name and by what it resolves to; one with no address by name alone", async () => {
     const hosts = createInstallationHosts({
       names: ["postgres"],
-      components: ["postgres", "egress-proxy", "slack", "conversation-runtime"],
+      components: [
+        "postgres",
+        "egress-proxy",
+        "slack",
+        "conversation-runtime",
+        "migrate",
+        "scheduler",
+      ],
       interfaces: () => [],
       lookup: answering({
         postgres: ["172.20.0.2"],
         "egress-proxy": ["172.20.0.6", "172.21.0.6"],
         slack: ["172.20.0.8"],
         // conversation-runtime is off: the resolver knows no such name.
+        // A one-shot that exited and one not started yet, as Docker's DNS
+        // answers them where the host's resolver takes no single label.
+        migrate: Object.assign(new Error("no"), { code: "ENOTIMP" }),
+        scheduler: Object.assign(new Error("no"), { code: "ENODATA" }),
       }),
     });
     expect([...((await hosts()) ?? [])].sort()).toEqual(
@@ -371,6 +382,8 @@ describe("createInstallationHosts", () => {
         "slack",
         "172.20.0.8",
         "conversation-runtime",
+        "migrate",
+        "scheduler",
       ].sort(),
     );
   });
