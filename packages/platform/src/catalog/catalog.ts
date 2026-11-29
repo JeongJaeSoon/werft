@@ -5,13 +5,11 @@ import {
   type AgentGitHubSettingsRow,
   type AgentRelease,
   canonicalJson,
-  credentialRefSchema,
   GITHUB_MCP_SERVER,
   GITHUB_MCP_TOOL_CLASSES,
   type GitHubAppRepositories,
   listedGitHubMcpTools,
   MCP_TOOL_PREFIX,
-  mcpServerIdSchema,
   newSessionGitHubPolicy,
   type ProviderKind,
   type RepositoryCeiling,
@@ -325,44 +323,11 @@ export const catalogRepositorySchema = z
     },
   );
 
-// A remote MCP server an agent card may name. The operator fixes the
-// pairing of server, credential and workspaces here: a card names only the
-// server, so it cannot point one server's credential at another URL, and
-// an admin elsewhere who binds the same credential name gets nothing. The
-// value reaches only the egress proxy, as a bearer on the session's MCP
-// route. Workspaces are named by slug, which never changes.
-export const catalogMcpServerSchema = z
-  .object({
-    url: webUrl.refine(
-      (value) => !isWebUrl(value) || new URL(value).search === "",
-      { message: "must not carry a query" },
-    ),
-    credential_ref: credentialRefSchema,
-    auth: credentialRef(z.literal("bearer")),
-    workspaces: z
-      .array(z.string().min(1))
-      .min(1)
-      .refine((slugs) => new Set(slugs).size === slugs.length, {
-        message: "must not repeat a workspace",
-      }),
-  })
-  .strict();
-
 export const sessionCatalogConfigSchema = z
   .object({
     repositories: z.record(z.string().min(1), catalogRepositorySchema),
-    mcp_servers: z.record(mcpServerIdSchema, catalogMcpServerSchema).optional(),
   })
-  .strict()
-  .superRefine((config, ctx) => {
-    if (Object.hasOwn(config.mcp_servers ?? {}, GITHUB_MCP_SERVER)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["mcp_servers", GITHUB_MCP_SERVER],
-        message: `${GITHUB_MCP_SERVER} is the built-in MCP server's name`,
-      });
-    }
-  });
+  .strict();
 
 export type SessionCatalogConfig = z.infer<typeof sessionCatalogConfigSchema>;
 
@@ -439,16 +404,10 @@ export type CatalogConnection = {
  */
 export type ConnectionNetwork = "public" | "private";
 
-export type CatalogMcpServerConfig = z.infer<typeof catalogMcpServerSchema>;
-export type CatalogMcpServer = Omit<CatalogMcpServerConfig, "auth"> & {
-  auth: { kind: "bearer"; value: string; ref: CredentialRef };
-};
-
 export type SessionCatalog = {
   /** The enabled connections whose credential resolves, by id. */
   connections: Record<string, CatalogConnection>;
   repositories: Record<string, CatalogRepository>;
-  mcp_servers?: Record<string, CatalogMcpServer> | undefined;
   /**
    * The installation settings generation the catalog was read at
    * (settings_generation); absent for a catalog read from no settings.
@@ -495,8 +454,6 @@ export type SessionCatalogView = {
   runtime_versions?: RuntimeVersions | undefined;
   /** The built-in tool catalogs this image installs. */
   tool_catalogs?: ToolCatalogs | undefined;
-  /** The MCP servers this installation lists (keys only are read). */
-  mcp_servers?: Readonly<Record<string, unknown>> | undefined;
 };
 
 /**
@@ -560,7 +517,7 @@ export function workspaceMcpBinding(
 export function mcpBinding(
   releaseId: string,
   serverId: string,
-  server: Pick<CatalogMcpServer, "url" | "credential_ref">,
+  server: { url: string; credential_ref: string },
 ): string {
   return sha256({
     release_id: releaseId,
@@ -568,14 +525,6 @@ export function mcpBinding(
     url: server.url,
     credential_ref: server.credential_ref,
   });
-}
-
-/** Where the MCP route goes and the service account it calls as. */
-export function mcpUpstreamOf(server: CatalogMcpServer): EgressUpstream {
-  return {
-    url: server.url,
-    headers: [["authorization", `Bearer ${server.auth.value}`]],
-  };
 }
 
 function pinnedWith(
@@ -1161,9 +1110,7 @@ export function resolveCredential(
 export function resolveSessionCatalog(
   config: SessionCatalogConfig,
   lookup: (ref: CredentialRef) => string | undefined,
-): Pick<SessionCatalog, "repositories" | "mcp_servers"> {
-  const resolved = (path: string, ref: CredentialRef): string =>
-    resolveCredential(path, ref, lookup);
+): Pick<SessionCatalog, "repositories"> {
   const repositories: Record<string, CatalogRepository> = {};
   for (const [id, repository] of Object.entries(config.repositories)) {
     const { auth, ...rest } = repository;
@@ -1191,20 +1138,7 @@ export function resolveSessionCatalog(
       };
     }
   }
-  if (config.mcp_servers === undefined) return { repositories };
-  const mcp_servers: Record<string, CatalogMcpServer> = {};
-  for (const [id, server] of Object.entries(config.mcp_servers)) {
-    const ref = credentialRefOf(server.auth);
-    mcp_servers[id] = {
-      ...server,
-      auth: {
-        kind: "bearer",
-        value: resolved(`mcp_servers.${id}.auth`, ref),
-        ref,
-      },
-    };
-  }
-  return { repositories, mcp_servers };
+  return { repositories };
 }
 
 /** A connection's provider with its credential looked up, or why it cannot be. */

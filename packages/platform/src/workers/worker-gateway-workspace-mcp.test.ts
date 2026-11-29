@@ -20,7 +20,7 @@ import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { storableLegacyConfig } from "./legacy-runtime-configs.ts";
-import type { McpEgressStore } from "./ports/mcp-egress.ts";
+import type { McpEgressStore, McpRefusalRecord } from "./ports/mcp-egress.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
@@ -40,7 +40,8 @@ const catalogServer = {
   },
   workspaces: ["default"],
 };
-const catalog = testCatalog({ mcp_servers: { fake: catalogServer } });
+// A new host: the installation catalog holds no MCP server.
+const catalog = testCatalog();
 
 const docs: SessionWorkspaceMcp = {
   releaseId: "rel-1",
@@ -303,12 +304,17 @@ describe("workspace MCP servers in the claim", () => {
   });
 
   test("a session created after the retire is not offered the retired server, even beside a workspace server of its name", async () => {
+    const fakeWorkspace = {
+      ...docs,
+      name: "fake",
+      tools: ["mcp__fake__search"],
+    };
     const { claim } = claimWith(
       {
         outcome: "claimed",
         binding: {
           ...binding,
-          workspaceMcp: [{ ...docs, name: "fake" }],
+          workspaceMcp: [fakeWorkspace],
           retiredMcp: { ...retired, restorable: false },
           restore,
         },
@@ -316,6 +322,16 @@ describe("workspace MCP servers in the claim", () => {
       { workspace_mcp: true },
     );
     const response = (await claim) as Claimed;
+    // The workspace server stays, with its own tools only: the release's
+    // allow pin for the retired server's tool is not its.
+    expect(
+      response.runtime_config.mcp_servers?.map((server) => [
+        server.name,
+        server.binding,
+      ]),
+    ).toContainEqual(["fake", workspaceMcpBinding(fakeWorkspace)]);
+    expect(response.runtime_config.tools).toContain("mcp__fake__search");
+    expect(response.runtime_config.tools).not.toContain("mcp__fake__whoami");
     const retiredBinding = mcpBinding("rel-1", "fake", catalogServer);
     for (const config of response.restore_runtime_configs ?? []) {
       const names = (config.mcp_servers ?? []).map((server) => server.name);
@@ -469,13 +485,15 @@ describe("the MCP egress route of a workspace server", () => {
   function routed(
     over: Partial<WorkspaceMcpSessionState> = {},
     privateUpstream?: PrivateUpstreamGate,
+    workspaceName = "docs",
   ) {
     const catalogAsked: string[] = [];
     const workspaceAsked: string[] = [];
+    const refusals: McpRefusalRecord[] = [];
     const workspaceStore: WorkspaceMcpEgressStore = {
       async sessionState(input) {
         workspaceAsked.push(input.server);
-        return input.server === "docs" ? { ...state, ...over } : null;
+        return input.server === workspaceName ? { ...state, ...over } : null;
       },
       async recordRefusal() {},
       async recordCall() {
@@ -487,17 +505,16 @@ describe("the MCP egress route of a workspace server", () => {
         catalogAsked.push("fake");
         return {
           ownerId: "owner-a",
-          workspaceSlug: "default",
           agentId: "agent-1",
           releaseId: "rel-1",
           server: "fake",
-          tools: ["mcp__fake__whoami"],
-          boundRefs: ["mcp/fake"],
           turnId: null,
           actor: null,
         };
       },
-      async recordRefusal() {},
+      async recordRefusal(record) {
+        refusals.push(record);
+      },
     };
     const gateway = gatewayWith(
       { authorizeEgressAtomic: async () => authorized },
@@ -513,7 +530,7 @@ describe("the MCP egress route of a workspace server", () => {
         },
       },
     );
-    return { gateway, catalogAsked, workspaceAsked };
+    return { gateway, catalogAsked, workspaceAsked, refusals };
   }
 
   const ask = (server: string, tool: string) => ({
@@ -536,12 +553,41 @@ describe("the MCP egress route of a workspace server", () => {
     expect(catalogAsked).toEqual([]);
   });
 
-  test("a catalog server's call still takes the catalog's decision", async () => {
-    const { gateway, catalogAsked, workspaceAsked } = routed();
-    const grant = await gateway.authorizeMcpEgress(ask("fake", "whoami"));
-    expect(grant.upstream.url).toBe(catalogServer.url);
-    expect(workspaceAsked).toEqual(["fake"]);
-    expect(catalogAsked).toEqual(["fake"]);
+  test("the retired catalog server's call is refused for good with its catalog_moved receipt, and goes nowhere", async () => {
+    const { gateway, catalogAsked, workspaceAsked, refusals } = routed();
+    for (const regrant of [false, true]) {
+      await expect(
+        gateway.authorizeMcpEgress({ ...ask("fake", "whoami"), regrant }),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "CREDENTIAL_UNBOUND",
+        retryable: false,
+      });
+    }
+    expect(workspaceAsked).toEqual(["fake", "fake"]);
+    expect(catalogAsked).toEqual(["fake", "fake"]);
+    expect(refusals.map((r) => [r.result.reason, r.status])).toEqual([
+      ["catalog_moved", "failed"],
+      ["catalog_moved", "unknown"],
+    ]);
+  });
+
+  test("a workspace server of the retired server's name is judged on its own tools, never by the retired route", async () => {
+    // The retired server's tool was mcp__fake__whoami; the workspace server
+    // `fake` exposes search only.
+    const { gateway, catalogAsked, refusals } = routed(
+      { tools: ["mcp__fake__search"] },
+      undefined,
+      "fake",
+    );
+    await expect(
+      gateway.authorizeMcpEgress(ask("fake", "whoami")),
+    ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+    expect(
+      (await gateway.authorizeMcpEgress(ask("fake", "search"))).upstream.url,
+    ).toBe(docs.url);
+    expect(catalogAsked).toEqual([]);
+    expect(refusals).toEqual([]);
   });
 
   test("a server registered as private goes marked with the deny list, or is 503 to ask again when the list cannot be told", async () => {

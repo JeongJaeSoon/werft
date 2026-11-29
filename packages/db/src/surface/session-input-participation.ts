@@ -1,3 +1,4 @@
+import { readMessageOrigin } from "@werft-ai/platform";
 import {
   handOffTurnEnded,
   lockedDeletedSource,
@@ -18,6 +19,19 @@ import { m1GateOpenForWrite } from "./m1-judgments.ts";
  * rows the acceptance had for an input from Slack, each where it was.
  */
 export const slackSessionInputParticipation: SessionInputParticipation = {
+  // A Slack message's origin only: another surface's place is none that
+  // turns.slack_message may hold.
+  readOrigin(origin) {
+    const read = readMessageOrigin(origin);
+    return read === null
+      ? null
+      : {
+          slackMessage: read.message,
+          slackInput: read.intake.topic,
+          sources: read.intake.sources,
+        };
+  },
+
   async startRefused(tx, { workspaceId, releaseId, from }) {
     const message = from.slackMessage;
     if (message === undefined) return null;

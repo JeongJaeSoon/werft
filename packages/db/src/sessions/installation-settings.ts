@@ -14,7 +14,6 @@ import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
-  mcpServers,
   providerConnections,
   pushRequests,
   type SettingsCredentialSource,
@@ -90,6 +89,8 @@ async function ownsStoredValue(
   tx: Database,
   owner: { kind: StoredOwnerKind; id: string },
 ): Promise<boolean> {
+  // The installation catalog MCP is retired: no row owns an `mcp:` value.
+  if (owner.kind === "mcp") return false;
   const ref = `${owner.kind}:${owner.id}`;
   const rows =
     owner.kind === "connection"
@@ -104,29 +105,17 @@ async function ownsStoredValue(
             ),
           )
           .for("update")
-      : owner.kind === "repository"
-        ? await tx
-            .select({ id: catalogRepositories.id })
-            .from(catalogRepositories)
-            .where(
-              and(
-                eq(catalogRepositories.id, owner.id),
-                eq(catalogRepositories.credentialSource, "stored"),
-                sql`${catalogRepositories.auth}->>'stored' = ${ref}`,
-              ),
-            )
-            .for("update")
-        : await tx
-            .select({ id: mcpServers.id })
-            .from(mcpServers)
-            .where(
-              and(
-                eq(mcpServers.id, owner.id),
-                eq(mcpServers.credentialSource, "stored"),
-                sql`${mcpServers.auth}->>'stored' = ${ref}`,
-              ),
-            )
-            .for("update");
+      : await tx
+          .select({ id: catalogRepositories.id })
+          .from(catalogRepositories)
+          .where(
+            and(
+              eq(catalogRepositories.id, owner.id),
+              eq(catalogRepositories.credentialSource, "stored"),
+              sql`${catalogRepositories.auth}->>'stored' = ${ref}`,
+            ),
+          )
+          .for("update");
   return rows.length > 0;
 }
 

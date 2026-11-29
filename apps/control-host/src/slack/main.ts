@@ -115,6 +115,7 @@ import {
   type SlackInboxDrain,
   type SlackNoticeSink,
   setMentionThreadStatus,
+  slackOriginWording,
   slackOutboxText,
 } from "../wiring/chat-slack.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
@@ -374,6 +375,7 @@ function slackSessionServices(deps: {
   });
   const agentStore = createPostgresAgentStore(db);
   const sessions = createSessionService({
+    originWording: slackOriginWording,
     authorization,
     inputs: createPostgresSessionUnitOfWork(db),
     controls: createPostgresSessionControl(db, {

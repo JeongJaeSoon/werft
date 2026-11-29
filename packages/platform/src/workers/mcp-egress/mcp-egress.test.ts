@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { mcpBinding, type SessionCatalog } from "../../catalog/catalog.ts";
-import { visibleMcpTools } from "../../catalog/mcp-tool-decision.ts";
 import type {
   McpEgressStore,
   McpRefusalRecord,
@@ -8,38 +6,17 @@ import type {
 } from "../ports/mcp-egress.ts";
 import { createMcpEgress, uuidV5 } from "./mcp-egress.ts";
 
-const server = {
-  url: "http://fake-mcp:4020/mcp",
-  credential_ref: "mcp/fake",
-  auth: {
-    kind: "bearer" as const,
-    value: "sa-value",
-    ref: { stored: "mcp:fake" },
-  },
-  workspaces: ["default"],
-};
-const catalog: SessionCatalog = {
-  connections: {},
-  repositories: {},
-  mcp_servers: { fake: server },
-};
+// A session whose release named the retired catalog server `fake`.
 const state: McpSessionState = {
   ownerId: "owner-a",
-  workspaceSlug: "default",
   agentId: "agent-1",
   releaseId: "rel-1",
   server: "fake",
-  tools: ["mcp__fake__whoami"],
-  boundRefs: ["mcp/fake"],
   turnId: "turn-1",
   actor: null,
 };
-const fenced = {
-  sessionId: "sess-1",
-  attemptId: "att-1",
-  binding: mcpBinding("rel-1", "fake", server),
-};
-const call = (tool: string | null, method = "tools/call") => ({
+const fenced = { sessionId: "sess-1", attemptId: "att-1" };
+const call = (tool: string | null, method: string | null = "tools/call") => ({
   server: "fake",
   rpc: { method, tool },
   regrant: false,
@@ -61,7 +38,6 @@ function egress(
   };
   const errors: unknown[] = [];
   const decide = createMcpEgress({
-    catalog,
     store,
     onReceiptError: (error) => errors.push(error),
   });
@@ -69,85 +45,48 @@ function egress(
 }
 
 describe("createMcpEgress", () => {
-  test("grants a pinned tool and the handshake with the catalog's bearer", async () => {
-    const { decide, recorded } = egress();
+  test("never grants the retired server: every exchange is CREDENTIAL_UNBOUND, not asked again", async () => {
+    const { decide } = egress();
     for (const request of [
       call("whoami"),
       call(null, "initialize"),
       call(null, "tools/list"),
       call(null, "notifications/initialized"),
-      { ...call(null), rpc: { method: null, tool: null } },
+      call(null, null),
+      call(null, "resources/read"),
     ]) {
       expect(await decide(fenced, request)).toEqual({
-        kind: "granted",
-        upstream: {
-          url: server.url,
-          headers: [["authorization", "Bearer sa-value"]],
-        },
+        kind: "refused",
+        status: 403,
+        code: "CREDENTIAL_UNBOUND",
+        message:
+          "The MCP server changed in the catalog since this attempt was claimed",
+        receiptId: expect.any(String),
       });
     }
-    expect(recorded).toEqual([]);
   });
 
-  test("refuses an unpinned tool or method without a receipt", async () => {
+  test("refuses another name, or a session with no retired server, as FORBIDDEN without a receipt", async () => {
     const { decide, recorded } = egress();
-    for (const request of [
-      call("other"),
-      call(null),
-      call(null, "resources/read"),
-      call(null, "prompts/get"),
-    ]) {
-      expect(await decide(fenced, request)).toMatchObject({
-        kind: "refused",
-        code: "FORBIDDEN",
-      });
-    }
     expect(
       await decide(fenced, { ...call("whoami"), server: "other" }),
-    ).toMatchObject({ code: "FORBIDDEN" });
+    ).toMatchObject({ kind: "refused", code: "FORBIDDEN" });
     expect(await egress(null).decide(fenced, call("whoami"))).toMatchObject({
       code: "FORBIDDEN",
     });
+    expect(
+      await egress({ server: null }).decide(fenced, call("whoami")),
+    ).toMatchObject({ code: "FORBIDDEN" });
     expect(recorded).toEqual([]);
   });
 
-  test("a denied tool is refused with FORBIDDEN while its sibling passes", async () => {
-    const tools = visibleMcpTools(
-      "fake",
-      ["mcp__fake__whoami", "mcp__fake__wipe"],
-      ["mcp__fake__wipe"],
-    );
-    const { decide, recorded } = egress({ tools });
-    expect(await decide(fenced, call("wipe"))).toEqual({
-      kind: "refused",
-      status: 403,
-      code: "FORBIDDEN",
-      message: "The release does not allow this MCP tool",
-    });
-    expect(await decide(fenced, call("whoami"))).toMatchObject({
-      kind: "granted",
-    });
-    expect(recorded).toEqual([]);
-  });
-
-  test("an unbound credential is refused with one failed receipt per turn", async () => {
-    const { decide, recorded } = egress({ boundRefs: [] });
+  test("the refusal is one catalog_moved receipt per turn", async () => {
+    const { decide, recorded } = egress();
     const first = await decide(fenced, call("whoami"));
     const again = await decide(fenced, call(null, "tools/list"));
-    expect(first).toMatchObject({
-      kind: "refused",
-      status: 403,
-      code: "CREDENTIAL_UNBOUND",
-    });
     expect(first.kind === "refused" && first.receiptId).toBe(
       uuidV5(
-        JSON.stringify([
-          "att-1",
-          "fake",
-          "credential_unbound",
-          "turn-1",
-          "failed",
-        ]),
+        JSON.stringify(["att-1", "fake", "catalog_moved", "turn-1", "failed"]),
       ),
     );
     expect(again).toEqual(first);
@@ -163,14 +102,13 @@ describe("createMcpEgress", () => {
         agent_id: "agent-1",
         release_id: "rel-1",
         server_id: "fake",
-        reason: "credential_unbound",
+        reason: "catalog_moved",
       },
     });
-    expect(JSON.stringify(recorded)).not.toContain("sa-value");
   });
 
   test("an exchange cut under way is an unknown receipt of its own", async () => {
-    const { decide, recorded } = egress({ boundRefs: [] });
+    const { decide, recorded } = egress();
     const cut = await decide(fenced, { ...call("whoami"), regrant: true });
     const fresh = await decide(fenced, call("whoami"));
     expect(recorded.map((r) => r.status)).toEqual(["unknown", "failed"]);
@@ -179,28 +117,8 @@ describe("createMcpEgress", () => {
     );
   });
 
-  test("a workspace the catalog does not list, or a moved server, is the same refusal", async () => {
-    for (const [current, binding, reason] of [
-      [{ workspaceSlug: "other" }, fenced.binding, "workspace_not_allowed"],
-      [{ workspaceSlug: null }, fenced.binding, "workspace_not_allowed"],
-      [
-        {},
-        mcpBinding("rel-1", "fake", { ...server, url: "http://x.test/mcp" }),
-        "catalog_moved",
-      ],
-    ] as const) {
-      const { decide, recorded } = egress(current);
-      expect(
-        await decide({ ...fenced, binding }, call("whoami")),
-      ).toMatchObject({
-        code: "CREDENTIAL_UNBOUND",
-      });
-      expect(recorded[0]?.result.reason).toBe(reason);
-    }
-  });
-
   test("a receipt that cannot be written leaves the refusal standing", async () => {
-    const { decide, errors } = egress({ boundRefs: [] }, { failRecord: true });
+    const { decide, errors } = egress({}, { failRecord: true });
     const refused = await decide(fenced, call("whoami"));
     expect(refused).toMatchObject({
       kind: "refused",

@@ -6,9 +6,11 @@ import {
   conversationTopicIdSchema,
   type PlatformPrompt,
 } from "@werft-ai/contracts";
-import type {
-  AcceptSessionInput,
-  AppendMessageInput,
+import {
+  type AcceptSessionInput,
+  type AppendMessageInput,
+  messageOrigin,
+  type SessionInputOrigin,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -605,6 +607,51 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
     expect(await inboxRow(ownRow)).toEqual(ENDED);
   });
 
+  test("given by its origin (94S-2631), the posts it carries and its own post's row end the same", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const inbox = await inboxOf(s);
+    const carriedRow = await inbox();
+    const ownRow = await inbox();
+    const {
+      slackMessage: _m,
+      slackInput: _i,
+      ...rest
+    } = slackReply(s, sessionId);
+    const result = await uow().appendInputAtomic({
+      ...rest,
+      origin: messageOrigin(message(SECOND), {
+        topic: {
+          topicId: s.topicId,
+          engagement: "bound",
+          carried: [
+            {
+              ts: THIRD,
+              requester: { kind: "slack_user", id: "U0CONTEXT" },
+              inboundEventId: carriedRow,
+            },
+          ],
+          ownInboundEventId: ownRow,
+        },
+      }),
+    });
+    expect(result.outcome).toBe("accepted");
+    const own = { requester_kind: "user", requester_id: s.userId };
+    expect(await inputsOf(sessionId)).toEqual([
+      { ts: FIRST, topic: s.topicId, ...own, sequence: 1 },
+      { ts: SECOND, topic: s.topicId, ...own, sequence: 2 },
+      {
+        ts: THIRD,
+        topic: s.topicId,
+        requester_kind: "slack_user",
+        requester_id: "U0CONTEXT",
+        sequence: 2,
+      },
+    ]);
+    expect(await inboxRow(carriedRow)).toEqual(ENDED);
+    expect(await inboxRow(ownRow)).toEqual(ENDED);
+  });
+
   test("a turn whose own post's inbox row is no longer waiting is undone, and writes nothing", async () => {
     const s = await stage();
     const sessionId = await created(s);
@@ -899,6 +946,217 @@ describe("the rows an acceptance writes (golden)", () => {
         [TURN]: "<conversation turn>",
       }),
     ).toEqual(golden.handedAppend);
+  });
+});
+
+describe("an input given by its origin (94S-2631)", () => {
+  const LINK = "00000000-0000-4000-8000-0000000000a1";
+  const TURN = "00000000-0000-4000-8000-0000000000a2";
+  let golden: Record<string, unknown>;
+
+  beforeEach(async () => {
+    golden = (await Bun.file(GOLDEN).json()) as Record<string, unknown>;
+  });
+
+  /** The input without the old form's Slack fields. */
+  function byOrigin<T extends AcceptSessionInput | AppendMessageInput>(
+    input: T,
+  ): T {
+    const { slackMessage: _m, slackInput: _i, ...rest } = input;
+    return rest as T;
+  }
+  const createBy = (s: Stage, more: Partial<AcceptSessionInput>) =>
+    uow().acceptInputAtomic(byOrigin(slackStart(s, more)));
+  const appendBy = (
+    s: Stage,
+    sessionId: string,
+    more: Partial<AppendMessageInput>,
+  ) => uow().appendInputAtomic(byOrigin(slackReply(s, sessionId, more)));
+  async function createdBy(s: Stage, more: Partial<AcceptSessionInput>) {
+    const result = await createBy(s, more);
+    if (result.outcome !== "accepted") throw new Error(result.outcome);
+    return result.response.session_id;
+  }
+
+  const mention = (s: Stage) => ({
+    topicId: s.topicId,
+    engagement: "mention" as const,
+  });
+  const bound = (s: Stage) => ({
+    topicId: s.topicId,
+    engagement: "bound" as const,
+  });
+
+  test("a Slack mention's session, then a reply in its thread, write the rows the old form writes", async () => {
+    const s = await stage();
+    const sessionId = await createdBy(s, {
+      idempotencyKey: LINK,
+      origin: messageOrigin(message(FIRST), { topic: mention(s) }),
+    });
+    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
+      golden.slackCreate,
+    );
+    const reply = await appendBy(s, sessionId, {
+      origin: messageOrigin(message(SECOND), { topic: bound(s) }),
+    });
+    expect(reply.outcome).toBe("accepted");
+    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
+      golden.slackAppend,
+    );
+  });
+
+  test("a task a conversation turn opens, then a turn handed to it, write the rows the old form writes", async () => {
+    const s = await stage();
+    const { sources = null, ...opened } = task();
+    const sessionId = await createdBy(s, {
+      idempotencyKey: LINK,
+      shareScope: "private_channel",
+      task: opened,
+      origin: messageOrigin(message(FIRST), { topic: mention(s), sources }),
+    });
+    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
+      golden.taskCreate,
+    );
+    const handed = await appendBy(s, sessionId, {
+      idempotencyKey: `conversation_route:${TURN}`,
+      conversationTurnId: TURN,
+      origin: messageOrigin(message(SECOND), {
+        topic: mention(s),
+        sources: { direct: [place(THIRD)], inherited: [] },
+      }),
+    });
+    expect(handed.outcome).toBe("accepted");
+    expect(
+      await rowsWritten(s, sessionId, {
+        [LINK]: "<link>",
+        [TURN]: "<conversation turn>",
+      }),
+    ).toEqual(golden.handedAppend);
+  });
+
+  test("a reply, in either form, names its input in an outbox row that holds its message", async () => {
+    for (const form of ["old", "origin"] as const) {
+      const s = await stage();
+      const sessionId = await created(s);
+      await client.query("SET session_replication_role = replica");
+      const outboxId = randomUUID();
+      await db.insert(schema.slackOutbox).values({
+        id: outboxId,
+        workspaceId: s.workspaceId,
+        agentId: s.agentId,
+        slackAppId: randomUUID(),
+        installationId: s.installationId,
+        kind: "reply",
+        channelId: CHANNEL,
+        threadTs: FIRST,
+        sessionId,
+        body: { text: "done" },
+        dedupeKey: randomUUID(),
+        sources: { direct: [place(SECOND)], inherited: [] },
+      });
+      await client.query("SET session_replication_role = origin");
+      const reply =
+        form === "old"
+          ? await append(s, sessionId)
+          : await appendBy(s, sessionId, {
+              origin: messageOrigin(message(SECOND), { topic: bound(s) }),
+            });
+      expect(reply.outcome).toBe("accepted");
+      const [input] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT id::text FROM conversation_inputs WHERE slack_ts = ${SECOND}
+            AND topic_id = ${s.topicId}::uuid`),
+      );
+      if (input === undefined) throw new Error("no input for the reply");
+      const [outbox] = await db
+        .select({ sources: schema.slackOutbox.sources })
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.id, outboxId));
+      expect(outbox?.sources as unknown).toEqual({
+        direct: [{ input_id: input.id, ...place(SECOND) }],
+        inherited: [],
+      });
+    }
+  });
+
+  /** A Slack origin as another surface, or a build that knows none, sends it. */
+  const as = (
+    origin: SessionInputOrigin,
+    surface: string,
+  ): SessionInputOrigin => ({ ...origin, surface });
+  const REFUSED = "the acceptance takes no input of this origin";
+
+  test("an input's, refused, writes nothing", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const origin = messageOrigin(message(SECOND), { topic: bound(s) });
+    const before = await written();
+    const was = await stored(sessionId);
+    for (const more of [
+      // A surface no build knows.
+      { origin: as(origin, "teams") },
+      // A surface known, not Slack's part's to read.
+      { origin: as(origin, "web"), channel: "web" },
+      // Another surface than the request's.
+      { origin, channel: "api" },
+      // A place that is no Slack message.
+      { origin: { ...origin, ref: { ts: SECOND } as never } },
+      // An intake Slack cannot read.
+      { origin: { ...origin, intake: { topic: "t" } } },
+    ] satisfies Partial<AppendMessageInput>[]) {
+      await expect(appendBy(s, sessionId, more)).rejects.toThrow(REFUSED);
+    }
+    // Given beside one of the old form's fields, or with no surface.
+    const given = byOrigin(slackReply(s, sessionId, { origin }));
+    const { channel: _channel, ...unplaced } = given;
+    for (const input of [
+      { ...given, slackMessage: message(SECOND) },
+      { ...given, slackInput: bound(s) },
+      { ...given, carriedSources: null },
+      unplaced,
+    ]) {
+      await expect(uow().appendInputAtomic(input)).rejects.toThrow(REFUSED);
+    }
+    expect(await written()).toEqual(before);
+    expect(await stored(sessionId)).toEqual(was);
+  });
+
+  test("a new session's, refused, writes nothing; what a conversation turn read is a task's alone", async () => {
+    const s = await stage();
+    const origin = messageOrigin(message(FIRST), { topic: mention(s) });
+    for (const more of [
+      { origin: as(origin, "teams") },
+      // What a conversation turn read, for a session that is no task.
+      {
+        origin: messageOrigin(message(FIRST), {
+          topic: mention(s),
+          sources: { direct: [place(FIRST)], inherited: [] },
+        }),
+      },
+      // A task's sources in the old form beside an origin.
+      { origin, task: task() },
+    ] satisfies Partial<AcceptSessionInput>[]) {
+      await expect(createBy(s, more)).rejects.toThrow(REFUSED);
+    }
+    // Given beside one of the old form's fields.
+    const given = byOrigin(slackStart(s, { origin }));
+    for (const input of [
+      { ...given, slackMessage: message(FIRST) },
+      { ...given, slackInput: mention(s) },
+    ]) {
+      await expect(uow().acceptInputAtomic(input)).rejects.toThrow(REFUSED);
+    }
+    expect(await written()).toEqual(NOTHING);
+  });
+
+  test("a request sent again is answered before its origin is read", async () => {
+    const s = await stage();
+    const origin = messageOrigin(message(FIRST), { topic: mention(s) });
+    const first = await createBy(s, { idempotencyKey: LINK, origin });
+    if (first.outcome !== "accepted") throw new Error(first.outcome);
+    expect(
+      await createBy(s, { idempotencyKey: LINK, origin: as(origin, "teams") }),
+    ).toEqual({ outcome: "replayed", response: first.response });
   });
 });
 

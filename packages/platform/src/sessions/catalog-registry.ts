@@ -1,6 +1,5 @@
 import { canonicalJson } from "@werft-ai/contracts";
 import type {
-  CatalogMcpServer,
   CatalogRepository,
   CatalogRepositoryView,
   RuntimeVersions,
@@ -116,9 +115,6 @@ function keepUnchanged(
     repositories: same(next.repositories, previous.repositories)
       ? previous.repositories
       : next.repositories,
-    mcp_servers: same(next.mcp_servers, previous.mcp_servers)
-      ? previous.mcp_servers
-      : next.mcp_servers,
   };
 }
 
@@ -126,7 +122,7 @@ function keepUnchanged(
 export function createCatalogRegistry(deps: {
   repositories?: Pick<CatalogRepositoryStore, "readCatalog">;
   /**
-   * The installation settings (connections, MCP servers, repositories that
+   * The installation settings (connections, repositories that
    * carry their own credential), credentials resolved.
    */
   settings?: { read(): Promise<SettingsSnapshot> };
@@ -226,7 +222,6 @@ export function createCatalogRegistry(deps: {
 export function registryCatalog<R extends CatalogRepositoryView>(
   base: {
     repositories: Record<string, R>;
-    mcp_servers?: Record<string, CatalogMcpServer> | undefined;
     runtime_versions?: RuntimeVersions;
     tool_catalogs?: ToolCatalogs;
   },
@@ -240,9 +235,8 @@ export function registryCatalog<R extends CatalogRepositoryView>(
     rows: readonly CatalogRepositoryRow[] | null,
     settings: SettingsSnapshot | null,
   ) => Record<string, R>,
-): Omit<SessionCatalog, "repositories" | "mcp_servers"> & {
+): Omit<SessionCatalog, "repositories"> & {
   readonly repositories: Record<string, R>;
-  readonly mcp_servers?: Record<string, CatalogMcpServer> | undefined;
   tool_catalogs?: ToolCatalogs;
   refresh(maxAgeMs?: number): Promise<void>;
 } {
@@ -251,7 +245,6 @@ export function registryCatalog<R extends CatalogRepositoryView>(
     settings: SettingsSnapshot["repositories"] | undefined;
   } | null = null;
   let merged = base.repositories;
-  const noServers: Record<string, CatalogMcpServer> = {};
   const noConnections: SessionCatalog["connections"] = {};
   return {
     get connections() {
@@ -276,11 +269,6 @@ export function registryCatalog<R extends CatalogRepositoryView>(
         mergedFrom = { rows, settings: settings?.repositories };
       }
       return merged;
-    },
-    // The installation catalog MCP is retired: neither the settings nor
-    // `base.mcp_servers` gives a server.
-    get mcp_servers() {
-      return noServers;
     },
     get settings_generation() {
       return registry.settings?.generation;

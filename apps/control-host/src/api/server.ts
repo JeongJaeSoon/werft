@@ -215,7 +215,10 @@ import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { installationProfileFromEnv } from "../installation-profile.ts";
-import { forgettingChannelsOnBindingPut } from "../wiring/chat-slack.ts";
+import {
+  forgettingChannelsOnBindingPut,
+  slackOriginWording,
+} from "../wiring/chat-slack.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -881,6 +884,7 @@ const agents = createAgentService({
 });
 const archivedEvents = archivedEventSource(checkpointStorage);
 const sessions = createSessionService({
+  originWording: slackOriginWording,
   authorization,
   inputs: createPostgresSessionUnitOfWork(db),
   controls: createPostgresSessionControl(db, {
