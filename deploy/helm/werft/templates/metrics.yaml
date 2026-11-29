@@ -92,6 +92,25 @@ spec:
     - name: metrics
       port: {{ .Values.metrics.port }}
       targetPort: metrics
+---
+# The metrics Pod's own address under a name, for the API: it holds an
+# upstream registered as on the internal network off it, and the Service
+# above answers with its ClusterIP alone (INSTALLATION_COMPONENT_HOSTS).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ap.fullname" . }}-metrics-pods
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "metrics") | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "ap.selectorLabels" (dict "root" . "component" "metrics") | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ .Values.metrics.port }}
+      targetPort: metrics
 {{- if .Values.networkPolicy.enabled }}
 ---
 # The metrics port alone; the pod serves nothing else.

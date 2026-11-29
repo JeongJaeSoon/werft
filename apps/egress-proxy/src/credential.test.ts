@@ -5460,6 +5460,49 @@ describe("startCredentialProxy", () => {
         }
       });
 
+      test("Werft's own components on the grant's deny list are never dialled, by name or by an address another name moves to", async () => {
+        // As the API hands it over: each component's name and addresses.
+        const deny = [
+          "egress-proxy",
+          "172.20.0.6",
+          "slack",
+          "172.20.0.8",
+          "ap-werft-proxy-pods",
+          "10.244.1.6",
+        ];
+        let url = "";
+        let addresses: string[] = [];
+        const { server, looked, lines } = marked(
+          () => grantOf(url, { allow: "private", deny }),
+          async () => addresses,
+        );
+        for (const named of [
+          "http://egress-proxy:3128/mcp",
+          "http://EGRESS-PROXY.:3129/mcp",
+          "http://slack:3000/mcp",
+          "http://ap-werft-proxy-pods:3129/mcp",
+          "http://172.20.0.6:3129/mcp",
+        ]) {
+          url = named;
+          expect([named, (await call(server.port, TOOLS_CALL)).status]).toEqual(
+            [named, 403],
+          );
+        }
+        expect(looked).toEqual([]);
+        // Registered while it answered outside, called once it answers with
+        // a component's address.
+        url = `http://${INSIDE}:4000/mcp`;
+        for (const answer of [["172.20.0.6"], ["10.244.1.6"], ["172.20.0.8"]]) {
+          addresses = answer;
+          lines.length = 0;
+          expect([
+            answer,
+            (await call(server.port, TOOLS_CALL)).status,
+          ]).toEqual([answer, 403]);
+          expect(lines.join("\n")).toContain("is the installation's own");
+        }
+      });
+
       test("the authorizer is never a registered private upstream", async () => {
         let url = "";
         const { auth, server, looked, lines } = marked(

@@ -83,6 +83,10 @@ spec:
               value: {{ .Values.config.egress.credentialPrivateAllowlist | quote }}
             - name: EGRESS_PRIVATE_DENY_HOSTS
               value: {{ include "ap.privateDenyHosts" . | quote }}
+            # The chart's own Services, always held off a private upstream;
+            # not a value. Empty, no private upstream is registered at all.
+            - name: INSTALLATION_COMPONENT_HOSTS
+              value: {{ include "ap.componentHosts" . | quote }}
             - name: AUTH_MODE
               value: {{ .Values.config.authMode | quote }}
             {{- if .Values.codexSandbox.enabled }}
@@ -106,6 +110,7 @@ spec:
               value: {{ .Values.config.checkpoints.gitMemoryMb | quote }}
             {{- include "ap.removedCredentialValues" . }}
             {{- include "ap.previewEnvReserved" . }}
+            {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
             {{- if .Values.preview.enabled }}
             - name: PREVIEW_NAMESPACE
