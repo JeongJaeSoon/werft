@@ -35,7 +35,6 @@ function snapshot(
     connections: { "conn-1": testConnection() },
     judge_connections: {},
     repositories: {},
-    mcp_servers: {},
     left_out: [],
     unavailable_repositories: new Set(),
     unavailable_connections: new Set(),

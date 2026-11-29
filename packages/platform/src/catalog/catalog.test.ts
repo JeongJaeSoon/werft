@@ -17,7 +17,6 @@ import {
   type JudgeProvider,
   judgeUpstreamOf,
   mcpBinding,
-  mcpUpstreamOf,
   pinnedMcpTools,
   providerUpstreamOf,
   repositoryBinding,
@@ -662,49 +661,22 @@ describe("the catalog view (94S-791)", () => {
 });
 
 describe("remote MCP servers", () => {
+  // As migration 0304 recorded a retired catalog server.
   const server = {
     url: "http://fake-mcp:4020/mcp",
     credential_ref: "mcp/fake",
-    auth: { kind: "bearer", stored: "mcp:fake" },
-    workspaces: ["default"],
   };
-  const withMcp = (mcp: unknown) => ({ ...config(), mcp_servers: mcp });
-  const lookup = storedCredentials({ ...env, "mcp:fake": "sa-value" });
 
-  test("resolves the bearer at load, and only the proxy's upstream holds it", () => {
-    const catalog = load(withMcp({ fake: server }), lookup);
-    const fake = catalog.mcp_servers?.fake;
-    expect(fake?.auth).toEqual({
-      kind: "bearer",
-      value: "sa-value",
-      ref: { stored: "mcp:fake" },
-    });
-    if (fake === undefined) throw new Error("no server");
-    expect(mcpUpstreamOf(fake)).toEqual({
-      url: "http://fake-mcp:4020/mcp",
-      headers: [["authorization", "Bearer sa-value"]],
-    });
-    expect(load(config())).not.toHaveProperty("mcp_servers");
-  });
-
-  test("refuses what the proxy or the card could not name", () => {
-    for (const bad of [
-      { a__b: server },
-      { Fake: server },
-      { fake: { ...server, url: "http://fake-mcp:4020/mcp?x=1" } },
-      { fake: { ...server, workspaces: [] } },
-      { fake: { ...server, workspaces: ["a", "a"] } },
-      { fake: { ...server, credential_ref: "Not A Ref" } },
-      { fake: { ...server, auth: { kind: "basic", stored: "mcp:fake" } } },
-      { fake: { ...server, auth: { kind: "bearer", value_env: "X" } } },
-      { fake: { ...server, extra: true } },
-      // The built-in server's name.
-      { github: server },
-    ]) {
-      expect(sessionCatalogConfigSchema.safeParse(withMcp(bad)).success).toBe(
-        false,
-      );
+  test("a catalog config that still lists one is refused, empty or not", () => {
+    for (const listed of [{}, { fake: server }]) {
+      expect(
+        sessionCatalogConfigSchema.safeParse({
+          ...config(),
+          mcp_servers: listed,
+        }).success,
+      ).toBe(false);
     }
+    expect(load(config())).not.toHaveProperty("mcp_servers");
   });
 
   test("the binding moves with the release, server, URL and credential name only", () => {
