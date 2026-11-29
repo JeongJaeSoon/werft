@@ -180,6 +180,8 @@ export async function takeSlackTurnInput(
       post.ts,
       post.requester,
       post.judgment ? input.judgment : undefined,
+      // The claim's own post: the lead, unless another claim's reply leads.
+      post.ts === input.ts && input.ownInboundEventId === undefined,
     );
     if (post.inboundEventId !== null) {
       await endCarriedEvent(tx, place, post.inboundEventId);
@@ -208,6 +210,7 @@ async function takePost(
   ts: string,
   requester: { kind: string; id: string },
   judgment: InboundInputReceipt["judgment"] | undefined,
+  own: boolean,
 ): Promise<void> {
   // A reply held for its work's judgment (`m1_to_task`) before its turn: the
   // turn takes that row, the turn's text and requester now the post's own in
@@ -244,7 +247,7 @@ async function takePost(
     const why = `Slack post ${ts} was answered by an unasked turn; the session does not take it`;
     // A carried one answered since it was read: the turn is written again
     // without it.
-    throw ts === input.ts ? new Error(why) : new CarriedInboundChanged(why);
+    throw own ? new Error(why) : new CarriedInboundChanged(why);
   }
   await tx.execute(sql`
     INSERT INTO conversation_inputs (
@@ -277,9 +280,7 @@ async function takePost(
     const why = `Slack post ${ts} a turn takes is another turn's`;
     // The turn's own post ends there; a carried one leaves the turn to be
     // written again without it.
-    throw ts === input.ts
-      ? new InboundPostTaken(why)
-      : new CarriedInboundChanged(why);
+    throw own ? new InboundPostTaken(why) : new CarriedInboundChanged(why);
   }
   if (taken !== undefined && judgment !== undefined) {
     await requestReplyJudgment(tx, {
