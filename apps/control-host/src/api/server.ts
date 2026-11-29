@@ -1224,24 +1224,21 @@ const installationHosts = createInstallationHosts({
     proxyAddresses === null || egressAuthorizer === null
       ? null
       : [
-          // The database server's addresses are read beside the proxies':
-          // a proxy the name answered with while either was awaited was
-          // not asked.
-          proxyAddressesDirect(
-            {
-              host: proxyAddresses.host,
-              ask: createProxyAddressReader({
-                port: proxyAddresses.port,
-                token: egressAuthorizer.token,
-                unsaid: (reason) =>
-                  logger.warn(
-                    "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
-                    { reason },
-                  ),
-              }),
-            },
-            databaseAddresses === null ? [] : [() => databaseAddresses.read()],
-          ),
+          ...(databaseAddresses === null
+            ? []
+            : [() => databaseAddresses.read()]),
+          proxyAddressesDirect({
+            host: proxyAddresses.host,
+            ask: createProxyAddressReader({
+              port: proxyAddresses.port,
+              token: egressAuthorizer.token,
+              unsaid: (reason) =>
+                logger.warn(
+                  "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
+                  { reason },
+                ),
+            }),
+          }),
         ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),

@@ -326,81 +326,72 @@ describe("asking the egress proxies for their own addresses", () => {
 });
 
 describe("the proxies among what is asked directly", () => {
-  // What the proxies' name answered the call with so far; no other name.
-  const answering = (answers: () => string[]) => ({
-    answersOf: (host: string) => (host === "egress-proxy" ? answers() : []),
-  });
-
-  test("every address the name answered the call with is asked, each once, and what they say comes back with what those beside them said", async () => {
-    const asked: string[][] = [];
-    const direct = proxyAddressesDirect(
-      {
-        host: "egress-proxy",
-        ask: async (at) => {
-          asked.push([...at]);
-          return ["172.30.0.6", "10.244.46.3"];
+  // What the proxies' name answered the call with so far, and what the
+  // reader asked to be held to at the end of the call.
+  const call = (answers: () => string[]) => {
+    const checks: (() => boolean)[] = [];
+    return {
+      checks,
+      ctx: {
+        answersOf: (host: string) => (host === "egress-proxy" ? answers() : []),
+        last: (check: () => boolean) => {
+          checks.push(check);
         },
       },
-      [async () => ["172.30.0.5"], async () => []],
-    );
-    expect(await direct(answering(() => ["172.30.0.6", "172.30.0.6"]))).toEqual(
-      ["172.30.0.6", "10.244.46.3", "172.30.0.5"],
-    );
-    expect(asked).toEqual([["172.30.0.6"]]);
-  });
+    };
+  };
 
-  test("a proxy the name answered with while the proxies were awaited was not asked: nothing is said", async () => {
-    let answers = ["172.30.0.6"];
+  test("every address the name answered the call with is asked, each once, and what the proxies say comes back", async () => {
+    const asked: string[][] = [];
     const direct = proxyAddressesDirect({
       host: "egress-proxy",
       ask: async (at) => {
-        // A call beside this one is answered with a second proxy.
-        answers = ["172.30.0.6", "172.30.0.7"];
-        return [...at];
+        asked.push([...at]);
+        return ["172.30.0.6", "10.244.46.3"];
       },
     });
-    expect(await direct(answering(() => answers))).toBeNull();
-    // Asked again with both, there is something said.
-    expect(await direct(answering(() => answers))).toEqual([
-      "172.30.0.6",
-      "172.30.0.7",
-    ]);
+    const { checks, ctx } = call(() => ["172.30.0.6", "172.30.0.6"]);
+    expect(await direct(ctx)).toEqual(["172.30.0.6", "10.244.46.3"]);
+    expect(asked).toEqual([["172.30.0.6"]]);
+    // One check, and with nothing answered since, every proxy was asked.
+    expect(checks.map((check) => check())).toEqual([true]);
   });
 
-  test("nor is one it answered with after the proxies had said, while one beside them was still awaited", async () => {
+  test("a proxy the name answered with after they were asked was not asked: the check held to at the end says so, whenever it is run", async () => {
     let answers = ["172.30.0.6"];
-    const direct = proxyAddressesDirect(
-      { host: "egress-proxy", ask: async (at) => [...at] },
-      [
-        async () => {
-          await Bun.sleep(5);
-          answers = ["172.30.0.6", "172.30.0.7"];
-          return ["172.30.0.5"];
-        },
-      ],
-    );
-    expect(await direct(answering(() => answers))).toBeNull();
+    const direct = proxyAddressesDirect({
+      host: "egress-proxy",
+      ask: async (at) => [...at],
+    });
+    const { checks, ctx } = call(() => answers);
+    // Registered before anything is awaited: a call that is left with no
+    // answer is held to it all the same.
+    const said = direct(ctx);
+    expect(checks).toHaveLength(1);
+    expect(await said).toEqual(["172.30.0.6"]);
+    expect(checks[0]?.()).toBe(true);
+    // A call beside this one is answered with a second proxy, long after
+    // the proxies said: its address may be in a report, and it was not asked.
+    answers = ["172.30.0.6", "172.30.0.7"];
+    expect(checks[0]?.()).toBe(false);
+    // The same answer again is no new proxy.
+    answers = ["172.30.0.6"];
+    expect(checks[0]?.()).toBe(true);
+    // A call that began with both asks both, and its check holds.
+    answers = ["172.30.0.6", "172.30.0.7"];
+    const both = call(() => answers);
+    expect(await direct(both.ctx)).toEqual(["172.30.0.6", "172.30.0.7"]);
+    expect(both.checks[0]?.()).toBe(true);
   });
 
-  test("the proxies not saying, or one beside them not telling, leaves nothing said; what one beside them throws is thrown on", async () => {
-    const at = answering(() => ["172.30.0.6"]);
+  test("the proxies not saying leaves nothing said", async () => {
+    const { ctx } = call(() => ["172.30.0.6"]);
     expect(
       await proxyAddressesDirect({
         host: "egress-proxy",
         ask: async () => null,
-      })(at),
+      })(ctx),
     ).toBeNull();
-    const says = { host: "egress-proxy", ask: async () => ["172.30.0.6"] };
-    expect(await proxyAddressesDirect(says, [async () => null])(at)).toBeNull();
-    // Thrown on as it is: whoever asked is told why by it.
-    const cause = new Error("the database server's addresses");
-    await expect(
-      proxyAddressesDirect(says, [
-        async () => {
-          throw cause;
-        },
-      ])(at),
-    ).rejects.toBe(cause);
   });
 
   test("an address in place of the name is asked itself, an IPv6 one without its brackets", async () => {
@@ -409,14 +400,16 @@ describe("the proxies among what is asked directly", () => {
       ["[FD24:2469:0:0:0:0:0:6]", "fd24:2469::6"],
     ] as const) {
       const asked: string[][] = [];
+      const { checks, ctx } = call(() => []);
       await proxyAddressesDirect({
         host,
         ask: async (at) => {
           asked.push([...at]);
           return [...at];
         },
-      })({ answersOf: () => [] });
+      })(ctx);
       expect([host, asked]).toEqual([host, [[address]]]);
+      expect(checks[0]?.()).toBe(true);
     }
   });
 });

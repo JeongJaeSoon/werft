@@ -2762,6 +2762,142 @@ describe("an address a proxy took since its last report", () => {
       expect(shared.first).toContain("10.244.48.2");
     });
 
+    test("a check a reader asks to be held to at the end is run once, after every reader answered and the rest was weighed again: false or a throw leaves no list", async () => {
+      for (const [verdict, listed] of [
+        [() => true, true],
+        [() => false, false],
+        [
+          () => {
+            throw new Error("the check's own");
+          },
+          false,
+        ],
+      ] as const) {
+        const order: string[] = [];
+        const own = joined(undefined, {
+          interfaces: () => {
+            order.push("interfaces");
+            return ["172.30.0.10", "10.244.46.2"];
+          },
+          direct: [
+            async ({ last }) => {
+              last(() => {
+                order.push("check");
+                return verdict();
+              });
+              return ["10.244.46.5"];
+            },
+            async () => {
+              await Bun.sleep(2);
+              order.push("the other reader");
+              return [];
+            },
+          ],
+        });
+        const list = await own();
+        expect(list === null ? false : list.includes("10.244.46.5")).toBe(
+          listed,
+        );
+        // Read before the names, after them, and after the readers; then
+        // the check, and nothing after it.
+        expect(order).toEqual([
+          "interfaces",
+          "interfaces",
+          "the other reader",
+          "interfaces",
+          "check",
+        ]);
+      }
+      // A reader that asks for none is as it was.
+      expect(
+        await joined(undefined, { direct: [async () => ["10.244.46.5"]] })(),
+      ).toContain("10.244.46.5");
+    });
+
+    test("nothing is awaited between the check and the list: a proxy the name answered with any number of turns after the proxies said, and before the list, is seen as not asked", async () => {
+      // Lookups that answer by promises alone, so an answer can land in any
+      // turn. The second proxy reports, so its address is in the list
+      // already and only the proxies' own check tells it was not asked.
+      const others = resolver({
+        postgres: ["172.30.0.5"],
+        scheduler: ["172.30.0.12"],
+      });
+      let landedBeforeTheList = 0;
+      for (let depth = 0; depth <= 12; depth += 1) {
+        let lookups = 0;
+        let late: () => void = () => undefined;
+        let asks = 0;
+        let probes = 0;
+        let seen: readonly string[] = [];
+        const own = joined(undefined, {
+          ...SCHEDULED,
+          lookup: async (host) => {
+            if (host !== "egress-proxy") return others(host);
+            lookups += 1;
+            if (lookups === 2) {
+              await new Promise<void>((resolve) => {
+                late = resolve;
+              });
+              return [
+                { address: "172.30.0.6", family: 4 },
+                { address: "172.30.0.7", family: 4 },
+              ];
+            }
+            return [{ address: "172.30.0.6", family: 4 }];
+          },
+          direct: [
+            // What the name has answered with by the time the checks run,
+            // for the first call: registered first, so run first.
+            async ({ answersOf, last }) => {
+              probes += 1;
+              const mine = probes;
+              last(() => {
+                if (mine === 1) seen = answersOf("egress-proxy");
+                return true;
+              });
+              return [];
+            },
+            proxyAddressesDirect({
+              host: "egress-proxy",
+              ask: async (at) => {
+                asks += 1;
+                if (asks === 1) {
+                  // The second call's answer is let go `depth` turns
+                  // after the proxies said.
+                  let turn = () => late();
+                  for (let n = 0; n < depth; n += 1) {
+                    const next = turn;
+                    turn = () => queueMicrotask(next);
+                  }
+                  turn();
+                }
+                return [...at];
+              },
+            }),
+            // Another reader, still answering some turns after the proxies
+            // said: the list waits on it, and the answer lands meanwhile.
+            async () => {
+              for (let n = 0; n < 40; n += 1) await null;
+              return [];
+            },
+          ],
+        });
+        const first = own();
+        const second = own();
+        const list = await first;
+        expect([depth, await second]).toEqual([
+          depth,
+          expect.arrayContaining(["172.30.0.7"]),
+        ]);
+        if (seen.includes("172.30.0.7")) {
+          landedBeforeTheList += 1;
+          expect([depth, list]).toEqual([depth, null]);
+        }
+      }
+      // In the turn the proxies said in, and in every turn after it.
+      expect(landedBeforeTheList).toBe(13);
+    });
+
     test("interfaces that cannot be read after the wait leave no list", async () => {
       let broken = false;
       const { first } = await waited(
@@ -2779,18 +2915,16 @@ describe("an address a proxy took since its last report", () => {
     });
   });
 
-  test("the database server's reader asked beside the proxies is as it is asked on its own: null leaves no list, what it throws is told to the call that asked and worded as the database's cause", async () => {
+  test("the database server's reader asked with the proxies is as it is asked alone: null leaves no list, what it throws is told to the call that asked and worded as the database's cause", async () => {
     const proxies = {
       host: "egress-proxy",
       ask: says(["172.30.0.6", "10.244.46.3"]),
     };
     type Reader = () => Promise<readonly string[] | null>;
-    // Beside the proxies, as the API wires it, and as an element of its own.
+    // With the proxies, as the API wires it, and with no proxy to ask.
     const wired = (reader: Reader) => [
-      joined(undefined, {
-        direct: [proxyAddressesDirect(proxies, [reader])],
-      }),
       joined(undefined, { direct: [reader, proxyAddressesDirect(proxies)] }),
+      joined(undefined, { direct: [reader] }),
     ];
     // As the API words what a reader threw.
     const causeOf = (error: unknown) => {
@@ -2843,13 +2977,15 @@ describe("an address a proxy took since its last report", () => {
       ).toEqual({ problem: "installation_hosts_unavailable" });
     }
 
-    // Read, its addresses are in the list beside what the proxies said, the
-    // same list either way.
+    // Read, its addresses are in the list beside what the proxies said.
     const [beside, alone] = wired(async () => ["10.244.46.5"]);
     const list = sorted((await beside?.()) ?? null);
-    expect(list).toEqual(sorted((await alone?.()) ?? null));
     expect(list).toContain("10.244.46.5");
     expect(list).toContain("10.244.46.3");
+    // What the proxies said is all the two lists differ by.
+    expect((list ?? []).filter((host) => host !== "10.244.46.3")).toEqual(
+      sorted((await alone?.()) ?? null) ?? [],
+    );
     expect(
       await connectionNetworkCheck(
         beside as NonNullable<typeof beside>,
