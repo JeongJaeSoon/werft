@@ -322,6 +322,7 @@ import {
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
 import {
+  componentHostNames,
   createInstallationHosts,
   installationHostNames,
 } from "./installation-hosts.ts";
@@ -1088,7 +1089,21 @@ const envVariableService = createEnvVariableService({
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
+const componentHosts = componentHostNames(process.env);
+if (componentHosts === null) {
+  logger.warn(
+    "INSTALLATION_COMPONENT_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
+    {},
+  );
+}
 const installationHosts = createInstallationHosts({
+  // Null when the deployment names none: no private upstream then.
+  components: componentHosts,
+  unanswered: (host, reason) =>
+    logger.warn(
+      "An installation host did not answer; nothing private is registered or granted until it does",
+      { host, reason },
+    ),
   names: [
     ...new Set([
       ...installationHostNames(process.env),
@@ -1190,19 +1205,23 @@ const settingsConsole = createSettingsConsoleService({
   },
 });
 // Not awaited: each name is resolved, and until a row is carried the proxy's
-// own lists hold it as they did.
+// own lists hold it as they did. Both passes end on shutdown (wired below,
+// where it is made).
+const carryStop = new AbortController();
 void carryOperatorPrivateConnections({
   rows: () => settingsDocumentStore.listRows("connection"),
   carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
   privateHosts: workspaceMcpHosts?.private ?? [],
   network: connectionNetwork,
+  stop: carryStop.signal,
 })
   .then(async ({ carried, left }) => {
     if (carried.length > 0) {
       logger.info("Connections on the private allowlist kept as private", {
         connection_ids: carried,
       });
-      await rereadSettings();
+      // Shutting down, the pools may be closing: the next start reads them.
+      if (!carryStop.signal.aborted) await rereadSettings();
     }
     if (left.length > 0) {
       logger.warn(
@@ -1224,6 +1243,7 @@ void carryOperatorPrivateMcpServers({
     workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
   privateHosts: workspaceMcpHosts?.private ?? [],
   network: connectionNetwork,
+  stop: carryStop.signal,
 })
   .then(({ carried, left }) => {
     if (carried.length > 0) {
@@ -1570,6 +1590,9 @@ const interrupts = createInterruptService({
   store: createPostgresTurnInterrupts(db, { logger }),
 });
 const shutdown = createShutdown({ logger });
+shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
+  once: true,
+});
 const titleEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
 const titleStore = createPostgresSessionTitleStore(db);
 if (titleEgressUrl === null) {

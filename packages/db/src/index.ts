@@ -1,3 +1,7 @@
+import type { Database } from "./queries.ts";
+import { createPostgresSessionUnitOfWork as createSessionUnitOfWorkWithoutSurface } from "./sessions/postgres-unit-of-work.ts";
+import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+
 export * from "./access-control/agent-admins.ts";
 export * from "./access-control/agent-authority.ts";
 export * from "./access-control/agent-caller-limits.ts";
@@ -131,6 +135,16 @@ export { expireParkedGroups } from "./sessions/parked-group.ts";
 export * from "./sessions/pending-control.ts";
 export { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
+
+/**
+ * The acceptance of a session's input as the product runs it: with Slack's
+ * part in it. This is the one place the two are put together.
+ */
+export const createPostgresSessionUnitOfWork = (db: Database) =>
+  createSessionUnitOfWorkWithoutSurface(db, slackSessionInputParticipation);
+/** The acceptance alone, for an installation no surface takes part in. */
+export { createSessionUnitOfWorkWithoutSurface };
+
 export * from "./sessions/private-channel-scope.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";

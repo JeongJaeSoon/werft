@@ -59,7 +59,9 @@ export {
 } from "./source-mark-lock.ts";
 export {
   handOffClosing,
+  handOffTurnEnded,
   standaloneTaskOf,
+  taskRequestInput,
 } from "./standalone-tasks.ts";
 export {
   newTurnSources,

@@ -1064,7 +1064,7 @@ function checkIngress(
 /**
  * The metrics workload renders only when enabled: one replica replaced with
  * Recreate (a second would be a duplicate scrape target), a ClusterIP
- * Service, DATABASE_URL its one Secret key, and a NetworkPolicy admitting
+ * Service and a headless one for the API's component list, DATABASE_URL its one Secret key, and a NetworkPolicy admitting
  * the metrics port alone.
  */
 function checkMetrics(
@@ -1081,7 +1081,13 @@ function checkMetrics(
         m.metadata.labels?.["app.kubernetes.io/component"] === "metrics",
     );
   const want = (kind: string) =>
-    !enabled ? 0 : kind === "NetworkPolicy" && !networkPolicy ? 0 : 1;
+    !enabled
+      ? 0
+      : kind === "NetworkPolicy" && !networkPolicy
+        ? 0
+        : kind === "Service"
+          ? 2
+          : 1;
   for (const kind of ["Deployment", "Service", "NetworkPolicy"]) {
     const got = ofMetrics(kind).length;
     if (got !== want(kind)) {
@@ -1106,8 +1112,24 @@ function checkMetrics(
       }
     }
   }
+  const metricsPods = ofMetrics("Service").filter(
+    (m) =>
+      m.spec.clusterIP === "None" &&
+      m.spec.publishNotReadyAddresses === true &&
+      m.spec.selector?.["app.kubernetes.io/component"] === "metrics",
+  );
+  if (metricsPods.length !== (enabled ? 1 : 0)) {
+    errors.push(
+      `${label}: expected ${enabled ? 1 : 0} headless metrics Service, unready Pods included, got ${metricsPods.length}`,
+    );
+  }
   for (const service of ofMetrics("Service")) {
-    if (service.spec.type !== "ClusterIP") {
+    const headless = service.spec.clusterIP === "None";
+    if (
+      headless
+        ? !service.metadata.name.endsWith("-metrics-pods")
+        : service.spec.type !== "ClusterIP"
+    ) {
       errors.push(
         `${label}: Service/${service.metadata.name} is not ClusterIP`,
       );
@@ -1511,6 +1533,15 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /PREVIEW_NAMESPACE must not be set through/,
   ]),
   ...[
+    "api.extraEnv.INSTALLATION_COMPONENT_HOSTS=x",
+    "api.extraEnv.INSTALLATION_COMPONENT_HOSTS=",
+    "config.limits.INSTALLATION_COMPONENT_HOSTS=x",
+  ].map((set): [string, string[], RegExp] => [
+    `INSTALLATION_COMPONENT_HOSTS through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
+    ["-f", ciDigests, "--set", set],
+    /INSTALLATION_COMPONENT_HOSTS must not be set through extraEnv or config\.limits/,
+  ]),
+  ...[
     "scheduler.extraEnv.WORKER_IMAGE=reg/worker@sha256:x",
     "scheduler.extraEnv.WORKER_IMAGES=x",
     "api.extraEnv.WORKER_IMAGE_RUNTIME=x",
@@ -1863,7 +1894,83 @@ function checkPrivateDenyHosts(
   return found;
 }
 
+/**
+ * What the API always holds a private upstream off: every Service the chart
+ * renders, the egress proxy's among them with a headless one that answers
+ * with every proxy Pod. A Service left out is one a workspace MCP server
+ * could be registered at.
+ */
+function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
+  const found: string[] = [];
+  const api = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+  );
+  const value: string | undefined = api?.spec.template.spec.containers[0].env
+    // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+    .find((e: any) => e.name === "INSTALLATION_COMPONENT_HOSTS")?.value;
+  const services = manifests
+    .filter((m) => m.kind === "Service")
+    .map((m) => m.metadata.name)
+    .sort();
+  if (
+    JSON.stringify((value ?? "").split(",").sort()) !== JSON.stringify(services)
+  ) {
+    found.push(
+      `${label}: INSTALLATION_COMPONENT_HOSTS is ${value}, not every Service ${services.join(",")}`,
+    );
+  }
+  const proxyPods = manifests.filter(
+    (m) =>
+      m.kind === "Service" &&
+      m.spec.clusterIP === "None" &&
+      m.spec.selector?.["app.kubernetes.io/component"] === "egress-proxy",
+  );
+  if (
+    proxyPods.length !== 1 ||
+    proxyPods[0]?.spec.publishNotReadyAddresses !== true
+  ) {
+    found.push(
+      `${label}: no one headless egress-proxy Service, unready Pods included`,
+    );
+  }
+  return found;
+}
+
+/**
+ * The headless Services this list added stay within Kubernetes' 63
+ * characters at the longest fullname the chart makes (50), both metrics on.
+ */
+function checkServiceNameLength(): string[] {
+  const release = "r".repeat(50);
+  const result = spawnSync(
+    "helm",
+    [
+      "template",
+      release,
+      chart,
+      "-f",
+      ciDigests,
+      "--set",
+      "api.metrics.enabled=true",
+      "--set",
+      "metrics.enabled=true",
+    ],
+    { encoding: "utf8" },
+  );
+  if (result.status !== 0) {
+    return [`long release name: render failed: ${result.stderr.slice(0, 300)}`];
+  }
+  // The names this list made; -api-authorizer passed 63 before it.
+  return [
+    ...result.stdout.matchAll(/^kind: Service\nmetadata:\n {2}name: (\S+)/gm),
+  ]
+    .map((match) => match[1] as string)
+    .filter((name) => /-(proxy|metrics)-pods$/.test(name) && name.length > 63)
+    .map((name) => `long release name: Service ${name} passes 63 characters`);
+}
+
 const errors = [
+  ...checkServiceNameLength(),
   ...check("default", render(["-f", ciDigests]), true),
   ...check("slack off", slackOff, true),
   ...check(
@@ -2485,6 +2592,18 @@ errors.push(
     { restricted: false, denied: [] },
   ),
   ...checkPrivateDenyHosts("default", render(["-f", ciDigests]), []),
+  ...checkComponentHosts("component hosts, default", render(["-f", ciDigests])),
+  ...checkComponentHosts(
+    "component hosts, both metrics on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "api.metrics.enabled=true",
+      "--set",
+      "metrics.enabled=true",
+    ]),
+  ),
   ...checkPrivateDenyHosts(
     "private deny hosts, api metrics and the operator's",
     render([

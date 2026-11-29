@@ -4,7 +4,9 @@
  *
  * Each baseline is today's violations, written down as they are. It only
  * shrinks: a PR that removes a violation deletes (or lowers) its entry, and a
- * violation missing from the list fails the test. Nothing is ever added.
+ * violation missing from the list fails the test. Nothing is ever added:
+ * .github/scripts/baseline-ratchet.ts fails a pull request whose list is
+ * longer than its base's, unless the PR carries the baseline-grows label.
  * A move PR that only changes a path rewrites the key; it does not add one.
  * The one exception is a move that brings files a rule did not read into its
  * view: what they already did is written down then, under a comment that
@@ -106,8 +108,6 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/postgres-unit-of-work.ts -> github/github-settings.ts",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/exchange-budget.ts",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/workspace-limit.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> surface/emergency-stop-hold.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> surface/m1-judgments.ts",
     "packages/db/src/sessions/recovery-control.ts -> surface/emergency-stop-hold.ts",
     "packages/db/src/sessions/settings-document.ts -> github/catalog-repositories.ts",
     "packages/db/src/sessions/settings-document.ts -> secrets/secret-values.ts",
@@ -151,11 +151,6 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/pending-requests.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/deleted-sources.ts",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/index.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/slack-turn-inputs.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/conversations/turn-sources.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/surface/emergency-stop-hold.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/db/src/surface/m1-judgments.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> packages/platform/src/conversations/source-sets.ts",
     "packages/db/src/sessions/private-channel-scope.ts -> packages/db/src/conversations/conversation-store.ts",
     "packages/db/src/sessions/private-channel-scope.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/sessions/private-channel-scope.ts -> packages/platform/src/surface/ports/surface-binding-store.ts",
