@@ -446,15 +446,30 @@ async function registerRepositoryVersion(
             .where(eq(extensionBundles.id, gate.baselineId))
             .limit(1)
         : [];
-    // The gate measured from an approved version before the notice's start
-    // (a manager rejected the start since): what it held no longer stands.
-    const restarted =
-      kept !== null &&
-      baseline !== undefined &&
-      (baseline.version ?? 0) < kept.from.version;
-    if (restarted) kept = null;
+    // A notice holds only while its start is an approved version the gate
+    // measures from or past: one a manager rejected or archived since, or one
+    // past what the gate measured from, leaves the change to be measured again.
+    if (kept !== null) {
+      const start = kept.from.versionId;
+      const [held] = await tx
+        .select({
+          review: extensionBundles.review,
+          archivedAt: extensionBundles.archivedAt,
+        })
+        .from(extensionBundles)
+        .where(eq(extensionBundles.id, start))
+        .limit(1);
+      const restarted =
+        held?.review !== "approved" ||
+        held.archivedAt !== null ||
+        (baseline !== undefined && (baseline.version ?? 0) < kept.from.version);
+      if (restarted) kept = null;
+    }
     const from = kept?.from ?? (baseline ? noticePoint(baseline) : null);
-    if (from === null) return;
+    if (from === null) {
+      if (open !== null && open.acknowledgedAt === null) await dropOpenNotice();
+      return;
+    }
     const all = mergeFindings(kept?.findings ?? [], findings);
     await tx
       .update(skillRepositorySkills)

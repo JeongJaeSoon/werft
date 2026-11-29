@@ -639,6 +639,41 @@ export function createPostgresSkillRepositoryStore(
               );
       const skillAt = new Map(own.map((row) => [row.path, row.name]));
       const currentOf = new Map(current.map((row) => [row.name, row.id]));
+      const notices = new Map(
+        rows.map(({ skill }) => [
+          skill.id,
+          noticeOf(skill.notice, skill.acknowledgedAt, skill.acknowledgedBy),
+        ]),
+      );
+      const starts = [...notices.values()].flatMap((notice) =>
+        notice && notice.acknowledgedAt === null ? [notice.from.versionId] : [],
+      );
+      // An open notice whose start a manager rejected or archived since says
+      // nothing that holds; the next version measures the change again.
+      const standing = new Set(
+        starts.length === 0
+          ? []
+          : (
+              await db
+                .select({ id: extensionBundles.id })
+                .from(extensionBundles)
+                .where(
+                  and(
+                    inArray(extensionBundles.id, starts),
+                    eq(extensionBundles.review, "approved"),
+                    isNull(extensionBundles.archivedAt),
+                  ),
+                )
+            ).map((row) => row.id),
+      );
+      const noticeFor = (skillId: string) => {
+        const notice = notices.get(skillId) ?? null;
+        return notice !== null &&
+          notice.acknowledgedAt === null &&
+          !standing.has(notice.from.versionId)
+          ? null
+          : notice;
+      };
       return rows.map(({ skill }) => ({
         id: skill.id,
         path: skill.path,
@@ -657,11 +692,7 @@ export function createPostgresSkillRepositoryStore(
         currentVersionId: currentOf.get(skillAt.get(skill.path) ?? "") ?? null,
         lastCheck: skillCheckOf(skill.lastGate),
         passedTreeSha: skill.passedTreeSha,
-        notice: noticeOf(
-          skill.notice,
-          skill.acknowledgedAt,
-          skill.acknowledgedBy,
-        ),
+        notice: noticeFor(skill.id),
         nameOwner:
           skill.name === null || !ownerOf.has(skill.name)
             ? null
@@ -1179,6 +1210,20 @@ export function createPostgresSkillRepositoryStore(
           // A rejection of that version writes this row: one waits for the other.
           .for("share");
         if (!end?.current) return { outcome: "changed" };
+        // A start a manager rejected or archived since leaves no notice to
+        // acknowledge; the next version measures the change again.
+        const [start] = await tx
+          .select({
+            review: extensionBundles.review,
+            archivedAt: extensionBundles.archivedAt,
+          })
+          .from(extensionBundles)
+          .where(eq(extensionBundles.id, notice.from.versionId))
+          .limit(1)
+          .for("share");
+        if (start?.review !== "approved" || start.archivedAt !== null) {
+          return { outcome: "no_notice" };
+        }
         await tx
           .update(skillRepositorySkills)
           .set({

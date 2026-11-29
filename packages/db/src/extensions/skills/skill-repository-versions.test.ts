@@ -1670,6 +1670,75 @@ describe("an update's notice", () => {
     expect((await ws.skill()).notice).toBeNull();
   });
 
+  test("one whose start a manager rejects says nothing more, and the next version measures again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    expect((await ws.skill()).currentVersionId).toBe(three.bundle.id);
+    expect((await ws.skill()).notice).toBeNull();
+    expect(await acknowledge(ws, three.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
+    // Measured again from the third version: nothing to tell.
+    const four = await ws.check("See https://a.example/x. Again.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    const [row] = await db
+      .select({ notice: schema.skillRepositorySkills.notice })
+      .from(schema.skillRepositorySkills)
+      .where(eq(schema.skillRepositorySkills.id, ws.skillId));
+    expect(row?.notice).toBeNull();
+  });
+
+  test("the first version to pass after every one was rejected starts no notice from them", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    for (const bundleId of [two.bundle.id, one.bundle.id]) {
+      await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+    }
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    expect((await ws.skill()).currentVersionId).toBe(three.bundle.id);
+    const [row] = await db
+      .select({ notice: schema.skillRepositorySkills.notice })
+      .from(schema.skillRepositorySkills)
+      .where(eq(schema.skillRepositorySkills.id, ws.skillId));
+    expect(row?.notice).toBeNull();
+  });
+
   test("one whose versions are all rejected, so none is current, is dropped", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
@@ -1691,12 +1760,22 @@ describe("an update's notice", () => {
       expect(rejected.outcome).toBe("reviewed");
     }
     expect((await ws.skill()).currentVersionId).toBeNull();
-    expect((await ws.skill()).notice?.to.versionId).toBe(two.bundle.id);
+    // Its start rejected, it is not shown; the row still holds it.
+    expect((await ws.skill()).notice).toBeNull();
+    const row = eq(schema.skillRepositorySkills.id, ws.skillId);
+    const held = async () =>
+      (
+        await db
+          .select({ notice: schema.skillRepositorySkills.notice })
+          .from(schema.skillRepositorySkills)
+          .where(row)
+      )[0]?.notice;
+    expect(await held()).not.toBeNull();
     const again = await ws.check("See https://a.example/x.", {
       commit: COMMIT_B,
     });
     expect(again.outcome).toBe("withheld");
-    expect((await ws.skill()).notice).toBeNull();
+    expect(await held()).toBeNull();
   });
 
   test("is refused for a skill without one, a removed repository and a member", async () => {
