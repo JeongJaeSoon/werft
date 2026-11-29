@@ -49,6 +49,7 @@ import {
   type Database,
   getSlackAppSettings,
   newSessionGitHubReaders,
+  takeMentionCarried,
 } from "@werft-ai/db";
 import {
   createEnforcedPool,
@@ -235,7 +236,7 @@ export function slackSessionHandler(deps: {
   leaseMs: number;
   notices: SlackNoticeSink;
   slackApiUrl?: string;
-  inbox?: Pick<SurfaceInboundEventStore, "renew">;
+  inbox?: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** The pass's catalog, already read. No timer reads it again. */
   catalog?: ReturnType<typeof slackCatalog>;
   /** Slack's answers about channels and people, kept across passes. */
@@ -291,7 +292,9 @@ export function slackSessionHandler(deps: {
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
     mentionTurns: createMentionConversationTurns({
       calls: createConversationCalls({
-        store: createPostgresConversationCalls(db),
+        store: createPostgresConversationCalls(db, {
+          mentionCarried: takeMentionCarried,
+        }),
         catalog,
         unknownPriceTokenLimit: () =>
           installationConfigOf(db, logger).get(
@@ -513,7 +516,9 @@ export function slackMentionTurnEndings(deps: {
   const statuses = deps.statuses ?? createPostgresMentionTurnStatuses(db);
   const queue = createPostgresConversationTurnQueue(db, deps.secretKey);
   const calls = createConversationCalls({
-    store: createPostgresConversationCalls(db),
+    store: createPostgresConversationCalls(db, {
+      mentionCarried: takeMentionCarried,
+    }),
     catalog: deps.catalog,
   });
   const retries = createPostgresMentionTurnRetries(db, deps.secretKey);

@@ -421,6 +421,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
         serverId: tracker,
         available: true,
         url: "https://tracker.example.com/mcp",
+        // A row from before says no network.
+        network: null,
         connection: { state: "active", generation: 2 },
         // Sorted, as the claim's are.
         tools: ["mcp__tracker__create", "mcp__tracker__search"],
@@ -433,6 +435,11 @@ integration("workspace MCP servers in the claim and the egress", () => {
       // Not in the snapshot: left to the other decisions.
       expect(await stateOf(sessionId, "github")).toBeNull();
       expect(await stateOf(randomUUID(), "tracker")).toBeNull();
+      await db
+        .update(workspaceMcpServers)
+        .set({ network: "private" })
+        .where(eq(workspaceMcpServers.id, tracker));
+      expect((await stateOf(sessionId, "tracker"))?.network).toBe("private");
     });
 
     test("a server turned off, a reauth, a narrowed tool list and a delete each show at once", async () => {

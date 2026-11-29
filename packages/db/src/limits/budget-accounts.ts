@@ -12,7 +12,7 @@ import {
   type BudgetSettleResult,
   personLimitOf,
 } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -375,6 +375,25 @@ export async function releaseBudgetIn(
       .where(eq(budgetAccounts.id, row.accountId));
   }
   return "released";
+}
+
+/**
+ * The late report a resolved call's adjustment keeps, for a read elsewhere
+ * that counts what its calls cost: joined by the call's id, one row at most
+ * (the adjustment is keyed by the call). `join` follows the read's FROM;
+ * `costUsd` is what the report cost, the resolve's charge and the
+ * adjustment together, and null with no report.
+ */
+export function lateReportJoin(callId: SQL): {
+  join: SQL;
+  costUsd: SQL;
+  reported: SQL;
+} {
+  return {
+    join: sql`LEFT JOIN ${budgetAdjustments} AS late_report ON late_report.call_id = ${callId}::text`,
+    costUsd: sql`late_report.reported_cost_usd`,
+    reported: sql`late_report.call_id IS NOT NULL`,
+  };
 }
 
 /**

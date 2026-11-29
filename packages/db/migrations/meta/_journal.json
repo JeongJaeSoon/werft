@@ -2210,6 +2210,13 @@
     {
       "idx": 406,
       "version": "7",
+      "when": 1795917808726,
+      "tag": "0406_workspace_mcp_network",
+      "breakpoints": true
+    },
+    {
+      "idx": 407,
+      "version": "7",
       "when": 1795918586635,
       "tag": "0406_conversation_turn_unknown_price_too",
       "breakpoints": true

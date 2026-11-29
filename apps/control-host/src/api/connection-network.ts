@@ -98,20 +98,69 @@ export async function carryOperatorPrivateConnections(deps: {
   privateHosts: readonly string[];
   network: (endpoint: string) => Promise<EndpointNetwork>;
 }): Promise<{ carried: string[]; left: string[] }> {
+  if (deps.privateHosts.length === 0) return { carried: [], left: [] };
+  return carryListed(
+    (await deps.rows()).filter(
+      (row) => row.network !== "public" && row.network !== "private",
+    ),
+    (row) => {
+      const endpoint = (row.entry as { endpoint?: unknown } | null)?.endpoint;
+      return typeof endpoint === "string" ? endpoint : null;
+    },
+    (row) => row.id,
+    (row) => deps.carry(row.id),
+    deps,
+  );
+}
+
+/**
+ * The same pass for workspace MCP servers: one with no network yet whose
+ * URL's host:port is on the operator's private allowlist, and whose name
+ * resolves as a registered private server's may now, is kept as `private`.
+ * Ids only, in every workspace.
+ */
+export async function carryOperatorPrivateMcpServers(deps: {
+  rows: () => Promise<
+    ReadonlyArray<{ workspaceId: string; serverId: string; url: string }>
+  >;
+  carry: (
+    workspaceId: string,
+    serverId: string,
+  ) => Promise<{ outcome: "carried" | "unchanged" }>;
+  privateHosts: readonly string[];
+  network: (url: string) => Promise<EndpointNetwork>;
+}): Promise<{ carried: string[]; left: string[] }> {
+  if (deps.privateHosts.length === 0) return { carried: [], left: [] };
+  return carryListed(
+    await deps.rows(),
+    (row) => row.url,
+    (row) => row.serverId,
+    (row) => deps.carry(row.workspaceId, row.serverId),
+    deps,
+  );
+}
+
+async function carryListed<T>(
+  rows: readonly T[],
+  urlOf: (row: T) => string | null,
+  idOf: (row: T) => string,
+  carry: (row: T) => Promise<{ outcome: "carried" | "unchanged" }>,
+  deps: {
+    privateHosts: readonly string[];
+    network: (url: string) => Promise<EndpointNetwork>;
+  },
+): Promise<{ carried: string[]; left: string[] }> {
   const carried: string[] = [];
   const left: string[] = [];
-  if (deps.privateHosts.length === 0) return { carried, left };
-  for (const row of await deps.rows()) {
-    if (row.network === "public" || row.network === "private") continue;
-    const endpoint = (row.entry as { endpoint?: unknown } | null)?.endpoint;
-    const url = typeof endpoint === "string" ? URL.parse(endpoint) : null;
+  for (const row of rows) {
+    const raw = urlOf(row);
+    const url = raw === null ? null : URL.parse(raw);
     if (url === null || !deps.privateHosts.includes(hostPortOf(url))) continue;
     const judged = await deps.network(url.href);
     if ("network" in judged && judged.network === "private") {
-      if ((await deps.carry(row.id)).outcome === "carried")
-        carried.push(row.id);
+      if ((await carry(row)).outcome === "carried") carried.push(idOf(row));
     } else {
-      left.push(row.id);
+      left.push(idOf(row));
     }
   }
   return { carried, left };

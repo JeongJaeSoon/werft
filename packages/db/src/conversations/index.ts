@@ -13,6 +13,7 @@ export {
 } from "./conversation-judgments.ts";
 export { createPostgresConversationStore } from "./conversation-store.ts";
 export {
+  countedTries,
   keptTurnRequest,
   releaseKeptTurnRequest,
 } from "./conversation-turn-queue.ts";
@@ -29,6 +30,7 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
+export { postEngaged } from "./engagements.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
 export {
@@ -47,7 +49,10 @@ export {
   threadWorkAdmission,
   threadWorkSession,
 } from "./session-work.ts";
-export { takeSlackTurnInput } from "./slack-turn-inputs.ts";
+export {
+  takeMentionCarried,
+  takeSlackTurnInput,
+} from "./slack-turn-inputs.ts";
 export {
   lockSlackChannelMarks,
   lockSlackSourceMark,

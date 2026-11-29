@@ -1112,6 +1112,9 @@ export function createWorkerGateway(deps: {
       ? null
       : createWorkspaceMcpEgress({
           ...deps.workspaceMcp,
+          ...(deps.privateUpstream === undefined
+            ? {}
+            : { privateUpstream: deps.privateUpstream }),
           ...(deps.onMcpReceiptError === undefined
             ? {}
             : { onReceiptError: deps.onMcpReceiptError }),
@@ -2424,6 +2427,16 @@ export function createWorkerGateway(deps: {
           );
         }
         decision = await decide(result, request);
+      }
+      if (decision.kind === "unavailable") {
+        throw new WorkerGatewayError(
+          503,
+          "BACKEND_UNAVAILABLE",
+          decision.message,
+          true,
+          undefined,
+          decision.reasonCode,
+        );
       }
       if (decision.kind === "refused") {
         throw new WorkerGatewayError(

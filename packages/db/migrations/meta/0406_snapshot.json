@@ -1,5 +1,5 @@
 {
-  "id": "fc373759-4637-4093-8492-f1e6ae52760c",
+  "id": "20f672b4-3861-40ee-b86d-50861d0098f7",
   "prevId": "fe1395d3-0eeb-4f24-8a34-5d7931ba5807",
   "version": "7",
   "dialect": "postgresql",
@@ -7257,12 +7257,6 @@
         "refused_by": {
           "name": "refused_by",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "unknown_price_too": {
-          "name": "unknown_price_too",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -23627,6 +23621,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "oauth": {
           "name": "oauth",
           "type": "jsonb",
@@ -23735,6 +23735,10 @@
         "workspace_mcp_servers_auth_kind_check": {
           "name": "workspace_mcp_servers_auth_kind_check",
           "value": "\"workspace_mcp_servers\".\"auth_kind\" IN ('oauth', 'bearer', 'none')"
+        },
+        "workspace_mcp_servers_network_check": {
+          "name": "workspace_mcp_servers_network_check",
+          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private')"
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",

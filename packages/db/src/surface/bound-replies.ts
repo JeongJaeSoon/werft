@@ -15,6 +15,7 @@ import {
   holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
   lockSlackSourceMark,
+  postEngaged,
   sessionWorkClosed,
   threadWorkSession,
 } from "../conversations/index.ts";
@@ -178,6 +179,18 @@ export function createPostgresBoundReplyStore(
     async answeredUnasked(post) {
       return rowsOf(await db.execute(answeredOf(post))).length > 0;
     },
+
+    async takenByTurn(post) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM conversation_inputs i
+          WHERE ${atPost(post, "i")} AND i.slack_ts = ${post.ts}
+            AND i.turn_id IS NOT NULL`),
+      );
+      return rows.length > 0;
+    },
+
+    engagedBefore: (post) => postEngaged(db, post),
 
     async taskReply(reply) {
       const limit = await bufferLimit();

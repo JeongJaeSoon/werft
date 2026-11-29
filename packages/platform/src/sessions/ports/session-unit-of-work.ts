@@ -70,6 +70,29 @@ export type TurnInputTopic = {
   engagement: EngagementKind;
   /** An unmentioned reply M1 judges too, with what the current path's rule said. */
   judgment?: { rule: ThreadReplyRule };
+  /**
+   * The other posts of a bound thread's replies taken together as this one
+   * turn (94S-2536), oldest first: each its topic's input beside the turn's
+   * own, under its own poster.
+   */
+  carried?: CarriedPost[];
+  /**
+   * The inbox row of the turn's own post when another event's claim made
+   * the turn: it ends with the turn, as a carried post's does.
+   */
+  ownInboundEventId?: string;
+};
+
+/** A post a batched turn takes beside its own (94S-2536). */
+export type CarriedPost = {
+  ts: string;
+  /**
+   * `user`: a request, by a person the session lets submit; `slack_user`
+   * (the Slack user id): context, read but not asked of.
+   */
+  requester: { kind: "user" | "slack_user"; id: string };
+  /** Its inbox row, ended with the turn; null for the claim's own row. */
+  inboundEventId: string | null;
 };
 
 /**

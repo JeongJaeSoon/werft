@@ -24,6 +24,7 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
 } from "./ports/workspace-mcp-egress.ts";
+import type { PrivateUpstreamGate } from "./private-upstream.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
@@ -417,19 +418,23 @@ describe("the MCP egress route of a workspace server", () => {
     serverId: DOCS_ID,
     available: true,
     url: docs.url,
+    network: null,
     connection: { state: "active", generation: 1 },
     tools: ["mcp__docs__search"],
     turnId: null,
     actor: null,
   };
 
-  function routed() {
+  function routed(
+    over: Partial<WorkspaceMcpSessionState> = {},
+    privateUpstream?: PrivateUpstreamGate,
+  ) {
     const catalogAsked: string[] = [];
     const workspaceAsked: string[] = [];
     const workspaceStore: WorkspaceMcpEgressStore = {
       async sessionState(input) {
         workspaceAsked.push(input.server);
-        return input.server === "docs" ? state : null;
+        return input.server === "docs" ? { ...state, ...over } : null;
       },
       async recordRefusal() {},
       async recordCall() {
@@ -457,6 +462,7 @@ describe("the MCP egress route of a workspace server", () => {
       { authorizeEgressAtomic: async () => authorized },
       {
         mcp: catalogStore,
+        ...(privateUpstream === undefined ? {} : { privateUpstream }),
         workspaceMcp: {
           store: workspaceStore,
           credentialFor: async () => ({
@@ -495,6 +501,36 @@ describe("the MCP egress route of a workspace server", () => {
     expect(grant.upstream.url).toBe(catalogServer.url);
     expect(workspaceAsked).toEqual(["fake"]);
     expect(catalogAsked).toEqual(["fake"]);
+  });
+
+  test("a server registered as private goes marked with the deny list, or is 503 to ask again when the list cannot be told", async () => {
+    const lan = { url: "http://mcp.lan:8080/mcp", network: "private" as const };
+    const marked = {
+      ...ask("docs", "search"),
+      registeredPrivateUpstream: true,
+    };
+    const told = routed(lan, {
+      deny: async () => ["api"],
+      operatorListed: () => false,
+    });
+    expect((await told.gateway.authorizeMcpEgress(marked)).upstream).toEqual({
+      url: "http://mcp.lan:8080/mcp",
+      target: "/mcp",
+      headers: [["authorization", expect.stringMatching(/^Bearer \S+$/)]],
+      allow: "private",
+      deny: ["api"],
+    });
+    const untold = routed(lan, {
+      deny: async () => null,
+      operatorListed: () => false,
+    });
+    await expect(
+      untold.gateway.authorizeMcpEgress(marked),
+    ).rejects.toMatchObject({
+      status: 503,
+      retryable: true,
+      reasonCode: "private_deny_unavailable",
+    });
   });
 
   test("github never reads the workspace snapshot", async () => {
