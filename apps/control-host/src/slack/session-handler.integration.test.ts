@@ -12616,6 +12616,34 @@ describe.each(ENGINES)(
       ]);
     });
 
+    test("a turn written on the web first: the Slack turn after it carries none of them", async () => {
+      const { fixture, handle, sessionId } = await workThread({ waitMs: 0 });
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      await control(sessionId, "resume");
+      // A turn of the web's, taken before any from the thread.
+      await db.insert(schema.turns).values({
+        sessionId,
+        sequence: 2,
+        message: "from the web",
+        status: "completed",
+        endedAt: new Date(),
+      });
+      slack.threads.set(SLACK_THREAD, [
+        ROOT,
+        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
+        { ts: at(2), user: PERSON, text: "carry on" },
+      ]);
+      await deliver(fixture, reply(2, "carry on"));
+      await drain(handle);
+      expect(await messagesOf(sessionId)).toEqual([
+        "summarize the thread",
+        "from the web",
+        "carry on",
+      ]);
+    });
+
     test("Slack would not give the thread: the mention still resumes the work and is its turn, without them", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await control(sessionId, "terminate");
