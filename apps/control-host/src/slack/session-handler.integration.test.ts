@@ -6896,8 +6896,14 @@ describe.each(ENGINES)(
         outcome: "concurrency_limited",
       });
       await report(second, { outcome: "failed", reason: "engine_failed" });
+      // The first try was queued five minutes ago; the second ended just
+      // now, so a wait counted from a try's end would go on.
+      await db.execute(sql`
+        UPDATE conversation_turn_queue
+        SET created_at = now() - make_interval(secs => ${(MENTION_TURN_PLACE_WAIT_MS + 1000) / 1000})
+        WHERE turn_id = ${first.turn_id}::uuid`);
       expect(
-        await endings(new Date(Date.now() + MENTION_TURN_PLACE_WAIT_MS + 1)),
+        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
       ).toMatchObject({ retried: 0, gaveUp: 1 });
       await endingsPastWait();
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
@@ -10801,8 +10807,9 @@ describe.each(ENGINES)(
             return held;
           },
         });
-        // The pass goes on: its turn is undone, its row no longer its own.
-        await stalled.handle(claim).catch(() => undefined);
+        // The pass goes on: its turn is undone and it ends there, no wait
+        // to come back to.
+        await stalled.handle(claim);
         expect(raced).toBe(true);
         expect(await messagesOf(sessionId)).toEqual([
           "summarize the thread",

@@ -388,3 +388,15 @@ export class CarriedInboundChanged extends Error {
     this.name = "CarriedInboundChanged";
   }
 }
+
+/**
+ * The post a turn would come from is another turn's already: a claim that
+ * lost its lease while another's turn took it, or a later event of a post an
+ * earlier session took. Nothing more is done with it; its row ends.
+ */
+export class InboundPostTaken extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InboundPostTaken";
+  }
+}

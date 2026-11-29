@@ -42,6 +42,7 @@ import {
   agentForSlackEvent,
   type Caller,
   CarriedInboundChanged,
+  InboundPostTaken,
   inboundHandling,
   isStopRequest,
   type LifecycleStop,
@@ -2440,6 +2441,13 @@ export function createSlackSessionHandler(
       // row is looked at again, its try not spent.
       if (error instanceof CarriedInboundChanged) {
         throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
+      }
+      if (error instanceof InboundPostTaken) {
+        deps.logger.info("Slack post taken by another turn", {
+          id: claim.id,
+          event_id: claim.eventId,
+        });
+        return;
       }
       throw error;
     }

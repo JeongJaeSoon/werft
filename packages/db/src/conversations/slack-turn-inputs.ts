@@ -3,6 +3,7 @@ import type { ConversationInputId } from "@werft-ai/contracts";
 import {
   CarriedInboundChanged,
   type InboundInputReceipt,
+  InboundPostTaken,
   placeSource,
   storedSourceSet,
   type TurnInputTopic,
@@ -272,9 +273,12 @@ async function takePost(
   // its post carried by another's turn meanwhile, then came back): this turn
   // is undone, not a second answer.
   if (taken?.turn_id != null && String(taken.turn_id) !== String(turnId)) {
-    throw new CarriedInboundChanged(
-      `Slack post ${ts} a turn takes is another turn's`,
-    );
+    const why = `Slack post ${ts} a turn takes is another turn's`;
+    // The turn's own post ends there; a carried one leaves the turn to be
+    // written again without it.
+    throw ts === input.ts
+      ? new InboundPostTaken(why)
+      : new CarriedInboundChanged(why);
   }
   if (taken !== undefined && judgment !== undefined) {
     await requestReplyJudgment(tx, {
