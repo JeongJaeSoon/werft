@@ -727,7 +727,10 @@ function fileTableTouches(
     list.forEach((chunk, at) => {
       if (at > 0) parts.push(between);
       const table = tableOf(chunk);
-      const before = parts.at(-1)?.[0] ?? "";
+      const before = parts
+        .slice(-2)
+        .map((part) => part[0] ?? "")
+        .join("");
       parts.push(
         table
           ? [`"${table}"`]

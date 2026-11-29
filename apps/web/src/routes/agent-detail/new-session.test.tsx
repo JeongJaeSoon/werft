@@ -1010,6 +1010,47 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     );
   });
 
+  test("409 안내도 릴리스 id를 12자리로 줄여 보이고, 복사 버튼은 전체 id를 복사한다", async () => {
+    const server = await released();
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      "POST /v1/sessions": () =>
+        apiError(409, "RELEASE_SPEC_UNAVAILABLE", "unreadable", false, {
+          reason_code: "release_unreadable",
+          release_id: OLDER,
+          unreadable: "policy_pins_unreadable",
+        }),
+    });
+    // After the user-event setup, which installs a clipboard of its own.
+    const { user, dialog } = await openDialog();
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          written.push(text);
+        },
+      },
+    });
+    try {
+      await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+      await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+      const alert = await within(dialog).findByRole("alert");
+      const shown = alert.querySelector("[data-release-id]") as HTMLElement;
+      // One whole text, clipped on screen to the prefix and 12 digits.
+      expect(shown?.textContent).toBe(OLDER);
+      expect(shown.className).toContain("max-w-[19ch]");
+      const copy = within(alert).getByRole("button", {
+        name: "릴리스 ID 복사",
+      });
+      await user.click(copy);
+      await waitFor(() => expect(written).toEqual([OLDER]));
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   // The two shapes of a detail whose active release cannot be read.
   const unreadableActive = (detail: AgentDetail, carried: boolean) => {
     const id = detail.agent.active_release_id;
@@ -1065,6 +1106,58 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       expect(document.activeElement).toBe(
         screen.getByRole("tab", { name: agentsKo["agent.tabs.release"] }),
       );
+    });
+  }
+
+  for (const [shape, carried] of [
+    ["상세에 릴리스가 없으면", false],
+    ["읽지 못한 목록에 그 id가 있으면", true],
+  ] as const) {
+    test(`활성 릴리스를 읽지 못하고 ${shape} 개요의 켜기까지 3단계는 완료가 아니라 할 일이고 링크만 보인다`, async () => {
+      const server = await released();
+      const { id, detail } = unreadableActive(server.detail(), carried);
+      renderAt(DETAIL, {
+        ...meAs(me()),
+        ...server.routes,
+        [`GET ${PATH}`]: () => json(200, detail),
+      });
+      const section = (
+        await screen.findByRole("heading", { name: "켜기까지" })
+      ).closest("section") as HTMLElement;
+      const stepOf = (title: string) =>
+        within(section).getByText(title).closest("li") as HTMLElement;
+      // The button would belong to the first open step, so the steps before
+      // the activation must have settled as done first.
+      await waitFor(() => {
+        for (const title of [
+          agentsKo["agent.ready.credentials"],
+          agentsKo["agent.ready.release"],
+        ])
+          expect(stepOf(title).textContent).toContain(
+            agentsKo["agent.ready.stepDone"],
+          );
+      });
+      const step = stepOf(agentsKo["agent.ready.activate"]);
+      // The step is open, blocked by the reason, and not marked done.
+      expect(step.textContent).toContain(agentsKo["agent.ready.stepTodo"]);
+      expect(step.textContent).not.toContain(agentsKo["agent.ready.stepDone"]);
+      expect(spoken(step)).toContain(reasonFor(id));
+      expect(
+        within(section).getByText(agentsKo["agent.ready.todo"]),
+      ).toBeTruthy();
+      expect(
+        within(section).queryByText(agentsKo["agent.ready.on"]),
+      ).toBeNull();
+      // The reason carries its own link: no second way out beside it.
+      expect(
+        within(section).getAllByRole("link", { name: TO_RELEASE }),
+      ).toHaveLength(1);
+      // By tag, not role: the button is in the DOM even where a role query misses it.
+      expect(
+        [...section.querySelectorAll("button")].filter(
+          (found) => found.textContent === TO_RELEASE,
+        ),
+      ).toHaveLength(0);
     });
   }
 
@@ -1258,6 +1351,12 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       }
     },
   );
+
+  test("복사 버튼의 이름은 세 언어에서 릴리스 ID를 복사한다고 고정한다", () => {
+    expect(agentsKo["release.copyId"]).toBe("릴리스 ID 복사");
+    expect(agentsEn["release.copyId"]).toBe("Copy release ID");
+    expect(agentsJa["release.copyId"]).toBe("リリース ID をコピー");
+  });
 
   test("안내는 세 언어 모두 고치는 법을 담는다", () => {
     for (const table of [agentsKo, agentsEn, agentsJa]) {
