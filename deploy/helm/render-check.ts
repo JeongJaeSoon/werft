@@ -1112,6 +1112,17 @@ function checkMetrics(
       }
     }
   }
+  const metricsPods = ofMetrics("Service").filter(
+    (m) =>
+      m.spec.clusterIP === "None" &&
+      m.spec.publishNotReadyAddresses === true &&
+      m.spec.selector?.["app.kubernetes.io/component"] === "metrics",
+  );
+  if (metricsPods.length !== (enabled ? 1 : 0)) {
+    errors.push(
+      `${label}: expected ${enabled ? 1 : 0} headless metrics Service, unready Pods included, got ${metricsPods.length}`,
+    );
+  }
   for (const service of ofMetrics("Service")) {
     const headless = service.spec.clusterIP === "None";
     if (
@@ -1926,9 +1937,8 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
 }
 
 /**
- * Every Service name within Kubernetes' 63 characters at the longest
- * fullname the chart makes (50), both metrics on: the API's component list
- * names them all.
+ * The headless Services this list added stay within Kubernetes' 63
+ * characters at the longest fullname the chart makes (50), both metrics on.
  */
 function checkServiceNameLength(): string[] {
   const release = "r".repeat(50);

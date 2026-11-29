@@ -5467,7 +5467,7 @@ describe("startCredentialProxy", () => {
           "172.20.0.6",
           "slack",
           "172.20.0.8",
-          "ap-werft-egress-proxy-pods",
+          "ap-werft-proxy-pods",
           "10.244.1.6",
         ];
         let url = "";
@@ -5480,7 +5480,7 @@ describe("startCredentialProxy", () => {
           "http://egress-proxy:3128/mcp",
           "http://EGRESS-PROXY.:3129/mcp",
           "http://slack:3000/mcp",
-          "http://ap-werft-egress-proxy-pods:3129/mcp",
+          "http://ap-werft-proxy-pods:3129/mcp",
           "http://172.20.0.6:3129/mcp",
         ]) {
           url = named;

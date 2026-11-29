@@ -131,7 +131,7 @@ function noSuchName(error: unknown): boolean {
  * caller then gives no private grant, never a shorter list.
  *
  * `components` are held off the same way, except that one the resolver
- * says has no such name (a component left off) is held off by its name and
+ * says has no such name (one not in DNS) is held off by its name and
  * whatever address it answered with in the last five minutes. Null, they
  * cannot be told, and neither can the list.
  */

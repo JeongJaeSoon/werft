@@ -177,9 +177,18 @@ export async function judgedAddresses(
     );
   }
   if (policy.registeredPrivate !== undefined) {
-    // After the answer: a component that took an address it holds is in
-    // DNS by then, and so in the list.
-    const own = await Promise.race([policy.registeredPrivate.own(), timedOut]);
+    // Asked after the answer: a component that holds an address the name
+    // answered with and shows in this ask is refused.
+    let own: ReadonlySet<string> | null;
+    try {
+      own = await Promise.race([policy.registeredPrivate.own(), timedOut]);
+    } catch (error) {
+      throw new OidcUnavailableError(
+        "unreachable",
+        `The installation's own addresses could not be told: ${error instanceof Error ? error.name : "error"}`,
+        { timedOut: deadline.aborted },
+      );
+    }
     if (own === null) {
       throw new OidcUnavailableError(
         "unreachable",

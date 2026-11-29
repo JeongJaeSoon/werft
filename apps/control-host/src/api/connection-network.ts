@@ -48,8 +48,8 @@ export function connectionNetworkCheck(
       return { problem: "unreachable" };
     }
     if (addresses.length === 0) return { problem: "unreachable" };
-    // Asked again after the endpoint's answer: a component that took the
-    // address it answered with is in DNS by then, and so in this list.
+    // Asked again after the endpoint's answer: a component that holds an
+    // address it answered with and shows in this ask is refused.
     const hosts = await own();
     const known = new Set(hosts ?? []);
     const network = registeredNetwork(host, addresses, known);
