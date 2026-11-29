@@ -23,11 +23,25 @@ permissions:
   contents: read
 
 concurrency:
-  # PR updates supersede their previous validation. Main runs retain commit
-  # identity because automatic releases wait for that exact CI run to pass.
+  # PR updates supersede their previous validation. Pushes to main take turns
+  # in one group: one runs and only the last queued waits, so a burst of
+  # merges does not queue a run per commit behind the runners. GitHub cancels
+  # a replaced waiting run before it has jobs. A later push run plans the jobs
+  # a main push selects by path for the changes since main's last passed push
+  # run (ci-plan.sh), and check-agent-sdk-compat-job.sh reads a replaced run as
+  # superseded. A running one is never cancelled by this group.
+  # release-auto.sh ci waits for the push run of a release commit itself, so a
+  # push that may be one keeps a group of its own: one that carries more than
+  # one commit, or whose head commit message names "release" or "changelog"
+  # (contains() ignores case; every release commit so far is titled
+  # chore(release) or docs(changelog)). The push payload of a run carries no
+  # changed-file lists, so the message is what can tell. A release commit
+  # titled otherwise shares the group; if a newer push replaces its waiting
+  # run, release-auto.sh ci fails it, and a manual images.yml run on main
+  # releases the version from main's head.
   # Manual runs are deduplicated by ref, SHA and job selection.
   group: >-
-    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}', github.ref, github.sha, github.event.inputs.only))) || github.sha }}
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}', github.ref, github.sha, github.event.inputs.only))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
@@ -57,6 +71,9 @@ jobs:
       domains: ${{ steps.reuse.outputs.reused != '' && '[]' || steps.plan.outputs.domains }}
       sdk_pack: ${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}
       reused: ${{ steps.reuse.outputs.reused }}
+      # The newest earlier main commit whose push run passed, when it is not
+      # this push's before (ci-plan.sh); `unknown` when that could not be read.
+      dropped: ${{ steps.plan.outputs.dropped }}
       unit_parts: ${{ steps.units.outputs.matrix }}
       integration_matrix: ${{ steps.domains.outputs.matrix }}
       conformance: ${{ steps.conformance.outputs.run }}
@@ -82,7 +99,10 @@ jobs:
           # The head the checkout's merge must have as its second parent.
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BEFORE_SHA: ${{ github.event.before }}
-          # A main push asks whether a release needs its commit.
+          # A main push asks whether a release needs its commit, and plans the
+          # jobs it selects by path for the changes since main's last passed
+          # push run too (this workflow's main group cancels waiting runs).
+          PLAN_DROPPED: "true"
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
@@ -91,7 +111,23 @@ jobs:
         env:
           # The base ci-plan.sh diffed against; empty where it kept the full plan.
           BASE_SHA: ${{ steps.plan.outputs.base }}
+          # Where the changes since main's last passed push run start, up to
+          # BASE_SHA (ci-plan.sh); `unknown` runs the check.
+          DROPPED: ${{ steps.plan.outputs.dropped }}
         run: |
+          # Whether a path list (NUL-separated) names what the check builds from.
+          sdk_paths() {
+            local path hit=false
+            # A list that cannot be read proves nothing: run the check.
+            [ -r "$1" ] || return 0
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                packages/sdk/*|packages/client/*|packages/contracts/*|examples/*|scripts/sdk-pack-smoke.ts|LICENSE|bun.lock|.github/actions/bun-setup/*|.github/workflows/sdk-release.yml|.github/workflows/ci.yml)
+                  hit=true ;;
+              esac
+            done <"$1"
+            [ "$hit" = true ]
+          }
           run=true
           fetched=false
           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
@@ -105,12 +141,17 @@ jobs:
           if [ "$fetched" = true ]; then
             git diff --name-only --no-renames -z "$BASE_SHA" HEAD >"$RUNNER_TEMP/sdk-pack-paths"
             run=false
-            while IFS= read -r -d '' path; do
-              case "$path" in
-                packages/sdk/*|packages/client/*|packages/contracts/*|examples/*|scripts/sdk-pack-smoke.ts|LICENSE|bun.lock|.github/actions/bun-setup/*|.github/workflows/sdk-release.yml|.github/workflows/ci.yml)
-                  run=true ;;
-              esac
-            done <"$RUNNER_TEMP/sdk-pack-paths"
+            sdk_paths "$RUNNER_TEMP/sdk-pack-paths" && run=true
+            # Read apart from this push's own range: one diff across both can
+            # hide a path this push changed back.
+            if [ "$run" = false ] && [ -n "${DROPPED:-}" ]; then
+              run=true
+              if [[ "$DROPPED" =~ ^[0-9a-f]{40}$ ]] &&
+                git fetch --no-tags --depth=1 origin "$DROPPED" &&
+                git diff --name-only --no-renames -z "$DROPPED" "$BASE_SHA" >"$RUNNER_TEMP/sdk-pack-dropped"; then
+                sdk_paths "$RUNNER_TEMP/sdk-pack-dropped" || run=false
+              fi
+            fi
           fi
           echo "run=$run" >>"$GITHUB_OUTPUT"
       # The conformance suite runs before a release, not on every pull request:
@@ -208,8 +249,15 @@ jobs:
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 9
+    permissions:
+      contents: read
+      # baseline-ratchet.ts reads the pull request's labels.
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge's first parent, which baseline-ratchet.ts compares with.
+          fetch-depth: 2
       - uses: ./.github/actions/bun-setup
       - id: install
         run: bun install --frozen-lockfile
@@ -220,6 +268,15 @@ jobs:
         run: bun scripts/third-party-notices.ts --check
       - if: '!cancelled() && steps.install.outcome == ''success'''
         run: bun .github/scripts/vendor-names.ts
+      # The baselines only shrink against the main this run merges the head
+      # onto; the label is read live, so a re-run sees a new one.
+      - if: '!cancelled() && steps.install.outcome == ''success'' && github.event_name == ''pull_request'''
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/baseline-ratchet.ts
 
   docs-checks:
     needs: changes
@@ -1092,7 +1149,8 @@ jobs:
       issues: write
     if: >-
       !cancelled() && needs.static.result != 'failure'
-      && (needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')
+      && ((needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')
+        || needs.changes.outputs.dropped != '')
       && github.event_name != 'pull_request'
       && contains(fromJSON('["all","agent-sdk-compat"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04

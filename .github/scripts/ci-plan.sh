@@ -17,11 +17,25 @@ k8s=true
 domains=$all_domains
 count=0
 
+# A changelog fragment, which a release pull request moves into CHANGELOG.md.
+# The release lookup reads CHANGELOG.md, which stays outside the prose list.
+# A deleted fragment is not one: deleting the last fragment left behind can
+# make main's head releasable, and a retry needs that push's image chain,
+# which images.yml skips for prose.
+is_fragment_path() {
+  case "$1" in
+    changelog.d/*/*) return 1 ;;
+    changelog.d/?*.md) [ -e "$1" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 # Paths that only carry prose or repository metadata. THIRD_PARTY_NOTICES.md is
 # generated from the lockfile, so it is not prose. Everything under .claude
 # counts: the verify skill's scripts, which workflows and tests run, live in
 # scripts/verify.
 is_doc_path() {
+  is_fragment_path "$1" && return 0
   case "$1" in
     THIRD_PARTY_NOTICES.md | CHANGELOG.md) return 1 ;;
     README.md) return 0 ;;
@@ -59,6 +73,7 @@ is_k8s_path() {
 # --frozen-lockfile` reads them all), root files other than prose, and any
 # top-level directory the lists below and the plan above do not know.
 is_ci_core_path() {
+  is_fragment_path "$1" && return 1
   case "$1" in
     .github/workflows/* | .github/scripts/ci-plan.sh | .github/scripts/ci-reuse.sh | \
       .github/actions/* | bun.lock | package.json | */package.json) return 0 ;;
@@ -287,6 +302,75 @@ if [ -n "$base" ]; then
   fi
 fi
 
+# ci.yml's main group keeps one waiting push run, and a newer push cancels it
+# before it has jobs. The jobs a main push plans by path besides the suites a
+# pull request runs (the kind jobs, a publish path included, the chart checks,
+# the demo, the packed UI library and SDK, the SDK compatibility probe) then
+# never saw what the dropped commits changed, so ci.yml's push
+# (PLAN_DROPPED=true) also plans them for those changes, by the lists a pull
+# request uses plus the publish paths, from the newest earlier commit whose
+# push run passed: a cancelled, failed or unfinished run, or none (a commit
+# another push carried), proves nothing. The suites a pull request runs stay
+# on this push's own range: each dropped commit's own PR run passed them.
+# `dropped` names that commit, or is `unknown` when it cannot be read within
+# PLAN_DROPPED_SECONDS (the plan job has three minutes), and then every one of
+# those jobs is planned. Main is squash-merged: one parent.
+dropped=
+dropped_from() {
+  local sha=$1 run n deadline=$((SECONDS + ${PLAN_DROPPED_SECONDS:-60}))
+  # gh within what is left of the budget. GNU timeout bounds a stalled call on
+  # the runners, with a KILL 2 s after a TERM it ignores; where it is missing
+  # (macOS) only the next call is refused.
+  budget_gh() {
+    local left=$((deadline - SECONDS))
+    [ "$left" -gt 0 ] || return 1
+    if command -v timeout >/dev/null; then
+      timeout -k 2 "$left" gh "$@"
+    else
+      gh "$@"
+    fi
+  }
+  for ((n = 0; n < 30; n++)); do
+    run=$(budget_gh api "repos/${GH_REPO:?}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
+      --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"') || return 1
+    if [ "$run" = "completed success" ]; then
+      echo "$sha"
+      return 0
+    fi
+    sha=$(budget_gh api "repos/${GH_REPO}/commits/${sha}" --jq '.parents[0].sha') || return 1
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  done
+  return 1
+}
+if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ]; then
+  dropped_paths="${RUNNER_TEMP:?}/ci-dropped-paths"
+  if ! from=$(dropped_from "$diff_base"); then
+    dropped=unknown
+  elif [ "$from" != "$diff_base" ]; then
+    if git fetch --no-tags --depth=1 origin "$from" &&
+      git diff --name-only --no-renames -z "$from" "$diff_base" >"$dropped_paths"; then
+      dropped=$from
+    else
+      dropped=unknown
+    fi
+  fi
+  if [ "$dropped" = unknown ]; then
+    echo "::warning::cannot read which earlier main commits lack a passed push run; planning every job a main push plans by path"
+    k8s=true
+    helm=true
+    demo=true
+    ui_pack=true
+  elif [ -n "$dropped" ]; then
+    echo "No push run passed after ${dropped}; planning the jobs a main push plans by path for the changes since"
+    while IFS= read -r -d '' path; do
+      if is_k8s_path "$path" || is_publish_path "$path"; then k8s=true; fi
+      if is_helm_path "$path"; then helm=true; fi
+      if is_demo_path "$path"; then demo=true; fi
+      if is_ui_pack_path "$path"; then ui_pack=true; fi
+    done <"$dropped_paths"
+  fi
+fi
+
 if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
   echo "A release needs this commit; running the kind jobs"
   k8s=true
@@ -308,5 +392,6 @@ printf '%s\n' \
   "helm=$helm" \
   "k8s=$k8s" \
   "domains=$domains" \
-  "base=$diff_base" >>"${GITHUB_OUTPUT:?}"
+  "base=$diff_base" \
+  "dropped=$dropped" >>"${GITHUB_OUTPUT:?}"
 echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product demo=$demo ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains"

@@ -2077,6 +2077,56 @@ describe("PostgresSchedulerStore", () => {
     ).toEqual({ kind: "unclaimed" });
   });
 
+  test("a closed session keeps its workspace until workspace_retained_until, then gives it up at once", async () => {
+    const kept = await insertUnassigned({
+      admissionState: "closed",
+      workspaceRetainedUntil: new Date(Date.now() + DAY_MS),
+    });
+    const lapsed = await insertUnassigned({
+      admissionState: "closed",
+      workspaceRetainedUntil: new Date(Date.now() - 60_000),
+    });
+    // A terminate or a person's close sets no time: reclaimed at once.
+    const unset = await insertUnassigned({ admissionState: "closed" });
+    const input = { ...DAY, workspaceId: "ap-ws-x" };
+
+    expect(
+      new Set(await store.filterRetainedSessions([kept, lapsed, unset], DAY)),
+    ).toEqual(new Set([kept]));
+    expect(
+      await store.claimWorkspaceReclaim({ ...input, sessionId: kept }),
+    ).toEqual({ kind: "retained" });
+    expect(
+      await store.claimWorkspaceReclaim({ ...input, sessionId: lapsed }),
+    ).toEqual({ kind: "unclaimed" });
+    expect(
+      await store.claimWorkspaceReclaim({ ...input, sessionId: unset }),
+    ).toEqual({ kind: "unclaimed" });
+  });
+
+  test("a claim left pending from before a close that keeps the workspace waits out the keep", async () => {
+    const pending = {
+      admissionState: "closed" as const,
+      workspaceReclaimClaimedAt: new Date(Date.now() - DAY_MS),
+      workspaceReclaimId: crypto.randomUUID(),
+    };
+    const kept = await insertUnassigned({
+      ...pending,
+      workspaceReclaimWorkspaceId: "ap-ws-kept",
+      workspaceRetainedUntil: new Date(Date.now() + DAY_MS),
+    });
+    const lapsed = await insertUnassigned({
+      ...pending,
+      workspaceReclaimId: crypto.randomUUID(),
+      workspaceReclaimWorkspaceId: "ap-ws-lapsed",
+      workspaceRetainedUntil: new Date(Date.now() - 60_000),
+    });
+
+    const listed = await store.listPendingWorkspaceReclaims();
+    expect(listed.map(({ sessionId }) => sessionId)).toEqual([lapsed]);
+    expect(listed.map(({ sessionId }) => sessionId)).not.toContain(kept);
+  });
+
   test("a claim is needed only where a resume could still come back", async () => {
     const closed = await insertUnassigned({ admissionState: "closed" });
     const input = { stoppedTtlMs: DAY_MS, workspaceId: "ap-ws-x" };

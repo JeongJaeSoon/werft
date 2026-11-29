@@ -90,7 +90,7 @@ export interface BoundReplyStore {
   taskReply(reply: TaskReply): Promise<TaskReplyRoute>;
   /**
    * Whether a turn took the post as its input: one carried into another
-   * post's turn (94S-2536) is not the work's again.
+   * post's turn is not the work's again.
    */
   takenByTurn(post: BoundReplyPost): Promise<boolean>;
   /** Whether the agent took part in the post already: a turn of it, or of one it went with. */

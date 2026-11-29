@@ -46,9 +46,12 @@ import {
   inboundHandling,
   isStopRequest,
   type LifecycleStop,
+  placeSource,
   type SessionService,
   SessionServiceError,
   type SessionStop,
+  type StoredSourceSet,
+  storedSourceSet,
   type TableHandling,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -167,7 +170,7 @@ function closedNotice(cancelled: number) {
 /** At most this many posts behind a reply are read for its work's one turn. */
 export const SLACK_TASK_REPLY_BATCH_MAX = 20;
 
-/** A post of a bound thread's replies taken as one turn of its work (94S-2536). */
+/** A post of a bound thread's replies taken as one turn of its work. */
 type BatchPost = {
   ts: string;
   slackUserId: string;
@@ -202,7 +205,25 @@ function carriedInput(
 }
 
 /**
- * The one message of a bound thread's replies taken together (94S-2536):
+ * The posts the turn carries beside its own, as direct sources of the turn:
+ * one deleted in Slack stops the work and hides the turn's text, as its own
+ * post's delete does.
+ */
+function carriedSourcesOf(
+  batch: CarriedBatch,
+  place: { teamId: string; channelId: string },
+): StoredSourceSet | null {
+  return storedSourceSet({
+    direct: batch.posts
+      .filter((post) => post !== batch.lead)
+      .map((post) => placeSource({ ...place, ts: post.ts })),
+    inherited: [],
+    overflow: false,
+  });
+}
+
+/**
+ * The one message of a bound thread's replies taken together:
  * each post in order under its poster, the requests apart from the context.
  */
 export function slackBatchMessage(
@@ -319,7 +340,7 @@ export function createSlackSessionHandler(
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
 
   // `carried`: the replies a bound thread's head took as one turn, this
-  // event the lead of them under the head's claim (94S-2536).
+  // event the lead of them under the head's claim.
   const run = async (
     claim: SurfaceInboundClaim,
     raw: unknown,
@@ -503,7 +524,7 @@ export function createSlackSessionHandler(
     let editedText: string | undefined;
     // A reply its hold for its work's judgment sent to that work's session.
     let heldReply = false;
-    // The replies this event's turn takes with its own (94S-2536).
+    // The replies this event's turn takes with its own.
     let batch: CarriedBatch | undefined = carried;
 
     /**
@@ -585,11 +606,11 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * The replies behind this one that its work's turn takes with it
-     * (94S-2536), each held and judged on its own as this one is. While this
-     * one waits (`pull`), the ones that came meanwhile are held; once it
-     * is judged, only those held so far go with it, and later ones are the
-     * next turn's. `waiting`: one of them is still judged.
+     * The replies behind this one that its work's turn takes with it, each
+     * held and judged on its own as this one is. While this one waits
+     * (`pull`), the ones that came meanwhile are held; once it is judged,
+     * only those held so far go with it, and later ones are the next turn's.
+     * `waiting`: one of them is still judged.
      */
     const repliesBehind = async (
       topicId: ConversationTopicId,
@@ -664,7 +685,7 @@ export function createSlackSessionHandler(
     /**
      * Who asks of the replies taken together: the first request by a person
      * the thread's session lets submit leads the turn, under its own
-     * decision (94S-2536). A request by anyone else is context. Null when no
+     * decision. A request by anyone else is context. Null when no
      * one may ask.
      */
     const leadOf = async (
@@ -777,7 +798,7 @@ export function createSlackSessionHandler(
         deps.logger.info("Slack reply answered by an unasked turn", ids);
         return null;
       }
-      // Taken into another reply's turn of its work (94S-2536).
+      // Taken into another reply's turn of its work.
       if (
         await deps.boundReplies.takenByTurn({
           agentId: agent.agentId,
@@ -1205,11 +1226,11 @@ export function createSlackSessionHandler(
     };
 
     /**
-     * The posts behind this mention in its thread that its one turn takes
-     * (94S-2536): those a link's close released with it, in the order they
-     * came. Another person's mention is a request when the person may ask,
-     * decided as this one was; a reply the agent would judge in the thread
-     * is context. Stops at the first post that is neither. Null when none.
+     * The posts behind this mention in its thread that its one turn takes:
+     * those a link's close released with it, in the order they came. Another
+     * person's mention is a request when the person may ask, decided as this
+     * one was; a reply the agent would judge in the thread is context. Stops
+     * at the first post that is neither. Null when none.
      */
     const mentionsBehind = async (
       own: string,
@@ -2186,7 +2207,7 @@ export function createSlackSessionHandler(
     }
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
-      // together are one turn (94S-2536 Q3). Elsewhere each is its own.
+      // together are one turn. Elsewhere each is its own.
       const released =
         (
           await deps.sessionLinks.closedSessions(
@@ -2369,6 +2390,14 @@ export function createSlackSessionHandler(
             ...(await replyJudgment()),
             ...(batch === undefined ? {} : carriedInput(batch)),
           },
+          ...(batch === undefined
+            ? {}
+            : {
+                carriedSources: carriedSourcesOf(batch, {
+                  teamId: claim.teamId,
+                  channelId: event.channel,
+                }),
+              }),
         });
       }
       // The turn's insert marks the thread's status due; the outbox pass
@@ -2406,12 +2435,31 @@ export function createSlackSessionHandler(
           `the Slack post leading a turn was taken alone: ${event.ts}`,
         );
       }
-      // A reply behind the claim's own that led its turn, deleted since it
-      // was read: the claim's reply is looked at again without it.
-      if (error.code === "SOURCE_DELETED" && carried !== undefined) {
-        throw new CarriedInboundChanged(
-          `the Slack post leading a turn was deleted: ${event.ts}`,
+      // A post of the batch, deleted since it was read (the one leading the
+      // turn, or one it carries, which the turn holds among its sources): the
+      // claim's reply is looked at again without it. So is one no longer
+      // among the rows behind it (ended, or past the limit behind a post that
+      // came late): the next look builds the batch from the rows then behind
+      // it, and an ended or deleted row is left out. Another deleted source,
+      // such as the thread's first message, ends it as below: looking again
+      // would meet the same refusal every time.
+      if (error.code === "SOURCE_DELETED" && batch !== undefined) {
+        const behind = new Map(
+          (await deps.inbox.followers(claim, SLACK_TASK_REPLY_BATCH_MAX)).map(
+            (row) => [row.id, row.deleted],
+          ),
         );
+        if (
+          batch.posts.some(
+            (post) =>
+              post.inboundEventId !== null &&
+              behind.get(post.inboundEventId) !== false,
+          )
+        ) {
+          throw new CarriedInboundChanged(
+            `a Slack post of the turn was deleted: ${event.ts}`,
+          );
+        }
       }
       // Slack deleted what the turn would come from, or the poster was already
       // told of the stop's refusal: nothing is said, the warning above is the

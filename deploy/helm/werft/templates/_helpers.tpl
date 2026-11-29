@@ -521,6 +521,8 @@ built-in tool denied, which the Codex runtime does not offer.
 {{- end -}}
 {{- define "ap.privateAllowlist" -}}{{ .Values.config.egress.privateAllowlist | default (printf "%s:3200" (include "ap.apiInternalHost" .)) }}{{- end -}}
 {{- define "ap.proxyHost" -}}{{ include "ap.fullname" . }}-egress-proxy{{- end -}}
+{{- /* Headless, every proxy Pod. Not "<proxyHost>-pods": with a 50-character fullname that passes a Service name's 63. */}}
+{{- define "ap.proxyPodsHost" -}}{{ include "ap.fullname" . }}-proxy-pods{{- end -}}
 
 {{/*
 The TCP ports the egress proxy's own egress admits, as NetworkPolicy port
@@ -534,6 +536,31 @@ is what no range holds.
 {{- $own := list $api (printf "%s-authorizer" $api) (include "ap.apiInternalHost" .) (printf "%s-pods" $api) -}}
 {{- if .Values.api.metrics.enabled }}{{- $own = append $own (printf "%s-metrics" $api) }}{{- end -}}
 {{- join "," (compact (append $own (.Values.config.egress.privateDenyHosts | default ""))) -}}
+{{- end -}}
+{{- /* Every Service this chart renders, by name: the API holds an upstream registered as private off each and what it resolves to, whatever config.egress.privateDenyHosts says. The scheduler, reconciler, Slack and conversation runtime have no Service and serve nothing (networkPolicies.yaml holds their Pods' ingress). render-check.ts compares the list with the rendered Services. */}}
+{{- /* Fails when a value names INSTALLATION_COMPONENT_HOSTS or INSTALLATION_REPORTING_HOSTS: the chart's own lists are the floor, and no value may shorten them. */}}
+{{- define "ap.componentHostsReserved" -}}
+{{- $names := keys .Values.config.limits -}}
+{{- range $key := list "api" "scheduler" "reconciler" "slack" "egressProxy" "metrics" -}}
+{{- $names = concat $names (keys (index $.Values $key).extraEnv) -}}
+{{- end -}}
+{{- range $reserved := list "INSTALLATION_COMPONENT_HOSTS" "INSTALLATION_REPORTING_HOSTS" -}}
+{{- if has $reserved $names -}}
+{{- fail (printf "%s must not be set through extraEnv or config.limits; the chart names its own Services, and config.egress.privateDenyHosts adds the operator's" $reserved) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- /* The component hosts that answer with Pods, each of which reports every address it holds: the two headless Services. */}}
+{{- define "ap.reportingHosts" -}}
+{{- printf "%s-pods,%s" (include "ap.apiHost" .) (include "ap.proxyPodsHost" .) -}}
+{{- end -}}
+{{- define "ap.componentHosts" -}}
+{{- $api := include "ap.apiHost" . -}}
+{{- $proxy := include "ap.proxyHost" . -}}
+{{- $hosts := list $api (printf "%s-authorizer" $api) (include "ap.apiInternalHost" .) (printf "%s-pods" $api) $proxy (include "ap.proxyPodsHost" .) -}}
+{{- if .Values.api.metrics.enabled }}{{- $hosts = append $hosts (printf "%s-metrics" $api) }}{{- end -}}
+{{- if .Values.metrics.enabled }}{{- $hosts = concat $hosts (list (printf "%s-metrics" (include "ap.fullname" .)) (printf "%s-metrics-pods" (include "ap.fullname" .))) }}{{- end -}}
+{{- join "," $hosts -}}
 {{- end -}}
 {{- /* The peers of the proxy's egress: every address of both families but exceptCidrs. Nothing when none is named: a rule with no `to` is every peer. */}}
 {{- define "ap.proxyEgressPeers" -}}

@@ -4,10 +4,15 @@
 #
 #   1  the old release, from its own checkout and its own images
 #   2  this checkout's migrate (the new schema) under the old control-host
-#   3  this checkout's control-host in every role and its proxy settings,
-#      the old worker and proxy images
+#   3  this checkout's proxy, image and settings, under the old control-host
+#   4  this checkout's control-host in every role, the old worker image
 #
-# One compose project lives through all three, so the database, object
+# The proxy goes before the control-host and never after it: the new API
+# grants no private upstream while a proxy that does not report its own
+# addresses is still running, so the two images are upgraded together or the
+# proxy first.
+#
+# One compose project lives through all four, so the database, object
 # store, installation id and secrets stay, except the catalog MCP's.
 # tests/compat/upgrade.compat.ts drives one stage at a time; the pass is
 # completed turns, not the absence of a 400.
@@ -19,6 +24,7 @@
 #   COMPAT_OLD_EGRESS_PROXY
 #   COMPAT_NEW_CONTROL_HOST    the control-host under test, pulled; empty
 #                              builds it from this checkout
+#   COMPAT_NEW_EGRESS_PROXY    the proxy under test, the same way
 #   COMPAT_OUT                 logs and records (default: a fresh temp dir)
 #   COMPAT_MIRROR=1            CI: each checkout's tests/e2e/compose.ci-mirror.yml
 #                              over its own stack, so nothing comes from Docker Hub
@@ -43,6 +49,7 @@ cd "$root"
 : "${COMPAT_ENGINE:?}" "${COMPAT_OLD_DIR:?}" "${COMPAT_OLD_CONTROL_HOST:?}"
 : "${COMPAT_OLD_WORKER:?}" "${COMPAT_OLD_EGRESS_PROXY:?}"
 new_control_host="${COMPAT_NEW_CONTROL_HOST:-}"
+new_egress_proxy="${COMPAT_NEW_EGRESS_PROXY:-}"
 old="$(cd "$COMPAT_OLD_DIR" && pwd)"
 out="${COMPAT_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/compat.XXXXXX")}"
 mkdir -p "$out"
@@ -90,9 +97,10 @@ roles() {
 }
 
 # An overlay naming `image` for every service of an app role, without its
-# build; the fakes run from this checkout.
+# build; the fakes run from this checkout. A role given no image keeps the
+# build of its own compose files.
 overlay() {
-  local dir="$1" control_host="$2" path="$3"
+  local dir="$1" control_host="$2" egress_proxy="$3" path="$4"
   {
     echo "services:"
     roles "$dir" | while read -r role service; do
@@ -100,7 +108,7 @@ overlay() {
       case "$role" in
         control-host) image="$control_host" ;;
         worker) image="$COMPAT_OLD_WORKER" ;;
-        egress-proxy) image="$COMPAT_OLD_EGRESS_PROXY" ;;
+        egress-proxy) image="$egress_proxy" ;;
       esac
       echo "  ${service}:"
       if [ "$role" = fake ]; then
@@ -140,8 +148,9 @@ cleanup() {
     done
     docker compose -p "$project" "${files[@]}" "${overlays[@]}" --profile apps \
       down -v --remove-orphans --rmi local >/dev/null 2>&1 || true
-    # Named, so --rmi local keeps it: this checkout's control-host build.
+    # Named, so --rmi local keeps them: this checkout's builds.
     [ -n "$new_control_host" ] || docker image rm -f "werft-control-host:${project}-new" >/dev/null 2>&1 || true
+    [ -n "$new_egress_proxy" ] || docker image rm -f "werft-egress-proxy:${project}-new" >/dev/null 2>&1 || true
     ids="$(docker ps -aq --filter "label=werft.installation=${EXECUTION_INSTALLATION_ID}")"
     [ -z "$ids" ] || docker rm -f $ids >/dev/null 2>&1 || true
     ids="$(docker network ls -q --filter "label=werft.installation=${EXECUTION_INSTALLATION_ID}")"
@@ -163,7 +172,7 @@ drive() {
 
 started=$SECONDS
 echo "== stage 1: ${COMPAT_OLD_CONTROL_HOST}" >&2
-overlay "$old" "$COMPAT_OLD_CONTROL_HOST" "$out/overlay-old.yml"
+overlay "$old" "$COMPAT_OLD_CONTROL_HOST" "$COMPAT_OLD_EGRESS_PROXY" "$out/overlay-old.yml"
 # run.sh lays E2E_COMPOSE_OVERRIDE, then E2E_COMPOSE_CACHE, over its stack.
 if [ -n "$old_mirror" ]; then
   overlays_old=(E2E_COMPOSE_OVERRIDE="$old_mirror" E2E_COMPOSE_CACHE="$out/overlay-old.yml")
@@ -184,14 +193,24 @@ if [ -z "${E2E_OWNER_SECRET:-}" ]; then
   export E2E_OWNER_SECRET="${E2E_BOOTSTRAP_TOKEN:?the old run.sh names no first owner}"
   env -u ANTHROPIC_API_KEY bun tests/compat/old-owner.ts
 fi
-# What stage 3 brings up, and the cleanup's view of the stack until then.
-if [ -n "$new_control_host" ]; then
-  overlay "$root" "$new_control_host" "$out/overlay-new.yml"
-else
-  # This checkout's control-host, built by its own compose files.
-  export API_IMAGE="werft-control-host:${project}-new"
-  overlay "$root" "" "$out/overlay-new.yml"
-fi
+# What stages 3 and 4 bring up, and the cleanup's view of the stack until
+# then. An image not handed in is built by this checkout's own compose files.
+[ -n "$new_control_host" ] || export API_IMAGE="werft-control-host:${project}-new"
+[ -n "$new_egress_proxy" ] || export EGRESS_PROXY_IMAGE="werft-egress-proxy:${project}-new"
+overlay "$root" "$new_control_host" "$new_egress_proxy" "$out/overlay-new.yml"
+# Read whole first: a list cut short would leave a role on its old image.
+new_roles="$(roles "$root")"
+control_hosts=()
+proxies=()
+while read -r role service; do
+  case "$role" in
+    control-host) [ "$service" = migrate ] || control_hosts+=("$service") ;;
+    egress-proxy) proxies+=("$service") ;;
+  esac
+done <<<"$new_roles"
+# With no service named, `up` would bring up the whole project.
+[ "${#control_hosts[@]}" -gt 0 ] && [ "${#proxies[@]}" -gt 0 ] ||
+  { echo "compat: this checkout's stack names no control-host or no proxy service" >&2; exit 1; }
 dc() {
   docker compose -p "$project" "${files[@]}" -f "$out/overlay-new.yml" --profile apps "$@"
 }
@@ -213,7 +232,10 @@ fi
 drive 1
 
 echo "== stage 2: migrate of ${new_control_host:-this checkout}" >&2
-[ -n "$new_control_host" ] || dc build migrate api >"$out/build.log" 2>&1 ||
+built=()
+[ -n "$new_control_host" ] || built+=(migrate api)
+[ -n "$new_egress_proxy" ] || built+=("${proxies[@]}")
+[ "${#built[@]}" = 0 ] || dc build "${built[@]}" >"$out/build.log" 2>&1 ||
   { tail -50 "$out/build.log" >&2; exit 1; }
 dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
   { tail -50 "$out/migrate.log" >&2; exit 1; }
@@ -230,17 +252,18 @@ seed_credentials compat_owner_cookie "${seeds[@]}" -- \
   >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; exit 1; }
 drive 2
 
-echo "== stage 3: every control-host role of ${new_control_host:-this checkout}" >&2
+echo "== stage 3: the proxy of ${new_egress_proxy:-this checkout}" >&2
 # An upgrade applies the release's deployment config as a whole, so the proxy
-# is recreated with this checkout's settings and keeps the old image.
-upgraded=()
-while read -r service; do
-  upgraded+=("$service")
-done < <(roles "$root" | sed -n -E 's/^(control-host|egress-proxy) //p' | grep -vx migrate)
-dc up -d --no-deps --wait "${upgraded[@]}" >"$out/up-new.log" 2>&1 ||
+# takes this checkout's settings with its image.
+dc up -d --no-deps --wait "${proxies[@]}" >"$out/up-proxy.log" 2>&1 ||
+  { tail -50 "$out/up-proxy.log" >&2; exit 1; }
+drive 3
+
+echo "== stage 4: every control-host role of ${new_control_host:-this checkout}" >&2
+dc up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-new.log" 2>&1 ||
   { tail -50 "$out/up-new.log" >&2; exit 1; }
 # The recreated api has a new ephemeral port.
 export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
-drive 3
+drive 4
 
 echo "compat: passed in $((SECONDS - started))s" >&2

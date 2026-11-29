@@ -29,7 +29,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Its task closed as cancelled, by its requester or its pull request.
   progressCancelled: "작업을 취소했어요",
   // Its task closed as abandoned on its time rules (v1-b/C2).
-  progressAbandoned: "오래 답이 없어 작업을 닫았어요.",
+  progressAbandoned:
+    "오래 답이 없어 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
+  // Its task closed by its own rules while it waited on a recovery decision.
+  progressUndecided:
+    "복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
   // The progress message's buttons that close its task (v1-b/C1).
   taskCloseComplete: "완료",
   taskCloseCancel: "취소",
@@ -109,13 +113,25 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A budget account's refusal, never the session's own limit: whose
   // monthly limit it is, as the ledger charged the call.
   budgetAccountUser:
-    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
   budgetAccountTeam:
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   // The month's tokens of unknown price of the account (with none, the
   // agent's) refused it: no budget limit lifts that one.
   unknownPriceTokens:
     "단가를 모르는 모델 사용량이 이번 달 상한에 닿았어요. 다음 달 1일(UTC)에 풀려요.",
+  // The account's limit and the month's tokens of unknown price both
+  // refused it: raising the limit alone does not lift it.
+  budgetAccountUserAndUnknownPrice:
+    "요청한 사람의 이번 달 예산 한도와 단가를 모르는 모델 사용량의 이번 달 상한에 함께 닿아 모델을 부르지 못했어요. 둘 다 다음 달 1일(UTC)에 풀려요",
+  budgetAccountTeamAndUnknownPrice:
+    "에이전트 팀의 이번 달 예산 한도와 단가를 모르는 모델 사용량의 이번 달 상한에 함께 닿아 모델을 부르지 못했어요. 둘 다 다음 달 1일(UTC)에 풀려요. 그 전에 쓰려면 워크스페이스 관리자가 예산 한도를, 워크스페이스 오너가 실행 한도의 '단가 미상 토큰 한도'를 함께 올려야 해요",
+  // A session's own limit refused a call of its turn: no month ends it, and
+  // the setting named is the Execution limits screen's label.
+  sessionLimitUnknownPrice:
+    "이 세션의 단가를 모르는 모델 토큰이 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도의 '단가 미상 토큰 한도'를 올리면 풀려요",
+  sessionLimitSpend:
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start (v1-b/E3). The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -179,7 +195,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     progressStarted: "開始",
     progressClosed: "作業を終えました",
     progressCancelled: "作業を取り消しました",
-    progressAbandoned: "長い間動きがないため作業を閉じました。",
+    progressAbandoned:
+      "長い間動きがないため作業を閉じました。続けるには私をメンションしてください。",
+    progressUndecided:
+      "復旧の判断がないまま期限が過ぎたため、作業を閉じました。続けるには私をメンションしてください。",
     taskCloseComplete: "完了",
     taskCloseCancel: "取り消す",
     workStarted: "作業を始めました",
@@ -244,11 +263,19 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressEarlierCard:
       "このカードは以前のバージョンで投稿されたため処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
     budgetAccountUser:
-      "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+      "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
     budgetAccountTeam:
       "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     unknownPriceTokens:
       "単価が分からないモデルの使用量が今月の上限に達しました。来月1日（UTC）に解除されます。",
+    budgetAccountUserAndUnknownPrice:
+      "依頼した人の今月の予算上限と、単価が分からないモデルの使用量の今月の上限の両方に達したため、モデルを呼び出せませんでした。どちらも来月1日（UTC）に解除されます",
+    budgetAccountTeamAndUnknownPrice:
+      "エージェントのチームの今月の予算上限と、単価が分からないモデルの使用量の今月の上限の両方に達したため、モデルを呼び出せませんでした。どちらも来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に予算上限を、ワークスペースのオーナーに「実行の上限」の「単価不明トークンの上限」を上げてもらってください",
+    sessionLimitUnknownPrice:
+      "このセッションの単価不明トークンが上限に達したため、モデルを呼び出せませんでした。ワークスペースのオーナーが「実行の上限」の「単価不明トークンの上限」を上げると解除されます",
+    sessionLimitSpend:
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのオーナーが「実行の上限」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
@@ -296,7 +323,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     progressClosed: "This task is done",
     progressCancelled: "This task was cancelled",
     progressAbandoned:
-      "This task was closed after a long time without activity.",
+      "This task was closed after a long time without activity. Mention me to continue.",
+    progressUndecided:
+      "This task was closed because its time ran out without a recovery decision. Mention me to continue.",
     taskCloseComplete: "Done",
     taskCloseCancel: "Cancel",
     workStarted: "Started working on this",
@@ -360,11 +389,19 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressEarlierCard:
       "This card was posted by an earlier version and can't be handled. Answer in the web console or wait for a new request",
     budgetAccountUser:
-      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
     budgetAccountTeam:
       "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
     unknownPriceTokens:
       "Usage of models with no known price has reached this month's limit. It lifts on the 1st of next month (UTC).",
+    budgetAccountUserAndUnknownPrice:
+      "The requester's monthly budget limit and this month's limit on usage of models with no known price were both reached, so the model could not be called. Both lift on the 1st of next month (UTC)",
+    budgetAccountTeamAndUnknownPrice:
+      "The agent team's monthly budget limit and this month's limit on usage of models with no known price were both reached, so the model could not be called. Both lift on the 1st of next month (UTC). To use it sooner, a workspace admin must raise the budget limit and a workspace owner must raise “Limit on tokens of unknown price” under Execution limits",
+    sessionLimitUnknownPrice:
+      "This session's tokens of unknown price reached their limit, so the model could not be called. It lifts when a workspace owner raises “Limit on tokens of unknown price” under Execution limits",
+    sessionLimitSpend:
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution limits",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",

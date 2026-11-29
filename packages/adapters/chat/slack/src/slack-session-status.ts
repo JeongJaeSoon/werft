@@ -140,7 +140,9 @@ export function slackProgressMessage(input: {
       ? messages.progressCancelled
       : stage === "closed" && input.state.endsWith(":abandoned")
         ? messages.progressAbandoned
-        : messages[PROGRESS_STAGE_MESSAGES[stage]];
+        : stage === "closed" && input.state.endsWith(":undecided")
+          ? messages.progressUndecided
+          : messages[PROGRESS_STAGE_MESSAGES[stage]];
   const closes = input.closes;
   const button = (actionId: string, label: string) => ({
     type: "button",

@@ -4,7 +4,9 @@ import type { TableTouches } from "./table-owners.ts";
  * The tables files outside their owner folder (docs/architecture/table-owners.md)
  * touch today, as "<file> -> <table>". M5 in tests/module-map.test.ts fails on
  * a pair that is not here and on a line here the code no longer needs: the
- * lists only shrink. `reads` holds every pair, writes included. A pair with
+ * lists only shrink, and .github/scripts/baseline-ratchet.ts fails a pull
+ * request whose list is longer than its base's unless it carries the
+ * baseline-grows label. `reads` holds every pair, writes included. A pair with
  * "(unknown table)" is SQL whose table name M5 cannot read in that file.
  */
 export const tableTouchBaseline: TableTouches = {
@@ -498,8 +500,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agent_versions",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agents",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> checkpoints",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> conversation_turns",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> surface_bindings",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> users",
     "packages/db/src/sessions/private-channel-scope.ts -> conversations",
     "packages/db/src/sessions/private-channel-scope.ts -> session_links",
@@ -537,7 +537,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/task-close.ts -> slack_inbound_events",
     "packages/db/src/sessions/task-close.ts -> slack_installations",
     "packages/db/src/sessions/task-open.ts -> agent_releases",
-    "packages/db/src/sessions/task-open.ts -> conversation_inputs",
     "packages/db/src/sessions/tool-call-audit.ts -> agent_releases",
     "packages/db/src/sessions/tool-call-pages.ts -> agent_releases",
     "packages/db/src/sessions/tool-call-pages.ts -> agents",
