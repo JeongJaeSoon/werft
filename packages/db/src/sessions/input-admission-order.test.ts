@@ -1034,6 +1034,49 @@ describe("an input given by its origin (94S-2631)", () => {
     ).toEqual(golden.handedAppend);
   });
 
+  test("a reply, in either form, names its input in an outbox row that holds its message", async () => {
+    for (const form of ["old", "origin"] as const) {
+      const s = await stage();
+      const sessionId = await created(s);
+      await client.query("SET session_replication_role = replica");
+      await db.insert(schema.slackOutbox).values({
+        id: randomUUID(),
+        workspaceId: s.workspaceId,
+        agentId: s.agentId,
+        slackAppId: randomUUID(),
+        installationId: s.installationId,
+        kind: "reply",
+        channelId: CHANNEL,
+        threadTs: FIRST,
+        sessionId,
+        body: { text: "done" },
+        dedupeKey: randomUUID(),
+        sources: { direct: [place(SECOND)], inherited: [] },
+      });
+      await client.query("SET session_replication_role = origin");
+      const reply =
+        form === "old"
+          ? await append(s, sessionId)
+          : await appendBy(s, sessionId, {
+              origin: messageOrigin(message(SECOND), { topic: bound(s) }),
+            });
+      expect(reply.outcome).toBe("accepted");
+      const [input] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT id::text FROM conversation_inputs WHERE slack_ts = ${SECOND}
+            AND topic_id = ${s.topicId}::uuid`),
+      );
+      const [outbox] = await db
+        .select({ sources: schema.slackOutbox.sources })
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.sessionId, sessionId));
+      expect(outbox?.sources as unknown).toEqual({
+        direct: [{ input_id: input?.id, ...place(SECOND) }],
+        inherited: [],
+      });
+    }
+  });
+
   /** A Slack origin as another surface, or a build that knows none, sends it. */
   const as = (
     origin: SessionInputOrigin,

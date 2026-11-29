@@ -36,8 +36,8 @@ export type InputFrom = {
 
 /**
  * An input's origin as its surface reads it, in the fields of the form the
- * origin replaces: `sources` is what the conversation turn that handed the
- * input on read.
+ * origin replaces: `sources` is what the input carries of what was read
+ * before it (a task's `sources`, an append's `carriedSources`).
  */
 export type OriginRead = {
   slackMessage: NonNullable<AcceptSessionInput["slackMessage"]>;
@@ -54,8 +54,8 @@ export type OriginRead = {
  */
 export type SessionInputParticipation = {
   /**
-   * The input's origin read once, right after a request sent again is
-   * answered. Null when its surface is not this part's or the origin
+   * The input's origin read once, for a request that is not answered as
+   * one sent before, ahead of every other part. Null when its surface is not this part's or the origin
    * cannot be read: the input is refused, and the transaction commits
    * nothing.
    */

@@ -14,6 +14,11 @@ const TOPIC = {
   engagement: "bound",
 } as never;
 const TOPICS = TOPIC as object;
+const CARRIED = {
+  ts: "1792800000.000300",
+  requester: { kind: "slack_user", id: "U0A2" },
+  inboundEventId: "00000000-0000-4000-8000-0000000000e1",
+};
 const SOURCES = {
   direct: [{ team_id: "T0A1", channel_id: "C0A1", ts: "1792800000.000300" }],
   inherited: [],
@@ -21,11 +26,19 @@ const SOURCES = {
 
 describe("a Slack input's origin", () => {
   test("reads back the message and the intake it was made of, the same objects", () => {
-    const intake = { topic: TOPIC, sources: SOURCES };
+    const intake = {
+      topic: {
+        ...TOPICS,
+        judgment: { rule: { decision: "reply", reason: "default_reply" } },
+        carried: [CARRIED, { ...CARRIED, inboundEventId: null }],
+        ownInboundEventId: "00000000-0000-4000-8000-0000000000e2",
+      } as never,
+      sources: SOURCES,
+    };
     const read = readMessageOrigin(messageOrigin(MESSAGE, intake));
     expect(read?.message).toBe(MESSAGE);
     expect(read?.intake).toBe(intake);
-    expect(read?.intake.topic).toBe(TOPIC);
+    expect(read?.intake.topic).toBe(intake.topic);
     expect(read?.intake.sources).toBe(SOURCES);
     expect(readMessageOrigin(messageOrigin(MESSAGE))?.intake).toEqual({});
   });
@@ -51,8 +64,33 @@ describe("a Slack input's origin", () => {
         ...origin,
         intake: { topic: { ...TOPICS, judgment: { rule: "reply" } } },
       },
-      { ...origin, intake: { topic: { ...TOPICS, carried: [{ ts: "1.2" }] } } },
+      { ...origin, ref: { ...MESSAGE, ts: "a while ago" } as never },
+      { ...origin, ref: { ...MESSAGE, thread_ts: "root" } as never },
+      { ...origin, ref: { ...MESSAGE, channel_id: "C 0A1" } as never },
+      ...[
+        { ...CARRIED, ts: "a while ago" },
+        { ...CARRIED, requester: { kind: "member", id: "U0A2" } },
+        { ...CARRIED, requester: { kind: "slack_user", id: "" } },
+        { ...CARRIED, inboundEventId: "row-1" },
+        { ts: CARRIED.ts, requester: CARRIED.requester },
+      ].map((post) => ({
+        ...origin,
+        intake: { topic: { ...TOPICS, carried: [post] } },
+      })),
+      {
+        ...origin,
+        intake: {
+          topic: {
+            ...TOPICS,
+            judgment: { rule: { decision: "none", reason: "default_reply" } },
+          },
+        },
+      },
       { ...origin, intake: { topic: { ...TOPICS, ownInboundEventId: 7 } } },
+      {
+        ...origin,
+        intake: { topic: { ...TOPICS, ownInboundEventId: "row-1" } },
+      },
     ]) {
       expect(readMessageOrigin(unread)).toBeNull();
     }

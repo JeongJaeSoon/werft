@@ -4,6 +4,7 @@ import {
   type OriginRef,
   type SlackMessageRef,
   slackMessageRefSchema,
+  slackScopeSegmentSchema,
   slackTsSchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
@@ -21,8 +22,9 @@ export type MessageIntake = {
   /** The topic the message is taken into, and how the agent took it. */
   topic?: TurnInputTopic;
   /**
-   * What the conversation turn that handed the input on read: a task's
-   * first turn, or a turn handed to a session.
+   * What the input carries of what was read before it: a task's first turn
+   * from the conversation turn that opened it, or an appended turn, handed
+   * on by a conversation turn or not.
    */
   sources?: StoredSourceSet | null;
 };
@@ -43,10 +45,7 @@ export function readMessageOrigin(
   origin: SessionInputOrigin,
 ): { message: SlackMessageRef; intake: MessageIntake } | null {
   if (origin.surface !== "slack") return null;
-  // Strict: a ref that holds more than the message's place is none.
-  if (!slackMessageRefSchema.strict().safeParse(origin.ref).success) {
-    return null;
-  }
+  if (!refSchema.safeParse(origin.ref).success) return null;
   const intake = origin.intake === undefined ? {} : origin.intake;
   if (!intakeSchema.safeParse(intake).success) return null;
   const { sources } = intake as { sources?: unknown };
@@ -56,6 +55,16 @@ export function readMessageOrigin(
     intake: intake as MessageIntake,
   };
 }
+
+// The message's place as the conversation tables keep it, and nothing more.
+const refSchema = slackMessageRefSchema
+  .extend({
+    team_id: slackScopeSegmentSchema,
+    channel_id: slackScopeSegmentSchema,
+    ts: slackTsSchema,
+    thread_ts: slackTsSchema.nullable(),
+  })
+  .strict();
 
 const intakeSchema = z
   .object({
@@ -85,12 +94,12 @@ const intakeSchema = z
                     id: z.string().min(1),
                   })
                   .strict(),
-                inboundEventId: z.string().min(1).nullable(),
+                inboundEventId: z.uuid().nullable(),
               })
               .strict(),
           )
           .optional(),
-        ownInboundEventId: z.string().min(1).optional(),
+        ownInboundEventId: z.uuid().optional(),
       })
       .strict()
       .optional(),
