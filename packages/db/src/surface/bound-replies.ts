@@ -131,10 +131,10 @@ export function createPostgresBoundReplyStore(
     async heldSince(sessionId) {
       // By the outbox's session index; a session never stopped has no such
       // row, and its turns are not read.
-      const lines = rowsOf<{ ts: string; turns: number }>(
+      const lines = rowsOf<{ ts: string; at_turn: number }>(
         await db.execute(sql`
           SELECT o.body->>'held_from_ts' AS ts,
-            (o.body->>'held_turns')::int AS turns
+            (o.body->>'held_turns')::int AS at_turn
           FROM slack_outbox o
           WHERE o.session_id = ${sessionId}::uuid
             AND o.kind = 'failure_notice'
@@ -143,7 +143,7 @@ export function createPostgresBoundReplyStore(
       );
       if (lines.length === 0) return null;
       const last = await lastTurnOf(db, sessionId);
-      return lines.find((line) => line.turns === last)?.ts ?? null;
+      return lines.find((line) => line.at_turn === last)?.ts ?? null;
     },
 
     async deletedPosts(place, tss) {
