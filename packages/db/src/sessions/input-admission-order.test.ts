@@ -2,10 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  conversationTopicIdSchema,
-  type PlatformPrompt,
-} from "@werft-ai/contracts";
+import { conversationTopicIdSchema } from "@werft-ai/contracts";
 import {
   type AcceptSessionInput,
   type AppendMessageInput,
@@ -1275,14 +1272,6 @@ describe("an input given by its origin (94S-2631)", () => {
   });
 });
 
-const PROMPT: PlatformPrompt = {
-  prompt_revision: 3,
-  agent_identity: { name: "notes", description: "Writes the notes" },
-  origin_surface: "slack_channel",
-  language: "ko",
-  repository: null,
-};
-
 // Every row of one such session, each column as main stored it before the
 // session contract moved to a neutral origin: what an earlier build leaves
 // for this one to go on from.
@@ -1335,21 +1324,6 @@ describe("a session with a platform prompt, made here or left by an earlier buil
     return rest;
   }
 
-  test("made here, the prompt is stored as given, and a reply leaves it so", async () => {
-    const s = await stage();
-    const sessionId = await created(s, {
-      idempotencyKey: LINK,
-      platformPrompt: PROMPT,
-    });
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.promptedCreate,
-    );
-    expect((await append(s, sessionId)).outcome).toBe("accepted");
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.promptedAppend,
-    );
-  });
-
   test("left by an earlier build, its rows read as the ones made here, and a reply writes what it writes here and leaves the session's row as it was", async () => {
     const s = await stage();
     const { sessionId } = await left(s);
@@ -1368,10 +1342,7 @@ describe("a session with a platform prompt, made here or left by an earlier buil
     const s = await stage();
     const { rows } = await left(s);
     const before = await written();
-    const again: unknown = await create(s, {
-      idempotencyKey: LINK,
-      platformPrompt: PROMPT,
-    });
+    const again: unknown = await create(s, { idempotencyKey: LINK });
     expect(again).toEqual({
       outcome: "replayed",
       response: rows.receipts?.[0]?.result,

@@ -220,4 +220,33 @@ describe("a session of a release that named a retired catalog server", () => {
     expect(again.attempt_id).toBe(claim.attempt_id);
     expect(await skipped(claim.session_id)).toHaveLength(1);
   });
+  test("a claim of a new launch and a new attempt adds no second skip line", async () => {
+    const { claim } = await seeded();
+    const sessionId = claim.session_id;
+    const [row] = await db
+      .select({ executionId: schema.sessions.executionId })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, sessionId));
+    if (!row?.executionId)
+      throw new Error("the claimed session has no execution");
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: row.executionId,
+      now: new Date(),
+    });
+    await db
+      .update(schema.sessions)
+      .set({ restoreRetryAt: null })
+      .where(eq(schema.sessions.id, sessionId));
+    const launch = await launchSession(db, { sessionId });
+    const again = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+      },
+    );
+    expect(again.attempt_id).not.toBe(claim.attempt_id);
+    expect(await skipped(sessionId)).toHaveLength(1);
+  });
 });

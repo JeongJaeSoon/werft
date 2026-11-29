@@ -6400,7 +6400,7 @@ export const conversationInputs = pgTable(
     bodyEditedAt: timestamp("body_edited_at", { withTimezone: true }),
     /**
      * A web input's turn row, which holds its text. Written with the input
-     * from 0345; the start pass gives older ones theirs.
+     * from 0345; an older one may have none.
      */
     conversationTurnId: uuid(
       "conversation_turn_id",

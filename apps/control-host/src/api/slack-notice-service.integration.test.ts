@@ -167,12 +167,6 @@ integration("Slack notice service on PostgreSQL", () => {
       ...(revoked ? { revokedAt: new Date(), revokedBy: ws.admin.userId } : {}),
     });
 
-  const approvalRows = (agentId: string) =>
-    db
-      .select()
-      .from(slackNoticeApprovals)
-      .where(eq(slackNoticeApprovals.agentId, agentId));
-
   test("read answers the switch, with the retired notice fields empty whatever rows are stored", async () => {
     const ws = await setUp();
     const notices = service();
@@ -195,27 +189,6 @@ integration("Slack notice service on PostgreSQL", () => {
       ...empty,
       can_approve: false,
     });
-  });
-
-  test("approve and revoke are retired: 410 to a console session, 403 to an API key, nothing written", async () => {
-    const ws = await setUp();
-    await storedApproval(ws, false);
-    const before = await approvalRows(ws.agentId);
-    const notices = service();
-    for (const caller of [ws.owner.caller, ws.agentAdmin.caller]) {
-      expect(
-        await refusal(Promise.resolve().then(() => notices.retired(caller))),
-      ).toEqual({ code: "ENDPOINT_RETIRED", reason: "slack_notice_retired" });
-    }
-    const viaKey = await person(ws.workspaceId, "owner", "api");
-    expect(
-      await refusal(
-        Promise.resolve().then(() => notices.retired(viaKey.caller)),
-      ),
-    ).toEqual({ code: "FORBIDDEN", reason: "web_session_required" });
-    expect(await approvalRows(ws.agentId)).toEqual(before);
-    expect(await receiptsOf(ws.agentId, "approve_slack_notice")).toEqual([]);
-    expect(await receiptsOf(ws.agentId, "revoke_slack_notice")).toEqual([]);
   });
 
   test("an owner or admin raises the switch to shadow with no approval and no Slack install; on is refused", async () => {

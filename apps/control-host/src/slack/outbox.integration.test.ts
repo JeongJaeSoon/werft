@@ -6674,7 +6674,7 @@ describe.each(ENGINES)("model notices on %s", (engine) => {
     });
     const before = posted().length;
 
-    // It waits for the API's start pass, unclaimed and not closed.
+    // It stays unclaimed and is not closed.
     expect(await outboxPass()).toMatchObject({ claimed: 0, failed: 0 });
     expect(posted()).toHaveLength(before);
     expect(
@@ -6684,15 +6684,6 @@ describe.each(ENGINES)("model notices on %s", (engine) => {
     ).toEqual([
       expect.objectContaining({ channelId: PERSON, status: "pending" }),
     ]);
-    // The pass moves it to the session's thread, where it goes once.
-    expect(await schema.moveModelNoticesOffPeople(db)).toMatchObject({
-      moved: 1,
-    });
-    expect(await outboxPass()).toMatchObject({ failed: 0 });
-    expect(posted().slice(before)).toEqual([
-      expect.objectContaining({ channelId: CHANNEL, threadTs: THREAD }),
-    ]);
-    expect(posted().map((post) => post.channelId)).not.toContain(PERSON);
   });
 
   test("a revoked installation still stops it", async () => {

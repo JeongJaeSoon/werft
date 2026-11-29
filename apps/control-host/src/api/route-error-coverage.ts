@@ -381,8 +381,6 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
   ],
   "routes/surface/slack-notice.test.ts": [
     "GET /v1/agents/{id}/slack/notice",
-    "POST /v1/agents/{id}/slack/notice/approve",
-    "POST /v1/agents/{id}/slack/notice/revoke",
     "POST /v1/agents/{id}/slack/notice/rollout",
   ],
   "routes/surface/slack-install.test.ts": [

@@ -121,6 +121,35 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 変更履歴が指すリリースごとの手順です。デプロイ済みのバージョンと対象バージョンの間のリリースの節だけに従います。
 
+<a id="시작-때-정리를-지운-릴리스" />
+### 起動時の整理をなくしたリリース
+
+`v0.6.2` までの api は、起動のたびに以前のリリースが残した四種類の行を整理していた。このリリースの api にはその整理がない。そのため上げる前に整理が終わったことを確かめる。
+
+1. `v0.6.0` より前のリリースから上げる場合は、まず `v0.6.0` から `v0.6.2` までのリリースに上げる。
+2. すべての control-host の役割(api、scheduler、slack など)がそのリリースで動いていることを確かめる。以前のイメージが一緒に動いていると、整理が終わった後もそうした行を書くことがある。
+3. api を一度起動し直し、下の四つの数がすべて 0 であることを確かめる。0 でなければログの警告を見て api をもう一度起動し直す。失敗した行は次の起動でもう一度見る。送信中(`sending`)のモデルの案内の行は api が飛ばす。slack の役割が lease の切れたその行を `uncertain` にした後(ログ `Slack send outlived its lease; marked uncertain`)、api を起動し直すと削除される。
+4. 四つの数が 0 になったら、このリリースに上げる。`catalog_drafts` に読めない下書きだけが残っている場合は、そのまま上げてよい。
+
+```sql
+SELECT
+  (SELECT count(*) FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+    WHERE card_names_catalog_mcp(v.card)) AS catalog_drafts,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IS NULL AND admission_state <> 'closed') AS agentless_sessions,
+  (SELECT count(*) FROM conversation_inputs
+    WHERE client_message_id IS NOT NULL AND conversation_turn_id IS NULL) AS web_inputs_without_turn,
+  (SELECT count(*) FROM slack_outbox
+    WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
+```
+
+- `catalog_drafts`: カタログ MCP サーバーを書いたエージェントの下書き(`v0.4.0` から移していた、ログ `Drafts naming a retired catalog MCP server reconciled`)。整理がカードを読めなかった下書き(ログの `unreadable`)は移せない。コンソールでそのエージェントを開ければサーバーを外して保存する。開けなければ、下のとおりその下書きがカタログサーバーを書いたまま残るだけである。
+- `agentless_sessions`: release のない開いたセッション(`v0.4.0` から閉じていた、ログ `Sessions without an agent release closed`)。
+- `web_inputs_without_turn`: migration `0345` より前に受け付けた Web 入力(`v0.5.0` からターンの行を与えていた、ログ `Web inputs given their turn rows`)。
+- `model_notices_to_people`: 以前のリリースが人宛てに書いたモデルの案内(`v0.6.0` から整理していた、ログ `Model notices taken off people's direct messages`)。
+
+行が残っていてもこのリリースは起動する。ただし残った行はもう整理されない。下書きはカタログサーバーを書いたまま残り、release のないセッションは開いたまま残る。人宛てのモデルの案内のうち送っていない行(`pending`)は送られないまま残る。ターンの行がない Web 入力は自分の本文の写しで読まれる。
+
 <a id="프로필-제거의-롤백-하한" />
 ### プロファイル削除の rollback 下限
 
@@ -342,7 +371,7 @@ migration `0345_conversation_turns` が会話ターンの記録の表 `conversat
 migration `0351_conversation_turn_limits` は `conversation_turns` に、上限に達して終わったターンの上限（`limit_reached`）と、その上限を守った側（`limit_reached_by`）の 2 つの欄を加える。既定値のない空の欄なので行を書き直さず、検査は `NOT VALID` で加えてから別に検証する。上げるときにすることはない。
 
 - Web 入力の本文は、その入力の会話ターンの行（種類 `web_input`、状態 `received`）から読む。入力受付の行はその行を指し、本文の SHA-256 を持つ。同じメッセージキーの再送はこのハッシュで比べる。サポート期間内の前のイメージが読めるよう、入力受付の行も本文をそのまま持ち、後のリリースが消す。
-- 前のリリース（上げるあいだ一緒に動く前のイメージを含む）が受け付けた Web 入力には、api の起動ごとに回る整理が一つずつターンの行を作る。その数はログ `Web inputs given their turn rows` に残る。作れなかった入力は入力 id と一緒に警告として残り、次の起動でもう一度試す。対象の行がなければ何も書かない。
+- 前のリリース（上げるあいだ一緒に動く前のイメージを含む）が受け付けた Web 入力には、api の起動ごとに回る整理が一つずつターンの行を作る。その数はログ `Web inputs given their turn rows` に残る。作れなかった入力は入力 id と一緒に警告として残り、次の起動でもう一度試す。対象の行がなければ何も書かない。 この整理は v0.6.2 までしか回らない([起動時の整理をなくしたリリース](#시작-때-정리를-지운-릴리스))。
 - [管理者削除](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제)はその会話の会話ターンの記録も削除し、出力と receipt に削除した数 `turns` を加える。Web 入力のターンの行は削除しない。
 - サポート期間内の前のイメージに戻してもよい。前のイメージは入力受付の行の本文を読み、新しい列と会話ターンの表は読まない。その間に受け付けた Web 入力は、もう一度上げた後の起動でターンの行を受け取る。
 
@@ -576,7 +605,7 @@ GROUP BY 1, 2;
 
 モデルの案内(`model_notice`: セッションのモデルが許可リストから外れた、セッションのモデルの移行、`runtime_retired` での停止、worker イメージの差し替え)は、もう人に DM で届かない。セッションに Slack スレッドがあればそのスレッドに一度投稿され、なければ Web コンソールのセッションの記録にだけ表示される。ミュートしたスレッド、報告をオフにしたスレッド、閉じたスレッドには届かない。エージェント単位のモデル自動移行の案内(移した、移せなかった)は Slack に届かない。migration はなく、することもない。
 
-- api は起動のたびに、以前のリリースが人宛てに書いたモデルの案内の行を片づける。まだ送っていない行は、セッションのスレッドがあればそのスレッドに移し(一つの案内に一行)、残り(送った行、失敗した行、スレッドのない行)は削除する。片づけた数はログ `Model notices taken off people's direct messages`(`moved`、状態ごとの `deleted`)に残る。送信中の行は次の起動でもう一度見る。
+- api は起動のたびに、以前のリリースが人宛てに書いたモデルの案内の行を片づける。まだ送っていない行は、セッションのスレッドがあればそのスレッドに移し(一つの案内に一行)、残り(送った行、失敗した行、スレッドのない行)は削除する。片づけた数はログ `Model notices taken off people's direct messages`(`moved`、状態ごとの `deleted`)に残る。送信中の行は次の起動でもう一度見る。 この整理は v0.6.2 までしか回らない([起動時の整理をなくしたリリース](#시작-때-정리를-지운-릴리스))。
 - 送る側は、channel が Slack のユーザー id である行をモデルの案内であっても送らない。以前のイメージが一緒に動いている間に書いた行のうち、セッションの行は次の起動の整理を待ち、セッションのない行は `failed`(`error_code` `user_channel`)で終わる。
 - CHECK `slack_outbox_channel_check` はこれまでどおりモデルの案内を受け入れる。そのため以前のイメージに戻しても、そのイメージのモデルの案内の書き込みは止まらない。この例外は後のリリースで削除する。
 - 以前のイメージに戻している間、または二つのイメージが一緒に動いている間、以前のイメージはこのリリースが非公開チャンネルのセッションのスレッドに書いたモデルの案内を送らず、`failed`(`error_code` `reader_outside_channel`)で閉じる。誤った場所には届かず、同じ案内はウェブのセッション記録に残る。

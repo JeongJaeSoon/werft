@@ -24,7 +24,7 @@ const VIEW: GetSlackNoticeResponse = getSlackNoticeResponseSchema.parse({
   approvals: [],
 });
 
-type Notices = Pick<SlackNoticeService, "read" | "setRollout" | "retired">;
+type Notices = Pick<SlackNoticeService, "read" | "setRollout">;
 
 function request(
   notices: Partial<Notices>,
@@ -68,76 +68,6 @@ describe("Slack notice routes", () => {
     );
     expect(asked).toEqual([AGENT]);
   });
-
-  for (const [suffix, body] of [
-    ["/approve", { notice_version: 1, locale: "ja" }],
-    ["/approve", { anything: true }],
-    ["/approve", undefined],
-    ["/revoke", undefined],
-  ] as const) {
-    test(`POST ${suffix} ${JSON.stringify(body)} answers 410 ENDPOINT_RETIRED, whatever its body`, async () => {
-      const response = await request(
-        {
-          retired: () => {
-            throw new SessionServiceError(
-              "ENDPOINT_RETIRED",
-              "gone",
-              undefined,
-              { reason_code: "slack_notice_retired" },
-            );
-          },
-        },
-        "POST",
-        `${PATH}${suffix}`,
-        body,
-      );
-      expect(response.status).toBe(410);
-      const { error } = apiErrorResponseSchema.parse(await response.json());
-      expect(error.code).toBe("ENDPOINT_RETIRED");
-      expect(error.details).toEqual({ reason_code: "slack_notice_retired" });
-    });
-  }
-
-  for (const suffix of ["/approve", "/revoke"]) {
-    test(`POST ${suffix} hands the service the caller and answers its 403`, async () => {
-      const callers: unknown[] = [];
-      const response = await request(
-        {
-          retired: (caller) => {
-            callers.push(caller);
-            return refusing("FORBIDDEN", {
-              reason_code: "web_session_required",
-            })() as never;
-          },
-        },
-        "POST",
-        `${PATH}${suffix}`,
-      );
-      expect(response.status).toBe(403);
-      const { error } = apiErrorResponseSchema.parse(await response.json());
-      expect(error.details).toEqual({ reason_code: "web_session_required" });
-      expect(callers).toHaveLength(1);
-    });
-  }
-
-  for (const suffix of ["/approve", "/revoke"]) {
-    test(`POST ${suffix} with a body over the limit answers 413 before the route`, async () => {
-      let asked = false;
-      const response = await request(
-        {
-          retired: () => {
-            asked = true;
-            throw new Error("not reached");
-          },
-        },
-        "POST",
-        `${PATH}${suffix}`,
-        { pad: "x".repeat(REQUEST_BODY_MAX_BYTES) },
-      );
-      expect(response.status).toBe(413);
-      expect(asked).toBe(false);
-    });
-  }
 
   test("POST rollout hands the service the value asked for", async () => {
     const asked: unknown[] = [];

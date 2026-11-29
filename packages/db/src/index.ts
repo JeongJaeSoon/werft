@@ -36,7 +36,6 @@ export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
 export * from "./action/push-requests.ts";
 export * from "./agents/agents.ts";
-export * from "./agents/retired-catalog-drafts.ts";
 export {
   listSlotHoldingWorkerSessions,
   listUnreleasedLaunchImages,
@@ -57,7 +56,6 @@ export {
   tellConversationTurnQueue,
 } from "./conversations/conversation-turn-queue.ts";
 export {
-  backfillWebInputTurns,
   beginConversationTurn,
   endConversationTurn,
 } from "./conversations/conversation-turns.ts";
@@ -114,7 +112,6 @@ export * from "./schema.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
-export * from "./sessions/agentless-close.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
@@ -184,7 +181,6 @@ export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
-export * from "./surface/model-notices-off-people.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
 export * from "./surface/slack-channel-members.ts";
