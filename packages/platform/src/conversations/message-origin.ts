@@ -38,6 +38,25 @@ export function messageOrigin(
 }
 
 /**
+ * The reference a turn from the Slack message at `place` holds the place
+ * of: its team, channel and ts, the fields that name one message. A turn's
+ * reference holds more (its thread, its permalink); this one is matched
+ * inside it.
+ */
+export function messagePlaceRef(place: {
+  teamId: string;
+  channelId: string;
+  ts: string;
+}): OriginRef {
+  const ref: Pick<SlackMessageRef, "team_id" | "channel_id" | "ts"> = {
+    team_id: place.teamId,
+    channel_id: place.channelId,
+    ts: place.ts,
+  };
+  return ref as unknown as OriginRef;
+}
+
+/**
  * A Slack origin read back: null when it is another surface's, or its
  * message or intake cannot be read.
  */

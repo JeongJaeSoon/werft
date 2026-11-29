@@ -21,7 +21,7 @@ import type { SessionService } from "../sessions/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkStore,
-} from "../sessions/ports/session-link-store.ts";
+} from "../surface/ports/session-link-store.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 

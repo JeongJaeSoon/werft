@@ -10,7 +10,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { createPostgresConversationTasks } from "../surface/conversation-tasks.ts";
+import { createPostgresConversationTasks } from "./conversation-tasks.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 
 // The rows a Slack thread's link store writes and reads, against what the
@@ -233,6 +233,22 @@ describe("the turn a Slack message became", () => {
       expect(await store().slackTurn(sessionId, message)).toEqual(expected);
     },
   );
+
+  // No writer keeps a number there: every turn's Slack message is typed by
+  // slackMessageRefSchema, all text, since the column came to be. A row that
+  // held one anyway is the one place the two reads part: the earlier build
+  // compared its text, this one matches the value, so the turn is not found
+  // and the message is taken as new.
+  test("a turn whose kept ts is a number, the one row the reads part on, is found by the earlier build only", async () => {
+    const sessionId = await session();
+    const requester = await turn(sessionId, 1, { ...stored, ts: 1700000000.5 });
+    const asNumber = { ...message, ts: "1700000000.5" };
+    expect(await oldSlackTurn(sessionId, asNumber)).toEqual({
+      sequence: 1,
+      requesterId: requester,
+    });
+    expect(await store().slackTurn(sessionId, asNumber)).toBeNull();
+  });
 
   test("another session's turn of the message is not this session's", async () => {
     const theirs = await session();

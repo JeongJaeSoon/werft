@@ -18,7 +18,7 @@ import {
   moveChannelSessionScope,
   readChannelScopePlan,
 } from "./sessions/private-channel-scope.ts";
-import { createPostgresSessionLinkStore } from "./sessions/session-links.ts";
+import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
