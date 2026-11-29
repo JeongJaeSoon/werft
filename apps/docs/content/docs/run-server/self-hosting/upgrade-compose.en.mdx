@@ -175,10 +175,12 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
   set +x
   umask 077
   BASE='http://localhost:3000'
+  BASE="${BASE%/}"
+  [[ $BASE != http://localhost* ]] || export no_proxy=localhost NO_PROXY=localhost
   AGENT_ID='<agent_id>'
   VERSION_ID='<version_id>'
   JAR="$(mktemp)"
-  api() { curl -q -sS --noproxy localhost --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  api() { curl -q -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
   fail() { printf '%s\n' "$1" >&2; exit 1; }
   trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
   IFS= read -r -p 'email: ' EMAIL
