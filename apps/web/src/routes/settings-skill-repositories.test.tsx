@@ -1315,17 +1315,30 @@ const WINDOW_MS = 2 * 60_000;
  * clock under the next test. The hook takes the clock back, and the body
  * stops at its next step.
  */
-let polled: { stale: boolean } | null = null;
-let serverBefore = false;
+let polled: { stale: boolean; readonly server: boolean } | null = null;
 const parked = new Promise<never>(() => {});
 
 afterEach(() => {
   if (polled === null) return;
+  const { server } = polled;
   polled.stale = true;
   polled = null;
   jest.useRealTimers();
-  environmentManager.setIsServer(() => serverBefore);
+  environmentManager.setIsServer(() => server);
 });
+
+/**
+ * Moves the fake clock to `at` in one step: the page reads once on the way,
+ * however many reads were due.
+ */
+const clockTo = (
+  settle: (
+    until: () => boolean,
+    stepMs?: number,
+    steps?: number,
+  ) => Promise<void>,
+  at: number,
+) => settle(() => false, Math.max(1, at - Date.now()), 1);
 
 async function polling(
   run: (
@@ -1336,26 +1349,32 @@ async function polling(
     ) => Promise<void>,
   ) => Promise<void>,
 ) {
-  const own = { stale: false };
+  const own = { stale: false, server: environmentManager.isServer() };
   polled = own;
-  serverBefore = environmentManager.isServer();
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
   try {
     await run(async (until, stepMs = 250, steps = 40) => {
-      for (let step = 0; step < steps && !until(); step++) {
+      // Stale before anything else: the DOM it would read is gone, or the
+      // next test's.
+      for (let step = 0; ; step++) {
         if (own.stale) return parked;
-        await act(async () => {
-          jest.advanceTimersByTime(stepMs);
-        });
+        if (step >= steps || until()) return;
+        try {
+          await act(async () => {
+            jest.advanceTimersByTime(stepMs);
+          });
+        } catch (error) {
+          if (own.stale) return parked;
+          throw error;
+        }
       }
-      if (own.stale) return parked;
     });
   } finally {
     if (polled === own) {
       polled = null;
       jest.useRealTimers();
-      environmentManager.setIsServer(() => serverBefore);
+      environmentManager.setIsServer(() => own.server);
     }
   }
 }
@@ -1840,6 +1859,8 @@ describe("밀리거나 답이 없는 확인", () => {
         },
       });
       await settle(() => checkNow() !== null);
+      // The page reads for two minutes from the answer, a step after this.
+      const asked = Date.now();
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(QUEUED));
       expect(said(QUEUED)).toBe(true);
@@ -1853,7 +1874,12 @@ describe("밀리거나 답이 없는 확인", () => {
       const before = reads ?? 0;
       await settle(() => false, 3_000, 5);
       expect(reads).toBeGreaterThanOrEqual(before + 4);
-      await settle(() => false, WINDOW_MS, 1);
+      // Still reading in the window's last seconds: a read falls between.
+      await clockTo(settle, asked + WINDOW_MS - 6_000);
+      const near = reads ?? 0;
+      await clockTo(settle, asked + WINDOW_MS - 1_000);
+      expect(reads).toBeGreaterThan(near);
+      await clockTo(settle, asked + WINDOW_MS + 3_000);
       const stopped = reads;
       await settle(() => false, 3_000, 5);
       expect<number | null>(reads).toBe(stopped);
@@ -1904,9 +1930,12 @@ describe("밀리거나 답이 없는 확인", () => {
           apiError(503, "BACKEND_UNAVAILABLE", "Ran out of time", true),
       });
       await settle(() => checkNow() !== null);
+      const asked = Date.now();
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
-      await settle(() => said(STOPPED), WINDOW_MS, 2);
+      await clockTo(settle, asked + WINDOW_MS - 3_000);
+      expect(said(STOPPED)).toBe(false);
+      await clockTo(settle, asked + WINDOW_MS + 3_000);
       expect(said(STOPPED)).toBe(true);
       expect(said(UNANSWERED)).toBe(false);
       const stopped = reads;
@@ -2159,21 +2188,27 @@ describe("밀리거나 답이 없는 확인", () => {
       await settle(() => said(recorded("목록을 읽음")));
       expect(said(recorded("목록을 읽음"))).toBe(true);
       await settle(() => checkNow()?.hasAttribute("disabled") === false);
+      const again = Date.now();
       fireEvent.click(checkNow() as HTMLElement);
       await settle(() => said(UNANSWERED));
       expect(said(UNANSWERED)).toBe(true);
-      await settle(() => said(STOPPED), WINDOW_MS, 2);
+      await clockTo(settle, again + WINDOW_MS - 3_000);
+      expect(said(STOPPED)).toBe(false);
+      await clockTo(settle, again + WINDOW_MS + 3_000);
       expect(said(STOPPED)).toBe(true);
     });
   });
 
   test("기다리는 시간이 지나도 검사가 끝나지 않으면 그렇게 말하고 다시 읽기를 멈춘다", async () => {
     let reads = 0;
+    // The page reads for two minutes from when it opens, which its first
+    // read follows at once.
+    let opened = 0;
     await polling(async (settle) => {
       renderAt(PAGE, {
         ...asOwner,
         [`GET ${ONE}`]: () => {
-          reads++;
+          if (++reads === 1) opened = Date.now();
           return json(
             200,
             detail([skill(1, "pdf", { status: "checking", enabled: true })]),
@@ -2181,7 +2216,12 @@ describe("밀리거나 답이 없는 확인", () => {
         },
       });
       await settle(() => reads > 2, 3_000, 5);
-      await settle(() => said(STOPPED), WINDOW_MS, 2);
+      await clockTo(settle, opened + WINDOW_MS - 6_000);
+      const near = reads;
+      await clockTo(settle, opened + WINDOW_MS - 1_000);
+      expect(said(STOPPED)).toBe(false);
+      expect(reads).toBeGreaterThan(near);
+      await clockTo(settle, opened + WINDOW_MS + 3_000);
       expect(said(STOPPED)).toBe(true);
       expect(reads).toBeGreaterThan(2);
       const stopped = reads;
