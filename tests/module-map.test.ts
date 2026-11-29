@@ -10,6 +10,7 @@ import {
   schemaFile,
   tableOwnerGaps,
   tableTouchProblems,
+  unknownTable,
 } from "./table-owners.ts";
 
 /**
@@ -803,6 +804,133 @@ describe("module map", () => {
         "packages/db/src/limits/share.ts -> agents",
         "packages/db/src/limits/spaced.ts -> agents",
         "packages/db/src/queries.ts -> sessions",
+      ],
+    });
+  });
+
+  test("M5 refuses testing as an owner folder", () => {
+    expect(
+      tableOwnerGaps(
+        owners.replace("| `agents` | `agents` |", "| `agents` | `testing` |"),
+        schema,
+        [...dbTree, "packages/db/src/testing/seed.ts"],
+      ),
+    ).toEqual([
+      "agents: its owner testing holds test helpers; give it a domain folder",
+    ]);
+  });
+
+  test("M5 follows tables through re-exports, db/src/index.ts, the package name, dynamic imports and db.query", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/limits/tables.ts":
+        'export { sessions as heldSessions } from "../schema.ts";',
+      "packages/db/src/limits/all-tables.ts": 'export * from "./tables.ts";',
+      "packages/db/src/limits/reexported.ts": [
+        'import { heldSessions } from "./tables.ts";',
+        "await db.insert(heldSessions).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/star.ts": [
+        'import * as held from "./all-tables.ts";',
+        "await db.update(held.heldSessions).set({});",
+      ].join("\n"),
+      "packages/db/src/limits/indexed.ts": [
+        'import { sessions } from "../index.ts";',
+        "await db.delete(sessions);",
+      ].join("\n"),
+      "packages/db/src/limits/package.ts": [
+        'import { agents } from "@werft-ai/db";',
+        "await db.insert(agents).values({});",
+      ].join("\n"),
+      "packages/db/src/limits/dynamic.ts": [
+        'const schema = await import("../schema.ts");',
+        'const { agents } = await import("../schema.ts");',
+        "await db.update(schema.sessions).set({});",
+        "await db.select().from(agents);",
+      ].join("\n"),
+      "packages/db/src/limits/relational.ts":
+        "await db.query.agents.findMany();",
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/dynamic.ts -> sessions",
+        "packages/db/src/limits/indexed.ts -> sessions",
+        "packages/db/src/limits/package.ts -> agents",
+        "packages/db/src/limits/reexported.ts -> sessions",
+        "packages/db/src/limits/star.ts -> sessions",
+      ],
+      reads: [
+        "packages/db/src/limits/dynamic.ts -> agents",
+        "packages/db/src/limits/dynamic.ts -> sessions",
+        "packages/db/src/limits/indexed.ts -> sessions",
+        "packages/db/src/limits/package.ts -> agents",
+        "packages/db/src/limits/reexported.ts -> sessions",
+        "packages/db/src/limits/relational.ts -> agents",
+        "packages/db/src/limits/star.ts -> sessions",
+      ],
+    });
+  });
+
+  test("M5 reads sql.raw, sql.identifier and plain templates by the names literals and consts give, and counts a table name it cannot read as unknown, in the owner folder too", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/limits/raw-const.ts": [
+        'const T = "sessions";',
+        "await db.execute(sql.raw(`delete from ${T}`));",
+      ].join("\n"),
+      "packages/db/src/limits/raw-dynamic.ts":
+        "export const fill = (name: string) => db.execute(sql.raw(`insert into ${name} (id) values (1)`));",
+      "packages/db/src/limits/identifier.ts": [
+        'const T = "sessions";',
+        "await db.execute(sql`DELETE FROM ${sql.identifier(T)}`);",
+        "export const peek = (name: string) => db.execute(sql`SELECT * FROM ${sql.identifier(name)}`);",
+      ].join("\n"),
+      "packages/db/src/limits/plain.ts": [
+        "const query = `SELECT id FROM agents WHERE id = ${id}`;",
+        "await client.query(query);",
+      ].join("\n"),
+      // The shape of conversations/turn-sources.ts: a literal list walked.
+      "packages/db/src/limits/walked.ts": [
+        'for (const table of ["sessions", "agents"] as const) {',
+        "  const t = sql.raw(table);",
+        "  await tx.execute(sql`SELECT id FROM ${t} WHERE ${sql.raw(`${table}.id`)} = 1 FOR UPDATE`);",
+        "}",
+      ].join("\n"),
+      // A raw fragment that only names a column, and FROM that takes a value.
+      "packages/db/src/limits/columns.ts": [
+        "const a = sql.raw(alias);",
+        "await db.execute(sql`SELECT 1 FROM agents WHERE ${a}.id IS DISTINCT FROM ${v} AND extract(epoch FROM ${at}) > 0`);",
+      ].join("\n"),
+      "packages/db/src/limits/opaque.ts": "await db.execute(sql.raw(build()));",
+      "packages/db/src/sql-text.ts": [
+        "const text = sql.raw(values.join());",
+        "const named = sql.raw(alias);",
+        "await db.execute(text);",
+        "await db.execute(sql`SELECT ${named}.id FROM agents ${named}`);",
+      ].join("\n"),
+      "packages/db/src/sessions/rows.ts":
+        "export const wipe = (t: unknown) => db.execute(sql`DELETE FROM ${t}`);",
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/identifier.ts -> sessions",
+        "packages/db/src/limits/raw-const.ts -> sessions",
+        `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
+        "packages/db/src/limits/walked.ts -> agents",
+        "packages/db/src/limits/walked.ts -> sessions",
+        `packages/db/src/sessions/rows.ts -> ${unknownTable}`,
+      ],
+      reads: [
+        "packages/db/src/limits/columns.ts -> agents",
+        `packages/db/src/limits/identifier.ts -> ${unknownTable}`,
+        "packages/db/src/limits/identifier.ts -> sessions",
+        `packages/db/src/limits/opaque.ts -> ${unknownTable}`,
+        "packages/db/src/limits/plain.ts -> agents",
+        "packages/db/src/limits/raw-const.ts -> sessions",
+        `packages/db/src/limits/raw-dynamic.ts -> ${unknownTable}`,
+        "packages/db/src/limits/walked.ts -> agents",
+        "packages/db/src/limits/walked.ts -> sessions",
+        `packages/db/src/sessions/rows.ts -> ${unknownTable}`,
+        `packages/db/src/sql-text.ts -> ${unknownTable}`,
+        "packages/db/src/sql-text.ts -> agents",
       ],
     });
   });

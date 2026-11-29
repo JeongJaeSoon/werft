@@ -4,7 +4,8 @@ import type { TableTouches } from "./table-owners.ts";
  * The tables files outside their owner folder (docs/architecture/table-owners.md)
  * touch today, as "<file> -> <table>". M5 in tests/module-map.test.ts fails on
  * a pair that is not here and on a line here the code no longer needs: the
- * lists only shrink. `reads` holds every pair, writes included.
+ * lists only shrink. `reads` holds every pair, writes included. A pair with
+ * "(unknown table)" is SQL whose table name M5 cannot read in that file.
  */
 export const tableTouchBaseline: TableTouches = {
   writes: [
@@ -16,6 +17,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/agent-ownership.ts -> agents",
     "packages/db/src/access-control/api-keys.ts -> receipts",
     "packages/db/src/access-control/auth-attempts.ts -> receipts",
+    "packages/db/src/access-control/authz-decisions.ts -> (unknown table)",
     "packages/db/src/access-control/credential-bindings.ts -> receipts",
     "packages/db/src/access-control/env-variables.ts -> receipts",
     "packages/db/src/access-control/env-variables.ts -> sessions",
@@ -67,6 +69,8 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/conversations/session-parents.ts -> sessions",
     "packages/db/src/conversations/standalone-tasks.ts -> sessions",
     "packages/db/src/conversations/turn-sources.ts -> sessions",
+    "packages/db/src/conversations/turn-sources.ts -> slack_outbox",
+    "packages/db/src/conversations/turn-sources.ts -> turns",
     "packages/db/src/github/agent-github.ts -> agents",
     "packages/db/src/github/agent-github.ts -> receipts",
     "packages/db/src/github/catalog-repositories.ts -> receipts",
@@ -135,6 +139,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/surface/slack-inbound-events.ts -> conversation_topics",
     "packages/db/src/surface/slack-input-holds.ts -> conversation_inputs",
     "packages/db/src/surface/slack-outbox.ts -> conversation_inputs",
+    "packages/db/src/surface/slack-source-marks.ts -> (unknown table)",
     "packages/db/src/usage/agent-usage.ts -> agent_usage",
     "packages/db/src/usage/agent-usage.ts -> agents",
   ],
@@ -167,8 +172,10 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/agent-ownership.ts -> agents",
     "packages/db/src/access-control/api-keys.ts -> agents",
     "packages/db/src/access-control/api-keys.ts -> receipts",
+    "packages/db/src/access-control/audit-events.ts -> (unknown table)",
     "packages/db/src/access-control/audit-events.ts -> receipts",
     "packages/db/src/access-control/auth-attempts.ts -> receipts",
+    "packages/db/src/access-control/authz-decisions.ts -> (unknown table)",
     "packages/db/src/access-control/authz-decisions.ts -> tool_call_audits",
     "packages/db/src/access-control/credential-bindings.ts -> agent_releases",
     "packages/db/src/access-control/credential-bindings.ts -> agent_versions",
@@ -195,6 +202,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/members.ts -> sessions",
     "packages/db/src/access-control/model-cut-notices.ts -> agents",
     "packages/db/src/access-control/model-cut-notices.ts -> slack_outbox",
+    "packages/db/src/access-control/release-card-refs.ts -> retired_catalog_mcp",
     "packages/db/src/access-control/requester-locks.ts -> agent_releases",
     "packages/db/src/access-control/requester-locks.ts -> agents",
     "packages/db/src/access-control/requester-locks.ts -> session_shares",
@@ -307,6 +315,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/conversations/conversation-turn-list.ts -> conversation_calls",
     "packages/db/src/conversations/conversation-turn-list.ts -> session_links",
     "packages/db/src/conversations/conversation-turn-queue.ts -> conversation_turn_queue",
+    "packages/db/src/conversations/deleted-sources.ts -> (unknown table)",
     "packages/db/src/conversations/deleted-sources.ts -> deleted_sources",
     "packages/db/src/conversations/deleted-sources.ts -> edited_sources",
     "packages/db/src/conversations/deleted-sources.ts -> sessions",
@@ -479,6 +488,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/installation-settings.ts -> push_requests",
     "packages/db/src/sessions/installation-settings.ts -> workspaces",
     "packages/db/src/sessions/parked-group.ts -> push_intents",
+    "packages/db/src/sessions/postgres-unit-of-work.ts -> (unknown table)",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agent_releases",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agent_versions",
     "packages/db/src/sessions/postgres-unit-of-work.ts -> agents",
@@ -501,6 +511,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/session-attribution.ts -> github_apps",
     "packages/db/src/sessions/session-attribution.ts -> linked_accounts",
     "packages/db/src/sessions/session-attribution.ts -> push_intents",
+    "packages/db/src/sessions/session-event-archives.ts -> (unknown table)",
     "packages/db/src/sessions/session-event-archives.ts -> push_intents",
     "packages/db/src/sessions/session-event-archives.ts -> push_requests",
     "packages/db/src/sessions/session-links.ts -> session_links",
@@ -533,6 +544,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/workspace-mcp-egress.ts -> agent_workspace_mcp_servers",
     "packages/db/src/sessions/workspace-mcp-egress.ts -> workspace_mcp_connections",
     "packages/db/src/sessions/workspace-mcp-egress.ts -> workspace_mcp_servers",
+    "packages/db/src/sql-literals.ts -> (unknown table)",
     "packages/db/src/succeeded-receipt.ts -> receipts",
     "packages/db/src/surface/bound-replies.ts -> agents",
     "packages/db/src/surface/bound-replies.ts -> conversation_inputs",
@@ -604,6 +616,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/surface/slack-apps.ts -> workspaces",
     "packages/db/src/surface/slack-channel-members.ts -> agent_identities",
     "packages/db/src/surface/slack-channel-members.ts -> linked_accounts",
+    "packages/db/src/surface/slack-channel-notices.ts -> (unknown table)",
     "packages/db/src/surface/slack-channel-notices.ts -> agent_identities",
     "packages/db/src/surface/slack-channel-notices.ts -> agents",
     "packages/db/src/surface/slack-channel-notices.ts -> conversations",
@@ -633,6 +646,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/surface/slack-outbox.ts -> turns",
     "packages/db/src/surface/slack-outbox.ts -> users",
     "packages/db/src/surface/slack-outbox.ts -> worker_launches",
+    "packages/db/src/surface/slack-source-marks.ts -> (unknown table)",
     "packages/db/src/surface/slack-source-marks.ts -> channel_summary_line_sources",
     "packages/db/src/surface/slack-source-marks.ts -> conversation_engagements",
     "packages/db/src/surface/slack-source-marks.ts -> conversation_inputs",
@@ -658,6 +672,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/usage/metrics-reader.ts -> turns",
     "packages/db/src/usage/metrics-reader.ts -> unassigned_sessions",
     "packages/db/src/usage/metrics-reader.ts -> worker_launches",
+    "packages/db/src/usage/usage-reader.ts -> (unknown table)",
     "packages/db/src/usage/usage-reader.ts -> achievement_categories",
     "packages/db/src/usage/usage-reader.ts -> achievement_judgments",
     "packages/db/src/usage/usage-reader.ts -> achievement_rules",

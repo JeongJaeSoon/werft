@@ -10,6 +10,8 @@ import * as ts from "typescript";
 export const ownersFile = "docs/architecture/table-owners.md";
 export const schemaFile = "packages/db/src/schema.ts";
 const dbSource = "packages/db/src/";
+const dbIndex = `${dbSource}index.ts`;
+const dbPackage = "@werft-ai/db";
 
 /** The id and SQL name of every pgTable schema.ts exports. */
 function schemaTables(source: string): Map<string, string> {
@@ -65,7 +67,11 @@ export function tableOwnerGaps(
     seen.add(table);
     if (!tables.has(table))
       gaps.push(`${table}: in ${ownersFile}, not a table of ${schemaFile}`);
-    if (!folders.has(owner))
+    if (owner === "testing")
+      gaps.push(
+        `${table}: its owner testing holds test helpers; give it a domain folder`,
+      );
+    else if (!folders.has(owner))
       gaps.push(`${table}: its owner ${owner} is no folder of ${dbSource}`);
   }
   for (const table of tables)
@@ -103,88 +109,379 @@ const sqlText =
 const sqlWord =
   /^(?:where|join|inner|left|right|full|cross|natural|on|using|for|group|order|limit|offset|union|except|intersect|window|having|returning|set|and|or|tablesample)$/i;
 const sqlName = String.raw`(?:only\s+)?(?:"?public"?\.)?"?(\w+)"?`;
+// A template span right after one of these words stands where SQL names a
+// table, unless the FROM is one of IS DISTINCT FROM or EXTRACT(field FROM).
+const tablePosition = /\b(?:from|join|into|update|table|only)\s*$/i;
+const valueFrom =
+  /\b(?:distinct|epoch|century|decade|year|quarter|month|week|day|dow|doy|hour|minute|second|milliseconds|microseconds|isodow|isoyear)\s+from\s*$/i;
+
+/**
+ * The table M5 counts a file under when its SQL names a table M5 cannot
+ * read: a template span where a table name stands that is no table and no
+ * literal or const, or sql.raw or sql.identifier, outside a template or a
+ * const, of a value M5 cannot read at all.
+ */
+export const unknownTable = "(unknown table)";
+const unknownWord = "m5_unknown_table";
+// Past this many spellings of one SQL text M5 stops expanding it.
+const spellings = 64;
+
+type Exports = ReadonlyMap<string, string>;
+
+/** What one file's names stand for. */
+type Scope = {
+  source: ts.SourceFile;
+  /** Local names of tables, by SQL name. */
+  bound: Map<string, string>;
+  /** Local names of modules (namespace or dynamic import) with tables. */
+  spaces: Map<string, Exports>;
+  consts: Map<string, ts.Expression>;
+  /** for-of variables and the list they walk. */
+  loops: Map<string, ts.Expression>;
+};
+
+/** The db file an import specifier names, or undefined outside packages/db/src. */
+function moduleFile(
+  from: string,
+  specifier: string,
+  files: Record<string, string>,
+): string | undefined {
+  const base = specifier.startsWith(".")
+    ? posix.join(posix.dirname(from), specifier)
+    : specifier === dbPackage
+      ? dbIndex
+      : specifier.startsWith(`${dbPackage}/`)
+        ? `${dbSource}${specifier.slice(dbPackage.length + 1)}`
+        : undefined;
+  if (base === undefined) return undefined;
+  const stem = base.replace(/\.js$/, ".ts");
+  return [stem, `${stem}.ts`, `${stem}/index.ts`].find(
+    (file) => file === schemaFile || file === dbIndex || file in files,
+  );
+}
+
+function unwrap(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAwaitExpression(node)
+    ? unwrap(node.expression)
+    : node;
+}
+
+/** The specifier of `import("x")`, awaited or not. */
+function dynamicImport(node: ts.Expression): string | undefined {
+  const call = unwrap(node);
+  return ts.isCallExpression(call) &&
+    call.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    call.arguments[0] &&
+    ts.isStringLiteralLike(call.arguments[0])
+    ? call.arguments[0].text
+    : undefined;
+}
+
+function product(parts: ReadonlyArray<readonly string[]>): string[] {
+  let texts = [""];
+  for (const part of parts)
+    texts = texts
+      .flatMap((text) => part.map((next) => text + next))
+      .slice(0, spellings);
+  return texts;
+}
+
+/**
+ * The scope of every file in `files`: its tables come from schema.ts,
+ * from db/src/index.ts (both give every table), and from the files that
+ * export or re-export one, imported by path, by the @werft-ai/db package
+ * name or with a dynamic import.
+ */
+function fileScopes(
+  files: Record<string, string>,
+  tables: Map<string, string>,
+): (file: string) => Scope {
+  const scopes = new Map<string, Scope>();
+  const exported = new Map<string, Map<string, string>>();
+  const moduleTables = (from: string, specifier: string) => {
+    const target = moduleFile(from, specifier, files);
+    if (target === schemaFile || target === dbIndex) return tables;
+    return target === undefined ? undefined : exportsOf(target);
+  };
+  const exportsOf = (file: string): Exports => {
+    const known = exported.get(file);
+    if (known) return known;
+    const out = new Map<string, string>();
+    exported.set(file, out);
+    const scope = scopeOf(file);
+    for (const statement of scope.source.statements) {
+      if (ts.isExportDeclaration(statement)) {
+        const specifier = statement.moduleSpecifier;
+        const from =
+          specifier && ts.isStringLiteral(specifier)
+            ? moduleTables(file, specifier.text)
+            : undefined;
+        const clause = statement.exportClause;
+        if (!clause)
+          for (const [name, table] of from ?? []) out.set(name, table);
+        else if (ts.isNamedExports(clause))
+          for (const element of clause.elements) {
+            const local = (element.propertyName ?? element.name).text;
+            const table = specifier
+              ? from?.get(local)
+              : (scope.bound.get(local) ??
+                tableIn(scope, scope.consts.get(local)));
+            if (table) out.set(element.name.text, table);
+          }
+      } else if (
+        ts.isVariableStatement(statement) &&
+        statement.modifiers?.some(
+          (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+        )
+      )
+        for (const { name, initializer } of statement.declarationList
+          .declarations) {
+          const table = tableIn(scope, initializer);
+          if (ts.isIdentifier(name) && table) out.set(name.text, table);
+        }
+    }
+    return out;
+  };
+  const scopeOf = (file: string): Scope => {
+    const known = scopes.get(file);
+    if (known) return known;
+    const scope: Scope = {
+      source: ts.createSourceFile(
+        file,
+        files[file] ?? "",
+        ts.ScriptTarget.Latest,
+        true,
+      ),
+      bound: new Map(),
+      spaces: new Map(),
+      consts: new Map(),
+      loops: new Map(),
+    };
+    scopes.set(file, scope);
+    const bind = (name: ts.BindingName, from: Exports) => {
+      if (ts.isIdentifier(name)) scope.spaces.set(name.text, from);
+      else if (ts.isObjectBindingPattern(name))
+        for (const element of name.elements) {
+          const key = element.propertyName ?? element.name;
+          const table =
+            ts.isIdentifier(key) || ts.isStringLiteral(key)
+              ? from.get(key.text)
+              : undefined;
+          if (table && ts.isIdentifier(element.name))
+            scope.bound.set(element.name.text, table);
+        }
+    };
+    for (const statement of scope.source.statements) {
+      if (
+        !ts.isImportDeclaration(statement) ||
+        !ts.isStringLiteral(statement.moduleSpecifier)
+      )
+        continue;
+      const from = moduleTables(file, statement.moduleSpecifier.text);
+      const bindings = statement.importClause?.namedBindings;
+      if (!from || !bindings) continue;
+      if (ts.isNamespaceImport(bindings)) bind(bindings.name, from);
+      else
+        for (const element of bindings.elements) {
+          const table = from.get((element.propertyName ?? element.name).text);
+          if (table) scope.bound.set(element.name.text, table);
+        }
+    }
+    const collect = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && node.initializer) {
+        const specifier = dynamicImport(node.initializer);
+        const from =
+          specifier === undefined ? undefined : moduleTables(file, specifier);
+        if (from) bind(node.name, from);
+        else if (ts.isIdentifier(node.name))
+          scope.consts.set(node.name.text, node.initializer);
+      }
+      if (
+        ts.isForOfStatement(node) &&
+        ts.isVariableDeclarationList(node.initializer)
+      )
+        for (const { name } of node.initializer.declarations)
+          if (ts.isIdentifier(name))
+            scope.loops.set(name.text, node.expression);
+      ts.forEachChild(node, collect);
+    };
+    collect(scope.source);
+    return scope;
+  };
+  return scopeOf;
+}
+
+/** The SQL name of the table an expression stands for, if one. */
+function tableIn(
+  scope: Scope,
+  node: ts.Expression | undefined,
+  depth = 0,
+): string | undefined {
+  if (!node || depth > 8) return undefined;
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  )
+    return tableIn(scope, node.expression, depth + 1);
+  if (ts.isIdentifier(node))
+    return (
+      scope.bound.get(node.text) ??
+      tableIn(scope, scope.consts.get(node.text), depth + 1)
+    );
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression))
+    return scope.spaces.get(node.expression.text)?.get(node.name.text);
+  if (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === "alias"
+  )
+    return tableIn(scope, node.arguments[0], depth + 1);
+  return undefined;
+}
+
+/**
+ * Every string an expression can be, when literals, consts, a for-of over a
+ * literal list, + and ?: give them all; undefined when one part is unknown.
+ * A column's `.name` is a string that names no table.
+ */
+function stringsIn(
+  scope: Scope,
+  node: ts.Expression | undefined,
+  depth = 0,
+): string[] | undefined {
+  if (!node || depth > 8) return undefined;
+  const next = (child: ts.Expression | undefined) =>
+    stringsIn(scope, child, depth + 1);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    return [node.text];
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  )
+    return next(node.expression);
+  if (ts.isIdentifier(node)) {
+    const walked = scope.loops.get(node.text);
+    if (!walked) return next(scope.consts.get(node.text));
+    let list = unwrap(walked);
+    if (ts.isIdentifier(list)) {
+      const initializer = scope.consts.get(list.text);
+      list = initializer ? unwrap(initializer) : list;
+    }
+    if (!ts.isArrayLiteralExpression(list)) return undefined;
+    const each = list.elements.map((element) => next(element));
+    return each.every((strings) => strings !== undefined)
+      ? each.flat()
+      : undefined;
+  }
+  if (ts.isConditionalExpression(node)) {
+    const [yes, no] = [next(node.whenTrue), next(node.whenFalse)];
+    return yes && no ? [...yes, ...no] : undefined;
+  }
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.PlusToken
+  ) {
+    const [left, right] = [next(node.left), next(node.right)];
+    return left && right ? product([left, right]) : undefined;
+  }
+  if (ts.isTemplateExpression(node)) {
+    const parts: string[][] = [[node.head.text]];
+    for (const span of node.templateSpans) {
+      const strings = next(span.expression);
+      if (!strings) return undefined;
+      parts.push(strings, [span.literal.text]);
+    }
+    return product(parts);
+  }
+  if (
+    ts.isPropertyAccessExpression(node) &&
+    node.name.text === "name" &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    tableIn(scope, node.expression.expression)
+  )
+    return [""];
+  return undefined;
+}
+
+/** The argument of sql.raw(x) or sql.identifier(x), through consts. */
+function rawArgument(
+  scope: Scope,
+  node: ts.Expression,
+  depth = 0,
+): ts.Expression | undefined {
+  if (depth > 8) return undefined;
+  const inner = unwrap(node);
+  if (ts.isIdentifier(inner)) {
+    const initializer = scope.consts.get(inner.text);
+    return initializer ? rawArgument(scope, initializer, depth + 1) : undefined;
+  }
+  return isRawCall(inner) ? (inner.arguments[0] ?? inner) : undefined;
+}
+
+/** Whether a call calls an arrow function of this file whose body is a template. */
+function returnsTemplate(scope: Scope, node: ts.Expression): boolean {
+  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression))
+    return false;
+  const callee = scope.consts.get(node.expression.text);
+  return (
+    callee !== undefined &&
+    ts.isArrowFunction(callee) &&
+    ts.isTemplateLiteral(unwrap(callee.body as ts.Expression))
+  );
+}
+
+function isRawCall(node: ts.Node): node is ts.CallExpression {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    ts.isIdentifier(node.expression.expression) &&
+    node.expression.expression.text === "sql" &&
+    (node.expression.name.text === "raw" ||
+      node.expression.name.text === "identifier")
+  );
+}
 
 /**
  * The tables one file touches, true for a write: insert, update or delete
  * of a table, and a FOR UPDATE or FOR NO KEY UPDATE lock on the tables its
- * query reads (or the ones `of` names). Tables come from schema.ts imports,
- * named or namespace, and the consts and alias() calls made of them. SQL text,
- * in a sql template or a string that reads as SQL, writes the table after
- * INSERT INTO, UPDATE or DELETE FROM and the ones it locks; every other table
- * name in it, and every other use of a table, is a read.
+ * query reads (or the ones `of` names). Tables come from the file's scope,
+ * named, namespace or dynamic imports and the consts and alias() calls made
+ * of them, and `db.query.<table>`. SQL text, in a sql template, a plain
+ * template or a string that reads as SQL, or given to sql.raw or
+ * sql.identifier, writes the table after INSERT INTO, UPDATE or DELETE FROM
+ * and the ones it locks; every other table name in it, and every other use
+ * of a table, is a read. A name M5 cannot read counts as unknownTable.
  */
 function fileTableTouches(
-  file: string,
-  text: string,
+  scope: Scope,
   tables: Map<string, string>,
 ): Map<string, boolean> {
+  const { source } = scope;
   const names = new Set(tables.values());
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const bound = new Map<string, string>();
-  const spaces = new Set<string>();
-  const consts = new Map<string, ts.Expression>();
   const touched = new Map<string, boolean>();
   const touch = (table: string, write: boolean) =>
     touched.set(table, write || touched.get(table) === true);
-  for (const statement of source.statements) {
+  const tableOf = (node: ts.Expression | undefined) => tableIn(scope, node);
+  // Names used other than as a template span or where they are declared.
+  const looseNames = new Set<string>();
+  const loose = (node: ts.Node) => {
     if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      !statement.moduleSpecifier.text.startsWith(".")
+      ts.isIdentifier(node) &&
+      !ts.isTemplateSpan(node.parent) &&
+      !(ts.isVariableDeclaration(node.parent) && node.parent.name === node)
     )
-      continue;
-    const target = posix.join(
-      posix.dirname(file),
-      statement.moduleSpecifier.text,
-    );
-    if (target !== schemaFile && target !== `${dbSource}index.ts`) continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings))
-      spaces.add(bindings.name.text);
-    if (bindings && ts.isNamedImports(bindings))
-      for (const element of bindings.elements) {
-        const table = tables.get((element.propertyName ?? element.name).text);
-        if (table) bound.set(element.name.text, table);
-      }
-  }
-  const collect = (node: ts.Node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer
-    )
-      consts.set(node.name.text, node.initializer);
-    ts.forEachChild(node, collect);
+      looseNames.add(node.text);
+    ts.forEachChild(node, loose);
   };
-  collect(source);
-  const tableOf = (
-    node: ts.Expression | undefined,
-    depth = 0,
-  ): string | undefined => {
-    if (!node || depth > 8) return undefined;
-    if (
-      ts.isParenthesizedExpression(node) ||
-      ts.isAsExpression(node) ||
-      ts.isSatisfiesExpression(node) ||
-      ts.isNonNullExpression(node)
-    )
-      return tableOf(node.expression, depth + 1);
-    if (ts.isIdentifier(node))
-      return bound.get(node.text) ?? tableOf(consts.get(node.text), depth + 1);
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      spaces.has(node.expression.text)
-    )
-      return tables.get(node.name.text);
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "alias"
-    )
-      return tableOf(node.arguments[0], depth + 1);
-    return undefined;
-  };
+  loose(source);
   const queried = (node: ts.Expression, into: string[], depth = 0) => {
     if (depth > 40) return;
     if (
@@ -194,7 +491,7 @@ function fileTableTouches(
     )
       queried(node.expression, into, depth + 1);
     else if (ts.isIdentifier(node)) {
-      const initializer = consts.get(node.text);
+      const initializer = scope.consts.get(node.text);
       if (initializer) queried(initializer, into, depth + 1);
     } else if (
       ts.isCallExpression(node) &&
@@ -251,6 +548,37 @@ function fileTableTouches(
     }
     for (const [word] of sql.matchAll(/\w+/g))
       if (names.has(word)) touch(word, writes.has(word));
+      else if (word === unknownWord) touch(unknownTable, writes.has(word));
+  };
+  // Every spelling of a template: a span is the table it stands for; in a
+  // sql template a sql.raw or sql.identifier span is its text, any other
+  // span a bound value; in a plain template a span is the strings it can
+  // be. A span M5 cannot read where a table name stands is unknownWord;
+  // elsewhere it can only name a column or a value.
+  const templateTexts = (template: ts.TemplateLiteral, tagged: boolean) => {
+    if (ts.isNoSubstitutionTemplateLiteral(template)) return [template.text];
+    const parts: string[][] = [[template.head.text]];
+    let before = template.head.text;
+    for (const span of template.templateSpans) {
+      const table = tableOf(span.expression);
+      const raw = tagged ? rawArgument(scope, span.expression) : undefined;
+      const strings = table
+        ? [table]
+        : tagged
+          ? raw && stringsIn(scope, raw)
+          : stringsIn(scope, span.expression);
+      parts.push(
+        (
+          strings ??
+          (tablePosition.test(before) && !valueFrom.test(before)
+            ? [unknownWord]
+            : ["?"])
+        ).map((text) => ` ${text} `),
+        [span.literal.text],
+      );
+      before = span.literal.text;
+    }
+    return product(parts);
   };
   const visit = (node: ts.Node) => {
     if (
@@ -290,43 +618,64 @@ function fileTableTouches(
         for (const table of locked) touch(table, true);
       }
     }
+    // A sql.raw or sql.identifier span counts where its template uses it,
+    // and so does a const of one only templates use; a template argument is
+    // read as one, and a call of a function of this file that returns a
+    // template is read where the template stands.
+    const argument = isRawCall(node) ? node.arguments[0] : undefined;
+    if (argument) {
+      const strings = stringsIn(scope, argument);
+      const parent = node.parent;
+      if (strings) for (const text of strings) readSql(text);
+      else if (
+        !ts.isTemplateSpan(parent) &&
+        !(
+          ts.isVariableDeclaration(parent) &&
+          ts.isIdentifier(parent.name) &&
+          !looseNames.has(parent.name.text)
+        ) &&
+        !ts.isTemplateExpression(unwrap(argument)) &&
+        !returnsTemplate(scope, unwrap(argument))
+      )
+        touch(unknownTable, false);
+    }
     if (
       ts.isTaggedTemplateExpression(node) &&
       node.tag.getText(source) === "sql"
-    ) {
-      const template = node.template;
-      readSql(
-        ts.isNoSubstitutionTemplateLiteral(template)
-          ? template.text
-          : template.head.text +
-              template.templateSpans
-                .map(
-                  (span) =>
-                    ` ${tableOf(span.expression) ?? "?"} ${span.literal.text}`,
-                )
-                .join(""),
-      );
-    } else if (
+    )
+      for (const text of templateTexts(node.template, true)) readSql(text);
+    else if (
+      ts.isTemplateExpression(node) &&
+      !ts.isTaggedTemplateExpression(node.parent) &&
+      sqlText.test(
+        node.head.text +
+          node.templateSpans.map((span) => ` ? ${span.literal.text}`).join(""),
+      )
+    )
+      for (const text of templateTexts(node, false)) readSql(text);
+    else if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
       sqlText.test(node.text)
     )
       readSql(node.text);
     if (ts.isIdentifier(node)) {
-      const table = bound.get(node.text);
+      const table = scope.bound.get(node.text);
       const parent = node.parent;
       const named =
         ts.isImportSpecifier(parent) ||
+        ts.isExportSpecifier(parent) ||
         ((ts.isPropertyAccessExpression(parent) ||
           ts.isPropertyAssignment(parent)) &&
           parent.name === node);
       if (table && !named) touch(table, false);
     }
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      spaces.has(node.expression.text)
-    ) {
-      const table = tables.get(node.name.text);
+    if (ts.isPropertyAccessExpression(node)) {
+      const base = node.expression;
+      const table = ts.isIdentifier(base)
+        ? scope.spaces.get(base.text)?.get(node.name.text)
+        : ts.isPropertyAccessExpression(base) && base.name.text === "query"
+          ? tables.get(node.name.text)
+          : undefined;
       if (table) touch(table, false);
     }
     ts.forEachChild(node, visit);
@@ -377,7 +726,8 @@ export type TableTouches = {
  * "<file> -> <table>" for every table a file outside its owner folder
  * touches: `writes` the ones it writes, `reads` all of them, writes
  * included, so a write that becomes a read leaves `reads` as it was.
- * A file directly under packages/db/src owns nothing.
+ * A file directly under packages/db/src owns nothing, and no folder owns
+ * unknownTable.
  */
 export function nonOwnerTouches(
   files: Record<string, string>,
@@ -388,12 +738,13 @@ export function nonOwnerTouches(
   const owners = new Map(tableOwners(markdown));
   const writes: string[] = [];
   const reads: string[] = [];
-  for (const [file, text] of Object.entries(files)) {
+  const scopeOf = fileScopes(files, tables);
+  for (const file of Object.keys(files)) {
     if (!isDbProductFile(file)) continue;
     const parts = file.slice(dbSource.length).split("/");
     const folder = parts.length > 1 ? parts[0] : undefined;
-    for (const [table, write] of fileTableTouches(file, text, tables)) {
-      if (owners.get(table) === folder) continue;
+    for (const [table, write] of fileTableTouches(scopeOf(file), tables)) {
+      if (table !== unknownTable && owners.get(table) === folder) continue;
       reads.push(`${file} -> ${table}`);
       if (write) writes.push(`${file} -> ${table}`);
     }
@@ -413,7 +764,14 @@ export function tableTouchProblems(
     const before = new Set(listed[kind]);
     for (const pair of now) {
       if (before.has(pair)) continue;
-      const owner = owners.get(pair.split(" -> ")[1] ?? "");
+      const table = pair.split(" -> ")[1] ?? "";
+      const owner = owners.get(table);
+      if (table === unknownTable) {
+        problems.push(
+          `${pair}: ${kind === "writes" ? "writes" : "reads"} through SQL whose table M5 cannot read (sql.raw or sql.identifier of a value no literal or const gives, or a span where a table name stands); name the table in the SQL, a const or a literal list`,
+        );
+        continue;
+      }
       problems.push(
         `${pair}: ${kind === "writes" ? "writes" : "reads"} a table outside its owner folder; call an entrance function in ${dbSource}${owner}/index.ts (add one if there is none)${kind === "writes" ? " or move the write there" : ""}`,
       );

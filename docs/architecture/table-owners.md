@@ -5,6 +5,7 @@
 - 표에 쓰는 것(insert, update, delete, `FOR UPDATE`·`FOR NO KEY UPDATE` 잠금)은 주인 폴더만 합니다.
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
 - `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞추고, 주인이 아닌 폴더의 쓰기와 읽기를 찾습니다. 지금 있는 것은 `tests/table-owners.baseline.ts`에 적혀 있고, 그 목록은 줄어들기만 합니다.
+- M5가 표 이름을 읽지 못하는 SQL은 `(unknown table)` 쌍으로 셉니다. 표 이름이 설 자리(FROM, JOIN, INTO, UPDATE 뒤)에 인자나 함수가 돌려준 값이 오는 경우, 그리고 읽을 수 없는 값을 `sql.raw`·`sql.identifier`에 넘겨 그대로 SQL로 쓰는 경우입니다. 이 쌍은 주인 폴더 안에서도 세고, baseline에 올라 줄어들기만 합니다. 표 이름을 SQL 글자, 문자열 상수, 리터럴 배열(`for (const table of ["turns", "slack_outbox"])`) 가운데 하나로 쓰면 M5가 그 표로 셉니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
@@ -181,3 +182,15 @@
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 <!-- table-owners:end -->
+
+## 알려진 빈틈
+
+M5가 따라가는 길은 다음과 같습니다. `schema.ts`와 `packages/db/src/index.ts`, 다른 파일을 거친 재수출(`export { x as y } from`, `export *`, import 뒤 `export { x }`, `export const`), `@werft-ai/db` 패키지 경로, 정적 지정자의 동적 import(`await import("…")`를 변수나 구조 분해로 받는 꼴), `db.query.<표>`입니다. 다음은 따라가지 못합니다.
+
+- 표를 인자로 받는 도우미 안의 drizzle 호출(`insert(t)`)은 세지 않습니다. 같은 인자를 SQL 템플릿의 표 자리에 넣으면 `(unknown table)`로 셉니다.
+- `MERGE INTO`, `TRUNCATE`, `LOCK TABLE`은 읽기로만 셉니다.
+- 함수가 돌려준 질의에 건 잠금(`candidates(tx).for("update")`)은 쓰기로 세지 않습니다.
+- 동사가 템플릿 span에서 오는 SQL(`${verb} INTO turns`)은 읽기로 셉니다.
+- `export * as ns from`, `.then((m) => …)`로 받는 동적 import, 지정자가 리터럴이 아닌 동적 import는 따라가지 않습니다.
+- 이름은 파일 안에서 범위를 가리지 않고 풉니다. 같은 이름의 상수가 둘이면 뒤의 것을 씁니다.
+- 한 SQL을 펼친 경우가 64개를 넘으면 앞의 64개만 읽습니다.
