@@ -3,6 +3,7 @@ import {
   agentDeleted,
   backfillWebInputTurns,
   budgetChoiceOfCall,
+  COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeAgentlessSessions,
   closeLostCheckpointNotices,
@@ -333,6 +334,7 @@ import {
   componentHostNames,
   createInstallationHosts,
   installationHostNames,
+  proxyAddressesEndpoint,
   reportingHostNames,
 } from "./installation-hosts.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
@@ -352,6 +354,7 @@ import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
+import { createProxyAddressReader } from "./proxy-addresses.ts";
 import { createSlackEventsLimiter } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
@@ -1096,6 +1099,11 @@ const envVariableService = createEnvVariableService({
   store: createPostgresEnvVariableStore(db),
 });
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
+// The egress proxy's authorizer, on a port of its own that no
+// worker allowlist names. Read before anything listens, so a half-set pair
+// stops the process instead of starting an API whose workers cannot reach
+// their provider.
+const egressAuthorizer = egressAuthorizerConfigFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
 const componentHosts = componentHostNames(process.env);
@@ -1115,11 +1123,19 @@ if (componentHosts !== null && reportingHosts === null) {
     {},
   );
 }
-// Held off for as long as a name's answer is remembered: a process that
-// stopped reporting may still hold its addresses. Counted as the process
-// running now for much less: a row left by one that is gone says nothing of
-// the one now at its address. Four reports fit in it.
-const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
+// Where each egress proxy process is asked for its own addresses, under the
+// authorizer's bearer. With no place to ask, or no bearer to ask under, the
+// API starts, warns and opens nothing private.
+const proxyAddresses = proxyAddressesEndpoint(process.env, reportingHosts);
+if (
+  reportingHosts !== null &&
+  (proxyAddresses === null || egressAuthorizer === null)
+) {
+  logger.warn(
+    "INSTALLATION_PROXY_ADDRESSES_URL or the egress authorizer is not set: nothing private is registered or granted; compose and the chart set both",
+    {},
+  );
+}
 // Off the pool requests are served from: a request reads the reports while
 // it holds a connection of that pool (an MCP token is refreshed inside a
 // transaction), and on that pool ten of those would wait on one another.
@@ -1152,6 +1168,21 @@ const installationHosts = createInstallationHosts({
   reporting: reportingHosts,
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  proxies:
+    proxyAddresses === null || egressAuthorizer === null
+      ? null
+      : {
+          host: proxyAddresses.host,
+          ask: createProxyAddressReader({
+            port: proxyAddresses.port,
+            token: egressAuthorizer.token,
+            unsaid: (reason) =>
+              logger.warn(
+                "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
+                { reason },
+              ),
+          }),
+        },
   unreported: (host) =>
     logger.warn(
       "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
@@ -1673,11 +1704,6 @@ if (titleEgressUrl === null) {
     {},
   );
 }
-// The egress proxy's authorizer, on a port of its own that no
-// worker allowlist names. Read before anything listens, so a half-set pair
-// stops the process instead of starting an API whose workers cannot reach
-// their provider.
-const egressAuthorizer = egressAuthorizerConfigFromEnv(process.env);
 const githubMcpGrantKey =
   egressAuthorizer === null ? null : githubMcpGrantKeyOf(egressAuthorizer);
 // The built-in `werft` MCP server every session has: what it serves is its
@@ -2404,6 +2430,9 @@ if (ingestListener !== undefined) {
 // Pools close last: requests still draining hold their clients until then.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
+    // Said before the drain, not after it: a replica killed while it drains
+    // would leave a row that stands for whatever takes its address.
+    void addressReports.stop();
     void shutdown.run(
       signal,
       // The authorizer drains with the API: a proxy exchange mid-regrant
@@ -2456,7 +2485,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
         {
           name: "address-pool",
           close: async () => {
-            addressReports.stop();
+            await addressReports.stop();
             await addressPool.end();
           },
         },

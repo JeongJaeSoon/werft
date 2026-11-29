@@ -5,8 +5,10 @@ const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
 const WORKER_TOKEN = "worker-attempt-token";
 
 const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
+// Newest first, and waited for: a reporter's last word goes to its own
+// authorizer before that closes, never to the next test's on the same port.
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 function freePort(): number {
@@ -85,4 +87,63 @@ test("an upstream on the credential lists alone is reached by its route and refu
   );
   expect(routed.status).toBe(200);
   expect(await routed.json()).toEqual({ id: "msg_1" });
+});
+
+test("stopped, the proxy says so to the authorizer while it still answers, and until then says its own addresses when asked", async () => {
+  const forwardPort = freePort();
+  const credentialPort = freePort();
+  const said: { stopped?: true; answering: boolean }[] = [];
+  const authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname !== "/component-addresses")
+        return new Response("unknown", { status: 401 });
+      const body = (await request.json()) as { stopped?: true };
+      // Is the credential listener still there as this report lands?
+      const answering = await fetch(
+        `http://127.0.0.1:${credentialPort}/healthz`,
+      ).then(
+        (response) => response.ok,
+        () => false,
+      );
+      said.push({
+        ...(body.stopped === true ? { stopped: true as const } : {}),
+        answering,
+      });
+      return new Response(null, { status: 204 });
+    },
+  });
+  cleanups.push(() => authorizer.stop(true));
+  const server = await main({
+    // The gateway's place on the forward list; nothing listens there.
+    EGRESS_PRIVATE_ALLOWLIST: `127.0.0.1:${freePort()}`,
+    EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
+    EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+    EGRESS_CREDENTIAL_PORT: String(credentialPort),
+    EGRESS_PROXY_HOST: "127.0.0.1",
+    EGRESS_PROXY_PORT: String(forwardPort),
+    LOG_LEVEL: "error",
+  });
+  cleanups.push(() => server.stop());
+  const deadline = Date.now() + 3_000;
+  while (said.length === 0) {
+    if (Date.now() > deadline) throw new Error("no report in 3s");
+    await Bun.sleep(5);
+  }
+
+  const own = await fetch(`http://127.0.0.1:${credentialPort}/own-addresses`, {
+    headers: { authorization: `Bearer ${AUTHORIZER_TOKEN}` },
+  });
+  expect(own.status).toBe(200);
+  expect(((await own.json()) as { addresses: string[] }).addresses).toContain(
+    "127.0.0.1",
+  );
+
+  await server.stop();
+  expect(said.at(-1)).toEqual({ stopped: true, answering: true });
+  expect(said.filter((one) => one.stopped === true)).toHaveLength(1);
+  await expect(
+    fetch(`http://127.0.0.1:${credentialPort}/healthz`),
+  ).rejects.toThrow();
 });

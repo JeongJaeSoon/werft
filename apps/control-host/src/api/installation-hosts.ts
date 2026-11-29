@@ -147,6 +147,47 @@ export function reportingHostNames(
   return names.size === 0 ? null : [...names];
 }
 
+/**
+ * Where every egress proxy process says what its own addresses are at that
+ * moment, as the deployment renders it and never from the operator's
+ * values: `http://<name>:<port>`, the name one of `reporting` that answers
+ * with each proxy process (compose's service, the chart's headless Service)
+ * and the port of their credential routes. A report is as old as the
+ * proxy's watch of its interfaces; asked itself, a proxy says the address
+ * it took a moment ago. Unset or empty, nothing says where to ask: null,
+ * and no private upstream is registered or granted. Throws on a value that
+ * is not that, or whose name `reporting` does not hold: one never asked.
+ */
+export function proxyAddressesEndpoint(
+  env: Record<string, string | undefined>,
+  reporting: readonly string[] | null,
+): { host: string; port: number } | null {
+  const value = env.INSTALLATION_PROXY_ADDRESSES_URL?.trim() ?? "";
+  if (value === "") return null;
+  const url = URL.parse(value);
+  if (
+    url === null ||
+    url.protocol !== "http:" ||
+    url.port === "" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new Error(
+      "INSTALLATION_PROXY_ADDRESSES_URL is not http://<name>:<port>",
+    );
+  }
+  const host = url.hostname.toLowerCase();
+  if (reporting?.includes(host) !== true) {
+    throw new Error(
+      "INSTALLATION_PROXY_ADDRESSES_URL names a host INSTALLATION_REPORTING_HOSTS does not",
+    );
+  }
+  return { host, port: Number(url.port) };
+}
+
 /** The resolver's code for a failed question, or null when it gave none. */
 function failureCode(error: unknown): string | null {
   const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -195,6 +236,11 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
  * `reporting` has to answer too, unless it is marked `?`: one that is
  * gone from its name may be running where the name does not show. Null
  * `reporting`, the names cannot be told, and neither can the list.
+ *
+ * `proxies` are asked last, each egress proxy process itself: a report is
+ * as old as the proxy's watch of its interfaces, and an address it took
+ * since is in none. All of what they say is in the list; while one of them
+ * does not say, there is no list.
  */
 export function createInstallationHosts(deps: {
   names: readonly string[];
@@ -210,6 +256,17 @@ export function createInstallationHosts(deps: {
   >;
   /** Told once each time a name answers with an address no report holds. */
   unreported?: (host: string) => void;
+  /**
+   * The name every egress proxy process answers under, one of the names
+   * asked, and what the process at each address it answered says its own
+   * addresses are now; null from `ask` when one of them did not say. Null,
+   * where to ask cannot be told, and neither can the list. Left out, no
+   * proxy is asked.
+   */
+  proxies?: {
+    host: string;
+    ask: (addresses: readonly string[]) => Promise<readonly string[] | null>;
+  } | null;
   interfaces?: () => readonly string[];
   lookup?: Lookup;
   /** A clock that never steps back; what it counts from does not matter. */
@@ -252,6 +309,10 @@ export function createInstallationHosts(deps: {
     if (key === null) throw new Error("A wired host names no host");
     return { key, name: name.replace(/^\[|\]$/g, ""), ...how };
   });
+  const proxies = deps.proxies;
+  if (proxies != null && !absence.has(proxies.host)) {
+    throw new Error("The proxies' name is not one that is asked");
+  }
   const components = deps.components;
   const reporting =
     deps.reporting === undefined || deps.reporting === null
@@ -345,7 +406,9 @@ export function createInstallationHosts(deps: {
 
   /** The list for a call whose first question is `first`. */
   async function list(first: number): Promise<readonly string[] | null> {
-    if (components === null || reporting === null) return null;
+    if (components === null || reporting === null || proxies === null) {
+      return null;
+    }
     // Interfaces that cannot be read are a list that cannot be told.
     const own = (): readonly string[] | null => {
       try {
@@ -415,6 +478,22 @@ export function createInstallationHosts(deps: {
       unreported ||= missing;
     }
     if (unreported) return null;
+    if (proxies !== undefined) {
+      // Every address the name answered since this call began, as above:
+      // each is a proxy process, and each is asked. After everything else,
+      // so what they say is as new as this call can have it.
+      const at = isIP(proxies.host) !== 0 ? [proxies.host] : [];
+      for (const { question, keys } of known.get(proxies.host)?.answers ?? []) {
+        if (question >= first) at.push(...keys);
+      }
+      const said = await proxies.ask([...new Set(at)]).catch(() => null);
+      if (said === null) return null;
+      for (const address of said) {
+        const key = answerKey(address);
+        if (key === null) return null;
+        hosts.add(key);
+      }
+    }
     return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
   }
 

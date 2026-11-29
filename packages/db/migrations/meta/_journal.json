@@ -2227,6 +2227,13 @@
       "when": 1795944844665,
       "tag": "0408_conversation_turn_unknown_price_too",
       "breakpoints": true
+    },
+    {
+      "idx": 411,
+      "version": "7",
+      "when": 1795955525534,
+      "tag": "0411_installation_component_stopped",
+      "breakpoints": true
     }
   ]
 }

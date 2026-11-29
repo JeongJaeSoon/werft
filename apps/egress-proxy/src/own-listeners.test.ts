@@ -401,6 +401,45 @@ describe("the credential listener", () => {
     expect(asked).toEqual([]);
   });
 
+  test("asked under the authorizer's bearer the listener says the addresses this proxy holds at that moment; an MCP client's bearer gets a 401 and the authorizer is not asked", async () => {
+    const asked: string[] = [];
+    const authorizer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        asked.push(new URL(request.url).pathname);
+        return new Response("unknown", { status: 401 });
+      },
+    });
+    cleanups.push(() => authorizer.stop(true));
+    const word = "w".repeat(40);
+    const held = ["172.30.0.6", "127.0.0.1"];
+    const credential = startCredentialProxy({
+      authorizer: { url: `http://127.0.0.1:${authorizer.port}`, token: word },
+      hostname: "127.0.0.1",
+      logger: silent,
+      policy: { allow: [], allowPrivate: [] },
+      port: 0,
+      selfAddresses: () => held,
+    });
+    cleanups.push(() => credential.stop());
+    const ask = (authorization: string) =>
+      fetch(`http://127.0.0.1:${credential.port}/own-addresses`, {
+        headers: { authorization },
+      });
+    // Attached to another network since the start.
+    held.push("10.244.46.3");
+    const answer = await ask(`Bearer ${word}`);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({
+      addresses: ["10.244.46.3", "127.0.0.1", "172.30.0.6"],
+    });
+    const refused = await ask(`Bearer ${"s".repeat(40)}`);
+    expect(refused.status).toBe(401);
+    expect(await refused.text()).not.toContain("10.244.46.3");
+    expect(asked).toEqual([]);
+  });
+
   test("a route asked for with no egress token is a 401, and the authorizer is not asked", async () => {
     const { asked, origin } = listeners();
     for (const path of ["/mcp/github", "/mcp/werft", "/provider/v1/messages"]) {

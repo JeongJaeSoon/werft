@@ -1551,6 +1551,15 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /INSTALLATION_REPORTING_HOSTS must not be set through extraEnv or config\.limits/,
   ]),
   ...[
+    "api.extraEnv.INSTALLATION_PROXY_ADDRESSES_URL=http://elsewhere:3129",
+    "api.extraEnv.INSTALLATION_PROXY_ADDRESSES_URL=",
+    "config.limits.INSTALLATION_PROXY_ADDRESSES_URL=x",
+  ].map((set): [string, string[], RegExp] => [
+    `INSTALLATION_PROXY_ADDRESSES_URL through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
+    ["-f", ciDigests, "--set", set],
+    /INSTALLATION_PROXY_ADDRESSES_URL must not be set through extraEnv or config\.limits/,
+  ]),
+  ...[
     "scheduler.extraEnv.WORKER_IMAGE=reg/worker@sha256:x",
     "scheduler.extraEnv.WORKER_IMAGES=x",
     "api.extraEnv.WORKER_IMAGE_RUNTIME=x",
@@ -2039,6 +2048,55 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
   ) {
     found.push(
       `${label}: INSTALLATION_REPORTING_HOSTS is ${reporting}, not the headless api and egress-proxy Services ${headless.join(",")}`,
+    );
+  }
+  // The API asks every proxy Pod for the addresses it holds at that moment:
+  // at the headless proxy name, which answers with each Pod, on the port
+  // the proxy's credential listener is given. Asked at the load-balanced
+  // Service it would hear one Pod of several.
+  const asks: string | undefined = api?.spec.template.spec.containers[0].env
+    // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+    .find((e: any) => e.name === "INSTALLATION_PROXY_ADDRESSES_URL")?.value;
+  const credentialPort: string | undefined = manifests
+    .find(
+      (m) =>
+        m.kind === "Deployment" &&
+        m.metadata.labels?.["app.kubernetes.io/component"] === "egress-proxy",
+    )
+    ?.spec.template.spec.containers[0].env // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+    .find((e: any) => e.name === "EGRESS_CREDENTIAL_PORT")?.value;
+  const asked = `http://${proxyPods[0]?.metadata.name}:${credentialPort}`;
+  if (credentialPort === undefined || asks !== asked) {
+    found.push(
+      `${label}: INSTALLATION_PROXY_ADDRESSES_URL is ${asks}, not the headless egress-proxy Service on the credential port (${asked})`,
+    );
+  }
+  // And the proxy's policy lets the API in for that question alone: on the
+  // credential port, never the forward one.
+  const fromApi = (
+    manifests.find(
+      (m) =>
+        m.kind === "NetworkPolicy" &&
+        m.spec.podSelector?.matchLabels?.["app.kubernetes.io/component"] ===
+          "egress-proxy",
+    )?.spec.ingress ?? []
+  )
+    .filter((rule: { from?: Record<string, unknown>[] }) =>
+      (rule.from ?? []).some(
+        // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+        (peer: any) =>
+          peer.podSelector?.matchLabels?.["app.kubernetes.io/component"] ===
+          "api",
+      ),
+    )
+    .flatMap((rule: { ports?: { protocol: string; port: number }[] }) =>
+      (rule.ports ?? [{ protocol: "any", port: 0 }]).map(
+        (port) => `${port.protocol}/${port.port}`,
+      ),
+    );
+  if (JSON.stringify(fromApi) !== JSON.stringify([`TCP/${credentialPort}`])) {
+    found.push(
+      `${label}: the egress proxy's policy admits the API on ${fromApi.join(",") || "nothing"}, not on the credential port alone`,
     );
   }
   return found;

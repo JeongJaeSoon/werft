@@ -13,12 +13,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  COMPONENT_ADDRESS_TIMES,
   forgetComponentAddresses,
   reportComponentAddresses,
   reportedComponentAddresses,
 } from "./component-addresses.ts";
-
-const FIVE_MINUTES = 5 * 60_000;
 
 describe("component address reports", () => {
   let client: PGlite;
@@ -40,8 +39,8 @@ describe("component address reports", () => {
       `UPDATE installation_component_addresses SET reported_at = clock_timestamp() - interval '${seconds} seconds' WHERE instance_id = $1`,
       [instanceId],
     );
-  const rows = () =>
-    reportedComponentAddresses(db, { heldMs: FIVE_MINUTES, liveMs: 45_000 });
+  // The times the API reads with, so what is held to here is what it does.
+  const rows = () => reportedComponentAddresses(db, COMPONENT_ADDRESS_TIMES);
   const read = async () =>
     [...new Set((await rows()).flatMap((row) => row.addresses))].sort();
 
@@ -151,6 +150,84 @@ describe("component address reports", () => {
     expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: false }]);
     await age(proxy, 5 * 60 + 1);
     expect(await rows()).toEqual([]);
+  });
+
+  test("a process that ended without saying so stands for its addresses for 45 seconds, and not a second more", async () => {
+    // Killed, crashed, cut off: nothing was said, and only the time tells.
+    const reconciler = randomUUID();
+    await reportComponentAddresses(db, {
+      instanceId: reconciler,
+      component: "reconciler",
+      addresses: ["172.30.0.13"],
+    });
+    await age(reconciler, 44);
+    expect(await rows()).toEqual([{ addresses: ["172.30.0.13"], live: true }]);
+    await age(reconciler, 46);
+    expect(await rows()).toEqual([{ addresses: ["172.30.0.13"], live: false }]);
+  });
+
+  test("a process that said it stopped is not a running one from that report on, and its addresses are read for five minutes still", async () => {
+    const reconciler = randomUUID();
+    const slack = randomUUID();
+    for (const [instanceId, component, addresses] of [
+      [reconciler, "reconciler", ["172.30.0.13", "10.244.46.13"]],
+      [slack, "slack", ["172.30.0.14"]],
+    ] as const) {
+      await reportComponentAddresses(db, { instanceId, component, addresses });
+    }
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: reconciler,
+        component: "reconciler",
+        addresses: ["172.30.0.13", "10.244.46.13"],
+        stopped: true,
+      }),
+    ).toBe(true);
+    const sorted = async () =>
+      (await rows()).sort((a, b) => a.addresses.length - b.addresses.length);
+    // Its own row alone, and at once: no second has passed.
+    expect(await sorted()).toEqual([
+      { addresses: ["172.30.0.14"], live: true },
+      { addresses: ["172.30.0.13", "10.244.46.13"], live: false },
+    ]);
+    await age(reconciler, 4 * 60 + 50);
+    expect(await read()).toEqual([
+      "10.244.46.13",
+      "172.30.0.13",
+      "172.30.0.14",
+    ]);
+    await age(reconciler, 5 * 60 + 1);
+    expect(await read()).toEqual(["172.30.0.14"]);
+  });
+
+  test("a process stopped before its first report landed leaves a row that holds its addresses off", async () => {
+    const proxy = randomUUID();
+    await reportComponentAddresses(db, {
+      instanceId: proxy,
+      component: "egress-proxy",
+      addresses: ["10.244.46.3"],
+      stopped: true,
+    });
+    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: false }]);
+  });
+
+  test("a report after the one that said stopped is a running process again; another component's bearer cannot say stopped for it", async () => {
+    const api = randomUUID();
+    const report = (stopped: boolean, component: "api" | "egress-proxy") =>
+      reportComponentAddresses(db, {
+        instanceId: api,
+        component,
+        addresses: ["172.30.0.10"],
+        stopped,
+      });
+    await report(false, "api");
+    // What the proxy's bearer can send: the API's id, said as stopped.
+    expect(await report(true, "egress-proxy")).toBe(false);
+    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: true }]);
+    await report(true, "api");
+    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: false }]);
+    await report(false, "api");
+    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: true }]);
   });
 
   test("forgetting drops only rows unreported for the given time", async () => {

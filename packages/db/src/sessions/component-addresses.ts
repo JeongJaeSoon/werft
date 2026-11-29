@@ -1,4 +1,4 @@
-import { eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -17,6 +17,16 @@ export type ReportingComponent = (typeof REPORTING_COMPONENTS)[number];
 /** The most addresses one report holds; a host with more has not reported. */
 export const MAX_REPORTED_ADDRESSES = 1024;
 
+/**
+ * How long the API reads a row for, and how long it takes one for a running
+ * process. Held off for as long as a name's answer is remembered: a process
+ * that stopped reporting may still hold its addresses. Counted as the
+ * process running now for much less: a row left by one that ended without
+ * saying so says nothing of the one now at its address, and for these 45
+ * seconds it stands for it all the same. Four reports fit in it.
+ */
+export const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
+
 const ago = (ms: number) =>
   sql`clock_timestamp() - ${ms}::double precision * interval '1 millisecond'`;
 
@@ -25,7 +35,9 @@ const ago = (ms: number) =>
  * place of what it said before. The row is the instance's own: an id held
  * by another component is left as it was, and false comes back. No other
  * row is read or written, so a report never takes an address off what
- * another process reported.
+ * another process reported. `stopped` is a process's last word, on its way
+ * out: the addresses stay as held off as before, and the row is no longer
+ * a running process's. A later report under the same id takes that back.
  */
 export async function reportComponentAddresses(
   db: Database,
@@ -33,9 +45,11 @@ export async function reportComponentAddresses(
     instanceId: string;
     component: ReportingComponent;
     addresses: readonly string[];
+    stopped?: boolean;
   },
 ): Promise<boolean> {
   const addresses = [...report.addresses];
+  const stoppedAt = report.stopped === true ? DB_NOW : null;
   const written = await db
     .insert(installationComponentAddresses)
     .values({
@@ -43,10 +57,11 @@ export async function reportComponentAddresses(
       component: report.component,
       addresses,
       reportedAt: DB_NOW,
+      stoppedAt,
     })
     .onConflictDoUpdate({
       target: installationComponentAddresses.instanceId,
-      set: { addresses, reportedAt: DB_NOW },
+      set: { addresses, reportedAt: DB_NOW, stoppedAt },
       setWhere: eq(installationComponentAddresses.component, report.component),
     })
     .returning({ instanceId: installationComponentAddresses.instanceId });
@@ -56,15 +71,19 @@ export async function reportComponentAddresses(
 /** What one process reported, and whether it is still reporting. */
 export type ReportedAddresses = {
   addresses: readonly string[];
-  /** Reported within `liveMs`: the process is the one running now. */
+  /**
+   * Reported within `liveMs` and not as stopped: the process is the one
+   * running now.
+   */
   live: boolean;
 };
 
 /**
  * What each process reported within `heldMs`, by the database's clock: a
  * process that stopped reporting may still hold its addresses. `live`
- * marks the ones heard from within `liveMs`, the shorter time: a row from
- * a process that is gone says nothing of the one now at its address.
+ * marks the ones heard from within `liveMs`, the shorter time, that did
+ * not say they stopped: a row from a process that is gone says nothing of
+ * the one now at its address.
  */
 export async function reportedComponentAddresses(
   db: Database,
@@ -73,7 +92,10 @@ export async function reportedComponentAddresses(
   return db
     .select({
       addresses: installationComponentAddresses.addresses,
-      live: sql<boolean>`${installationComponentAddresses.reportedAt} > ${ago(times.liveMs)}`,
+      live: sql<boolean>`${and(
+        gt(installationComponentAddresses.reportedAt, ago(times.liveMs)),
+        isNull(installationComponentAddresses.stoppedAt),
+      )}`,
     })
     .from(installationComponentAddresses)
     .where(gt(installationComponentAddresses.reportedAt, ago(times.heldMs)));

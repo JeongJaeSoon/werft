@@ -38,11 +38,19 @@ export function interfaceAddresses(): string[] {
  * tried again after a pause, or at once when the addresses change. The id
  * a process reports under is made here, at random, and goes nowhere but
  * into its reports.
+ *
+ * `stop` ends them with one last report that says this process stopped: the
+ * API then holds its addresses off as before and no longer takes its row
+ * for whatever answers at them next. It is the caller's to call as the stop
+ * is asked for, not after everything else has ended: a process killed
+ * first has said nothing, and its row stands for 45 seconds.
  */
 export function startAddressReports(deps: {
   report: (report: {
     instanceId: string;
     addresses: readonly string[];
+    /** Only on the last report of a process on its way out. */
+    stopped?: true;
   }) => Promise<void>;
   failed: (error: unknown) => void;
   interfaces?: () => readonly string[];
@@ -50,7 +58,7 @@ export function startAddressReports(deps: {
   repeatMs?: number;
   retryMs?: number;
   now?: () => number;
-}): { stop: () => void } {
+}): { stop: () => Promise<void> } {
   const instanceId = randomUUID();
   const interfaces = deps.interfaces ?? interfaceAddresses;
   const now = deps.now ?? (() => performance.now());
@@ -59,10 +67,14 @@ export function startAddressReports(deps: {
   // What the last report tried said, landed or not, and when the next is
   // due: the same addresses wait for it, changed ones do not.
   let tried: string | null = null;
+  let told: readonly string[] | null = null;
   let due = Number.NEGATIVE_INFINITY;
   let sending = false;
+  // The report on its way, settled either way.
+  let under: Promise<void> = Promise.resolve();
   let failing = false;
   let stopped = false;
+  let stopping: Promise<void> | null = null;
 
   async function look(): Promise<void> {
     if (sending || stopped) return;
@@ -80,8 +92,14 @@ export function startAddressReports(deps: {
     if (spelled === tried && now() < due) return;
     sending = true;
     tried = spelled;
+    told = addresses;
+    const report = deps.report({ instanceId, addresses });
+    under = report.then(
+      () => undefined,
+      () => undefined,
+    );
     try {
-      await deps.report({ instanceId, addresses });
+      await report;
       failing = false;
       due = now() + repeatMs;
     } catch (error) {
@@ -100,8 +118,27 @@ export function startAddressReports(deps: {
   timer.unref();
   return {
     stop: () => {
-      stopped = true;
-      clearInterval(timer);
+      stopping ??= (async () => {
+        stopped = true;
+        clearInterval(timer);
+        // A report on its way lands first: landing after the last one, it
+        // would say this process is running.
+        await under;
+        let addresses = told;
+        try {
+          addresses = [...new Set(interfaces())].sort();
+        } catch {
+          // What it last said, then.
+        }
+        // Never read and never said: there is no row to end.
+        if (addresses === null) return;
+        try {
+          await deps.report({ instanceId, addresses, stopped: true });
+        } catch {
+          // Unsaid, the row counts as running for 45 seconds more.
+        }
+      })();
+      return stopping;
     },
   };
 }
@@ -130,8 +167,9 @@ export function createAddressPool(
 /**
  * The reports of a role that serves no request of its own (the scheduler,
  * the reconciler, Slack), written to the database on one connection kept
- * for it. `stop` ends the reports and the connection, waiting no longer
- * on a report under way than the pool holds one.
+ * for it. `stop` says the process stopped and ends the connection, waiting
+ * no longer on a report than the pool holds one; called again, it is the
+ * same stop.
  */
 export function startRoleAddressReports(
   component: ReportingComponent,
@@ -157,10 +195,11 @@ export function startRoleAddressReports(
         { error: error instanceof Error ? error.name : "error" },
       ),
   });
+  let stopping: Promise<void> | null = null;
   return {
-    stop: async () => {
-      reports.stop();
-      await pool.end();
+    stop: () => {
+      stopping ??= reports.stop().then(() => pool.end());
+      return stopping;
     },
   };
 }
