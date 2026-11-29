@@ -11,6 +11,8 @@ import {
   type AppendMessageInput,
   messageOrigin,
   type SessionInputOrigin,
+  type StoredSourceSet,
+  sourceSetOf,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -1147,6 +1149,79 @@ describe("an input given by its origin (94S-2631)", () => {
     expect(kept["origin then origin"]).toEqual(kept["old then old"]);
     expect(kept["old then origin"]).toEqual(kept["old then old"]);
     expect(kept["origin then old"]).toEqual(kept["old then old"]);
+  });
+
+  test("what a conversation turn read, kept by an earlier build in no shape a reader reads, is read as nothing in either form: the task opens and takes its hand-off", async () => {
+    // A ts in no form Slack gives, as an earlier build's parser let one in.
+    const unreadable = {
+      direct: [{ team_id: TEAM, channel_id: CHANNEL, ts: "1792800000" }],
+      inherited: [],
+    } as unknown as StoredSourceSet;
+    const kept: Record<string, unknown> = {};
+    for (const form of ["old", "origin"] as const) {
+      const s = await stage();
+      const { sources: _s, ...opened } = task();
+      const sessionId =
+        form === "old"
+          ? await created(s, {
+              idempotencyKey: LINK,
+              task: { ...opened, sources: unreadable },
+            })
+          : await createdBy(s, {
+              idempotencyKey: LINK,
+              task: opened,
+              origin: messageOrigin(message(FIRST), {
+                topic: mention(s),
+                sources: unreadable,
+              }),
+            });
+      const handOff = {
+        idempotencyKey: `conversation_route:${TURN}`,
+        conversationTurnId: TURN,
+      };
+      const handed =
+        form === "old"
+          ? await append(s, sessionId, {
+              ...handOff,
+              slackInput: mention(s),
+              carriedSources: unreadable,
+            })
+          : await appendBy(s, sessionId, {
+              ...handOff,
+              origin: messageOrigin(message(SECOND), {
+                topic: mention(s),
+                sources: unreadable,
+              }),
+            });
+      expect(handed.outcome).toBe("accepted");
+      const turns = rowsOf<{ sequence: number; sources: unknown }>(
+        await db.execute(sql`
+          SELECT sequence, sources FROM turns
+          WHERE session_id = ${sessionId}::uuid ORDER BY sequence`),
+      );
+      // As every reader reads the column.
+      kept[form] = turns.map(({ sequence, sources }) => {
+        const set = sourceSetOf(sources);
+        const keys = (list: typeof set.direct) =>
+          list.map((key) => ({ ...key.slack, input: key.inputId !== null }));
+        return {
+          sequence,
+          direct: keys(set.direct),
+          inherited: keys(set.inherited),
+        };
+      });
+    }
+    const its = (ts: string) => ({
+      teamId: TEAM,
+      channelId: CHANNEL,
+      ts,
+      input: true,
+    });
+    expect(kept.old).toEqual([
+      { sequence: 1, direct: [], inherited: [] },
+      { sequence: 2, direct: [its(SECOND)], inherited: [] },
+    ]);
+    expect(kept.origin).toEqual(kept.old);
   });
 
   test("a reply, in either form, names its input in an outbox row that holds its message", async () => {
