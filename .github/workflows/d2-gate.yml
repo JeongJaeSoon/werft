@@ -5,23 +5,25 @@ name: D2 gate
 # (.github/integration-domains.yml) declare its tests skipped and
 # only scripts/d2-gate/run.sh runs them. Run by hand alone, the harness went
 # stale without anyone noticing (: gate A broke on
-# incremental bundles). This workflow runs it on pushes to main, and once on a
+# incremental bundles). This workflow runs it once a day on main's head (a
+# push to main ran it every time: ~29 job-minutes a merge on a runner pool
+# already at its concurrency cap, with nothing reused), and once on a
 # pull request marked ready for review that changes the gate itself or the
 # paths that decide who ends a worker and what its turn becomes (its D, R and H
 # tests). Opening a pull request or pushing to it runs nothing, also after it
 # is ready: a quarter of those runs were cancelled by the next push. The list
 # is a cut, not a proof: the gate drives the whole stack, so a change to shared
 # code (the API server, contracts, the schema, the pool), or to what only the
-# checkpoint, transcript and interrupt tests (A–C, E) read, waits for main, as
-# does a push after the ready run.
+# checkpoint, transcript and interrupt tests (A–C, E) read, waits for the daily
+# run, as does a push after the ready run.
 #
 # Deliberately NOT a required status check: it does not run on most pull
 # requests, so a required context would leave them waiting forever. A failure
 # on main lands in an issue instead. scripts/soak/rc.sh runs the same gate
 # before a release candidate's campaigns.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: '11 7 * * *'
   workflow_dispatch:
   pull_request:
     types: [ready_for_review]
@@ -65,11 +67,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Pushes to main take turns: one runs and only the newest waits, so a burst
-  # of merges holds one runner and the tip is still gated. A running one is
-  # never cancelled: that would read as a failure. A manual run has a group of
-  # its own, so no later push replaces it while it waits.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
+  # A pull request's newer ready run replaces the older one; a scheduled or
+  # manual run has a group of its own and is never cancelled, which would read
+  # as a failure.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
