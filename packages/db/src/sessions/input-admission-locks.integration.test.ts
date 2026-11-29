@@ -105,14 +105,14 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
     ]);
 
   /**
-   * Resolves once all of `writes` wait together on a lock `pid` holds. A
-   * write that ended before they did is said at once.
+   * Resolves once all of `writes` are seen waiting on a lock `pid` holds in
+   * one look. Throws as soon as one of them is seen to have ended.
    */
   async function waiting(pid: number, writes: { settled(): boolean }[]) {
     const ended = () => {
       if (writes.some((write) => write.settled())) {
         throw new Error(
-          `a write ended before all ${writes.length} waited on ${pid} together`,
+          `a write ended; all ${writes.length} were not seen waiting on ${pid}`,
         );
       }
     };
@@ -129,7 +129,7 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     throw new Error(
-      `${writes.length} backends never waited on ${pid} together`,
+      `${writes.length} backends were not seen waiting on ${pid} in one look`,
     );
   }
 
