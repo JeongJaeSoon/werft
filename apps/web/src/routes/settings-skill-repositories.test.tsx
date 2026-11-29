@@ -3145,3 +3145,167 @@ describe("켜기 확인과 라이브러리 링크", () => {
     expect(within(await rowOf("xlsx")).queryByRole("link") === null).toBe(true);
   });
 });
+
+describe("응답이 오는 순서", () => {
+  test("마지막 알림이 확인함의 답보다 먼저 사라져도 초점은 알림 섹션으로 간다", async () => {
+    let skills: SkillRepositorySkillView[] = [noticed(1, "pdf")];
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () => {
+        skills = skills.map(acknowledged);
+        return new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(json(200, { ...detail(skills), receipt_id: RECEIPT_ID }));
+        });
+      },
+    });
+    const user = await setupUser();
+    (await screen.findByRole("button", { name: "pdf 알림 확인함" })).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    // Another read lands before the answer and shows the notice gone.
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryByText("pdf v3 → v4 반영됨") === null).toBe(true),
+    );
+    const section = () =>
+      screen
+        .queryByRole("heading", { name: "업데이트 알림" })
+        ?.closest("section");
+    await waitFor(() =>
+      expect(document.activeElement === (section() ?? null)).toBe(true),
+    );
+    held.answer?.();
+    expect(
+      await screen.findByText("pdf 스킬의 업데이트 알림을 확인했습니다."),
+    ).toBeDefined();
+    expect(document.activeElement === (section() ?? null)).toBe(true);
+  });
+
+  test("켠 스킬의 버전을 나중에 읽으면 라이브러리를 다시 읽어 이름 링크를 건다", async () => {
+    // The check the switch queued writes the version later; the library
+    // has it from then on, and no write of this page reads it again.
+    let versioned = false;
+    await polling(async (settle) => {
+      const { api } = renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          json(
+            200,
+            detail([
+              versioned
+                ? on(1, "pdf")
+                : skill(1, "pdf", { status: "checking", enabled: true }),
+            ]),
+          ),
+        "GET /v1/workspace/skills": () =>
+          json(200, { items: versioned ? [librarySkill("pdf")] : [] }),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+          json(200, {
+            ...detail([skill(1, "pdf", { status: "checking", enabled: true })]),
+            receipt_id: RECEIPT_ID,
+            check: "queued",
+          }),
+      });
+      const pdf = () => screen.queryByRole("switch", { name: "pdf" });
+      const link = () =>
+        screen.queryByRole("link", { name: "pdf" })?.getAttribute("href") ??
+        null;
+      await settle(() => pdf() !== null);
+      fireEvent.click(pdf() as HTMLElement);
+      await settle(
+        () =>
+          writes(api.calls).length === 1 &&
+          pdf()?.getAttribute("aria-disabled") === null,
+      );
+      expect(link()).toBe(null);
+      versioned = true;
+      await settle(() => link() !== null);
+      expect(link()).toBe("/settings/workspace/skills/pdf");
+    });
+  });
+
+  test("끈 스킬은 라이브러리를 다시 읽기 전에도 링크를 떼어 낸다", async () => {
+    let skills = [on(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      // Still listing it: the library has not caught up.
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: null,
+        });
+      },
+    });
+    const row = await rowOf("pdf");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link", { name: "pdf" }) === null).toBe(
+        false,
+      ),
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "끄기" }),
+    );
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(await rowOf("pdf")).queryByRole("link", { name: "pdf" }) === null,
+    ).toBe(true);
+  });
+
+  test("제거한 저장소가 되살아나면 제거했다는 안내가 지워지고 새 확인의 결과가 보인다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    const current = () =>
+      detail(
+        [on(1, "pdf")],
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT }
+          : {},
+      );
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, current()),
+      [`DELETE ${ONE}`]: () => {
+        state = "removed";
+        return json(200, {
+          repository: current().repository,
+          receipt_id: RECEIPT_ID,
+        });
+      },
+      [`POST ${ONE}/check`]: () =>
+        json(200, { ...current(), outcome: "checked" }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    const removedSaid =
+      "anthropics/skills 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.";
+    expect(await screen.findByText(removedSaid)).toBeDefined();
+    // Added again elsewhere; this page reads it back.
+    state = "active";
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryByText(removedSaid) === null).toBe(true),
+    );
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
+    ).toBeDefined();
+  });
+});

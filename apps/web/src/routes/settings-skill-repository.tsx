@@ -210,6 +210,11 @@ function Repository({
       });
   }, [refused, attention, listed, cache, client]);
   const state = detail.data?.repository.state;
+  // Brought back, the removal this page told of is over: what comes next
+  // speaks again.
+  useEffect(() => {
+    if (state === "active") setSaid((now) => (now?.removal ? null : now));
+  }, [state]);
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;
   const syncResult = sync?.result ?? null;
@@ -698,6 +703,7 @@ function RepositorySkills({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const cache = useQueryClient();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // Each switch waits on its own call; several can be in flight.
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -757,6 +763,34 @@ function RepositorySkills({
   const libraryName = new Map<string, string>();
   for (const item of library?.items ?? [])
     for (const version of item.versions) libraryName.set(version.id, item.name);
+  // Only a skill switched on is in the library; off or withdrawn, the row
+  // says so before the library is read again.
+  const linkable = (skill: SkillRepositorySkillView) =>
+    !removed && skill.enabled && skill.current_version_id !== null
+      ? libraryName.get(skill.current_version_id)
+      : undefined;
+  // A version the page read after the library: the library is read again,
+  // once for each set of them.
+  const unseen =
+    library === undefined
+      ? ""
+      : skills
+          .filter(
+            (skill) =>
+              !removed &&
+              skill.enabled &&
+              skill.current_version_id !== null &&
+              !libraryName.has(skill.current_version_id),
+          )
+          .map((skill) => skill.current_version_id)
+          .sort()
+          .join(",");
+  const askedFor = useRef("");
+  useEffect(() => {
+    if (unseen === "" || askedFor.current === unseen) return;
+    askedFor.current = unseen;
+    void cache.invalidateQueries({ queryKey: skillsKey(client), exact: true });
+  }, [unseen, cache, client]);
   const seen = lastSyncAt(repository);
   // Rows that read one name, or none, are told apart by their directory.
   const named = new Map<string, number>();
@@ -804,11 +838,7 @@ function RepositorySkills({
               ambiguous={
                 skill.name === null || (named.get(skill.name) ?? 0) > 1
               }
-              libraryName={
-                skill.current_version_id === null
-                  ? undefined
-                  : libraryName.get(skill.current_version_id)
-              }
+              libraryName={linkable(skill)}
               onFlip={(enabled) => {
                 // Only a skill agents can have been given is confirmed: off,
                 // it leaves their new sessions; on, it comes back to the
@@ -1191,8 +1221,15 @@ function RepositoryNotices({
     const next = buttons?.[Math.min(handOff.index, (buttons?.length ?? 0) - 1)];
     (next ?? document.getElementById(sectionId))?.focus();
   }, [handOff, gone, sectionId]);
-  // What was said stays when the last notice goes, and the focus with it.
-  if (shown === 0 && outcome === null) return null;
+  // What was said stays when the last notice goes, and the focus with it;
+  // so does the section while one is sent, whichever lands first.
+  if (
+    shown === 0 &&
+    outcome === null &&
+    handOff === null &&
+    !acknowledge.isPending
+  )
+    return null;
   return (
     <SettingsSection
       id={sectionId}

@@ -1439,3 +1439,37 @@ describe("저장소 스킬", () => {
     expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
   });
 });
+
+describe("승인 단추와 라이브러리 목록", () => {
+  test("목록을 다시 읽다 실패하면 남은 목록으로 승인하지 않고, 다시 읽으면 돌아온다", async () => {
+    const waiting = version(2, { review: "pending" });
+    let fail = false;
+    const { services } = renderAt(
+      `/settings/workspace/skills/release-notes/versions/${waiting.id}`,
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [SKILLS]: () =>
+          fail
+            ? apiError(500, "INTERNAL", "boom")
+            : json(200, { items: [skill()] }),
+        [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
+          json(200, {
+            version: waiting,
+            previous_approved: version(1),
+            files: [],
+            removed: [],
+            checks: [],
+          }),
+      },
+    );
+    expect(await screen.findByRole("button", { name: "승인" })).toBeDefined();
+    fail = true;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    const user = await setupUser();
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
+    fail = false;
+    await user.click(retry);
+    expect(await screen.findByRole("button", { name: "승인" })).toBeDefined();
+  });
+});
