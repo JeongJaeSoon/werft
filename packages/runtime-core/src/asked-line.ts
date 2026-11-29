@@ -2824,8 +2824,10 @@ function feedOf(feed: Feed, command: WCommand): void {
     }
   } else if (printer === "printf") {
     const format = given[0]?.written ?? "";
+    // Only a format that ends each text with a line break: `%s` would join
+    // the texts, and the next printer's text, into one line.
     if (
-      !["'%s\\n'", '"%s\\n"', "%s", "'%s'"].includes(format) ||
+      !["'%s\\n'", '"%s\\n"'].includes(format) ||
       !given.slice(1).every((word) => !word.opaque && !word.loose)
     ) {
       feed.unshown = true;

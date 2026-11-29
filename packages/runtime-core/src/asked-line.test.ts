@@ -2828,6 +2828,21 @@ const WIDE: [string, string, string | null][] = [
     "a part an ask rule names",
   ],
   [
+    "a cd behind while behind a wrapper keeps the reason of what follows",
+    "nice while cd -; do sudo ls; done",
+    "a command run as another user",
+  ],
+  [
+    "a printf with no line break before a piped shell",
+    "printf %s 'sud' 'o ls' | sh",
+    "a script the line does not show",
+  ],
+  [
+    "a printf with no line break joined to the next printer's text",
+    "{ printf %s sud; echo 'o ls'; } | sh",
+    "a script the line does not show",
+  ],
+  [
     "a cd behind if with its errors dropped",
     "if cd - 2>/dev/null; then touch x; fi",
     "a shell moved to a place the line does not say",
