@@ -2,9 +2,9 @@ import { queryOptions } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   SkillGateFindingView,
-  SkillRepositoryNoticeView,
   SkillRepositoryCheckResult,
   SkillRepositoryDetail,
+  SkillRepositoryNoticeView,
   SkillRepositorySkillStatus,
   SkillRepositorySkillView,
   SkillRepositorySyncResult,

@@ -1,13 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  AcknowledgeSkillRepositoryNoticeResponse,
   CheckSkillRepositoryResponse,
   PutSkillRepositoryRefResponse,
   PutSkillRepositorySkillSwitchResponse,
   RemoveSkillRepositoryResponse,
   SkillRepositoryDetail,
+  SkillRepositoryNoticeView,
   SkillRepositorySkillView,
+  SkillRepositoryUsage,
   SkillRepositoryView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -40,6 +48,7 @@ import {
   Skeleton,
   Switch,
   Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
@@ -53,6 +62,8 @@ import { FormDialog } from "./settings-entries.tsx";
 import {
   gateRuleText,
   issueReasons,
+  noticeFindingText,
+  openNotice,
   REPOSITORY_WAIT,
   repositoryRefusalText,
   type SkillRepositoryId,
@@ -62,6 +73,7 @@ import {
   SYNC_RESULT_LABEL,
   skillReasons,
   skillRepositoryQuery,
+  skillRepositoryUsageQuery,
   syncText,
   unanswered,
   updateHeld,
@@ -99,8 +111,8 @@ const reading =
   (waitMs: number) =>
   (now: Waiting | null): Waiting => ({
     until: Date.now() + waitMs,
-  left: now?.left ?? null,
-});
+    left: now?.left ?? null,
+  });
 
 /**
  * Reads on for a check left running by a call made when `seen` showed. Each
@@ -182,6 +194,10 @@ function Repository({
       list.items.find((item) => item.id === repositoryId)?.attention_count,
   }).data;
   const refused = isApiError(detail.error, "FORBIDDEN");
+  const usage = useQuery({
+    ...skillRepositoryUsageQuery(client, repositoryId),
+    enabled: !refused,
+  });
   useEffect(() => {
     if (refused || attention === undefined || listed === undefined) return;
     // Once for a pair of numbers: a list that answers the same again is not
@@ -316,16 +332,22 @@ function Repository({
         onOutcome={say}
         onRead={() => setWaiting(reading(waitMs))}
         onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
+        usage={usage}
       />
       <RepositorySkills
         repository={repository}
         skills={skills}
+        usage={usage}
         onRead={() => setWaiting(reading(waitMs))}
         onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
       />
       {removed ? null : (
+        <RepositoryNotices repository={repository} skills={skills} />
+      )}
+      {removed ? null : (
         <RemoveRepository
           repository={repository}
+          usage={usage}
           enabled={skills.filter((skill) => skill.enabled).length}
           onOutcome={(outcome) =>
             setSaid(outcome && { outcome, removal: outcome.kind === "notice" })
@@ -375,6 +397,33 @@ function useRepositoryWrite<V, A>(
   });
 }
 
+type Usage = UseQueryResult<SkillRepositoryUsage>;
+type Use = Pick<SkillRepositoryUsage, "agents" | "sessions">;
+
+/**
+ * One skill's users; undefined while not known. A directory listed after the
+ * count was read is not in it, and every write reads the count again.
+ */
+const usageOf = (
+  usage: Usage,
+  skill: SkillRepositorySkillView,
+): Use | undefined =>
+  usage.isError
+    ? undefined
+    : usage.data?.skills.find((item) => item.skill_id === skill.id);
+
+/** Who uses it, or why the page cannot say. */
+function usageText(
+  t: Translate,
+  usage: Usage,
+  use: Use | undefined,
+  say: (use: Use) => string,
+): string {
+  // A failed read again keeps numbers that may no longer hold.
+  if (usage.isError) return t("skills.repos.usage.failed");
+  return use === undefined ? t("skills.repos.usage.loading") : say(use);
+}
+
 function RepositoryInfo({
   repository,
   readAt,
@@ -382,6 +431,7 @@ function RepositoryInfo({
   onOutcome,
   onRead,
   onLeft,
+  usage,
 }: {
   readonly repository: SkillRepositoryView;
   readonly readAt: number;
@@ -389,6 +439,7 @@ function RepositoryInfo({
   readonly onOutcome: (outcome: Outcome | null) => void;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null) => void;
+  readonly usage: Usage;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -517,6 +568,15 @@ function RepositoryInfo({
             meta={repository.license ?? t("skills.repos.info.noLicense")}
           />
           <SettingRow
+            title={t("skills.repos.info.usage")}
+            meta={usageText(t, usage, usage.data, (use) =>
+              t("skills.repos.usageValue", {
+                agents: use.agents,
+                sessions: use.sessions,
+              }),
+            )}
+          />
+          <SettingRow
             title={t("skills.repos.info.lastSync")}
             meta={
               sync === null ? (
@@ -620,11 +680,13 @@ type Flip = {
 function RepositorySkills({
   repository,
   skills,
+  usage,
   onRead,
   onLeft,
 }: {
   readonly repository: SkillRepositoryView;
   readonly skills: SkillRepositoryDetail["skills"];
+  readonly usage: Usage;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null) => void;
 }) {
@@ -633,8 +695,9 @@ function RepositorySkills({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // Each switch waits on its own call; several can be in flight.
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
-  const [turningOff, setTurningOff] = useState<{
+  const [asking, setAsking] = useState<{
     readonly skill: SkillRepositorySkillView;
+    readonly enabled: boolean;
     readonly open: boolean;
   } | null>(null);
   const flip = useRepositoryWrite(
@@ -671,7 +734,7 @@ function RepositorySkills({
           left.delete(skill.id);
           return left;
         });
-        setTurningOff((asked) =>
+        setAsking((asked) =>
           asked?.skill.id === skill.id ? { ...asked, open: false } : asked,
         );
       },
@@ -727,9 +790,11 @@ function RepositorySkills({
               }
               onFlip={(enabled) => {
                 // Only a skill agents can have been given is confirmed: off,
-                // it leaves their new sessions.
-                if (!enabled && skill.current_version_id !== null)
-                  setTurningOff({ skill, open: true });
+                // it leaves their new sessions; on, it comes back to the
+                // agents still attached to it.
+                const agents = usageOf(usage, skill)?.agents ?? 0;
+                if (enabled ? agents > 0 : skill.current_version_id !== null)
+                  setAsking({ skill, enabled, open: true });
                 else flip.mutate({ skill, enabled, seen });
               }}
             />
@@ -737,19 +802,49 @@ function RepositorySkills({
         </GridTable>
       )}
       <ConfirmDialog
-        open={!removed && turningOff?.open === true}
+        open={!removed && asking?.open === true}
         onOpenChange={(open) =>
-          setTurningOff((asked) => (asked ? { ...asked, open } : asked))
+          setAsking((asked) => (asked ? { ...asked, open } : asked))
         }
-        title={t("skills.repos.offDialog.title")}
-        consequence={t("skills.repos.offDialog.consequence")}
-        target={turningOff?.skill.name ?? turningOff?.skill.path}
-        confirmLabel={t("skills.repos.offDialog.confirm")}
+        title={t(
+          asking?.enabled
+            ? "skills.repos.onDialog.title"
+            : "skills.repos.offDialog.title",
+        )}
+        consequence={
+          asking === null ? null : asking.enabled ? (
+            t("skills.repos.onDialog.consequence", {
+              count: usageOf(usage, asking.skill)?.agents ?? 0,
+            })
+          ) : (
+            <>
+              {t("skills.repos.offDialog.consequence")}
+              <span className="mt-2 block">
+                {usageText(t, usage, usageOf(usage, asking.skill), (use) =>
+                  t("skills.repos.usage.off", {
+                    agents: use.agents,
+                    sessions: use.sessions,
+                  }),
+                )}
+              </span>
+            </>
+          )
+        }
+        target={asking?.skill.name ?? asking?.skill.path}
+        confirmLabel={t(
+          asking?.enabled
+            ? "skills.repos.onDialog.confirm"
+            : "skills.repos.offDialog.confirm",
+        )}
         cancelLabel={t("common.cancel")}
-        busy={turningOff !== null && busy.has(turningOff.skill.id)}
+        busy={asking !== null && busy.has(asking.skill.id)}
         onConfirm={() => {
-          if (turningOff)
-            flip.mutate({ skill: turningOff.skill, enabled: false, seen });
+          if (asking)
+            flip.mutate({
+              skill: asking.skill,
+              enabled: asking.enabled,
+              seen,
+            });
         }}
       />
     </SettingsSection>
@@ -854,9 +949,21 @@ function SkillRow({
     <GridTableRow className="items-start">
       <GridTableCell>
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-          <Text as="span" weight="medium" className="wrap-anywhere">
-            {name}
-          </Text>
+          {skill.name !== null && skill.current_version_id !== null ? (
+            // In the library once it has a version: its history is there.
+            <TextLink asChild variant="table" className="wrap-anywhere">
+              <Link
+                to="/settings/workspace/skills/$name"
+                params={{ name: skill.name }}
+              >
+                {name}
+              </Link>
+            </TextLink>
+          ) : (
+            <Text as="span" weight="medium" className="wrap-anywhere">
+              {name}
+            </Text>
+          )}
           <Code className="wrap-anywhere">{path}</Code>
           {skill.description ? (
             <Text
@@ -956,12 +1063,193 @@ function SkillRow({
   );
 }
 
+type Acknowledging = {
+  readonly skill: SkillRepositorySkillView;
+  readonly notice: SkillRepositoryNoticeView;
+  /** Where it stood when pressed; by the end the list has moved on. */
+  readonly index: number;
+};
+
+// GitHub's own address only; a link that runs script never reaches the page.
+const compareUrl = (notice: SkillRepositoryNoticeView) =>
+  notice.compare_url?.startsWith("https://github.com/")
+    ? notice.compare_url
+    : null;
+
+/**
+ * Updates already in use that a manager should know about. Acknowledging
+ * approves nothing; held-back updates and failures stay in the skills table.
+ */
+function RepositoryNotices({
+  repository,
+  skills,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly skills: SkillRepositoryDetail["skills"];
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const sectionId = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // The acknowledged notice, to hand its focus on once the list shown has
+  // let it go; a refused one stays, and so does its button.
+  const [handOff, setHandOff] = useState<{
+    readonly index: number;
+    readonly skillId: string;
+    readonly versionId: string;
+  } | null>(null);
+  const open = skills.flatMap((skill) => {
+    const notice = openNotice(skill);
+    return notice ? [{ skill, notice }] : [];
+  });
+  const acknowledge = useRepositoryWrite(
+    ({ skill, notice }: Acknowledging) =>
+      unwrap(
+        client.POST(
+          "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
+          {
+            params: { path: { id: repository.id, skill_id: skill.id } },
+            body: { version_id: notice.to.version_id },
+          },
+        ),
+      ) as Promise<AcknowledgeSkillRepositoryNoticeResponse>,
+    {
+      onStart: () => setOutcome(null),
+      onDone: (answer, { skill, notice, index }) => {
+        setHandOff({
+          index,
+          skillId: skill.id,
+          versionId: notice.to.version_id,
+        });
+        setOutcome({
+          kind: "notice",
+          text: t(
+            answer.receipt_id === null
+              ? "skills.repos.notice.already"
+              : "skills.repos.notice.acknowledged",
+            { name: skill.name ?? skill.path },
+          ),
+        });
+      },
+      onRefused: (text) => setOutcome({ kind: "error", text }),
+    },
+  );
+  const shown = open.length;
+  const gone =
+    handOff !== null &&
+    !open.some(
+      ({ skill, notice }) =>
+        skill.id === handOff.skillId &&
+        notice.to.version_id === handOff.versionId,
+    );
+  useEffect(() => {
+    if (handOff === null || !gone) return;
+    setHandOff(null);
+    const focused = document.activeElement;
+    // A notice that changed meanwhile is still there, and so is its button.
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    const buttons =
+      listRef.current?.querySelectorAll<HTMLElement>("[data-acknowledge]");
+    const next = buttons?.[Math.min(handOff.index, (buttons?.length ?? 0) - 1)];
+    (next ?? document.getElementById(sectionId))?.focus();
+  }, [handOff, gone, sectionId]);
+  // What was said stays when the last notice goes, and the focus with it.
+  if (shown === 0 && outcome === null) return null;
+  return (
+    <SettingsSection
+      id={sectionId}
+      tabIndex={-1}
+      title={t("skills.repos.notices.title")}
+      description={t("skills.repos.notices.description")}
+    >
+      <OutcomeLine outcome={outcome} live />
+      {shown === 0 ? null : (
+        <ul
+          ref={listRef}
+          className="m-0 flex list-none flex-col gap-3 p-0"
+          aria-label={t("skills.repos.notices.title")}
+        >
+          {open.map(({ skill, notice }, index) => {
+            const name = skill.name ?? skill.path;
+            const compare = compareUrl(notice);
+            const pending =
+              acknowledge.isPending &&
+              acknowledge.variables?.skill.id === skill.id;
+            return (
+              <li
+                key={skill.id}
+                className="flex flex-col items-start gap-2 rounded-card border bg-card p-4"
+              >
+                <Text as="span" weight="medium" className="wrap-anywhere">
+                  {t("skills.repos.notice.title", {
+                    name,
+                    from: notice.from.version,
+                    to: notice.to.version,
+                  })}
+                </Text>
+                {notice.findings.length > 0 ? (
+                  <ul className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0">
+                    {notice.findings.map((finding) => (
+                      <li key={finding.rule}>
+                        <Text
+                          as="span"
+                          variant="meta"
+                          className="wrap-anywhere"
+                        >
+                          {noticeFindingText(t, finding)}
+                        </Text>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-acknowledge=""
+                    aria-label={t("skills.repos.notice.acknowledgeFor", {
+                      name,
+                    })}
+                    // Held, not disabled, so the focus stays while it is sent.
+                    aria-disabled={acknowledge.isPending || undefined}
+                    onClick={() => {
+                      if (!acknowledge.isPending)
+                        acknowledge.mutate({ skill, notice, index });
+                    }}
+                  >
+                    {pending
+                      ? t("skills.repos.notice.acknowledging")
+                      : t("skills.repos.notice.acknowledge")}
+                  </Button>
+                  {compare === null ? null : (
+                    <TextLink
+                      href={compare}
+                      target="_blank"
+                      newTabLabel={t("github.newTab")}
+                    >
+                      {t("skills.repos.notice.compare")}
+                    </TextLink>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </SettingsSection>
+  );
+}
+
 function RemoveRepository({
   repository,
+  usage,
   enabled,
   onOutcome,
 }: {
   readonly repository: SkillRepositoryView;
+  readonly usage: Usage;
   readonly enabled: number;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
@@ -1004,7 +1292,19 @@ function RemoveRepository({
         open={confirming}
         onOpenChange={setConfirming}
         title={t("skills.repos.remove.row")}
-        consequence={t("skills.repos.remove.consequence", { count: enabled })}
+        consequence={
+          <>
+            {t("skills.repos.remove.consequence", { count: enabled })}
+            <span className="mt-2 block">
+              {usageText(t, usage, usage.data, (use) =>
+                t("skills.repos.usage.remove", {
+                  agents: use.agents,
+                  sessions: use.sessions,
+                }),
+              )}
+            </span>
+          </>
+        }
         target={repository.repository}
         confirmLabel={t("skills.repos.remove.action")}
         cancelLabel={t("common.cancel")}
