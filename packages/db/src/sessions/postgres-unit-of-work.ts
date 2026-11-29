@@ -699,7 +699,7 @@ export function createPostgresSessionUnitOfWork(
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
-          from: from,
+          from,
         });
         if (surfaceRefusal === "source_deleted") {
           return { outcome: "source_deleted" };
@@ -810,7 +810,7 @@ export function createPostgresSessionUnitOfWork(
           ...callerRecord(callerLimit, input.callerSubject),
           sources: await participation.startSources(tx, {
             sessionId,
-            from: from,
+            from,
           }),
         });
         await participation.takeInput(tx, {
@@ -818,14 +818,14 @@ export function createPostgresSessionUnitOfWork(
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sessionId,
           sequence: 1,
-          from: from,
+          from,
         });
         if (input.task !== undefined) {
           await writeTaskRequest(tx, {
             sessionId,
             inputId: await participation.taskInput(tx, {
               releaseId: input.agentReleaseId,
-              from: from,
+              from,
             }),
             text: input.task.requestText,
           });
@@ -938,7 +938,7 @@ export function createPostgresSessionUnitOfWork(
         // other in a cycle.
         await participation.lockBeforeSession(tx, {
           sessionId,
-          from: from,
+          from,
         });
         // The session row lock serializes every append to one session, so
         // max(sequence)+1 below cannot be handed out twice or leave a gap.
@@ -1225,7 +1225,7 @@ export function createPostgresSessionUnitOfWork(
               releaseId === null ? null : agentOfRelease(tx, releaseId),
             sessionId,
             sequence,
-            from: from,
+            from,
           });
         }
         await tx
