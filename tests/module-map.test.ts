@@ -471,16 +471,21 @@ describe("module map", () => {
       expect(Object.keys(sources).length).toBeGreaterThan(100);
       const found = nonOwnerTouches(sources, schema, owners);
       const withUnseen = {
-        writes: [...new Set([...found.writes, ...unseenTouches.writes])].sort(),
-        reads: [...new Set([...found.reads, ...unseenTouches.reads])].sort(),
+        writes: [...found.writes],
+        reads: [...found.reads],
       };
+      for (const { file, kind, tables, anchor } of unseenTouches) {
+        expect(sources[file]).toMatch(anchor);
+        for (const table of tables) {
+          withUnseen[kind].push(`${file} -> ${table}`);
+          if (kind === "writes") withUnseen.reads.push(`${file} -> ${table}`);
+        }
+      }
+      for (const kind of ["writes", "reads"] as const)
+        withUnseen[kind] = [...new Set(withUnseen[kind])].sort();
       expect(
         tableTouchProblems(withUnseen, tableTouchBaseline, owners),
       ).toEqual([]);
-      for (const pair of [...unseenTouches.writes, ...unseenTouches.reads]) {
-        const [file = "", table = ""] = pair.split(" -> ");
-        expect(sources[file]).toContain(table);
-      }
     },
     slow,
   );

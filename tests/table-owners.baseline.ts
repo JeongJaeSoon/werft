@@ -684,19 +684,30 @@ export const tableTouchBaseline: TableTouches = {
 };
 
 /**
- * Pairs the M5 reader cannot see yet (94S-2679 teaches it): the table name
- * reaches `sql.raw` as a loop variable or in an untagged template. M5 adds
- * these to what it finds, so each must also stand in the lists above, and
- * it checks the file still names the table.
+ * Pairs the M5 reader cannot see yet (a later change teaches it): the table
+ * name reaches `sql.raw` as a loop variable or in an untagged template. M5
+ * adds these to what it finds, so each must also stand in the lists above,
+ * and it fails when `anchor` no longer matches the statement that does it.
  */
-export const unseenTouches: TableTouches = {
-  writes: [
+export const unseenTouches: {
+  file: string;
+  kind: "writes" | "reads";
+  tables: string[];
+  anchor: RegExp;
+}[] = [
+  {
     // turn-sources.ts:225-237 locks (FOR UPDATE) and updates both tables.
-    "packages/db/src/conversations/turn-sources.ts -> slack_outbox",
-    "packages/db/src/conversations/turn-sources.ts -> turns",
-  ],
-  reads: [
+    file: "packages/db/src/conversations/turn-sources.ts",
+    kind: "writes",
+    tables: ["slack_outbox", "turns"],
+    anchor:
+      /of \["turns", "slack_outbox"\] as const\)[\s\S]*?FOR UPDATE[\s\S]*?UPDATE \$\{t\} SET/,
+  },
+  {
     // release-card-refs.ts:12-16 selects from retired_catalog_mcp.
-    "packages/db/src/access-control/release-card-refs.ts -> retired_catalog_mcp",
-  ],
-};
+    file: "packages/db/src/access-control/release-card-refs.ts",
+    kind: "reads",
+    tables: ["retired_catalog_mcp"],
+    anchor: /FROM retired_catalog_mcp /,
+  },
+];
