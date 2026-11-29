@@ -318,9 +318,22 @@ describe("changelog fragments", () => {
   // Only a .md file directly in changelog.d/ is a fragment; the release
   // tests refuse anything else there, so it keeps the plan of an unknown path.
   test("anything else under changelog.d/ is not prose", () => {
-    for (const path of ["changelog.d/94S-1.txt", "changelog.d/a/94S-1.md"]) {
+    for (const path of [
+      "changelog.d/94S-1.txt",
+      "changelog.d/a/94S-1.md",
+      "changelog.d/.md",
+    ]) {
       expect(plan(fixture(undefined, [path])).output).toEqual(prPlan(path));
     }
+  });
+
+  test("a push that deletes a fragment keeps the plan of an unknown path", () => {
+    const f = fixture(["README.md", fragment]);
+    rmSync(join(f.repo, fragment));
+    commit(f.repo);
+    const result = plan(f, "push");
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual(pushShared);
   });
 
   test("a release pull request that collects the fragments keeps the code jobs", () => {
@@ -330,7 +343,7 @@ describe("changelog fragments", () => {
     commit(f.repo);
     const result = plan(f);
     expect(result.exitCode).toBe(0);
-    expect(result.output).toEqual(prPlan("CHANGELOG.md"));
+    expect(result.output).toEqual({ ...full, k8s: "false" });
   });
 });
 

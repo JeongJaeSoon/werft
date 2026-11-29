@@ -19,10 +19,13 @@ count=0
 
 # A changelog fragment, which a release pull request moves into CHANGELOG.md.
 # The release lookup reads CHANGELOG.md, which stays outside the prose list.
+# A deleted fragment is not one: deleting the last fragment left behind can
+# make main's head releasable, and a retry needs that push's image chain,
+# which images.yml skips for prose.
 is_fragment_path() {
   case "$1" in
     changelog.d/*/*) return 1 ;;
-    changelog.d/*.md) return 0 ;;
+    changelog.d/?*.md) [ -e "$1" ] ;;
     *) return 1 ;;
   esac
 }
