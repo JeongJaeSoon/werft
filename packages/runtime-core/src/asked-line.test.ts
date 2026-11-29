@@ -2493,6 +2493,8 @@ const WIDE: [string, string, string | null][] = [
     "sh -c 's`:`udo ls' | cat",
     "sh -c 's$@udo'",
     "foo --exec=s$@udo",
+    // A brace whose only comma is kept by a backslash is not one to expand.
+    `foo --x={a\\,b}=su${"{,}".repeat(64)}do`,
     "foo $ROOT/tmp/su{,}do",
   ].map((line): [string, string, string] => [
     line,

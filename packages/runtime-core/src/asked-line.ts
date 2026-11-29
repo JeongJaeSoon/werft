@@ -2963,9 +2963,9 @@ const SUBSTITUTED_TARGET =
 
 /** More spellings of one name than this, or braces more than this deep in it, are not read. */
 const SPELLINGS_READ = 64;
-/** The innermost brace with a choice; a quote in it may hold a brace or a blank. */
+/** The innermost brace a comma parts into choices; in a quote or after a backslash a comma, a brace or a blank is a character. */
 const BRACE =
-  /\{((?:[^{},'"]|'[^']*'|"[^"]*")*,(?:[^{}'"]|'[^']*'|"[^"]*")*)\}/;
+  /\{((?:[^{},'"\\]|\\.|'[^']*'|"[^"]*")*,(?:[^{}'"\\]|\\.|'[^']*'|"[^"]*")*)\}/;
 /** A `$( )`, which may hold one `( )`. */
 const DOLLAR_PARENS = String.raw`\$\((?:[^()]|\([^()]*\))*\)`;
 const BACKTICKS = "`[^`]*`";
