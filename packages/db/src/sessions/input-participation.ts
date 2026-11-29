@@ -13,7 +13,10 @@ export type TurnSources = (typeof turns.$inferSelect)["sources"];
 
 /**
  * What the input of a new session brought from its surface, as the caller
- * handed it. The acceptance reads none of it: it hands it on, whole.
+ * handed it. The acceptance takes none of it apart: it reads each field
+ * once, when it begins, and everything it does for that input is done with
+ * those values. Changing the input object while its acceptance runs is
+ * outside the contract.
  */
 export type StartFrom = {
   slackMessage: AcceptSessionInput["slackMessage"];

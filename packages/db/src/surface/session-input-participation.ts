@@ -43,7 +43,7 @@ export const slackSessionInputParticipation: SessionInputParticipation = {
     ) {
       return "source_deleted";
     }
-    // The binding's lock is the last this part takes for a new session.
+    // The binding's lock is the last this refusal takes.
     if (
       releaseId !== undefined &&
       (await channelEmergencyStopped(tx, {

@@ -13,6 +13,7 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   FIRST_TS,
+  SECOND_TS,
   type SlackAcceptanceStage,
   slackAcceptanceStage,
   slackMessageAt,
@@ -151,6 +152,7 @@ describe("the acceptance and the part a surface has in it", () => {
     const calls: string[] = [];
     const handed: {
       start?: StartFrom;
+      sources?: StartFrom;
       input?: InputFrom | null;
       taken?: Pick<StartFrom, "slackMessage" | "slackInput">;
     } = {};
@@ -160,8 +162,9 @@ describe("the acceptance and the part a surface has in it", () => {
         handed.start = input.from;
         return (await answers.startRefused?.(tx, input)) ?? null;
       },
-      async startSources() {
+      async startSources(_tx, input) {
         calls.push("startSources");
+        handed.sources = input.from;
         return SOURCES;
       },
       async handedOnEnded(tx, from) {
@@ -236,22 +239,35 @@ describe("the acceptance and the part a surface has in it", () => {
     });
   });
 
-  test("the surface's fields are read when a part is called: one the caller took away in between is not handed to a later part", async () => {
+  test("the surface's fields are read once: a caller that changes the input while it is accepted changes nothing of what is done with it", async () => {
     const s = await slackAcceptanceStage(db);
     const input = slackStart(s);
+    const first = {
+      slackMessage: input.slackMessage,
+      slackInput: input.slackInput,
+    };
     const limits = input.limits;
     // The limits are asked for between the refusals and the turn's insert.
     input.limits = () => {
+      input.slackMessage = slackMessageAt(SECOND_TS);
       delete input.slackInput;
       return limits as Exclude<typeof limits, () => unknown>;
     };
     const { handed, uow } = part();
-    expect((await uow.acceptInputAtomic(input)).outcome).toBe("accepted");
-    expect(handed.start?.slackInput).toBeDefined();
-    expect(handed.taken).toEqual({
-      slackMessage: input.slackMessage,
-      slackInput: undefined,
-    });
+    const made = await uow.acceptInputAtomic(input);
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    // Before the limits were asked for and after, the parts get one message
+    // and one intake, and the turn's own column holds that message.
+    expect(handed.start?.slackMessage).toBe(first.slackMessage);
+    expect(handed.sources?.slackMessage).toBe(first.slackMessage);
+    expect(handed.taken?.slackMessage).toBe(first.slackMessage);
+    expect(handed.taken?.slackInput).toBe(first.slackInput);
+    const [turn] = rowsOf<{ slack_message: unknown }>(
+      await db.execute(sql`
+        SELECT slack_message FROM turns
+        WHERE session_id = ${made.response.session_id}::uuid`),
+    );
+    expect(turn?.slack_message).toEqual(first.slackMessage);
   });
 
   test("a session that is no task asks for no task's input", async () => {

@@ -485,6 +485,13 @@ export function createPostgresSessionUnitOfWork(
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
+      // What the input brought from its surface, read once: every use below
+      // is of these values (see SessionInputParticipation).
+      const from: StartFrom = {
+        slackMessage: input.slackMessage,
+        slackInput: input.slackInput,
+        taskSources: input.task?.sources,
+      };
       const scope: IdempotencyScope = {
         principal: input.principal.ownerId,
         actor: receiptActorOf(input.principal),
@@ -686,20 +693,13 @@ export function createPostgresSessionUnitOfWork(
             receiptId,
           };
         }
-        // What the input brought from its surface, read each time a part of
-        // that surface is called.
-        const from = (): StartFrom => ({
-          slackMessage: input.slackMessage,
-          slackInput: input.slackInput,
-          taskSources: input.task?.sources,
-        });
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
-          from: from(),
+          from: from,
         });
         if (surfaceRefusal === "source_deleted") {
           return { outcome: "source_deleted" };
@@ -803,14 +803,14 @@ export function createPostgresSessionUnitOfWork(
           message: input.message,
           actorId: actor?.userId ?? null,
           channel: input.channel ?? null,
-          slackMessage: input.slackMessage ?? null,
+          slackMessage: from.slackMessage ?? null,
           traceContext: input.traceContext ?? null,
           ...usageRecord(usage, requester),
           requesterAuth: requesterAuthOf(actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
           sources: await participation.startSources(tx, {
             sessionId,
-            from: from(),
+            from: from,
           }),
         });
         await participation.takeInput(tx, {
@@ -818,14 +818,14 @@ export function createPostgresSessionUnitOfWork(
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sessionId,
           sequence: 1,
-          from: from(),
+          from: from,
         });
         if (input.task !== undefined) {
           await writeTaskRequest(tx, {
             sessionId,
             inputId: await participation.taskInput(tx, {
               releaseId: input.agentReleaseId,
-              from: from(),
+              from: from,
             }),
             text: input.task.requestText,
           });
@@ -865,6 +865,14 @@ export function createPostgresSessionUnitOfWork(
       // uuid columns compare case-insensitively but the idempotency resource
       // is text: normalise so "ABC…" and "abc…" share one scope (codex P2).
       const sessionId = input.sessionId.toLowerCase();
+      // What the input brought from its surface, read once: every use below
+      // is of these values (see SessionInputParticipation).
+      const from: InputFrom = {
+        slackMessage: input.slackMessage,
+        slackInput: input.slackInput,
+        carriedSources: input.carriedSources,
+        conversationTurnId: input.conversationTurnId,
+      };
       const scope: IdempotencyScope = {
         principal: input.principal.ownerId,
         actor: receiptActorOf(input.principal),
@@ -876,13 +884,13 @@ export function createPostgresSessionUnitOfWork(
         resource:
           input.continueTurn !== undefined
             ? `${sessionId}:continue`
-            : input.conversationTurnId !== undefined
+            : from.conversationTurnId !== undefined
               ? conversationTurnInputScope(sessionId)
               : sessionId,
         key:
           input.continueTurn !== undefined
             ? String(input.continueTurn)
-            : (input.conversationTurnId ?? input.idempotencyKey),
+            : (from.conversationTurnId ?? input.idempotencyKey),
       };
       return acceptanceTransaction(db, async (tx) => {
         await lockIdempotencyScope(tx, scope);
@@ -914,17 +922,9 @@ export function createPostgresSessionUnitOfWork(
               ),
             );
         }
-        // What the input brought from its surface, read each time a part of
-        // that surface is called.
-        const from = (): InputFrom => ({
-          slackMessage: input.slackMessage,
-          slackInput: input.slackInput,
-          carriedSources: input.carriedSources,
-          conversationTurnId: input.conversationTurnId,
-        });
         // What handed the input on may have ended otherwise since: it then
         // hands nothing on.
-        if (await participation.handedOnEnded(tx, from())) {
+        if (await participation.handedOnEnded(tx, from)) {
           return { outcome: "conflict" };
         }
         const platform = input.platform;
@@ -938,7 +938,7 @@ export function createPostgresSessionUnitOfWork(
         // other in a cycle.
         await participation.lockBeforeSession(tx, {
           sessionId,
-          from: from(),
+          from: from,
         });
         // The session row lock serializes every append to one session, so
         // max(sequence)+1 below cannot be handed out twice or leave a gap.
@@ -1169,7 +1169,7 @@ export function createPostgresSessionUnitOfWork(
         const carried = await participation.inputSources(tx, {
           workspaceId: session.workspaceId,
           sessionId,
-          from: platform === undefined ? from() : null,
+          from: platform === undefined ? from : null,
         });
         if (carried.deleted) return { outcome: "source_deleted" };
         const sources = carried.sources;
@@ -1197,7 +1197,7 @@ export function createPostgresSessionUnitOfWork(
             ? {
                 actorId: input.principal.actor?.userId ?? null,
                 channel: input.channel ?? null,
-                slackMessage: input.slackMessage ?? null,
+                slackMessage: from.slackMessage ?? null,
                 ...usageRecord(usage, requester),
                 requesterAuth: requesterAuthOf(
                   input.principal.actor,
@@ -1225,7 +1225,7 @@ export function createPostgresSessionUnitOfWork(
               releaseId === null ? null : agentOfRelease(tx, releaseId),
             sessionId,
             sequence,
-            from: from(),
+            from: from,
           });
         }
         await tx
