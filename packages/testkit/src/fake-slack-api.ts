@@ -576,9 +576,19 @@ export function createFakeSlackWebApi(
         throw new SlackError("thread_not_found");
       }
       const limit = Number(context.params.limit ?? 1000);
+      // `oldest`, for the seeded posts only: those after it (from it on
+      // with `inclusive`), behind the first seeded one, as Slack gives a
+      // thread's first message with any range. Posts the bot made are given
+      // whatever the range.
+      const { oldest, inclusive } = context.params;
+      const inRange = (post: { ts: string }, index: number) =>
+        index === 0 ||
+        oldest === undefined ||
+        Number(post.ts) > Number(oldest) ||
+        (inclusive === "true" && post.ts === oldest);
       return {
         messages: [
-          ...(seeded ?? []).map((post) => ({
+          ...(seeded ?? []).filter(inRange).map((post) => ({
             ts: post.ts,
             text: post.text,
             ...(post.user === undefined ? {} : { user: post.user }),

@@ -142,6 +142,21 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
+  // A post in the thread of work that is stopped or paused (admission): no
+  // turn is made of it. Said in the thread once a stop for an unmentioned
+  // reply, and to whoever mentioned the agent alone when the mention does
+  // not resume the work. A pause says why and where it is lifted, by its
+  // pause_reason. None is said while an emergency stop holds in the channel,
+  // so the emergency stop's line is read once the channel is on again; none
+  // is said for a post already deleted either.
+  workStopped:
+    "이 작업은 멈춰 있어요. 이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요.",
+  workPaused:
+    "이 작업은 일시 정지되어 있어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
+  workPausedAwaitingInput:
+    "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
+  workPausedEmergencyStop:
+    "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   taskLimitConversation:
     "이 대화에 열린 작업이 3개 이상이라 새 작업을 시작하지 않았어요. 열린 작업을 닫아 3개보다 적어지면 새로 시작할 수 있어요",
   taskLimitAgent:
@@ -283,6 +298,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskFailed: "作業を始められませんでした。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
+    workStopped:
+      "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
+    workPaused:
+      "この作業は一時停止しています。Webのセッションで再開すると続きます。メンションでは再開できません。",
+    workPausedAwaitingInput:
+      "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
+    workPausedEmergencyStop:
+      "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     taskLimitConversation:
       "この会話には進行中の作業が3件以上あるため、新しい作業は始めませんでした。進行中の作業を閉じて3件未満になると、新しく始められます",
     taskLimitAgent:
@@ -408,6 +431,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskFailed: "The task couldn't be started.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
+    workStopped:
+      "This task is stopped. To continue, mention me or resume it on the web.",
+    workPaused:
+      "This task is paused. It continues once it's resumed from its session on the web. A mention won't resume it.",
+    workPausedAwaitingInput:
+      "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
+    workPausedEmergencyStop:
+      "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     taskLimitConversation:
       "This conversation already has 3 or more open tasks, so a new one wasn't started. Close open tasks until fewer than 3 remain to start a new one",
     taskLimitAgent:
