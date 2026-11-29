@@ -8,6 +8,7 @@ import {
   type ErrorBody,
   e2eEnv,
   e2eOwnerCookie,
+  poll,
   REPOSITORY_ID,
   type SseEvent,
   type Step,
@@ -270,7 +271,51 @@ async function workerEnvironments(): Promise<string[]> {
 
 const count = (text: string) => text.match(ISSUED)?.length ?? 0;
 
+// The components whose processes report their own addresses
+// (packages/db REPORTING_COMPONENTS).
+const REPORTING = ["api", "egress-proxy", "scheduler", "reconciler", "slack"];
+
+/**
+ * Waits for a live report from every reporting component this stack runs.
+ * Until each has one the API holds every private target closed, and a
+ * discover answers 503: the egress proxy is often up before the API and
+ * reports only after it is.
+ */
+async function firstAddressReports(): Promise<void> {
+  const running = (
+    await docker([
+      "ps",
+      "--filter",
+      `label=com.docker.compose.project=${project}`,
+      "--format",
+      '{{.Label "com.docker.compose.service"}}',
+    ])
+  )
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((service) => REPORTING.includes(service));
+  expect(running).toContain("egress-proxy");
+  const since = Date.now();
+  await poll(
+    `first address reports of ${running.join(", ")}`,
+    60_000,
+    async () => {
+      const live = new Set(
+        await sql(
+          "select distinct component from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
+        ),
+      );
+      return running.every((service) => live.has(service)) ? true : null;
+    },
+    100,
+  );
+  console.log(
+    `e2e: address reports of ${running.join(", ")} live after ${Date.now() - since} ms`,
+  );
+}
+
 beforeAll(async () => {
+  await firstAddressReports();
   cookie = await e2eOwnerCookie(env.apiUrl);
   const key = await web<{ secret: string }>("POST", "/v1/api-keys", {
     kind: "personal",

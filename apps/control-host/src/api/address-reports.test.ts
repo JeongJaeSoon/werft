@@ -74,14 +74,17 @@ describe("startAddressReports", () => {
     await until(() => reports.length === 3);
   });
 
-  test("a report that fails is told once and tried again after the pause", async () => {
+  test("a report that fails is told once and tried again: soon while none has landed, after the pause once one has", async () => {
     const failures: unknown[] = [];
-    let tries = 0;
+    const tried: number[] = [];
     let clock = 0;
     const started = startAddressReports({
       report: async () => {
-        tries += 1;
-        if (tries < 3) throw new Error("database away");
+        tried.push(clock);
+        // Four fail, the fifth lands, the sixth fails, the seventh lands.
+        if (tried.length < 5 || tried.length === 6) {
+          throw new Error("database away");
+        }
       },
       failed: (error) => failures.push(error),
       interfaces: () => ["172.30.0.9"],
@@ -90,14 +93,27 @@ describe("startAddressReports", () => {
       now: () => clock,
     });
     cleanups.push(started.stop);
-    await until(() => tries === 1);
-    await Bun.sleep(40);
-    expect(tries).toBe(1);
-    clock = 5_000;
-    await until(() => tries === 2);
-    clock = 10_000;
-    await until(() => tries === 3);
-    expect(failures).toHaveLength(1);
+    // Sent at `at` and not a moment before, as the n-th report; then let
+    // the answer land before the clock moves on.
+    const sentAt = async (at: number, n: number) => {
+      clock = at - 1;
+      await Bun.sleep(40);
+      expect(tried).toHaveLength(n - 1);
+      clock = at;
+      await until(() => tried.length === n);
+      await Bun.sleep(30);
+    };
+    await until(() => tried.length === 1);
+    await Bun.sleep(30);
+    // None written: the API holds everything private closed until one is.
+    await sentAt(250, 2);
+    await sentAt(750, 3);
+    await sentAt(1_750, 4);
+    await sentAt(2_750, 5);
+    // Written; the repeat fails, and the row stands meanwhile.
+    await sentAt(12_750, 6);
+    await sentAt(17_750, 7);
+    expect(failures).toHaveLength(2);
   });
 
   test("each start reports under an id of its own, made at random", async () => {
@@ -136,6 +152,8 @@ describe("startAddressReports", () => {
       interfaces: () => addresses,
       watchMs: 5,
       retryMs: 60_000,
+      // Never due: only the change sends it.
+      now: () => 0,
     });
     cleanups.push(started.stop);
     await until(() => tried.length === 1);

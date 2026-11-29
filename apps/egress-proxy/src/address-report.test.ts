@@ -118,9 +118,9 @@ describe("startAddressReports", () => {
     await until(() => heard.length === 2);
   });
 
-  test("a report the authorizer does not take is told once and tried again after the pause", async () => {
+  test("a report the authorizer does not take is told once and tried again: soon while none has landed, after the pause once one has", async () => {
     // An API from before reports answers 404; one whose database is away 503.
-    const { heard, url } = authorizer([404, 503]);
+    const { heard, url } = authorizer([404, 503, 503, 503, 204, 503, 204]);
     const { lines, logger } = logging();
     let clock = 0;
     const reports = startAddressReports({
@@ -133,19 +133,68 @@ describe("startAddressReports", () => {
       now: () => clock,
     });
     cleanups.push(reports.stop);
+    // Sent at `at` and not a moment before, as the n-th report; then let
+    // the answer land before the clock moves on.
+    const sentAt = async (at: number, n: number) => {
+      clock = at - 1;
+      await Bun.sleep(40);
+      expect(heard).toHaveLength(n - 1);
+      clock = at;
+      await until(() => heard.length === n);
+      await Bun.sleep(30);
+    };
     await until(() => heard.length === 1);
-    await Bun.sleep(40);
-    // Not hammered: nothing is sent inside the pause.
-    expect(heard).toHaveLength(1);
-    clock = 5_000;
-    await until(() => heard.length === 2);
-    clock = 10_000;
-    await until(() => heard.length === 3);
-    await until(() => lines.length === 2);
+    await Bun.sleep(30);
+    // None landed: the API may be starting, and holds everything private
+    // closed until one does. Soon, then a second apart, never hammered.
+    await sentAt(250, 2);
+    await sentAt(750, 3);
+    await sentAt(1_750, 4);
+    await sentAt(2_750, 5);
+    // Landed; the repeat fails, and the row it wrote stands meanwhile.
+    await sentAt(12_750, 6);
+    await sentAt(17_750, 7);
+    await until(() => lines.length === 4);
     expect(lines).toEqual([
       "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
       "Own addresses reported",
+      "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
+      "Own addresses reported",
     ]);
+  });
+
+  test("an API that comes up after the proxy hears its first report within a second", async () => {
+    // A port nothing listens on yet: the API is still starting.
+    const probe = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response(null),
+    });
+    const port = probe.port;
+    probe.stop(true);
+    const reports = startAddressReports({
+      authorizerUrl: `http://127.0.0.1:${port}`,
+      token: "t".repeat(40),
+      logger: logging().logger,
+      interfaces: () => ["172.30.0.6"],
+    });
+    cleanups.push(reports.stop);
+    await Bun.sleep(1_500);
+    const up = Date.now();
+    const heard: number[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port,
+      async fetch(request) {
+        await request.json();
+        heard.push(Date.now() - up);
+        return new Response(null, { status: 204 });
+      },
+    });
+    cleanups.push(() => server.stop(true));
+    await until(() => heard.length === 1);
+    // The second's wait and one watch tick.
+    expect(heard[0]).toBeLessThan(1_250);
   });
 
   test("addresses that change inside the pause after a failure are sent at once", async () => {
@@ -158,6 +207,8 @@ describe("startAddressReports", () => {
       interfaces: () => addresses,
       watchMs: 5,
       retryMs: 60_000,
+      // Never due: only the change sends it.
+      now: () => 0,
     });
     cleanups.push(reports.stop);
     await until(() => heard.length === 1);
