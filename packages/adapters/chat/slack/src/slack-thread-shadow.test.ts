@@ -104,6 +104,10 @@ async function run(
     },
     // No unasked turn answered the reply.
     boundReplies: {
+      stoppedWork: async () => null,
+      heldSince: async () => null,
+      holdFrom: async () => undefined,
+      deletedPosts: async () => [],
       answeredUnasked: () => Promise.resolve(false),
       takenByTurn: () => Promise.resolve(false),
       engagedBefore: () => Promise.resolve(false),

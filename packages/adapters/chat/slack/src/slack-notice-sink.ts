@@ -1,4 +1,4 @@
-import type { SlackNotice } from "@werft-ai/contracts";
+import type { SlackNotice, UserLocale } from "@werft-ai/contracts";
 
 /**
  * A refusal the person who typed should see, alone, once per thread. The outbox
@@ -19,6 +19,8 @@ export type SlackNoticeRecord = {
   notice: SlackNotice;
   /** `<installationId>:<surfaceRef>:<slackUserId>`: the same key, one notice. */
   onceKey: string;
+  /** The language it is written in whoever reads it; absent, the reader's. */
+  locale?: UserLocale;
 };
 
 /** A line everyone in the thread sees, once per `onceKey`. */
@@ -35,6 +37,11 @@ export type SlackThreadNoticeRecord = Omit<
    * written in; absent, or no one linked, the deployment's.
    */
   readerSlackUserId?: string;
+  /**
+   * On the line of stopped work, written with its row: the earliest ts of
+   * the replies it is said for, and the session's last turn then.
+   */
+  held?: { fromTs: string; turns: number };
 };
 
 export interface SlackNoticeSink {

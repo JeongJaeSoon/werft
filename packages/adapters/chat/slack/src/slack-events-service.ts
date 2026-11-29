@@ -264,7 +264,7 @@ const ACCEPTED_SUBTYPES = new Set<string>(SLACK_ACCEPTED_MESSAGE_SUBTYPES);
 const CONVERSION_SUBTYPES = new Set<string>(SLACK_CHANNEL_CONVERSION_SUBTYPES);
 
 /** Slackbot's user id in every workspace. */
-const SLACKBOT_USER_ID = "USLACK";
+export const SLACKBOT_USER_ID = "USLACK";
 
 function shortString(value: unknown): string | undefined {
   return typeof value === "string" && value.length <= 64 ? value : undefined;
