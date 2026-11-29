@@ -4,6 +4,7 @@ import { createLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 import {
+  connectionHost,
   createEnforcedPool,
   EvictOnReadTimeoutClient,
   enforcedConfig,
@@ -338,5 +339,38 @@ describe("database host resolution", () => {
       client as unknown as { connection: { stream: unknown } }
     ).connection;
     expect(stream).toBeInstanceOf(LookupEveryTimeSocket);
+  });
+});
+
+describe("the host the driver connects to", () => {
+  const timeouts = { connectMs: 1_000, statementMs: 2_000, queryMs: 4_000 };
+
+  test("a host query parameter is read over the URL's host, as the pool connects", () => {
+    for (const [written, host] of [
+      ["postgresql://user@postgres:5432/sessions", "postgres"],
+      // No host in the URL, the parameter names it.
+      ["postgresql://user@/sessions?host=postgres", "postgres"],
+      // Another host in the URL: the parameter is where it connects.
+      ["postgresql://user@other:5432/sessions?host=Postgres.", "Postgres."],
+      ["postgresql://user@postgres/sessions?host=10.0.0.5", "10.0.0.5"],
+      ["postgresql://user@[fd00::5]:5432/sessions", "[fd00::5]"],
+      // The last of two is the one read.
+      ["postgresql://user@x/sessions?host=a&host=b", "b"],
+    ] as const) {
+      expect([written, connectionHost(written)]).toEqual([written, host]);
+      expect(enforcedConfig(written, timeouts, "api").host).toBe(host);
+    }
+  });
+
+  test("a socket directory, no host and text that is no URL name none", () => {
+    for (const written of [
+      "postgresql:///sessions",
+      "postgresql://user@/sessions?host=/var/run/postgresql",
+      "postgresql://user@/sessions?host=%2Fvar%2Frun%2Fpostgresql",
+      "postgresql://user@other/sessions?host=/var/run/postgresql",
+      "not a url",
+    ]) {
+      expect([written, connectionHost(written)]).toEqual([written, null]);
+    }
   });
 });

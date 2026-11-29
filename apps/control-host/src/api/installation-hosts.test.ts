@@ -96,6 +96,23 @@ describe("installationHostNames", () => {
     ).toEqual([]);
   });
 
+  test("the database is held off where the driver connects: a host parameter over the URL's own", () => {
+    for (const [url, names] of [
+      // No host in the URL: the parameter is the one host.
+      ["postgresql://user@/sessions?host=postgres", ["postgres"]],
+      // Another host in the URL: the driver connects to the parameter's.
+      ["postgresql://user:pw@other:5432/sessions?host=DB.corp.", ["db.corp."]],
+      ["postgresql://user:pw@postgres/sessions?host=10.0.0.5", ["10.0.0.5"]],
+      // A socket directory in the parameter names no host.
+      ["postgresql://user@postgres/sessions?host=/var/run/postgresql", []],
+    ] as const) {
+      expect([url, installationHostNames({ DATABASE_URL: url })]).toEqual([
+        url,
+        names,
+      ]);
+    }
+  });
+
   test("a value that names no host stops the start rather than leave a hole", () => {
     expect(() =>
       installationHostNames({ EGRESS_PRIVATE_DENY_HOSTS: "vip.internal:443" }),

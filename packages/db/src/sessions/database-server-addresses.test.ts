@@ -356,3 +356,72 @@ describe("the function the migrations make for it", () => {
     expect(await problemOf(db)).toBe("unreadable");
   });
 });
+describe("the function is read by its schema", () => {
+  let client: PGlite;
+  let db: Database;
+  const FUNCTION = "installation_database_network_files";
+  const reading = (schemaName: string, fib: string) =>
+    `CREATE OR REPLACE FUNCTION "${schemaName}"."${FUNCTION}"() RETURNS TABLE ("fib_trie" text, "if_inet6" text) LANGUAGE sql AS $q$ SELECT $f$${fib}$f$::text, NULL::text $q$`;
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    // PGlite has no /proc/net: the migrated function stands in for a server
+    // whose files read as one network's.
+    await client.exec(reading("public", FIB_ONE));
+    // The server's default, which an app session runs under.
+    await client.exec(`SET search_path = "$user", public`);
+  });
+  afterAll(async () => {
+    await client.close();
+  });
+
+  test("one of the same name in the role's own schema, first on the search path, is not the one read", async () => {
+    const own =
+      (await client.query<{ role: string }>("SELECT current_user AS role"))
+        .rows[0]?.role ?? "";
+    await client.exec(`CREATE SCHEMA "${own}"`);
+    try {
+      await client.exec(reading(own, FIB_THREE));
+      // Named alone, the call is taken by the role's own schema.
+      expect(
+        (
+          await client.query<{ fib_trie: string }>(
+            `SELECT "fib_trie" FROM "${FUNCTION}"()`,
+          )
+        ).rows[0]?.fib_trie,
+      ).toBe(FIB_THREE);
+      expect((await databaseServerAddresses(db)).sort()).toEqual([
+        "127.0.0.1",
+        "172.30.61.6",
+      ]);
+    } finally {
+      await client.exec(`DROP SCHEMA "${own}" CASCADE`);
+    }
+  });
+
+  test("one kept in another schema is not read: the addresses are unreadable, never another function's", async () => {
+    const own =
+      (await client.query<{ role: string }>("SELECT current_user AS role"))
+        .rows[0]?.role ?? "";
+    await client.exec("CREATE SCHEMA elsewhere");
+    await client.exec(`CREATE SCHEMA "${own}"`);
+    await client.exec(
+      `ALTER FUNCTION public."${FUNCTION}"() SET SCHEMA elsewhere`,
+    );
+    try {
+      await client.exec(reading(own, FIB_THREE));
+      expect(await problemOf(db)).toBe("unreadable");
+    } finally {
+      await client.exec(`DROP SCHEMA "${own}" CASCADE`);
+      await client.exec(
+        `ALTER FUNCTION elsewhere."${FUNCTION}"() SET SCHEMA public`,
+      );
+      await client.exec("DROP SCHEMA elsewhere");
+    }
+    expect((await databaseServerAddresses(db)).sort()).toEqual([
+      "127.0.0.1",
+      "172.30.61.6",
+    ]);
+  });
+});

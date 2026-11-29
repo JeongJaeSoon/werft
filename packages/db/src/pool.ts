@@ -370,6 +370,26 @@ export function enforcedConfig(
   };
 }
 
+/**
+ * The host the driver connects to for `connectionString`, as written: a
+ * `host` query parameter is read over the URL's own host, as pg reads it.
+ * Null when it names none, names a socket directory, or the text has no
+ * scheme (the driver's parser reads a made-up host into that).
+ */
+export function connectionHost(connectionString: string): string | null {
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:/.test(connectionString)) return null;
+  let host: string | null | undefined;
+  try {
+    host = parseIntoClientConfig(connectionString).host;
+  } catch {
+    return null;
+  }
+  if (typeof host !== "string" || host === "" || host.startsWith("/")) {
+    return null;
+  }
+  return host;
+}
+
 // pg-pool emits "error" for a pooled client whose socket failed: an idle
 // backend that went away, or a client we evicted above whose socket error
 // lands after release. With no listener that is an uncaught exception and the

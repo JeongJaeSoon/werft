@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
+import { connectionHost } from "@werft-ai/db/pool";
 import { resolveEveryTime } from "@werft-ai/system";
 import type { Lookup } from "./oidc/provider-http.ts";
 import { addressKey, hostKey } from "./oidc/registered-network.ts";
@@ -59,10 +60,14 @@ export function installationHostNames(
   ]) {
     const value = env[variable]?.trim();
     if (!value) continue;
-    const host = URL.parse(value)?.hostname ?? "";
-    // A database reached by a socket path names no host to hold off.
-    if (host === "" && variable === "DATABASE_URL") continue;
-    add(variable, host);
+    if (variable === "DATABASE_URL") {
+      // Where the driver connects, a `host` parameter over the URL's own;
+      // a database reached by a socket path names no host to hold off.
+      const host = connectionHost(value);
+      if (host !== null) add(variable, host);
+      continue;
+    }
+    add(variable, URL.parse(value)?.hostname ?? "");
   }
   // With no endpoint of its own the storage client is the AWS SDK's, which
   // then reads this one for S3. Not otherwise: a value nothing uses may name

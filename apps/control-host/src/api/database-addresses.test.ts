@@ -49,6 +49,36 @@ describe("databaseComponent", () => {
     }
   });
 
+  test("the host is where the driver connects: a host parameter over the URL's own", () => {
+    // No host in the URL, and the parameter names the component.
+    expect(
+      databaseComponent(
+        "postgresql://user@/sessions?host=postgres",
+        components,
+      ),
+    ).toBe("postgres");
+    // Another host in the URL: the driver connects to the parameter's.
+    expect(
+      databaseComponent(
+        "postgresql://user:pw@db.corp:5432/sessions?host=Postgres.",
+        components,
+      ),
+    ).toBe("postgres");
+    expect(
+      databaseComponent(
+        "postgresql://user:pw@postgres:5432/sessions?host=db.corp",
+        components,
+      ),
+    ).toBeNull();
+    // A socket directory in the parameter is no component.
+    expect(
+      databaseComponent(
+        "postgresql://user@postgres/sessions?host=/var/run/postgresql",
+        components,
+      ),
+    ).toBeNull();
+  });
+
   test("a socket path, a URL that does not parse and a deployment that names no component are none", () => {
     expect(databaseComponent("postgresql:///sessions", components)).toBeNull();
     expect(databaseComponent("not a url", components)).toBeNull();
