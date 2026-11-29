@@ -2203,8 +2203,15 @@
     {
       "idx": 405,
       "version": "7",
-      "when": 1795909102651,
-      "tag": "0405_workspace_retained_until",
+      "when": 1795909121416,
+      "tag": "0405_skill_repository_sync_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 406,
+      "version": "7",
+      "when": 1795917808726,
+      "tag": "0406_workspace_mcp_network",
       "breakpoints": true
     }
   ]

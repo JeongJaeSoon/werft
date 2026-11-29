@@ -273,6 +273,23 @@ export function memoryWorkspaceMcpStore(
   };
 
   const store: WorkspaceMcpStore = {
+    async unjudged() {
+      return [...rows.values()]
+        .filter((stored) => stored.record.network === null)
+        .map(({ record }) => ({
+          workspaceId: record.workspaceId,
+          serverId: record.id,
+          url: record.url,
+        }));
+    },
+    async carryOperatorPrivate(workspaceId, serverId) {
+      const stored = held(workspaceId, serverId);
+      if (stored === null || stored.record.network !== null) {
+        return { outcome: "unchanged" };
+      }
+      stored.record.network = "private";
+      return { outcome: "carried" };
+    },
     async list(workspaceId) {
       return [...rows.values()]
         .filter((stored) => stored.record.workspaceId === workspaceId)
@@ -299,6 +316,7 @@ export function memoryWorkspaceMcpStore(
           url: input.url,
           authKind: input.authKind,
           oauth: input.oauth,
+          network: input.network,
           tools: [],
           toolsSkipped: 0,
           toolsReadAt: null,

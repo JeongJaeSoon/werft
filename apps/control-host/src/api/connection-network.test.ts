@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { OutboundRefusedError } from "@werft-ai/platform";
 import {
   carryOperatorPrivateConnections,
+  carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
 } from "./connection-network.ts";
@@ -268,5 +269,80 @@ describe("carryOperatorPrivateConnections", () => {
         network: async () => ({ network: "private" }),
       }),
     ).toEqual({ carried: [], left: [] });
+  });
+});
+
+describe("carryOperatorPrivateMcpServers", () => {
+  // As the store keeps them: a server carried, or registered with a
+  // network, is no longer unjudged, and one carry writes one receipt.
+  function servers(
+    rows: Array<{ id: string; url: string; network: string | null }>,
+  ) {
+    const receipts: string[] = [];
+    const store = {
+      unjudged: async () =>
+        rows
+          .filter((row) => row.network === null)
+          .map((row) => ({
+            workspaceId: "ws-1",
+            serverId: row.id,
+            url: row.url,
+          })),
+      carryOperatorPrivate: async (_workspaceId: string, serverId: string) => {
+        const row = rows.find((one) => one.id === serverId);
+        if (row === undefined || row.network !== null) {
+          return { outcome: "unchanged" as const };
+        }
+        row.network = "private";
+        receipts.push(serverId);
+        return { outcome: "carried" as const };
+      },
+    };
+    const run = () =>
+      carryOperatorPrivateMcpServers({
+        rows: store.unjudged,
+        carry: store.carryOperatorPrivate,
+        privateHosts: ["mcp.lan:8080", "sidecar.lan:8080"],
+        network: async (url) =>
+          new URL(url).hostname === "sidecar.lan"
+            ? { problem: "address_not_allowed" }
+            : { network: "private" },
+      });
+    return { rows, receipts, run };
+  }
+
+  test("a listed server is kept as private once, however often the pass runs; one with a network is left as it is", async () => {
+    const { rows, receipts, run } = servers([
+      { id: "lan", url: "http://mcp.lan:8080/mcp", network: null },
+      { id: "said", url: "http://mcp.lan:8080/other", network: "public" },
+      { id: "off-list", url: "https://mcp.example.com/mcp", network: null },
+      { id: "sidecar", url: "http://sidecar.lan:8080/mcp", network: null },
+    ]);
+    expect(await run()).toEqual({ carried: ["lan"], left: ["sidecar"] });
+    // Started again, or on another replica: nothing more is carried.
+    expect(await run()).toEqual({ carried: [], left: ["sidecar"] });
+    expect(receipts).toEqual(["lan"]);
+    expect(rows.map((row) => [row.id, row.network])).toEqual([
+      ["lan", "private"],
+      ["said", "public"],
+      ["off-list", null],
+      ["sidecar", null],
+    ]);
+  });
+
+  test("with no private allowlist nothing is read", async () => {
+    let read = 0;
+    expect(
+      await carryOperatorPrivateMcpServers({
+        rows: async () => {
+          read += 1;
+          return [];
+        },
+        carry: async () => ({ outcome: "unchanged" }),
+        privateHosts: [],
+        network: async () => ({ network: "private" }),
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(read).toBe(0);
   });
 });

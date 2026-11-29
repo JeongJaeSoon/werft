@@ -16,6 +16,7 @@ import {
   drainSlackInbox,
   drainSlackOutbox,
   type SlackAudienceCache,
+  slackBatchMessage,
   slackBotToken,
   slackConversationKey,
 } from "@werft-ai/chat-slack";
@@ -25,6 +26,7 @@ import {
   BOT_SCOPES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
+  type ConversationCallId,
   type ConversationDecision,
   type ConversationId,
   type ConversationInputId,
@@ -94,6 +96,7 @@ import {
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
+  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   callerFor,
   conversationCallReserve,
   createAgentService,
@@ -106,6 +109,8 @@ import {
   type M1Speaker,
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_PLACE_RETRY_MS,
+  MENTION_TURN_PLACE_WAIT_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
   type MentionTurnStatusStore,
   placeSource,
@@ -464,7 +469,7 @@ const rootMessage = (ts: string) =>
   message(ts, { text: `<@${BOT_USER}> summarize the thread` });
 
 function handler(
-  inbox?: Pick<SurfaceInboundEventStore, "renew">,
+  inbox?: Partial<Pick<SurfaceInboundEventStore, "renew" | "followers">>,
   log: typeof logger = logger,
   audienceCache?: SlackAudienceCache,
   environment: Record<string, string> = LIMITS,
@@ -489,7 +494,18 @@ function handler(
     leaseMs: 30_000,
     notices: sink ?? notices.sink,
     slackApiUrl: slack.url,
-    ...(inbox === undefined ? {} : { inbox }),
+    // A test's own inbox renews; the rows behind a claim are the database's.
+    ...(inbox === undefined
+      ? {}
+      : {
+          inbox: {
+            renew: (fence, leaseMs) =>
+              createPostgresSlackInboundEventStore(db).renew(fence, leaseMs),
+            followers: (fence, limit) =>
+              createPostgresSlackInboundEventStore(db).followers(fence, limit),
+            ...inbox,
+          },
+        }),
     ...(audienceCache === undefined ? {} : { audienceCache }),
     ...(taskReplyWaitMs === undefined ? {} : { taskReplyWaitMs }),
   });
@@ -1135,6 +1151,36 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       .from(sessionLinks);
     expect(linked?.sessionId).toBe(session?.id ?? "missing");
     expect(await inputsOf(fixture)).toHaveLength(1);
+  });
+
+  test("a receipt whose own post another turn took already ends its row with nothing written, not a pass that throws each time (94S-2536)", async () => {
+    const fixture = await agentInSlack();
+    await deliver(fixture, mention("100.000100"));
+    await deliver(fixture, mention("200.000100"));
+    await drain(handler().handle);
+    const second = (await links()).find((row) => row.threadId === "200.000100");
+    const [first] = await db
+      .select({ id: schema.conversationTopics.id })
+      .from(schema.conversationTopics)
+      .where(eq(schema.conversationTopics.slackThreadTs, "100.000100"));
+    if (!second?.sessionId || first === undefined) throw new Error("no task");
+    // The first post's other event, and a receipt an older image's pass
+    // could hand its completion: that post, as the second session's turn.
+    await deliver(fixture, message("100.000100"));
+    const [claim] = await claimAll(30_000);
+    if (claim === undefined) throw new Error("nothing claimed");
+    const inbox = createPostgresSlackInboundEventStore(db);
+    expect(
+      await inbox.complete(claim, {
+        topicId: conversationTopicIdSchema.parse(first.id),
+        channelId: CHANNEL,
+        ts: "100.000100",
+        turn: { sessionId: second.sessionId, sequence: 1 },
+        engagement: "mention",
+      }),
+    ).toBe(true);
+    expect(await inboxStatuses()).toEqual(Array(3).fill("processed"));
+    expect(await inputsOf(fixture)).toHaveLength(2);
   });
 
   test("a row that lost its lease completes nothing; its turn's input stands", async () => {
@@ -6693,6 +6739,657 @@ describe.each(ENGINES)(
       });
     });
 
+    /**
+     * Calls of other turns that fill the place a try's call needs: the
+     * try's topic (one call), its person (four), or its agent (eight).
+     * Each holds until let go.
+     */
+    const holdPlaces = async (
+      turn: Awaited<ReturnType<typeof leased>>,
+      limit: "topic" | "requester" | "agent",
+    ) => {
+      const [row] = await db
+        .select({
+          workspaceId: schema.conversationTurns.workspaceId,
+          agentId: schema.conversationTurns.agentId,
+          conversationId: schema.conversationTurns.conversationId,
+          topicId: schema.conversationTurns.topicId,
+          requesterUserId: schema.conversationTurnPermits.requesterUserId,
+        })
+        .from(schema.conversationTurns)
+        .innerJoin(
+          schema.conversationTurnPermits,
+          eq(
+            schema.conversationTurnPermits.turnId,
+            schema.conversationTurns.id,
+          ),
+        )
+        .where(eq(schema.conversationTurns.id, turn.turn_id));
+      if (row?.topicId == null || row.requesterUserId === null) {
+        throw new Error("the try has no topic or person");
+      }
+      const holds = { topic: 1, requester: 4, agent: 8 }[limit];
+      const calls = createPostgresConversationCalls(db);
+      const held: { callId: ConversationCallId; exchangeId: string }[] = [];
+      for (let n = 0; n < holds; n += 1) {
+        let topicId = row.topicId;
+        if (limit !== "topic") {
+          topicId = conversationTopicIdSchema.parse(randomUUID());
+          await db.execute(sql`
+            INSERT INTO conversation_topics (id, workspace_id, agent_id,
+              conversation_id, conversation_kind, slack_team_id,
+              slack_channel_id, slack_thread_ts)
+            VALUES (${topicId}::uuid, ${row.workspaceId}::uuid,
+              ${row.agentId}::uuid, ${row.conversationId}::uuid, 'channel',
+              ${TEAM}, ${CHANNEL}, ${`900.${String(n).padStart(6, "0")}`})`);
+        }
+        const turnId = conversationTurnIdSchema.parse(randomUUID());
+        const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
+        const issued = await calls.issueTurnPermitAtomic({
+          turnId,
+          tokenHash: hashConversationCallToken(token),
+          workspaceId: row.workspaceId,
+          agentId: row.agentId,
+          conversationId: row.conversationId,
+          topicId,
+          requester:
+            limit === "requester"
+              ? { kind: "user", id: row.requesterUserId }
+              : { kind: "operator", id: "ops@host" },
+          releaseId: null,
+          root:
+            limit === "requester"
+              ? { kind: "user", userId: row.requesterUserId }
+              : { kind: "key", keyKind: "operator", createdByUserId: null },
+          connectionId: "main",
+          path: "/v1/messages",
+          model: turn.model,
+          maxTokens: turn.call.max_tokens,
+          maxRequestBytes: 4_096,
+          callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+          ttlMs: 180_000,
+        });
+        if (issued.outcome !== "issued") throw new Error(issued.outcome);
+        const callId = conversationCallIdSchema.parse(randomUUID());
+        const exchangeId = randomUUID();
+        const granted = await calls.authorizeTurnCallAtomic({
+          tokenHash: hashConversationCallToken(token),
+          exchangeId,
+          callId,
+          reserveFor: () => ({
+            reserve: conversationCallReserve({
+              model: turn.model,
+              maxTokens: turn.call.max_tokens,
+              maxRequestBytes: 4_096,
+            }),
+            unmetered: false,
+            pricedBy: "table",
+          }),
+          unknownPriceTokenLimit: 5_000_000,
+        });
+        if (granted.outcome !== "ok") throw new Error(granted.outcome);
+        held.push({ callId, exchangeId });
+      }
+      return async () => {
+        for (const { callId, exchangeId } of held) {
+          await calls.settleAtomic({
+            callId,
+            exchangeId,
+            usage: {
+              model: turn.model,
+              inputTokens: 10,
+              outputTokens: 0,
+              cacheCreationInputTokens: 0,
+              cacheCreation1hInputTokens: 0,
+              cacheReadInputTokens: 0,
+              speed: "standard",
+              inferenceGeo: "unknown",
+              webSearchRequests: 0,
+              webFetchRequests: 0,
+              codeExecutionRequests: 0,
+              estimated: false,
+            },
+            priceFor: () => ({ costUsd: 0.0001, pricedBy: "table" }),
+          });
+        }
+      };
+    };
+
+    test.each(["topic", "requester", "agent"] as const)(
+      "a try refused a place by the %s limit is no try: written again, uncounted, until a place is free, then answered (94S-2536)",
+      async (limit) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        let letGo: (() => Promise<void>) | undefined;
+        // More refused tries than a mention has.
+        const refusedTries = MENTION_TURN_ATTEMPTS + 1;
+        for (let tried = 1; tried <= refusedTries; tried += 1) {
+          const turn = await leased();
+          letGo ??= await holdPlaces(turn, limit);
+          expect(await callOn(turn)).toMatchObject({
+            outcome: "concurrency_limited",
+          });
+          await report(turn, { outcome: "failed", reason: "engine_failed" });
+          // Not before its wait for a place.
+          expect(await endings()).toMatchObject({ retried: 0, gaveUp: 0 });
+          expect(
+            await endings(
+              new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1),
+            ),
+          ).toMatchObject({ retried: 1, gaveUp: 0 });
+        }
+        await letGo?.();
+        const turn = await leased();
+        const call = await callOn(turn);
+        expect(call.outcome).toBe("ok");
+        await call.settle();
+        expect(await decide(turn, "Here it is.")).toMatchObject({
+          outcome: "recorded",
+        });
+        await report(turn, {
+          outcome: "completed",
+          text: "Here it is.",
+          decision: { tool: "reply", body: "Here it is.", reason: "asked" },
+        });
+        await endingsPastWait();
+        expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual(
+          Array.from({ length: refusedTries + 1 }, (_, n) => n + 1),
+        );
+        expect((await mentionTurnsOf(fixture)).at(-1)?.state).toBe("decided");
+        slack.messages.length = 0;
+        await sendOutbox();
+        const posts = postsIn("100.000100").map((post) => post.text);
+        expect(posts).not.toContain(
+          line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        );
+        expect(posts.at(-1)).toContain("Here it is.");
+        expect(statusesOf("100.000100").at(-1)).toBe("active");
+      },
+    );
+
+    test("tries refused a place for five minutes from the first try's queueing end on the failure line, the thread active (94S-2536)", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const first = await leased();
+      await holdPlaces(first, "topic");
+      expect(await callOn(first)).toMatchObject({
+        outcome: "concurrency_limited",
+      });
+      await report(first, { outcome: "failed", reason: "engine_failed" });
+      expect(
+        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
+      ).toMatchObject({ retried: 1, gaveUp: 0 });
+      const second = await leased();
+      expect(await callOn(second)).toMatchObject({
+        outcome: "concurrency_limited",
+      });
+      await report(second, { outcome: "failed", reason: "engine_failed" });
+      // The first try was queued five minutes ago; the second ended just
+      // now, so a wait counted from a try's end would go on.
+      await db.execute(sql`
+        UPDATE conversation_turn_queue
+        SET created_at = now() - make_interval(secs => ${(MENTION_TURN_PLACE_WAIT_MS + 1000) / 1000})
+        WHERE turn_id = ${first.turn_id}::uuid`);
+      expect(
+        await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
+      ).toMatchObject({ retried: 0, gaveUp: 1 });
+      await endingsPastWait();
+      expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
+        1, 2,
+      ]);
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+      ]);
+      expect(statusesOf("100.000100").at(-1)).toBe("active");
+    });
+
+    // A second person of the workspace, linked to their Slack account.
+    const linkSecond = async (
+      fixture: Fixture,
+      slackUserId: string,
+      role: "admin" | "member",
+    ) => {
+      const userId = randomUUID();
+      await db.insert(users).values({
+        id: userId,
+        email: `${userId}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "second",
+      });
+      await db
+        .insert(memberships)
+        .values({ workspaceId: fixture.workspaceId, userId, role });
+      await db.insert(linkedAccounts).values({
+        id: randomUUID(),
+        workspaceId: fixture.workspaceId,
+        userId,
+        provider: "slack",
+        externalTenant: TEAM,
+        externalUserId: slackUserId,
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+    };
+    const SECOND = "U0SECOND";
+    // Each one turn's text alone, too long for one together.
+    const LONG_BUILD = "b".repeat(9_000);
+    const LONG_DOCS = "d".repeat(9_000);
+    // Two people's mentions and a reply waiting behind a closed task's open
+    // link, then the link's close lets them go at once (VL 2397 B).
+    // An admin may ask of the agent; a member outside its team may not.
+    const releasedTogether = async (
+      role: "admin" | "member" = "admin",
+      long = false,
+      beforeRelease: (fixture: Fixture) => Promise<void> = async () => {},
+      releaseWith?: (fixture: Fixture) => ReturnType<typeof outboxHandler>,
+    ) => {
+      slack.messages.length = 0;
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await linkSecond(fixture, SECOND, role);
+      const task = await openTask(fixture, "100.000100");
+      const [opened] = await sessionsOf(fixture);
+      expect(
+        await schema.createPostgresTaskCloses(db).close({
+          principal: { ownerId: opened?.ownerId ?? "" },
+          sessionId: task,
+          reason: "completed",
+        }),
+      ).toBe("closed");
+      const { handle } = outboxHandler();
+      const thread = { thread_ts: "100.000100" };
+      const build = `<@${BOT_USER}> ${long ? LONG_BUILD : "check the build"}`;
+      const docs = `<@${BOT_USER}> ${long ? LONG_DOCS : "and the docs"}`;
+      await deliver(fixture, mention("100.000300", { ...thread, text: build }));
+      await deliver(fixture, message("100.000300", { ...thread, text: build }));
+      await deliver(
+        fixture,
+        mention("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await deliver(
+        fixture,
+        message("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await deliver(
+        fixture,
+        message("100.000500", {
+          ...thread,
+          user: SECOND,
+          text: "the docs moved last week",
+        }),
+      );
+      expect(await drain(handle)).toMatchObject({ deferred: 1 });
+      await beforeRelease(fixture);
+      expect(await closeLinks()).toBe(1);
+      await dueNow();
+      await drain((releaseWith?.(fixture) ?? { handle }).handle);
+      return fixture;
+    };
+    const RELEASED_TEXT = slackBatchMessage(
+      [
+        { slackUserId: PERSON, text: "check the build", role: "request" },
+        { slackUserId: SECOND, text: "and the docs", role: "request" },
+        {
+          slackUserId: SECOND,
+          text: "the docs moved last week",
+          role: "context",
+        },
+      ],
+      "mentions",
+    );
+    const waitingEvents = (fixture: Fixture) =>
+      db
+        .select({ id: slackInboundEvents.id })
+        .from(slackInboundEvents)
+        .where(
+          and(
+            eq(slackInboundEvents.agentId, fixture.agentId),
+            eq(slackInboundEvents.status, "received"),
+          ),
+        );
+    const answerOnce = async (
+      fixture: Fixture,
+      turn: Awaited<ReturnType<typeof leased>>,
+      turns = 2,
+    ) => {
+      const call = await callOn(turn);
+      expect(call.outcome).toBe("ok");
+      await call.settle();
+      // In the thread both posted in, which Slack tells each of them of.
+      const body = "For the build: it is green. For the docs: they are fixed.";
+      expect(await decide(turn, body)).toMatchObject({ outcome: "recorded" });
+      await report(turn, {
+        outcome: "completed",
+        text: body,
+        decision: { tool: "reply", body, reason: "asked" },
+      });
+      await endingsPastWait();
+      slack.messages.length = 0;
+      await sendOutbox();
+      const said = postsIn("100.000100").map((post) => post.text);
+      expect(said.filter((text) => text.includes(body))).toHaveLength(1);
+      expect(said.some((text) => text.includes(FAILED_LINE))).toBe(false);
+      expect(
+        said.some((text) =>
+          text.includes(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        ),
+      ).toBe(false);
+      // Each post's other event, looked at again, makes nothing more.
+      expect(await waitingEvents(fixture)).toEqual([]);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(turns);
+      // Both mentions are the answered try's, so neither is tried apart.
+      const engaged = await db
+        .select({
+          ts: schema.conversationEngagements.ts,
+          turnId: schema.conversationEngagements.conversationTurnId,
+        })
+        .from(schema.conversationEngagements)
+        .where(eq(schema.conversationEngagements.agentId, fixture.agentId));
+      expect(
+        engaged
+          .filter((row) => row.ts === "100.000300" || row.ts === "100.000400")
+          .map((row) => row.turnId),
+      ).toEqual([turn.turn_id, turn.turn_id]);
+    };
+
+    test("mentions and a reply a link's close lets go together are one turn of the first mention, in order under their posters, the second's author to be answered too (94S-2536 Q3)", async () => {
+      const fixture = await releasedTogether();
+      // The task's own turn, and one for all three posts.
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const turn = await leased();
+      expect(turn.input.text).toBe(RELEASED_TEXT);
+      expect(RELEASED_TEXT).toContain("saying whose request each part answers");
+      // The second mention is engaged by the same turn: no turn of its own.
+      // As a reply, so the turn's mention its readers take is the first.
+      const engaged = await db
+        .select({
+          ts: schema.conversationEngagements.ts,
+          kind: schema.conversationEngagements.kind,
+          turnId: schema.conversationEngagements.conversationTurnId,
+        })
+        .from(schema.conversationEngagements)
+        .where(eq(schema.conversationEngagements.agentId, fixture.agentId));
+      expect(
+        engaged
+          .filter((row) => row.ts === "100.000300" || row.ts === "100.000400")
+          .map((row) => row.turnId),
+      ).toEqual([turn.turn_id, turn.turn_id]);
+      expect(
+        engaged
+          .filter((row) => row.ts === "100.000300" || row.ts === "100.000400")
+          .map((row) => row.kind)
+          .sort(),
+      ).toEqual(["mention", "reply"]);
+      await answerOnce(fixture, turn);
+    });
+
+    test("a released mention deleted before the answer is sent voids the answer, as the turn holds it among its sources, and a try again holds them too (94S-2536)", async () => {
+      const fixture = await releasedTogether();
+      const turn = await leased();
+      const sourcesOf = async () =>
+        (
+          await db
+            .select({ sources: schema.conversationTurns.sources })
+            .from(schema.conversationTurns)
+            .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+            .orderBy(schema.conversationTurns.createdAt)
+        ).map((row) => JSON.stringify(row.sources));
+      const [, held] = await sourcesOf();
+      expect(held).toContain("100.000400");
+      expect(held).toContain("100.000500");
+      // A try that ends with text and no decision is tried again.
+      await report(turn, { outcome: "completed", text: "hm" });
+      expect(await endings()).toMatchObject({ retried: 1 });
+      const again = await sourcesOf();
+      expect(again).toHaveLength(3);
+      expect(again[2]).toBe(held);
+      const retry = await leased();
+      const call = await callOn(retry);
+      expect(call.outcome).toBe("ok");
+      await call.settle();
+      const body = "For the build: it is green. For the docs: they are fixed.";
+      expect(await decide(retry, body)).toMatchObject({ outcome: "recorded" });
+      await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+        workspaceId: fixture.workspaceId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: "100.000400",
+        at: new Date(),
+      });
+      await report(retry, {
+        outcome: "completed",
+        text: body,
+        decision: { tool: "reply", body, reason: "asked" },
+      });
+      await endingsPastWait();
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(
+        postsIn("100.000100").filter((post) => post.text.includes(body)),
+      ).toEqual([]);
+      expect(
+        (await conversationRepliesOf(fixture)).map((row) => row.status),
+      ).toContain("voided_by_delete");
+    });
+
+    test("a released mention deleted after it was read, before the turn is written, leaves the first its turn without it, looked at again (94S-2536)", async () => {
+      const fixture = await releasedTogether(
+        "admin",
+        false,
+        // The post's one event: no other event of it looks at it again.
+        async () => {
+          await db.execute(
+            sql`DELETE FROM slack_inbound_events WHERE event_type = 'message' AND status = 'received' AND payload -> 'event' ->> 'ts' = '100.000300'`,
+          );
+        },
+        (fixture) =>
+          handler(
+            {
+              followers: async (fence, limit) => {
+                const rows = await createPostgresSlackInboundEventStore(
+                  db,
+                ).followers(fence, limit);
+                await schema
+                  .createPostgresSlackSourceMarkStore(db)
+                  .markDeleted({
+                    workspaceId: fixture.workspaceId,
+                    teamId: TEAM,
+                    channelId: CHANNEL,
+                    ts: "100.000400",
+                    at: new Date(),
+                  });
+                return rows;
+              },
+            },
+            logger,
+            undefined,
+            LIMITS,
+            undefined,
+            createOutboxSlackNoticeSink(
+              schema.createPostgresSlackOutboxStore(db),
+            ),
+          ),
+      );
+      for (let look = 0; look < 3; look += 1) {
+        await dueNow();
+        await drain(outboxHandler().handle);
+      }
+      expect(await waitingEvents(fixture)).toEqual([]);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      const turn = await leased();
+      expect(turn.input.text).toBe(
+        slackBatchMessage(
+          [
+            { slackUserId: PERSON, text: "check the build", role: "request" },
+            {
+              slackUserId: SECOND,
+              text: "the docs moved last week",
+              role: "context",
+            },
+          ],
+          "mentions",
+        ),
+      );
+    });
+
+    test("two mentions in a thread whose work never closed are a turn each, not one (94S-2536 Q3)", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await linkSecond(fixture, SECOND, "admin");
+      const thread = { thread_ts: "100.000100" };
+      await deliver(
+        fixture,
+        mention("100.000300", {
+          ...thread,
+          text: `<@${BOT_USER}> check the build`,
+        }),
+      );
+      await deliver(
+        fixture,
+        mention("100.000400", {
+          ...thread,
+          user: SECOND,
+          text: `<@${BOT_USER}> and the docs`,
+        }),
+      );
+      for (let look = 0; look < 3; look += 1) {
+        await dueNow();
+        await drain(outboxHandler().handle);
+      }
+      expect(await waitingEvents(fixture)).toEqual([]);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+    });
+
+    test("a released mention by someone who may not ask the agent goes with the first as context, not a request, and gets no refusal of its own (94S-2536 Q2)", async () => {
+      const fixture = await releasedTogether("member");
+      const turn = await leased();
+      expect(turn.input.text).toBe(
+        slackBatchMessage(
+          [
+            { slackUserId: PERSON, text: "check the build", role: "request" },
+            { slackUserId: SECOND, text: "and the docs", role: "context" },
+            {
+              slackUserId: SECOND,
+              text: "the docs moved last week",
+              role: "context",
+            },
+          ],
+          "mentions",
+        ),
+      );
+      await answerOnce(fixture, turn);
+    });
+
+    test("a released mention Slack deleted before the link closed is not taken with the first: its own event ends it (94S-2536)", async () => {
+      const fixture = await releasedTogether("admin", false, (fixture) =>
+        schema
+          .createPostgresSlackSourceMarkStore(db)
+          .markDeleted({
+            workspaceId: fixture.workspaceId,
+            teamId: TEAM,
+            channelId: CHANNEL,
+            ts: "100.000400",
+            at: new Date(),
+          })
+          .then(() => undefined),
+      );
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const turn = await leased();
+      expect(turn.input.text).toBe(
+        slackBatchMessage(
+          [
+            { slackUserId: PERSON, text: "check the build", role: "request" },
+            {
+              slackUserId: SECOND,
+              text: "the docs moved last week",
+              role: "context",
+            },
+          ],
+          "mentions",
+        ),
+      );
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+    });
+
+    test("released mentions too long for one turn together: the first is its own turn, the second its own after it (94S-2536)", async () => {
+      const fixture = await releasedTogether("admin", true);
+      // The task's, the first mention's, and the second's with the reply.
+      expect(await mentionTurnsOf(fixture)).toHaveLength(3);
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const first = await leased();
+      expect(first.input.text).toBe(LONG_BUILD);
+    });
+
+    test("a mention's other event after its own turn took it is not taken again by the next mention (94S-2536)", async () => {
+      slack.messages.length = 0;
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await linkSecond(fixture, SECOND, "admin");
+      const { handle } = outboxHandler();
+      const thread = { thread_ts: "100.000100" };
+      const docs = `<@${BOT_USER}> and the docs`;
+      await deliver(
+        fixture,
+        mention("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await drain(handle);
+      await deliver(
+        fixture,
+        mention("100.000500", {
+          ...thread,
+          text: `<@${BOT_USER}> check the build`,
+        }),
+      );
+      await deliver(
+        fixture,
+        message("100.000400", { ...thread, user: SECOND, text: docs }),
+      );
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      expect(await waitingEvents(fixture)).toEqual([]);
+      const own = await leased();
+      expect(own.input.text).toBe("and the docs");
+      expect(await decide(own, "Done.")).toMatchObject({ outcome: "recorded" });
+      await report(own, {
+        outcome: "completed",
+        text: "Done.",
+        decision: { tool: "reply", body: "Done.", reason: "asked" },
+      });
+      const next = await leased();
+      expect(next.input.text).toBe("check the build");
+    });
+
+    test("VL B: a slow M1 call holding the topic's one place while two mentions are let go: they wait for the place and each is answered once (94S-2536)", async () => {
+      const fixture = await releasedTogether();
+      let turn = await leased();
+      expect(turn.input.text).toBe(RELEASED_TEXT);
+      // The M1 call of 25 seconds, as on VL's stack, holds the topic.
+      const letGo = await holdPlaces(turn, "topic");
+      for (
+        let waited = 0;
+        waited < 25_000;
+        waited += MENTION_TURN_PLACE_RETRY_MS
+      ) {
+        expect(await callOn(turn)).toMatchObject({
+          outcome: "concurrency_limited",
+        });
+        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        expect(
+          await endings(new Date(Date.now() + MENTION_TURN_PLACE_RETRY_MS + 1)),
+        ).toMatchObject({ retried: 1, gaveUp: 0 });
+        turn = await leased();
+        expect(turn.input.text).toBe(RELEASED_TEXT);
+      }
+      await letGo();
+      // The task's turn, the slow call's, and the six tries: five refused,
+      // the one answered.
+      await answerOnce(fixture, turn, 8);
+      expect((await triesOf(fixture)).at(-1)?.attempt).toBe(6);
+    });
+
     test("a try the month's tokens of unknown price refused says so, and never that a raised limit lifts it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
@@ -9979,6 +10676,482 @@ describe.each(ENGINES)(
         expect(await unaskedTurns()).toEqual([]);
       });
 
+      test("five replies within 1.5 seconds are one turn of the work: the five in order, each under its poster (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        const posts = [
+          "100.000200",
+          "100.000201",
+          "100.000202",
+          "100.000203",
+          "100.000204",
+        ];
+        const texts = ["step one", "step two", "step three", "four", "five"];
+        await deliver(
+          fixture,
+          message(posts[0] as string, {
+            thread_ts: THREAD,
+            text: texts[0] as string,
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        // The rest while the first waits for M1: they wait behind it.
+        for (const [n, ts] of posts.slice(1).entries()) {
+          await deliver(
+            fixture,
+            message(ts, {
+              thread_ts: THREAD,
+              text: texts[n + 1] as string,
+            }),
+          );
+        }
+        await due();
+        expect(await drain(handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        // Each held and judged on its own, as the first is.
+        expect((await judgments()).map((row) => row.grade)).toEqual(
+          posts.map(() => "m1_to_task"),
+        );
+        expect((await judgeReplies("speak")).judged).toBe(posts.length);
+        await due();
+        expect(await drain(handle)).toMatchObject({ failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage(
+            texts.map((text) => ({
+              slackUserId: PERSON,
+              text,
+              role: "request" as const,
+            })),
+          ),
+        ]);
+        const taken = await db
+          .select({
+            ts: schema.conversationInputs.slackTs,
+            turnId: schema.conversationInputs.turnId,
+            requesterKind: schema.conversationInputs.requesterKind,
+          })
+          .from(schema.conversationInputs)
+          .where(eq(schema.conversationInputs.agentId, fixture.agentId))
+          .orderBy(asc(schema.conversationInputs.seq));
+        const ofReplies = taken.filter((row) =>
+          posts.includes(row.ts as string),
+        );
+        expect(ofReplies.map((row) => row.ts)).toEqual(posts);
+        expect(new Set(ofReplies.map((row) => row.turnId)).size).toBe(1);
+        expect(ofReplies.every((row) => row.requesterKind === "user")).toBe(
+          true,
+        );
+        // Every event ended; nothing is a turn of its own after.
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toHaveLength(2);
+        const open = await db
+          .select({ id: slackInboundEvents.id })
+          .from(slackInboundEvents)
+          .where(eq(slackInboundEvents.status, "received"));
+        expect(open).toEqual([]);
+      });
+
+      test("a quiet first reply goes with the next one's request as context, the turn that one's, each input under its poster (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "nice weather",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "now run the tests",
+          }),
+        );
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        const store = createPostgresM1JudgmentStore(db);
+        // The first kept quiet, the second spoke.
+        let n = 0;
+        await runReplyJudgments({
+          store,
+          judge: {
+            judge: async (subject) => {
+              const said = n++ === 0 ? judge("quiet") : judge("speak");
+              return said.judge(subject);
+            },
+          },
+          logger,
+          deadline: Number.POSITIVE_INFINITY,
+        });
+        await due();
+        expect(await drain(handle)).toMatchObject({ failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage([
+            { slackUserId: PERSON, text: "nice weather", role: "context" },
+            { slackUserId: PERSON, text: "now run the tests", role: "request" },
+          ]),
+        ]);
+        const inputs = await db
+          .select({
+            ts: schema.conversationInputs.slackTs,
+            turnId: schema.conversationInputs.turnId,
+            requesterKind: schema.conversationInputs.requesterKind,
+            requesterId: schema.conversationInputs.requesterId,
+          })
+          .from(schema.conversationInputs)
+          .where(eq(schema.conversationInputs.agentId, fixture.agentId))
+          .orderBy(asc(schema.conversationInputs.seq));
+        // By post, not by number: the quiet one's held row went with its
+        // judgment, so the turn numbers it anew after the held request.
+        const context = inputs.find((row) => row.ts === "100.000200");
+        const request = inputs.find((row) => row.ts === "100.000201");
+        expect(context).toMatchObject({
+          ts: "100.000200",
+          requesterKind: "slack_user",
+          requesterId: PERSON,
+        });
+        expect(request).toMatchObject({
+          ts: "100.000201",
+          requesterKind: "user",
+        });
+        expect(context?.turnId).toBe(request?.turnId as number);
+        // The quiet one's event ended with the turn's claim, and is no turn later.
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toHaveLength(2);
+      });
+
+      test("a reply that would lead the turn, deleted after it was read, is no lost context: the first is looked at again and goes with the next request (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        for (const [ts, text] of [
+          ["100.000200", "nice weather"],
+          ["100.000201", "now run the tests"],
+          ["100.000202", "and the docs"],
+        ] as const) {
+          await deliver(fixture, message(ts, { thread_ts: THREAD, text }));
+          await due();
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        }
+        let n = 0;
+        await runReplyJudgments({
+          store: createPostgresM1JudgmentStore(db),
+          judge: {
+            judge: async (subject) => {
+              const said = n++ === 0 ? judge("quiet") : judge("speak");
+              return said.judge(subject);
+            },
+          },
+          logger,
+          deadline: Number.POSITIVE_INFINITY,
+        });
+        // Slack deletes the second, the turn's lead, once it was read.
+        const racing = handler({
+          followers: async (fence, limit) => {
+            const rows = await createPostgresSlackInboundEventStore(
+              db,
+            ).followers(fence, limit);
+            await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+              workspaceId: fixture.workspaceId,
+              teamId: TEAM,
+              channelId: CHANNEL,
+              ts: "100.000201",
+              at: new Date(),
+            });
+            return rows;
+          },
+        });
+        await due();
+        expect(await drain(racing.handle)).toMatchObject({ deferred: 1 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage([
+            { slackUserId: PERSON, text: "nice weather", role: "context" },
+            { slackUserId: PERSON, text: "and the docs", role: "request" },
+          ]),
+        ]);
+      });
+
+      test("a reply behind the first that a turn took before its own row ended is not carried again: the first is its turn alone (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", { thread_ts: THREAD, text: "first" }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", { thread_ts: THREAD, text: "second" }),
+        );
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        // The second went into a turn, and its pass stopped before its row
+        // ended.
+        const [first] = await db
+          .select({ id: turns.id })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId));
+        // Its held row went to the buffer's limit first, its judgment kept.
+        const [secondInput] = await db
+          .select({ id: schema.conversationInputs.id })
+          .from(schema.conversationInputs)
+          .where(eq(schema.conversationInputs.slackTs, "100.000201"));
+        await db
+          .update(schema.conversationJudgments)
+          .set({ inputId: null })
+          .where(
+            eq(schema.conversationJudgments.inputId, secondInput?.id as never),
+          );
+        await db
+          .update(schema.conversationInputs)
+          .set({
+            turnId: first?.id as never,
+            bufferExpiresAt: null,
+            body: null,
+          })
+          .where(eq(schema.conversationInputs.slackTs, "100.000201"));
+        await due();
+        expect(await drain(handle)).toMatchObject({ failed: 0 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+      });
+
+      test("a reply whose pass stalled past its lease, carried meanwhile by an earlier reply's turn, makes no second turn when the pass goes on (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        const B = "100.000201";
+        await deliver(
+          fixture,
+          message(B, { thread_ts: THREAD, text: "second" }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await judgeReplies("speak");
+        await due();
+        const [claim] = await claimAll(30_000);
+        if (claim === undefined) throw new Error("nothing claimed");
+        let raced = false;
+        const stalled = handler({
+          renew: async (fence, leaseMs) => {
+            const held = await createPostgresSlackInboundEventStore(db).renew(
+              fence,
+              leaseMs,
+            );
+            if (raced) return held;
+            raced = true;
+            // Past its renewal the pass stalls, its lease runs out, and an
+            // earlier reply comes in late: its turn carries this one.
+            await db
+              .update(slackInboundEvents)
+              .set({ leaseExpiresAt: sql`now() - interval '1 second'` })
+              .where(eq(slackInboundEvents.id, claim.id));
+            await deliver(
+              fixture,
+              message("100.000200", { thread_ts: THREAD, text: "first" }),
+            );
+            await db
+              .update(slackInboundEvents)
+              .set({
+                eventTime: sql`${slackInboundEvents.eventTime} - interval '1 hour'`,
+              })
+              .where(
+                sql`${slackInboundEvents.payload}->'event'->>'ts' = '100.000200'`,
+              );
+            expect(await drain(handle)).toMatchObject({ deferred: 1 });
+            await judgeReplies("speak");
+            await due();
+            await drain(handle);
+            return held;
+          },
+        });
+        // The pass goes on: its turn is undone and it ends there, no wait
+        // to come back to.
+        await stalled.handle(claim);
+        expect(raced).toBe(true);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          slackBatchMessage([
+            { slackUserId: PERSON, text: "first", role: "request" },
+            { slackUserId: PERSON, text: "second", role: "request" },
+          ]),
+        ]);
+      });
+
+      test("a reply behind the first that says its channel is private now is not carried: it sends the binding to approval on its own (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+            channel_type: "group",
+          }),
+        );
+        // Looked at again while it waits: what came behind is pulled.
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+        const [row] = await db.select().from(surfaceBindings);
+        expect(row?.status).toBe("pending_approval");
+      });
+
+      test("a reply pulled behind the first and deleted before the turn is left out: the turn is written again without it (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+          }),
+        );
+        await due();
+        await drain(handle);
+        await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: fixture.workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: "100.000201",
+          at: new Date(),
+        });
+        await judgeReplies("speak");
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+      });
+
+      test("a reply deleted after the first read it behind is no spent try: the turn is undone and written again without it (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+          }),
+        );
+        await due();
+        await drain(handle);
+        await judgeReplies("speak");
+        // Slack deletes the second between its read and the turn's write.
+        const racing = handler({
+          followers: async (fence, limit) => {
+            const rows = await createPostgresSlackInboundEventStore(
+              db,
+            ).followers(fence, limit);
+            await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+              workspaceId: fixture.workspaceId,
+              teamId: TEAM,
+              channelId: CHANNEL,
+              ts: "100.000201",
+              at: new Date(),
+            });
+            return rows;
+          },
+        });
+        const attemptsOf = async () =>
+          (
+            await db
+              .select({ attempts: slackInboundEvents.attempts })
+              .from(slackInboundEvents)
+              .where(
+                sql`${slackInboundEvents.payload}->'event'->>'ts' = '100.000200'`,
+              )
+          ).map((row) => row.attempts);
+        const before = await attemptsOf();
+        await due();
+        expect(await drain(racing.handle)).toMatchObject({ deferred: 1 });
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        // Claimed once more, and that claim given back uncounted.
+        expect(await attemptsOf()).toEqual(before);
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+      });
+
+      test("a reply after the first was judged is the next turn, not this one (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(
+          fixture,
+          message("100.000200", {
+            thread_ts: THREAD,
+            text: "first",
+          }),
+        );
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await judgeReplies("speak");
+        // Written once the first was judged, before its event is looked at.
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "second",
+          }),
+        );
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+        await judgeReplies("speak");
+        await due();
+        await drain(handle);
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+          "second",
+        ]);
+      });
+
       test("kept quiet: the work never hears it, and its held text goes", async () => {
         const { fixture, handle, sessionId } = await workThread("running");
         await deliver(fixture, reply());
@@ -10238,6 +11411,52 @@ describe.each(ENGINES)(
           storageLimitBytes: null,
         });
         expect(metrics.heldRepliesUnanswered).toBe(0);
+      });
+
+      test("a reply an unasked turn answered while the work closed, behind one the work takes once open again, is not carried: the first is the work's alone (94S-2536)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await deliver(fixture, reply("first"));
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await deliver(
+          fixture,
+          message("100.000201", { thread_ts: THREAD, text: "second" }),
+        );
+        await due();
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        await db
+          .update(sessions)
+          .set({ admissionState: "closing" })
+          .where(eq(sessions.id, sessionId));
+        // The first could not be judged; the second spoke, its work closing.
+        const { speaker, outcomes } = issuing();
+        let n = 0;
+        await runReplyJudgments({
+          store: createPostgresM1JudgmentStore(db),
+          judge: {
+            judge: async (subject) =>
+              (n++ === 0 ? judge("failed") : judge("speak")).judge(subject),
+          },
+          speaker,
+          logger,
+          deadline: Number.POSITIVE_INFINITY,
+        });
+        expect(outcomes).toEqual(["issued"]);
+        // A close that failed back to open work.
+        await db
+          .update(sessions)
+          .set({ admissionState: "active" })
+          .where(eq(sessions.id, sessionId));
+        for (let look = 0; look < 3; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          "first",
+        ]);
+        expect(await unaskedTurns()).toHaveLength(1);
+        expect(await inboxStatuses()).not.toContain("failed");
       });
 
       test("work open when M1 spoke: no unasked turn is offered, and the work takes the reply", async () => {

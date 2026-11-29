@@ -583,6 +583,26 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(JSON.stringify(page)).not.toContain("R0SECRET");
   });
 
+  test("a turn whose requester kind is empty still lists", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const empty = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:02+00",
+      requester: { kind: "", id: "R0SECRET" },
+    });
+    const page = await read();
+    expect(page.items.map((item): string => item.id)).toEqual([empty]);
+    expect(page.items.map((item) => item.requester)).toEqual([{ kind: "" }]);
+    expect(
+      listConversationTurnsResponseSchema.parse({
+        items: page.items,
+        next_cursor: page.nextCursor,
+      }).items,
+    ).toHaveLength(1);
+  });
+
   test("sums every settled call, counts the unpriced, leaves released ones out, and names the limit", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
@@ -605,6 +625,7 @@ describe("an agent's conversation turns, for its admins", () => {
       usage?: { input: number; output: number; cost: string },
     ) => {
       attempt += 1;
+      const id = randomUUID();
       const used = state !== "released";
       const ended =
         state === "settled" || state === "resolved" || state === "released";
@@ -619,7 +640,7 @@ describe("an agent's conversation turns, for its admins", () => {
           CASE WHEN $12 THEN $11::timestamptz END,
           CASE WHEN $13 THEN $11::timestamptz END, $14, 'm2', $15, $16, $17)`,
         [
-          randomUUID(),
+          id,
           WORKSPACE,
           AGENT,
           Buffer.from(randomUUID()),
@@ -645,6 +666,7 @@ describe("an agent's conversation turns, for its admins", () => {
           turnId,
         ],
       );
+      return id;
     };
     await call("settled", "claude-sonnet-4-5", "2026-11-25 10:00:02+00", {
       input: 100,
@@ -662,6 +684,14 @@ describe("an agent's conversation turns, for its admins", () => {
       cost: "0.000003",
     });
     await call("resolved", MODEL, "2026-11-25 10:00:04+00");
+    // Resolved, then its late report came: priced by its adjustment.
+    const reported = await call("resolved", MODEL, "2026-11-25 10:00:04+00");
+    await client.query(
+      `INSERT INTO budget_adjustments (call_id, workspace_id, account_id,
+        reported_cost_usd, reported_tokens, cost_usd, tokens)
+       VALUES ($1, $2, NULL, 0.0005, 300, -0.0563, -4052)`,
+      [reported, WORKSPACE],
+    );
     await call("in_flight", MODEL, "2026-11-25 10:00:05+00");
     await call("released", "claude-opus-4-5", "2026-11-25 10:00:06+00");
     // The same agent id in another workspace is not this workspace's.
@@ -682,7 +712,7 @@ describe("an agent's conversation turns, for its admins", () => {
       models: [MODEL, "claude-sonnet-4-5"],
       input_tokens: 1001,
       output_tokens: 52,
-      cost_usd: "0.003103",
+      cost_usd: "0.003603",
       unpriced_calls: 2,
     });
   });

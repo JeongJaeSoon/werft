@@ -4897,6 +4897,13 @@ export const workspaceMcpServers = pgTable(
     name: text().notNull(),
     url: text().notNull(),
     authKind: text("auth_kind").$type<"oauth" | "bearer" | "none">().notNull(),
+    /**
+     * What the URL's name resolved to at registration: `public`, or
+     * `private` once a manager acknowledged it, or carried over from the
+     * operator's private allowlist. Null on a row from before: the egress
+     * proxy's own lists then decide, as they did. Set once, like the URL.
+     */
+    network: text().$type<"public" | "private">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
     tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
@@ -4929,6 +4936,10 @@ export const workspaceMcpServers = pgTable(
     check(
       "workspace_mcp_servers_auth_kind_check",
       sql`${table.authKind} IN ('oauth', 'bearer', 'none')`,
+    ),
+    check(
+      "workspace_mcp_servers_network_check",
+      sql`${table.network} IN ('public', 'private')`,
     ),
     check(
       "workspace_mcp_servers_oauth_check",
@@ -7722,6 +7733,13 @@ export const skillGitSources = pgTable(
       "skill_git_sources_access_check",
       sql`${table.access} IN ('installation', 'public')`,
     ),
+    // A registered repository's skill never syncs on its own: its repository's
+    // pass checks it. In the database, so a host from before repositories,
+    // whose daily pass and auto-approve read this column, cannot turn it on.
+    check(
+      "skill_git_sources_repository_sync_check",
+      sql`${table.repositorySourceId} IS NULL OR NOT ${table.syncEnabled}`,
+    ),
     check(
       "skill_git_sources_auto_approve_check",
       sql`${table.autoApprove} IN ('off', 'requested', 'on') AND (${table.autoApprove} = 'off') = (${table.autoApproveRequestedBy} IS NULL) AND (${table.autoApprove} = 'on') = (${table.autoApproveConsentedBy} IS NOT NULL) AND (${table.autoApprove} = 'on') = (${table.autoApproveGrantId} IS NOT NULL)`,
@@ -7798,7 +7816,7 @@ export const skillRepositories = pgTable(
 );
 
 // One SKILL.md directory of a skill repository, as its last listing read it.
-// The switch is off until an admin turns it on; nothing turns it on yet.
+// The switch is off until an admin turns it on.
 export const skillRepositorySkills = pgTable(
   "skill_repository_skills",
   {
@@ -7830,6 +7848,7 @@ export const skillRepositorySkills = pgTable(
     // New each time the switch is turned on: a check that read the switch
     // under another grant writes nothing.
     enableGrantId: uuid("enable_grant_id"),
+    // The last check of the content since the switch was last turned on.
     lastGate: jsonb("last_gate"),
     notice: jsonb(),
     acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),

@@ -5,7 +5,7 @@ export type PrivateUpstreamGate = {
   /**
    * The installation's own hosts, for the grant's deny list: read on every
    * grant by the process that answers it. Null when they cannot all be
-   * told, and then no private grant is given.
+   * told, and then (or when it names none) no private grant is given.
    */
   deny: () => Promise<readonly string[] | null>;
   /** Whether the operator's private allowlist names the URL's host:port. */
@@ -45,6 +45,6 @@ export async function registeredUpstream(
       : "egress_proxy_outdated";
   }
   const deny = await gate.deny();
-  if (deny === null) return "private_deny_unavailable";
+  if (deny === null || deny.length === 0) return "private_deny_unavailable";
   return { ...upstream, allow: "private", deny: [...deny] };
 }

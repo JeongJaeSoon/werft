@@ -1,5 +1,5 @@
 {
-  "id": "9ff53471-6128-4747-a2a1-b81b3a0ce2e6",
+  "id": "fe1395d3-0eeb-4f24-8a34-5d7931ba5807",
   "prevId": "6a2543dd-729d-4175-b155-0ca2fb61a090",
   "version": "7",
   "dialect": "postgresql",
@@ -17678,12 +17678,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "workspace_retained_until": {
-          "name": "workspace_retained_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "checkpoint_collection_settled_at": {
           "name": "checkpoint_collection_settled_at",
           "type": "timestamp with time zone",
@@ -18633,6 +18627,10 @@
         "skill_git_sources_access_check": {
           "name": "skill_git_sources_access_check",
           "value": "\"skill_git_sources\".\"access\" IN ('installation', 'public')"
+        },
+        "skill_git_sources_repository_sync_check": {
+          "name": "skill_git_sources_repository_sync_check",
+          "value": "\"skill_git_sources\".\"repository_source_id\" IS NULL OR NOT \"skill_git_sources\".\"sync_enabled\""
         },
         "skill_git_sources_auto_approve_check": {
           "name": "skill_git_sources_auto_approve_check",

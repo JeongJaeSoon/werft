@@ -1221,8 +1221,18 @@ describe("egress authorizer: remote MCP", () => {
     expect((await ask(body)).status).toBe(200);
     expect((await ask({ ...body, regrant: true })).status).toBe(200);
     expect(asked).toEqual([
-      { ...body, regrant: false, registeredUpstream: false },
-      { ...body, regrant: true, registeredUpstream: false },
+      {
+        ...body,
+        regrant: false,
+        registeredUpstream: false,
+        registeredPrivateUpstream: false,
+      },
+      {
+        ...body,
+        regrant: true,
+        registeredUpstream: false,
+        registeredPrivateUpstream: false,
+      },
     ]);
   });
 
@@ -1256,6 +1266,35 @@ describe("egress authorizer: remote MCP", () => {
       ).toBe(200);
     }
     expect(asked).toEqual([true, true, true, false, false, false]);
+  });
+
+  test("says whether the proxy keeps to the private mark, for a workspace server's deny list", async () => {
+    const asked: unknown[] = [];
+    authorize = withMcp(async (request) => {
+      asked.push(
+        (request as { registeredPrivateUpstream: boolean })
+          .registeredPrivateUpstream,
+      );
+      return {
+        session_id: "s",
+        attempt_id: "a",
+        upstream: { url: "u", headers: [] },
+      };
+    });
+    for (const features of [
+      "registered-upstream,registered-private-upstream",
+      "registered-upstream",
+      "registered-private-upstream-v2",
+    ]) {
+      expect(
+        (
+          await ask(body, {
+            headers: { [EGRESS_FEATURES_HEADER]: features },
+          })
+        ).status,
+      ).toBe(200);
+    }
+    expect(asked).toEqual([true, false, false]);
   });
 
   test("a refusal carries its receipt id, and only one with a receipt does", async () => {

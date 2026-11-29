@@ -223,6 +223,7 @@ import {
   wireGitHubSkillReader,
   wireGitPusher,
 } from "../wiring/github-api.ts";
+import { gitleaksScanner } from "../wiring/gitleaks.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import {
@@ -230,6 +231,7 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
+import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
@@ -279,6 +281,7 @@ import {
 } from "./checkpoints.ts";
 import {
   carryOperatorPrivateConnections,
+  carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
 } from "./connection-network.ts";
@@ -291,6 +294,7 @@ import {
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
+import { workerEgressHosts } from "./egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -333,7 +337,7 @@ import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
-import { oneHostOutbound } from "./outbound-http.ts";
+import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -373,6 +377,7 @@ import {
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import {
+  checkBeyondRequest,
   listingBeyondRequest,
   registerSkillRepositoryRoutes,
 } from "./routes/extensions/skills/skill-repositories.ts";
@@ -452,7 +457,6 @@ import { werftMcpParts } from "./werft-mcp.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
-  workspaceMcpAddressCheck,
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
   workspaceMcpOutbound,
@@ -1102,18 +1106,31 @@ const installationHosts = createInstallationHosts({
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 const connectionNetwork = connectionNetworkCheck(installationHosts);
+const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
-  store: createPostgresWorkspaceMcpStore(db, secretKey),
+  store: workspaceMcpStore,
   secretStoreOn: secretKey !== null,
   remote: {
     http: workspaceMcpOutbound(workspaceMcpHosts),
     allowsUrl: (url) =>
       endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
   },
-  serverUrlProblem: (url) =>
-    workspaceMcpServerUrlProblem(workspaceMcpHosts, url),
-  serverAddressProblem: workspaceMcpAddressCheck(workspaceMcpHosts),
+  serverUrlProblem: workspaceMcpServerUrlProblem,
+  // The one judgment a model connection's endpoint has too.
+  serverNetwork: connectionNetwork,
+  publicRemote: {
+    http: outboundUnder({ plainHttp: "refuse", privateHosts: [] }),
+    allowsUrl: (url) =>
+      endpointProblem(url, { plainHttp: "refuse", privateHosts: [] }) === null,
+  },
+  privateRemote: {
+    http: privateConnectionOutbound(installationHosts),
+    allowsUrl: (url) => {
+      const { protocol } = new URL(url);
+      return protocol === "https:" || protocol === "http:";
+    },
+  },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
@@ -1196,6 +1213,33 @@ void carryOperatorPrivateConnections({
   })
   .catch((error: unknown) => {
     logger.warn("Connections on the private allowlist were not carried", {
+      error_name: error instanceof Error ? error.name : typeof error,
+    });
+  });
+// The same for workspace MCP servers. Not awaited: until a server is
+// carried the proxy's own lists hold it as they did.
+void carryOperatorPrivateMcpServers({
+  rows: () => workspaceMcpStore.unjudged(),
+  carry: (workspaceId, serverId) =>
+    workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+  privateHosts: workspaceMcpHosts?.private ?? [],
+  network: connectionNetwork,
+})
+  .then(({ carried, left }) => {
+    if (carried.length > 0) {
+      logger.info("MCP servers on the private allowlist kept as private", {
+        server_ids: carried,
+      });
+    }
+    if (left.length > 0) {
+      logger.warn(
+        "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
+        { server_ids: left },
+      );
+    }
+  })
+  .catch((error: unknown) => {
+    logger.warn("MCP servers on the private allowlist were not carried", {
       error_name: error instanceof Error ? error.name : typeof error,
     });
   });
@@ -1569,17 +1613,29 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for auto-approve and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
-const skillGitSync =
+// Versions from GitHub, a skill's own source and a registered repository's
+// alike. The gate judges only the repository's: the rules and the secret
+// scan, each in a child process of its own.
+const skillBundles =
   skillObjects === undefined
+    ? undefined
+    : createExtensionBundleService({
+        store: createPostgresExtensionBundleStore(db),
+        objects: skillObjects,
+        hosts: skillHosts,
+        gate: {
+          runner: skillGateProcess(),
+          secrets: gitleaksScanner(),
+          allowedHosts: () => workerEgressHosts(process.env),
+        },
+      });
+const skillGitSync =
+  skillBundles === undefined
     ? undefined
     : createSkillGitSync({
         authorization,
         sources: createPostgresSkillGitSourceStore(db),
-        bundles: createExtensionBundleService({
-          store: createPostgresExtensionBundleStore(db),
-          objects: skillObjects,
-          hosts: skillHosts,
-        }),
+        bundles: skillBundles,
         reader: skillReader,
         apps: (workspaceId) =>
           githubAppStore.credentials("author", workspaceId),
@@ -1610,7 +1666,7 @@ const skillRepositoryListing = listingBeyondRequest(
   (workspaceId: string) => githubAppStore.credentials("author", workspaceId),
 );
 const skillRepositories =
-  skillObjects === undefined
+  skillBundles === undefined
     ? undefined
     : createSkillRepositoryService({
         authorization,
@@ -1618,7 +1674,26 @@ const skillRepositories =
         reader: skillReader,
         apps: skillRepositoryListing.apps,
         installations: (app) => githubAppDirectory.installations(app),
+        bundles: checkBeyondRequest(skillBundles),
+        // No error message: a store's can quote what a check found in a file.
+        failed: (error, fields) =>
+          logger.warn("A skill repository check failed", {
+            ...fields,
+            error_name: error instanceof Error ? error.name : typeof error,
+          }),
       });
+if (skillRepositories !== undefined) {
+  // Beside the per-skill pass above: a repository's listing and every skill
+  // switched on in it, about once a day.
+  const daily = () => {
+    void skillRepositories.daily().catch((error: unknown) =>
+      logger.warn("The daily skill repository check failed", {
+        error_name: error instanceof Error ? error.name : typeof error,
+      }),
+    );
+  };
+  setInterval(daily, SKILL_DAILY_CHECK_PASS_MS).unref();
+}
 const skills =
   skillObjects === undefined
     ? undefined

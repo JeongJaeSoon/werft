@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { tableTouchBaseline } from "./table-owners.baseline.ts";
+import { tableTouchBaseline, unseenTouches } from "./table-owners.baseline.ts";
 import {
   isDbProductFile,
   nonOwnerTouches,
   ownersFile,
   schemaFile,
   tableOwnerGaps,
+  tableOwners,
   tableTouchProblems,
 } from "./table-owners.ts";
 
@@ -469,12 +470,25 @@ describe("module map", () => {
       for (const file of files)
         if (isDbProductFile(file)) sources[file] = read(file);
       expect(Object.keys(sources).length).toBeGreaterThan(100);
+      const found = nonOwnerTouches(sources, schema, owners);
+      const withUnseen = {
+        writes: [...found.writes],
+        reads: [...found.reads],
+      };
+      for (const { file, kind, tables, anchor } of unseenTouches) {
+        expect(sources[file]).toMatch(anchor);
+        const folder = file.split("/")[3];
+        const ownerOf = new Map(tableOwners(owners));
+        for (const table of tables) {
+          if (ownerOf.get(table) === folder) continue;
+          withUnseen[kind].push(`${file} -> ${table}`);
+          if (kind === "writes") withUnseen.reads.push(`${file} -> ${table}`);
+        }
+      }
+      for (const kind of ["writes", "reads"] as const)
+        withUnseen[kind] = [...new Set(withUnseen[kind])].sort();
       expect(
-        tableTouchProblems(
-          nonOwnerTouches(sources, schema, owners),
-          tableTouchBaseline,
-          owners,
-        ),
+        tableTouchProblems(withUnseen, tableTouchBaseline, owners),
       ).toEqual([]);
     },
     slow,

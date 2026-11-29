@@ -35,6 +35,11 @@ export type McpEgressRequest = {
    * before it.
    */
   registeredUpstream?: boolean;
+  /**
+   * The proxy keeps to the `private` mark and its deny list (it sent
+   * `registered-private-upstream`).
+   */
+  registeredPrivateUpstream?: boolean;
 };
 
 export type McpEgressDecision =
@@ -45,7 +50,9 @@ export type McpEgressDecision =
       code: "CREDENTIAL_UNBOUND" | "FORBIDDEN";
       message: string;
       receiptId?: string;
-    };
+    }
+  /** Not decided this once (a private server's deny list); asked again. */
+  | { kind: "unavailable"; reasonCode: string; message: string };
 
 // The JSON-RPC methods a tool call takes. Resources, prompts, completions
 // and the rest would reach the service account's data past the tool pins.

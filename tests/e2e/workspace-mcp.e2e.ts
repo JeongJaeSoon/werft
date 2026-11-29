@@ -331,6 +331,8 @@ describe("workspace MCP servers an admin connects", () => {
         oauth: { issuer: string; default_scope: string | null } | null;
       }>("POST", "/v1/workspace/mcp-servers/discover", {
         url: `${MCP}/oauth/mcp`,
+        // fake-mcp answers from inside the stack's network.
+        acknowledge_private: true,
       });
       expect(discovered.status).toBe(200);
       expect(discovered.body.oauth).toMatchObject({
@@ -342,6 +344,7 @@ describe("workspace MCP servers an admin connects", () => {
         name: TRACKER,
         url: `${MCP}/oauth/mcp`,
         auth_kind: "oauth",
+        acknowledge_private: true,
       });
       expect(created.status).toBe(201);
       oauthServer = created.body;
@@ -444,6 +447,7 @@ describe("workspace MCP servers an admin connects", () => {
         name: WIKI,
         url: `${MCP}/static/mcp`,
         auth_kind: "bearer",
+        acknowledge_private: true,
         token: staticToken,
       });
       expect(created.status).toBe(201);
