@@ -197,7 +197,7 @@ const writes = (calls: readonly Recorded[]) =>
     .map((call) => [call.method, call.path, call.body] as const);
 
 const toggle = (name: string) =>
-  screen.findByRole("switch", { name: `${name} 사용` });
+  screen.findByRole("switch", { name: `${name} 켜기` });
 const rowOf = async (name: string) =>
   (await toggle(name)).closest("[role=row]") as HTMLElement;
 
@@ -391,8 +391,8 @@ describe("스킬 저장소 추가", () => {
           item.getAttribute("aria-checked"),
         ]),
     ).toEqual([
-      ["pdf 사용", "false"],
-      ["docx 사용", "false"],
+      ["pdf 켜기", "false"],
+      ["docx 켜기", "false"],
     ]);
   });
 
@@ -447,35 +447,35 @@ describe("스킬 저장소 추가", () => {
   test.each([
     [
       "App이 설치된 곳이 없음",
-      apiError(400, "INVALID_REQUEST", "No author App", false, {
+      apiError(400, "BAD_REQUEST", "No author App", false, {
         reason_code: "no_installation",
       }),
       "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 워크스페이스 설정 > 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
     ],
     [
       "저장소를 찾지 못함",
-      apiError(400, "INVALID_REQUEST", "No public repository", false, {
+      apiError(400, "BAD_REQUEST", "No public repository", false, {
         reason_code: "repository_not_found",
       }),
       "GitHub에서 그 주소의 공개 저장소를 찾지 못했습니다. owner와 이름을 확인합니다.",
     ],
     [
       "공개 저장소가 아님",
-      apiError(400, "INVALID_REQUEST", "Only a public repository", false, {
+      apiError(400, "BAD_REQUEST", "Only a public repository", false, {
         reason_code: "repository_not_public",
       }),
-      "공개 저장소만 추가할 수 있습니다. private과 internal 저장소는 받지 않습니다.",
+      "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
     ],
     [
       "ref가 없음",
-      apiError(400, "INVALID_REQUEST", "The ref names no commit", false, {
+      apiError(400, "BAD_REQUEST", "The ref names no commit", false, {
         reason_code: "ref_not_found",
       }),
       "저장소에서 그 ref를 찾지 못했습니다.",
     ],
     [
       "목록 한도를 넘음",
-      apiError(400, "INVALID_REQUEST", "Past what a listing reads", false, {
+      apiError(400, "BAD_REQUEST", "Past what a listing reads", false, {
         reason_code: "listing_refused",
         issues: [
           {
@@ -485,7 +485,7 @@ describe("스킬 저장소 추가", () => {
           },
         ],
       }),
-      "저장소가 목록으로 읽을 수 있는 한도를 넘습니다. A repository lists at most 200 skill directories",
+      "저장소가 목록으로 읽을 수 있는 한도를 넘습니다. 스킬 디렉터리가 너무 많습니다. A repository lists at most 200 skill directories",
     ],
     [
       "이미 따라가는 저장소",
@@ -676,7 +676,7 @@ describe("스킬 저장소 상세", () => {
     const pdf = await rowOf("pdf");
     expect(pdf.textContent).toContain("이름 겹침");
     expect(pdf.textContent).toContain(
-      "업로드한 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 유효해진 쪽이 가집니다.",
+      "업로드한 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 가진 스킬의 것입니다.",
     );
     expect((await toggle("pdf")).hasAttribute("disabled")).toBe(true);
 
@@ -702,10 +702,10 @@ describe("스킬 저장소 상세", () => {
     expect((await rowOf("mcp-builder")).textContent).toContain(
       "경고 3개: 지시처럼 보이는 문장, 허용 목록에 없는 host, a_later_rule",
     );
-    expect((await rowOf("brand")).textContent).toContain(
+    expect((await rowOf("brand (skills/brand)")).textContent).toContain(
       "나열된 다른 디렉터리에도 같은 이름이 있습니다.",
     );
-    const broken = await rowOf("이름을 읽지 못함");
+    const broken = await rowOf("이름을 읽지 못함 (저장소 루트)");
     expect(broken.textContent).toContain("저장소 루트");
     expect(broken.textContent).toContain(
       "SKILL.md: A reason this build has no words for.",
@@ -829,7 +829,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "워크스페이스의 다른 스킬이 이 이름을 이미 쓰고 있어 켤 수 없습니다. 이름은 먼저 유효해진 쪽이 가집니다.",
+        "워크스페이스의 다른 스킬이 이 이름을 이미 쓰고 있어 켤 수 없습니다. 이름은 먼저 가진 스킬의 것입니다.",
       ),
     ).toBeDefined();
     expect((await toggle("pdf")).getAttribute("aria-checked")).toBe("false");
@@ -952,7 +952,7 @@ describe("스킬 스위치", () => {
             jest.advanceTimersByTime(50);
           });
       };
-      const control = () => screen.queryByRole("switch", { name: "pdf 사용" });
+      const control = () => screen.queryByRole("switch", { name: "pdf 켜기" });
       await settle(() => control() !== null);
       fireEvent.click(control() as HTMLElement);
       await settle(() => readsAfterOn === 1);
@@ -1007,7 +1007,7 @@ describe("검사 중에 연 화면", () => {
       };
       const row = () =>
         screen
-          .queryByRole("switch", { name: "pdf 사용" })
+          .queryByRole("switch", { name: "pdf 켜기" })
           ?.closest("[role=row]")?.textContent ?? "";
       await settle(() => row().includes("검사 중"));
       expect(row()).toContain("검사 중");
@@ -1033,7 +1033,7 @@ describe("저장소 확인과 ref", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "지금 확인" }));
     expect(
-      await screen.findByText("목록을 다시 읽었습니다. 결과: 목록을 읽음"),
+      await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
     ).toBeDefined();
     expect(writes(api.calls)).toEqual([["POST", `${ONE}/check`, null]]);
   });
@@ -1062,7 +1062,7 @@ describe("저장소 확인과 ref", () => {
       [`PUT ${ONE}/ref`]: async (request) => {
         const body = (await request.json()) as { ref: string };
         if (body.ref === "gone")
-          return apiError(400, "INVALID_REQUEST", "No commit", false, {
+          return apiError(400, "BAD_REQUEST", "No commit", false, {
             reason_code: "ref_not_found",
           });
         ref = body.ref;
@@ -1078,6 +1078,9 @@ describe("저장소 확인과 ref", () => {
     const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
     const input = within(dialog).getByLabelText("ref") as HTMLInputElement;
     expect(input.value).toBe("main");
+    // A ref is required here; only adding can leave it out.
+    expect(dialog.textContent).toContain("브랜치, 태그 또는 40자 커밋입니다.");
+    expect(dialog.textContent).not.toContain("비우면");
     await user.clear(input);
     await user.type(input, "gone");
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
@@ -1154,6 +1157,12 @@ describe("저장소 제거", () => {
     expect(
       screen.getByText(/제거된 저장소입니다\. 스킬은 모두 회수되어/),
     ).toBeDefined();
+    // The button that opened the dialog went with the danger zone.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "anthropics/skills" }),
+      ),
+    );
     // Nothing of a removed repository can be changed from here, and its
     // skills read as withdrawn whatever their switches said.
     for (const control of screen.getAllByRole("switch")) {
@@ -1189,10 +1198,388 @@ describe("저장소 제거", () => {
   });
 });
 
+// See settings-skills.test.tsx: the interval needs Query's browser answer.
+async function polling(
+  run: (
+    settle: (until: () => boolean, stepMs?: number) => Promise<void>,
+  ) => Promise<void>,
+) {
+  const server = environmentManager.isServer();
+  environmentManager.setIsServer(() => false);
+  jest.useFakeTimers();
+  try {
+    await run(async (until, stepMs = 50) => {
+      for (let step = 0; step < 200 && !until(); step++)
+        await act(async () => {
+          jest.advanceTimersByTime(stepMs);
+        });
+    });
+  } finally {
+    jest.useRealTimers();
+    environmentManager.setIsServer(() => server);
+  }
+}
+
+describe("스킬을 켠 결과", () => {
+  const before = skill(1, "pdf", {
+    name_owner: "github",
+    current_version_id: VERSION_ID,
+    last_check: check(),
+  });
+  const blocked = check({
+    result: "blocked",
+    version_id: null,
+    blocks: [{ rule: "file_type", paths: ["a.tar.gz"], samples: [] }],
+  });
+
+  test.each([
+    [
+      "새 검사가 밀리면 앞 버전이 보인다고 말한다",
+      on(1, "pdf"),
+      "queued",
+      "pdf 스킬을 켰습니다. 앞서 통과한 버전이 에이전트 설정 화면에 보이고, 새 검사가 끝나면 표의 상태가 바뀝니다.",
+    ],
+    [
+      "새 내용이 막히면 앞 버전이 남았다고 말한다",
+      { ...on(1, "pdf"), last_check: blocked },
+      "checked",
+      "pdf 스킬을 켰습니다. 앞서 통과한 버전이 에이전트 설정 화면에 보입니다. 새 내용은 검사를 통과하지 못했고, 이유는 표에 보입니다.",
+    ],
+  ] as const)(
+    "버전이 있던 스킬을 켰을 때 %s",
+    async (_name, after, outcome, text) => {
+      let skills: SkillRepositorySkillView[] = [before];
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, detail(skills)),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+          skills = [after];
+          return json(200, {
+            ...detail(skills),
+            receipt_id: RECEIPT_ID,
+            check: outcome,
+          });
+        },
+      });
+      const user = await setupUser();
+      await user.click(await toggle("pdf"));
+      expect(await screen.findByText(text)).toBeDefined();
+      expect(screen.queryByText(/자동 검사를 통과해/) === null).toBe(true);
+    },
+  );
+
+  test("켜는 검사에서 SKILL.md의 이름이 달라져 있으면 스위치가 꺼지고 그 이유가 행에 남는다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [
+          skill(1, "pdf", {
+            name: "pdf-tools",
+            last_check: check({
+              result: "rejected",
+              version_id: null,
+              issues: [
+                {
+                  path: "SKILL.md",
+                  code: "name_changed",
+                  message:
+                    'It was switched on as "pdf" and now names "pdf-tools"; switch it on again under that name.',
+                },
+              ],
+            }),
+          }),
+        ];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf-tools 스킬을 켜지 못했습니다. 스위치는 꺼져 있고, 이유는 표에 보입니다.",
+      ),
+    ).toBeDefined();
+    const row = await rowOf("pdf-tools");
+    expect(row.textContent).toContain(
+      "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 지금 보이는 이름으로 다시 켭니다.",
+    );
+    expect(row.textContent).toContain('now names "pdf-tools"');
+    expect(row.textContent).not.toContain("다른 스킬");
+    expect((await toggle("pdf-tools")).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+  });
+
+  test("통과한 검사가 없는 유효 스킬의 이름은 라이브러리로 잇지 않는다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([on(1, "pdf"), { ...on(2, "docx"), last_check: blocked }]),
+        ),
+    });
+    expect(
+      within(await rowOf("pdf")).queryByRole("link", { name: "pdf" }) === null,
+    ).toBe(false);
+    expect(
+      within(await rowOf("docx")).queryByRole("link", { name: "docx" }) ===
+        null,
+    ).toBe(true);
+  });
+
+  test("꺼진 채 원본에서 사라진 스킬은 켤 수 없고, 버전이 사라진 스킬은 그 이유가 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            skill(1, "pdf", { present: false }),
+            skill(2, "docx", {
+              status: "failed",
+              enabled: true,
+              name_owner: "github",
+              last_check: check(),
+            }),
+          ]),
+        ),
+    });
+    const gone = await toggle("pdf");
+    expect(gone.hasAttribute("disabled")).toBe(true);
+    expect(gone.getAttribute("aria-checked")).toBe("false");
+    expect((await rowOf("docx")).textContent).toContain(
+      "현재 버전이 없습니다. 통과한 버전을 관리자가 거절했거나 보관했습니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+    );
+  });
+
+  test.each([
+    [
+      "skill_listing_refused",
+      apiError(400, "BAD_REQUEST", "The listing check refuses it", false, {
+        reason_code: "skill_listing_refused",
+      }),
+      "목록 검사가 이 디렉터리를 거절해서 켤 수 없습니다. 이유는 표에 보입니다.",
+    ],
+    [
+      "skill_missing",
+      apiError(400, "BAD_REQUEST", "The directory is gone", false, {
+        reason_code: "skill_missing",
+      }),
+      "원본 저장소에서 이 디렉터리가 사라져서 켤 수 없습니다.",
+    ],
+    [
+      "repository_removed",
+      apiError(400, "BAD_REQUEST", "The repository is removed", false, {
+        reason_code: "repository_removed",
+      }),
+      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
+    ],
+    [
+      "repository_changed",
+      apiError(409, "REVISION_CONFLICT", "It changed meanwhile", false, {
+        reason_code: "repository_changed",
+      }),
+      "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.",
+    ],
+  ])("거절 %s는 그 이유의 문장으로 보인다", async (_code, refusal, text) => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([skill(1, "pdf")])),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => refusal.clone(),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(await screen.findByText(text)).toBeDefined();
+  });
+
+  test("ref를 바꾸는 사이 공개가 아니게 된 저장소는 추가가 아니라 따라갈 수 없다는 이유로 거절된다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail()),
+      [`PUT ${ONE}/ref`]: () =>
+        apiError(400, "BAD_REQUEST", "Only a public repository", false, {
+          reason_code: "repository_not_public",
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(dialog).getByLabelText("ref");
+    await user.clear(input);
+    await user.type(input, "v2");
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
+    );
+  });
+});
+
+describe("서버가 읽기를 거절한 저장소 화면", () => {
+  test("목록 읽기가 권한으로 거절되면 권한 없음 화면이고 추가 단추가 없다", async () => {
+    const { container } = renderAt(TAB, {
+      ...asOwner,
+      [`GET ${LIST}`]: () => apiError(403, "FORBIDDEN", "Not a manager"),
+    });
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-status="forbidden"]') === null,
+      ).toBe(false),
+    );
+    expect(screen.queryByRole("button", { name: "저장소 추가" }) === null).toBe(
+      true,
+    );
+  });
+
+  test("보던 저장소의 다음 읽기가 권한으로 거절되면 앞서 읽은 이름도 남지 않는다", async () => {
+    let allowed = true;
+    const { container } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        allowed
+          ? json(200, detail())
+          : apiError(403, "FORBIDDEN", "Not a manager"),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        allowed = false;
+        return apiError(403, "FORBIDDEN", "Not a manager");
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-status="forbidden"]') === null,
+      ).toBe(false),
+    );
+    expect(screen.queryByText("anthropics/skills") === null).toBe(true);
+    expect(screen.queryByRole("switch") === null).toBe(true);
+  });
+});
+
+describe("밀리거나 답이 없는 확인", () => {
+  const listed = (n: number, result: "listed" | "github_unavailable") =>
+    detail([on(1, "pdf")], {
+      last_sync: {
+        at: `2026-11-28T09:0${n}:00.000Z`,
+        trigger: { kind: "manual", user_id: USER_ID },
+        commit: sha("e"),
+        result,
+        issues: [],
+      },
+    });
+
+  test("밀린 확인은 스킬 행이 그대로여도 목록이 두 번 바뀔 때까지 다시 읽고 마지막 결과를 말한다", async () => {
+    // The check that was running writes at the second read after the
+    // answer, the queued one at the fourth.
+    let reads: number | null = null;
+    const current = () =>
+      reads === null || reads < 2
+        ? listed(0, "listed")
+        : reads < 4
+          ? listed(1, "listed")
+          : listed(2, "github_unavailable");
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          if (reads !== null) reads++;
+          return json(200, current());
+        },
+        [`POST ${ONE}/check`]: () => {
+          reads = 0;
+          return json(200, { ...current(), outcome: "queued" });
+        },
+      });
+      const button = () => screen.queryByRole("button", { name: "지금 확인" });
+      await settle(() => button() !== null);
+      fireEvent.click(button() as HTMLElement);
+      const said = (text: string) => screen.queryByText(text) !== null;
+      const queued =
+        "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.";
+      await settle(() => said(queued));
+      expect(said(queued)).toBe(true);
+      const result = "확인이 끝났습니다. 결과: GitHub를 읽지 못함";
+      await settle(() => said(result));
+      expect(said(result)).toBe(true);
+      expect<number | null>(reads).toBe(4);
+      // The queued listing has written: nothing is left to read for.
+      await settle(() => false);
+      expect<number | null>(reads).toBe(4);
+    });
+  });
+
+  test("시간 안에 답이 오지 않은 확인도 목록이 바뀔 때까지 다시 읽고 그 결과를 말한다", async () => {
+    let reads: number | null = null;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          if (reads !== null) reads++;
+          return json(
+            200,
+            reads !== null && reads >= 2
+              ? listed(1, "listed")
+              : listed(0, "listed"),
+          );
+        },
+        [`POST ${ONE}/check`]: () => {
+          reads = 0;
+          return apiError(503, "BACKEND_UNAVAILABLE", "Ran out of time", true);
+        },
+      });
+      const button = () => screen.queryByRole("button", { name: "지금 확인" });
+      await settle(() => button() !== null);
+      fireEvent.click(button() as HTMLElement);
+      const said = (text: string) => screen.queryByText(text) !== null;
+      const unanswered =
+        "서버가 시간 안에 답하지 못했습니다. 요청이 적용됐을 수 있고 검사는 계속될 수 있습니다. 화면이 다시 읽은 상태를 확인한 뒤 필요하면 다시 시도합니다.";
+      await settle(() => said(unanswered));
+      expect(said(unanswered)).toBe(true);
+      await settle(() => said("확인이 끝났습니다. 결과: 목록을 읽음"));
+      expect(said("확인이 끝났습니다. 결과: 목록을 읽음")).toBe(true);
+      expect(said(unanswered)).toBe(false);
+      await settle(() => false);
+      expect<number | null>(reads).toBe(2);
+    });
+  });
+
+  test("기다리는 시간이 지나도 검사가 끝나지 않으면 그렇게 말하고 다시 읽기를 멈춘다", async () => {
+    let reads = 0;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          return json(
+            200,
+            detail([skill(1, "pdf", { status: "checking", enabled: true })]),
+          );
+        },
+      });
+      const expired = () =>
+        screen.queryByText(
+          "확인이 아직 끝나지 않았습니다. 잠시 뒤 화면을 다시 열거나 지금 확인을 눌러 다시 읽습니다.",
+        ) !== null;
+      await settle(expired, 1_000);
+      expect(expired()).toBe(true);
+      expect(reads).toBeGreaterThan(2);
+      const stopped = reads;
+      await settle(() => false, 1_000);
+      expect(reads).toBe(stopped);
+    });
+  });
+});
+
 describe("스킬 저장소의 다른 언어", () => {
   test.each([
     ["en", "Repositories", "Cannot be switched on", "Remove the repository"],
-    ["ja", "リポジトリ", "オンにできません", "リポジトリを削除"],
+    ["ja", "リポジトリ", "オンにできません", "リポジトリの登録を解除"],
   ] as const)(
     "%s로도 상태와 동작이 그 언어로 보인다",
     async (locale, crumb, status, remove) => {

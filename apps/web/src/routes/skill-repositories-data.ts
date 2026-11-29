@@ -158,6 +158,11 @@ const ISSUE_LABEL = {
   too_many_files: "skills.repos.issue.too_many_files",
   file_too_large: "skills.repos.issue.file_too_large",
   bundle_too_large: "skills.repos.issue.bundle_too_large",
+  name_changed: "skills.repos.issue.name_changed",
+  tree_truncated: "skills.repos.issue.tree_truncated",
+  too_many_skills: "skills.repos.issue.too_many_skills",
+  path_too_long: "skills.repos.issue.path_too_long",
+  listing_too_large: "skills.repos.issue.listing_too_large",
 } as const satisfies Record<string, MessageKey>;
 
 const CONFLICT_REASON = {
@@ -207,6 +212,7 @@ function issueReasons(
   issues: readonly SkillIssue[],
 ): SkillReason[] {
   const reasons: { text: string; details: string[] }[] = [];
+  const byCode = new Map<string, { text: string; details: string[] }>();
   for (const issue of issues.slice(0, ISSUES_SHOWN)) {
     const detail =
       issue.path === ""
@@ -216,16 +222,18 @@ function issueReasons(
             message: issue.message,
           });
     const label = known(ISSUE_LABEL, issue.code);
-    if (label === null) {
-      reasons.push({ text: detail, details: [] });
+    const same = byCode.get(issue.code);
+    if (same) {
+      if (!same.details.includes(detail)) same.details.push(detail);
       continue;
     }
-    const text = t(label);
-    const same = reasons.find(
-      (reason) => reason.text === text && reason.details.length > 0,
-    );
-    if (same) same.details.push(detail);
-    else reasons.push({ text, details: [detail] });
+    const reason =
+      label === null
+        ? { text: detail, details: [] }
+        : { text: t(label), details: [detail] };
+    // A code without words here shows each of its sentences on its own.
+    if (label !== null) byCode.set(issue.code, reason);
+    reasons.push(reason);
   }
   const more = issues.length - ISSUES_SHOWN;
   if (more > 0)
@@ -235,6 +243,13 @@ function issueReasons(
     });
   return reasons;
 }
+
+type SkillCheck = NonNullable<SkillRepositorySkillView["last_check"]>;
+
+/** Whether this check switched the skill off by itself. */
+const turnedOffBy = (check: SkillCheck) =>
+  check.result === "name_conflict" ||
+  check.issues.some((issue) => issue.code === "name_changed");
 
 /** A current version beside a check that did not pass: the update waits. */
 export const updateHeld = (skill: SkillRepositorySkillView) =>
@@ -269,12 +284,20 @@ export function skillReasons(
   const check = skill.last_check;
   if (skill.status === "checking" && check === null)
     reasons.push({ text: t("skills.repos.reason.checking"), details: [] });
-  // A switch turned off keeps its last check; only the one that turned it
-  // off (the name went to another skill) still says why it is off.
+  // On with no version and no check that says why: the one that passed was
+  // rejected or archived by hand.
+  if (
+    skill.status === "failed" &&
+    (check === null || check.result === "passed")
+  )
+    reasons.push({ text: t("skills.repos.reason.noVersion"), details: [] });
+  // A switch turned off keeps its last check; only one that turned it off
+  // itself (the name went to another skill, or SKILL.md names another) still
+  // says why it is off.
   if (
     check !== null &&
     check.result !== "passed" &&
-    (skill.enabled || check.result === "name_conflict")
+    (skill.enabled || turnedOffBy(check))
   ) {
     if (updateHeld(skill))
       reasons.push({ text: t("skills.repos.reason.updateHeld"), details: [] });
@@ -324,6 +347,9 @@ export function repositoryRefusalText(
   const reason = (error.details as { reason_code?: unknown } | null)
     ?.reason_code;
   const key = typeof reason === "string" ? known(REFUSALS, reason) : null;
+  // The request's deadline: a check it started goes on past the answer.
+  if (key === null && error.code === "BACKEND_UNAVAILABLE")
+    return t("skills.repos.refused.unanswered");
   if (key === null) return refusalText(t, error, "workspace.manage", role);
   // `listing_refused` names each limit the repository is past.
   const issues = issueReasons(t, issuesOf(error)).map((issue) =>

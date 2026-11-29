@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   RegisterSkillRepositoryResponse,
   SkillRepositoryDetail,
@@ -100,6 +100,10 @@ function Repositories() {
   const repositories = useQuery(skillRepositoriesQuery(client));
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
+  // A manager whose role was taken away is refused here before the page
+  // learns of it; what an earlier read left in the cache is not shown.
+  if (isApiError(repositories.error, "FORBIDDEN"))
+    return <StatusScreen kind="forbidden" />;
   return (
     <Page
       title={t("skills.title")}
@@ -259,18 +263,12 @@ function AddSkillRepository({
       unwrap(
         client.POST("/v1/workspace/skill-repositories", { body }),
       ) as Promise<RegisterSkillRepositoryResponse>,
-    onSuccess: ({ repository, skills }) => {
+    onSuccess: ({ repository, skills }) =>
       // The answer is the page that opens next: every skill, switched off.
       cache.setQueryData<SkillRepositoryDetail>(
         skillRepositoryKey(client, repository.id),
         { repository, skills },
-      );
-      onOpenChange(false);
-      void navigate({
-        to: "/settings/workspace/skills/repositories/$repositoryId",
-        params: { repositoryId: repository.id },
-      });
-    },
+      ),
     onError: (failure) => setError(repositoryRefusalText(t, failure, role)),
     onSettled: () =>
       cache.invalidateQueries({
@@ -301,7 +299,20 @@ function AddSkillRepository({
           return;
         }
         const ref = String(form.get("ref")).trim();
-        add.mutate({ url, ...(ref === "" ? {} : { ref }) });
+        add.mutate(
+          { url, ...(ref === "" ? {} : { ref }) },
+          {
+            // Only while this dialog is still on the page: an answer that
+            // comes after its manager left takes them nowhere.
+            onSuccess: ({ repository }) => {
+              onOpenChange(false);
+              void navigate({
+                to: "/settings/workspace/skills/repositories/$repositoryId",
+                params: { repositoryId: repository.id },
+              });
+            },
+          },
+        );
       }}
     >
       <Field>

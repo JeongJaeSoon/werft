@@ -69,7 +69,7 @@ export const skillsKo = {
   "skills.repos.refused.repository_not_found":
     "GitHub에서 그 주소의 공개 저장소를 찾지 못했습니다. owner와 이름을 확인합니다.",
   "skills.repos.refused.repository_not_public":
-    "공개 저장소만 추가할 수 있습니다. private과 internal 저장소는 받지 않습니다.",
+    "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
   "skills.repos.refused.listing_refused":
     "저장소가 목록으로 읽을 수 있는 한도를 넘습니다.",
   "skills.repos.refused.repository_already_registered":
@@ -79,15 +79,15 @@ export const skillsKo = {
   "skills.repos.refused.skill_missing":
     "원본 저장소에서 이 디렉터리가 사라져서 켤 수 없습니다.",
   "skills.repos.refused.repository_removed":
-    "제거된 저장소입니다. 같은 주소를 다시 추가하면 되살아납니다.",
+    "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
   "skills.repos.refused.skill_name_conflict":
-    "워크스페이스의 다른 스킬이 이 이름을 이미 쓰고 있어 켤 수 없습니다. 이름은 먼저 유효해진 쪽이 가집니다.",
+    "워크스페이스의 다른 스킬이 이 이름을 이미 쓰고 있어 켤 수 없습니다. 이름은 먼저 가진 스킬의 것입니다.",
   "skills.repos.refused.repository_changed":
     "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.",
   "skills.repos.breadcrumb": "저장소",
   "skills.repos.notFound": "이 저장소가 없습니다.",
   "skills.repos.removedNotice":
-    "제거된 저장소입니다. 스킬은 모두 회수되어 새 세션이 받지 못하고, 이미 시작한 세션은 고정한 버전을 끝까지 씁니다. 저장소 목록에서 같은 주소를 다시 추가하면 되살아나며, 스위치는 모두 꺼진 채로 시작합니다.",
+    "제거된 저장소입니다. 스킬은 모두 회수되어 새 세션이 받지 못하고, 이미 시작한 세션은 고정한 버전을 끝까지 씁니다. 저장소 목록에서 같은 GitHub 저장소를 다시 추가하면 되살아나며, 스위치는 모두 꺼진 채로 시작합니다.",
   "skills.repos.info.title": "저장소 정보",
   "skills.repos.info.ref": "따라가는 ref",
   "skills.repos.info.changeRef": "ref 바꾸기",
@@ -98,13 +98,13 @@ export const skillsKo = {
   "skills.repos.info.lastSync": "마지막 확인",
   "skills.repos.info.checkNow": "지금 확인",
   "skills.repos.info.checking": "확인하는 중…",
-  "skills.repos.check.checked": "목록을 다시 읽었습니다. 결과: {result}",
+  "skills.repos.check.checked": "확인이 끝났습니다. 결과: {result}",
   "skills.repos.check.queued":
     "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.",
   "skills.repos.check.lease_lost":
-    "다른 확인이 이 저장소를 넘겨받았습니다. 잠시 뒤 결과가 반영됩니다.",
+    "다른 확인이 이 저장소를 넘겨받았습니다. 그 확인이 끝나면 결과가 마지막 확인에 보입니다.",
   "skills.repos.syncAlert.github_unavailable":
-    "마지막 확인에서 GitHub를 읽지 못했습니다. 스킬은 그대로이고 다음 확인 때 다시 읽습니다.",
+    "마지막 확인에서 GitHub를 읽지 못했습니다. 스킬은 그대로입니다. 지금 확인을 누르거나 다음 확인 때 다시 읽습니다.",
   "skills.repos.syncAlert.source_missing":
     "저장소나 ref가 사라졌거나 공개가 아니게 됐습니다. 유효한 버전은 계속 쓰고, 새 버전은 받지 않습니다.",
   "skills.repos.syncAlert.owner_changed":
@@ -126,8 +126,8 @@ export const skillsKo = {
   "skills.repos.skills.column.skill": "스킬",
   "skills.repos.skills.column.content": "내용",
   "skills.repos.skills.column.status": "상태",
-  "skills.repos.skills.column.use": "사용",
-  "skills.repos.skills.useOf": "{name} 사용",
+  "skills.repos.skills.column.use": "켜기",
+  "skills.repos.skills.useOf": "{name} 켜기",
   "skills.repos.skills.unnamed": "이름을 읽지 못함",
   "skills.repos.skills.root": "저장소 루트",
   "skills.repos.skills.files": "파일 {count}개 · {size}",
@@ -142,6 +142,26 @@ export const skillsKo = {
   "skills.repos.status.on": "유효",
   "skills.repos.status.failed": "실패",
   "skills.repos.status.withdrawn": "회수됨",
+  "skills.repos.switch.onKept":
+    "{name} 스킬을 켰습니다. 앞서 통과한 버전이 에이전트 설정 화면에 보이고, 새 검사가 끝나면 표의 상태가 바뀝니다.",
+  "skills.repos.switch.onHeld":
+    "{name} 스킬을 켰습니다. 앞서 통과한 버전이 에이전트 설정 화면에 보입니다. 새 내용은 검사를 통과하지 못했고, 이유는 표에 보입니다.",
+  "skills.repos.switch.onTurnedOff":
+    "{name} 스킬을 켜지 못했습니다. 스위치는 꺼져 있고, 이유는 표에 보입니다.",
+  "skills.repos.refused.unanswered":
+    "서버가 시간 안에 답하지 못했습니다. 요청이 적용됐을 수 있고 검사는 계속될 수 있습니다. 화면이 다시 읽은 상태를 확인한 뒤 필요하면 다시 시도합니다.",
+  "skills.repos.wait.expired":
+    "확인이 아직 끝나지 않았습니다. 잠시 뒤 화면을 다시 열거나 지금 확인을 눌러 다시 읽습니다.",
+  "skills.repos.reason.noVersion":
+    "현재 버전이 없습니다. 통과한 버전을 관리자가 거절했거나 보관했습니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+  "skills.repos.issue.name_changed":
+    "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 지금 보이는 이름으로 다시 켭니다.",
+  "skills.repos.issue.tree_truncated":
+    "GitHub가 저장소의 파일 목록을 다 주지 않았습니다. 저장소가 너무 큽니다.",
+  "skills.repos.issue.too_many_skills": "스킬 디렉터리가 너무 많습니다.",
+  "skills.repos.issue.path_too_long": "스킬 디렉터리의 경로가 너무 깁니다.",
+  "skills.repos.issue.listing_too_large": "SKILL.md 파일의 합이 너무 큽니다.",
+  "skills.repos.refDialog.refHint": "브랜치, 태그 또는 40자 커밋입니다.",
   "skills.repos.tag.updateHeld": "업데이트 막힘",
   "skills.repos.tag.gone": "원본에서 사라짐",
   "skills.repos.reason.updateHeld":
@@ -149,9 +169,9 @@ export const skillsKo = {
   "skills.repos.reason.gone":
     "원본 저장소에서 이 디렉터리가 사라졌습니다. 새 버전은 오지 않습니다.",
   "skills.repos.reason.conflict.upload":
-    "업로드한 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 유효해진 쪽이 가집니다.",
+    "업로드한 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 가진 스킬의 것입니다.",
   "skills.repos.reason.conflict.github":
-    "GitHub에서 가져온 다른 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 유효해진 쪽이 가집니다.",
+    "GitHub에서 가져온 다른 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 가진 스킬의 것입니다.",
   "skills.repos.reason.conflict.unknown":
     "워크스페이스의 다른 스킬이 이 이름을 쓰고 있습니다.",
   "skills.repos.reason.nameShared":
@@ -160,7 +180,8 @@ export const skillsKo = {
   "skills.repos.result.blocked":
     "자동 검사가 내용을 막았습니다. 이 내용은 저장하지 않았습니다.",
   "skills.repos.result.rejected": "검사기가 스킬의 구조를 거절했습니다.",
-  "skills.repos.result.source_missing": "확인한 커밋에 이 디렉터리가 없습니다.",
+  "skills.repos.result.source_missing":
+    "확인한 커밋에서 이 디렉터리를 읽지 못했습니다. 디렉터리가 사라졌거나 저장소가 공개가 아니게 됐습니다.",
   "skills.repos.result.github_unavailable":
     "GitHub를 읽지 못했습니다. 다음 확인 때 다시 검사합니다.",
   "skills.repos.result.gate_unavailable":
@@ -219,7 +240,7 @@ export const skillsKo = {
   "skills.repos.offDialog.confirm": "끄기",
   "skills.repos.remove.row": "저장소 제거",
   "skills.repos.remove.rowDescription":
-    "이 저장소의 스킬을 모두 회수합니다. 같은 주소를 다시 추가하면 되살릴 수 있습니다.",
+    "이 저장소의 스킬을 모두 회수합니다. 같은 GitHub 저장소를 다시 추가하면 되살릴 수 있습니다.",
   "skills.repos.remove.action": "제거",
   "skills.repos.remove.consequence":
     "제거하면 이 저장소의 스킬이 모두 회수됩니다. 지금 켜 둔 스킬은 {count}개입니다. 새 세션은 이 저장소의 스킬을 받지 못하고, 에이전트가 필수로 지정했어도 스킬 없이 시작합니다. 이미 시작한 세션은 고정한 버전을 끝까지 쓰며, Slack 스레드가 이어지는 세션은 오래 갈 수 있습니다. 버전과 에이전트의 지정은 지워지지 않습니다. 같은 저장소를 다시 추가하면 되살아나고, 스위치는 모두 꺼진 채로 시작합니다.",
@@ -500,7 +521,7 @@ export const skillsEn = {
   "skills.tabs.library": "Library",
   "skills.tabs.repositories": "Repositories",
   "skills.repos.description":
-    "Add a public GitHub repository and every skill in it is listed, switched off. Adding is the approval: no person approves each version. A skill you switch on shows in agent settings once a version passes the automatic check, and each agent chooses whether to use it.",
+    "Add a public GitHub repository and every skill in it is listed, switched off. Adding is the approval: no person approves each version. A skill you switch on shows in agent settings once a version passes the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill.",
   "skills.repos.add": "Add repository",
   "skills.repos.empty": "No repository has been added.",
   "skills.repos.table": "Skill repositories",
@@ -542,7 +563,7 @@ export const skillsEn = {
   "skills.repos.refused.repository_not_found":
     "GitHub shows no public repository at that address. Check the owner and the name.",
   "skills.repos.refused.repository_not_public":
-    "Only a public repository can be added. Private and internal repositories are refused.",
+    "Only a public repository can be followed. Private and internal repositories are refused.",
   "skills.repos.refused.listing_refused":
     "The repository is past what a listing reads.",
   "skills.repos.refused.repository_already_registered":
@@ -552,15 +573,15 @@ export const skillsEn = {
   "skills.repos.refused.skill_missing":
     "The directory is gone from the repository, so it cannot be switched on.",
   "skills.repos.refused.repository_removed":
-    "The repository is removed. Adding the same address again brings it back.",
+    "The repository is removed. Adding the same GitHub repository again brings it back.",
   "skills.repos.refused.skill_name_conflict":
-    "Another skill of the workspace already holds this name, so it cannot be switched on. A name belongs to the skill that became active first.",
+    "Another skill of the workspace already holds this name, so it cannot be switched on. A name belongs to the skill that held it first.",
   "skills.repos.refused.repository_changed":
     "The repository changed meanwhile (removed, brought back or given another ref). Read the page again, then try again.",
   "skills.repos.breadcrumb": "Repositories",
   "skills.repos.notFound": "There is no such repository.",
   "skills.repos.removedNotice":
-    "This repository is removed. Its skills are withdrawn: a new session does not get them, and a session that already started keeps the version it pinned to the end. Adding the same address again from the repository list brings it back, with every switch off.",
+    "This repository is removed. Its skills are withdrawn: a new session does not get them, and a session that already started keeps the version it pinned to the end. Adding the same GitHub repository again from the repository list brings it back, with every switch off.",
   "skills.repos.info.title": "Repository",
   "skills.repos.info.ref": "Ref followed",
   "skills.repos.info.changeRef": "Change ref",
@@ -571,13 +592,13 @@ export const skillsEn = {
   "skills.repos.info.lastSync": "Last check",
   "skills.repos.info.checkNow": "Check now",
   "skills.repos.info.checking": "Checking…",
-  "skills.repos.check.checked": "The listing was read again. Result: {result}",
+  "skills.repos.check.checked": "The check has ended. Result: {result}",
   "skills.repos.check.queued":
     "A check is already running; the listing is read once more when it ends.",
   "skills.repos.check.lease_lost":
-    "Another check took this repository over. Its result shows shortly.",
+    "Another check took this repository over. Its result shows under Last check when it ends.",
   "skills.repos.syncAlert.github_unavailable":
-    "The last check could not read GitHub. The skills stay as they are, and the next check reads again.",
+    "The last check could not read GitHub. The skills stay as they are. Check now, or the next check, reads again.",
   "skills.repos.syncAlert.source_missing":
     "The repository or its ref is gone, or it is no longer public. Active versions stay in use, and no new version comes in.",
   "skills.repos.syncAlert.owner_changed":
@@ -599,8 +620,8 @@ export const skillsEn = {
   "skills.repos.skills.column.skill": "Skill",
   "skills.repos.skills.column.content": "Content",
   "skills.repos.skills.column.status": "Status",
-  "skills.repos.skills.column.use": "Use",
-  "skills.repos.skills.useOf": "Use {name}",
+  "skills.repos.skills.column.use": "On",
+  "skills.repos.skills.useOf": "Switch {name} on",
   "skills.repos.skills.unnamed": "Name not read",
   "skills.repos.skills.root": "Repository root",
   "skills.repos.skills.files": "{count} files · {size}",
@@ -615,6 +636,27 @@ export const skillsEn = {
   "skills.repos.status.on": "Active",
   "skills.repos.status.failed": "Failed",
   "skills.repos.status.withdrawn": "Withdrawn",
+  "skills.repos.switch.onKept":
+    "{name} is switched on. The version that passed before shows in agent settings, and the table changes when the new check ends.",
+  "skills.repos.switch.onHeld":
+    "{name} is switched on. The version that passed before shows in agent settings. The new content did not pass the check; the table shows why.",
+  "skills.repos.switch.onTurnedOff":
+    "{name} could not be switched on. The switch is off, and the table shows why.",
+  "skills.repos.refused.unanswered":
+    "The server did not answer in time. The request may have been applied, and a check may still be running. Look at the state the page read again, then try again if needed.",
+  "skills.repos.wait.expired":
+    "The check has not ended yet. Open the page again in a while, or press Check now, to read it again.",
+  "skills.repos.reason.noVersion":
+    "There is no current version: a manager rejected or archived the one that passed. A new one comes once the source changes and a check passes.",
+  "skills.repos.issue.name_changed":
+    "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switch it on again under the name it shows now.",
+  "skills.repos.issue.tree_truncated":
+    "GitHub cut the repository's file list short: the repository is too large.",
+  "skills.repos.issue.too_many_skills": "Too many skill directories.",
+  "skills.repos.issue.path_too_long": "A skill directory's path is too long.",
+  "skills.repos.issue.listing_too_large":
+    "The SKILL.md files are too large together.",
+  "skills.repos.refDialog.refHint": "A branch, a tag or a 40-character commit.",
   "skills.repos.tag.updateHeld": "Update held back",
   "skills.repos.tag.gone": "Gone from the source",
   "skills.repos.reason.updateHeld":
@@ -622,9 +664,9 @@ export const skillsEn = {
   "skills.repos.reason.gone":
     "The directory is gone from the repository. No new version comes in.",
   "skills.repos.reason.conflict.upload":
-    "An uploaded skill holds this name. A name belongs to the skill that became active first.",
+    "An uploaded skill holds this name. A name belongs to the skill that held it first.",
   "skills.repos.reason.conflict.github":
-    "Another skill taken from GitHub holds this name. A name belongs to the skill that became active first.",
+    "Another skill taken from GitHub holds this name. A name belongs to the skill that held it first.",
   "skills.repos.reason.conflict.unknown":
     "Another skill of the workspace holds this name.",
   "skills.repos.reason.nameShared":
@@ -635,7 +677,7 @@ export const skillsEn = {
     "The automatic check blocked the content. None of it was stored.",
   "skills.repos.result.rejected": "The checker refused the skill's structure.",
   "skills.repos.result.source_missing":
-    "The directory is not there at the commit that was checked.",
+    "The directory could not be read at the commit that was checked: it is gone, or the repository is no longer public.",
   "skills.repos.result.github_unavailable":
     "GitHub could not be read. The next check tries again.",
   "skills.repos.result.gate_unavailable":
@@ -695,7 +737,7 @@ export const skillsEn = {
   "skills.repos.offDialog.confirm": "Switch off",
   "skills.repos.remove.row": "Remove the repository",
   "skills.repos.remove.rowDescription":
-    "Withdraws every skill of this repository. Adding the same address again brings it back.",
+    "Withdraws every skill of this repository. Adding the same GitHub repository again brings it back.",
   "skills.repos.remove.action": "Remove",
   "skills.repos.remove.consequence":
     "Removing withdraws every skill of this repository; {count} are switched on now. A new session does not get them, and where an agent requires one the session starts without it. A session that already started keeps the version it pinned to the end, and one whose Slack thread goes on can last long. The versions and the agents' attachments stay. Adding the same repository again brings it back, with every switch off.",
@@ -986,7 +1028,7 @@ export const skillsJa = {
   "skills.repos.column.lastSync": "最後の確認",
   "skills.repos.column.state": "状態",
   "skills.repos.state.active": "追従中",
-  "skills.repos.state.removed": "削除済み",
+  "skills.repos.state.removed": "登録解除済み",
   "skills.repos.refValue": "ref {ref}",
   "skills.repos.neverSynced": "未確認",
   "skills.repos.syncValue": "{trigger} · {result}",
@@ -994,7 +1036,7 @@ export const skillsJa = {
   "skills.repos.sync.github_unavailable": "GitHub を読めず",
   "skills.repos.sync.source_missing": "リポジトリか ref がない、または非公開",
   "skills.repos.sync.rejected": "一覧の上限を超過",
-  "skills.repos.sync.owner_changed": "所有者が変更",
+  "skills.repos.sync.owner_changed": "所有者が変わった",
   "skills.repos.trigger.register": "追加",
   "skills.repos.trigger.manual": "今すぐ確認",
   "skills.repos.trigger.ref": "ref の変更",
@@ -1018,7 +1060,7 @@ export const skillsJa = {
   "skills.repos.refused.repository_not_found":
     "GitHub にそのアドレスの公開リポジトリが見つかりませんでした。owner と名前を確認します。",
   "skills.repos.refused.repository_not_public":
-    "追加できるのは公開リポジトリだけです。private と internal のリポジトリは受け付けません。",
+    "追従できるのは公開リポジトリだけです。private と internal のリポジトリは受け付けません。",
   "skills.repos.refused.listing_refused":
     "リポジトリが一覧として読める上限を超えています。",
   "skills.repos.refused.repository_already_registered":
@@ -1028,15 +1070,15 @@ export const skillsJa = {
   "skills.repos.refused.skill_missing":
     "元のリポジトリからこのディレクトリがなくなったため、オンにできません。",
   "skills.repos.refused.repository_removed":
-    "削除済みのリポジトリです。同じアドレスをもう一度追加すると元に戻ります。",
+    "登録を解除したリポジトリです。同じ GitHub リポジトリをもう一度追加すると元に戻ります。",
   "skills.repos.refused.skill_name_conflict":
-    "ワークスペースの別のスキルがすでにこの名前を使っているため、オンにできません。名前は先に有効になった側のものです。",
+    "ワークスペースの別のスキルがすでにこの名前を使っているため、オンにできません。名前は先に持っていたスキルのものです。",
   "skills.repos.refused.repository_changed":
     "その間にリポジトリが変わりました（削除、復元、ref の変更）。画面を読み直してから、もう一度試します。",
   "skills.repos.breadcrumb": "リポジトリ",
   "skills.repos.notFound": "このリポジトリはありません。",
   "skills.repos.removedNotice":
-    "削除済みのリポジトリです。スキルはすべて回収され、新しいセッションには渡されません。すでに始まったセッションは、固定したバージョンを最後まで使います。リポジトリ一覧で同じアドレスをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
+    "登録を解除したリポジトリです。スキルはすべて回収され、新しいセッションには渡されません。すでに始まったセッションは、固定したバージョンを最後まで使います。リポジトリ一覧で同じ GitHub リポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
   "skills.repos.info.title": "リポジトリ情報",
   "skills.repos.info.ref": "追従する ref",
   "skills.repos.info.changeRef": "ref を変更",
@@ -1047,17 +1089,17 @@ export const skillsJa = {
   "skills.repos.info.lastSync": "最後の確認",
   "skills.repos.info.checkNow": "今すぐ確認",
   "skills.repos.info.checking": "確認中…",
-  "skills.repos.check.checked": "一覧を読み直しました。結果: {result}",
+  "skills.repos.check.checked": "確認が終わりました。結果: {result}",
   "skills.repos.check.queued":
     "すでに実行中の確認があるため、それが終わったらもう一度読みます。",
   "skills.repos.check.lease_lost":
-    "別の確認がこのリポジトリを引き継ぎました。しばらくすると結果が反映されます。",
+    "別の確認がこのリポジトリを引き継ぎました。その確認が終わると、結果が「最後の確認」に表示されます。",
   "skills.repos.syncAlert.github_unavailable":
-    "最後の確認で GitHub を読めませんでした。スキルはそのままで、次の確認でもう一度読みます。",
+    "最後の確認で GitHub を読めませんでした。スキルはそのままです。「今すぐ確認」を押すか、次の確認でもう一度読みます。",
   "skills.repos.syncAlert.source_missing":
     "リポジトリか ref がなくなったか、公開ではなくなりました。有効なバージョンは引き続き使われ、新しいバージョンは受け取りません。",
   "skills.repos.syncAlert.owner_changed":
-    "リポジトリの所有者が追加時と異なるため、更新を止めました。有効なバージョンは引き続き使われます。再び受け取るには、リポジトリを削除してから追加し直します。",
+    "リポジトリの所有者が追加時と異なるため、更新を止めました。有効なバージョンは引き続き使われます。再び受け取るには、リポジトリの登録を解除してから追加し直します。",
   "skills.repos.syncAlert.rejected":
     "リポジトリが一覧として読める上限を超えているため、最後の確認では一覧を読みませんでした。",
   "skills.repos.refDialog.title": "ref を変更",
@@ -1075,8 +1117,8 @@ export const skillsJa = {
   "skills.repos.skills.column.skill": "スキル",
   "skills.repos.skills.column.content": "内容",
   "skills.repos.skills.column.status": "状態",
-  "skills.repos.skills.column.use": "使用",
-  "skills.repos.skills.useOf": "{name} を使用",
+  "skills.repos.skills.column.use": "オン",
+  "skills.repos.skills.useOf": "{name} をオンにする",
   "skills.repos.skills.unnamed": "名前を読めません",
   "skills.repos.skills.root": "リポジトリのルート",
   "skills.repos.skills.files": "ファイル {count} 件 · {size}",
@@ -1091,6 +1133,28 @@ export const skillsJa = {
   "skills.repos.status.on": "有効",
   "skills.repos.status.failed": "失敗",
   "skills.repos.status.withdrawn": "回収済み",
+  "skills.repos.switch.onKept":
+    "{name} スキルをオンにしました。以前に通ったバージョンがエージェントの設定画面に表示され、新しい検査が終わると表の状態が変わります。",
+  "skills.repos.switch.onHeld":
+    "{name} スキルをオンにしました。以前に通ったバージョンがエージェントの設定画面に表示されます。新しい内容は検査を通らず、理由は表に表示されます。",
+  "skills.repos.switch.onTurnedOff":
+    "{name} スキルをオンにできませんでした。スイッチはオフで、理由は表に表示されます。",
+  "skills.repos.refused.unanswered":
+    "サーバーが時間内に応答しませんでした。リクエストが適用された可能性があり、検査が続いていることもあります。画面が読み直した状態を確認し、必要ならもう一度試します。",
+  "skills.repos.wait.expired":
+    "確認はまだ終わっていません。しばらくしてから画面を開き直すか、「今すぐ確認」を押して読み直します。",
+  "skills.repos.reason.noVersion":
+    "現在のバージョンがありません。通ったバージョンを管理者が却下またはアーカイブしました。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
+  "skills.repos.issue.name_changed":
+    "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。現在表示されている名前でもう一度オンにします。",
+  "skills.repos.issue.tree_truncated":
+    "GitHub がリポジトリのファイル一覧を途中で切りました。リポジトリが大きすぎます。",
+  "skills.repos.issue.too_many_skills": "スキルディレクトリが多すぎます。",
+  "skills.repos.issue.path_too_long": "スキルディレクトリのパスが長すぎます。",
+  "skills.repos.issue.listing_too_large":
+    "SKILL.md ファイルの合計が大きすぎます。",
+  "skills.repos.refDialog.refHint":
+    "ブランチ、タグ、または 40 文字のコミットです。",
   "skills.repos.tag.updateHeld": "更新を保留",
   "skills.repos.tag.gone": "元から消失",
   "skills.repos.reason.updateHeld":
@@ -1098,9 +1162,9 @@ export const skillsJa = {
   "skills.repos.reason.gone":
     "元のリポジトリからこのディレクトリがなくなりました。新しいバージョンは届きません。",
   "skills.repos.reason.conflict.upload":
-    "アップロードしたスキルがこの名前を使っています。名前は先に有効になった側のものです。",
+    "アップロードしたスキルがこの名前を使っています。名前は先に持っていたスキルのものです。",
   "skills.repos.reason.conflict.github":
-    "GitHub から取り込んだ別のスキルがこの名前を使っています。名前は先に有効になった側のものです。",
+    "GitHub から取り込んだ別のスキルがこの名前を使っています。名前は先に持っていたスキルのものです。",
   "skills.repos.reason.conflict.unknown":
     "ワークスペースの別のスキルがこの名前を使っています。",
   "skills.repos.reason.nameShared":
@@ -1111,7 +1175,7 @@ export const skillsJa = {
     "自動検査が内容を止めました。この内容は保存していません。",
   "skills.repos.result.rejected": "検査がスキルの構造を拒否しました。",
   "skills.repos.result.source_missing":
-    "確認したコミットにこのディレクトリがありません。",
+    "確認したコミットでこのディレクトリを読めませんでした。ディレクトリがなくなったか、リポジトリが公開ではなくなりました。",
   "skills.repos.result.github_unavailable":
     "GitHub を読めませんでした。次の確認でもう一度検査します。",
   "skills.repos.result.gate_unavailable":
@@ -1169,14 +1233,14 @@ export const skillsJa = {
   "skills.repos.offDialog.consequence":
     "オフにすると、このスキルはエージェントの設定画面から隠れ、新しいセッションはこのスキルなしで始まります。エージェントが必須に指定していても、セッションは拒否されず、スキルだけが外れます。すでに始まったセッションは、開始時に固定したバージョンを最後まで使います。バージョンとエージェントの指定は消えず、もう一度オンにすると元の状態から続きます。",
   "skills.repos.offDialog.confirm": "オフにする",
-  "skills.repos.remove.row": "リポジトリを削除",
+  "skills.repos.remove.row": "リポジトリの登録を解除",
   "skills.repos.remove.rowDescription":
-    "このリポジトリのスキルをすべて回収します。同じアドレスをもう一度追加すると元に戻せます。",
-  "skills.repos.remove.action": "削除",
+    "このリポジトリのスキルをすべて回収します。同じ GitHub リポジトリをもう一度追加すると元に戻せます。",
+  "skills.repos.remove.action": "解除",
   "skills.repos.remove.consequence":
-    "削除すると、このリポジトリのスキルがすべて回収されます。現在オンのスキルは {count} 件です。新しいセッションはこのリポジトリのスキルを受け取らず、エージェントが必須に指定していてもスキルなしで始まります。すでに始まったセッションは固定したバージョンを最後まで使い、Slack スレッドが続くセッションは長く続くことがあります。バージョンとエージェントの指定は消えません。同じリポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
+    "登録を解除すると、このリポジトリのスキルがすべて回収されます。現在オンのスキルは {count} 件です。新しいセッションはこのリポジトリのスキルを受け取らず、エージェントが必須に指定していてもスキルなしで始まります。すでに始まったセッションは固定したバージョンを最後まで使い、Slack スレッドが続くセッションは長く続くことがあります。バージョンとエージェントの指定は消えません。同じリポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
   "skills.repos.removed":
-    "{repository} リポジトリを削除しました。スキルはすべて回収されました。",
+    "{repository} リポジトリの登録を解除しました。スキルはすべて回収されました。",
   "skills.review.pending": "承認待ち",
   "skills.review.approved": "承認済み",
   "skills.review.rejected": "却下",

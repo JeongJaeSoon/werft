@@ -42,12 +42,12 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { formatBytes } from "./session-outputs.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
@@ -71,33 +71,56 @@ const POLL_MS = 3_000;
 const WAIT_MS = 2 * 60_000;
 
 /**
- * A check the page waits on after a call. A skill's shows as `checking`
- * until it has written; a listing queued behind a running one has written
- * once `last_sync` is no longer the one the answer carried (`sync`).
+ * What the page reads again for, until `until`. A skill's check shows as
+ * `checking` until it has written. A listing has written once `last_sync`
+ * has moved `left` times from `seen`: once for one that runs now, twice for
+ * one queued behind another.
  */
 type Waiting = {
   readonly until: number;
-  readonly sync?: string | null;
+  readonly listing: {
+    readonly seen: string | null;
+    readonly left: number;
+  } | null;
 };
 
-const waitFor = (repository?: SkillRepositoryView): Waiting => ({
+const waitFor = (repository?: SkillRepositoryView, left = 1): Waiting => ({
   until: Date.now() + WAIT_MS,
-  ...(repository ? { sync: repository.last_sync?.at ?? null } : {}),
+  listing: repository ? { seen: repository.last_sync?.at ?? null, left } : null,
 });
 
-export function SkillRepositoryScreen() {
-  // Owners and admins only, as the API answers; a member's request is not sent.
-  if (!useHasPermission("workspace.manage"))
-    return <StatusScreen kind="forbidden" />;
-  return <Repository />;
-}
+/** The wait an answer leaves: its listing, unless the call already wrote it. */
+const waitAfter = (
+  repository: SkillRepositoryView,
+  check: CheckSkillRepositoryResponse["outcome"] | null,
+) =>
+  waitFor(
+    check === null || check === "checked" ? undefined : repository,
+    check === "queued" ? 2 : 1,
+  );
 
-function Repository() {
-  const { t } = useI18n();
-  const { client } = useWerft();
+const isChecking = (skill: SkillRepositorySkillView) =>
+  skill.status === "checking";
+
+export function SkillRepositoryScreen() {
+  const manages = useHasPermission("workspace.manage");
   const { repositoryId } = useParams({
     from: "/authed/settings/workspace/skills/repositories/$repositoryId",
   });
+  // Owners and admins only, as the API answers; a member's request is not sent.
+  if (!manages) return <StatusScreen kind="forbidden" />;
+  // Another repository's page starts without this one's notices and waits.
+  return <Repository key={repositoryId} repositoryId={repositoryId} />;
+}
+
+function Repository({
+  repositoryId,
+}: {
+  readonly repositoryId: SkillRepositoryId;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const titleRef = useRef<HTMLHeadingElement>(null);
   // A page opened while a check runs waits for it as one it asked for.
   const [waiting, setWaiting] = useState<Waiting | null>(() => waitFor());
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -107,14 +130,60 @@ function Repository() {
       const data = query.state.data;
       if (waiting === null || data === undefined) return false;
       if (Date.now() >= waiting.until) return false;
-      const checking = data.skills.some((skill) => skill.status === "checking");
-      const queued =
-        waiting.sync !== undefined &&
-        (data.repository.last_sync?.at ?? null) === waiting.sync;
-      return checking || queued ? POLL_MS : false;
+      return waiting.listing !== null || data.skills.some(isChecking)
+        ? POLL_MS
+        : false;
     },
   });
-  const name = detail.data?.repository.repository;
+  const sync = detail.data?.repository.last_sync ?? null;
+  const syncAt = sync?.at ?? null;
+  const syncResult = sync?.result ?? null;
+  useEffect(() => {
+    const listing = waiting?.listing;
+    if (!listing || syncAt === null || syncResult === null) return;
+    if (syncAt === listing.seen) return;
+    // A read from before the call shows an older listing: not a move.
+    if (listing.seen !== null && Date.parse(syncAt) < Date.parse(listing.seen))
+      return;
+    if (listing.left > 1) {
+      setWaiting({
+        ...waiting,
+        listing: { seen: syncAt, left: listing.left - 1 },
+      });
+      return;
+    }
+    // The listing the page waited on: its result replaces what was said
+    // while it ran.
+    setWaiting({ ...waiting, listing: null });
+    setOutcome({
+      kind: "notice",
+      text: t("skills.repos.check.checked", {
+        result: t(SYNC_RESULT_LABEL[syncResult]),
+      }),
+    });
+  }, [waiting, syncAt, syncResult, t]);
+  const unfinished =
+    waiting !== null &&
+    (waiting.listing !== null ||
+      (detail.data?.skills.some(isChecking) ?? false));
+  useEffect(() => {
+    if (waiting === null) return;
+    const timer = setTimeout(
+      () => {
+        setWaiting(null);
+        // The rows stay as last read; say that they are not the end of it.
+        if (unfinished)
+          setOutcome({ kind: "notice", text: t("skills.repos.wait.expired") });
+      },
+      Math.max(0, waiting.until - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [waiting, unfinished, t]);
+  // What a failed read left in the cache is not shown: a manager whose role
+  // was taken away is refused here before the page learns of it.
+  const name = detail.isError ? undefined : detail.data?.repository.repository;
+  if (isApiError(detail.error, "FORBIDDEN"))
+    return <StatusScreen kind="forbidden" />;
   const breadcrumb = (
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
@@ -161,6 +230,7 @@ function Repository() {
   return (
     <Page
       title={title}
+      titleRef={titleRef}
       breadcrumb={breadcrumb}
       actions={
         <Badge variant={removed ? "gray" : "green"}>
@@ -182,13 +252,18 @@ function Repository() {
       <RepositorySkills
         repository={repository}
         skills={skills}
-        onWait={setWaiting}
+        onChecking={() =>
+          // A listing the page already waits on stays waited on.
+          setWaiting((now) => ({ ...waitFor(), listing: now?.listing ?? null }))
+        }
       />
       {removed ? null : (
         <RemoveRepository
           repository={repository}
           enabled={skills.filter((skill) => skill.enabled).length}
           onOutcome={setOutcome}
+          // The row and its button go with the repository; the title stays.
+          onRemoved={() => titleRef.current?.focus()}
         />
       )}
     </Page>
@@ -205,8 +280,9 @@ function useRepositoryWrite<V, A>(
   handlers: {
     readonly onStart?: (variables: V) => void;
     readonly onDone: (answer: A, variables: V) => void;
-    readonly onRefused: (text: string) => void;
-    readonly onEnd?: (variables: V) => void;
+    readonly onRefused: (text: string, error: ApiError) => void;
+    /** After the page has read again; `answer` only when the call was done. */
+    readonly onEnd?: (variables: V, answer: A | undefined) => void;
   },
 ) {
   const { t } = useI18n();
@@ -218,16 +294,22 @@ function useRepositoryWrite<V, A>(
     onMutate: (variables) => handlers.onStart?.(variables),
     onSuccess: (answer, variables) => handlers.onDone(answer, variables),
     onError: (error) =>
-      handlers.onRefused(repositoryRefusalText(t, error, role)),
-    onSettled: async (_answer, _error, variables) => {
+      handlers.onRefused(repositoryRefusalText(t, error, role), error),
+    onSettled: async (answer, _error, variables) => {
       await Promise.all([
         cache.invalidateQueries({ queryKey: skillRepositoriesKey(client) }),
         cache.invalidateQueries({ queryKey: skillsKey(client) }),
       ]);
-      handlers.onEnd?.(variables);
+      handlers.onEnd?.(variables, answer);
     },
   });
 }
+
+/**
+ * Whether a refused call may still have started its listing: only one the
+ * request's deadline cut off. Any other refusal leaves nothing to wait for.
+ */
+const mayStillRun = (error: ApiError) => error.code === "BACKEND_UNAVAILABLE";
 
 function RepositoryInfo({
   repository,
@@ -256,14 +338,17 @@ function RepositoryInfo({
         }),
       ) as Promise<CheckSkillRepositoryResponse>,
     {
-      onStart: () => onOutcome(null),
+      onStart: () => {
+        onOutcome(null);
+        // From before the call: an answer that never comes still has a
+        // listing to wait for.
+        onWait(waitFor(repository));
+      },
       onDone: (answer) => {
         const sync = answer.repository.last_sync;
         // A listing queued or taken over writes later; so does the check of
         // each skill that is on.
-        onWait(
-          waitFor(answer.outcome === "checked" ? undefined : answer.repository),
-        );
+        onWait(waitAfter(answer.repository, answer.outcome));
         onOutcome({
           kind: "notice",
           text:
@@ -278,7 +363,10 @@ function RepositoryInfo({
                 ),
         });
       },
-      onRefused: (text) => onOutcome({ kind: "error", text }),
+      onRefused: (text, error) => {
+        onOutcome({ kind: "error", text });
+        if (!mayStillRun(error)) onWait(waitFor());
+      },
     },
   );
   const setRef = useRepositoryWrite(
@@ -290,16 +378,13 @@ function RepositoryInfo({
         }),
       ) as Promise<PutSkillRepositoryRefResponse>,
     {
-      onStart: () => setRefError(null),
+      onStart: () => {
+        setRefError(null);
+        onWait(waitFor(repository));
+      },
       onDone: (answer) => {
         setChanging(false);
-        onWait(
-          waitFor(
-            answer.check === null || answer.check === "checked"
-              ? undefined
-              : answer.repository,
-          ),
-        );
+        onWait(waitAfter(answer.repository, answer.check));
         onOutcome({
           kind: "notice",
           text:
@@ -308,7 +393,10 @@ function RepositoryInfo({
               : t("skills.repos.refChanged", { ref: answer.repository.ref }),
         });
       },
-      onRefused: setRefError,
+      onRefused: (text, error) => {
+        setRefError(text);
+        if (!mayStillRun(error)) onWait(waitFor());
+      },
     },
   );
   const removed = repository.state === "removed";
@@ -431,7 +519,7 @@ function RepositoryInfo({
             spellCheck={false}
           />
           <FieldDescription>
-            {t("skills.repos.addDialog.refHint")}
+            {t("skills.repos.refDialog.refHint")}
           </FieldDescription>
         </Field>
       </FormDialog>
@@ -447,11 +535,11 @@ type Flip = {
 function RepositorySkills({
   repository,
   skills,
-  onWait,
+  onChecking,
 }: {
   readonly repository: SkillRepositoryView;
   readonly skills: SkillRepositoryDetail["skills"];
-  readonly onWait: (waiting: Waiting) => void;
+  readonly onChecking: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -479,12 +567,10 @@ function RepositorySkills({
         setBusy((ids) => new Set(ids).add(skill.id));
         // The check may outlast the request, which then answers an error
         // while the check goes on.
-        onWait(waitFor());
+        onChecking();
       },
-      onDone: (answer, { skill, enabled }) => {
-        const now = answer.skills.find((item) => item.id === skill.id);
-        setOutcome(flipOutcome(t, now ?? skill, enabled));
-      },
+      onDone: (answer, { skill, enabled }) =>
+        setOutcome(flipOutcome(t, answer, skill, enabled)),
       onRefused: (text) => setOutcome({ kind: "error", text }),
       onEnd: ({ skill }) => {
         setBusy((ids) => {
@@ -504,7 +590,8 @@ function RepositorySkills({
       title={t("skills.repos.skills.title")}
       description={t("skills.repos.skills.description")}
     >
-      <OutcomeLine outcome={outcome} live />
+      {/* Removed, the notice above says what became of every skill. */}
+      <OutcomeLine outcome={removed ? null : outcome} live />
       {skills.length === 0 ? (
         <EmptyState framed title={t("skills.repos.skills.empty")} />
       ) : (
@@ -549,7 +636,7 @@ function RepositorySkills({
         </GridTable>
       )}
       <ConfirmDialog
-        open={turningOff?.open === true}
+        open={!removed && turningOff?.open === true}
         onOpenChange={(open) =>
           setTurningOff((asked) => (asked ? { ...asked, open } : asked))
         }
@@ -568,34 +655,57 @@ function RepositorySkills({
   );
 }
 
-/** What a switch came to, by the skill's status in the answer. */
+/**
+ * What a switch came to. A skill with a version from before shows `on`
+ * whatever its new check found, or before that check has written: the
+ * answer's `check` and the row's last check say which.
+ */
 function flipOutcome(
   t: Translate,
-  skill: SkillRepositorySkillView,
+  answer: PutSkillRepositorySkillSwitchResponse,
+  asked: SkillRepositorySkillView,
   enabled: boolean,
 ): Outcome {
+  const skill = answer.skills.find((item) => item.id === asked.id) ?? asked;
   const name = skill.name ?? skill.path;
-  if (!enabled)
-    return { kind: "notice", text: t("skills.repos.switch.off", { name }) };
+  const notice = (key: MessageKey): Outcome => ({
+    kind: "notice",
+    text: t(key, { name }),
+  });
+  const error = (key: MessageKey): Outcome => ({
+    kind: "error",
+    text: t(key, { name }),
+  });
+  if (!enabled) return notice("skills.repos.switch.off");
+  if (answer.repository.state === "removed")
+    return error("skills.repos.refused.repository_removed");
+  // The check switched it off again; the row says why.
+  if (!skill.enabled)
+    return error(
+      skill.status === "conflict" ||
+        skill.last_check?.result === "name_conflict"
+        ? "skills.repos.switch.onConflict"
+        : "skills.repos.switch.onTurnedOff",
+    );
+  // Queued or taken over, the check has not written for this skill yet.
+  const written = answer.check === null || answer.check === "checked";
   switch (skill.status) {
     case "on":
-      return { kind: "notice", text: t("skills.repos.switch.on", { name }) };
-    case "checking":
-      return {
-        kind: "notice",
-        text: t("skills.repos.switch.onChecking", { name }),
-      };
+      if (!written || skill.last_check === null)
+        return notice("skills.repos.switch.onKept");
+      return notice(
+        skill.last_check.result === "passed"
+          ? "skills.repos.switch.on"
+          : "skills.repos.switch.onHeld",
+      );
     case "failed":
-      return {
-        kind: "error",
-        text: t("skills.repos.switch.onFailed", { name }),
-      };
+      return written
+        ? error("skills.repos.switch.onFailed")
+        : notice("skills.repos.switch.onChecking");
+    case "checking":
+      return notice("skills.repos.switch.onChecking");
     default:
-      // The switch is off again: the name went to another skill meanwhile.
-      return {
-        kind: "error",
-        text: t("skills.repos.switch.onConflict", { name }),
-      };
+      return error("skills.repos.switch.onTurnedOff");
   }
 }
 
@@ -613,6 +723,10 @@ function SkillRow({
   const { t, locale } = useI18n();
   const reasonsId = useId();
   const name = skill.name ?? t("skills.repos.skills.unnamed");
+  const path = skill.path === "" ? t("skills.repos.skills.root") : skill.path;
+  // Rows that share a name, or have none, are told apart by their directory.
+  const switchName =
+    skill.name === null || skill.name_shared ? `${name} (${path})` : name;
   // Removed, the repository's skills are withdrawn whatever their switches
   // say; bringing it back starts every one off.
   const reasons = removed ? [] : skillReasons(t, skill);
@@ -631,8 +745,13 @@ function SkillRow({
     <GridTableRow className="items-start">
       <GridTableCell>
         <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-          {/* The library lists a repository's skill only while it is on. */}
-          {skill.name !== null && skill.status === "on" && !removed ? (
+          {/* The library lists a repository's skill only while it is on, under
+              the name its version took: the one SKILL.md reads only once a
+              check passed with it. */}
+          {skill.name !== null &&
+          skill.status === "on" &&
+          skill.last_check?.result === "passed" &&
+          !removed ? (
             <TextLink asChild>
               <Link
                 to="/settings/workspace/skills/$name"
@@ -647,9 +766,7 @@ function SkillRow({
               {name}
             </Text>
           )}
-          <Code className="wrap-anywhere">
-            {skill.path === "" ? t("skills.repos.skills.root") : skill.path}
-          </Code>
+          <Code className="wrap-anywhere">{path}</Code>
           {skill.description ? (
             <Text
               as="span"
@@ -734,7 +851,7 @@ function SkillRow({
       </GridTableCell>
       <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
         <Switch
-          aria-label={t("skills.repos.skills.useOf", { name })}
+          aria-label={t("skills.repos.skills.useOf", { name: switchName })}
           aria-describedby={reasons.length > 0 ? reasonsId : undefined}
           aria-disabled={busy || undefined}
           checked={skill.enabled && !removed}
@@ -752,10 +869,12 @@ function RemoveRepository({
   repository,
   enabled,
   onOutcome,
+  onRemoved,
 }: {
   readonly repository: SkillRepositoryView;
   readonly enabled: number;
   readonly onOutcome: (outcome: Outcome | null) => void;
+  readonly onRemoved: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -779,7 +898,10 @@ function RemoveRepository({
         }),
       onRefused: (text) => onOutcome({ kind: "error", text }),
       // Refused or done, the answer is on the page behind the dialog.
-      onEnd: () => setConfirming(false),
+      onEnd: (_variables, answer) => {
+        setConfirming(false);
+        if (answer !== undefined) onRemoved();
+      },
     },
   );
   return (
