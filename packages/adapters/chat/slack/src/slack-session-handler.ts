@@ -2435,16 +2435,11 @@ export function createSlackSessionHandler(
           `the Slack post leading a turn was taken alone: ${event.ts}`,
         );
       }
-      // A reply behind the claim's own that led its turn, deleted since it
-      // was read: the claim's reply is looked at again without it.
-      if (error.code === "SOURCE_DELETED" && carried !== undefined) {
-        throw new CarriedInboundChanged(
-          `the Slack post leading a turn was deleted: ${event.ts}`,
-        );
-      }
-      // A reply behind the claim's own that its turn carries, deleted since it
-      // was read: the turn holds it among its sources (94S-2701), so the
-      // claim's reply is looked at again without it.
+      // A post of the batch, deleted since it was read (the one leading the
+      // turn, or one it carries, which the turn holds among its sources): the
+      // claim's reply is looked at again without it. Another deleted source,
+      // such as the thread's first message, ends it as below: looking again
+      // would meet the same refusal every time.
       if (error.code === "SOURCE_DELETED" && batch !== undefined) {
         const rows = new Set(batch.posts.map((post) => post.inboundEventId));
         const followers = await deps.inbox.followers(
@@ -2453,7 +2448,7 @@ export function createSlackSessionHandler(
         );
         if (followers.some((row) => row.deleted && rows.has(row.id))) {
           throw new CarriedInboundChanged(
-            `a Slack post the turn carries was deleted: ${event.ts}`,
+            `a Slack post of the turn was deleted: ${event.ts}`,
           );
         }
       }

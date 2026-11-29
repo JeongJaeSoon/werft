@@ -747,7 +747,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 채널 종류가 바뀌었다고 말하는 뒤 글이 승인 검사를 건너뛰는 것("a reply behind the first that says its channel is private now is not carried: ...").
 - 끌어온 뒤 지워진 글이 턴에 들어가는 것("a reply pulled behind the first and deleted before the turn is left out: ...").
 - 턴을 쓴 뒤 지워진 끌어온 글이 세션을 멈추지 않거나 턴의 글을 가리지 않는 것. 혼자 턴이 된 글과 같은 시험으로 견준다("another person's reply that is %s, deleted in Slack, stops the work and hides the turn's text").
-- 첫 글이 지워진 스레드에서 묶은 답글이 끝없이 다시 보이는 것("replies taken together in a thread whose first message was deleted make no turn, and every event ends").
+- 첫 글이 지워진 스레드에서 묶은 답글이 끝없이 다시 보이는 것. 머리가 대표일 때와 남의 지시 글이 대표일 때 둘 다다("replies taken together in a thread whose first message was deleted make no turn, and every event ends", "a context reply under another's request, in a thread whose first message was deleted, makes no turn, and every event ends").
 - 끌어온 글이 다시 보여 한 번 더 세션에 들어가는 것. inbox 행은 턴과 같은 transaction에서 끝나고, 끝내지 못하면(다른 claim이 쥠) 턴 전체를 되돌린다.
 - lease가 끝난 뒤 다른 턴에 끌려간 글을 멈췄던 pass가 이어서 따로 넣는 것. 그 글의 입력 행이 다른 턴을 가리키면 턴을 되돌린다.
 - unasked 턴이 이미 답한 글(작업이 닫히는 중 M1이 말했고, 닫기가 실패해 작업이 다시 열림)을 맥락으로 끄는 것. `answeredUnasked`면 건너뛰고, 읽은 뒤에 답했으면 턴을 되돌려 머리를 다시 본다. 다른 claim의 글이 턴의 대표여도 같다(그 claim 자신의 글만 지금처럼 끝난다). 대표인 다른 claim의 글이 그 사이 혼자 턴이 됐으면(lease가 끝난 뒤 이어 간 pass, 같은 키의 `IDEMPOTENCY_CONFLICT` 포함) 이 claim의 글을 그 글 없이 다시 본다.

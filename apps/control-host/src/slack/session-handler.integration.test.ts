@@ -10877,6 +10877,52 @@ describe.each(ENGINES)(
         });
       }
 
+      test("a context reply under another's request, in a thread whose first message was deleted, makes no turn, and every event ends (94S-2701)", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: fixture.workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: THREAD,
+          at: new Date(),
+        });
+        await deliver(
+          fixture,
+          message(REPLY, { thread_ts: THREAD, text: "nice weather" }),
+        );
+        await drain(handle);
+        await deliver(
+          fixture,
+          message("100.000201", {
+            thread_ts: THREAD,
+            text: "now run the tests",
+          }),
+        );
+        await due();
+        await drain(handle);
+        // The first kept quiet, the second spoke: the second leads.
+        let n = 0;
+        await runReplyJudgments({
+          store: createPostgresM1JudgmentStore(db),
+          judge: {
+            judge: async (subject) =>
+              (n++ === 0 ? judge("quiet") : judge("speak")).judge(subject),
+          },
+          logger,
+          deadline: Number.POSITIVE_INFINITY,
+        });
+        for (let look = 0; look < 4; look += 1) {
+          await due();
+          await drain(handle);
+        }
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        const open = await db
+          .select({ id: slackInboundEvents.id })
+          .from(slackInboundEvents)
+          .where(eq(slackInboundEvents.status, "received"));
+        expect(open).toEqual([]);
+      });
+
       test("replies taken together in a thread whose first message was deleted make no turn, and every event ends (94S-2701)", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
