@@ -701,13 +701,13 @@ export const unseenTouches: {
     kind: "writes",
     tables: ["slack_outbox", "turns"],
     anchor:
-      /of \["turns", "slack_outbox"\] as const\)[\s\S]*?FOR UPDATE[\s\S]*?UPDATE \$\{t\} SET/,
+      /of \["turns", "slack_outbox"\] as const\) \{\s*const t = sql\.raw\(table\);[\s\S]*?FOR UPDATE[\s\S]*?UPDATE \$\{t\} SET/,
   },
   {
     // release-card-refs.ts:12-16 selects from retired_catalog_mcp.
     file: "packages/db/src/access-control/release-card-refs.ts",
     kind: "reads",
     tables: ["retired_catalog_mcp"],
-    anchor: /FROM retired_catalog_mcp /,
+    anchor: /FROM retired_catalog_mcp rc\s+WHERE rc\.name = \$\{server\}/,
   },
 ];
