@@ -29,24 +29,12 @@ export type MessageIntake = {
   sources?: StoredSourceSet | null;
 };
 
-/**
- * The origin of an input from the Slack message `message`. Its sources are
- * carried as every reader of a stored set reads them: one of no shape they
- * read (an earlier build may have kept one) is the empty set.
- */
+/** The origin of an input from the Slack message `message`. */
 export function messageOrigin(
   message: SlackMessageRef,
   intake: MessageIntake = {},
 ): SessionInputOrigin {
-  const { sources } = intake;
-  return {
-    surface: "slack",
-    ref: message as unknown as OriginRef,
-    intake:
-      sources == null || isStoredSourceSet(sources)
-        ? intake
-        : { ...intake, sources: { direct: [], inherited: [] } },
-  };
+  return { surface: "slack", ref: message as unknown as OriginRef, intake };
 }
 
 /**

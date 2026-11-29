@@ -106,30 +106,3 @@ describe("a Slack input's origin", () => {
     }
   });
 });
-
-describe("a Slack input's origin made here", () => {
-  test("carries what was read before it as a stored set's readers read it: one of no shape they read is the empty set, any other as given", () => {
-    // A ts in no form Slack gives, as an earlier build's parser let one in.
-    const unreadable = {
-      direct: [{ team_id: "T0A1", channel_id: "C0A1", ts: "1792800000" }],
-      inherited: [],
-    };
-    const made = messageOrigin(MESSAGE, {
-      topic: TOPIC,
-      sources: unreadable as never,
-    });
-    expect(readMessageOrigin(made)?.intake).toEqual({
-      topic: TOPIC,
-      sources: { direct: [], inherited: [] },
-    });
-    for (const sources of [SOURCES, null]) {
-      expect(
-        readMessageOrigin(messageOrigin(MESSAGE, { topic: TOPIC, sources }))
-          ?.intake.sources,
-      ).toBe(sources);
-    }
-    expect(
-      readMessageOrigin(messageOrigin(MESSAGE, { topic: TOPIC }))?.intake,
-    ).toEqual({ topic: TOPIC });
-  });
-});

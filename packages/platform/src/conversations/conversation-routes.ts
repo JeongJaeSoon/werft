@@ -19,7 +19,7 @@ import {
   reasonCodeOf,
 } from "./conversation-tasks.ts";
 import { messageOrigin } from "./message-origin.ts";
-import type { StoredSourceSet } from "./source-sets.ts";
+import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 
 /** A mention turn whose route_to_task decision has had no effect yet. */
 export type PendingConversationRoute = {
@@ -240,7 +240,11 @@ export async function routeConversationTurn(
   if (subject === null || thread.slackAppId === null) {
     return told("failed", "routeFailed", "turn_unbound");
   }
-  // A set cut short names too little for the input to be stopped by.
+  // One kept in no shape a stored set's readers read names nothing sure,
+  // and one cut short too little, for the input to be stopped by.
+  if (route.sources != null && !isStoredSourceSet(route.sources)) {
+    return told("failed", "routeFailed", "sources_unreadable");
+  }
   if (route.sources?.overflow === true) {
     return told("failed", "routeFailed", "sources_overflow");
   }

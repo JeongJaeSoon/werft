@@ -23,7 +23,7 @@ import type {
   SessionLinkStore,
 } from "../sessions/ports/session-link-store.ts";
 import { messageOrigin } from "./message-origin.ts";
-import type { StoredSourceSet } from "./source-sets.ts";
+import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 
 /**
  * A spawn_task decision's goal, end and repository, as the turn records them:
@@ -239,7 +239,11 @@ export async function spawnConversationTask(
   ) {
     return told("failed", "taskFailed", "turn_unbound");
   }
-  // A set cut short names too little for the task to be stopped by.
+  // One kept in no shape a stored set's readers read names nothing sure,
+  // and one cut short too little, for the task to be stopped by.
+  if (task.sources != null && !isStoredSourceSet(task.sources)) {
+    return told("failed", "taskFailed", "sources_unreadable");
+  }
   if (task.sources?.overflow === true) {
     return told("failed", "taskFailed", "sources_overflow");
   }
