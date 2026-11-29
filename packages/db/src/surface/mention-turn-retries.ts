@@ -26,6 +26,7 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /** A mention's "trying again" line: one per input, however many tries. */
@@ -117,7 +118,11 @@ export function createPostgresMentionTurnRetries(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
-            u.locale, q.input_id,
+            ${noticeLocale(
+              sql`coalesce(t.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = t.agent_id))`,
+              sql`u.locale`,
+            )} AS locale,
+            q.input_id,
             p.requester_user_id IS NOT NULL AS user_root,
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)

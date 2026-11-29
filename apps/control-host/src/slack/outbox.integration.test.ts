@@ -8047,6 +8047,27 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     },
   );
 
+  // A turn's failure notice reads the same way: the card's language over
+  // the starter's (PM, 94S-2681).
+  test.each([
+    ["ko", "en", "ko"],
+    ["follow-user", "ja", "ja"],
+    ["follow-user", null, "en"],
+  ] as const)(
+    "card language %s, starter locale %s: a failed turn's notice is in %s",
+    async (language, locale, shownIn) => {
+      const fixture = await agentInSlack({ language });
+      await db.update(users).set({ locale });
+      await mention(fixture, THREAD);
+      const sessionId = await sessionOf(fixture);
+      await endTurn(sessionId, 1, "failed");
+      await outboxPass();
+      expect(posted().map((message) => message.text)).toEqual([
+        `${SLACK_NOTICE_MESSAGES[shownIn].failed}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES[shownIn].link}>`,
+      ]);
+    },
+  );
+
   test("a worker waiting for room shows the wait as the message, with no notice of its own", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);

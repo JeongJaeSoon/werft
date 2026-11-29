@@ -7,7 +7,6 @@ import {
   DEFAULT_USER_LOCALE,
   type PushRequestOrigin,
   pendingQuestionSchema,
-  RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   rememberRuleSchema,
   SESSION_REFUSED_LIMIT_VALUES,
@@ -119,6 +118,7 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
+import { noticeLocale } from "./notice-locale.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -308,15 +308,11 @@ const starterLocale = sql<UserLocale | null>`(
 
 // The language the agent answers in, as its worker is told: its release's fixed
 // response language, else, following the user, the thread's. What the work
-// itself says in its thread reads it.
-const workLocale = sql<UserLocale | null>`coalesce(
-  (SELECT wr.runtime_config_snapshot ->> 'language'
-   FROM sessions ws
-   JOIN agent_releases wr ON wr.id = ws.agent_release_id
-   WHERE ws.id = ${sessionLinks.sessionId}
-     AND wr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
-  ${starterLocale}
-)`;
+// itself says in its thread reads it, and so do the turn's notices.
+const workLocale = noticeLocale(
+  sql`(SELECT ws.agent_release_id FROM sessions ws WHERE ws.id = ${sessionLinks.sessionId})`,
+  starterLocale,
+);
 
 // The request id of a card's key: whatever follows the link id, which holds
 // no colon (slackPromptDedupeKey).
@@ -1713,7 +1709,7 @@ export function createPostgresSlackOutboxStore(
           startFreshOffered: sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN ('completed', 'failed', 'interrupted') AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`,
           attemptId: turns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
-          locale: starterLocale,
+          locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
         })
