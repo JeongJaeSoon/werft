@@ -2510,10 +2510,10 @@ function literalOf(word: string, written: string): string | undefined {
  * is left alone. With `hereStrings`, a here-string, which only gives the
  * command its input, is taken out with its word (`git<<<x -c …` as
  * `git -c …`). Undefined when the line reads as it is written, null when a
- * here-string's word is not plain text (a quote, an expansion, an escape, a
- * `#` first, an extended glob's `(` after it, a blank other than a space or a
- * tab) or is missing, or when a quote is left open, and where the
- * next word starts is not certain.
+ * here-string's word is not plain text (a quote, a `$`, a backslash, a
+ * backtick, a `#` first, an extended glob's `(` after it, a blank other than
+ * a space or a tab) or is missing, when a `$'…'` holds an escape or a quote
+ * is left open, and where the next word starts is not certain.
  */
 function shellReading(
   line: string,
@@ -2544,6 +2544,14 @@ function shellReading(
         open.push(0);
         i += 1;
       }
+    } else if (
+      hereStrings &&
+      c === "$" &&
+      line[i + 1] === "'" &&
+      /^[^']*\\/.test(line.slice(i + 2))
+    ) {
+      // An escape in `$'…'` (`$'a\'b'`) is not followed here.
+      return null;
     } else if (c === "'" || c === '"') {
       out += c;
       open.push(c);
@@ -2576,6 +2584,7 @@ function shellReading(
       // A number or a `{name}` glued before it is its descriptor
       // (`git 3<<<x -c …`, `egrep {fd}<<<x -r x`).
       const word = /[^\s;&|()<>`]*$/.exec(out.slice(-256))?.[0] ?? "";
+      if (word.length === 256) return null;
       if (/^(\d+|\{\w+\})$/.test(word)) {
         out = out.slice(0, out.length - word.length);
       }

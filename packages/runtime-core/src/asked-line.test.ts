@@ -1806,6 +1806,8 @@ const WIDE: [string, string, string | null][] = [
     "egrep <<<x\vy -r x",
     "cat <<< # stop",
     "printf '%s' $'a\\'b'; egrep <<<x -r x",
+    "printf $'a\\'b' 'c'; egrep <<<x -r x; printf 'd\\'",
+    `egrep {${"f".repeat(300)}}<<<x -r x`,
   ].map((line): [string, string, string] => [
     line,
     line,
