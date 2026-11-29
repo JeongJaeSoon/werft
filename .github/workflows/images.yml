@@ -70,7 +70,8 @@ jobs:
       ops_bundle: ${{ steps.bundle.outcome == 'success' && steps.bundle.outputs.ops_bundle == 'skip' && 'skip' || steps.images.outputs.images }}
       # 'false' leaves a main push's chart install and publish out: the push
       # changes nothing they are made of and no release needs its commit
-      # (ci-plan.sh, the same answer that plans ci.yml's k8s-smoke).
+      # (ci-plan.sh on this push's own range; ci.yml's k8s-smoke also takes in
+      # the changes of push runs its main group cancelled).
       chart: ${{ steps.plan.outputs.k8s }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

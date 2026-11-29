@@ -288,31 +288,27 @@ if [ -n "$base" ]; then
 fi
 
 # ci.yml's main group keeps one waiting push run, and a newer push cancels it
-# before it has jobs. The jobs only a main push runs (the kind jobs for a
-# publish path, the chart checks, the demo, the packed UI library and SDK, the
-# SDK compatibility probe) then never saw what the dropped commits changed, so
-# ci.yml's push (PLAN_DROPPED=true) plans them for those changes too, by the
-# lists a pull request uses plus the publish paths, from the newest earlier
-# commit whose push run finished other than cancelled. The suites a pull
-# request runs stay on this push's own range: each dropped commit's own PR run
-# passed them. `dropped` names that commit, or is `unknown` when it cannot be
-# read, and then every such job runs. Main is squash-merged: one parent each.
+# before it has jobs. The jobs a main push plans by path besides the suites a
+# pull request runs (the kind jobs, a publish path included, the chart checks,
+# the demo, the packed UI library and SDK, the SDK compatibility probe) then
+# never saw what the dropped commits changed, so ci.yml's push
+# (PLAN_DROPPED=true) also plans them for those changes, by the lists a pull
+# request uses plus the publish paths, from the newest earlier commit whose
+# push run passed: a cancelled, failed or unfinished run, or none (a commit
+# another push carried), proves nothing. The suites a pull request runs stay
+# on this push's own range: each dropped commit's own PR run passed them.
+# `dropped` names that commit, or is `unknown` when it cannot be read, and
+# then every one of those jobs is planned. Main is squash-merged: one parent.
 dropped=
 dropped_from() {
   local sha=$1 run n
-  for ((n = 0; n < 50; n++)); do
+  for ((n = 0; n < 30; n++)); do
     run=$(gh api "repos/${GH_REPO:?}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
       --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"') || return 1
-    case "$run" in
-      # Dropped, or cancelled by hand: its changes are not proven on main.
-      "completed cancelled") ;;
-      completed\ *)
-        echo "$sha"
-        return 0
-        ;;
-      # No run (a commit another push carried) or one not finished: no proof.
-      *) ;;
-    esac
+    if [ "$run" = "completed success" ]; then
+      echo "$sha"
+      return 0
+    fi
     sha=$(gh api "repos/${GH_REPO}/commits/${sha}" --jq '.parents[0].sha') || return 1
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
   done
@@ -320,18 +316,24 @@ dropped_from() {
 }
 if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ]; then
   dropped_paths="${RUNNER_TEMP:?}/ci-dropped-paths"
-  if ! from=$(dropped_from "$diff_base") ||
-    ! git fetch --no-tags --depth=1 origin "$from" ||
-    ! git diff --name-only --no-renames -z "$from" "$diff_base" >"$dropped_paths"; then
-    echo "::warning::cannot read which earlier main commits had their push run cancelled; running every job only a main push runs"
+  if ! from=$(dropped_from "$diff_base"); then
     dropped=unknown
+  elif [ "$from" != "$diff_base" ]; then
+    if git fetch --no-tags --depth=1 origin "$from" &&
+      git diff --name-only --no-renames -z "$from" "$diff_base" >"$dropped_paths"; then
+      dropped=$from
+    else
+      dropped=unknown
+    fi
+  fi
+  if [ "$dropped" = unknown ]; then
+    echo "::warning::cannot read which earlier main commits lack a passed push run; planning every job a main push plans by path"
     k8s=true
     helm=true
     demo=true
     ui_pack=true
-  elif [ "$from" != "$diff_base" ]; then
-    dropped=$from
-    echo "The push runs after ${from} were cancelled; planning the jobs only a main push runs for their changes"
+  elif [ -n "$dropped" ]; then
+    echo "No push run passed after ${dropped}; planning the jobs a main push plans by path for the changes since"
     while IFS= read -r -d '' path; do
       if is_k8s_path "$path" || is_publish_path "$path"; then k8s=true; fi
       if is_helm_path "$path"; then helm=true; fi

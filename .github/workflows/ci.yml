@@ -103,10 +103,23 @@ jobs:
       - id: sdk
         name: Plan SDK consumer check
         env:
-          # The base ci-plan.sh diffed against, or the one before the cancelled
-          # push runs; empty where it kept the full plan, `unknown` runs it.
-          BASE_SHA: ${{ steps.plan.outputs.dropped || steps.plan.outputs.base }}
+          # The base ci-plan.sh diffed against; empty where it kept the full plan.
+          BASE_SHA: ${{ steps.plan.outputs.base }}
+          # Where the changes of push runs this workflow's main group cancelled
+          # start (ci-plan.sh), up to BASE_SHA; `unknown` runs the check.
+          DROPPED: ${{ steps.plan.outputs.dropped }}
         run: |
+          # Whether a path list (NUL-separated) names what the check builds from.
+          sdk_paths() {
+            local path hit=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                packages/sdk/*|packages/client/*|packages/contracts/*|examples/*|scripts/sdk-pack-smoke.ts|LICENSE|bun.lock|.github/actions/bun-setup/*|.github/workflows/sdk-release.yml|.github/workflows/ci.yml)
+                  hit=true ;;
+              esac
+            done <"$1"
+            [ "$hit" = true ]
+          }
           run=true
           fetched=false
           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
@@ -120,12 +133,17 @@ jobs:
           if [ "$fetched" = true ]; then
             git diff --name-only --no-renames -z "$BASE_SHA" HEAD >"$RUNNER_TEMP/sdk-pack-paths"
             run=false
-            while IFS= read -r -d '' path; do
-              case "$path" in
-                packages/sdk/*|packages/client/*|packages/contracts/*|examples/*|scripts/sdk-pack-smoke.ts|LICENSE|bun.lock|.github/actions/bun-setup/*|.github/workflows/sdk-release.yml|.github/workflows/ci.yml)
-                  run=true ;;
-              esac
-            done <"$RUNNER_TEMP/sdk-pack-paths"
+            sdk_paths "$RUNNER_TEMP/sdk-pack-paths" && run=true
+            # Read apart from this push's own range: one diff across both can
+            # hide a path this push changed back.
+            if [ "$run" = false ] && [ -n "${DROPPED:-}" ]; then
+              run=true
+              if [[ "$DROPPED" =~ ^[0-9a-f]{40}$ ]] &&
+                git fetch --no-tags --depth=1 origin "$DROPPED" &&
+                git diff --name-only --no-renames -z "$DROPPED" "$BASE_SHA" >"$RUNNER_TEMP/sdk-pack-dropped"; then
+                sdk_paths "$RUNNER_TEMP/sdk-pack-dropped" || run=false
+              fi
+            fi
           fi
           echo "run=$run" >>"$GITHUB_OUTPUT"
       # The conformance suite runs before a release, not on every pull request:
