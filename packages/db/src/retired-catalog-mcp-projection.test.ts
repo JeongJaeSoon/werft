@@ -11,7 +11,7 @@ import {
 } from "./access-control/agent-caller-limits.ts";
 import { lockUnboundRefs } from "./access-control/credential-bindings.ts";
 import { agentSummaries } from "./agents/agent-summaries.ts";
-import { retiredSessionMcpOf } from "./github/mcp-egress.ts";
+import { retiredCatalogServerOfSession } from "./github/mcp-egress.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
@@ -25,13 +25,11 @@ import {
 
 const READ = "mcp__docs__read";
 const SEARCH = "mcp__docs__search";
-// Before any retire this test runs, after none.
-const BEFORE_RETIRE = new Date("2000-01-01T00:00:00Z");
 
 /**
  * Releases made while the installation catalog MCP lived, read after 0304
  * retired it: the session projection leaves the server, its tools and its
- * credential name out, and a restore still rebuilds what a claim gave.
+ * credential name out, and a claim's notice still names the server.
  */
 describe("a release that named a retired catalog server", () => {
   let client: PGlite;
@@ -255,46 +253,29 @@ describe("a release that named a retired catalog server", () => {
     });
   });
 
-  test("a restore rebuilds the server a claim gave: the release's pins, or the snapshot narrowed by the retired selection", async () => {
+  test("a claim's notice names the server it gave: the snapshot's, else the release's, and only one 0304 recorded", async () => {
+    const of = (agentReleaseId: string, mcpStart: unknown) =>
+      retiredCatalogServerOfSession(db, { agentReleaseId, mcpStart });
+    expect(await of(releaseOf(followsRelease), null)).toBe("docs");
+    // A person's retired selection narrowed only the tools, never the server.
+    expect(await of(releaseOf(narrowed), null)).toBe("docs");
     expect(
-      await retiredSessionMcpOf(db, {
-        agentReleaseId: releaseOf(followsRelease),
-        mcpStart: null,
-        createdAt: BEFORE_RETIRE,
+      await of(releaseOf(narrowed), {
+        server: "docs",
+        allowed_tools: [READ, SEARCH],
+        credential_refs: ["docs-ref"],
+        revision: 1,
       }),
-    ).toEqual({
-      releaseId: releaseOf(followsRelease),
-      server: "docs",
-      url: "https://docs.example.invalid/mcp",
-      credentialRef: "docs-ref",
-      tools: [READ, SEARCH],
-      restorable: true,
-    });
-    // Without a snapshot a person's row narrows the release's pins.
+    ).toBe("docs");
     expect(
-      (
-        await retiredSessionMcpOf(db, {
-          agentReleaseId: releaseOf(narrowed),
-          mcpStart: null,
-          createdAt: BEFORE_RETIRE,
-        })
-      )?.tools,
-    ).toEqual([READ]);
-    // With one, the tools are what the snapshot and the row both allow.
-    expect(
-      (
-        await retiredSessionMcpOf(db, {
-          agentReleaseId: releaseOf(narrowed),
-          mcpStart: {
-            server: "docs",
-            allowed_tools: [READ, SEARCH],
-            credential_refs: ["docs-ref"],
-            revision: 1,
-          },
-          createdAt: BEFORE_RETIRE,
-        })
-      )?.tools,
-    ).toEqual([READ]);
+      await of(releaseOf(narrowed), {
+        server: null,
+        allowed_tools: [],
+        credential_refs: [],
+        revision: 1,
+      }),
+    ).toBeNull();
+    expect(await of(releaseOf(unrecorded), null)).toBeNull();
   });
 
   test("a caller rule denying the retired server's name hides no agent from the usable list; one denying another name does", async () => {
@@ -325,27 +306,5 @@ describe("a release that named a retired catalog server", () => {
       mcp_servers: [],
       credential_refs: ["gone-ref", "other-ref"],
     });
-  });
-
-  test("a session created after the retire is not restorable to the retired server", async () => {
-    expect(
-      (
-        await retiredSessionMcpOf(db, {
-          agentReleaseId: releaseOf(followsRelease),
-          mcpStart: null,
-          createdAt: new Date(Date.now() + 60_000),
-        })
-      )?.restorable,
-    ).toBe(false);
-  });
-
-  test("a server 0304 did not record gives no restore entry", async () => {
-    expect(
-      await retiredSessionMcpOf(db, {
-        agentReleaseId: releaseOf(unrecorded),
-        mcpStart: null,
-        createdAt: BEFORE_RETIRE,
-      }),
-    ).toBeNull();
   });
 });
