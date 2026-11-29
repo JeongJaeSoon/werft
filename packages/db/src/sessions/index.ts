@@ -2,6 +2,7 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { markCutTurnsTold, stopJoiningSession } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
@@ -20,6 +21,7 @@ export {
   lockChannelKind,
   lockChannelSessions,
   moveChannelSessionScope,
+  narrowLinkedSession,
 } from "./private-channel-scope.ts";
 export {
   holdIncompatibleBeforeLaunch,
@@ -31,6 +33,7 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export { sessionMadeUnderKey, turnOfOrigin } from "./session-lookups.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
 export {
   lastTurnOf,

@@ -121,6 +121,37 @@ export async function lockChannelKind(
 }
 
 /**
+ * The session a link of a private channel's thread was just filled with is
+ * narrowed to the channel, as a conversion would have: from any scope but a
+ * private one. The caller holds the channel's kind lock and the link.
+ */
+export async function narrowLinkedSession(
+  tx: Database,
+  linkId: string,
+  sessionId: string,
+): Promise<void> {
+  const narrowed = await tx.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope,
+      updated_by, updated_at, revision)
+    SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL,
+      ${DB_NOW}, 1
+    FROM session_links l
+    JOIN surface_bindings b ON b.id = l.surface_binding_id
+    JOIN sessions s ON s.id = l.session_id
+    WHERE l.id = ${linkId}::uuid AND b.surface_kind = 'private_channel'
+      AND s.workspace_id IS NOT NULL
+    ON CONFLICT (session_id) DO UPDATE
+      SET scope = EXCLUDED.scope, updated_by = NULL,
+        updated_at = EXCLUDED.updated_at,
+        revision = session_shares.revision + 1
+      WHERE session_shares.scope NOT IN ('private', 'private_channel')
+    RETURNING session_id`);
+  if (rowsOf(narrowed).length > 0) {
+    await tx.execute(sql`SELECT pg_notify('session_events', ${sessionId})`);
+  }
+}
+
+/**
  * Locks the sessions linked from the place's channel threads, in id order.
  * The session row comes before its share, as a share change takes them
  * (setShare), so scopes read after this see any change that held them.

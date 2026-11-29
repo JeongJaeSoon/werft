@@ -52,6 +52,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
+import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
   registerSlackInstallation,
   verifySlackInstallation,
@@ -66,7 +67,6 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { stopChannelWork } from "./emergency-stop.ts";
 import { decideRecoveryAtomic, resumeAtomic } from "./recovery-control.ts";
-import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 // An emergency stop of one Slack channel: what runs there stops at once, what

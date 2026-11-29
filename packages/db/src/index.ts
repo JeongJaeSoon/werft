@@ -155,7 +155,6 @@ export {
   restoreSessionEvents,
 } from "./sessions/session-event-archives.ts";
 export * from "./sessions/session-events.ts";
-export * from "./sessions/session-links.ts";
 export * from "./sessions/session-outcomes.ts";
 export * from "./sessions/session-titles.ts";
 export * from "./sessions/settings-document.ts";
@@ -181,6 +180,7 @@ export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
+export * from "./surface/session-links.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
 export * from "./surface/slack-channel-members.ts";
