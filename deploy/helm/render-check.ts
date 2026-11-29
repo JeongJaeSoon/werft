@@ -2090,7 +2090,11 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
     .filter(
       (m) =>
         m.kind === "NetworkPolicy" &&
-        (m.spec.policyTypes ?? ["Ingress"]).includes("Ingress") &&
+        // Left out or empty, a policy is one of ingress.
+        (m.spec.policyTypes?.length
+          ? m.spec.policyTypes
+          : ["Ingress"]
+        ).includes("Ingress") &&
         selects(m.spec.podSelector, proxyLabels),
     )
     .flatMap((m) => m.spec.ingress ?? [])

@@ -132,6 +132,36 @@ describe("the egress proxy's address reports", () => {
     ).toBe(503);
   });
 
+  test("a stop that found no row of the proxy's is a conflict, told as that and not as another component's id", async () => {
+    const sink = new MemoryLogSink();
+    const handler = createComponentAddressHandler({
+      record: async () => false,
+      logger: createLogger({ sinks: [sink] }),
+      token: TOKEN,
+    });
+    const send = (body: unknown) =>
+      handler(
+        new Request(`http://api:3100${COMPONENT_ADDRESSES_PATH}`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${TOKEN}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const report = { instance: randomUUID(), addresses: ["172.30.0.6"] };
+    expect((await send({ ...report, stopped: true })).status).toBe(409);
+    expect((await send(report)).status).toBe(409);
+    expect(sink.records).toHaveLength(2);
+    expect(JSON.stringify(sink.records[0])).toContain(
+      "Component stop for an instance id with no row of the proxy's",
+    );
+    expect(JSON.stringify(sink.records[1])).toContain(
+      "Component address report under another component's instance id",
+    );
+  });
+
   test("the instance id comes back in no answer and goes into no log line", async () => {
     const sink = new MemoryLogSink();
     const outcomes: Array<

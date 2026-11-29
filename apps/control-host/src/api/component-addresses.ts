@@ -48,7 +48,10 @@ function problem(status: number, code: string, message: string): Response {
 }
 
 export function createComponentAddressHandler(deps: {
-  /** False when the instance id is another component's. */
+  /**
+   * False when the instance id is another component's, or when a stop
+   * found no row of the proxy's under it.
+   */
   record: (report: {
     instanceId: string;
     addresses: readonly string[];
@@ -109,7 +112,9 @@ export function createComponentAddressHandler(deps: {
       // The id stays out of the log, as out of every answer: it is what
       // confines a row to the process that wrote it.
       deps.logger.warn(
-        "Component address report under another component's instance id",
+        stopped === true
+          ? "Component stop for an instance id with no row of the proxy's"
+          : "Component address report under another component's instance id",
         {},
       );
       return problem(409, "CONFLICT", "The instance id is not a proxy's");
