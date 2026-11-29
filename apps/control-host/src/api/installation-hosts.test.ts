@@ -3420,7 +3420,7 @@ describe("what a call reads on its way is known, though the list stops short of 
         reads += 1;
         return reads < 3
           ? ["127.0.0.1", "172.30.0.10"]
-          : ["172.30.0.12", "not an address"];
+          : ["not an address", "172.30.0.12"];
       },
     });
     expect([reads, last.hosts]).toEqual([3, null]);
