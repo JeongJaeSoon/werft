@@ -121,6 +121,35 @@ An SDK upgrade release changes the runtime version the image ships. A release pi
 
 Steps for particular releases that the changelog points to. Follow only the sections for releases between the deployed version and the target.
 
+<a id="시작-때-정리를-지운-릴리스" />
+### Release that removes the start passes
+
+Up to `v0.6.2`, the api cleaned four kinds of rows an earlier release left every time it started. The api of this release has no such passes, so check that they are done before upgrading.
+
+1. From a release before `v0.6.0`, first upgrade to a release from `v0.6.0` through `v0.6.2`.
+2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write such rows after the passes are done.
+3. Restart the api once, then check that the four counts below are all 0. If one is not, read the warnings in the log and restart the api again. Failed rows and model notice rows that were being sent (`sending`) are looked at again on the next start.
+4. When all four are 0, upgrade to this release.
+
+```sql
+SELECT
+  (SELECT count(*) FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+    WHERE card_names_catalog_mcp(v.card)) AS catalog_drafts,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IS NULL AND admission_state <> 'closed') AS agentless_sessions,
+  (SELECT count(*) FROM conversation_inputs
+    WHERE client_message_id IS NOT NULL AND conversation_turn_id IS NULL) AS web_inputs_without_turn,
+  (SELECT count(*) FROM slack_outbox
+    WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
+```
+
+- `catalog_drafts`: agent drafts naming a catalog MCP server (moved from `v0.4.0`, log `Drafts naming a retired catalog MCP server reconciled`). A draft counted `unreadable` is not moved by the pass: remove the server in the console and save it.
+- `agentless_sessions`: open sessions without an agent release (closed from `v0.4.0`, log `Sessions without an agent release closed`).
+- `web_inputs_without_turn`: web inputs taken before migration `0345` (given turn rows from `v0.5.0`, log `Web inputs given their turn rows`).
+- `model_notices_to_people`: model notices an earlier release wrote to a person (cleaned from `v0.6.0`, log `Model notices taken off people's direct messages`).
+
+This release starts even with rows left, but nothing cleans them any more. A draft keeps naming the catalog server, a session without a release stays open, a model notice to a person stays `pending` and is never sent, and a web input without a turn row is read from its own copy of the text.
+
 <a id="프로필-제거의-롤백-하한" />
 ### Rollback floor of the profile removal
 
@@ -342,7 +371,7 @@ Migration `0345_conversation_turns` adds the conversation turn table `conversati
 Migration `0351_conversation_turn_limits` adds two columns to `conversation_turns`: the limit a turn reached when it ended on one (`limit_reached`) and who held the turn to it (`limit_reached_by`). They are empty columns with no default, so no row is rewritten, and their check is added `NOT VALID` and validated on its own. The upgrade needs nothing from you.
 
 - A web input's text is now read from that input's conversation turn row (origin `web_input`, state `received`). The input row points at it and keeps the text's SHA-256, which a retry with the same message key is compared on. The input row also keeps the text, so an earlier image in the support window can read it; a later release removes it.
-- Web inputs taken by an earlier release (including an earlier image still running during the rollout) are given their turn rows one by one by a pass that runs whenever the api starts. How many is in the log `Web inputs given their turn rows`. An input that could not be given one is logged as a warning with its input id and tried again at the next start. With nothing to do, it writes nothing. Releases after v0.6.2 have no such pass, so an installation on a release before v0.5.0 first upgrades to a release from v0.5.0 through v0.6.2 and starts its api once.
+- Web inputs taken by an earlier release (including an earlier image still running during the rollout) are given their turn rows one by one by a pass that runs whenever the api starts. How many is in the log `Web inputs given their turn rows`. An input that could not be given one is logged as a warning with its input id and tried again at the next start. With nothing to do, it writes nothing. This pass runs only up to v0.6.2 ([Release that removes the start passes](#시작-때-정리를-지운-릴리스)).
 - The [admin delete](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제) also removes the conversation's turn records and adds the count `turns` to its output and receipt. A web input's turn row is not removed.
 - You can roll back to an earlier image in the support window. That image reads the text in the input row and reads neither the new columns nor the conversation turn table. Web inputs it takes get their turn rows at a start after you upgrade again.
 
@@ -576,7 +605,7 @@ GROUP BY 1, 2;
 
 A model notice (`model_notice`: the session's model left the allowed list, the session's model moved, a `runtime_retired` stop, a worker image replacement) no longer goes to a person as a DM. If the session has a Slack thread, it is posted there once; without one, it shows only in the session's history in the web console. It does not go to a muted thread, a thread whose reports are off, or a closed thread. The agent-level notices of an automatic model move (moved, could not move) do not go to Slack. No migration, nothing to do.
 
-- At every start the api clears the model notice rows an earlier release wrote to a person. A row not yet sent moves to the session's thread if it has one (one row per notice); the rest (sent rows, failed rows, rows with no thread) are deleted. The counts go to the log `Model notices taken off people's direct messages` (`moved`, `deleted` by status). A row being sent is looked at again on the next start. Releases after v0.6.2 have no such pass, so an installation on a release before v0.6.0 first upgrades to a release from v0.6.0 through v0.6.2 and starts its api once.
+- At every start the api clears the model notice rows an earlier release wrote to a person. A row not yet sent moves to the session's thread if it has one (one row per notice); the rest (sent rows, failed rows, rows with no thread) are deleted. The counts go to the log `Model notices taken off people's direct messages` (`moved`, `deleted` by status). A row being sent is looked at again on the next start. This pass runs only up to v0.6.2 ([Release that removes the start passes](#시작-때-정리를-지운-릴리스)).
 - The sender never posts a row whose channel is a Slack user id, a model notice included. Of the rows an earlier image writes while it runs beside this one, a session's row waits for the next start's cleanup, and a row with no session ends `failed` with the `error_code` `user_channel`.
 - The CHECK `slack_outbox_channel_check` still lets a model notice in, so rolling back to the earlier image does not block that image's model notice writes. A later release removes this exception.
 - While you roll back, or while both images run, the earlier image does not post a model notice this release wrote to the thread of a private channel's session: it closes it `failed` with the `error_code` `reader_outside_channel`. Nothing goes to the wrong place, and the session's history on the web keeps the same notice.

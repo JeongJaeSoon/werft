@@ -107,6 +107,34 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 변경 기록이 가리키는 릴리스별 절차다. 지금 버전과 대상 버전 사이에 든 릴리스의 절만 따른다.
 
+### 시작 때 정리를 지운 릴리스
+
+`v0.6.2`까지의 api는 시작할 때마다 앞선 release가 남긴 줄 네 가지를 정리했다. 이 릴리스의 api에는 그 정리가 없다. 그래서 올리기 전에 정리가 끝났는지 확인한다.
+
+1. `v0.6.0`보다 앞선 release에서 올리면 먼저 `v0.6.0`부터 `v0.6.2`까지의 release로 올린다.
+2. 모든 control-host 역할(api, scheduler, slack 등)이 그 release로 도는지 확인한다. 앞선 이미지가 함께 돌면 정리가 끝난 뒤에도 그런 줄을 더 쓸 수 있다.
+3. api를 한 번 다시 띄운 뒤 아래 네 수가 모두 0인지 본다. 0이 아니면 로그의 경고를 보고 api를 다시 띄운다. 실패한 줄과 보내는 중(`sending`)이던 모델 안내 줄은 다음 기동에서 다시 본다.
+4. 네 수가 0이면 이 릴리스로 올린다.
+
+```sql
+SELECT
+  (SELECT count(*) FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+    WHERE card_names_catalog_mcp(v.card)) AS catalog_drafts,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IS NULL AND admission_state <> 'closed') AS agentless_sessions,
+  (SELECT count(*) FROM conversation_inputs
+    WHERE client_message_id IS NOT NULL AND conversation_turn_id IS NULL) AS web_inputs_without_turn,
+  (SELECT count(*) FROM slack_outbox
+    WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
+```
+
+- `catalog_drafts`: 카탈로그 MCP 서버를 적은 에이전트 초안(`v0.4.0`부터 옮겼다, 로그 `Drafts naming a retired catalog MCP server reconciled`). `unreadable`로 센 초안은 정리가 옮기지 못하므로 콘솔에서 그 서버를 빼고 저장한다.
+- `agentless_sessions`: release 없는 열린 세션(`v0.4.0`부터 닫았다, 로그 `Sessions without an agent release closed`).
+- `web_inputs_without_turn`: migration `0345` 전에 받은 웹 입력(`v0.5.0`부터 턴 줄을 줬다, 로그 `Web inputs given their turn rows`).
+- `model_notices_to_people`: 앞선 release가 사람에게 쓴 모델 안내(`v0.6.0`부터 정리했다, 로그 `Model notices taken off people's direct messages`).
+
+남은 줄이 있어도 이 릴리스는 뜬다. 다만 남은 줄은 더 정리되지 않는다. 초안은 카탈로그 서버를 적은 채 남고, release 없는 세션은 열린 채 남는다. 사람에게 쓴 모델 안내는 보내지 않은 채 `pending`으로 남는다. 턴 줄이 없는 웹 입력은 자기 본문 사본으로 읽힌다.
+
 ### 프로필 제거의 롤백 하한
 
 실행 프로필을 지운 릴리스는 migration `0270_remove_profiles`가 프로필 표와 열을 지우고, 프로필로 만든 release와 그 세션, 세션에 딸린 기록(turn·이벤트·checkpoint 행 등 45개 표)을 지운다. 세션이 없는 `slack_outbox` 행(환영 알림 등)은 남기고, 사용량은 `provider_usage`(세션에 딸림)만 지우며 `agent_usage`는 남는다. 에이전트와 카드 버전, 팀, key, 설치 설정은 남는다. 그 뒤로는 모든 세션이 release가 고정한 spec(연결·모델·런타임·도구)으로 돌고, 에이전트는 연결을 골라 다시 release해야 돈다. 연결에는 에이전트가 고를 모델 목록(`models`)이 있어야 하고, 목록에 없는 모델로는 release를 만들 수 없다. `0270`은 목록이 빈 연결에만 그 연결에 대응하던 프로필의 모델을 채운다. 대응하던 프로필이 없으면 목록은 빈 채로 남고, 목록이 이미 있던 연결에는 아무것도 더하지 않는다. 올린 뒤 연결마다 에이전트가 쓸 모델이 목록에 모두 있는지 확인하고, 빠진 모델을 넣는다. 설정 문서에서는 최상위 `profiles` 키와 저장소 항목의 `profiles`를 지운다. 최상위 키가 있으면 `settings import`(CLI와 API)가 문서를 거절한다. 저장소 항목의 `profiles`는 CLI가 버리지만 API는 거절한다. **이 릴리스보다 이전 빌드로는 롤백할 수 없다.** 되돌리려면 업그레이드 전 백업으로 DB를 복원한다.
@@ -310,7 +338,7 @@ migration `0345_conversation_turns`가 대화 턴 기록 표 `conversation_turns
 migration `0351_conversation_turn_limits`는 `conversation_turns`에 상한에 닿아 끝난 턴의 상한(`limit_reached`)과 그 상한을 지킨 쪽(`limit_reached_by`) 두 칸을 더한다. 기본값 없는 빈 칸이라 줄을 다시 쓰지 않고, 검사는 `NOT VALID`로 더한 뒤 따로 검증한다. 올릴 때 할 일은 없다.
 
 - 웹 입력의 본문은 이제 그 입력의 대화 턴 줄(종류 `web_input`, 상태 `received`)에서 읽는다. 입력 접수 줄은 그 줄을 가리키고 본문의 SHA-256을 갖는다. 같은 메시지 키의 재전송은 이 해시로 비교한다. 지원 창 안의 이전 이미지가 읽을 수 있도록 입력 접수 줄도 본문을 그대로 갖고, 뒤의 릴리스가 지운다.
-- 이전 릴리스(올리는 동안 함께 도는 이전 이미지 포함)가 받은 웹 입력은 api가 기동할 때마다 도는 정리가 하나씩 턴 줄을 만들어 준다. 그 수는 로그 `Web inputs given their turn rows`에 남는다. 만들지 못한 입력은 입력 id와 함께 경고로 남고 다음 기동에서 다시 시도한다. 할 줄이 없으면 아무것도 쓰지 않는다. v0.6.2 뒤의 release에는 이 정리가 없으므로, v0.5.0보다 앞선 release의 설치는 v0.5.0부터 v0.6.2까지의 release로 먼저 올려 api를 한 번 띄운 뒤 올린다.
+- 이전 릴리스(올리는 동안 함께 도는 이전 이미지 포함)가 받은 웹 입력은 api가 기동할 때마다 도는 정리가 하나씩 턴 줄을 만들어 준다. 그 수는 로그 `Web inputs given their turn rows`에 남는다. 만들지 못한 입력은 입력 id와 함께 경고로 남고 다음 기동에서 다시 시도한다. 할 줄이 없으면 아무것도 쓰지 않는다. 이 정리는 v0.6.2까지만 돈다([시작 때 정리를 지운 릴리스](#시작-때-정리를-지운-릴리스)).
 - [관리자 삭제](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제)는 그 대화의 대화 턴 기록도 지우고, 출력과 receipt에 지운 수 `turns`를 더한다. 웹 입력의 턴 줄은 지우지 않는다.
 - 지원 창 안의 이전 이미지로 되돌려도 된다. 이전 이미지는 입력 접수 줄의 본문을 읽고 새 칸과 대화 턴 표를 읽지 않는다. 그동안 받은 웹 입력은 다시 올린 뒤 기동 때 턴 줄을 받는다.
 
@@ -523,7 +551,7 @@ GROUP BY 1, 2;
 
 모델 안내(`model_notice`: 세션의 모델이 허용 목록에서 빠짐, 세션 모델 이동, `runtime_retired` 멈춤, worker 이미지 교체)는 이제 사람에게 DM으로 가지 않는다. 세션에 Slack 스레드가 있으면 그 스레드에 한 번 올라가고, 없으면 웹 콘솔의 세션 기록에만 보인다. 음소거한 스레드, 보고를 끈 스레드, 닫힌 스레드에는 가지 않는다. 에이전트 단위의 모델 자동 이동 안내(옮김, 옮기지 못함)는 Slack에 가지 않는다. migration은 없고 따로 할 일도 없다.
 
-- api는 시작할 때마다 앞선 릴리스가 사람에게 쓴 모델 안내 줄을 정리한다. 아직 보내지 않은 줄은 세션 스레드가 있으면 그 스레드로 옮기고(한 안내에 한 줄), 나머지(보낸 줄, 실패한 줄, 스레드가 없는 줄)는 지운다. 정리한 수는 로그 `Model notices taken off people's direct messages`(`moved`, 상태별 `deleted`)에 남는다. 보내는 중인 줄은 다음 시작에 다시 본다. v0.6.2 뒤의 release에는 이 정리가 없으므로, v0.6.0보다 앞선 release의 설치는 v0.6.0부터 v0.6.2까지의 release로 먼저 올려 api를 한 번 띄운 뒤 올린다.
+- api는 시작할 때마다 앞선 릴리스가 사람에게 쓴 모델 안내 줄을 정리한다. 아직 보내지 않은 줄은 세션 스레드가 있으면 그 스레드로 옮기고(한 안내에 한 줄), 나머지(보낸 줄, 실패한 줄, 스레드가 없는 줄)는 지운다. 정리한 수는 로그 `Model notices taken off people's direct messages`(`moved`, 상태별 `deleted`)에 남는다. 보내는 중인 줄은 다음 시작에 다시 본다. 이 정리는 v0.6.2까지만 돈다([시작 때 정리를 지운 릴리스](#시작-때-정리를-지운-릴리스)).
 - 보내는 쪽은 channel이 Slack 사용자 id인 줄을 모델 안내라도 보내지 않는다. 앞선 이미지가 함께 도는 동안 쓴 줄 중 세션의 줄은 다음 시작의 정리를 기다리고, 세션이 없는 줄은 `failed`(`error_code` `user_channel`)로 끝난다.
 - CHECK `slack_outbox_channel_check`는 지금처럼 모델 안내를 받는다. 그래서 앞선 이미지로 되돌려도 그 이미지의 모델 안내 쓰기가 막히지 않는다. 이 예외는 다음 릴리스가 지운다.
 - 앞선 이미지로 되돌리는 동안이나 두 이미지가 함께 도는 동안, 앞선 이미지는 이 릴리스가 비공개 채널 세션의 스레드에 쓴 모델 안내를 보내지 않고 `failed`(`error_code` `reader_outside_channel`)로 닫는다. 잘못된 곳으로 가지는 않고, 같은 안내는 웹 세션 기록에 남는다.
