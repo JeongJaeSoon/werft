@@ -98,6 +98,8 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
+  DatabaseServerAddressesError,
+  databaseServerAddresses,
   fillSessionParents,
   forgetComponentAddresses,
   forgetLostCheckpointsAtStart,
@@ -216,7 +218,10 @@ import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { installationProfileFromEnv } from "../installation-profile.ts";
-import { forgettingChannelsOnBindingPut } from "../wiring/chat-slack.ts";
+import {
+  forgettingChannelsOnBindingPut,
+  slackOriginWording,
+} from "../wiring/chat-slack.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -307,6 +312,10 @@ import {
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
+import {
+  createDatabaseAddresses,
+  databaseComponent,
+} from "./database-addresses.ts";
 import { workerEgressHosts } from "./egress-allowlist.ts";
 import {
   createEgressAuthorizer,
@@ -358,7 +367,10 @@ import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
-import { createProxyAddressReader } from "./proxy-addresses.ts";
+import {
+  createProxyAddressReader,
+  proxyAddressesDirect,
+} from "./proxy-addresses.ts";
 import { createSlackEventsLimiter } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
@@ -888,6 +900,7 @@ const agents = createAgentService({
 });
 const archivedEvents = archivedEventSource(checkpointStorage);
 const sessions = createSessionService({
+  originWording: slackOriginWording,
   authorization,
   inputs: createPostgresSessionUnitOfWork(db),
   controls: createPostgresSessionControl(db, {
@@ -1170,27 +1183,68 @@ setInterval(
   () => void forgetComponentAddresses(addressDb, 60 * 60_000).catch(() => {}),
   10 * 60_000,
 ).unref();
+// Where the database is one of the installation's own services, its server
+// says nothing of itself and its name answers with one address: its
+// addresses are read from the server whenever the hosts are told. A
+// database the deployment does not run is held off by name and answer.
+const databaseHost = databaseComponent(databaseUrl, componentHosts);
+if (databaseHost === null) {
+  logger.info(
+    "The database server's addresses are not read: DATABASE_URL names none of this installation's components, so the database is held off by its name and what the name answers with",
+    {},
+  );
+} else {
+  logger.info(
+    "The database server's addresses are read whenever this installation's hosts are told: DATABASE_URL names one of its components",
+    { component: databaseHost },
+  );
+}
+const databaseAddresses =
+  databaseHost === null
+    ? null
+    : createDatabaseAddresses({
+        read: () => databaseServerAddresses(addressDb),
+        changed: (addresses) =>
+          logger.info("The database server's addresses, as it lists them", {
+            addresses,
+          }),
+        failed: (problem) =>
+          logger.warn(
+            "The database server's addresses could not be read; nothing private is registered or granted until they are",
+            { problem },
+          ),
+      });
 const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
   reporting: reportingHosts,
-  reported: () =>
-    reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
-  proxies:
+  // With nowhere to ask the proxies, or no bearer to ask under, what to
+  // ask cannot be told, and neither can the list.
+  direct:
     proxyAddresses === null || egressAuthorizer === null
       ? null
-      : {
-          host: proxyAddresses.host,
-          ask: createProxyAddressReader({
-            port: proxyAddresses.port,
-            token: egressAuthorizer.token,
-            unsaid: (reason) =>
-              logger.warn(
-                "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
-                { reason },
-              ),
-          }),
-        },
+      : [
+          // The database server's addresses are read beside the proxies':
+          // a proxy the name answered with while either was awaited was
+          // not asked.
+          proxyAddressesDirect(
+            {
+              host: proxyAddresses.host,
+              ask: createProxyAddressReader({
+                port: proxyAddresses.port,
+                token: egressAuthorizer.token,
+                unsaid: (reason) =>
+                  logger.warn(
+                    "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
+                    { reason },
+                  ),
+              }),
+            },
+            databaseAddresses === null ? [] : [() => databaseAddresses.read()],
+          ),
+        ],
+  reported: () =>
+    reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
   unreported: (host) =>
     logger.warn(
       "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
@@ -1217,7 +1271,18 @@ const installationHosts = createInstallationHosts({
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-const connectionNetwork = connectionNetworkCheck(installationHosts);
+// A refusal for hosts that cannot be told says why, where the database is
+// what could not tell.
+const connectionNetwork = connectionNetworkCheck(
+  installationHosts,
+  undefined,
+  (error) => {
+    if (!(error instanceof DatabaseServerAddressesError)) return null;
+    return error.problem === "refused"
+      ? "database_function_refused"
+      : "database_addresses_unreadable";
+  },
+);
 /** The installation's own hosts as keys; null while they cannot be told. */
 const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   const own = await installationHosts();

@@ -14,7 +14,7 @@ import type {
   ConversationTopic,
   ThreadAlias,
 } from "@werft-ai/platform";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   channelContexts,
@@ -298,3 +298,7 @@ export function createPostgresConversationStore(
     recordChannelName,
   };
 }
+
+/** The kind (`channel` or `dm`) of the conversation `id` names. */
+export const conversationKindOf = (id: SQL) =>
+  sql`(SELECT kc.kind FROM conversations kc WHERE kc.id = ${id})`;

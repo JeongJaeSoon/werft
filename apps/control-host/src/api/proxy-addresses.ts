@@ -39,6 +39,61 @@ async function textWithin(
   return text + decoder.decode();
 }
 
+/** One of what `createInstallationHosts` asks directly. */
+type DirectAddresses = (ctx: {
+  answersOf: (host: string) => readonly string[];
+}) => Promise<readonly string[] | null>;
+
+/**
+ * The proxies as one of what `createInstallationHosts` asks directly: each
+ * egress proxy process, at every address their name answered this call
+ * with. A report is as old as the proxy's watch of its interfaces, and an
+ * address it took since is in none; asked itself, it says it. An address
+ * given in place of the name is asked itself, without the brackets a URL
+ * spells an IPv6 one in. Null from `ask`, one of them did not say, and
+ * there is no list.
+ *
+ * `beside` are the others asked directly, asked here at the same time and
+ * given back with what the proxies said: whether a proxy went unasked is
+ * told only once all of them have answered, and `createInstallationHosts`
+ * weighs an address a name answered with meanwhile only when it is new to
+ * the list, which a reported proxy's is not.
+ */
+export function proxyAddressesDirect(
+  proxies: {
+    /** The name every egress proxy process answers under. */
+    host: string;
+    ask: (addresses: readonly string[]) => Promise<readonly string[] | null>;
+  },
+  beside: readonly DirectAddresses[] = [],
+): DirectAddresses {
+  const named = proxies.host.replace(/^\[|\]$/g, "");
+  const literal = isIP(named) === 0 ? null : addressKey(named);
+  return async (ctx) => {
+    const at = new Set([
+      ...(literal === null ? [] : [literal]),
+      ...ctx.answersOf(proxies.host),
+    ]);
+    const [said, ...others] = await Promise.all([
+      proxies.ask([...at]),
+      ...beside.map((ask) => ask(ctx)),
+    ]);
+    // While any of these was awaited the name may have answered a call
+    // beside this one with a proxy this one did not ask. Its address may
+    // be in a report already, and then nothing else says it was not asked.
+    if (ctx.answersOf(proxies.host).some((address) => !at.has(address))) {
+      return null;
+    }
+    if (said === null) return null;
+    const all = [...said];
+    for (const other of others) {
+      if (other === null) return null;
+      all.push(...other);
+    }
+    return all;
+  };
+}
+
 /**
  * Asks the egress proxy process at each of `addresses` what its own
  * interface addresses are at that moment, under the authorizer's bearer,

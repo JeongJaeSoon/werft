@@ -65,6 +65,7 @@ export {
   slackEventsUrl,
   slackLinkAuthorizeUrl,
   slackLinkRedirectUrl,
+  slackOriginWording,
   slackOutboxText,
   slackPublicUrlsOf,
 } from "@werft-ai/chat-slack";

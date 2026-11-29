@@ -106,17 +106,16 @@ const DECISION_TOOLS_BY_REQUESTER: Record<
 };
 /**
  * The decision tools of a turn whose requester is of `kind`; a kind not
- * known gets the fewest. A DM's turn opens no task: tasks start in channel
- * threads alone.
+ * known gets the fewest. A DM's turn gets the same as a channel's: its task
+ * is bound to the DM thread.
  */
 export function conversationDecisionTools(
   kind: string,
-  place: ConversationKind = "channel",
+  _place: ConversationKind = "channel",
 ): readonly ConversationTurnDecision[] {
-  const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
+  return Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
     ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
     : ANSWER_ONLY;
-  return place === "dm" ? tools.filter((tool) => tool !== "spawn_task") : tools;
 }
 
 const decisionReasonSchema = z

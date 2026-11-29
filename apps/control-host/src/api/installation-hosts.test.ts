@@ -13,6 +13,7 @@ import {
   reportingHostNames,
 } from "./installation-hosts.ts";
 import { createProviderRequest } from "./oidc/provider-http.ts";
+import { proxyAddressesDirect } from "./proxy-addresses.ts";
 
 const COMPOSE = new URL("../../../../infra/compose.core.yml", import.meta.url);
 
@@ -1442,7 +1443,12 @@ describe("a component on a network its name does not answer for", () => {
 
   // The layout of the recheck: the API and the proxy both attached to a
   // network of the operator's, 10.244.46.0/24, beside compose's default.
-  async function extraNetwork(proxyReports: boolean) {
+  // `database` is what the database server is asked for its own addresses
+  // (createDatabaseAddresses over the server's files), as the API wires it.
+  async function extraNetwork(
+    proxyReports: boolean,
+    database?: () => Promise<readonly string[] | null>,
+  ) {
     const { components } = await composeShape();
     const env = {
       DATABASE_URL: "postgresql://user:pw@postgres:5432/sessions",
@@ -1465,6 +1471,7 @@ describe("a component on a network its name does not answer for", () => {
       reconciler: ["172.30.0.8"],
       maintenance: ["172.30.0.11"],
       "mcp.corp": ["10.244.46.10"],
+      "api.example.com": ["93.184.216.34"],
     });
     const lookup = async (host: string) =>
       host === "rebound.corp"
@@ -1494,6 +1501,7 @@ describe("a component on a network its name does not answer for", () => {
       ],
       interfaces: () => ["127.0.0.1", "172.30.0.10", "10.244.46.2"],
       lookup,
+      ...(database === undefined ? {} : { direct: [database] }),
     });
     return {
       own,
@@ -1601,6 +1609,629 @@ describe("a component on a network its name does not answer for", () => {
       problem: "installation_hosts_unavailable",
     });
   });
+
+  // postgres attached to the operator's network too, at 10.244.46.5: what
+  // its own kernel lists, as the database function returns it.
+  const POSTGRES_ON_BOTH = [
+    "127.0.0.1",
+    "172.30.0.5",
+    "10.244.46.5",
+    "192.168.246.5",
+    "0000:0000:0000:0000:0000:0000:0000:0001",
+    "fd24:2469:0000:0000:0000:0000:0000:0005",
+    "fe80:0000:0000:0000:dcf6:cfff:fecb:c301",
+  ];
+  const POSTGRES_THERE = [
+    "http://10.244.46.5:5432/mcp",
+    "http://10.244.46.5:8080/mcp",
+    "http://192.168.246.5:5432/mcp",
+    "http://[fd24:2469::5]:5432/mcp",
+    "http://[FD24:2469:0:0:0:0:0:5]:5432/mcp",
+    // 10.244.46.5 as one number, in hex and in octal parts.
+    "http://183774725:5432/mcp",
+    "http://0x0af42e05:5432/mcp",
+    "http://012.0364.056.05:5432/mcp",
+    "http://[::ffff:10.244.46.5]:5432/mcp",
+  ];
+
+  test("compose, postgres on an added network beside the API: its address there, read from the server itself, is refused at discovery and registration however it is written; a server of the operator's on that network is not", async () => {
+    const { own, lookup } = await extraNetwork(
+      true,
+      async () => POSTGRES_ON_BOTH,
+    );
+    const check = connectionNetworkCheck(own, lookup);
+    for (const target of [
+      ...POSTGRES_THERE,
+      "http://postgres:5432/mcp",
+      "http://172.30.0.5:5432/mcp",
+    ]) {
+      expect([target, await check(target)]).toEqual([
+        target,
+        { problem: "address_not_allowed" },
+      ]);
+    }
+    for (const target of [
+      "http://10.244.46.10:8080/mcp",
+      "http://mcp.corp:8080/mcp",
+    ]) {
+      expect([target, await check(target)]).toEqual([
+        target,
+        { network: "private" },
+      ]);
+    }
+    // Without the read, the layout before: the name gives the default
+    // address alone, and the one on the added network is a private upstream.
+    const before = await extraNetwork(true);
+    expect(
+      await connectionNetworkCheck(
+        before.own,
+        before.lookup,
+      )("http://10.244.46.5:5432/mcp"),
+    ).toEqual({ network: "private" });
+  });
+
+  test("compose, the same layout: the control host sends nothing to postgres's address there, written or rebound to, and every private grant denies it", async () => {
+    const { own, lookup, rebind } = await extraNetwork(
+      true,
+      async () => POSTGRES_ON_BOTH,
+    );
+    const sent: string[] = [];
+    const outbound = privateConnectionOutbound(
+      own,
+      createProviderRequest({
+        lookup,
+        fetch: (async (target: URL | string) => {
+          sent.push(String(target));
+          return new Response("{}", { status: 200 });
+        }) as unknown as typeof fetch,
+      }),
+    );
+    const refused = async (url: string) => {
+      const error = await outbound({ url, method: "POST" }).catch(
+        (thrown: unknown) => thrown,
+      );
+      expect([url, error instanceof OutboundRefusedError]).toEqual([url, true]);
+      expect((error as OutboundRefusedError).reason).toBe(
+        "address_not_allowed",
+      );
+    };
+    // What a stored bearer would ride on to the database's socket.
+    await refused("http://10.244.46.5:5432/mcp");
+    await refused("http://[fd24:2469::5]:5432/mcp");
+    const url = "http://rebound.corp:4000/mcp";
+    expect(await connectionNetworkCheck(own, lookup)(url)).toEqual({
+      network: "private",
+    });
+    rebind(["10.244.46.5"]);
+    await refused(url);
+    expect(sent).toEqual([]);
+    expect(await own()).toEqual(
+      expect.arrayContaining([
+        "10.244.46.5",
+        "192.168.246.5",
+        "fd24:2469::5",
+        "fe80::dcf6:cfff:fecb:c301",
+      ]),
+    );
+  });
+
+  test("compose, postgres attached while it runs: the first list told after holds its address there, and the first after it is detached does not", async () => {
+    let now = ["127.0.0.1", "172.30.0.5"];
+    const { own, lookup } = await extraNetwork(true, async () => now);
+    const check = connectionNetworkCheck(own, lookup);
+    const there = "http://10.244.46.5:5432/mcp";
+    expect(await check(there)).toEqual({ network: "private" });
+    now = [...now, "10.244.46.5"];
+    expect(await check(there)).toEqual({ problem: "address_not_allowed" });
+    now = ["127.0.0.1", "172.30.0.5"];
+    expect(await check(there)).toEqual({ network: "private" });
+    expect(await own()).not.toContain("10.244.46.5");
+  });
+
+  test("compose, while the database server's addresses cannot be read: nothing private is opened or sent, and a public endpoint is judged as before", async () => {
+    for (const database of [
+      async () => null,
+      async () => {
+        throw new Error("permission denied");
+      },
+      // Read once and then not: nothing of the first read is used.
+      (() => {
+        let reads = 0;
+        return async () => {
+          reads += 1;
+          return reads === 1 ? POSTGRES_ON_BOTH : null;
+        };
+      })(),
+    ]) {
+      const { own, lookup } = await extraNetwork(true, database);
+      await own();
+      expect(await own()).toBeNull();
+      const check = connectionNetworkCheck(own, lookup);
+      for (const target of [
+        "http://10.244.46.10:8080/mcp",
+        "http://mcp.corp:8080/mcp",
+        ...POSTGRES_THERE,
+      ]) {
+        const judged = await check(target);
+        expect([target, "network" in judged]).toEqual([target, false]);
+      }
+      expect(await check("http://mcp.corp:8080/mcp")).toEqual({
+        problem: "installation_hosts_unavailable",
+      });
+      // Only what is private waits on the list.
+      expect(await check("https://api.example.com/mcp")).toEqual({
+        network: "public",
+      });
+      const sent: string[] = [];
+      const error = await privateConnectionOutbound(
+        own,
+        createProviderRequest({
+          lookup,
+          fetch: (async (target: URL | string) => {
+            sent.push(String(target));
+            return new Response("{}", { status: 200 });
+          }) as unknown as typeof fetch,
+        }),
+      )({ url: "http://mcp.corp:8080/mcp", method: "POST" }).catch(
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(OutboundRefusedError);
+      expect(sent).toEqual([]);
+    }
+  });
+
+  describe("what is asked directly at the end of a call", () => {
+    const base = {
+      names: ["postgres"],
+      components: ["egress-proxy", "postgres"],
+      reporting: ["egress-proxy"],
+      reported: async () => live(["172.30.0.6"]),
+      interfaces: () => ["172.30.0.10"],
+      lookup: resolver({
+        "egress-proxy": ["172.30.0.6"],
+        postgres: ["172.30.0.5"],
+      }),
+    };
+    const BASE = [
+      "egress-proxy",
+      "postgres",
+      "172.30.0.10",
+      "172.30.0.6",
+      "172.30.0.5",
+    ];
+
+    test("the addresses given are in the list as keys, each once, beside the names and the reports", async () => {
+      const hosts = createInstallationHosts({
+        ...base,
+        direct: [
+          async () => [
+            "172.30.0.5",
+            "10.244.46.5",
+            "FD24:2469:0:0:0:0:0:5",
+            "fd24:2469:0000:0000:0000:0000:0000:0005",
+          ],
+          async () => ["192.168.246.5", "10.244.46.5"],
+        ],
+      });
+      expect(sorted(await hosts())).toEqual(
+        [...BASE, "10.244.46.5", "fd24:2469::5", "192.168.246.5"].sort(),
+      );
+    });
+
+    test("they stand for no reporting process: a reporting name that answers with an address only they gave leaves no list", async () => {
+      const told: string[] = [];
+      const hosts = createInstallationHosts({
+        ...base,
+        reported: async () => [],
+        unreported: (host) => told.push(host),
+        direct: [async () => ["172.30.0.6"]],
+      });
+      expect(await hosts()).toBeNull();
+      expect(told).toEqual(["egress-proxy"]);
+    });
+
+    test("one that gives null, throws or gives what is no address leaves no list, whatever another gives", async () => {
+      for (const failing of [
+        async () => null,
+        async () => {
+          throw new Error("refused");
+        },
+        (() => {
+          throw new Error("thrown before any promise");
+        }) as () => Promise<readonly string[] | null>,
+        async () => ["172.30.0.5", "postgres"],
+        async () => ["10.244.46.5:5432"],
+        async () => [""],
+      ]) {
+        for (const direct of [
+          [failing],
+          [async () => ["10.244.46.5"], failing],
+          [failing, async () => ["10.244.46.5"]],
+        ]) {
+          expect(
+            await createInstallationHosts({ ...base, direct })(),
+          ).toBeNull();
+        }
+      }
+    });
+
+    test("nothing is kept between calls: what one call was given is not in the next, and a call that is given nothing has no list", async () => {
+      let now: readonly string[] | null = ["10.244.46.5"];
+      const hosts = createInstallationHosts({
+        ...base,
+        direct: [async () => now],
+      });
+      expect(await hosts()).toContain("10.244.46.5");
+      now = null;
+      expect(await hosts()).toBeNull();
+      now = ["192.168.246.5"];
+      expect(sorted(await hosts())).toEqual([...BASE, "192.168.246.5"].sort());
+      now = [];
+      expect(sorted(await hosts())).toEqual([...BASE].sort());
+    });
+
+    test("they are asked after the names answered and the reports were read, once a call", async () => {
+      const order: string[] = [];
+      const lookup = resolver({
+        "egress-proxy": ["172.30.0.6"],
+        postgres: ["172.30.0.5"],
+      });
+      const hosts = createInstallationHosts({
+        ...base,
+        lookup: async (host) => {
+          const answer = await lookup(host);
+          order.push("name");
+          return answer;
+        },
+        reported: async () => {
+          order.push("reports");
+          return live(["172.30.0.6"]);
+        },
+        direct: [
+          async () => {
+            order.push("direct");
+            return [];
+          },
+        ],
+      });
+      await hosts();
+      expect(order).toEqual(["name", "name", "reports", "direct"]);
+    });
+
+    test("they are not asked when there is no list to add to", async () => {
+      let asked = 0;
+      const direct = [
+        async () => {
+          asked += 1;
+          return ["10.244.46.5"];
+        },
+      ];
+      for (const without of [
+        // A reporting name with an address no process reported.
+        { reported: async () => [] },
+        // Reports that cannot be read.
+        { reported: async () => null },
+        // A wired name that does not answer.
+        { lookup: resolver({ "egress-proxy": ["172.30.0.6"] }) },
+        // A deployment that names no component, or no reporting one.
+        { components: null },
+        { reporting: null },
+        // Interfaces that cannot be read.
+        {
+          interfaces: () => {
+            throw new Error("no interfaces");
+          },
+        },
+      ]) {
+        expect(
+          await createInstallationHosts({ ...base, ...without, direct })(),
+        ).toBeNull();
+      }
+      expect(asked).toBe(0);
+      expect(await createInstallationHosts({ ...base, direct })()).toContain(
+        "10.244.46.5",
+      );
+      expect(asked).toBe(1);
+    });
+
+    test("what they give counts against what the proxy reads", async () => {
+      const room = MAX_DENIED_HOSTS - BASE.length;
+      const addresses = (count: number) =>
+        Array.from(
+          { length: count },
+          (_, index) => `10.99.${Math.floor(index / 250)}.${(index % 250) + 1}`,
+        );
+      expect(
+        await createInstallationHosts({
+          ...base,
+          direct: [async () => addresses(room)],
+        })(),
+      ).toHaveLength(MAX_DENIED_HOSTS);
+      expect(
+        await createInstallationHosts({
+          ...base,
+          direct: [async () => addresses(room + 1)],
+        })(),
+      ).toBeNull();
+    });
+
+    test("null is not knowing what to ask, and no list; left out or empty, nothing is asked", async () => {
+      expect(
+        await createInstallationHosts({ ...base, direct: null })(),
+      ).toBeNull();
+      expect(sorted(await createInstallationHosts(base)())).toEqual(
+        [...BASE].sort(),
+      );
+      expect(
+        sorted(await createInstallationHosts({ ...base, direct: [] })()),
+      ).toEqual([...BASE].sort());
+    });
+
+    test("each is handed what a name answered this call with, by the name however it is written", async () => {
+      let answer = ["172.30.0.6", "172.30.0.16"];
+      const seen: (readonly string[])[] = [];
+      const hosts = createInstallationHosts({
+        ...base,
+        reported: async () =>
+          live(["172.30.0.6", "172.30.0.16", "172.30.0.26"]),
+        lookup: async (host) =>
+          (host === "egress-proxy" ? answer : ["172.30.0.5"]).map(
+            (address) => ({ address, family: 4 }),
+          ),
+        direct: [
+          async ({ answersOf }) => {
+            seen.push(
+              [...answersOf("egress-proxy")].sort(),
+              [...answersOf("Egress-Proxy.")].sort(),
+              answersOf("postgres"),
+              answersOf("nobody"),
+              answersOf("172.30.0.6"),
+            );
+            return [];
+          },
+        ],
+      });
+      await hosts();
+      expect(seen).toEqual([
+        ["172.30.0.16", "172.30.0.6"],
+        ["172.30.0.16", "172.30.0.6"],
+        ["172.30.0.5"],
+        [],
+        [],
+      ]);
+      // The next call's answer, not the one before it.
+      answer = ["172.30.0.26"];
+      seen.length = 0;
+      await hosts();
+      expect(seen[0]).toEqual(["172.30.0.26"]);
+    });
+
+    test("what one throws is told to the call that asked it, and to no call beside it; a null is told to none", async () => {
+      const refused = new Error("refused");
+      let release = () => {};
+      let calls = 0;
+      const hosts = createInstallationHosts({
+        ...base,
+        direct: [
+          async () => {
+            calls += 1;
+            // The first call's read fails late; the second's, begun
+            // meanwhile, reads.
+            if (calls === 1) {
+              await new Promise<void>((resolve) => {
+                release = resolve;
+              });
+              throw refused;
+            }
+            return calls === 3 ? null : ["10.244.46.5"];
+          },
+        ],
+      });
+      const told: [string, unknown][] = [];
+      const watch = (who: string) => ({
+        failed: (error: unknown) => {
+          told.push([who, error]);
+        },
+      });
+      const first = hosts(watch("first"));
+      while (calls === 0) await Promise.resolve();
+      expect(await hosts(watch("second"))).toContain("10.244.46.5");
+      release();
+      expect(await first).toBeNull();
+      expect(told).toEqual([["first", refused]]);
+      expect(await hosts(watch("third"))).toBeNull();
+      expect(told).toEqual([["first", refused]]);
+      // One that watches for nothing, or whose watcher throws, has no list
+      // all the same.
+      calls = 0;
+      const again = hosts({
+        failed: () => {
+          throw new Error("the watcher's own");
+        },
+      });
+      while (calls === 0) await Promise.resolve();
+      release();
+      expect(await again).toBeNull();
+    });
+
+    describe("while they are awaited, a call beside this one may see what this one has not", () => {
+      // The first call's reader waits to be released; a later call's
+      // answers at once.
+      const slowFirst = () => {
+        let release = () => {};
+        let reached = () => {};
+        const waiting = new Promise<void>((resolve) => {
+          reached = resolve;
+        });
+        let first = true;
+        const direct = [
+          async () => {
+            if (first) {
+              first = false;
+              reached();
+              await new Promise<void>((resolve) => {
+                release = resolve;
+              });
+            }
+            return ["10.244.46.5"];
+          },
+        ];
+        return { direct, waiting, release: () => release() };
+      };
+      const fresh = () => ({
+        "egress-proxy": ["172.30.0.6"] as readonly string[] | Error,
+        postgres: ["172.30.0.5"] as readonly string[] | Error,
+      });
+      const lookupOf =
+        (answers: ReturnType<typeof fresh>) => async (host: string) => {
+          const answer = answers[host as keyof typeof answers];
+          if (answer instanceof Error) throw answer;
+          return (answer ?? []).map((address) => ({ address, family: 4 }));
+        };
+
+      test("nothing new meanwhile, and the call that waited has its list", async () => {
+        const answers = fresh();
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          lookup: lookupOf(answers),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        expect(sorted(await hosts())).toEqual([...BASE, "10.244.46.5"].sort());
+        release();
+        expect(sorted(await first)).toEqual([...BASE, "10.244.46.5"].sort());
+      });
+
+      test("a name answers with an address it had not: the call that waited has no list, and the next has the address", async () => {
+        const answers = fresh();
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          lookup: lookupOf(answers),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        answers.postgres = ["172.30.0.15"];
+        expect(await hosts()).toContain("172.30.0.15");
+        release();
+        expect(await first).toBeNull();
+        expect(await hosts()).toContain("172.30.0.15");
+      });
+
+      test("a name does not answer: the call that waited has no list either", async () => {
+        const answers = fresh();
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          lookup: lookupOf(answers),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        answers.postgres = Object.assign(new Error("try again"), {
+          code: "EAI_AGAIN",
+        });
+        expect(await hosts()).toBeNull();
+        release();
+        expect(await first).toBeNull();
+        answers.postgres = ["172.30.0.5"];
+        expect(sorted(await hosts())).toEqual([...BASE, "10.244.46.5"].sort());
+      });
+
+      test("a reporting name answers with an address the list has but no live report holds: no list", async () => {
+        const answers = fresh();
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          reported: async () => [
+            { addresses: ["172.30.0.6"], live: true },
+            { addresses: ["172.30.0.7"], live: false },
+          ],
+          lookup: lookupOf(answers),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        answers["egress-proxy"] = ["172.30.0.7"];
+        expect(await hosts()).toBeNull();
+        release();
+        expect(await first).toBeNull();
+      });
+
+      test("this process's interfaces read as something that is no address, on that last read alone: no list", async () => {
+        let interfaces: () => string[] = () => ["172.30.0.10"];
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          interfaces: () => interfaces(),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        interfaces = () => ["172.30.0.10", "not an address"];
+        release();
+        expect(await first).toBeNull();
+      });
+
+      test("this process takes an address and a reporting name answers a call beside this one with it: its own address needs no report, and the call that waited has its list", async () => {
+        const answers = fresh();
+        let interfaces = ["172.30.0.10"];
+        const { direct, waiting, release } = slowFirst();
+        const hosts = createInstallationHosts({
+          ...base,
+          names: ["postgres"],
+          components: ["api", "egress-proxy", "postgres"],
+          reporting: ["api", "egress-proxy"],
+          interfaces: () => interfaces,
+          lookup: async (host) =>
+            host === "api"
+              ? interfaces.map((address) => ({ address, family: 4 }))
+              : lookupOf(answers)(host),
+          direct,
+        });
+        const first = hosts();
+        await waiting;
+        interfaces = ["172.30.0.10", "10.244.46.10"];
+        expect(await hosts()).toContain("10.244.46.10");
+        release();
+        expect(sorted(await first)).toEqual(
+          [...BASE, "api", "10.244.46.5", "10.244.46.10"].sort(),
+        );
+      });
+
+      test("this process takes an address: it is in the list of the call that waited; its interfaces cannot be read: no list", async () => {
+        for (const [after, expected] of [
+          [
+            () => ["172.30.0.10", "10.244.46.10"],
+            [...BASE, "10.244.46.5", "10.244.46.10"].sort(),
+          ],
+          [
+            () => {
+              throw new Error("no interfaces");
+            },
+            null,
+          ],
+        ] as const) {
+          let interfaces: () => string[] = () => ["172.30.0.10"];
+          const { direct, waiting, release } = slowFirst();
+          const hosts = createInstallationHosts({
+            ...base,
+            interfaces: () => interfaces(),
+            direct,
+          });
+          const first = hosts();
+          await waiting;
+          interfaces = after;
+          release();
+          const list = await first;
+          expect(list === null ? null : sorted(list)).toEqual(expected);
+        }
+      });
+    });
+  });
 });
 
 describe("proxyAddressesEndpoint", () => {
@@ -1700,9 +2331,7 @@ describe("an address a proxy took since its last report", () => {
     };
   const sorted = (hosts: readonly string[] | null) =>
     hosts === null ? null : [...hosts].sort();
-  type Proxies = NonNullable<
-    Parameters<typeof createInstallationHosts>[0]["proxies"]
-  >;
+  type Proxies = Parameters<typeof proxyAddressesDirect>[0];
   // The API and the proxy both on the operator's network 10.244.46.0/24.
   // The proxy joined it a moment ago: its reports hold its default address
   // alone, and its watch has not come round.
@@ -1723,7 +2352,11 @@ describe("an address a proxy took since its last report", () => {
         postgres: ["172.30.0.5"],
         "mcp.corp": ["10.244.46.10"],
       }),
-      ...(proxies === undefined ? {} : { proxies }),
+      ...(proxies === undefined
+        ? {}
+        : {
+            direct: proxies === null ? null : [proxyAddressesDirect(proxies)],
+          }),
       ...over,
     });
   const says =
@@ -2091,16 +2724,17 @@ describe("an address a proxy took since its last report", () => {
       ).toEqual({ first: null, second: null });
     });
 
-    test("an address another name answered with meanwhile is in the waiting call's list", async () => {
+    test("an address another name first answered with meanwhile leaves the waiting call no list, and the call that saw it has it", async () => {
       const { answers, lookup } = answering({
         "egress-proxy": ["172.30.0.6"],
         postgres: ["172.30.0.5"],
       });
-      const { first } = await waited({ lookup }, () => {
+      const { first, second } = await waited({ lookup }, () => {
         answers.postgres = ["172.30.0.55"];
       });
-      expect(first).toContain("172.30.0.5");
-      expect(first).toContain("172.30.0.55");
+      expect(first).toBeNull();
+      expect(second).toContain("172.30.0.5");
+      expect(second).toContain("172.30.0.55");
     });
 
     test("an address this process took meanwhile is in the waiting call's list, and one a reporting name answers with is its own", async () => {
@@ -2170,11 +2804,5 @@ describe("an address a proxy took since its last report", () => {
         null,
       ]);
     }
-  });
-
-  test("the proxies' name has to be one that is asked", () => {
-    expect(() => joined({ host: "proxy-pods", ask: says([]) })).toThrow(
-      "The proxies' name is not one that is asked",
-    );
   });
 });
