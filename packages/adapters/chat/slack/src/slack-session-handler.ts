@@ -2439,7 +2439,8 @@ export function createSlackSessionHandler(
       // turn, or one it carries, which the turn holds among its sources): the
       // claim's reply is looked at again without it. So is one no longer
       // among the rows behind it (ended, or past the limit behind a post that
-      // came late), which the next read leaves out. Another deleted source,
+      // came late): the next look builds the batch from the rows then behind
+      // it, and an ended or deleted row is left out. Another deleted source,
       // such as the thread's first message, ends it as below: looking again
       // would meet the same refusal every time.
       if (error.code === "SOURCE_DELETED" && batch !== undefined) {
