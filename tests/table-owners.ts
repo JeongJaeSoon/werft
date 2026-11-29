@@ -111,7 +111,8 @@ const sqlWord =
 const sqlName = String.raw`(?:only\s+)?(?:"?public"?\.)?"?(\w+)"?`;
 // A template span right after one of these words stands where SQL names a
 // table, unless the FROM is one of IS DISTINCT FROM or EXTRACT(field FROM).
-const tablePosition = /\b(?:from|join|into|update|table|only)\s*$/i;
+const tablePosition =
+  /\b(?:from|join|into|update|table|only)\s*(?:"?public"?\s*\.\s*)?$/i;
 const valueFrom =
   /\b(?:distinct|epoch|century|decade|year|quarter|month|week|day|dow|doy|hour|minute|second|milliseconds|microseconds|isodow|isoyear)\s+from\s*$/i;
 
@@ -138,6 +139,8 @@ type Scope = {
   consts: Map<string, ts.Expression>;
   /** for-of variables and the list they walk. */
   loops: Map<string, ts.Expression>;
+  /** Local names of drizzle's sql tag. */
+  sqlTags: Set<string>;
 };
 
 /** The db file an import specifier names, or undefined outside packages/db/src. */
@@ -259,6 +262,19 @@ function fileScopes(
       ) {
         for (const declaration of statement.declarationList.declarations)
           if (
+            !ts.isIdentifier(declaration.name) &&
+            declaration.name.elements.some(
+              (element) =>
+                ts.isBindingElement(element) &&
+                ts.isIdentifier(element.name) &&
+                element.name.text === name,
+            )
+          )
+            return (
+              scope.bound.get(name)?.() ??
+              tableIn(scope, scope.consts.get(name))
+            );
+          else if (
             ts.isIdentifier(declaration.name) &&
             declaration.name.text === name
           )
@@ -286,6 +302,7 @@ function fileScopes(
       spaces: new Map(),
       consts: new Map(),
       loops: new Map(),
+      sqlTags: new Set(["sql"]),
     };
     scopes.set(file, scope);
     const bind = (name: ts.BindingName, from: Exports) => {
@@ -306,12 +323,20 @@ function fileScopes(
         !ts.isStringLiteral(statement.moduleSpecifier)
       )
         continue;
-      const from = moduleTables(file, statement.moduleSpecifier.text);
       const clause = statement.importClause;
+      const bindings = clause?.namedBindings;
+      if (
+        statement.moduleSpecifier.text.startsWith("drizzle-orm") &&
+        bindings &&
+        ts.isNamedImports(bindings)
+      )
+        for (const element of bindings.elements)
+          if ((element.propertyName ?? element.name).text === "sql")
+            scope.sqlTags.add(element.name.text);
+      const from = moduleTables(file, statement.moduleSpecifier.text);
       if (!from || !clause) continue;
       if (clause.name)
         scope.bound.set(clause.name.text, () => from.get("default"));
-      const bindings = clause.namedBindings;
       if (bindings && ts.isNamespaceImport(bindings)) bind(bindings.name, from);
       else if (bindings)
         for (const element of bindings.elements) {
@@ -334,6 +359,14 @@ function fileScopes(
         else if (ts.isIdentifier(node.name))
           scope.consts.set(node.name.text, node.initializer);
       }
+      // A destructured name's default, as a const.
+      if (
+        ts.isBindingElement(node) &&
+        node.initializer &&
+        ts.isIdentifier(node.name) &&
+        !scope.bound.has(node.name.text)
+      )
+        scope.consts.set(node.name.text, node.initializer);
       if (
         ts.isForOfStatement(node) &&
         ts.isVariableDeclarationList(node.initializer)
@@ -368,11 +401,16 @@ function tableIn(
       scope.bound.get(node.text)?.() ??
       tableIn(scope, scope.consts.get(node.text), depth + 1)
     );
-  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
-    const space = scope.spaces.get(node.expression.text);
-    if (space) return space.get(node.name.text);
+  const member = memberName(node);
+  const base =
+    ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
+      ? node.expression
+      : undefined;
+  if (member !== undefined && base && ts.isIdentifier(base)) {
+    const space = scope.spaces.get(base.text);
+    if (space) return space.get(member);
     // A table kept in an object literal const.
-    const holder = scope.consts.get(node.expression.text);
+    const holder = scope.consts.get(base.text);
     const held =
       holder && ts.isObjectLiteralExpression(unwrap(holder))
         ? (unwrap(holder) as ts.ObjectLiteralExpression).properties.find(
@@ -380,7 +418,7 @@ function tableIn(
               property.name !== undefined &&
               (ts.isIdentifier(property.name) ||
                 ts.isStringLiteral(property.name)) &&
-              property.name.text === node.name.text,
+              property.name.text === member,
           )
         : undefined;
     if (held && ts.isPropertyAssignment(held))
@@ -395,6 +433,17 @@ function tableIn(
     node.expression.text === "alias"
   )
     return tableIn(scope, node.arguments[0], depth + 1);
+  return undefined;
+}
+
+/** The name `x.name` or `x["name"]` reads, if the node is one. */
+function memberName(node: ts.Node): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (
+    ts.isElementAccessExpression(node) &&
+    ts.isStringLiteralLike(node.argumentExpression)
+  )
+    return node.argumentExpression.text;
   return undefined;
 }
 
@@ -425,7 +474,11 @@ function tablesIn(
       : undefined;
   const list = walked && listIn(scope, walked);
   if (list)
-    return list.flatMap((element) => tablesIn(scope, element, depth + 1));
+    return [
+      ...new Set(
+        list.flatMap((element) => tablesIn(scope, element, depth + 1)),
+      ),
+    ];
   const table = tableIn(scope, node);
   return table ? [table] : [];
 }
@@ -504,7 +557,9 @@ function rawArgument(
     const initializer = scope.consts.get(inner.text);
     return initializer ? rawArgument(scope, initializer, depth + 1) : undefined;
   }
-  return isRawCall(inner) ? (inner.arguments[0] ?? inner) : undefined;
+  return isRawCall(inner, scope.sqlTags)
+    ? (inner.arguments[0] ?? inner)
+    : undefined;
 }
 
 /** Whether a call calls an arrow function of this file whose body is a template. */
@@ -519,25 +574,24 @@ function returnsTemplate(scope: Scope, node: ts.Expression): boolean {
   );
 }
 
-function isSqlCall(node: ts.Node, name: string): node is ts.CallExpression {
+const plainSql: ReadonlySet<string> = new Set(["sql"]);
+
+function isSqlCall(
+  node: ts.Node,
+  name: string,
+  tags = plainSql,
+): node is ts.CallExpression {
   return (
     ts.isCallExpression(node) &&
     ts.isPropertyAccessExpression(node.expression) &&
     ts.isIdentifier(node.expression.expression) &&
-    node.expression.expression.text === "sql" &&
+    tags.has(node.expression.expression.text) &&
     node.expression.name.text === name
   );
 }
 
-function isRawCall(node: ts.Node): node is ts.CallExpression {
-  return (
-    ts.isCallExpression(node) &&
-    ts.isPropertyAccessExpression(node.expression) &&
-    ts.isIdentifier(node.expression.expression) &&
-    node.expression.expression.text === "sql" &&
-    (node.expression.name.text === "raw" ||
-      node.expression.name.text === "identifier")
-  );
+function isRawCall(node: ts.Node, tags = plainSql): node is ts.CallExpression {
+  return isSqlCall(node, "raw", tags) || isSqlCall(node, "identifier", tags);
 }
 
 /**
@@ -561,6 +615,10 @@ function fileTableTouches(
   const touch = (table: string, write: boolean) =>
     touched.set(table, write || touched.get(table) === true);
   const tableOf = (node: ts.Expression | undefined) => tableIn(scope, node);
+  const isSqlTag = (node: ts.Node): node is ts.TaggedTemplateExpression =>
+    ts.isTaggedTemplateExpression(node) &&
+    ts.isIdentifier(node.tag) &&
+    scope.sqlTags.has(node.tag.text);
   // Names used other than as a template span or where they are declared.
   const looseNames = new Set<string>();
   const loose = (node: ts.Node) => {
@@ -598,6 +656,7 @@ function fileTableTouches(
     // qualified name out around its dot.
     const sql = text
       .replace(/--[^\n]*/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/'(?:[^']|'')*'/g, "''")
       .replace(/\s*\.\s*/g, ".");
     const writes = new Set<string>();
@@ -694,18 +753,20 @@ function fileTableTouches(
       const initializer = scope.consts.get(inner.text);
       return initializer ? fragmentTexts(initializer, depth + 1) : undefined;
     }
-    if (
-      ts.isTaggedTemplateExpression(inner) &&
-      inner.tag.getText(source) === "sql"
-    )
-      return templateTexts(inner.template, true, depth + 1);
-    if (isRawCall(inner)) {
+    if (isSqlTag(inner)) return templateTexts(inner.template, true, depth + 1);
+    if (ts.isConditionalExpression(inner)) {
+      const yes = fragmentTexts(inner.whenTrue, depth + 1);
+      const no = fragmentTexts(inner.whenFalse, depth + 1);
+      return yes && no ? [...yes, ...no] : undefined;
+    }
+    if (isRawCall(inner, scope.sqlTags)) {
       const strings = stringsIn(scope, inner.arguments[0]);
-      return isSqlCall(inner, "identifier")
+      return isSqlCall(inner, "identifier", scope.sqlTags)
         ? strings?.map((text) => `"${text}"`)
         : strings;
     }
-    if (isSqlCall(inner, "join")) return joinTexts(inner, depth + 1);
+    if (isSqlCall(inner, "join", scope.sqlTags))
+      return joinTexts(inner, depth + 1);
     return undefined;
   };
   // A placeholder for a part M5 cannot read: unknownWord where a table name
@@ -751,24 +812,28 @@ function fileTableTouches(
     const parts: string[][] = [];
     for (const operand of operands(node))
       parts.push(
-        stringsIn(scope, operand) ?? [unread(parts.at(-1)?.[0] ?? "")],
+        stringsIn(scope, operand) ?? [
+          unread(parts.map((part) => part[0] ?? "").join("")),
+        ],
       );
     return product(parts);
   };
   const visit = (node: ts.Node) => {
+    const verb = ts.isCallExpression(node)
+      ? memberName(node.expression)
+      : undefined;
     if (
+      verb !== undefined &&
       ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression)
+      (ts.isPropertyAccessExpression(node.expression) ||
+        ts.isElementAccessExpression(node.expression))
     ) {
-      const verb = node.expression.name.text;
       const [first, options] = node.arguments;
       if (verb === "insert" || verb === "update" || verb === "delete")
         for (const table of tablesIn(scope, first)) touch(table, true);
       if (
         verb === "for" &&
-        first &&
-        ts.isStringLiteral(first) &&
-        lockModes.has(first.text)
+        stringsIn(scope, first)?.some((mode) => lockModes.has(mode))
       ) {
         const of =
           options && ts.isObjectLiteralExpression(options)
@@ -793,7 +858,9 @@ function fileTableTouches(
     // and so does a const of one only templates use; a template argument is
     // read as one, and a call of a function of this file that returns a
     // template is read where the template stands.
-    const argument = isRawCall(node) ? node.arguments[0] : undefined;
+    const argument = isRawCall(node, scope.sqlTags)
+      ? node.arguments[0]
+      : undefined;
     if (argument) {
       const strings = stringsIn(scope, argument);
       const parent = node.parent;
@@ -810,7 +877,7 @@ function fileTableTouches(
       )
         touch(unknownTable, false);
     }
-    if (isSqlCall(node, "join"))
+    if (isSqlCall(node, "join", scope.sqlTags))
       for (const text of joinTexts(node, 0) ?? []) readSql(text);
     if (
       ts.isBinaryExpression(node) &&
@@ -824,14 +891,11 @@ function fileTableTouches(
       if (texts.some((text) => sqlText.test(text)))
         for (const text of texts) readSql(text);
     }
-    if (
-      ts.isTaggedTemplateExpression(node) &&
-      node.tag.getText(source) === "sql"
-    )
+    if (isSqlTag(node))
       for (const text of templateTexts(node.template, true)) readSql(text);
     else if (
       ts.isTemplateExpression(node) &&
-      !ts.isTaggedTemplateExpression(node.parent) &&
+      !isSqlTag(node.parent) &&
       sqlText.test(
         node.head.text +
           node.templateSpans.map((span) => ` ? ${span.literal.text}`).join(""),
@@ -857,12 +921,17 @@ function fileTableTouches(
           parent.name === node);
       if (table && !named) touch(table, false);
     }
-    if (ts.isPropertyAccessExpression(node)) {
+    const member = memberName(node);
+    if (
+      member !== undefined &&
+      (ts.isPropertyAccessExpression(node) ||
+        ts.isElementAccessExpression(node))
+    ) {
       const base = node.expression;
       const table = ts.isIdentifier(base)
-        ? scope.spaces.get(base.text)?.get(node.name.text)
-        : ts.isPropertyAccessExpression(base) && base.name.text === "query"
-          ? tables.get(node.name.text)
+        ? scope.spaces.get(base.text)?.get(member)
+        : memberName(base) === "query"
+          ? tables.get(member)
           : undefined;
       if (table) touch(table, false);
     }

@@ -187,9 +187,9 @@
 
 M5가 따라가는 길은 다음과 같습니다.
 
-- import: `schema.ts`와 `packages/db/src/index.ts`, 다른 파일을 거친 재수출(`export { x as y } from`, `export *`, import 뒤 `export { x }`, `export const`, `export default`), `@werft-ai/db` 패키지 경로, 정적 지정자의 동적 import(`await import("…")`를 변수나 구조 분해로 받거나, 받은 모듈을 다시 구조 분해하는 꼴)
-- 표 객체: 별칭 const, `alias()`, 객체 리터럴 const의 속성, 표를 담은 리터럴 배열의 for-of, `db.query.<표>`(읽기)
-- SQL: `sql` 템플릿, `sql` 조각을 담은 상수와 span, `sql.join`의 리터럴 배열, `sql.raw`·`sql.identifier`, 태그 없는 템플릿, SQL로 읽히는 문자열과 그 `+` 이음
+- import: `schema.ts`와 `packages/db/src/index.ts`, 다른 파일을 거친 재수출(`export { x as y } from`, `export *`, import 뒤 `export { x }`, `export const`와 그 구조 분해, `export default`), `@werft-ai/db` 패키지 경로, 정적 지정자의 동적 import(`await import("…")`를 변수나 구조 분해로 받거나, 받은 모듈을 다시 구조 분해하는 꼴)
+- 표 객체: 별칭 const, 구조 분해 기본값, `alias()`, 객체 리터럴 const의 속성, 표를 담은 리터럴 배열의 for-of, `x.y`와 `x["y"]` 접근, `db.query.<표>`(읽기)
+- SQL: `sql` 템플릿(drizzle-orm에서 이름을 바꿔 import한 태그 포함), `sql` 조각을 담은 상수·조건식과 span, `sql.join`의 리터럴 배열, `sql.raw`·`sql.identifier`, 태그 없는 템플릿, SQL로 읽히는 문자열과 그 `+` 이음. `--`와 `/* */` 주석은 SQL로 읽지 않습니다. 잠금 모드는 상수로 써도 읽습니다.
 
 다음은 따라가지 못합니다.
 
