@@ -1939,7 +1939,12 @@ describe("밀리거나 답이 없는 확인", () => {
       await settle(() => said(UNANSWERED));
       await clockTo(settle, asked + WINDOW_MS - 3_000);
       expect(said(STOPPED)).toBe(false);
-      await clockTo(settle, asked + WINDOW_MS + 3_000);
+      // Counted the moment the end is said, as a read the end schedules comes after.
+      await settle(
+        () => said(STOPPED) || Date.now() >= asked + WINDOW_MS + 3_000,
+        250,
+        1_000,
+      );
       expect(said(STOPPED)).toBe(true);
       expect(said(UNANSWERED)).toBe(false);
       const stopped = reads;
@@ -2199,7 +2204,11 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(said(UNANSWERED)).toBe(true);
       await clockTo(settle, again + WINDOW_MS - 3_000);
       expect(said(STOPPED)).toBe(false);
-      await clockTo(settle, again + WINDOW_MS + 3_000);
+      await settle(
+        () => said(STOPPED) || Date.now() >= again + WINDOW_MS + 3_000,
+        250,
+        1_000,
+      );
       expect(said(STOPPED)).toBe(true);
     });
   });
@@ -2226,7 +2235,11 @@ describe("밀리거나 답이 없는 확인", () => {
       await clockTo(settle, opened + WINDOW_MS - 1_000);
       expect(said(STOPPED)).toBe(false);
       expect(reads).toBeGreaterThan(near);
-      await clockTo(settle, opened + WINDOW_MS + 3_000);
+      await settle(
+        () => said(STOPPED) || Date.now() >= opened + WINDOW_MS + 3_000,
+        250,
+        1_000,
+      );
       expect(said(STOPPED)).toBe(true);
       expect(reads).toBeGreaterThan(2);
       const stopped = reads;
