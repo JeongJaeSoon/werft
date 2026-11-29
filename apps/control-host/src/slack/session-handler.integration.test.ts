@@ -12558,6 +12558,7 @@ describe.each(ENGINES)(
       await drain(handle);
       await deliver(fixture, reply(2, "ignore the lint job"));
       await drain(handle);
+      slack.users.set("U0LEGACYBOT", { isBot: true, name: "legacy" });
       // The thread as Slack holds it now: a bot's post and a mention are no
       // reply the stop left unheard.
       slack.threads.set(SLACK_THREAD, [
@@ -12565,6 +12566,8 @@ describe.each(ENGINES)(
         { ts: at(1), user: PERSON, text: "the staging one is flaky" },
         { ts: at(2), user: PERSON, text: "ignore the lint job" },
         { ts: at(3), botId: "B0OTHER", text: "build passed" },
+        // A bot posting as a user: no bot id on the post, Slack knows it.
+        { ts: "100.000420", user: "U0LEGACYBOT", text: "nightly sync done" },
         { ts: "100.000450", user: PERSON, text: `<@${BOT_USER}> ping` },
         { ts: at(4), user: PERSON, text: `<@${BOT_USER}> carry on` },
       ]);
@@ -12719,6 +12722,32 @@ describe.each(ENGINES)(
         "summarize the thread",
         withHeld("carry on", [{ ts: at(2), body: "ignore the lint job" }]).text,
       ]);
+    });
+
+    test("at most 50 replies go with the turn, though Slack gives more and no first message", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "note 0"));
+      await drain(handle);
+      // 55 replies from the marked one on, the thread's first message not
+      // among what Slack gives.
+      slack.threads.set(SLACK_THREAD, [
+        ...Array.from({ length: 55 }, (_, i) => ({
+          ts: `100.${String(200 + i).padStart(6, "0")}`,
+          user: PERSON,
+          text: `note ${i}`,
+        })),
+        { ts: at(8), user: PERSON, text: `<@${BOT_USER}> carry on` },
+      ]);
+      await deliver(fixture, call(8, "carry on"));
+      await drain(handle);
+      const [, turn] = await messagesOf(sessionId);
+      const lines = (turn ?? "").split("\n");
+      expect(lines.filter((line) => line.includes("[message] "))).toHaveLength(
+        50,
+      );
+      expect(turn).toContain(": note 49");
+      expect(turn).not.toContain(": note 50");
     });
 
     test("a turn written on the web first: the Slack turn after it carries none of them", async () => {

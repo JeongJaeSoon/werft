@@ -70,6 +70,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
+import { SLACKBOT_USER_ID } from "./slack-events-service.ts";
 import {
   SLACK_PERSON_RESET_SUBTYPES,
   SlackInboundDeferred,
@@ -1967,9 +1968,16 @@ export function createSlackSessionHandler(
         return [];
       }
       const own = new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]);
-      const written = posts.flatMap((post) => {
+      // The thread's first message aside, at most SLACK_HELD_REPLY_MAX of
+      // what Slack gave, oldest first, whatever order it gave them in.
+      const replies = posts
+        .filter((post) => post.ts !== threadTs)
+        .sort((a, b) =>
+          slackTsBefore(a.ts, b.ts) ? -1 : slackTsBefore(b.ts, a.ts) ? 1 : 0,
+        )
+        .slice(0, SLACK_HELD_REPLY_MAX);
+      const written = replies.flatMap((post) => {
         if (
-          post.ts === threadTs ||
           own.has(post.ts) ||
           slackTsBefore(post.ts, from) ||
           !slackTsBefore(post.ts, event.ts) ||
@@ -1977,6 +1985,7 @@ export function createSlackSessionHandler(
           post.botId !== undefined ||
           (post.subtype !== undefined && post.subtype !== "thread_broadcast") ||
           post.user === agent.botUserId ||
+          post.user === SLACKBOT_USER_ID ||
           agent.werftBotUserIds.includes(post.user) ||
           new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(post.text) ||
           (approvedAt !== null && Number(post.ts) * 1000 < approvedAt.getTime())
@@ -2013,7 +2022,13 @@ export function createSlackSessionHandler(
               channelId: event.channel,
               slackUserId: post.slackUserId,
               botToken,
-            })) === null;
+            })) === null &&
+            // A bot may post as a user, with no bot_id on its post: Slack
+            // says who is one. Not known, the reply is left out.
+            (await deps.slack.userInfo(botToken, post.slackUserId).then(
+              (user) => user.is_bot !== true,
+              () => false,
+            ));
           heard.set(post.slackUserId, may);
         }
         if (!may) continue;
@@ -2823,7 +2838,8 @@ export function createSlackSessionHandler(
                 }),
           },
           // And a source of the turn as its own post is: one deleted in
-          // Slack later stops the work and hides the turn's text.
+          // Slack later hides the turn's text, and stops the work while it
+          // is open.
           ...(attached.length === 0
             ? {}
             : {
