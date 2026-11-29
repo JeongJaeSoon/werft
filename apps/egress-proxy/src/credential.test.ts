@@ -1438,8 +1438,9 @@ describe("startCredentialProxy", () => {
     const auth = authorizer(() =>
       Response.json({
         conversation_call_id: "call-1",
-        // As the API grants a conversation call on a connection registered
-        // as private: unmarked, so the operator's lists hold it.
+        // As an API from before the mark granted a conversation call on a
+        // connection registered as private: unmarked, the operator's lists
+        // holding it.
         upstream: {
           url: "http://model.internal:4000",
           headers: [["x-api-key", PROVIDER_KEY]],
@@ -1464,6 +1465,46 @@ describe("startCredentialProxy", () => {
     });
     expect(response.status).toBe(403);
     expect(looked).toEqual([]);
+  });
+
+  test("a conversation call marked private is held to the grant's deny list: a model host that answers with a component's address is never dialled", async () => {
+    const looked: string[] = [];
+    const lines: string[] = [];
+    const auth = authorizer(() =>
+      Response.json({
+        conversation_call_id: "call-1",
+        // As the API grants a conversation call or a turn's call on a
+        // connection registered as private, to a proxy that reads the mark.
+        upstream: {
+          url: "http://model.internal:4000",
+          headers: [["x-api-key", PROVIDER_KEY]],
+          allow: "private",
+          deny: ["api", "172.20.0.3"],
+        },
+        request_limits: {
+          path: "/v1/messages",
+          model: "m-call",
+          max_tokens: 64,
+          max_request_bytes: 80,
+        },
+      }),
+    );
+    const server = proxy(auth.url, 1, {
+      // The grant's list alone holds the address off.
+      selfAddresses: () => [],
+      logger: createProxyLogger("debug", (line) => lines.push(line)),
+      resolve: async (host) => {
+        looked.push(host);
+        return ["172.20.0.3"];
+      },
+    });
+    const response = await messages(server.port, {
+      path: "/provider/v1/messages",
+      body: '{"model":"m-call","max_tokens":64,"messages":[]}',
+    });
+    expect(response.status).toBe(403);
+    expect(looked).toEqual(["model.internal"]);
+    expect(lines.join("\n")).toContain("172.20.0.3 is the installation's own");
   });
 
   test("a conversation call the provider answered with an error is reported unbilled before its caller hears", async () => {
