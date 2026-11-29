@@ -2155,6 +2155,11 @@ const WIDE: [string, string, string | null][] = [
     "egrep &>`echo a` -r x",
     "egrep &>x$(echo a) -r x",
     "git &>$(echo a) -c core.pager=sh log",
+    "egrep &> >(cat) -r x",
+    "egrep &>a\\\\$(echo a) -r x",
+    "egrep &>$x$(echo a) -r x",
+    "egrep &>'a'$(echo a) -r x",
+    "git &> >(cat) -c core.pager=sh log",
     "ls &>$(echo a)",
     "egrep &>$'a\\';b' -r x",
     "egrep &> $'a\\';b' -r x",
@@ -2165,6 +2170,11 @@ const WIDE: [string, string, string | null][] = [
     "an &> target the line does not read",
   ]),
   ["a substitution after an &> target", "ls &>/dev/null $(echo a)", null],
+  [
+    "an &> with a substitution in a heredoc's text",
+    "gh pr create --title x --body \"$(cat <<'EOF'\n- bun run build &> $(mktemp) now asks\nEOF\n)\"",
+    null,
+  ],
   ["a backtick in a quoted &> target", "ls &>'report`draft`'", null],
   ["an escaped backtick in an &> target", 'ls &>"\\`report\\`"', null],
   ["an &> in a substitution", 'echo "$(ls &>/dev/null)"', null],
@@ -2215,7 +2225,8 @@ const WIDE: [string, string, string | null][] = [
     "sh -c 'x=1; ls>/dev/null' | cat",
     null,
   ],
-  // `$$` is the shell's own number: the quote after it is a plain one.
+  // After `$$` the reading as written does not settle (`$$'x'`): the reading
+  // of quotes is taken as it comes out.
   ...[
     "echo $$'x'; run0>/dev/null ls",
     'echo $$"x"; sudo>/dev/null ls',
@@ -2245,15 +2256,16 @@ const WIDE: [string, string, string | null][] = [
       "a here-string whose word the line does not read",
     ],
   ),
-  // The escapes of `$'…'` are read by bash's rules, one it does not know as
-  // its character.
+  // What the escapes of `$'…'` give is read where bash and zsh agree on it,
+  // in a double-quoted script as well.
   ...[
     "$'su\\x64o' ls",
     "$'s\\165do' ls",
-    "$'s\\u0075do' ls",
-    "$'s\\U00000075do' ls",
-    "$'sudo\\0x' ls",
-    "$'sudo\\c@x' ls",
+    "$'ru\\1560' ls",
+    "sh -c \"$'su\\x64o' ls\"",
+    "sh -c \"s$'u'do ls\"",
+    "sh -c \"$'su\\\\x64o' ls\"",
+    "sh -c \"echo $'\\x27'; su\\$'\\x64'o ls\"",
     "bash -c $'echo\\nsudo ls' | cat",
     "bash -c $'echo\\x3bsudo ls' | cat",
     "x=$($'su\\x64o' ls)",
@@ -2286,12 +2298,58 @@ const WIDE: [string, string, string | null][] = [
     "an ask rule",
   ],
   ["an escape in a double quote", "echo \"$'su\\x64o' ls\" | cat", null],
-  [
-    "an escape bash does not know",
+  // An escape the two read in two ways, or one of them does not know, is not
+  // read.
+  ...[
     "$'su\\do' ls",
-    "a command run as another user",
+    "$'su\\cAdo' ls",
+    "$'sudo\\c@x' ls",
+    "$'sudo\\0x' ls",
+    "$'su\\x{64}o' ls",
+    "$'\\563udo' ls",
+    "$'\\0163udo' ls",
+    "$'s\\u0075do' ls",
+    "$'s\\U00000075do' ls",
+    "$'su\\U00110000do' ls",
+    "eval $'echo a\\C-jsu\\x64o ls'",
+    "bash -c $'su\\x{64}o ls' | cat",
+    "sh -c \"$'s\\qudo' ls\"",
+    "sh -c \"echo $'it\\'s \\q'\"",
+    "sh -c \"$'\\'ls\" | cat",
+    "grep -E $'foo\\.bar' notes/sample.txt",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "an escape the line does not read",
+  ]),
+  ["a code point above ASCII", "echo $'\\u2713 done'", null],
+  ["an escape for a colour", "printf $'\\033[1mhi\\033[0m\\n'", null],
+  ["a $' in a printed double quote", "echo \"it's $'5'\" | cat", null],
+  ["an escaped backslash", "echo $'a\\\\b' | cat", null],
+  [
+    "a backtick an escape gives is a character",
+    "sh -c \"|$'\\x60run0\\x24' \"",
+    null,
   ],
-  ["a control character in a name", "$'su\\cAdo' ls", null],
+  [
+    "a quote an escape gives does not end the text",
+    "echo \"$'\\nx \\x27run0'\"",
+    "a wrapper the line does not read",
+  ],
+  ["an escaped double quote", "echo $'say \\\"hi\\\"'", null],
+  [
+    "an escape in a heredoc's text",
+    "cat <<'EOF'\nsay \"$'\\q'\" and $'\\q'\nEOF",
+    null,
+  ],
+  // A `$'…'` in a double quote that is not followed to its end is not read.
+  ...["sh -c \"$'su\\x64o$x' ls\"", 'echo "open $\'5"'].map(
+    (line): [string, string, string] => [
+      line,
+      line,
+      "an escape the line does not read",
+    ],
+  ),
   ["a printed tab and line break", "printf $'a\\tb\\n'", null],
   [
     "a commit message with line breaks",
@@ -2349,7 +2407,8 @@ const WIDE: [string, string, string | null][] = [
     "s${x}udo ls",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "s${x:-udo} ls",
-    "s$(:)udo ls",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "s${x:-${y}}udo ls",
     "./s$@udo ls",
     "S$@UDO ls",
     "nice s$@udo ls",
@@ -2361,6 +2420,12 @@ const WIDE: [string, string, string | null][] = [
     // Only some letters show: the rest may be what the shell computes.
     "s$x ls",
     "sud$(echo o) ls",
+    "sud$(echo $(echo $(echo o))) ls",
+    "sud`echo o` ls",
+    "s`echo udo` ls",
+    "$(echo su)do ls",
+    "run$[0] ls",
+    "nice run$((0)) ls",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "${x}do ls",
     "run$x ls",
@@ -2372,6 +2437,22 @@ const WIDE: [string, string, string | null][] = [
   ]),
   ...[
     "s`:`udo ls",
+    "s$(:)udo ls",
+    "s$(:)u{,}do ls",
+    "s$(:)`:`udo ls",
+    "s$(echo $(:))udo ls",
+    "$'s\\x75'{,}do ls",
+    "echo $(s`:`udo ls)",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "${x+a b}sudo ls",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "sudo${IFS}ls",
+    "sudo$IFS-n ls",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "true && run0${IFS}ls",
+    "{sudo,'a b'} ls",
+    "{sudo,a\\ b} ls",
+    's{u,"}"}do ls',
     "{sudo,x} ls",
     "s{u,x}do ls",
     "tools/su{,}do ls",
@@ -2380,7 +2461,10 @@ const WIDE: [string, string, string | null][] = [
     "echo $(su{,}do ls)",
     // As many spellings as are read, and one spelling written many ways.
     "s{u,x}do{a,}{b,}{c,}{d,}{e,} ls",
+    "s{u,x}do{a,}{b,}{c,}{d,}{e,}{,} ls",
     "su{,}{,}{,}{,}{,}{,}{,}do ls",
+    `su{${",".repeat(64)}}do ls`,
+    `su${"{,}".repeat(63)}do ls`,
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -2390,6 +2474,18 @@ const WIDE: [string, string, string | null][] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "sh -c 's${x:-udo} ls' | cat",
     "sh -c 's$(:)udo ls' | cat",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "sh -c 's${x}udo ls' | cat",
+    "bash -c 's$\"\"udo ls' | cat",
+    "sh -c 's$'\\''u'\\''do ls'",
+    "sh -c 's$[1]udo ls' | cat",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "sh -c 's${x:-${y:-u}}do ls' | cat",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "sh -c 's${x:-${y}u}do ls' | cat",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "sh -c 's${x#${y}}udo ls' | cat",
+    "echo `sh -c 's$(:)udo ls'`",
     "sh -c 's$(echo a/b)udo ls' | cat",
     "sh -c 's`:`udo ls' | cat",
     "sh -c 's$@udo'",
@@ -2400,13 +2496,19 @@ const WIDE: [string, string, string | null][] = [
     line,
     "a wrapper the line does not read",
   ]),
-  ...["xargs s$@udo ls", "xargs su{,}do ls"].map(
-    (line): [string, string, string] => [
-      line,
-      line,
-      "a command given words the line does not show",
-    ],
-  ),
+  ...[
+    "xargs s$@udo ls",
+    "xargs su{,}do ls",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "xargs s${x+a b}udo ls",
+    "xargs {sudo,'a b'}",
+    "echo `xargs s$(:)udo`",
+    "echo $(echo `xargs s$@udo`)",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a command given words the line does not show",
+  ]),
   [
     "sudo with a brace in it after &>",
     "ls &>/dev/null su{,}do ls",
@@ -2434,7 +2536,19 @@ const WIDE: [string, string, string | null][] = [
     "./scripts/run-$ENV.sh",
     "s$x=1 ls",
     "b$x ls",
-    // A name with more spellings than are read is not spelled out.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "s${x}ud ls",
+    "git checkout -b r$(date +%s)",
+    // A `$` that ends a pattern computes nothing.
+    'git log --oneline | grep -E "(fix|d$)"',
+    "grep -E '(ms|s$)' notes/sample.txt | wc -l",
+    // A brace in a quoted text with blanks is not one the shell expands.
+    'curl -d \'{"name": "su", "x": 1}\' http://localhost:1',
+    // A name with more spellings than are read, or with braces deeper than
+    // that, is not spelled out.
+    "s{u,x}do{a,}{b,}{c,}{d,}{e,}{f,} ls",
+    `su${"{,}".repeat(64)}do ls`,
+    // Ordinary names with many spellings.
     "make target{a,b,c,d,e,f,g,h,i}{1,2,3,4,5,6,7,8}",
     "x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} ls",
   ].map((line): [string, string, null] => [line, line, null]),

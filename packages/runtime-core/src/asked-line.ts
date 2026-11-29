@@ -1557,11 +1557,12 @@ const namesTool = (word: string) => {
 };
 const elevates = (word: string) =>
   ELEVATORS.includes(nameOf(word).toLowerCase());
-/** What the shell computes in a name: a parameter, a `${…}`, the `$` a `$( )` leaves where the text is cut at it. */
-const COMPUTED = /(?:\$\{[^}]*\}?|\$(?:[A-Za-z_]\w*|[@*#?!$\d-])?)+/g;
+/** What the shell computes in a name: a `${…}`, which may hold another, a `$[…]`, a parameter. */
+const COMPUTED =
+  /(?:\$\{(?:[^{}]|\{[^{}]*\})*\}?|\$\[[^\]]*\]|\$(?:[A-Za-z_]\w*|[@*#?!$\d-]))+/g;
 /**
  * Whether a command's name the shell computes a part of may come out as one
- * of {@link ELEVATORS} (`s$x`, `${x}do`, `su$(…)`): the letters it spells
+ * of {@link ELEVATORS} (`s$x`, `${x}do`, `run$[0]`): the letters it spells
  * stand in one, in their order, a `*` among them as any. A name with no
  * letter of its own (`$x`) shows nothing, and passes as before. The word is
  * taken as written where that is known: a `$` before a quote starts the quote
@@ -2538,37 +2539,70 @@ const ANSI_C_LETTERS: Readonly<Record<string, string>> = {
   r: "\r",
   t: "\t",
   v: "\v",
+  "\\": "\\",
+  "'": "'",
+  '"': '"',
 };
 
 /**
- * The text a `$'…'` gives, by bash's escapes: a letter, a quote, a number in
- * octal or hex (one above ASCII is kept as that character, not as bytes), a
- * control character. An escape bash does not know is read as its character,
- * as a backslash is elsewhere in a line read as text, and the text ends where
- * a NUL is.
+ * The text a `$'…'` gives, where bash and zsh read its escapes alike: a
+ * letter, a quote, a backslash, a character by its number in octal or hex
+ * (one above ASCII is kept as that character, not as bytes). Null when an
+ * escape is read another way by one of them, or by neither: a control
+ * character (`\cx`), `\x{…}`, a `\0` before three more digits, a number
+ * that gives a NUL or more than a byte, an ASCII character by its code
+ * point (a bash before 4.2 keeps that escape as written), a letter that
+ * names nothing.
  */
-function ansiC(quoted: string): string {
+function ansiC(quoted: string): string | null {
+  let read = true;
   const text = quoted.replace(
-    /\\(?:x([\da-fA-F]{1,2})|u([\da-fA-F]{1,4})|U([\da-fA-F]{1,8})|([0-7]{1,3})|c([\s\S])|([\s\S]))/g,
-    (whole, hex2, hex4, hex8, octal, control, letter) => {
-      if (octal !== undefined) {
-        return String.fromCharCode(Number.parseInt(octal, 8) & 0xff);
-      }
-      const hex = hex2 ?? hex4 ?? hex8;
-      if (hex !== undefined) {
-        const point = Number.parseInt(hex, 16);
-        return point > 0x10ffff ? whole : String.fromCodePoint(point);
-      }
-      if (control !== undefined) {
-        return control === "?"
-          ? "\x7f"
-          : String.fromCharCode(control.charCodeAt(0) & 0x1f);
-      }
-      return ANSI_C_LETTERS[letter] ?? letter;
+    /\\(?:x([\da-fA-F]{1,2})|(?!0[0-7]{3})([0-7]{1,3})|u([\da-fA-F]{1,4})|U([\da-fA-F]{1,8})|([\s\S]))/g,
+    (_, hex, octal, short, long, letter) => {
+      const byte = hex !== undefined || octal !== undefined;
+      const point = Number.parseInt(
+        octal ?? hex ?? short ?? long ?? "",
+        octal === undefined ? 16 : 8,
+      );
+      const given =
+        letter !== undefined
+          ? ANSI_C_LETTERS[letter]
+          : point >= (byte ? 1 : 0x80) && point <= (byte ? 0xff : 0x10ffff)
+            ? String.fromCodePoint(point)
+            : undefined;
+      read &&= given !== undefined;
+      return given ?? "";
     },
   );
-  const end = text.indexOf("\0");
-  return end === -1 ? text : text.slice(0, end);
+  return read ? text : null;
+}
+
+/**
+ * The `'…'` that opens at `at` in a double-quoted script, as the script's
+ * shell reads it once the line's shell has taken its own backslashes, and
+ * where it ends in the line. Undefined when it is not followed to its end:
+ * the double quote ends first, or the line's shell computes a part of it.
+ */
+function quotedInScript(
+  line: string,
+  at: number,
+): [text: string, end: number] | undefined {
+  let text = "";
+  let escaped = false;
+  for (let i = at + 1; i < line.length; i += 1) {
+    let c = line[i] as string;
+    if (c === '"' || c === "$" || c === "`") return undefined;
+    if (c === "\\" && /[$`"\\\n]/.test(line[i + 1] ?? "")) {
+      i += 1;
+      c = line[i] as string;
+      if (c === "\n") continue;
+    } else if (c === "'" && !escaped) {
+      return [text, i + 1];
+    }
+    text += c;
+    escaped = !escaped && c === "\\";
+  }
+  return undefined;
 }
 
 /**
@@ -2582,8 +2616,11 @@ function ansiC(quoted: string): string {
  * `git -c …`). With `quotes`, what stands in or beside a quote is read
  * as well: a redirect glued to a word in a quote, where the text may be a
  * script (`sh -c 'run0>/dev/null ls'`), a `$'…'` with what its escapes give
- * (`$'su\x64o'` as `'sudo'`), and `$$` as the shell's own number, not the
- * start of a `$'…'` (`$$'x'`). Undefined when the line reads as it is written, null when a
+ * (`$'su\x64o'` as `'sudo'`), in a double-quoted script as well, a `$"…"` in a
+ * single-quoted one as the quote it is; null then when a `$'…'` holds an
+ * escape {@link ansiC} does not read, or one in a double quote is not followed
+ * to its end. A `$'…'` beside a heredoc, whose body may be text, is left as
+ * written. Undefined when the line reads as it is written, null when a
  * here-string's word is not plain text (a quote, a `$`, a backslash, a
  * backtick, a `#` first, an extended glob's `(` after it, a blank other than
  * a space or a tab) or is missing, when the line also holds a `<<`, a `${`,
@@ -2666,8 +2703,26 @@ function shellReading(
       i = end - 1;
     } else if (top === "'") {
       if (quotes && (c === "<" || c === ">")) apart();
-      out += c;
+      // In a script a `$"…"` is a quote (`sh -c 's$"u"do ls'`), and so is a
+      // `$'…'` whose quotes are written between two pieces of the script
+      // (`'s$'\''u'\''do ls'`): the `$` is left out.
+      if (!(quotes && /^\$(?:"|'\\')/.test(written.slice(i, i + 4)))) out += c;
       if (c === "'") open.pop();
+    } else if (
+      quotes &&
+      !heredoc &&
+      top === '"' &&
+      /^\\?\$'/.test(written.slice(i, i + 3))
+    ) {
+      // In a script it is a quote as well (`sh -c "$'su\x64o' ls"`), with
+      // its `$` kept from the line's shell or not: it is written out there.
+      const inner = quotedInScript(written, written.indexOf("'", i));
+      const text = inner === undefined ? null : ansiC(inner[0]);
+      if (inner === undefined || text === null) return null;
+      // What the line's shell would take is kept from it.
+      const plain = text.replaceAll("'", "'\\''").replace(/[$`"\\]/g, "\\$&");
+      out += `'${plain}'`;
+      i = inner[1] - 1;
     } else if (c === "\\") {
       out += c + (written[i + 1] ?? "");
       i += 1;
@@ -2681,10 +2736,6 @@ function shellReading(
         open.push(0);
         i += 1;
       }
-    } else if (quotes && c === "$" && written[i + 1] === "$") {
-      // A `$'…'` after it (`$$'x'`) is a plain quote.
-      out += "$$";
-      i += 1;
     } else if (
       hereStrings &&
       c === "$" &&
@@ -2714,8 +2765,10 @@ function shellReading(
       // text (`$'a\'b'` as `'a'\''b'`).
       ANSI_C.lastIndex = i + 1;
       const quoted = quotes ? ANSI_C.exec(written)?.[1] : undefined;
-      if (quoted?.includes("\\")) {
-        written = `${written.slice(0, i + 1)}'${ansiC(quoted).replaceAll("'", "'\\''")}'${written.slice(ANSI_C.lastIndex)}`;
+      const text = quoted?.includes("\\") ? ansiC(quoted) : undefined;
+      if (text === null) return null;
+      if (text !== undefined) {
+        written = `${written.slice(0, i + 1)}'${text.replaceAll("'", "'\\''")}'${written.slice(ANSI_C.lastIndex)}`;
       }
     } else if (c === "#" && /(^|[\s;&|(])$/.test(out)) {
       // Where a comment starts (`a\\ #`, `@(#|y)`) is not followed with care.
@@ -2899,84 +2952,130 @@ function unsplitScan(
   return null;
 }
 
-/** More spellings of one name than this are not read. */
+/** An `&>` whose target holds a `$( )`, a backtick or a `>( )`; in single quotes or after a backslash those are characters of its name. */
+const SUBSTITUTED_TARGET =
+  /&>[>|]?[ \t]*(?:[<>]\(|(?:'[^']*'|\\.|\$(?!\()|[^\s;&|()<>'\\`$])*(?:`|\$\())/;
+
+/** More spellings of one name than this, or braces more than this deep in it, are not read. */
 const SPELLINGS_READ = 64;
-const BRACE = /\{([^{}]*,[^{}]*)\}/;
+/** The innermost brace with a choice; a quote in it may hold a brace or a blank. */
+const BRACE =
+  /\{((?:[^{},'"]|'[^']*'|"[^"]*")*,(?:[^{}'"]|'[^']*'|"[^"]*")*)\}/;
+/** A `$( )`, which may hold one `( )`. */
+const DOLLAR_PARENS = String.raw`\$\((?:[^()]|\([^()]*\))*\)`;
+const BACKTICKS = "`[^`]*`";
+/** A `${…}`, which may hold another or a brace. */
+const PARAMETER = String.raw`\$\{(?:[^{}]|\{[^{}]*\})*\}`;
+/** A brace, with the blanks its quotes hold or a backslash keeps. */
+const BRACED = String.raw`\{(?:[^{}\s'"\\]|\\.|'[^']*'|"[^"]*")*\}`;
+const SUBSTITUTION = new RegExp(`${DOLLAR_PARENS}|${BACKTICKS}`, "g");
 
 /**
  * What a name may spell when what the shell computes in it gives nothing: a
- * `$( )` or a backtick pair that holds no other, a parameter (`s$@udo`,
- * `${x}sudo`), or else the word a `${x:-…}` falls back to, and each choice
- * of a brace (`su{,}do`), each spelling once. A name with more spellings
- * than are read has none here: it is not spelled out.
+ * `$( )` or a backtick pair, a parameter (`s$@udo`, `${x}sudo`), or else the
+ * word a `${x:-…}` falls back to, a blank for `$IFS`, and each choice of a
+ * brace (`su{,}do`), each spelling once. A name with more spellings than are
+ * read, or with braces deeper than that, has none here: it is not spelled
+ * out.
  */
 function spellings(name: string): string[] {
-  let all = [
+  let all = new Set([
     name
-      .replace(/\$\([^()]*\)|`[^`]*`/g, "")
+      .replace(SUBSTITUTION, "")
+      .replace(/\$\{IFS\}|\$IFS\b/g, " ")
       .replace(/\$\{\w+:?[-=+]([^{}]*)\}/g, "{,$1}")
-      .replace(/\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|[@*#?!$\d-])/g, ""),
-  ];
-  for (;;) {
-    const at = all.findIndex((text) => BRACE.test(text));
-    if (at === -1) return all;
-    const text = all[at] as string;
-    const brace = BRACE.exec(text) as RegExpExecArray;
-    const choices = (brace[1] as string).split(",");
-    if (all.length - 1 + choices.length > SPELLINGS_READ) return [];
-    all = [
-      ...new Set([
-        ...all.slice(0, at),
-        ...choices.map(
-          (choice) =>
-            text.slice(0, brace.index) +
+      .replace(/\$\{\w+:?[-=+]((?:[^{}]|\{[^{}]*\})*)\}/g, "{,$1}")
+      .replace(
+        /\$\{(?:[^{}]|\{[^{}]*\})*\}|\$\[[^\]]*\]|\$(?:[A-Za-z_]\w*|[@*#?!$\d-])/g,
+        "",
+      ),
+  ]);
+  for (let deep = 0; deep < SPELLINGS_READ; deep += 1) {
+    const next = new Set<string>();
+    let braced = false;
+    for (const text of all) {
+      const brace = BRACE.exec(text);
+      if (brace === null) {
+        next.add(text);
+        continue;
+      }
+      braced = true;
+      for (const choice of (brace[1] as string).split(",")) {
+        next.add(
+          text.slice(0, brace.index) +
             choice +
             text.slice(brace.index + brace[0].length),
-        ),
-        ...all.slice(at + 1),
-      ]),
-    ];
+        );
+      }
+    }
+    if (!braced) return [...all];
+    if (next.size > SPELLINGS_READ) return [];
+    all = next;
   }
+  return [];
 }
 
-/** A word of a line read as text; in the first, a `$( )` or a backtick pair that holds no other stays in the word it is glued into. */
-const WORDS_WITH_SUBSTITUTIONS = /(?:\$\([^()]*\)|`[^`]*`|[^\s;&|()<>`])+/g;
-const WORDS = /[^\s;&|()<>`]+/g;
+/**
+ * The words of a line read as text, by what stays glued in a word: a `$( )`,
+ * then a backtick pair (a name inside the other is a word each time), then
+ * neither. A `${…}` stays whole with the blanks it holds, a brace with those
+ * its quotes hold or a backslash keeps.
+ */
+const WORDS = [[DOLLAR_PARENS], [BACKTICKS], []].map(
+  (glued) =>
+    new RegExp(
+      `(?:${[...glued, PARAMETER, BRACED, "[^\\s;&|()<>`]"].join("|")})+`,
+      "g",
+    ),
+);
+const HOLDS_NO_NAME = new RegExp(
+  `${DOLLAR_PARENS}|${BACKTICKS}|${PARAMETER}|${BRACED}`,
+  "g",
+);
 
 /**
  * The line with each name that may spell a command run as another user
  * written as that command (`s$@udo ls` as `sudo ls`, `sh -c 'su{,}do ls'` as
  * `sh -c 'sudo ls'`), for the whole reading to say where the name stands.
- * Only the name after the last `/` is spelled out: what the folders before
- * it compute stays, so no path is read as another. Undefined when no name
- * spells one.
+ * A name a `$( )` or a backtick pair gives letters to is written with a
+ * parameter in its place (`sud$(echo o)` as `sud$@`) when it may come out as
+ * one. Only the name after the last `/` is spelled out: what the folders
+ * before it compute stays, so no path is read as another. Undefined when no
+ * name spells one.
  */
 function elevatorsSpelled(line: string): string | undefined {
-  const spelled = (word: string) => {
+  const spelled = (word: string, at: number, text: string) => {
     const cut =
       word
-        .replace(/\$\([^()]*\)|`[^`]*`|\$\{[^}]*\}/g, (computed) =>
-          "_".repeat(computed.length),
-        )
+        .replace(HOLDS_NO_NAME, (computed) => "_".repeat(computed.length))
         .lastIndexOf("/") + 1;
     const name = word.slice(cut);
-    const found = spellings(name).find((plain) =>
-      unquoted(plain)
-        .split(/[\s=]+/)
-        .some(elevates),
-    );
+    // A `$(` cut from its word holds more than is followed here.
+    const opens = word.endsWith("$") && text[at + word.length] === "(";
+    const computed =
+      name.replace(SUBSTITUTION, () => "$@") + (opens ? "@" : "");
+    const found =
+      spellings(name).find((plain) =>
+        unquoted(plain)
+          .split(/[\s=]+/)
+          .some(elevates),
+      ) ?? (computed !== name && mayElevate(computed) ? computed : undefined);
     return found === undefined ? word : `${word.slice(0, cut)}${found}`;
   };
-  const read = line
-    .replace(WORDS_WITH_SUBSTITUTIONS, spelled)
-    .replace(WORDS, spelled);
+  const read = WORDS.reduce(
+    (text, words) => text.replace(words, spelled),
+    line,
+  );
   return read === line ? undefined : read;
 }
 
 /**
- * The wide reading of a line whose shell may stand in any of `from`: the
- * line as it is written, then with the names that may spell a command run
- * as another user spelled out.
+ * The wide reading of a line whose shell may stand in any of the places
+ * given: the line as it is written, then with what stands in or beside a
+ * quote read as the shell reads it, then each of the two with the names
+ * that may spell a command run as another user spelled out. Each reading
+ * is added to the ones before it: none of them reads a line as less than
+ * they did.
  */
 function keptIn(
   command: string,
@@ -2986,10 +3085,18 @@ function keptIn(
 ): string | null {
   const kept = keptAsWritten(command, root, from, depth);
   if (kept !== null) return kept;
-  const spelled = elevatorsSpelled(command);
-  return spelled === undefined
-    ? null
-    : keptAsWritten(spelled, root, from, depth);
+  const quoted = shellReading(command, false, true);
+  if (quoted === null) return "an escape the line does not read";
+  const lines = quoted === undefined ? [] : [quoted];
+  for (const line of [command, ...lines]) {
+    const spelled = elevatorsSpelled(line);
+    if (spelled !== undefined) lines.push(spelled);
+  }
+  for (const line of lines) {
+    const read = keptAsWritten(line, root, from, depth);
+    if (read !== null) return read;
+  }
+  return null;
 }
 
 function keptAsWritten(
@@ -3003,29 +3110,20 @@ function keptAsWritten(
     const kept = unsplitKept(command, root, from);
     if (kept !== null) return kept;
     // The line as the shell reads it (a glued redirect, a `$'…'` name, a
-    // line continuation, then without its here-strings, then with what
-    // stands in or beside a quote) is judged by the whole reading, and may
-    // split. Each reading is added to the ones before it: none of them
-    // reads a line as less than they did.
-    const read = new Set<string>();
-    for (const [hereStrings, quotes] of [
-      [false, false],
-      [true, false],
-      [false, true],
-    ] as const) {
+    // line continuation, then without its here-strings) is judged by the
+    // whole reading, and may split.
+    for (const hereStrings of [false, true]) {
       for (const source of new Set([command, command.replace(/\\\n/g, "")])) {
         if (hereStrings && !/<(?:['"\\]*<){2}/.test(source)) continue;
-        const reading = shellReading(source, hereStrings, quotes);
+        const reading = shellReading(source, hereStrings);
         if (reading === null) {
           return "a here-string whose word the line does not read";
         }
         const shell = reading ?? (source === command ? undefined : source);
         if (shell === undefined) continue;
-        if (shellReading(shell, hereStrings, quotes) === undefined) {
-          if (read.has(shell)) continue;
-          read.add(shell);
-          const kept = keptIn(shell, root, from, depth);
-          if (kept !== null) return kept;
+        if (shellReading(shell, hereStrings) === undefined) {
+          const read = keptIn(shell, root, from, depth);
+          if (read !== null) return read;
         } else if (hereStrings) {
           // A second reading would change it again (`$$'x'`), so the line
           // without its here-strings is not certain.
@@ -3037,20 +3135,13 @@ function keptAsWritten(
     // text reading, so the line is read without it as well; one that also
     // holds a `$`, a backtick or a backslash with a blank or an operator in a
     // quote or after a backslash (`&>"$v;b"`) is not read. `>&"a;b"` is read so
-    // in bash too. A substitution in the target (`&>$(echo a)`) cuts the words
-    // apart the same way: the line is not read either, once nothing after the
-    // target has sent it to a person.
-    let substituted = false;
+    // in bash too. A substitution in the target (`&>$(echo a)`, `&> >(cat)`)
+    // cuts the words apart the same way: the line is not read either, once
+    // nothing after the target has sent it to a person.
     for (const match of command.matchAll(
       /&>[>|]?[ \t]*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;&|()<>'"\\])+)/g,
     )) {
       const target = match[1] ?? "";
-      // In single quotes or after a backslash it is a character of the name.
-      const live = target.replace(/'[^']*'|\\./g, "");
-      substituted ||=
-        live.includes("`") ||
-        (live.endsWith("$") &&
-          command[(match.index ?? 0) + match[0].length] === "(");
       if (/["'\\][^"']*[\s;&|()<>]/.test(target) && /[$`\\]/.test(target)) {
         return "an &> target the line does not read";
       }
@@ -3065,7 +3156,9 @@ function keptAsWritten(
     }
     return (
       runAfterAmpersand(command) ??
-      (substituted ? "an &> target the line does not read" : null)
+      (SUBSTITUTED_TARGET.test(withoutCatBodies(withoutHeredocBodies(command)))
+        ? "an &> target the line does not read"
+        : null)
     );
   }
   let bases = [...from];
