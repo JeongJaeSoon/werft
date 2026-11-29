@@ -963,7 +963,7 @@ describe("스킬 스위치", () => {
       const row = () => control()?.closest("[role=row]")?.textContent ?? "";
       await settle(() => row().includes("검사 중"));
       expect(row()).toContain("검사 중");
-      expect(row()).toContain("켠 뒤 첫 검사가 아직 끝나지 않았습니다.");
+      expect(row()).toContain("켠 뒤 아직 검사한 기록이 없습니다.");
 
       await settle(() => row().includes("유효"));
       expect(row()).toContain("유효");
@@ -1312,7 +1312,9 @@ describe("스킬을 켠 결과", () => {
     expect(row.textContent).toContain(
       "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
     );
-    expect(row.textContent).toContain('now names "pdf-tools"');
+    // The server's sentence tells the reader to switch it on again; the row
+    // keeps to its own words, beside a switch that may be withheld.
+    expect(row.textContent).not.toContain("switch it on again");
     expect(row.textContent).not.toContain("다른 스킬");
     expect((await toggle("pdf-tools")).getAttribute("aria-checked")).toBe(
       "false",
@@ -1346,7 +1348,7 @@ describe("스킬을 켠 결과", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰지만 이번 확인이 이 스킬을 검사하지 못했습니다. 이유는 저장소 정보의 마지막 확인에 보입니다. 쓸 수 있는 버전은 아직 없습니다.",
+        "pdf 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 다시 검사합니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(/검사가 끝나면 상태가 바뀝니다/) === null).toBe(
@@ -1400,6 +1402,8 @@ describe("스킬을 켠 결과", () => {
     expect(row.textContent).toContain(
       "업로드한 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 가진 스킬의 것입니다.",
     );
+    expect(row.textContent).not.toContain("switch it on again");
+    expect((await toggle("docx")).hasAttribute("disabled")).toBe(true);
   });
 
   test("ref를 바꾼 대화상자가 닫힐 때, 화면이 아직 다시 읽는 중이어도 대화상자를 연 단추는 초점을 받을 수 있다", async () => {
@@ -1438,6 +1442,9 @@ describe("스킬을 켠 결과", () => {
     expect(read === null).toBe(false);
     expect(opener.hasAttribute("disabled")).toBe(false);
     expect(document.activeElement?.textContent).toBe("ref 바꾸기");
+    // It does not open on the ref from before, which the page still shows.
+    await user.click(opener);
+    expect(screen.queryByRole("dialog") === null).toBe(true);
     await act(async () => {
       read?.();
     });
@@ -1454,9 +1461,21 @@ describe("스킬을 켠 결과", () => {
     const input = within(dialog).getByLabelText("ref");
     await user.clear(input);
     await user.type(input, "   ");
+    expect((input as HTMLInputElement).validity.patternMismatch).toBe(true);
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
     expect(writes(api.calls)).toEqual([]);
+    // Past the field's own check, the form still sends nothing.
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    expect(writes(api.calls)).toEqual([]);
     expect(screen.queryByRole("dialog") === null).toBe(false);
+    // A line separator around a ref is trimmed like a space, not refused.
+    fireEvent.change(input, {
+      target: { value: `v2${String.fromCharCode(0x2028)}` },
+    });
+    expect((input as HTMLInputElement).validity.patternMismatch).toBe(false);
   });
 
   test("꺼진 채 원본에서 사라진 스킬은 켤 수 없고, 버전이 사라진 스킬은 그 이유가 보인다", async () => {
@@ -1784,10 +1803,7 @@ describe("밀리거나 답이 없는 확인", () => {
   });
 
   test.each([
-    [
-      "서버 오류",
-      (): Response => apiError(500, "INTERNAL_ERROR", "It broke", true),
-    ],
+    ["서버 오류", (): Response => apiError(500, "INTERNAL_ERROR", "It broke")],
     [
       "끊긴 연결",
       (): Response => {
@@ -1884,6 +1900,10 @@ describe("밀리거나 답이 없는 확인", () => {
         if (route.startsWith("PUT")) {
           fireEvent.click(screen.getByRole("button", { name: "ref 바꾸기" }));
           await settle(() => screen.queryByRole("dialog") !== null);
+          fireEvent.change(
+            within(screen.getByRole("dialog")).getByLabelText("ref"),
+            { target: { value: "v2" } },
+          );
         }
         send();
         await settle(() => said(recorded("목록을 읽음")));
@@ -2197,6 +2217,7 @@ describe("행과 경고의 표시", () => {
     expect(row.textContent).toContain(
       "SKILL.md: Dynamic context is not accepted.",
     );
+    expect(row.textContent).not.toMatch(/외 \d+개/);
   });
 
   test("마지막 확인이 목록 한도로 거절되면 그 한도가 이 화면의 말로 보인다", async () => {

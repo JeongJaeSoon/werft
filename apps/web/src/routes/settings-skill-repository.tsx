@@ -452,10 +452,14 @@ function RepositoryInfo({
                 <Button
                   type="button"
                   variant="outline"
-                  // Not while its own change is read again: the dialog
-                  // that just closed hands the focus back to it.
                   disabled={check.isPending}
+                  // While its own change is read again it stays in the tab
+                  // order, for the dialog that just closed hands it the
+                  // focus; it does not open on a ref the page has not
+                  // read yet.
+                  aria-disabled={setRef.isPending || undefined}
                   onClick={(event) => {
+                    if (setRef.isPending) return;
                     setRefError(null);
                     setOpener(event.currentTarget);
                     setChanging(true);
@@ -558,7 +562,7 @@ function RepositoryInfo({
           <Input
             name="ref"
             required
-            pattern=".*\S.*"
+            pattern="[\s\S]*\S[\s\S]*"
             maxLength={255}
             defaultValue={repository.ref}
             autoComplete="off"

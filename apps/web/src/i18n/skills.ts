@@ -177,7 +177,7 @@ export const skillsKo = {
     "워크스페이스의 다른 스킬이 이 이름을 쓰고 있습니다.",
   "skills.repos.reason.nameShared":
     "나열된 다른 디렉터리에도 같은 이름이 있습니다. 먼저 유효해진 쪽이 이름을 가집니다.",
-  "skills.repos.reason.checking": "켠 뒤 첫 검사가 아직 끝나지 않았습니다.",
+  "skills.repos.reason.checking": "켠 뒤 아직 검사한 기록이 없습니다.",
   "skills.repos.result.blocked":
     "자동 검사가 내용을 막았습니다. 이 내용은 저장하지 않았습니다.",
   "skills.repos.result.rejected": "검사기가 스킬의 구조를 거절했습니다.",
@@ -232,7 +232,7 @@ export const skillsKo = {
   "skills.repos.switch.onChecking":
     "{name} 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
   "skills.repos.switch.onUnchecked":
-    "{name} 스킬을 켰지만 이번 확인이 이 스킬을 검사하지 못했습니다. 이유는 저장소 정보의 마지막 확인에 보입니다. 쓸 수 있는 버전은 아직 없습니다.",
+    "{name} 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 다시 검사합니다.",
   "skills.repos.switch.onConflict":
     "{name} 스킬은 워크스페이스의 다른 스킬이 먼저 이름을 가져가서 켜지 못했습니다.",
   "skills.repos.switch.off":
@@ -675,7 +675,7 @@ export const skillsEn = {
   "skills.repos.reason.nameShared":
     "Another listed directory reads the same name. The first to become active takes the name.",
   "skills.repos.reason.checking":
-    "The first check since it was switched on has not ended yet.",
+    "No check has been recorded since it was switched on.",
   "skills.repos.result.blocked":
     "The automatic check blocked the content. None of it was stored.",
   "skills.repos.result.rejected": "The checker refused the skill's structure.",
@@ -731,7 +731,7 @@ export const skillsEn = {
   "skills.repos.switch.onChecking":
     "{name} is switched on. Its status changes when the check ends.",
   "skills.repos.switch.onUnchecked":
-    "{name} is switched on, but this check did not get to it. Last check, under the repository's information, shows why. It has no version to use yet.",
+    "{name} is switched on. The check that ran with it did not get to this skill. Check now runs it again.",
   "skills.repos.switch.onConflict":
     "{name} could not be switched on: another skill of the workspace took the name first.",
   "skills.repos.switch.off":
@@ -1175,7 +1175,7 @@ export const skillsJa = {
   "skills.repos.reason.nameShared":
     "一覧にある別のディレクトリにも同じ名前があります。先に有効になった側が名前を持ちます。",
   "skills.repos.reason.checking":
-    "オンにしてから最初の検査がまだ終わっていません。",
+    "オンにしてから、まだ検査の記録がありません。",
   "skills.repos.result.blocked":
     "自動検査が内容を止めました。この内容は保存していません。",
   "skills.repos.result.rejected": "検査がスキルの構造を拒否しました。",
@@ -1231,7 +1231,7 @@ export const skillsJa = {
   "skills.repos.switch.onChecking":
     "{name} スキルをオンにしました。検査が終わると状態が変わります。",
   "skills.repos.switch.onUnchecked":
-    "{name} スキルをオンにしましたが、今回の確認ではこのスキルを検査できませんでした。理由はリポジトリ情報の「最後の確認」に表示されます。使えるバージョンはまだありません。",
+    "{name} スキルをオンにしました。オンにしたときの確認は、このスキルまで検査できませんでした。「今すぐ確認」を押すと、もう一度検査します。",
   "skills.repos.switch.onConflict":
     "{name} スキルは、ワークスペースの別のスキルが先に名前を取ったため、オンにできませんでした。",
   "skills.repos.switch.off":

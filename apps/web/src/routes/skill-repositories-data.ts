@@ -184,6 +184,10 @@ export const gateRuleText = (t: Translate, rule: string) => {
   return label ? t(label) : rule;
 };
 
+// Issues whose server sentence tells the reader what to do: this screen's
+// own sentence stands alone, for the switch beside it may be withheld.
+const WORDED: ReadonlySet<string> = new Set(["name_changed"]);
+
 const PATHS_SHOWN = 3;
 const ISSUES_SHOWN = 5;
 
@@ -239,7 +243,7 @@ export function issueReasons(
     const reason =
       label === null
         ? { text: detail, details: [] }
-        : { text: t(label), details: [detail] };
+        : { text: t(label), details: WORDED.has(issue.code) ? [] : [detail] };
     // A code without words here shows each of its sentences on its own.
     if (label !== null) byCode.set(issue.code, reason);
     reasons.push(reason);
