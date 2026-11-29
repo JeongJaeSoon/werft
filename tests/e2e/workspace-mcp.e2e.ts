@@ -276,14 +276,10 @@ const count = (text: string) => text.match(ISSUED)?.length ?? 0;
 const REPORTING = ["api", "egress-proxy", "scheduler", "reconciler", "slack"];
 
 /**
- * Waits until every address of every reporting container this stack runs
- * is in one live report of its own component (not stopped, under 45
- * seconds old), as the API asks before it opens anything private: until
- * then a discover answers 503. The egress proxy is often up before the API
- * and reports only after it is. A report from before the container started
- * is another process's, at the same addresses or not, and does not count.
+ * This stack's running reporting containers as Docker sees them now: the
+ * service, when the container started, and every address it has.
  */
-async function firstAddressReports(): Promise<void> {
+async function reportingContainers() {
   const ids = (
     await docker([
       "ps",
@@ -295,7 +291,8 @@ async function firstAddressReports(): Promise<void> {
     .split("\n")
     .map((line) => line.trim())
     .filter((id) => id !== "");
-  const containers = (
+  if (ids.length === 0) return [];
+  return (
     await docker([
       "inspect",
       "--format",
@@ -312,17 +309,36 @@ async function firstAddressReports(): Promise<void> {
       started: Date.parse((startedAt ?? "").replace(/(\.\d{3})\d*/, "$1")),
       addresses: addresses.filter((address) => address !== ""),
     }));
-  for (const container of containers) {
-    expect(container.addresses.length).toBeGreaterThan(0);
-    expect(Number.isFinite(container.started)).toBe(true);
-  }
-  const services = containers.map((container) => container.service).join(", ");
-  expect(services).toContain("egress-proxy");
+}
+
+/**
+ * Waits until every address of every reporting container this stack runs
+ * is in one live report of its own component (not stopped, under 45
+ * seconds old), as the API asks before it opens anything private: until
+ * then a discover answers 503. The egress proxy is often up before the API
+ * and reports only after it is. A report from before the container started
+ * is another process's, at the same addresses or not, and does not count.
+ */
+async function firstAddressReports(): Promise<void> {
   const since = Date.now();
-  await poll(
-    `first address reports of ${services}`,
+  const services = await poll(
+    "a live address report of every reporting container, the egress proxy's among them",
     60_000,
     async () => {
+      // Read again on every try: a container replaced meanwhile is waited
+      // for as the one running now.
+      const containers = await reportingContainers().catch(() => null);
+      if (
+        containers === null ||
+        !containers.some((container) => container.service === "egress-proxy") ||
+        containers.some(
+          (container) =>
+            container.addresses.length === 0 ||
+            !Number.isFinite(container.started),
+        )
+      ) {
+        return null;
+      }
       const live = (
         await sql(
           "select array_to_string(addresses, ',') || ' ' || component || ' ' || floor(extract(epoch from reported_at) * 1000) from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
@@ -343,7 +359,7 @@ async function firstAddressReports(): Promise<void> {
             container.addresses.every((address) => row.addresses.has(address)),
         ),
       )
-        ? true
+        ? containers.map((container) => container.service).join(", ")
         : null;
     },
     100,
