@@ -2512,9 +2512,11 @@ function literalOf(word: string, written: string): string | undefined {
  * `git -c …`). Undefined when the line reads as it is written, null when a
  * here-string's word is not plain text (a quote, a `$`, a backslash, a
  * backtick, a `#` first, an extended glob's `(` after it, a blank other than
- * a space or a tab) or is missing, when the line also holds a `<<` or the
- * word `case` (quoted or not), when a `$'…'` holds an escape or a quote is
- * left open, and where the next word starts is not certain.
+ * a space or a tab) or is missing, when the line also holds a `<<`, a `${`,
+ * a `<<<` cut by quotes or backslashes, the word `case` (quoted or not) or
+ * a blank other than a space, a tab or a line break, when a number before it
+ * is a redirect's target (`2>&1<<<x`), when a `$'…'` holds an escape or a
+ * quote is left open, and where the next word starts is not certain.
  */
 function shellReading(
   line: string,
@@ -2528,7 +2530,15 @@ function shellReading(
   // so a here-string beside a `<<` of any delimiter (`<<.END`), a `${` or a
   // `case` is not read.
   if (hereStrings && /(?<!<)<<(?!<)|\$\{/.test(line)) return null;
+  // A `<<<` put together from quoted or escaped pieces (`'git<'"<<"'x'`) is
+  // one in a script's text that this does not take out.
+  if (hereStrings && /<['"\\]+<['"\\]*<|<['"\\]*<['"\\]+</.test(line)) {
+    return null;
+  }
   if (hereStrings && /(?<![\w-])case(?![\w-])/.test(line)) return null;
+  // The shell splits words on a space, a tab and a line break only; another
+  // blank (`true\v#`) is read here as one, as where a comment starts.
+  if (hereStrings && /[^\S \t\n]/.test(line)) return null;
   const heredoc = !hereStrings && /<<-?\s*['"\\]?\w/.test(line);
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i] as string;
@@ -2539,6 +2549,8 @@ function shellReading(
       const word = /[^\s;&|()<>`]*$/.exec(out.slice(-256))?.[0] ?? "";
       if (word.length === 256) return null;
       if (/^(\d+|\{\w+\})$/.test(word)) {
+        // After a `>`, a `<` or an `&` it is a redirect's target (`2>&1<<<x`).
+        if (/[<>&]$/.test(out.slice(0, out.length - word.length))) return null;
         out = out.slice(0, out.length - word.length);
       }
       // The shell ends the word only at a space, a tab, a line break or an
@@ -2675,12 +2687,13 @@ function runAfterAmpersand(command: string): string | null {
       target === "" ||
       /['"\\$`]/.test(target) ||
       rest.startsWith("(") ||
-      /['"\\$`]/.test(until);
+      /['"\\$`]/.test(rest.slice(0, until.length + 1));
     if (
       (unsure ? rest : until)
         .split(/[\s;&|()<>`]+/)
-        .map(unquoted)
-        .some(mentionsTool)
+        .flatMap((word) => [word, unquoted(word)])
+        // An option glued to its value (`env -Ssudo`) is looked past.
+        .some((word) => mentionsTool(word) || mentionsTool(word.slice(2)))
     ) {
       return "a command sh runs after &>";
     }
@@ -2782,7 +2795,7 @@ function keptIn(
     // whole reading, and may split.
     for (const hereStrings of [false, true]) {
       for (const source of new Set([command, command.replace(/\\\n/g, "")])) {
-        if (hereStrings && !source.includes("<<<")) continue;
+        if (hereStrings && !/<(?:['"\\]*<){2}/.test(source)) continue;
         const reading = shellReading(source, hereStrings);
         if (reading === null) {
           return "a here-string whose word the line does not read";
@@ -2798,6 +2811,16 @@ function keptIn(
           return "a here-string whose word the line does not read";
         }
       }
+    }
+    // A quoted `&>` target (`&>"a;b"`) cuts the words around it apart in the
+    // text reading, so the line is read without it as well.
+    const bare = command.replace(
+      /&>[>|]?[ \t]*(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*(?:"[^"$`\\]*"|'[^']*')(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*/g,
+      " ",
+    );
+    if (bare !== command) {
+      const read = keptIn(bare, root, from, depth);
+      if (read !== null) return read;
     }
     return runAfterAmpersand(command);
   }

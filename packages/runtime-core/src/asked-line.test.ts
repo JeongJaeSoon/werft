@@ -1913,6 +1913,93 @@ const WIDE: [string, string, string | null][] = [
     "a command sh runs after &>",
   ],
   [
+    "egrep behind a quoted &> target",
+    'egrep &>"notes/a;b" -r x',
+    "a search of a tree the line",
+  ],
+  [
+    "egrep behind a single-quoted &> target",
+    "egrep &>'notes/a;b' -r x",
+    "a search of a tree the line",
+  ],
+  [
+    "egrep behind a quoted &> target glued to text",
+    'egrep &>"a;b"c -r x',
+    "a search of a tree the line",
+  ],
+  [
+    "egrep behind a quoted &> target and a here-string",
+    'egrep &>"notes/a;b" <<<x -r x',
+    "a search of a tree the line",
+  ],
+  [
+    "a here-string put together from quoted pieces",
+    "bash -c 'git<'\"<<\"'x status' | cat",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string put together from escaped pieces",
+    "bash -c 'git'\\<\\<\\<x' status' | cat",
+    "a here-string whose word",
+  ],
+  ["git log to a quoted &> target", 'git log &>"x y"', null],
+  ["quoted < signs", "echo '<' '<' '<'", null],
+  [
+    "a here-string after a 2>&1 target",
+    "$'git' 2>&1<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after a >3 target",
+    "$'git'>3<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "env behind a here-string after a 2>&1 target",
+    "$'env' 2>&1<<<x -S'sudo ls'",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after a vertical tab and #",
+    "true\u000b#; git<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after a carriage return and #",
+    "true\r#; git<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after an ideographic space and #",
+    "true\u{3000}#; egrep <<<x -r x",
+    "a here-string whose word",
+  ],
+  [
+    "sudo in env -S after &>",
+    "ls &>/dev/null env -S'sudo ls'",
+    "a command sh runs after &>",
+  ],
+  [
+    "sudo glued to env -S after &>",
+    "ls &>/dev/null env -Ssudo ls",
+    "a command sh runs after &>",
+  ],
+  [
+    "git glued to env -S after &>",
+    "ls &>/dev/null env -Sgit\\ log",
+    "a command sh runs after &>",
+  ],
+  [
+    "sudo in env -vS after &>",
+    "ls &>/dev/null env -vS'sudo ls'",
+    "a command sh runs after &>",
+  ],
+  [
+    "git after a backtick past &>",
+    "ls &>/dev/null echo `x` git status",
+    "a command sh runs after &>",
+  ],
+  [
     "git in a later command after &>",
     'ls &>/dev/null; echo "done"; git status',
     null,
