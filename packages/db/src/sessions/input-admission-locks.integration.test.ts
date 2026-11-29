@@ -7,6 +7,7 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import { createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
@@ -21,7 +22,6 @@ import {
   slackStart,
   slackTask,
 } from "../testing/slack-acceptance.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

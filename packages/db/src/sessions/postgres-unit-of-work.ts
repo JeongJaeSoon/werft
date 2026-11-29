@@ -59,8 +59,6 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
-  StoredSourceSet,
-  TurnInputTopic,
   UsageDecision,
 } from "@werft-ai/platform";
 import {
@@ -145,9 +143,6 @@ import {
 import {
   directSourceDeletedAt,
   firstTurnDeletedAt,
-  lockedDeletedSource,
-  newTurnSources,
-  takeSlackTurnInput,
   titleDeletedAt,
 } from "../conversations/index.ts";
 import {
@@ -185,17 +180,18 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
-import {
-  channelEmergencyStopped,
-  emergencyStopHolds,
-} from "../surface/emergency-stop-hold.ts";
-import { m1GateOpenForWrite } from "../surface/m1-judgments.ts";
 import { contextGapAttention } from "./context-gap.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
+import {
+  type InputFrom,
+  type SessionInputParticipation,
+  type StartFrom,
+  type TurnSources,
+  withoutSurface,
+} from "./input-participation.ts";
 import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -394,8 +390,8 @@ async function insertQueuedTurn(
     requesterKind?: string | null;
     requesterId?: string | null;
     requesterAuth?: RequesterAuth | null;
-    /** The sources the caller already judged; read here when left out. */
-    sources?: StoredSourceSet | null;
+    /** What the turn is stored with of where its input came from. */
+    sources: TurnSources;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
   },
@@ -429,13 +425,7 @@ async function insertQueuedTurn(
             prependedTurn: input.continues,
             prependSkipReason: "continuation" as const,
           }),
-      sources:
-        input.sources !== undefined
-          ? input.sources
-          : await newTurnSources(tx, {
-              sessionId: input.sessionId,
-              slackMessage: input.slackMessage,
-            }),
+      sources: input.sources,
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert turn");
@@ -444,62 +434,6 @@ async function insertQueuedTurn(
     turnId: turn.id,
     payload: { message: input.message },
   });
-}
-
-/** Takes a Slack turn's message as its topic's input, beside the turn. */
-async function takeSlackInput(
-  tx: Database,
-  input: {
-    workspaceId: string | null | undefined;
-    releaseId: string | null;
-    sessionId: string;
-    sequence: number;
-    slackMessage: SlackMessageRef | undefined;
-    slackInput: TurnInputTopic | undefined;
-  },
-): Promise<void> {
-  if (input.slackInput === undefined || input.slackMessage === undefined) {
-    return;
-  }
-  const agentId =
-    input.releaseId === null ? null : await agentOfRelease(tx, input.releaseId);
-  if (!input.workspaceId || agentId === null) {
-    throw new Error("a Slack input needs its session's workspace and agent");
-  }
-  // M1's judgment is asked for only past the whole gate, in the turn's own
-  // transaction under the agent's lock (a1/J5).
-  const judgment =
-    input.slackInput.judgment !== undefined &&
-    (await m1GateOpenForWrite(tx, {
-      workspaceId: input.workspaceId,
-      agentId,
-      teamId: input.slackMessage.team_id,
-      channelId: input.slackMessage.channel_id,
-    }))
-      ? input.slackInput.judgment
-      : undefined;
-  await takeSlackTurnInput(
-    tx,
-    {
-      workspaceId: input.workspaceId,
-      agentId,
-      teamId: input.slackMessage.team_id,
-    },
-    {
-      topicId: input.slackInput.topicId,
-      channelId: input.slackMessage.channel_id,
-      ts: input.slackMessage.ts,
-      turn: { sessionId: input.sessionId, sequence: input.sequence },
-      engagement: input.slackInput.engagement,
-      ...(judgment === undefined ? {} : { judgment }),
-      ...(input.slackInput.carried === undefined
-        ? {}
-        : { carried: input.slackInput.carried }),
-      ...(input.slackInput.ownInboundEventId === undefined
-        ? {}
-        : { ownInboundEventId: input.slackInput.ownInboundEventId }),
-    },
-  );
 }
 
 /**
@@ -540,8 +474,14 @@ export async function lockedNotRunnable(
   return judged?.ownerless ? "agent_ownerless" : null;
 }
 
+/**
+ * The acceptance of a session's input. `participation` is the part the
+ * surface an input came from has in it; left out, no surface takes part and
+ * an input that brings anything from one is not accepted (withoutSurface).
+ */
 export function createPostgresSessionUnitOfWork(
   db: Database,
+  participation: SessionInputParticipation = withoutSurface,
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -746,39 +686,22 @@ export function createPostgresSessionUnitOfWork(
             receiptId,
           };
         }
-        // A Slack message deleted before its session was made makes none,
-        // nor, for a task, any message its conversation turn read.
-        if (
-          input.slackMessage !== undefined &&
-          workspaceId &&
-          (await lockedDeletedSource(tx, {
-            workspaceId,
-            sessionId: null,
-            throughTurn: null,
-            sources: input.task?.sources ?? {
-              direct: [
-                {
-                  team_id: input.slackMessage.team_id,
-                  channel_id: input.slackMessage.channel_id,
-                  ts: input.slackMessage.ts,
-                },
-              ],
-              inherited: [],
-            },
-          })) !== null
-        ) {
+        // What the input's surface refuses it for. Last of the acceptance's
+        // locks, so none is taken after the surface's.
+        const from: StartFrom = {
+          slackMessage: input.slackMessage,
+          slackInput: input.slackInput,
+          taskSources: input.task?.sources,
+        };
+        const surfaceRefusal = await participation.startRefused(tx, {
+          workspaceId,
+          releaseId: input.agentReleaseId,
+          from,
+        });
+        if (surfaceRefusal === "source_deleted") {
           return { outcome: "source_deleted" };
         }
-        // Last of its locks, so none is taken after the binding's.
-        if (
-          input.slackMessage !== undefined &&
-          input.agentReleaseId !== undefined &&
-          (await channelEmergencyStopped(tx, {
-            releaseId: input.agentReleaseId,
-            teamId: input.slackMessage.team_id,
-            channelId: input.slackMessage.channel_id,
-          }))
-        ) {
+        if (surfaceRefusal === "emergency_stopped") {
           return { outcome: "emergency_stopped" };
         }
         const refused = await admitInput(tx, {
@@ -882,22 +805,22 @@ export function createPostgresSessionUnitOfWork(
           ...usageRecord(usage, requester),
           requesterAuth: requesterAuthOf(actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
-          // A task's first input carries what its conversation turn read.
-          ...(input.task === undefined ? {} : { sources: input.task.sources }),
+          sources: await participation.startSources(tx, { sessionId, from }),
         });
-        await takeSlackInput(tx, {
+        await participation.takeInput(tx, {
           workspaceId: actor?.workspaceId,
-          releaseId: input.agentReleaseId,
+          agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sessionId,
           sequence: 1,
-          slackMessage: input.slackMessage,
-          slackInput: input.slackInput,
+          from,
         });
         if (input.task !== undefined) {
           await writeTaskRequest(tx, {
             sessionId,
-            agentReleaseId: input.agentReleaseId,
-            slackMessage: input.slackMessage,
+            inputId: await participation.taskInput(tx, {
+              releaseId: input.agentReleaseId,
+              from,
+            }),
             text: input.task.requestText,
           });
         }
@@ -985,16 +908,15 @@ export function createPostgresSessionUnitOfWork(
               ),
             );
         }
-        // A turn that ended other than handed hands nothing on (v1-b/E4).
-        if (
-          input.conversationTurnId !== undefined &&
-          rowsOf<{ ended: boolean }>(
-            await tx.execute(sql`
-              SELECT task_effect IS NOT NULL AND task_effect <> 'routed' AS ended
-              FROM conversation_turns
-              WHERE id = ${input.conversationTurnId}::uuid`),
-          )[0]?.ended === true
-        ) {
+        const from: InputFrom = {
+          slackMessage: input.slackMessage,
+          slackInput: input.slackInput,
+          carriedSources: input.carriedSources,
+          conversationTurnId: input.conversationTurnId,
+        };
+        // What handed the input on may have ended otherwise since: it then
+        // hands nothing on.
+        if (await participation.handedOnEnded(tx, from)) {
           return { outcome: "conflict" };
         }
         const platform = input.platform;
@@ -1003,25 +925,10 @@ export function createPostgresSessionUnitOfWork(
             ? await lockRequester(tx, input.principal, "sessions:write")
             : NO_REQUESTER;
         if (!requester) return { outcome: "actor_inactive" };
-        // The M1 gate reads the channel's bindings with the session held; an
-        // emergency stop takes those bindings before the session, so they
-        // are taken here first, in the stop's order, and the two never wait
-        // on each other in a cycle.
-        if (
-          input.slackInput?.judgment !== undefined &&
-          input.slackMessage !== undefined
-        ) {
-          await tx.execute(sql`
-            SELECT 1 FROM surface_bindings b
-            WHERE b.agent_id = (
-                SELECT r.agent_id FROM sessions s
-                JOIN agent_releases r ON r.id = s.agent_release_id
-                WHERE s.id = ${sessionId}::uuid)
-              AND b.surface = 'slack'
-              AND b.external_surface_id = ${input.slackMessage.channel_id}
-            ORDER BY b.id
-            FOR SHARE OF b`);
-        }
+        // The locks the input's surface takes before the session's row, so
+        // that it and whoever takes them in that order never wait on each
+        // other in a cycle.
+        await participation.lockBeforeSession(tx, { sessionId, from });
         // The session row lock serializes every append to one session, so
         // max(sequence)+1 below cannot be handed out twice or leave a gap.
         const [session] = await tx
@@ -1160,9 +1067,9 @@ export function createPostgresSessionUnitOfWork(
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
         }
-        // An admin stopped the agent in the session's channel: nothing goes
-        // in, a continuation included, until the channel is on again.
-        if (await emergencyStopHolds(tx, sessionId)) {
+        // The session's surface holds it stopped: nothing goes in, a
+        // continuation included, until it lets go.
+        if (await participation.sessionHeld(tx, sessionId)) {
           return { outcome: "emergency_stopped" };
         }
         if (session.admissionState !== "active") {
@@ -1246,27 +1153,15 @@ export function createPostgresSessionUnitOfWork(
           if (later) return { outcome: "superseded" };
         }
         const message = lost?.message ?? input.message;
-        // The turn would carry a source Slack deleted: its own message, one
-        // an earlier turn of the session came from, or one the conversation
-        // turn that handed it on read.
-        const sources = await newTurnSources(tx, {
+        // The sources the turn would carry, its own and those of the turns
+        // before it; one of them gone refuses it.
+        const carried = await participation.inputSources(tx, {
+          workspaceId: session.workspaceId,
           sessionId,
-          slackMessage:
-            platform === undefined ? (input.slackMessage ?? null) : null,
-          carried:
-            platform === undefined ? (input.carriedSources ?? null) : null,
+          from: platform === undefined ? from : null,
         });
-        if (
-          session.workspaceId !== null &&
-          (await lockedDeletedSource(tx, {
-            workspaceId: session.workspaceId,
-            sessionId,
-            sources,
-            throughTurn: null,
-          })) !== null
-        ) {
-          return { outcome: "source_deleted" };
-        }
+        if (carried.deleted) return { outcome: "source_deleted" };
+        const sources = carried.sources;
         const refused = await admitInput(tx, {
           sessionId,
           message,
@@ -1312,13 +1207,14 @@ export function createPostgresSessionUnitOfWork(
               }),
         });
         if (platform === undefined) {
-          await takeSlackInput(tx, {
+          const releaseId = session.agentReleaseId;
+          await participation.takeInput(tx, {
             workspaceId: session.workspaceId,
-            releaseId: session.agentReleaseId,
+            agentOf: async () =>
+              releaseId === null ? null : agentOfRelease(tx, releaseId),
             sessionId,
             sequence,
-            slackMessage: input.slackMessage,
-            slackInput: input.slackInput,
+            from,
           });
         }
         await tx

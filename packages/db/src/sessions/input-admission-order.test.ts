@@ -13,6 +13,13 @@ import type {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  APPEND_MESSAGE,
+  CREATE_SESSION,
+  conversationTurnInputScope,
+  createPostgresSessionUnitOfWork,
+  SESSIONS_RESOURCE,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions, surfaceBindings } from "../schema.ts";
@@ -33,13 +40,6 @@ import {
   slackTask,
   THIRD_TS,
 } from "../testing/slack-acceptance.ts";
-import {
-  APPEND_MESSAGE,
-  CREATE_SESSION,
-  conversationTurnInputScope,
-  createPostgresSessionUnitOfWork,
-  SESSIONS_RESOURCE,
-} from "./postgres-unit-of-work.ts";
 
 // What the acceptance of a session's input holds to today, for an input that
 // came from Slack: the order its refusals come in, that these refusals leave
