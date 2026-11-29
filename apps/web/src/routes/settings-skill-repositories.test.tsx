@@ -802,7 +802,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("web-artifacts-builder"));
     expect(
       await screen.findByText(
-        "web-artifacts-builder 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채이고, 다음 확인 때 다시 검사합니다.",
+        "web-artifacts-builder 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
       ),
     ).toBeDefined();
     const row = await rowOf("web-artifacts-builder");
@@ -1094,6 +1094,11 @@ describe("저장소 확인과 ref", () => {
       ["PUT", `${ONE}/ref`, { ref: "gone" }],
       ["PUT", `${ONE}/ref`, { ref: "v2" }],
     ]);
+    // The dialog closes while the page still reads the change; the button
+    // that opened it takes the focus back all the same.
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("ref 바꾸기"),
+    );
   });
 });
 
@@ -1305,13 +1310,153 @@ describe("스킬을 켠 결과", () => {
     ).toBeDefined();
     const row = await rowOf("pdf-tools");
     expect(row.textContent).toContain(
-      "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 지금 보이는 이름으로 다시 켭니다.",
+      "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
     );
     expect(row.textContent).toContain('now names "pdf-tools"');
     expect(row.textContent).not.toContain("다른 스킬");
     expect((await toggle("pdf-tools")).getAttribute("aria-checked")).toBe(
       "false",
     );
+  });
+
+  test("켜는 확인이 저장소를 읽지 못해 스킬을 검사하지 못했으면, 검사가 끝나기를 기다리라고 하지 않고 그렇게 말한다", async () => {
+    const unread: Partial<SkillRepositoryView> = {
+      last_sync: {
+        at: AT,
+        trigger: { kind: "enable", user_id: USER_ID },
+        commit: null,
+        result: "github_unavailable",
+        issues: [],
+      },
+    };
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills, unread)),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [skill(1, "pdf", { status: "checking", enabled: true })];
+        return json(200, {
+          ...detail(skills, unread),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰지만 이번 확인이 이 스킬을 검사하지 못했습니다. 이유는 저장소 정보의 마지막 확인에 보입니다. 쓸 수 있는 버전은 아직 없습니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(/검사가 끝나면 상태가 바뀝니다/) === null).toBe(
+      true,
+    );
+  });
+
+  test("바뀐 이름을 다른 스킬이 쓰고 있어도, 꺼진 까닭은 이름이 바뀐 것이라고 말한다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [
+          skill(1, "pdf", {
+            name: "docx",
+            status: "conflict",
+            name_owner: "upload",
+            last_check: check({
+              result: "rejected",
+              version_id: null,
+              issues: [
+                {
+                  path: "SKILL.md",
+                  code: "name_changed",
+                  message:
+                    'It was switched on as "pdf" and now names "docx"; switch it on again under that name.',
+                },
+              ],
+            }),
+          }),
+        ];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "docx 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
+      ),
+    ).toBeDefined();
+    const row = await rowOf("docx");
+    expect(row.textContent).toContain(
+      "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
+    );
+    expect(row.textContent).toContain(
+      "업로드한 스킬이 이 이름을 쓰고 있습니다. 이름은 먼저 가진 스킬의 것입니다.",
+    );
+  });
+
+  test("ref를 바꾼 대화상자가 닫힐 때, 화면이 아직 다시 읽는 중이어도 대화상자를 연 단추는 초점을 받을 수 있다", async () => {
+    let read: (() => void) | null = null;
+    let changed = false;
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: async () => {
+        // The read after the change answers only when the test lets it.
+        if (changed)
+          await new Promise<void>((resolve) => {
+            read = resolve;
+          });
+        return json(200, detail(ANTHROPIC, { ref: changed ? "v2" : "main" }));
+      },
+      [`PUT ${ONE}/ref`]: () => {
+        changed = true;
+        return json(200, {
+          ...detail(ANTHROPIC, { ref: "v2" }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    const opener = await screen.findByRole("button", { name: "ref 바꾸기" });
+    await user.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(dialog).getByLabelText("ref");
+    await user.clear(input);
+    await user.type(input, "v2");
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    expect(read === null).toBe(false);
+    expect(opener.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement?.textContent).toBe("ref 바꾸기");
+    await act(async () => {
+      read?.();
+    });
+  });
+
+  test("빈칸만 적은 ref는 보내지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail()),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(dialog).getByLabelText("ref");
+    await user.clear(input);
+    await user.type(input, "   ");
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    expect(writes(api.calls)).toEqual([]);
+    expect(screen.queryByRole("dialog") === null).toBe(false);
   });
 
   test("꺼진 채 원본에서 사라진 스킬은 켤 수 없고, 버전이 사라진 스킬은 그 이유가 보인다", async () => {
@@ -1466,7 +1611,7 @@ describe("밀리거나 답이 없는 확인", () => {
     `마지막 확인이 새로 기록됐습니다. 결과: ${result}`;
   const QUEUED = "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.";
   const UNANSWERED =
-    "서버가 요청에 답하지 못했습니다. 요청이 적용됐을 수 있고, 시작된 확인은 계속될 수 있습니다. 화면이 잠시 다시 읽으니, 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.";
+    "요청이 끝까지 처리됐는지 알 수 없습니다. 적용됐을 수 있으니, 화면에 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.";
   const STOPPED =
     "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.";
   const checkNow = () => screen.queryByRole("button", { name: "지금 확인" });
@@ -1638,6 +1783,186 @@ describe("밀리거나 답이 없는 확인", () => {
     });
   });
 
+  test.each([
+    [
+      "서버 오류",
+      (): Response => apiError(500, "INTERNAL_ERROR", "It broke", true),
+    ],
+    [
+      "끊긴 연결",
+      (): Response => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+  ])(
+    "끝까지 처리됐는지 모르는 확인(%s)도 그렇게 말하고 다시 읽는다",
+    async (_name, failure) => {
+      let reads: number | null = null;
+      await polling(async (settle) => {
+        renderAt(PAGE, {
+          ...asOwner,
+          [`GET ${ONE}`]: () => {
+            if (reads !== null) reads++;
+            return json(
+              200,
+              reads !== null && reads >= 3
+                ? listed(1, "listed")
+                : listed(0, "listed"),
+            );
+          },
+          [`POST ${ONE}/check`]: () => {
+            reads = 0;
+            return failure();
+          },
+        });
+        await settle(() => checkNow() !== null);
+        fireEvent.click(checkNow() as HTMLElement);
+        await settle(() => said(UNANSWERED));
+        expect(said(UNANSWERED)).toBe(true);
+        await settle(() => said(recorded("목록을 읽음")));
+        expect(said(recorded("목록을 읽음"))).toBe(true);
+      });
+    },
+  );
+
+  test.each([
+    [
+      "넘겨받은 확인",
+      `POST ${ONE}/check`,
+      () => json(200, { ...listed(0, "listed"), outcome: "lease_lost" }),
+      () => fireEvent.click(checkNow() as HTMLElement),
+    ],
+    [
+      "ref 변경 뒤 밀린 확인",
+      `PUT ${ONE}/ref`,
+      () =>
+        json(200, {
+          ...listed(0, "listed"),
+          receipt_id: RECEIPT_ID,
+          check: "queued",
+        }),
+      () =>
+        fireEvent.click(
+          within(screen.getByRole("dialog")).getByRole("button", {
+            name: "바꾸기",
+          }),
+        ),
+    ],
+    [
+      "답이 없는 ref 변경",
+      `PUT ${ONE}/ref`,
+      () => apiError(503, "BACKEND_UNAVAILABLE", "Ran out of time", true),
+      () =>
+        fireEvent.click(
+          within(screen.getByRole("dialog")).getByRole("button", {
+            name: "바꾸기",
+          }),
+        ),
+    ],
+  ] as const)(
+    "%s 뒤에도 다시 읽어 새로 기록된 확인을 말한다",
+    async (_name, route, answer, send) => {
+      let reads: number | null = null;
+      await polling(async (settle) => {
+        renderAt(PAGE, {
+          ...asOwner,
+          [`GET ${ONE}`]: () => {
+            if (reads !== null) reads++;
+            return json(
+              200,
+              reads !== null && reads >= 3
+                ? listed(1, "listed")
+                : listed(0, "listed"),
+            );
+          },
+          [route]: () => {
+            reads = 0;
+            return answer();
+          },
+        });
+        await settle(() => checkNow() !== null);
+        if (route.startsWith("PUT")) {
+          fireEvent.click(screen.getByRole("button", { name: "ref 바꾸기" }));
+          await settle(() => screen.queryByRole("dialog") !== null);
+        }
+        send();
+        await settle(() => said(recorded("목록을 읽음")));
+        expect(said(recorded("목록을 읽음"))).toBe(true);
+      });
+    },
+  );
+
+  test("밀린 확인을 기다리는 사이 다시 누른 확인이 끝났다고 답해도, 밀린 확인은 계속 기다린다", async () => {
+    let asked = 0;
+    let reads: number | null = null;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          if (reads !== null) reads++;
+          return json(
+            200,
+            reads !== null && reads >= 3
+              ? listed(1, "github_unavailable")
+              : listed(0, "listed"),
+          );
+        },
+        [`POST ${ONE}/check`]: () => {
+          if (++asked === 2) reads = 0;
+          return json(200, {
+            ...listed(0, "listed"),
+            outcome: asked === 1 ? "queued" : "checked",
+          });
+        },
+      });
+      await settle(() => checkNow() !== null);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => said(QUEUED));
+      await settle(() => checkNow()?.hasAttribute("disabled") === false);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => said("확인이 끝났습니다. 결과: 목록을 읽음"));
+      expect(said("확인이 끝났습니다. 결과: 목록을 읽음")).toBe(true);
+      await settle(() => said(recorded("GitHub를 읽지 못함")));
+      expect(said(recorded("GitHub를 읽지 못함"))).toBe(true);
+    });
+  });
+
+  test("앞선 확인의 기록을 본 뒤 다시 누른 확인에 답이 없고 아무것도 기록되지 않으면, 그 끝을 보지 못했다고 말한다", async () => {
+    let asked = 0;
+    let reads: number | null = null;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          if (reads !== null) reads++;
+          return json(
+            200,
+            reads !== null && reads >= 2
+              ? listed(1, "listed")
+              : listed(0, "listed"),
+          );
+        },
+        [`POST ${ONE}/check`]: () => {
+          if (++asked === 1) {
+            reads = 0;
+            return json(200, { ...listed(0, "listed"), outcome: "queued" });
+          }
+          return apiError(503, "BACKEND_UNAVAILABLE", "Ran out of time", true);
+        },
+      });
+      await settle(() => checkNow() !== null);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => said(recorded("목록을 읽음")));
+      expect(said(recorded("목록을 읽음"))).toBe(true);
+      await settle(() => checkNow()?.hasAttribute("disabled") === false);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => said(UNANSWERED));
+      expect(said(UNANSWERED)).toBe(true);
+      await settle(() => said(STOPPED), 1_000);
+      expect(said(STOPPED)).toBe(true);
+    });
+  });
+
   test("기다리는 시간이 지나도 검사가 끝나지 않으면 그렇게 말하고 다시 읽기를 멈춘다", async () => {
     let reads = 0;
     await polling(async (settle) => {
@@ -1712,6 +2037,51 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
       });
     },
   );
+
+  test("제거한 뒤에 온 확인의 답은 제거했다는 안내를 지우지 않는다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    let answer: (response: Response) => void = () => {};
+    const current = () =>
+      detail(
+        [on(1, "pdf")],
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT }
+          : {},
+      );
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, current()),
+      [`POST ${ONE}/check`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+      [`DELETE ${ONE}`]: () => {
+        state = "removed";
+        return json(200, {
+          repository: current().repository,
+          receipt_id: RECEIPT_ID,
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "제거",
+      }),
+    );
+    const removedNotice =
+      "anthropics/skills 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.";
+    expect(await screen.findByText(removedNotice)).toBeDefined();
+    await act(async () => {
+      answer(json(200, { ...current(), outcome: "checked" }));
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(screen.queryByText(removedNotice) === null).toBe(false);
+  });
 
   test("다른 저장소의 화면으로 옮기면 앞 저장소에서 들은 안내가 남지 않는다", async () => {
     const OTHER_ID = "5e6f7a8b-0000-4000-8000-000000000002";
@@ -1789,6 +2159,11 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
 
 describe("행과 경고의 표시", () => {
   test("이름이 같은 행의 스위치는 경로로 구별되고, 두 번 온 같은 이유는 한 번만 보인다", async () => {
+    const other = {
+      path: "SKILL.md",
+      code: "dynamic_context",
+      message: "Dynamic context is not accepted.",
+    };
     const twice = {
       path: "agents/grader.md",
       code: "denied_path",
@@ -1806,7 +2181,7 @@ describe("행과 경고의 표시", () => {
               path: "archive/pdf",
               present: false,
               status: "unavailable",
-              issues: [twice, twice],
+              issues: [twice, twice, twice, twice, twice, other],
             }),
           ]),
         ),
@@ -1818,6 +2193,10 @@ describe("행과 경고의 표시", () => {
         .map((control) => control.getAttribute("aria-label")),
     ).toEqual(["pdf (skills/pdf)", "pdf (archive/pdf)"]);
     expect(row.textContent?.split("agents/grader.md: ").length).toBe(2);
+    // Counted once, it leaves room for the issue after it.
+    expect(row.textContent).toContain(
+      "SKILL.md: Dynamic context is not accepted.",
+    );
   });
 
   test("마지막 확인이 목록 한도로 거절되면 그 한도가 이 화면의 말로 보인다", async () => {

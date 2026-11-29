@@ -347,6 +347,16 @@ function issuesOf(error: ApiError): SkillIssue[] {
   });
 }
 
+/**
+ * Whether a call that failed may still have been applied, and a check it
+ * started may still be running: the server did not answer it, or not in
+ * full. A refusal the server worded changed nothing.
+ */
+export const unanswered = (error: ApiError) =>
+  error.code === "BACKEND_UNAVAILABLE" ||
+  error.code === "INTERNAL_ERROR" ||
+  error.code === "NETWORK_ERROR";
+
 /** A refused repository call in this screen's words, by its `reason_code`. */
 export function repositoryRefusalText(
   t: Translate,
@@ -356,8 +366,7 @@ export function repositoryRefusalText(
   const reason = (error.details as { reason_code?: unknown } | null)
     ?.reason_code;
   const key = typeof reason === "string" ? known(REFUSALS, reason) : null;
-  // The request's deadline: a check it started goes on past the answer.
-  if (key === null && error.code === "BACKEND_UNAVAILABLE")
+  if (key === null && unanswered(error))
     return t("skills.repos.refused.unanswered");
   if (key === null) return refusalText(t, error, "workspace.manage", role);
   // `listing_refused` names each limit the repository is past.

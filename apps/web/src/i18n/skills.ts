@@ -150,15 +150,15 @@ export const skillsKo = {
   "skills.repos.switch.onTurnedOff":
     "{name} 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
   "skills.repos.refused.unanswered":
-    "서버가 요청에 답하지 못했습니다. 요청이 적용됐을 수 있고, 시작된 확인은 계속될 수 있습니다. 화면이 잠시 다시 읽으니, 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.",
+    "요청이 끝까지 처리됐는지 알 수 없습니다. 적용됐을 수 있으니, 화면에 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.",
   "skills.repos.wait.expired":
     "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
   "skills.repos.reason.noVersion":
     "현재 버전이 없습니다. 통과한 버전이 있었다면 관리자가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
   "skills.repos.issue.name_changed":
-    "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 지금 보이는 이름으로 다시 켭니다.",
+    "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
   "skills.repos.issue.tree_truncated":
-    "GitHub가 저장소의 파일 목록을 다 주지 않았습니다. 저장소가 너무 큽니다.",
+    "GitHub가 저장소의 파일 목록을 다 주지 않았습니다.",
   "skills.repos.issue.too_many_skills": "스킬 디렉터리가 너무 많습니다.",
   "skills.repos.issue.path_too_long": "스킬 디렉터리의 경로가 너무 깁니다.",
   "skills.repos.issue.listing_too_large": "SKILL.md 파일의 합이 너무 큽니다.",
@@ -228,9 +228,11 @@ export const skillsKo = {
   "skills.repos.switch.on":
     "{name} 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
   "skills.repos.switch.onFailed":
-    "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채이고, 다음 확인 때 다시 검사합니다.",
+    "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
   "skills.repos.switch.onChecking":
     "{name} 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
+  "skills.repos.switch.onUnchecked":
+    "{name} 스킬을 켰지만 이번 확인이 이 스킬을 검사하지 못했습니다. 이유는 저장소 정보의 마지막 확인에 보입니다. 쓸 수 있는 버전은 아직 없습니다.",
   "skills.repos.switch.onConflict":
     "{name} 스킬은 워크스페이스의 다른 스킬이 먼저 이름을 가져가서 켜지 못했습니다.",
   "skills.repos.switch.off":
@@ -644,15 +646,15 @@ export const skillsEn = {
   "skills.repos.switch.onTurnedOff":
     "The switch of {name} is off again. If a check turned it off, the table shows why.",
   "skills.repos.refused.unanswered":
-    "The server did not answer the request. It may have been applied, and a check it started may still be running. The page keeps reading for a while: look at the state it shows, then try again if needed.",
+    "It is not known whether the request went through. It may have been applied: look at the state the page shows, then try again if needed.",
   "skills.repos.wait.expired":
     "The page stopped reading again. A check may not have ended yet. What shows is the state last read; opening the page again reads it anew.",
   "skills.repos.reason.noVersion":
     "There is no current version. If one passed before, a manager rejected or archived it. A new one comes once the source changes and a check passes.",
   "skills.repos.issue.name_changed":
-    "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switch it on again under the name it shows now.",
+    "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switched on again, it goes by the name it shows now.",
   "skills.repos.issue.tree_truncated":
-    "GitHub cut the repository's file list short: the repository is too large.",
+    "GitHub did not return the repository's whole file list.",
   "skills.repos.issue.too_many_skills": "Too many skill directories.",
   "skills.repos.issue.path_too_long": "A skill directory's path is too long.",
   "skills.repos.issue.listing_too_large":
@@ -725,9 +727,11 @@ export const skillsEn = {
   "skills.repos.switch.on":
     "{name} is switched on. It passed the automatic check and shows in agent settings.",
   "skills.repos.switch.onFailed":
-    "{name} is switched on but has no version to use. The table shows why. The switch stays on, and the next check runs again.",
+    "{name} is switched on but has no version to use. The table shows why. The switch stays on.",
   "skills.repos.switch.onChecking":
     "{name} is switched on. Its status changes when the check ends.",
+  "skills.repos.switch.onUnchecked":
+    "{name} is switched on, but this check did not get to it. Last check, under the repository's information, shows why. It has no version to use yet.",
   "skills.repos.switch.onConflict":
     "{name} could not be switched on: another skill of the workspace took the name first.",
   "skills.repos.switch.off":
@@ -1075,7 +1079,7 @@ export const skillsJa = {
   "skills.repos.refused.skill_name_conflict":
     "ワークスペースの別のスキルがすでにこの名前を使っているため、オンにできません。名前は先に持っていたスキルのものです。",
   "skills.repos.refused.repository_changed":
-    "その間にリポジトリが変わりました（削除、復元、ref の変更）。画面を読み直してから、もう一度試します。",
+    "その間にリポジトリが変わりました（登録解除、再追加、ref の変更）。画面を読み直してから、もう一度試します。",
   "skills.repos.breadcrumb": "リポジトリ",
   "skills.repos.notFound": "このリポジトリはありません。",
   "skills.repos.removedNotice":
@@ -1141,15 +1145,15 @@ export const skillsJa = {
   "skills.repos.switch.onTurnedOff":
     "{name} スキルのスイッチが再びオフになりました。検査がオフにした場合は、理由が表に表示されます。",
   "skills.repos.refused.unanswered":
-    "サーバーがリクエストに応答しませんでした。リクエストが適用された可能性があり、始まった確認が続いていることもあります。画面がしばらく読み直すので、表示された状態を確認し、必要ならもう一度試します。",
+    "リクエストが最後まで処理されたか分かりません。適用された可能性があるため、画面に表示された状態を確認し、必要ならもう一度試します。",
   "skills.repos.wait.expired":
     "画面は読み直しを止めました。確認や検査がまだ終わっていない可能性があります。表示されているのは最後に読んだ状態で、画面を開き直すと新しく読みます。",
   "skills.repos.reason.noVersion":
     "現在のバージョンがありません。以前に通ったバージョンがあったなら、管理者が却下またはアーカイブしたものです。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
   "skills.repos.issue.name_changed":
-    "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。現在表示されている名前でもう一度オンにします。",
+    "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。もう一度オンにすると、現在表示されている名前でオンになります。",
   "skills.repos.issue.tree_truncated":
-    "GitHub がリポジトリのファイル一覧を途中で切りました。リポジトリが大きすぎます。",
+    "GitHub がリポジトリのファイル一覧をすべては返しませんでした。",
   "skills.repos.issue.too_many_skills": "スキルディレクトリが多すぎます。",
   "skills.repos.issue.path_too_long": "スキルディレクトリのパスが長すぎます。",
   "skills.repos.issue.listing_too_large":
@@ -1223,9 +1227,11 @@ export const skillsJa = {
   "skills.repos.switch.on":
     "{name} スキルをオンにしました。自動検査を通り、エージェントの設定画面に表示されます。",
   "skills.repos.switch.onFailed":
-    "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままで、次の確認でもう一度検査します。",
+    "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままです。",
   "skills.repos.switch.onChecking":
     "{name} スキルをオンにしました。検査が終わると状態が変わります。",
+  "skills.repos.switch.onUnchecked":
+    "{name} スキルをオンにしましたが、今回の確認ではこのスキルを検査できませんでした。理由はリポジトリ情報の「最後の確認」に表示されます。使えるバージョンはまだありません。",
   "skills.repos.switch.onConflict":
     "{name} スキルは、ワークスペースの別のスキルが先に名前を取ったため、オンにできませんでした。",
   "skills.repos.switch.off":

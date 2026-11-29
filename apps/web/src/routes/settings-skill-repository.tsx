@@ -41,7 +41,7 @@ import {
   Switch,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -62,6 +62,7 @@ import {
   skillRepositoriesKey,
   skillRepositoryQuery,
   syncText,
+  unanswered,
   updateHeld,
 } from "./skill-repositories-data.ts";
 import { digestShort, skillsKey } from "./skills-data.ts";
@@ -95,13 +96,15 @@ const reading = (now: Waiting | null): Waiting => ({
   left: now?.left ?? null,
 });
 
-/** Reads on for a check left running by a call made when `seen` showed. */
-const leftRunning =
-  (seen: string | null) =>
-  (now: Waiting | null): Waiting => ({
-    until: Date.now() + WAIT_MS,
-    left: now?.left ?? { seen, moved: false },
-  });
+/**
+ * Reads on for a check left running by a call made when `seen` showed. Each
+ * such call starts over: what an earlier one saw recorded says nothing of
+ * this one.
+ */
+const leftRunning = (seen: string | null) => (): Waiting => ({
+  until: Date.now() + WAIT_MS,
+  left: { seen, moved: false },
+});
 
 /** A check an answer says has not written everything yet. */
 const unwritten = (check: CheckSkillRepositoryResponse["outcome"] | null) =>
@@ -135,8 +138,15 @@ function Repository({
   // A page opened while a check runs reads on as one that asked for it.
   const [waiting, setWaiting] = useState<Waiting | null>(() => reading(null));
   const [said, setSaid] = useState<Said | null>(null);
-  const say = (outcome: Outcome | null) =>
-    setSaid(outcome && { outcome, removal: false });
+  // That the repository was removed stays said: a check or a ref change
+  // that answers after it has nothing to add.
+  const say = useCallback(
+    (outcome: Outcome | null) =>
+      setSaid((now) =>
+        now?.removal ? now : outcome && { outcome, removal: false },
+      ),
+    [],
+  );
   const detail = useQuery({
     ...skillRepositoryQuery(client, repositoryId),
     refetchInterval: (query) => {
@@ -165,16 +175,13 @@ function Repository({
       return;
     // Whose check wrote it the API does not say; the page says what it read.
     setWaiting({ ...waiting, left: { seen: syncAt, moved: true } });
-    setSaid({
-      outcome: {
-        kind: "notice",
-        text: t("skills.repos.check.observed", {
-          result: t(SYNC_RESULT_LABEL[syncResult]),
-        }),
-      },
-      removal: false,
+    say({
+      kind: "notice",
+      text: t("skills.repos.check.observed", {
+        result: t(SYNC_RESULT_LABEL[syncResult]),
+      }),
     });
-  }, [waiting, state, syncAt, syncResult, t]);
+  }, [waiting, state, syncAt, syncResult, say, t]);
   // Reading ends with nothing to show for what it read for.
   const unsettled =
     waiting !== null &&
@@ -186,15 +193,12 @@ function Repository({
       () => {
         setWaiting(null);
         if (unsettled)
-          setSaid({
-            outcome: { kind: "notice", text: t("skills.repos.wait.expired") },
-            removal: false,
-          });
+          say({ kind: "notice", text: t("skills.repos.wait.expired") });
       },
       Math.max(0, waiting.until - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [waiting, state, unsettled, t]);
+  }, [waiting, state, unsettled, say, t]);
   // A removal takes away the controls that may have held the focus, whoever
   // removed it; the title is what stays.
   const wasActive = useRef(false);
@@ -294,7 +298,7 @@ function Repository({
           repository={repository}
           enabled={skills.filter((skill) => skill.enabled).length}
           onOutcome={(outcome) =>
-            setSaid(outcome && { outcome, removal: true })
+            setSaid(outcome && { outcome, removal: outcome.kind === "notice" })
           }
         />
       )}
@@ -340,16 +344,6 @@ function useRepositoryWrite<V, A>(
     },
   });
 }
-
-/**
- * Whether a call that failed may still have been applied, with a check it
- * started still running: one the server did not answer, or not in full.
- * A refusal the server worded leaves nothing running.
- */
-const mayStillRun = (error: ApiError) =>
-  error.code === "BACKEND_UNAVAILABLE" ||
-  error.code === "INTERNAL_ERROR" ||
-  error.code === "NETWORK_ERROR";
 
 function RepositoryInfo({
   repository,
@@ -403,7 +397,7 @@ function RepositoryInfo({
       },
       onRefused: (text, error, seen) => {
         onOutcome({ kind: "error", text });
-        if (mayStillRun(error)) onLeft(seen);
+        if (unanswered(error)) onLeft(seen);
       },
     },
   );
@@ -430,7 +424,7 @@ function RepositoryInfo({
         });
       },
       onRefused: (text, error, { seen }) => {
-        if (!mayStillRun(error)) {
+        if (!unanswered(error)) {
           setRefError(text);
           return;
         }
@@ -458,7 +452,9 @@ function RepositoryInfo({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={busy}
+                  // Not while its own change is read again: the dialog
+                  // that just closed hands the focus back to it.
+                  disabled={check.isPending}
                   onClick={(event) => {
                     setRefError(null);
                     setOpener(event.currentTarget);
@@ -550,18 +546,19 @@ function RepositoryInfo({
         error={refError}
         submitLabel={t("skills.repos.refDialog.submit")}
         pendingLabel={t("skills.repos.refDialog.pending")}
-        onSubmit={(form) =>
-          setRef.mutate({
-            ref: String(form.get("ref")).trim(),
-            seen: lastSyncAt(repository),
-          })
-        }
+        onSubmit={(form) => {
+          const ref = String(form.get("ref")).trim();
+          // The field's pattern says so before this; the API refuses the
+          // empty ref that spaces trim to.
+          if (ref !== "") setRef.mutate({ ref, seen: lastSyncAt(repository) });
+        }}
       >
         <Field>
           <FieldLabel>{t("skills.repos.addDialog.ref")}</FieldLabel>
           <Input
             name="ref"
             required
+            pattern=".*\S.*"
             maxLength={255}
             defaultValue={repository.ref}
             autoComplete="off"
@@ -628,7 +625,7 @@ function RepositorySkills({
       },
       onRefused: (text, error, { enabled, seen }) => {
         setOutcome({ kind: "error", text });
-        if (enabled && mayStillRun(error)) onLeft(seen);
+        if (enabled && unanswered(error)) onLeft(seen);
       },
       onEnd: ({ skill }) => {
         setBusy((ids) => {
@@ -747,13 +744,20 @@ function flipOutcome(
   if (answer.repository.state === "removed")
     return error("skills.repos.refused.repository_removed");
   // Off again: by its check, whose reason the row keeps, or by someone else.
-  if (!skill.enabled)
+  if (!skill.enabled) {
+    // A name SKILL.md changed to may be taken too; what turned the switch
+    // off is still the change.
+    const renamed = skill.last_check?.issues.some(
+      (issue) => issue.code === "name_changed",
+    );
     return error(
-      skill.status === "conflict" ||
-        skill.last_check?.result === "name_conflict"
+      !renamed &&
+        (skill.status === "conflict" ||
+          skill.last_check?.result === "name_conflict")
         ? "skills.repos.switch.onConflict"
         : "skills.repos.switch.onTurnedOff",
     );
+  }
   switch (skill.status) {
     case "on":
       // Queued or taken over, the check has not written for this skill yet.
@@ -767,7 +771,11 @@ function flipOutcome(
     case "failed":
       return error("skills.repos.switch.onFailed");
     case "checking":
-      return notice("skills.repos.switch.onChecking");
+      // A check that ended without one for this skill did not read the
+      // repository; the last check says why.
+      return answer.check === "checked"
+        ? error("skills.repos.switch.onUnchecked")
+        : notice("skills.repos.switch.onChecking");
     default:
       return error("skills.repos.switch.onTurnedOff");
   }
