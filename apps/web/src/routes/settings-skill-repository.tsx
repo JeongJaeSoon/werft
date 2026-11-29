@@ -64,7 +64,12 @@ import {
   unanswered,
   updateHeld,
 } from "./skill-repositories-data.ts";
-import { digestShort, skillRepositoriesKey, skillsKey } from "./skills-data.ts";
+import {
+  digestShort,
+  skillRepositoriesKey,
+  skillRepositoriesQuery,
+  skillsKey,
+} from "./skills-data.ts";
 
 const SKILLS = "/settings/workspace/skills";
 const POLL_MS = 3_000;
@@ -133,6 +138,7 @@ function Repository({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const cache = useQueryClient();
   const titleRef = useRef<HTMLHeadingElement>(null);
   // A page opened while a check runs reads on as one that asked for it.
   const [waiting, setWaiting] = useState<Waiting | null>(() => reading(null));
@@ -161,6 +167,20 @@ function Repository({
         : false;
     },
   });
+  // The menus count from the list, which this page's later reads can leave
+  // behind: a check that ends after its call's answer changes the count.
+  const attention = detail.data?.repository.attention_count;
+  useEffect(() => {
+    if (attention === undefined) return;
+    const listed = cache
+      .getQueryData(skillRepositoriesQuery(client).queryKey)
+      ?.items.find((item) => item.id === repositoryId)?.attention_count;
+    if (listed !== undefined && listed !== attention)
+      void cache.invalidateQueries({
+        queryKey: skillRepositoriesKey(client),
+        exact: true,
+      });
+  }, [attention, cache, client, repositoryId]);
   const state = detail.data?.repository.state;
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;

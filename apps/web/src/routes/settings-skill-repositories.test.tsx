@@ -1019,6 +1019,50 @@ describe("검사 중에 연 화면", () => {
       environmentManager.setIsServer(() => server);
     }
   });
+
+  test("늦게 끝난 검사가 살펴볼 스킬 수를 바꾸면 메뉴의 수도 다시 읽는다", async () => {
+    let reads = 0;
+    let listReads = 0;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${LIST}`]: () => {
+          listReads++;
+          return json(200, {
+            items: [repository({ attention_count: reads >= 2 ? 1 : 0 })],
+          });
+        },
+        [`GET ${ONE}`]: () =>
+          json(
+            200,
+            ++reads >= 2
+              ? detail([WEB_ARTIFACTS], { attention_count: 1 })
+              : detail([
+                  skill(5, "web-artifacts-builder", {
+                    status: "checking",
+                    enabled: true,
+                  }),
+                ]),
+          ),
+      });
+      const row = () =>
+        screen
+          .queryByRole("switch", { name: "web-artifacts-builder" })
+          ?.closest("[role=row]")?.textContent ?? "";
+      const marked = () => screen.queryAllByText(/스킬 업데이트 알림 1개/);
+      await settle(() => row().includes("검사 중") && listReads === 1);
+      expect(row()).toContain("검사 중");
+      expect(screen.queryByText(/스킬 업데이트 알림/)).toBe(null);
+
+      await settle(() => row().includes("실패") && marked().length > 0);
+      expect(row()).toContain("실패");
+      expect(marked().length).toBeGreaterThan(0);
+      expect(listReads).toBe(2);
+      // The count is read again once, not with every read of the page.
+      await settle(() => false, 3_000, 5);
+      expect([reads, listReads]).toEqual([2, 2]);
+    });
+  });
 });
 
 describe("저장소 확인과 ref", () => {
