@@ -38,7 +38,9 @@ async function fixture(name: Fixture) {
 // takes none; the server refuses by the descriptors. The two must agree.
 test("RUNTIME_KINDS_WITH_SKILLS names exactly the installed runtimes that offer skills", () => {
   expect(
-    RUNTIME_KIND_VALUES.filter((kind) => installedRuntimes.offers(kind, "skills")),
+    RUNTIME_KIND_VALUES.filter(
+      (kind) => installedRuntimes.skillCalling(kind) !== null,
+    ),
   ).toEqual([...RUNTIME_KINDS_WITH_SKILLS]);
 });
 

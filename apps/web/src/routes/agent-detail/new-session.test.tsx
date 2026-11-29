@@ -322,7 +322,7 @@ describe("이 에이전트로 새 세션", () => {
     });
     const { user, dialog } = await openDialog();
     await within(dialog).findByText(
-      "이 에이전트의 엔진은 스킬을 받지 않습니다. 세션은 스킬 없이 시작합니다.",
+      "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
     );
     expect(within(dialog).queryByRole("switch", { name: "notes 켜기" })).toBe(
       null,
@@ -338,6 +338,38 @@ describe("이 에이전트로 새 세션", () => {
         agent_release_id: server.detail().active_release?.id,
         message: "요약해 줘",
       }),
+    );
+  });
+
+  test("스킬을 받지 않는 엔진에서 필수 스킬로 거절되면 스위치 대신 그 지정을 빼라고 안내한다", async () => {
+    const server = await released();
+    const release = server.detail().active_release;
+    if (!release) throw new Error("no active release");
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET ${PATH}`]: () =>
+        json(
+          200,
+          withRelease(server.detail(), {
+            runtime_config_snapshot: {
+              ...release.runtime_config_snapshot,
+              runtime: { kind: "codex_app_server", version: "0.167.0" },
+            },
+          }),
+        ),
+      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
+      "POST /v1/sessions": () =>
+        apiError(409, "UNSUPPORTED_CAPABILITY", "carries skills", false, {
+          reason_code: "feature_unsupported",
+          bundle: "lint",
+        }),
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await within(dialog).findByText(
+      "이 에이전트의 엔진은 스킬을 받지 않는데 lint 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 lint을(를) 빼야 세션을 시작할 수 있습니다.",
     );
   });
 

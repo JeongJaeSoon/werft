@@ -266,7 +266,9 @@ export const skillsKo = {
   "agentSkills.engineUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않습니다. 스킬을 지정할 수 없습니다.",
   "newSession.skillsEngineUnsupported":
-    "이 에이전트의 엔진은 스킬을 받지 않습니다. 세션은 스킬 없이 시작합니다.",
+    "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
+  "newSession.skillRequiredUnsupported":
+    "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
   "newSession.skills": "선택 스킬",
   "newSession.skillsHint": "켠 스킬만 이 세션에 들어갑니다.",
   "newSession.skillsLimit":
@@ -550,7 +552,9 @@ export const skillsEn = {
   "agentSkills.engineUnsupported":
     "This agent's engine takes no skills, so none can be attached.",
   "newSession.skillsEngineUnsupported":
-    "This agent's engine takes no skills. The session starts without them.",
+    "This agent's engine takes no skills, so optional skills cannot be turned on.",
+  "newSession.skillRequiredUnsupported":
+    "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
   "newSession.skills": "Optional skills",
   "newSession.skillsHint": "Only the skills you turn on go into this session.",
   "newSession.skillsLimit":
@@ -836,7 +840,9 @@ export const skillsJa = {
   "agentSkills.engineUnsupported":
     "このエージェントのエンジンはスキルを受け取りません。スキルは指定できません。",
   "newSession.skillsEngineUnsupported":
-    "このエージェントのエンジンはスキルを受け取りません。セッションはスキルなしで始まります。",
+    "このエージェントのエンジンはスキルを受け取らないため、任意のスキルはオンにできません。",
+  "newSession.skillRequiredUnsupported":
+    "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
   "newSession.skills": "任意のスキル",
   "newSession.skillsHint": "オンにしたスキルだけがこのセッションに入ります。",
   "newSession.skillsLimit":

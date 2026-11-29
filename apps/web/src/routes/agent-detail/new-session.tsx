@@ -372,7 +372,10 @@ export function NewSessionButton({
     const skill = skillRefusalOf(error);
     if (skill !== null)
       return skill.reason === "feature_unsupported"
-        ? t("newSession.skillsUnsupported")
+        ? // No switch is left to turn off: the skill is attached as required.
+          skillsUnsupported
+          ? t("newSession.skillRequiredUnsupported", { name: skill.bundle })
+          : t("newSession.skillsUnsupported")
         : skill.reason === "skill_tool_not_allowed"
           ? t("newSession.skillToolMissing", { name: skill.bundle })
           : t("newSession.skillRefused", { name: skill.bundle });
