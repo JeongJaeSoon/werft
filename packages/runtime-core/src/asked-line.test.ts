@@ -3944,6 +3944,18 @@ describe("the wide reading", () => {
       "outside",
     );
   });
+  test("many commands the line does not spell and long words are read in time", () => {
+    for (const line of [
+      "$X a; ".repeat(8000),
+      `ls ${"[".repeat(80000)} | cat`,
+      `echo {${",".repeat(80000)} | cat`,
+      `echo ls | { true; sh -${"s".repeat(80000)}1; }`,
+    ]) {
+      const started = performance.now();
+      expect(keptForPerson(line, at())).toBeNull();
+      expect(performance.now() - started).toBeLessThan(2500);
+    }
+  });
 });
 
 describe("the narrow reading", () => {

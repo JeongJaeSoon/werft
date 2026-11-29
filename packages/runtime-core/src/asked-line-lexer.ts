@@ -34,6 +34,88 @@ export type WCommand = {
   piped: boolean;
 };
 class Unsure extends Error {}
+
+/**
+ * A word as written with its escapes, quotes, `${…}` and `$(…)` taken out, in
+ * one pass: an opener with no closer stays as written.
+ */
+function unquotedOf(written: string): string {
+  const closers = new Map<string, number>();
+  const closer = (close: string, from: number) => {
+    const known = closers.get(close);
+    if (known !== undefined && (known === -1 || known >= from)) return known;
+    const found = written.indexOf(close, from);
+    closers.set(close, found);
+    return found;
+  };
+  // A double quote that does not close leaves every later one unclosed.
+  let doubleOpen = false;
+  let out = "";
+  let at = 0;
+  while (at < written.length) {
+    const c = written[at] as string;
+    let end = -1;
+    if (c === "\\") {
+      if (at + 1 < written.length) end = at + 2;
+    } else if (c === "'") {
+      const close = closer("'", at + 1);
+      if (close !== -1) end = close + 1;
+    } else if (c === '"' && !doubleOpen) {
+      let j = at + 1;
+      while (j < written.length) {
+        if (written[j] === "\\" && j + 1 < written.length) j += 2;
+        else if (written[j] === '"' || written[j] === "\\") break;
+        else j += 1;
+      }
+      if (written[j] === '"') end = j + 1;
+      else doubleOpen = true;
+    } else if (
+      c === "$" &&
+      (written[at + 1] === "{" || written[at + 1] === "(")
+    ) {
+      const close = closer(written[at + 1] === "{" ? "}" : ")", at + 2);
+      if (close !== -1) end = close + 1;
+    }
+    if (end === -1) {
+      out += c;
+      at += 1;
+    } else {
+      at = end;
+    }
+  }
+  return out;
+}
+
+/** A `*`, a `?`, or a `[…]` with something inside. */
+function globIn(bare: string): boolean {
+  if (bare.includes("*") || bare.includes("?")) return true;
+  let close = -1;
+  for (let at = bare.indexOf("["); at !== -1; at = bare.indexOf("[", at + 1)) {
+    if (close !== -1 && close < at + 1) close = -1;
+    if (close === -1) close = bare.indexOf("]", at + 1);
+    if (close === -1) return false;
+    if (close > at + 1) return true;
+  }
+  return false;
+}
+
+/** A `{…}` with no space or brace inside that holds a `,` or a `..`. */
+function braceIn(bare: string): boolean {
+  for (let at = bare.indexOf("{"); at !== -1; ) {
+    let j = at + 1;
+    let list = false;
+    while (j < bare.length && !/[{}\s]/.test(bare[j] as string)) {
+      if (bare[j] === "," || (bare[j] === "." && bare[j + 1] === ".")) {
+        list = true;
+      }
+      j += 1;
+    }
+    if (bare[j] === "}" && list) return true;
+    at = bare[j] === "{" ? j : bare.indexOf("{", j + 1);
+  }
+  return false;
+}
+
 const KEYWORDS_SKIPPED = [
   "if",
   "then",
@@ -358,12 +440,9 @@ export function wideLex(
       i += 1;
     }
     const written = src.slice(from, i);
-    const bare = written.replace(
-      /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\$\{[^}]*\}|\$\([^)]*\)/g,
-      "",
-    );
-    const glob = /[*?]|\[[^\]]+\]/.test(bare);
-    const brace = /\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}/.test(bare);
+    const bare = unquotedOf(written);
+    const glob = globIn(bare);
+    const brace = braceIn(bare);
     return {
       text: st.text,
       written,

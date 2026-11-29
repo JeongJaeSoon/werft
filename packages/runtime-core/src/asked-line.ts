@@ -2554,8 +2554,17 @@ const spelledOut = (words: readonly string[]) =>
 const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "eval"];
 
 /** Whether some word of a text names a tool or a command run as another user. */
-const spellsRunner = (text: string) =>
-  text.split(/[^A-Za-z0-9_]+/).some(namesRunner);
+const spellsRunner = (text: string) => {
+  // The lexer's reading asks this of the whole line once per command.
+  if (runnerSpelled?.text !== text) {
+    runnerSpelled = {
+      text,
+      spelled: text.split(/[^A-Za-z0-9_]+/).some(namesRunner),
+    };
+  }
+  return runnerSpelled.spelled;
+};
+let runnerSpelled: { text: string; spelled: boolean } | undefined;
 
 /** The part of a word the line spells, when that part alone can be judged. */
 const spelledOf = (word: WWord): string | undefined => {
