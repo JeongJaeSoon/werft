@@ -2507,18 +2507,76 @@ function literalOf(word: string, written: string): string | undefined {
  * before it (`run0>/dev/null ls` as `run0 >/dev/null ls`), and `$'…'` is a
  * quoted name. Quotes, `$( )` and comments are followed, so what is only
  * text stays as written. A redirect that starts a word (`2>&1`, `&>> out`)
- * is left alone. Undefined when the line reads as it is written.
+ * is left alone. With `hereStrings`, a here-string, which only gives the
+ * command its input, is taken out with its word (`git<<<x -c …` as
+ * `git -c …`). Undefined when the line reads as it is written, null when a
+ * here-string's word is not plain text (a quote, a `$`, a backslash, a
+ * backtick, a `#` first, an extended glob's `(` after it, a blank other than
+ * a space or a tab) or is missing, when the line also holds a `<<`, a `${`,
+ * a `<<<` cut by quotes or backslashes, the word `case` (quoted or not) or
+ * a blank other than a space, a tab or a line break, when a number before it
+ * is a redirect's target (`2>&1<<<x`, `>& 1<<<x`), when the line holds a
+ * comment, when a `$'…'` holds an escape or a
+ * quote is left open, and where the next word starts is not certain.
  */
-function shellReading(line: string): string | undefined {
+function shellReading(
+  line: string,
+  hereStrings = false,
+): string | null | undefined {
   let out = "";
   /** What each open quote, `$(` (a depth) or backtick expects next. */
   const open: ("'" | '"' | "`" | number)[] = [];
-  // A heredoc body is text, which this does not tell from commands.
-  const heredoc = /<<-?\s*['"\\]?\w/.test(line);
+  // A heredoc body is text, which this does not tell from commands, and a
+  // `case` pattern's `)` or one in `${…}` reads here as the end of a `$( )`,
+  // so a here-string beside a `<<` of any delimiter (`<<.END`), a `${` or a
+  // `case` is not read.
+  if (hereStrings && /(?<!<)<<(?!<)|\$\{/.test(line)) return null;
+  // A `<<<` put together from quoted or escaped pieces (`'git<'"<<"'x'`) is
+  // one in a script's text that this does not take out.
+  if (hereStrings && /<['"\\]+<['"\\]*<|<['"\\]*<['"\\]+</.test(line)) {
+    return null;
+  }
+  if (hereStrings && /(?<![\w-])case(?![\w-])/.test(line)) return null;
+  // The shell splits words on a space, a tab and a line break only; another
+  // blank (`true\v#`) is read here as one, as where a comment starts.
+  if (hereStrings && /[^\S \t\n]/.test(line)) return null;
+  const heredoc = !hereStrings && /<<-?\s*['"\\]?\w/.test(line);
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i] as string;
     const top = open.at(-1);
-    if (top === "'") {
+    if (hereStrings && line.startsWith("<<<", i)) {
+      // A number or a `{name}` glued before it is its descriptor
+      // (`git 3<<<x -c …`, `egrep {fd}<<<x -r x`).
+      const word = /[^\s;&|()<>`]*$/.exec(out.slice(-256))?.[0] ?? "";
+      if (word.length === 256) return null;
+      if (/^(\d+|\{\w+\})$/.test(word)) {
+        // After a `>`, a `<` or an `&` it is a redirect's target (`2>&1<<<x`).
+        if (/[<>&][ \t]*$/.test(out.slice(0, out.length - word.length))) {
+          return null;
+        }
+        out = out.slice(0, out.length - word.length);
+      }
+      // The shell ends the word only at a space, a tab, a line break or an
+      // operator, which other readers here do not follow.
+      const operand = /^[ \t]*([^ \t\n;&|()<>]*)/.exec(line.slice(i + 3));
+      let text = operand?.[1] ?? "";
+      let end = i + 3 + (operand?.[0].length ?? 0);
+      // In quotes it is the text of a script (`sh -c 'git<<<x …'`), read the
+      // same way, and the quote ends its word.
+      const close = top === "'" || top === '"' ? text.indexOf(top) : -1;
+      if (close !== -1) {
+        end -= text.length - close;
+        text = text.slice(0, close);
+      }
+      // An extended glob (`@(x)`) goes on past its `(`; a `#` after a
+      // blank starts a comment, not the word; another blank inside it is split
+      // on by the text reading.
+      if (text === "" || /^#|['"\\$`\s]/.test(text) || line[end] === "(") {
+        return null;
+      }
+      out += " ";
+      i = end - 1;
+    } else if (top === "'") {
       out += c;
       if (c === "'") open.pop();
     } else if (c === "\\") {
@@ -2533,6 +2591,14 @@ function shellReading(line: string): string | undefined {
         open.push(0);
         i += 1;
       }
+    } else if (
+      hereStrings &&
+      c === "$" &&
+      line[i + 1] === "'" &&
+      /^[^']*\\/.test(line.slice(i + 2))
+    ) {
+      // An escape in `$'…'` (`$'a\'b'`) is not followed here.
+      return null;
     } else if (c === "'" || c === '"') {
       out += c;
       open.push(c);
@@ -2551,6 +2617,8 @@ function shellReading(line: string): string | undefined {
     ) {
       // The name is quoted; the `$` is left out.
     } else if (c === "#" && /(^|[\s;&|(])$/.test(out)) {
+      // Where a comment starts (`a\\ #`, `@(#|y)`) is not followed with care.
+      if (hereStrings) return null;
       const end = line.indexOf("\n", i);
       out += line.slice(i, end === -1 ? undefined : end);
       i = end === -1 ? line.length : end - 1;
@@ -2572,6 +2640,9 @@ function shellReading(line: string): string | undefined {
       out += c;
     }
   }
+  // A quote left open (an apostrophe in a heredoc body, which this reads as
+  // a quote) may hold a here-string that is not text.
+  if (hereStrings && open.length > 0) return null;
   return out === line ? undefined : out;
 }
 
@@ -2595,6 +2666,62 @@ function unsplitKept(
     unsplitScan(text, root, from) ??
     (joined === text ? null : unsplitScan(joined, root, from))
   );
+}
+
+/** What ends a command in a line read as text. A redirect's `&` and `|` (`2>&1`, `&>`, `>|`) do not. */
+const COMMAND_ENDS = /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/;
+
+/**
+ * bash and zsh read `&>` as a redirect; sh ends the command at the `&` and
+ * runs the words after the target as a command of their own (`ls &>/dev/null
+ * sudo ls`, `ls 1&>/dev/null sudo ls`). Which shell runs the line is not
+ * known, so a tool or a command run as another user named after it goes to a
+ * person: up to the end of the command after a plain target, and up to the
+ * end of the line after a target that is not plain text or when that command
+ * holds a quote, a `$`, a backslash or a backtick.
+ */
+function runAfterAmpersand(command: string): string | null {
+  const text = withoutCatBodies(withoutHeredocBodies(command));
+  const ends = [...text.matchAll(new RegExp(COMMAND_ENDS.source, "g"))].map(
+    (end) => end.index ?? 0,
+  );
+  let next = 0;
+  let looked = -1;
+  for (const match of text.matchAll(/&>[>|&]?[ \t]*([^\s;&|()<>]*)/g)) {
+    const target = match[1] ?? "";
+    const start = (match.index ?? 0) + match[0].length;
+    while (next < ends.length && (ends[next] as number) < start) next += 1;
+    const stop = ends[next] ?? text.length;
+    // A plain target in a command already looked at adds no words.
+    if (stop === looked && !/['"\\$`]/.test(target)) continue;
+    looked = stop;
+    // What is not plain text may hold what ends a command here (`&>"a;b"`,
+    // `&>$(…)`, `env "A=;ls"`), so every word after it is looked at.
+    const unsure =
+      target === "" ||
+      /['"\\$`]/.test(target) ||
+      text[start] === "(" ||
+      /['"\\$`]/.test(text.slice(start, stop + 1));
+    if (
+      (unsure ? text.slice(start) : text.slice(start, stop))
+        .split(/[\s;&|()<>`]+/)
+        .map(unquoted)
+        // Short options glued to a value (`env -iSsudo`) are looked past.
+        .some(
+          (word) =>
+            mentionsTool(word) ||
+            (/^-[^-]/.test(word) &&
+              [...word].some(
+                (_, at) => at > 1 && mentionsTool(word.slice(at)),
+              )),
+        )
+    ) {
+      return "a command sh runs after &>";
+    }
+    // Every later `&>` is in the text just looked at.
+    if (unsure) return null;
+  }
+  return null;
 }
 
 function unsplitScan(
@@ -2647,10 +2774,7 @@ function unsplitScan(
   }
   // git, gh and grep are looked for outside the bodies `$(cat <<'EOF' …)`
   // gives as text: a pull request's body may show a command it does not run.
-  // A redirect's `&` and `|` (`2>&1`, `&>`, `>|`) do not end a command.
-  for (const piece of withoutCatBodies(text).split(
-    /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/,
-  )) {
+  for (const piece of withoutCatBodies(text).split(COMMAND_ENDS)) {
     const written = piece
       .trim()
       .split(/\s+/)
@@ -2690,16 +2814,49 @@ function keptIn(
     const kept = unsplitKept(command, root, from);
     if (kept !== null) return kept;
     // The line as the shell reads it (a glued redirect, a `$'…'` name, a
-    // line continuation) is judged by the whole reading, and may split.
-    for (const source of new Set([command, command.replace(/\\\n/g, "")])) {
-      const shell =
-        shellReading(source) ?? (source === command ? undefined : source);
-      if (shell !== undefined && shellReading(shell) === undefined) {
-        const read = keptIn(shell, root, from, depth);
-        if (read !== null) return read;
+    // line continuation, then without its here-strings) is judged by the
+    // whole reading, and may split.
+    for (const hereStrings of [false, true]) {
+      for (const source of new Set([command, command.replace(/\\\n/g, "")])) {
+        if (hereStrings && !/<(?:['"\\]*<){2}/.test(source)) continue;
+        const reading = shellReading(source, hereStrings);
+        if (reading === null) {
+          return "a here-string whose word the line does not read";
+        }
+        const shell = reading ?? (source === command ? undefined : source);
+        if (shell === undefined) continue;
+        if (shellReading(shell, hereStrings) === undefined) {
+          const read = keptIn(shell, root, from, depth);
+          if (read !== null) return read;
+        } else if (hereStrings) {
+          // A second reading would change it again (`$$'x'`), so the line
+          // without its here-strings is not certain.
+          return "a here-string whose word the line does not read";
+        }
       }
     }
-    return null;
+    // A quoted `&>` target (`&>"a;b"`) cuts the words around it apart in the
+    // text reading, so the line is read without it as well; one that also
+    // holds a `$`, a backtick or a backslash with a blank or an operator in a
+    // quote or after a backslash (`&>"$v;b"`) is not read. `>&"a;b"` is read so
+    // in bash too.
+    for (const match of command.matchAll(
+      /&>[>|]?[ \t]*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;&|()<>'"\\])+)/g,
+    )) {
+      const target = match[1] ?? "";
+      if (/["'\\][^"']*[\s;&|()<>]/.test(target) && /[$`\\]/.test(target)) {
+        return "an &> target the line does not read";
+      }
+    }
+    const bare = command.replace(
+      /(?:&>[>|]?|>&)[ \t]*(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*(?:"[^"$`\\]*"|'[^']*')(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*/g,
+      " ",
+    );
+    if (bare !== command) {
+      const read = keptIn(bare, root, from, depth);
+      if (read !== null) return read;
+    }
+    return runAfterAmpersand(command);
   }
   let bases = [...from];
   for (const part of parts) {
