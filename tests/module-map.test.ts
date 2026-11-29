@@ -760,6 +760,23 @@ describe("module map", () => {
       ].join("\n"),
       "packages/db/src/checkpoints/locked.ts":
         "await db.execute(sql`SELECT 1 FROM agents a JOIN sessions s ON true FOR UPDATE OF a`);",
+      "packages/db/src/checkpoints/verbs.ts": [
+        "await db.execute(sql`TRUNCATE agents`);",
+        "await db.execute(sql`LOCK TABLE sessions IN EXCLUSIVE MODE`);",
+      ].join("\n"),
+      "packages/db/src/checkpoints/merged.ts":
+        "await db.execute(sql`MERGE INTO agents a USING sessions s ON true WHEN MATCHED THEN DELETE`);",
+      "packages/db/src/limits/maybe.ts": [
+        'import { agents } from "../schema.ts";',
+        "const query = flag ? db.select().from(agents) : null;",
+        'await query?.for("update");',
+      ].join("\n"),
+      // A lock on a query a function returns names no table M5 can read.
+      "packages/db/src/limits/returned.ts": [
+        'import { agents } from "../schema.ts";',
+        "const pick = () => db.select().from(agents);",
+        'await pick().for("update");',
+      ].join("\n"),
       "packages/db/src/checkpoints/listed.ts":
         "await db.execute(sql`SELECT 1 FROM agents a, sessions s WHERE true FOR UPDATE OF s`);",
       // An absent branch adds no SQL, so the other branch's lock counts.
@@ -769,7 +786,8 @@ describe("module map", () => {
       "packages/db/src/checkpoints/nested.ts":
         "await db.execute(sql`SELECT (SELECT 1 FROM sessions s FOR UPDATE SKIP LOCKED), 'DELETE FROM agents' FROM agents`);",
       // M5 counts a lock only on a table the locked query names directly: OF
-      // a subquery named like a table counts nothing, OF a bare table does.
+      // a subquery named like a table is a write to an unknown table, OF a
+      // bare table a write to it.
       "packages/db/src/checkpoints/derived.ts": [
         "await db.execute(sql`SELECT * FROM (SELECT * FROM agents) AS agents FOR UPDATE OF agents`);",
         "await db.execute(sql`SELECT * FROM sessions WHERE true FOR UPDATE OF sessions`);",
@@ -789,11 +807,15 @@ describe("module map", () => {
     };
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
+        `packages/db/src/checkpoints/derived.ts -> ${unknownTable}`,
         "packages/db/src/checkpoints/derived.ts -> sessions",
         "packages/db/src/checkpoints/listed.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
+        "packages/db/src/checkpoints/merged.ts -> agents",
         "packages/db/src/checkpoints/nested.ts -> sessions",
         "packages/db/src/checkpoints/optional.ts -> sessions",
+        "packages/db/src/checkpoints/verbs.ts -> agents",
+        "packages/db/src/checkpoints/verbs.ts -> sessions",
         "packages/db/src/limits/budget.ts -> sessions",
         "packages/db/src/limits/chosen.ts -> agents",
         "packages/db/src/limits/chosen.ts -> sessions",
@@ -801,20 +823,27 @@ describe("module map", () => {
         "packages/db/src/limits/lock-param.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
         "packages/db/src/limits/lock.ts -> sessions",
+        "packages/db/src/limits/maybe.ts -> agents",
         "packages/db/src/limits/raw.ts -> agents",
         "packages/db/src/limits/raw.ts -> sessions",
+        `packages/db/src/limits/returned.ts -> ${unknownTable}`,
         "packages/db/src/limits/spaced.ts -> agents",
       ],
       reads: [
+        `packages/db/src/checkpoints/derived.ts -> ${unknownTable}`,
         "packages/db/src/checkpoints/derived.ts -> agents",
         "packages/db/src/checkpoints/derived.ts -> sessions",
         "packages/db/src/checkpoints/listed.ts -> agents",
         "packages/db/src/checkpoints/listed.ts -> sessions",
         "packages/db/src/checkpoints/locked.ts -> agents",
         "packages/db/src/checkpoints/locked.ts -> sessions",
+        "packages/db/src/checkpoints/merged.ts -> agents",
+        "packages/db/src/checkpoints/merged.ts -> sessions",
         "packages/db/src/checkpoints/nested.ts -> agents",
         "packages/db/src/checkpoints/nested.ts -> sessions",
         "packages/db/src/checkpoints/optional.ts -> sessions",
+        "packages/db/src/checkpoints/verbs.ts -> agents",
+        "packages/db/src/checkpoints/verbs.ts -> sessions",
         "packages/db/src/limits/budget.ts -> agents",
         "packages/db/src/limits/budget.ts -> sessions",
         "packages/db/src/limits/chosen.ts -> agents",
@@ -824,8 +853,11 @@ describe("module map", () => {
         "packages/db/src/limits/lock-param.ts -> agents",
         "packages/db/src/limits/lock.ts -> agents",
         "packages/db/src/limits/lock.ts -> sessions",
+        "packages/db/src/limits/maybe.ts -> agents",
         "packages/db/src/limits/raw.ts -> agents",
         "packages/db/src/limits/raw.ts -> sessions",
+        `packages/db/src/limits/returned.ts -> ${unknownTable}`,
+        "packages/db/src/limits/returned.ts -> agents",
         "packages/db/src/limits/share.ts -> agents",
         "packages/db/src/limits/spaced.ts -> agents",
         "packages/db/src/queries.ts -> sessions",
@@ -978,6 +1010,7 @@ describe("module map", () => {
         "packages/db/src/limits/dynamic.ts -> sessions",
         "packages/db/src/limits/held.ts -> agents",
         "packages/db/src/limits/held.ts -> sessions",
+        `packages/db/src/limits/indexed-names.ts -> ${unknownTable}`,
         "packages/db/src/limits/indexed-names.ts -> agents",
         "packages/db/src/limits/indexed-names.ts -> sessions",
         "packages/db/src/limits/indexed.ts -> sessions",
@@ -1001,6 +1034,7 @@ describe("module map", () => {
         "packages/db/src/limits/dynamic.ts -> sessions",
         "packages/db/src/limits/held.ts -> agents",
         "packages/db/src/limits/held.ts -> sessions",
+        `packages/db/src/limits/indexed-names.ts -> ${unknownTable}`,
         "packages/db/src/limits/indexed-names.ts -> agents",
         "packages/db/src/limits/indexed-names.ts -> sessions",
         "packages/db/src/limits/indexed.ts -> sessions",

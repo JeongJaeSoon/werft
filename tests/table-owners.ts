@@ -649,6 +649,9 @@ function fileTableTouches(
     else if (ts.isIdentifier(node)) {
       const initializer = scope.consts.get(node.text);
       if (initializer) queried(initializer, into, depth + 1);
+    } else if (ts.isConditionalExpression(node)) {
+      queried(node.whenTrue, into, depth + 1);
+      queried(node.whenFalse, into, depth + 1);
     } else if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression)
@@ -669,7 +672,7 @@ function fileTableTouches(
     const writes = new Set<string>();
     for (const match of sql.matchAll(
       new RegExp(
-        `\\b(?:insert\\s+into|update|delete\\s+from)(?:\\s+|(?="))${sqlName}`,
+        `\\b(?:insert\\s+into|update|delete\\s+from|merge\\s+into|truncate(?:\\s+table)?|lock(?:\\s+table)?)(?:\\s+|(?="))${sqlName}`,
         "gi",
       ),
     ))
@@ -680,7 +683,8 @@ function fileTableTouches(
       // The tables the query the lock ends names directly in FROM or JOIN,
       // and the aliases they go by. OF names one of them, by alias when it
       // has one; a subquery's tables are not followed, so a lock OF a
-      // subquery's alias reads as no write.
+      // subquery's alias, or of any name none of them has, is a write to an
+      // unknown table.
       // FROM may list several tables, split by commas.
       const query = lockedQuery(sql, lock.index);
       const source = `${sqlName}(?:\\s+(?:as\\s+)?(\\w+))?`;
@@ -710,10 +714,11 @@ function fileTableTouches(
               sources.find(
                 ([table, alias]) =>
                   alias === name || (!alias && table === name),
-              )?.[0] ?? "",
+              )?.[0] ?? unknownWord,
           ) ?? sources.map(([table]) => table);
       for (const table of locked) writes.add(table);
     }
+    if (writes.has(unknownWord)) touch(unknownTable, true);
     for (const [word] of sql.matchAll(/\w+/g))
       if (names.has(word)) touch(word, writes.has(word));
       else if (word === unknownWord) touch(unknownTable, writes.has(word));
@@ -876,7 +881,8 @@ function fileTableTouches(
             : [value])
             locked.push(...tablesIn(scope, element));
         } else queried(node.expression.expression, locked);
-        for (const table of locked) touch(table, true);
+        for (const table of locked.length > 0 ? locked : [unknownTable])
+          touch(table, true);
       }
     }
     // A sql.raw or sql.identifier span counts where its template uses it,
