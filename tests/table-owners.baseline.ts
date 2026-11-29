@@ -67,6 +67,8 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/conversations/session-parents.ts -> sessions",
     "packages/db/src/conversations/standalone-tasks.ts -> sessions",
     "packages/db/src/conversations/turn-sources.ts -> sessions",
+    "packages/db/src/conversations/turn-sources.ts -> slack_outbox",
+    "packages/db/src/conversations/turn-sources.ts -> turns",
     "packages/db/src/github/agent-github.ts -> agents",
     "packages/db/src/github/agent-github.ts -> receipts",
     "packages/db/src/github/catalog-repositories.ts -> receipts",
@@ -195,6 +197,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/members.ts -> sessions",
     "packages/db/src/access-control/model-cut-notices.ts -> agents",
     "packages/db/src/access-control/model-cut-notices.ts -> slack_outbox",
+    "packages/db/src/access-control/release-card-refs.ts -> retired_catalog_mcp",
     "packages/db/src/access-control/requester-locks.ts -> agent_releases",
     "packages/db/src/access-control/requester-locks.ts -> agents",
     "packages/db/src/access-control/requester-locks.ts -> session_shares",
@@ -679,3 +682,32 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/usage/usage-reader.ts -> worker_launches",
   ],
 };
+
+/**
+ * Pairs the M5 reader cannot see yet (a later change teaches it): the table
+ * name reaches `sql.raw` as a loop variable or in an untagged template. M5
+ * adds these to what it finds, so each must also stand in the lists above,
+ * and it fails when `anchor` no longer matches the statement that does it.
+ */
+export const unseenTouches: {
+  file: string;
+  kind: "writes" | "reads";
+  tables: string[];
+  anchor: RegExp;
+}[] = [
+  {
+    // turn-sources.ts:225-237 locks (FOR UPDATE) and updates both tables.
+    file: "packages/db/src/conversations/turn-sources.ts",
+    kind: "writes",
+    tables: ["slack_outbox", "turns"],
+    anchor:
+      /of \["turns", "slack_outbox"\] as const\) \{\s*const t = sql\.raw\(table\);[\s\S]*?FOR UPDATE[\s\S]*?UPDATE \$\{t\} SET/,
+  },
+  {
+    // release-card-refs.ts:12-16 selects from retired_catalog_mcp.
+    file: "packages/db/src/access-control/release-card-refs.ts",
+    kind: "reads",
+    tables: ["retired_catalog_mcp"],
+    anchor: /FROM retired_catalog_mcp rc\s+WHERE rc\.name = \$\{server\}/,
+  },
+];

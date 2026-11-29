@@ -33,7 +33,7 @@ function schemaTables(source: string): Map<string, string> {
 }
 
 /** Each table's owner folder, as the rows of table-owners.md give it. */
-function tableOwners(markdown: string): Array<[string, string]> {
+export function tableOwners(markdown: string): Array<[string, string]> {
   const table =
     /<!-- table-owners:begin -->\n([\s\S]*?)<!-- table-owners:end -->/.exec(
       markdown.replace(/\r\n?/g, "\n"),

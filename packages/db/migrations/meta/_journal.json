@@ -2201,6 +2201,13 @@
       "breakpoints": true
     },
     {
+      "idx": 405,
+      "version": "7",
+      "when": 1795909121416,
+      "tag": "0405_skill_repository_sync_off",
+      "breakpoints": true
+    },
+    {
       "idx": 408,
       "version": "7",
       "when": 1795914657693,
