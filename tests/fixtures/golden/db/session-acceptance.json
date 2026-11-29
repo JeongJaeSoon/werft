@@ -1,0 +1,759 @@
+{
+  "slackCreate": {
+    "sessions": [
+      {
+        "owner_id": "<workspace>",
+        "workspace_id": "<workspace>",
+        "channel": "slack",
+        "parent_conversation_id": "<conversation>",
+        "title": "the notes",
+        "title_source": "derived",
+        "status": "queued",
+        "admission_state": "active",
+        "repository_mode": "none",
+        "model": "claude-sonnet-5",
+        "preview": false,
+        "created_by_user_id": "<user>",
+        "created_by_api_key_id": null,
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "caller_limit": null,
+        "caller_limit_digest": null,
+        "platform_prompt": null,
+        "task_request": null,
+        "task_interpretation": null,
+        "task_closing": null,
+        "source_deleted_at": null
+      }
+    ],
+    "session_shares": [],
+    "turns": [
+      {
+        "sequence": 1,
+        "message": "write the notes",
+        "status": "queued",
+        "actor_id": "<user>",
+        "channel": "slack",
+        "slack_message": {
+          "ts": "1792800000.000100",
+          "team_id": "T0A1",
+          "permalink": null,
+          "thread_ts": null,
+          "channel_id": "C0A1"
+        },
+        "sources": {
+          "direct": [
+            {
+              "ts": "1792800000.000100",
+              "team_id": "T0A1",
+              "input_id": "<made 1>",
+              "channel_id": "C0A1"
+            }
+          ],
+          "inherited": []
+        },
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "requester_auth": {
+          "method": "slack_link",
+          "installation_id": "<installation>",
+          "linked_account_id": "<linked account>",
+          "linked_account_revision": 1
+        },
+        "caller_channel": null,
+        "caller_limit_digest": null,
+        "prepended_turn": null,
+        "prepend_skip_reason": null,
+        "trace_context": null
+      }
+    ],
+    "conversation_inputs": [
+      {
+        "id": "<made 1>",
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "topic_id": "<topic>",
+        "seq": 1,
+        "slack_team_id": "T0A1",
+        "slack_channel_id": "C0A1",
+        "slack_ts": "1792800000.000100",
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "turn": 1
+      }
+    ],
+    "conversation_engagements": [
+      {
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "team_id": "T0A1",
+        "channel_id": "C0A1",
+        "ts": "1792800000.000100",
+        "kind": "mention"
+      }
+    ],
+    "acceptances": [
+      {
+        "principal": "<workspace>",
+        "operation": "create_session",
+        "resource": "sessions",
+        "key": "<link>",
+        "payload_hash": "create",
+        "owner_id": "<workspace>",
+        "actor": {
+          "agent_id": null,
+          "principal": {
+            "id": "<installation>",
+            "kind": "installation"
+          },
+          "actor_user_id": "<user>"
+        },
+        "request": true,
+        "receipt_operation": "create_session",
+        "target_ref": {
+          "turn_id": "1",
+          "request_id": null,
+          "session_id": "<session>"
+        },
+        "result": {
+          "status": "queued",
+          "turn_id": "1",
+          "receipt_id": "<made 2>",
+          "session_id": "<session>",
+          "receipt_status": "accepted"
+        }
+      }
+    ]
+  },
+  "slackAppend": {
+    "sessions": [
+      {
+        "owner_id": "<workspace>",
+        "workspace_id": "<workspace>",
+        "channel": "slack",
+        "parent_conversation_id": "<conversation>",
+        "title": "the notes",
+        "title_source": "derived",
+        "status": "queued",
+        "admission_state": "active",
+        "repository_mode": "none",
+        "model": "claude-sonnet-5",
+        "preview": false,
+        "created_by_user_id": "<user>",
+        "created_by_api_key_id": null,
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "caller_limit": null,
+        "caller_limit_digest": null,
+        "platform_prompt": null,
+        "task_request": null,
+        "task_interpretation": null,
+        "task_closing": null,
+        "source_deleted_at": null
+      }
+    ],
+    "session_shares": [],
+    "turns": [
+      {
+        "sequence": 1,
+        "message": "write the notes",
+        "status": "queued",
+        "actor_id": "<user>",
+        "channel": "slack",
+        "slack_message": {
+          "ts": "1792800000.000100",
+          "team_id": "T0A1",
+          "permalink": null,
+          "thread_ts": null,
+          "channel_id": "C0A1"
+        },
+        "sources": {
+          "direct": [
+            {
+              "ts": "1792800000.000100",
+              "team_id": "T0A1",
+              "input_id": "<made 1>",
+              "channel_id": "C0A1"
+            }
+          ],
+          "inherited": []
+        },
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "requester_auth": {
+          "method": "slack_link",
+          "installation_id": "<installation>",
+          "linked_account_id": "<linked account>",
+          "linked_account_revision": 1
+        },
+        "caller_channel": null,
+        "caller_limit_digest": null,
+        "prepended_turn": null,
+        "prepend_skip_reason": null,
+        "trace_context": null
+      },
+      {
+        "sequence": 2,
+        "message": "and the summary",
+        "status": "queued",
+        "actor_id": "<user>",
+        "channel": "slack",
+        "slack_message": {
+          "ts": "1792800000.000200",
+          "team_id": "T0A1",
+          "permalink": null,
+          "thread_ts": "1792800000.000100",
+          "channel_id": "C0A1"
+        },
+        "sources": {
+          "direct": [
+            {
+              "ts": "1792800000.000200",
+              "team_id": "T0A1",
+              "input_id": "<made 2>",
+              "channel_id": "C0A1"
+            }
+          ],
+          "inherited": [
+            {
+              "ts": "1792800000.000100",
+              "team_id": "T0A1",
+              "input_id": "<made 1>",
+              "channel_id": "C0A1"
+            }
+          ]
+        },
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "requester_auth": {
+          "method": "slack_link",
+          "installation_id": "<installation>",
+          "linked_account_id": "<linked account>",
+          "linked_account_revision": 1
+        },
+        "caller_channel": null,
+        "caller_limit_digest": null,
+        "prepended_turn": null,
+        "prepend_skip_reason": null,
+        "trace_context": null
+      }
+    ],
+    "conversation_inputs": [
+      {
+        "id": "<made 1>",
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "topic_id": "<topic>",
+        "seq": 1,
+        "slack_team_id": "T0A1",
+        "slack_channel_id": "C0A1",
+        "slack_ts": "1792800000.000100",
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "turn": 1
+      },
+      {
+        "id": "<made 2>",
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "topic_id": "<topic>",
+        "seq": 2,
+        "slack_team_id": "T0A1",
+        "slack_channel_id": "C0A1",
+        "slack_ts": "1792800000.000200",
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "turn": 2
+      }
+    ],
+    "conversation_engagements": [
+      {
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "team_id": "T0A1",
+        "channel_id": "C0A1",
+        "ts": "1792800000.000100",
+        "kind": "mention"
+      },
+      {
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "team_id": "T0A1",
+        "channel_id": "C0A1",
+        "ts": "1792800000.000200",
+        "kind": "bound"
+      }
+    ],
+    "acceptances": [
+      {
+        "principal": "<workspace>",
+        "operation": "create_session",
+        "resource": "sessions",
+        "key": "<link>",
+        "payload_hash": "create",
+        "owner_id": "<workspace>",
+        "actor": {
+          "agent_id": null,
+          "principal": {
+            "id": "<installation>",
+            "kind": "installation"
+          },
+          "actor_user_id": "<user>"
+        },
+        "request": true,
+        "receipt_operation": "create_session",
+        "target_ref": {
+          "turn_id": "1",
+          "request_id": null,
+          "session_id": "<session>"
+        },
+        "result": {
+          "status": "queued",
+          "turn_id": "1",
+          "receipt_id": "<made 3>",
+          "session_id": "<session>",
+          "receipt_status": "accepted"
+        }
+      },
+      {
+        "principal": "<workspace>",
+        "operation": "append_message",
+        "resource": "<session>",
+        "key": "T0A1:C0A1:1792800000.000200",
+        "payload_hash": "append",
+        "owner_id": "<workspace>",
+        "actor": {
+          "agent_id": null,
+          "principal": {
+            "id": "<installation>",
+            "kind": "installation"
+          },
+          "actor_user_id": "<user>"
+        },
+        "request": true,
+        "receipt_operation": "append_message",
+        "target_ref": {
+          "turn_id": "2",
+          "request_id": null,
+          "session_id": "<session>"
+        },
+        "result": {
+          "turn_id": "2",
+          "receipt_id": "<made 4>",
+          "receipt_status": "accepted"
+        }
+      }
+    ]
+  },
+  "taskCreate": {
+    "sessions": [
+      {
+        "owner_id": "<workspace>",
+        "workspace_id": "<workspace>",
+        "channel": "slack",
+        "parent_conversation_id": "<conversation>",
+        "title": "the notes",
+        "title_source": "derived",
+        "status": "queued",
+        "admission_state": "active",
+        "repository_mode": "none",
+        "model": "claude-sonnet-5",
+        "preview": false,
+        "created_by_user_id": "<user>",
+        "created_by_api_key_id": null,
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "caller_limit": null,
+        "caller_limit_digest": null,
+        "platform_prompt": null,
+        "task_request": {
+          "text": "write the notes",
+          "inputId": "<made 1>"
+        },
+        "task_interpretation": {
+          "goal": "the notes are written",
+          "limits": {
+            "hours": 2,
+            "turns": 40
+          },
+          "doneWhen": "a pull request is open"
+        },
+        "task_closing": {
+          "idleDays": 14,
+          "eventRules": true,
+          "quietAfterLimitDays": 7
+        },
+        "source_deleted_at": null
+      }
+    ],
+    "session_shares": [
+      {
+        "owner_id": "<workspace>",
+        "workspace_id": "<workspace>",
+        "scope": "private_channel"
+      }
+    ],
+    "turns": [
+      {
+        "sequence": 1,
+        "message": "write the notes",
+        "status": "queued",
+        "actor_id": "<user>",
+        "channel": "slack",
+        "slack_message": {
+          "ts": "1792800000.000100",
+          "team_id": "T0A1",
+          "permalink": null,
+          "thread_ts": null,
+          "channel_id": "C0A1"
+        },
+        "sources": {
+          "direct": [
+            {
+              "ts": "1792800000.000100",
+              "team_id": "T0A1",
+              "input_id": "<made 1>",
+              "channel_id": "C0A1"
+            }
+          ],
+          "inherited": []
+        },
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "requester_auth": {
+          "method": "slack_link",
+          "installation_id": "<installation>",
+          "linked_account_id": "<linked account>",
+          "linked_account_revision": 1
+        },
+        "caller_channel": null,
+        "caller_limit_digest": null,
+        "prepended_turn": null,
+        "prepend_skip_reason": null,
+        "trace_context": null
+      }
+    ],
+    "conversation_inputs": [
+      {
+        "id": "<made 1>",
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "topic_id": "<topic>",
+        "seq": 1,
+        "slack_team_id": "T0A1",
+        "slack_channel_id": "C0A1",
+        "slack_ts": "1792800000.000100",
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "turn": 1
+      }
+    ],
+    "conversation_engagements": [
+      {
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "team_id": "T0A1",
+        "channel_id": "C0A1",
+        "ts": "1792800000.000100",
+        "kind": "mention"
+      }
+    ],
+    "acceptances": [
+      {
+        "principal": "<workspace>",
+        "operation": "create_session",
+        "resource": "sessions",
+        "key": "<link>",
+        "payload_hash": "create",
+        "owner_id": "<workspace>",
+        "actor": {
+          "agent_id": null,
+          "principal": {
+            "id": "<installation>",
+            "kind": "installation"
+          },
+          "actor_user_id": "<user>"
+        },
+        "request": true,
+        "receipt_operation": "create_session",
+        "target_ref": {
+          "turn_id": "1",
+          "request_id": null,
+          "session_id": "<session>"
+        },
+        "result": {
+          "status": "queued",
+          "turn_id": "1",
+          "receipt_id": "<made 2>",
+          "session_id": "<session>",
+          "receipt_status": "accepted"
+        }
+      }
+    ]
+  },
+  "handedAppend": {
+    "sessions": [
+      {
+        "owner_id": "<workspace>",
+        "workspace_id": "<workspace>",
+        "channel": "slack",
+        "parent_conversation_id": "<conversation>",
+        "title": "the notes",
+        "title_source": "derived",
+        "status": "queued",
+        "admission_state": "active",
+        "repository_mode": "none",
+        "model": "claude-sonnet-5",
+        "preview": false,
+        "created_by_user_id": "<user>",
+        "created_by_api_key_id": null,
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "caller_limit": null,
+        "caller_limit_digest": null,
+        "platform_prompt": null,
+        "task_request": {
+          "text": "write the notes",
+          "inputId": "<made 1>"
+        },
+        "task_interpretation": {
+          "goal": "the notes are written",
+          "limits": {
+            "hours": 2,
+            "turns": 40
+          },
+          "doneWhen": "a pull request is open"
+        },
+        "task_closing": {
+          "idleDays": 14,
+          "eventRules": true,
+          "quietAfterLimitDays": 7
+        },
+        "source_deleted_at": null
+      }
+    ],
+    "session_shares": [
+      {
+        "owner_id": "<workspace>",
+        "workspace_id": "<workspace>",
+        "scope": "private_channel"
+      }
+    ],
+    "turns": [
+      {
+        "sequence": 1,
+        "message": "write the notes",
+        "status": "queued",
+        "actor_id": "<user>",
+        "channel": "slack",
+        "slack_message": {
+          "ts": "1792800000.000100",
+          "team_id": "T0A1",
+          "permalink": null,
+          "thread_ts": null,
+          "channel_id": "C0A1"
+        },
+        "sources": {
+          "direct": [
+            {
+              "ts": "1792800000.000100",
+              "team_id": "T0A1",
+              "input_id": "<made 1>",
+              "channel_id": "C0A1"
+            }
+          ],
+          "inherited": []
+        },
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "requester_auth": {
+          "method": "slack_link",
+          "installation_id": "<installation>",
+          "linked_account_id": "<linked account>",
+          "linked_account_revision": 1
+        },
+        "caller_channel": null,
+        "caller_limit_digest": null,
+        "prepended_turn": null,
+        "prepend_skip_reason": null,
+        "trace_context": null
+      },
+      {
+        "sequence": 2,
+        "message": "and the summary",
+        "status": "queued",
+        "actor_id": "<user>",
+        "channel": "slack",
+        "slack_message": {
+          "ts": "1792800000.000200",
+          "team_id": "T0A1",
+          "permalink": null,
+          "thread_ts": "1792800000.000100",
+          "channel_id": "C0A1"
+        },
+        "sources": {
+          "direct": [
+            {
+              "ts": "1792800000.000200",
+              "team_id": "T0A1",
+              "input_id": "<made 2>",
+              "channel_id": "C0A1"
+            },
+            {
+              "ts": "1792800000.000300",
+              "team_id": "T0A1",
+              "channel_id": "C0A1"
+            }
+          ],
+          "inherited": [
+            {
+              "ts": "1792800000.000100",
+              "team_id": "T0A1",
+              "input_id": "<made 1>",
+              "channel_id": "C0A1"
+            }
+          ]
+        },
+        "usage_basis": "public",
+        "usage_team": false,
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "requester_auth": {
+          "method": "slack_link",
+          "installation_id": "<installation>",
+          "linked_account_id": "<linked account>",
+          "linked_account_revision": 1
+        },
+        "caller_channel": null,
+        "caller_limit_digest": null,
+        "prepended_turn": null,
+        "prepend_skip_reason": null,
+        "trace_context": null
+      }
+    ],
+    "conversation_inputs": [
+      {
+        "id": "<made 1>",
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "topic_id": "<topic>",
+        "seq": 1,
+        "slack_team_id": "T0A1",
+        "slack_channel_id": "C0A1",
+        "slack_ts": "1792800000.000100",
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "turn": 1
+      },
+      {
+        "id": "<made 2>",
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "topic_id": "<topic>",
+        "seq": 2,
+        "slack_team_id": "T0A1",
+        "slack_channel_id": "C0A1",
+        "slack_ts": "1792800000.000200",
+        "requester_kind": "user",
+        "requester_id": "<user>",
+        "turn": 2
+      }
+    ],
+    "conversation_engagements": [
+      {
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "team_id": "T0A1",
+        "channel_id": "C0A1",
+        "ts": "1792800000.000100",
+        "kind": "mention"
+      },
+      {
+        "workspace_id": "<workspace>",
+        "agent_id": "<agent>",
+        "team_id": "T0A1",
+        "channel_id": "C0A1",
+        "ts": "1792800000.000200",
+        "kind": "mention"
+      }
+    ],
+    "acceptances": [
+      {
+        "principal": "<workspace>",
+        "operation": "create_session",
+        "resource": "sessions",
+        "key": "<link>",
+        "payload_hash": "create",
+        "owner_id": "<workspace>",
+        "actor": {
+          "agent_id": null,
+          "principal": {
+            "id": "<installation>",
+            "kind": "installation"
+          },
+          "actor_user_id": "<user>"
+        },
+        "request": true,
+        "receipt_operation": "create_session",
+        "target_ref": {
+          "turn_id": "1",
+          "request_id": null,
+          "session_id": "<session>"
+        },
+        "result": {
+          "status": "queued",
+          "turn_id": "1",
+          "receipt_id": "<made 3>",
+          "session_id": "<session>",
+          "receipt_status": "accepted"
+        }
+      },
+      {
+        "principal": "<workspace>",
+        "operation": "append_message",
+        "resource": "<session>:conversation_turn",
+        "key": "<conversation turn>",
+        "payload_hash": "append",
+        "owner_id": "<workspace>",
+        "actor": {
+          "agent_id": null,
+          "principal": {
+            "id": "<installation>",
+            "kind": "installation"
+          },
+          "actor_user_id": "<user>"
+        },
+        "request": true,
+        "receipt_operation": "append_message",
+        "target_ref": {
+          "turn_id": "2",
+          "request_id": null,
+          "session_id": "<session>"
+        },
+        "result": {
+          "turn_id": "2",
+          "receipt_id": "<made 4>",
+          "receipt_status": "accepted"
+        }
+      }
+    ]
+  }
+}
