@@ -16,7 +16,10 @@ export type McpSessionState = {
   ownerId: string;
   agentId: string;
   releaseId: string;
-  /** The retired catalog server a claim gave the session (`effectiveMcp`). */
+  /**
+   * The retired catalog server a claim gave the session (`effectiveMcp`:
+   * the session's start, else its release).
+   */
   server: string | null;
   /** The turn the attempt is running, by its public id; null between turns. */
   turnId: string | null;

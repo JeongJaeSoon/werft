@@ -352,7 +352,8 @@ export function createPostgresMcpEgressStore(db: Database): McpEgressStore {
       const release = await releaseMcpOf(db, session.agentReleaseId);
       if (release === null) return null;
       // The server a claim gave the session before migration 0304, read
-      // from the session's start and the retired rows, never the catalog's.
+      // from the session's start (else the release) and the retired rows,
+      // never the catalog's.
       const effective = await retiredEffectiveMcp(db, session, release);
       const turnId = await runningTurnId(db, input);
       return {

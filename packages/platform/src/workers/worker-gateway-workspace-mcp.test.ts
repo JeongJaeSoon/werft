@@ -557,8 +557,8 @@ describe("the MCP egress route of a workspace server", () => {
     ]);
   });
 
-  test("an old release's allow pin does not reach a workspace server of the retired server's name", async () => {
-    // The release pins mcp__fake__whoami as allow; the workspace server
+  test("a workspace server of the retired server's name is judged on its own tools, never by the retired route", async () => {
+    // The retired server's tool was mcp__fake__whoami; the workspace server
     // `fake` exposes search only.
     const { gateway, catalogAsked, refusals } = routed(
       { tools: ["mcp__fake__search"] },
