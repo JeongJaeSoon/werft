@@ -8720,8 +8720,7 @@ export const retiredCatalogMcp = pgTable("retired_catalog_mcp", {
 
 /**
  * Each agent's catalog MCP selection (`agent_mcp_settings`) as it was
- * deleted, values only: the input a restore computes the session's old
- * server and tools from (`effectiveMcp`).
+ * deleted, values only. Nothing reads it.
  */
 export const retiredAgentMcpSettings = pgTable("retired_agent_mcp_settings", {
   agentId: uuid("agent_id").primaryKey(),

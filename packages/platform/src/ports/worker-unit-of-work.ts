@@ -19,7 +19,6 @@ import type { ImageRuntime, RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
   ClaimCatalog,
   ModelMove,
-  RetiredSessionMcp,
   SessionGitHubMcp,
   SessionWorkspaceMcp,
 } from "../catalog/index.ts";
@@ -78,9 +77,6 @@ export type WorkerBinding = {
   // What the session had spent when bound, read under the claim's row lock.
   costUsd: number;
   providerTokens: number;
-  // The retired catalog server a claim gave the session before migration
-  // 0304; only its restore configs name it.
-  retiredMcp?: RetiredSessionMcp | null;
   // Absent or empty for a session that started with no workspace server on,
   // and for one whose servers all lost their tools before it started.
   workspaceMcp?: readonly SessionWorkspaceMcp[];

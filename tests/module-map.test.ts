@@ -263,7 +263,6 @@ export function isOutwardText(file: string): boolean {
     /^packages\/platform\/src\/extensions\/builtin\//,
     /^packages\/contracts\/src\/action\//,
     /^apps\/worker\/src\/conversation\/conversation-tools\.ts$/,
-    /^apps\/worker\/src\/legacy-platform-prompt\.ts$/,
   ].some((pattern) => pattern.test(file));
 }
 
@@ -630,7 +629,7 @@ describe("module map", () => {
         "apps/docs/content/docs/index.mdx": "Kollegium keeps the agents.",
         "docs/openapi.json": '{"description":"The Lotse team"}',
         "packages/sdk/README.md": "Werft SDK",
-        "apps/worker/src/legacy-platform-prompt.ts":
+        "apps/worker/src/conversation/conversation-tools.ts":
           'export const text = "Use Kiel";',
         "packages/contracts/src/access-control/linked-accounts.ts":
           'export const notice = "Linked by Kollegium";',
@@ -643,7 +642,7 @@ describe("module map", () => {
       "apps/docs/src/lib/i18n.ts: Lotse",
       "apps/web/src/i18n/en.ts: Kiel",
       "apps/web/src/i18n/en.ts: Musterrolle",
-      "apps/worker/src/legacy-platform-prompt.ts: Kiel",
+      "apps/worker/src/conversation/conversation-tools.ts: Kiel",
       "docs/openapi.json: Lotse",
       "packages/contracts/src/access-control/linked-accounts.ts: Kollegium",
     ]);

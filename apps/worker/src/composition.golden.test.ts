@@ -83,7 +83,7 @@ test("claim fingerprints of this build (golden, scheme 2)", async () => {
 });
 
 async function expectGolden(path: string, scheme: number) {
-  const fingerprint = claudeClaimFingerprint(config, false, scheme);
+  const fingerprint = claudeClaimFingerprint(config, scheme);
   const principal = { owner_scope: "owner-a" };
   const repository = {
     id: "sample-app",

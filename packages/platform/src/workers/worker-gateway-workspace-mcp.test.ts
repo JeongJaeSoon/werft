@@ -2,11 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   AGENT_WORKSPACE_MCP_SERVERS_MAX,
   bootstrapClaimResponseSchema,
-  MAX_RESTORE_CONFIGS,
-  type RuntimeConfig,
 } from "@werft-ai/contracts";
 import {
-  mcpBinding,
   type SessionWorkspaceMcp,
   workspaceMcpBinding,
 } from "../catalog/catalog.ts";
@@ -19,7 +16,6 @@ import type {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import { storableLegacyConfig } from "./legacy-runtime-configs.ts";
 import type { McpEgressStore, McpRefusalRecord } from "./ports/mcp-egress.ts";
 import type {
   WorkspaceMcpEgressStore,
@@ -30,16 +26,6 @@ import { createWorkerGateway } from "./worker-gateway.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const DOCS_ID = "6f9a2d4e-1b3c-4d5e-8f70-123456789abc";
-const catalogServer = {
-  url: "https://catalog.example.test/mcp",
-  credential_ref: "mcp/fake",
-  auth: {
-    kind: "bearer" as const,
-    value: "example-catalog-value",
-    ref: { stored: "mcp:fake" },
-  },
-  workspaces: ["default"],
-};
 // A new host: the installation catalog holds no MCP server.
 const catalog = testCatalog();
 
@@ -256,54 +242,7 @@ describe("workspace MCP servers in the claim", () => {
     ).toContainEqual(["github"]);
   });
 
-  const retired = {
-    releaseId: "rel-1",
-    server: "fake",
-    url: catalogServer.url,
-    credentialRef: catalogServer.credential_ref,
-    tools: ["mcp__fake__whoami"],
-    restorable: true,
-  };
-  const restore = {
-    revision: 1,
-    manifest_ref: "m",
-    manifest_sha256: "0".repeat(64),
-  };
-
-  test("a session a claim gave the retired catalog server claims without it, and is offered that claim's config first", async () => {
-    const { claim } = claimWith(
-      {
-        outcome: "claimed",
-        binding: {
-          ...binding,
-          retiredMcp: retired,
-          restore: {
-            revision: 1,
-            manifest_ref: "m",
-            manifest_sha256: "0".repeat(64),
-          },
-        },
-      },
-      { workspace_mcp: true },
-    );
-    const response = (await claim) as Claimed;
-    expect(
-      response.runtime_config.mcp_servers?.map((server) => server.name),
-    ).toEqual(["docs", "github"]);
-    expect(response.runtime_config.tools).not.toContain("mcp__fake__whoami");
-    const [first] = response.restore_runtime_configs ?? [];
-    expect(
-      first?.mcp_servers?.map((server) => [server.name, server.binding]),
-    ).toEqual([
-      ["fake", mcpBinding("rel-1", "fake", catalogServer)],
-      ["docs", workspaceMcpBinding(docs)],
-      ["github", expect.any(String)],
-    ]);
-    expect(first?.tools).toContain("mcp__fake__whoami");
-    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
-  });
-
-  test("a session created after the retire is not offered the retired server, even beside a workspace server of its name", async () => {
+  test("a workspace server named like a retired catalog server is claimed with its own binding and tools, once per config", async () => {
     const fakeWorkspace = {
       ...docs,
       name: "fake",
@@ -315,15 +254,16 @@ describe("workspace MCP servers in the claim", () => {
         binding: {
           ...binding,
           workspaceMcp: [fakeWorkspace],
-          retiredMcp: { ...retired, restorable: false },
-          restore,
+          restore: {
+            revision: 1,
+            manifest_ref: "m",
+            manifest_sha256: "0".repeat(64),
+          },
         },
       },
       { workspace_mcp: true },
     );
     const response = (await claim) as Claimed;
-    // The workspace server stays, with its own tools only: the release's
-    // allow pin for the retired server's tool is not its.
     expect(
       response.runtime_config.mcp_servers?.map((server) => [
         server.name,
@@ -331,101 +271,21 @@ describe("workspace MCP servers in the claim", () => {
       ]),
     ).toContainEqual(["fake", workspaceMcpBinding(fakeWorkspace)]);
     expect(response.runtime_config.tools).toContain("mcp__fake__search");
-    expect(response.runtime_config.tools).not.toContain("mcp__fake__whoami");
-    const retiredBinding = mcpBinding("rel-1", "fake", catalogServer);
-    for (const config of response.restore_runtime_configs ?? []) {
-      const names = (config.mcp_servers ?? []).map((server) => server.name);
+    const restores = response.restore_runtime_configs ?? [];
+    expect(
+      restores.some((config) =>
+        (config.mcp_servers ?? []).some((server) => server.name === "fake"),
+      ),
+    ).toBe(true);
+    for (const config of restores) {
+      const servers = config.mcp_servers ?? [];
+      const names = servers.map((server) => server.name);
       expect(new Set(names).size).toBe(names.length);
-      expect(
-        (config.mcp_servers ?? []).map((server) => server.binding),
-      ).not.toContain(retiredBinding);
+      for (const server of servers.filter((entry) => entry.name === "fake")) {
+        expect(server.binding).toBe(workspaceMcpBinding(fakeWorkspace));
+      }
     }
     expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
-  });
-
-  describe("the retired server's configs under the restore cap", () => {
-    // One server, no workspace or github one: each kept config offers one
-    // config with the retired server, so the counts are the kept configs.
-    const bare = { ...binding, workspaceMcp: [], githubMcp: null };
-    type Served = {
-      runtime_config: RuntimeConfig;
-      restore_runtime_configs?: RuntimeConfig[];
-    };
-    const keptOf = async (models: string[]) => {
-      const live = (
-        (await claimWith({ outcome: "claimed", binding: bare }).claim) as Served
-      ).runtime_config;
-      return models.map((model) => storableLegacyConfig({ ...live, model }));
-    };
-    const claimKept = async (kept: RuntimeConfig[]) => {
-      const dropped: Array<{ sessionId: string; dropped: number }> = [];
-      const gateway = gatewayWith(
-        {
-          claimAtomic: async () => ({
-            outcome: "claimed",
-            binding: {
-              ...bare,
-              retiredMcp: retired,
-              restore,
-              legacyRuntimeConfigs: kept,
-            },
-          }),
-        },
-        { onRestoreConfigsDropped: (finding) => dropped.push(finding) },
-      );
-      const response = (await gateway.bootstrapClaim(
-        { kind: "bootstrap" },
-        {
-          execution_id: "e",
-          execution_generation: 1,
-          credential: { kind: "launch_nonce", nonce: "n" },
-        },
-      )) as Served;
-      const retiredModels = (response.restore_runtime_configs ?? [])
-        .filter((config) =>
-          (config.mcp_servers ?? []).some((server) => server.name === "fake"),
-        )
-        .map((config) => config.model);
-      return { response, dropped, retiredModels };
-    };
-    const models = (count: number) =>
-      Array.from({ length: count }, (_, at) => `sonnet-4-${at}`);
-
-    test("sixteen of them are all offered, the claim's running one first, and nothing is reported", async () => {
-      const { response, dropped, retiredModels } = await claimKept(
-        await keptOf(models(15)),
-      );
-      expect(response.restore_runtime_configs).toHaveLength(
-        MAX_RESTORE_CONFIGS,
-      );
-      expect(retiredModels).toEqual([
-        response.runtime_config.model,
-        ...models(15),
-      ]);
-      expect(dropped).toEqual([]);
-    });
-
-    test("ones the same once kept twice count once, and fit", async () => {
-      const kept = await keptOf([...models(8), ...models(8)]);
-      const { dropped, retiredModels } = await claimKept(kept);
-      expect(retiredModels).toHaveLength(9);
-      expect(new Set(retiredModels).size).toBe(9);
-      expect(dropped).toEqual([]);
-    });
-
-    test("seventeen lose the oldest one, and the drop is reported with the session and the count", async () => {
-      const { response, dropped, retiredModels } = await claimKept(
-        await keptOf(models(16)),
-      );
-      expect(response.restore_runtime_configs).toHaveLength(
-        MAX_RESTORE_CONFIGS,
-      );
-      expect(retiredModels).toEqual([
-        response.runtime_config.model,
-        ...models(15),
-      ]);
-      expect(dropped).toEqual([{ sessionId: SESSION, dropped: 1 }]);
-    });
   });
 
   test("the egress token is held to the first workspace server", async () => {
@@ -465,7 +325,7 @@ describe("the MCP egress route of a workspace server", () => {
     outcome: "ok",
     sessionId: SESSION,
     attemptId: "att_1",
-    binding: mcpBinding("rel-1", "fake", catalogServer),
+    binding: workspaceMcpBinding(docs),
   };
   const state: WorkspaceMcpSessionState = {
     ownerId: "owner-a",

@@ -10,21 +10,16 @@ import {
   storedAgentGitHubSchema,
 } from "@werft-ai/contracts";
 import {
-  deniedMcpTools,
-  type EffectiveMcp,
-  effectiveMcp,
+  claimedCatalogServer,
   type GitHubMcpStore,
   type McpEgressStore,
   type McpRefusalRecord,
   type McpSessionState,
   mcpDenyOf,
-  pinnedMcpTools,
   type RefusalRecord,
-  type RetiredSessionMcp,
   type SessionGitHubMcp,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
-import { retiredMcpSettingsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -86,65 +81,28 @@ export async function releaseMcpOf(
 }
 
 /**
- * The catalog server and tools a claim gave the session before migration
- * 0304 retired them, from the inputs it read then: the session's snapshot
- * of the agent's selection, the selection's retired row, and the release.
+ * The retired catalog server a claim gave the session, for the notice of
+ * its first claim; null when the claim gave it none, or the server was not
+ * a catalog row migration 0304 recorded.
  */
-async function retiredEffectiveMcp(
+export async function retiredCatalogServerOfSession(
   executor: Database,
-  session: { mcpStart: unknown },
-  release: ReleaseMcp,
-): Promise<EffectiveMcp> {
-  return effectiveMcp({
-    start: session.mcpStart,
-    row: await retiredMcpSettingsOf(executor, release.agentId),
-    release: {
-      server: release.retired,
-      tools:
-        release.retired === null
-          ? []
-          : pinnedMcpTools(release.retired, release.perTool),
-      deny: [...release.deny, ...deniedMcpTools(release.perTool)],
-    },
-  });
-}
-
-/**
- * The retired catalog server of a claimed session, for its restore configs
- * only; null when the claim gave it none, or the server was not a catalog
- * row migration 0304 recorded.
- */
-export async function retiredSessionMcpOf(
-  executor: Database,
-  session: {
-    agentReleaseId: string | null;
-    mcpStart: unknown;
-    createdAt: Date;
-  },
-): Promise<RetiredSessionMcp | null> {
+  session: { agentReleaseId: string | null; mcpStart: unknown },
+): Promise<string | null> {
   if (session.agentReleaseId === null) return null;
   const release = await releaseMcpOf(executor, session.agentReleaseId);
   if (release === null) return null;
-  const effective = await retiredEffectiveMcp(executor, session, release);
-  if (effective.server === null) return null;
+  const server = claimedCatalogServer({
+    start: session.mcpStart,
+    releaseServer: release.retired,
+  });
+  if (server === null) return null;
   const [retired] = await executor
-    .select({
-      url: retiredCatalogMcp.url,
-      credentialRef: retiredCatalogMcp.credentialRef,
-      retiredAt: retiredCatalogMcp.retiredAt,
-    })
+    .select({ name: retiredCatalogMcp.name })
     .from(retiredCatalogMcp)
-    .where(eq(retiredCatalogMcp.name, effective.server))
+    .where(eq(retiredCatalogMcp.name, server))
     .limit(1);
-  if (retired === undefined) return null;
-  return {
-    releaseId: session.agentReleaseId,
-    server: effective.server,
-    url: retired.url,
-    credentialRef: retired.credentialRef,
-    tools: effective.tools,
-    restorable: session.createdAt < retired.retiredAt,
-  };
+  return retired === undefined ? null : server;
 }
 
 /**
@@ -352,15 +310,17 @@ export function createPostgresMcpEgressStore(db: Database): McpEgressStore {
       const release = await releaseMcpOf(db, session.agentReleaseId);
       if (release === null) return null;
       // The server a claim gave the session before migration 0304, read
-      // from the session's start (else the release) and the retired rows,
-      // never the catalog's.
-      const effective = await retiredEffectiveMcp(db, session, release);
+      // from the session's start (else the release), never the catalog's.
+      const server = claimedCatalogServer({
+        start: session.mcpStart,
+        releaseServer: release.retired,
+      });
       const turnId = await runningTurnId(db, input);
       return {
         ownerId: session.ownerId,
         agentId: release.agentId,
         releaseId: session.agentReleaseId,
-        server: effective.server,
+        server,
         turnId,
         actor: creatorOf(session, release.agentId),
       };

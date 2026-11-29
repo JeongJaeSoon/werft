@@ -239,6 +239,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // A skill of a registered repository switched on or off (`action`): the
   // repository, the directory and its name, never a file's content.
   "set_skill_repository_switch",
+  // A repository skill's update notice acknowledged by a manager: the
+  // versions and commits it spans, never a file's content.
+  "acknowledge_skill_repository_notice",
   // Sign-in providers, by the owner. Field names and counts only: never a
   // client secret, and of a stored one the last four characters.
   "create_login_provider",
