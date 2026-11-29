@@ -489,12 +489,16 @@ export function createInstallationHosts(deps: {
       // Every address the name answered since this call began, as above:
       // each is a proxy process, and each is asked. After everything else,
       // so what they say is as new as this call can have it.
+      // An address given in place of a name is asked itself, as the names
+      // are asked: without the brackets a URL spells an IPv6 one in.
+      const named = proxies.host.replace(/^\[|\]$/g, "");
+      const literal = answerKey(named);
       const answered = () =>
-        (known.get(proxies.host)?.answers ?? []).flatMap(
-          ({ question, keys }) => (question >= first ? keys : []),
+        (known.get(named)?.answers ?? []).flatMap(({ question, keys }) =>
+          question >= first ? keys : [],
         );
       const at = new Set([
-        ...(isIP(proxies.host) !== 0 ? [proxies.host] : []),
+        ...(literal === null ? [] : [literal]),
         ...answered(),
       ]);
       const said = await proxies.ask([...at]).catch(() => null);

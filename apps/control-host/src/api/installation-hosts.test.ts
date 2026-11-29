@@ -2143,6 +2143,35 @@ describe("an address a proxy took since its last report", () => {
     });
   });
 
+  test("a proxy given by its address is asked at that address, an IPv6 one as a URL spells it among them", async () => {
+    for (const [host, address] of [
+      ["172.30.0.6", "172.30.0.6"],
+      ["[fd24:2469::6]", "fd24:2469::6"],
+      ["[FD24:2469:0:0:0:0:0:6]", "fd24:2469::6"],
+    ] as const) {
+      const over = {
+        components: [host, "postgres"],
+        reporting: [host],
+        reported: async () => [{ addresses: [address], live: true }],
+      };
+      const asked: string[][] = [];
+      const own = joined(
+        { host, ask: says([address, "10.244.46.3"], asked) },
+        over,
+      );
+      expect([host, await own()]).toEqual([
+        host,
+        expect.arrayContaining(["10.244.46.3"]),
+      ]);
+      expect([host, asked]).toEqual([host, [[address]]]);
+      // And unheard, there is no list: nothing lets it go unasked.
+      expect([host, await joined({ host, ask: says(null) }, over)()]).toEqual([
+        host,
+        null,
+      ]);
+    }
+  });
+
   test("the proxies' name has to be one that is asked", () => {
     expect(() => joined({ host: "proxy-pods", ask: says([]) })).toThrow(
       "The proxies' name is not one that is asked",
