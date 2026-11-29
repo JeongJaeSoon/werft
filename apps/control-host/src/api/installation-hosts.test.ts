@@ -3411,6 +3411,68 @@ describe("what a call reads on its way is known, though the list stops short of 
     expect(last.keys).toContain("172.30.0.12");
   });
 
+  test("what a call read of the names' memory stays known though the memory lets it go before the call ends", async () => {
+    let at = 0;
+    let vip = "93.184.216.50";
+    let release: (() => void) | undefined;
+    const waiting: (() => void)[] = [];
+    const hosts = createInstallationHosts({
+      ...base,
+      now: () => at,
+      lookup: async (host) =>
+        host === "vip.example.com"
+          ? [{ address: vip, family: 4 }]
+          : lookup(host),
+      direct: [
+        async () => {
+          if (release === undefined) return ["172.30.0.5"];
+          await new Promise<void>((resolve) => waiting.push(resolve));
+          return null;
+        },
+      ],
+    });
+    expect(await hosts()).toContain("93.184.216.50");
+    // The name answers anew; what it said before is held from the memory,
+    // which lets it go while the direct ask waits.
+    at = 4 * 60_000;
+    vip = "93.184.216.51";
+    release = () => {
+      for (const resolve of waiting.splice(0)) resolve();
+    };
+    let keys: readonly string[] = [];
+    const pending = hosts({
+      known: (told) => {
+        keys = told;
+      },
+    });
+    while (waiting.length === 0) await Bun.sleep(1);
+    // A call beside it, while it waits, is answered with a third address.
+    vip = "93.184.216.52";
+    const beside = hosts();
+    while (waiting.length < 2) await Bun.sleep(1);
+    at = 20 * 60_000;
+    release();
+    expect(await pending).toBeNull();
+    await beside;
+    for (const key of ["93.184.216.50", "93.184.216.51", "93.184.216.52"]) {
+      expect([key, keys.includes(key)]).toEqual([key, true]);
+    }
+  });
+
+  test("an address only the second read of the interfaces held is known", async () => {
+    let reads = 0;
+    const { hosts, keys } = await knownBy({
+      ...base,
+      interfaces: () => {
+        reads += 1;
+        return reads === 2 ? ["172.30.0.13"] : ["127.0.0.1", "172.30.0.10"];
+      },
+      direct: [async () => null],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("172.30.0.13");
+  });
+
   test("what one direct ask heard is known when it cannot tell the whole", async () => {
     const { hosts, keys } = await knownBy({
       ...base,

@@ -538,7 +538,10 @@ export function createInstallationHosts(deps: {
       // call holds of it may be behind, and nothing says it is not.
       if (state.failed > mine) return null;
       for (const [address, end] of state.until) {
-        if (end > at) hosts.add(address);
+        if (end <= at) continue;
+        hosts.add(address);
+        // Held as read: the memory may let it go before the call ends.
+        seen.add(address);
       }
     }
     const unreported = (): boolean => {
@@ -614,7 +617,9 @@ export function createInstallationHosts(deps: {
       // An address the name first answered with meanwhile: what was asked
       // directly was asked without it.
       for (const [address, end] of state.until) {
-        if (end > later && !hosts.has(address)) return null;
+        if (end <= later) continue;
+        seen.add(address);
+        if (!hosts.has(address)) return null;
       }
     }
     if (unreported()) return null;
@@ -642,13 +647,19 @@ export function createInstallationHosts(deps: {
   // older than all of them is weighed by none, and let go.
   const calls = new Set<{ first: number }>();
   /** What `watch.known` is told for a call that leaves no list. */
-  function knownOf(seen: Seen): string[] {
+  function knownOf(seen: Seen, first: number): string[] {
     const keys = new Set<string>(seen);
     const at = now();
     for (const { key, name } of wired) {
       keys.add(key);
-      for (const [address, end] of known.get(name)?.until ?? []) {
+      const state = known.get(name);
+      for (const [address, end] of state?.until ?? []) {
         if (end > at) keys.add(address);
+      }
+      // Every answer since the call began, however old the memory of it.
+      for (const { question, keys: answered } of state?.answers ?? []) {
+        if (question >= first)
+          for (const address of answered) keys.add(address);
       }
     }
     return [...keys];
@@ -666,7 +677,7 @@ export function createInstallationHosts(deps: {
       );
       if (hosts === null && typeof watch?.known === "function") {
         try {
-          watch.known(knownOf(seen));
+          watch.known(knownOf(seen, call.first));
         } catch {
           // Whoever watches does not decide the list.
         }
