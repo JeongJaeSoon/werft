@@ -68,7 +68,8 @@ The words the platform writes in Slack (refusal notices, failure and waiting-for
 
 - A refusal notice only one person sees is written in the language of the user that Slack account is linked to.
 - Notices and labels posted in a thread are written in the language of the user who started the session. Everyone in the thread reads them, so a thread stays in one language.
-- A user who never saved a language, and a Slack account that is not linked, get English.
+- Of those, what a session turn leaves (its failure notice, budget and session limit refusals, a later budget refusal shown to one person only, the lost-owner and start-fresh cards, the empty-answer notice and the **Open on the web** link of a completed answer) and a mention turn's retry and last lines are in the agent card's language first. For an agent that follows the user, they are in the language of the user who started the session (for a mention, the user who wrote it), otherwise in English.
+- A user who never saved a language, and a Slack account that is not linked, get English. The notices above that take the card's language first use it when the card has one.
 
 Model answers and what users type are not translated. The deployment welcome has no single reader, so it is sent in Korean.
 
@@ -116,7 +117,7 @@ The reports of `progress` and `notify_only`:
 - Failure: one line for each failed turn.
 - When the task closes, an edit to `This task is done` is left as the progress message's last update and the thread's link closes. That edit still goes after the link closes; nothing edits the message after it.
 
-The progress message and the start and person-needed lines are in the card's language; for an agent that follows the user, in the Werft language of the person who started the task; otherwise in English. Failure notices keep the language of the person who started the task. In every report mode, when the task ends completed, failed, gave up waiting for room or stopped and nothing is left waiting, the thread's Slack status goes back to active. A closed session shows as closed.
+The progress message and the start and person-needed lines are in the card's language; for an agent that follows the user, in the Werft language of the person who started the task; otherwise in English. Failure notices follow the same rule. In every report mode, when the task ends completed, failed, gave up waiting for room or stopped and nothing is left waiting, the thread's Slack status goes back to active. A closed session shows as closed.
 
 A DM has no report mode to set. A DM task of an agent whose conversation rollout is `on` reports as `progress`; under `off` and `shadow` it stays `per_step`, as before. A DM's answers, progress message and task reports all go in the thread of the person's DM post, never at the top of the DM or to a channel. When a DM turn or task ends, that thread's Slack status goes back to active too, and a closed session shows as closed. Changing the rollout while a task runs changes its report mode at once: a progress message already posted takes no more edits until the work ends, then shows its last state, and an answer produced at the moment of the change may be missed. The procedure for turning the rollout on and off is to close this gap.
 

@@ -6,6 +6,7 @@ import type {
   ConversationTurnId,
   PendingQuestion,
   PushRequestOrigin,
+  SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
   UserLocale,
@@ -305,6 +306,12 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * Null or absent otherwise.
    */
   budgetRefusal?: { owner: BudgetOwnerKind; first: boolean } | null;
+  /**
+   * Which of the session's own limits refused a call of the turn, as
+   * recordSessionLimitRefusal kept it on the turn; null or absent when none
+   * did, or the turn completed.
+   */
+  sessionLimit?: SessionRefusedLimit | null;
   /**
    * The final attempt's top-level assistant and tool_use event payloads,
    * in order; empty unless the turn completed.

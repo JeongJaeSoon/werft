@@ -2306,6 +2306,13 @@ export function createPostgresSessionReader(
                   : (checkpoint?.transcriptBytes ?? null),
               ),
             start_fresh_available: await startFreshAvailable(tx, sessionId),
+            // A removal begun before the close (taken while it was paused)
+            // may still be running or have run: no keep to promise then.
+            workspace_retained_until:
+              row.workspaceReclaimedAt === null &&
+              row.workspaceReclaimId === null
+                ? (row.workspaceRetainedUntil?.toISOString() ?? null)
+                : null,
             cost_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,

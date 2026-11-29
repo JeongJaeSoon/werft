@@ -156,6 +156,10 @@ export type ClaimInput = {
   // The worker announced `workspace_mcp`. A session with workspace servers
   // is not bound to one that did not, as with `userEnv`.
   workspaceMcp?: true;
+  // The worker announced `workspace_mcp_wide`. A session whose claim would
+  // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
+  // bound to one that did not: that worker's claim schema refuses them.
+  workspaceMcpWide?: true;
 };
 
 export type EgressPurpose =
@@ -287,6 +291,9 @@ export type ClaimResult =
   // The session has workspace servers and this worker did not announce
   // `workspace_mcp`. Nothing was bound and nothing changed, as above.
   | { outcome: "workspace_mcp_unsupported" }
+  // The session has more workspace servers than this worker announced it
+  // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.
+  | { outcome: "workspace_mcp_wide_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused

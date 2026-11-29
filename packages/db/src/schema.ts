@@ -1789,6 +1789,13 @@ export const sessions = pgTable(
     workspaceReclaimedAt: timestamp("workspace_reclaimed_at", {
       withTimezone: true,
     }),
+    // A closed session's workspace is kept until then; reclaim reads only
+    // this. Set when a task's rules close it undecided from recovery_required,
+    // the one close that sets it, which is how the Slack closing line tells
+    // that close apart once archival has moved its events.
+    workspaceRetainedUntil: timestamp("workspace_retained_until", {
+      withTimezone: true,
+    }),
     // Set by a checkpoint collection pass that found the session closed for
     // a day with no open push request: nothing it could collect again, so
     // later passes leave it out (settleCollection).
@@ -6234,6 +6241,9 @@ export const conversationTurnPermits = pgTable(
     // Beside a budget refusal, what refused it. An older image leaves it
     // null, and a refusal of another kind clears it: null reads as budget.
     refusedBy: text("refused_by").$type<ConversationCallRefusedBy>(),
+    // Beside a refusal of the account's limit, whether the month's tokens of
+    // unknown price refused it too. An older image leaves it null: not too.
+    unknownPriceToo: boolean("unknown_price_too"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

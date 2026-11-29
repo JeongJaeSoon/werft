@@ -243,6 +243,8 @@ async function agentInSlack(
     linkPerson?: boolean;
     listen?: "free" | "mention" | "off";
     rollout?: "off" | "shadow" | "on";
+    /** The card's language; none follows the user. */
+    language?: "ko" | "en" | "ja";
   } = {},
 ) {
   const appId = options.appId ?? APP_ID;
@@ -308,6 +310,7 @@ async function agentInSlack(
       instructions: "i",
       model: "claude-sonnet-5",
       capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
+      ...(options.language === undefined ? {} : { language: options.language }),
     }),
   });
   const agentId = created.agent.id;
@@ -7414,6 +7417,46 @@ describe.each(ENGINES)(
       expect(texts[0]).not.toContain("raises the limit");
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
+
+    // The card's language, else, the card following the user, the
+    // requester's Werft language, else English (PM, 94S-2681).
+    for (const [language, requester, locale] of [
+      ["ko", "en", "ko"],
+      ["ja", "ko", "ja"],
+      [null, "ja", "ja"],
+      [null, null, "en"],
+    ] as const) {
+      test(`a try its account's limit and the month's tokens of unknown price both refused names both, in the card's language ${language}, else the requester's ${requester} (${locale})`, async () => {
+        const fixture = await agentInSlack("main", {
+          rollout: "on",
+          ...(language === null ? {} : { language }),
+        });
+        await db.update(users).set({ locale: requester });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        const turn = await leased();
+        await db
+          .update(schema.conversationTurnPermits)
+          .set({
+            refusal: "budget",
+            refusedBy: "budget",
+            unknownPriceToo: true,
+          })
+          .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
+        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        expect(await endings()).toMatchObject({ budgetRefused: 1, retried: 0 });
+        await endingsPastWait();
+        slack.messages.length = 0;
+        await sendOutbox();
+        const texts = postsIn("100.000100").map((post) => post.text);
+        expect(texts).toHaveLength(1);
+        expect(
+          texts[0]?.startsWith(
+            SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+          ),
+        ).toBe(true);
+      });
+    }
 
     test("a try that left a Slack row is not tried again: the failure line at once, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });

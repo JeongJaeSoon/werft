@@ -40,11 +40,13 @@ export type BudgetReserveResult =
     }
   // The reserve does not fit, or the agent's own work has no limit: no row.
   // `by`: the caller's own judgment (reserveBudgetIn's admitsUnknownPrice)
-  // refused it, not the limit.
+  // refused it, not the limit. `alsoBy`: the limit refused it, and that
+  // judgment did too.
   | {
       outcome: "refused";
       accountId: BudgetAccountId | null;
       by?: "unknown_price_tokens";
+      alsoBy?: "unknown_price_tokens";
     }
   // The same reservation again: what became of it.
   | { outcome: "replayed"; state: BudgetReservationState }
