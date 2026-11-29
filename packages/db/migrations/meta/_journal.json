@@ -2217,7 +2217,14 @@
     {
       "idx": 407,
       "version": "7",
-      "when": 1795919930548,
+      "when": 1795933866138,
+      "tag": "0407_installation_component_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 408,
+      "version": "7",
+      "when": 1795933866139,
       "tag": "0407_conversation_turn_unknown_price_too",
       "breakpoints": true
     }

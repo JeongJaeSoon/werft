@@ -1,5 +1,5 @@
 {
-  "id": "ceb43a44-b70a-48ce-af6b-f98dd289a80e",
+  "id": "5bb17291-1729-484e-a6df-a0b1acd898ee",
   "prevId": "20f672b4-3861-40ee-b86d-50861d0098f7",
   "version": "7",
   "dialect": "postgresql",
@@ -7260,12 +7260,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "unknown_price_too": {
-          "name": "unknown_price_too",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -10537,6 +10531,49 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.installation_component_addresses": {
+      "name": "installation_component_addresses",
+      "schema": "",
+      "columns": {
+        "instance_id": {
+          "name": "instance_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "component": {
+          "name": "component",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "addresses": {
+          "name": "addresses",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "installation_component_addresses_component_check": {
+          "name": "installation_component_addresses_component_check",
+          "value": "\"installation_component_addresses\".\"component\" IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.installation_config": {

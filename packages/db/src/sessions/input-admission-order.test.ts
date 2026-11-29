@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
-import { conversationTopicIdSchema } from "@werft-ai/contracts";
+import {
+  conversationTopicIdSchema,
+  type PlatformPrompt,
+} from "@werft-ai/contracts";
 import type {
   AcceptSessionInput,
   AppendMessageInput,
@@ -10,11 +13,19 @@ import type {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  APPEND_MESSAGE,
+  CREATE_SESSION,
+  conversationTurnInputScope,
+  createPostgresSessionUnitOfWork,
+  SESSIONS_RESOURCE,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions, surfaceBindings } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { seedRows } from "../testing/seeded-rows.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -29,13 +40,6 @@ import {
   slackTask,
   THIRD_TS,
 } from "../testing/slack-acceptance.ts";
-import {
-  APPEND_MESSAGE,
-  CREATE_SESSION,
-  conversationTurnInputScope,
-  createPostgresSessionUnitOfWork,
-  SESSIONS_RESOURCE,
-} from "./postgres-unit-of-work.ts";
 
 // What the acceptance of a session's input holds to today, for an input that
 // came from Slack: the order its refusals come in, that these refusals leave
@@ -504,6 +508,117 @@ describe("a reply the thread-reply rule judged", () => {
   });
 });
 
+describe("a reply that takes the thread's other replies with it (94S-2536)", () => {
+  /** The agent's Slack inbox: each call leaves one post's row in it. */
+  async function inboxOf(s: Stage) {
+    const slackAppId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_apps (
+        id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url
+      ) VALUES (
+        ${slackAppId}::uuid, ${s.workspaceId}::uuid, 'agent', ${s.agentId}::uuid,
+        'created', 'A0INBOX', '1.1', 'https://console.example/cb'
+      )`);
+    return async (status: "received" | "processed" = "received") => {
+      const id = randomUUID();
+      await db.execute(sql`
+        INSERT INTO slack_inbound_events (
+          id, workspace_id, agent_id, slack_app_id, team_id, app_id,
+          event_id, event_type, status, payload
+        ) VALUES (
+          ${id}::uuid, ${s.workspaceId}::uuid, ${s.agentId}::uuid,
+          ${slackAppId}::uuid, ${TEAM}, 'A0INBOX', ${`Ev${id}`}, 'message',
+          ${status}, ${status === "received" ? "{}" : null}::jsonb
+        )`);
+      return id;
+    };
+  }
+
+  /** The row's status, and whether its payload is still kept. */
+  const inboxRow = async (id: string) =>
+    rowsOf<{ status: string; payload: boolean }>(
+      await db.execute(sql`
+        SELECT status, payload IS NOT NULL AS payload
+        FROM slack_inbound_events WHERE id = ${id}::uuid`),
+    )[0];
+  const ENDED = { status: "processed", payload: false };
+
+  /** The topic's inputs the session's turns took, in the topic's order. */
+  const inputsOf = async (sessionId: string) =>
+    rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT i.slack_ts AS ts, i.topic_id::text AS topic, i.requester_kind,
+          i.requester_id, t.sequence
+        FROM conversation_inputs i JOIN turns t ON t.id = i.turn_id
+        WHERE t.session_id = ${sessionId}::uuid
+        ORDER BY i.seq`),
+    );
+
+  const bound = (s: Stage, more: object) => ({
+    slackInput: { topicId: s.topicId, engagement: "bound" as const, ...more },
+  });
+
+  test("the replies it carries are its topic's inputs beside its own, each under its poster, and their inbox rows end with it", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const inbox = await inboxOf(s);
+    const carriedRow = await inbox();
+    const result = await append(
+      s,
+      sessionId,
+      bound(s, {
+        carried: [
+          {
+            ts: THIRD,
+            requester: { kind: "slack_user", id: "U0CONTEXT" },
+            inboundEventId: carriedRow,
+          },
+        ],
+      }),
+    );
+    expect(result.outcome).toBe("accepted");
+    const own = { requester_kind: "user", requester_id: s.userId };
+    expect(await inputsOf(sessionId)).toEqual([
+      { ts: FIRST, topic: s.topicId, ...own, sequence: 1 },
+      { ts: SECOND, topic: s.topicId, ...own, sequence: 2 },
+      {
+        ts: THIRD,
+        topic: s.topicId,
+        requester_kind: "slack_user",
+        requester_id: "U0CONTEXT",
+        sequence: 2,
+      },
+    ]);
+    expect(await inboxRow(carriedRow)).toEqual(ENDED);
+  });
+
+  test("a turn that names its own post's inbox row (`ownInboundEventId`) ends that row with it", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const ownRow = await (await inboxOf(s))();
+    const result = await append(
+      s,
+      sessionId,
+      bound(s, { ownInboundEventId: ownRow }),
+    );
+    expect(result.outcome).toBe("accepted");
+    expect(await inboxRow(ownRow)).toEqual(ENDED);
+  });
+
+  test("a turn whose own post's inbox row is no longer waiting is undone, and writes nothing", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    const ownRow = await (await inboxOf(s))("processed");
+    const before = await written();
+    const was = await stored(sessionId);
+    await expect(
+      append(s, sessionId, bound(s, { ownInboundEventId: ownRow })),
+    ).rejects.toThrow("is no longer waiting");
+    expect(await written()).toEqual(before);
+    expect(await stored(sessionId)).toEqual(was);
+  });
+});
+
 describe("an input a conversation turn hands to a session: its key space", () => {
   const handed = (s: Stage, turnId: string, key: string) => ({
     idempotencyKey: key,
@@ -784,5 +899,110 @@ describe("the rows an acceptance writes (golden)", () => {
         [TURN]: "<conversation turn>",
       }),
     ).toEqual(golden.handedAppend);
+  });
+});
+
+const PROMPT: PlatformPrompt = {
+  prompt_revision: 3,
+  agent_identity: { name: "notes", description: "Writes the notes" },
+  origin_surface: "slack_channel",
+  language: "ko",
+  repository: null,
+};
+
+// Every row of one such session, each column as main stored it before the
+// session contract moved to a neutral origin: what an earlier build leaves
+// for this one to go on from.
+const OLD_ROWS = join(
+  import.meta.dir,
+  "../../../../tests/fixtures/golden/db/slack-session-rows-before-a1.json",
+);
+
+describe("a session with a platform prompt, made here or left by an earlier build (golden)", () => {
+  const LINK = "00000000-0000-4000-8000-0000000000a1";
+  let golden: Record<string, unknown>;
+
+  beforeEach(async () => {
+    golden = (await Bun.file(GOLDEN).json()) as Record<string, unknown>;
+  });
+
+  /** The session as the earlier build wrote it, in this stage. */
+  async function left(s: Stage) {
+    const old = (await Bun.file(OLD_ROWS).json()) as {
+      rows: Record<string, Record<string, unknown>[]>;
+      storage_usage: { scope: string; bytes: number }[];
+    };
+    const seeded = await seedRows(db, old.rows, {
+      "<workspace>": s.workspaceId,
+      "<agent>": s.agentId,
+      "<user>": s.userId,
+      "<installation>": s.installationId,
+      "<conversation>": s.conversationId,
+      "<topic>": s.topicId,
+      "<linked account>": s.linkedAccountId,
+      "<release>": s.releaseId,
+    });
+    for (const usage of old.storage_usage) {
+      await db.execute(sql`
+        UPDATE storage_usage SET bytes = ${usage.bytes}
+        WHERE scope = ${usage.scope}`);
+    }
+    return {
+      sessionId: seeded.ids["<session>"] as string,
+      rows: seeded.rows,
+    };
+  }
+
+  /** The session's row but for the time of its last change. */
+  async function sessionRow(sessionId: string) {
+    const { session } = (await stored(sessionId)) as {
+      session: Record<string, unknown>;
+    };
+    const { updated_at: _, ...rest } = session;
+    return rest;
+  }
+
+  test("made here, the prompt is stored as given, and a reply leaves it so", async () => {
+    const s = await stage();
+    const sessionId = await created(s, {
+      idempotencyKey: LINK,
+      platformPrompt: PROMPT,
+    });
+    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
+      golden.promptedCreate,
+    );
+    expect((await append(s, sessionId)).outcome).toBe("accepted");
+    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
+      golden.promptedAppend,
+    );
+  });
+
+  test("left by an earlier build, its rows read as the ones made here, and a reply writes what it writes here and leaves the session's row as it was", async () => {
+    const s = await stage();
+    const { sessionId } = await left(s);
+    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
+      golden.promptedCreate,
+    );
+    const row = await sessionRow(sessionId);
+    expect((await append(s, sessionId)).outcome).toBe("accepted");
+    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
+      golden.promptedAppend,
+    );
+    expect(await sessionRow(sessionId)).toEqual(row);
+  });
+
+  test("left by an earlier build, the request that made it is answered, sent again, as that build answered it", async () => {
+    const s = await stage();
+    const { rows } = await left(s);
+    const before = await written();
+    const again: unknown = await create(s, {
+      idempotencyKey: LINK,
+      platformPrompt: PROMPT,
+    });
+    expect(again).toEqual({
+      outcome: "replayed",
+      response: rows.receipts?.[0]?.result,
+    });
+    expect(await written()).toEqual(before);
   });
 });

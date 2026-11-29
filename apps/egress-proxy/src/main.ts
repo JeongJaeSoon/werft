@@ -1,3 +1,4 @@
+import { startAddressReports } from "./address-report.ts";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createDenialReporter } from "./denial-report.ts";
@@ -63,9 +64,17 @@ export async function main(
     },
     port: config.credential.port,
   });
+  // Every address of this proxy, for the API to hold off a private
+  // upstream: on a network the API shares, its name answers with one alone.
+  const reports = startAddressReports({
+    authorizerUrl: config.credential.authorizerUrl,
+    token: config.credential.authorizerToken,
+    logger,
+  });
   return {
     port: forward.port,
     stop(): void {
+      reports.stop();
       credential.stop();
       forward.stop();
     },

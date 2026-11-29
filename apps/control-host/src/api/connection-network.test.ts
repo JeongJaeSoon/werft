@@ -78,6 +78,22 @@ describe("connectionNetworkCheck", () => {
     expect(asked).toEqual([]);
   });
 
+  test("the installation's hosts are asked again after the endpoint resolves", async () => {
+    // The proxy restarts at a new address while the endpoint is looked up.
+    const lists = [
+      ["egress-proxy", "172.20.0.6"],
+      ["egress-proxy", "172.20.0.6", "172.20.0.9"],
+    ];
+    let calls = 0;
+    const moving = connectionNetworkCheck(
+      async () => lists[Math.min(calls++, 1)] ?? null,
+      resolving({ "rebound.corp": ["172.20.0.9"] }),
+    );
+    expect(await moving("http://rebound.corp:4000/mcp")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+
   test("a name that does not resolve is unreachable", async () => {
     expect(await check("http://unknown.corp:4000")).toEqual({
       problem: "unreachable",
@@ -147,6 +163,49 @@ describe("privateConnectionOutbound", () => {
       ]);
       expect(sent).toEqual([]);
     }
+  });
+
+  test("the installation's hosts are asked again after the name resolves, before anything is sent", async () => {
+    // The proxy restarts at the address the name answers with while it is
+    // being looked up.
+    let restarted = false;
+    const sent: string[] = [];
+    const request = createProviderRequest({
+      lookup: async () => {
+        restarted = true;
+        return [{ address: "10.0.0.5", family: 4 }];
+      },
+      fetch: (async (target: URL | string) => {
+        sent.push(String(target));
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    const outbound = privateConnectionOutbound(
+      async () =>
+        restarted
+          ? ["egress-proxy", "172.20.0.6", "10.0.0.5"]
+          : ["egress-proxy", "172.20.0.6"],
+      request,
+    );
+    const error = await outbound(get("http://llm.corp:4000/v1/models")).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(OutboundRefusedError);
+    expect((error as OutboundRefusedError).reason).toBe("address_not_allowed");
+    expect(sent).toEqual([]);
+  });
+
+  test("nothing is sent when the hosts cannot be told after the name resolves", async () => {
+    let asked = 0;
+    const { sent, request } = sending({ "llm.corp": ["10.0.0.5"] });
+    const outbound = privateConnectionOutbound(
+      async () => (asked++ === 0 ? ["egress-proxy"] : null),
+      request,
+    );
+    await expect(
+      outbound(get("http://llm.corp:4000/v1/models")),
+    ).rejects.toBeInstanceOf(OutboundRefusedError);
+    expect(sent).toEqual([]);
   });
 
   test("nothing is sent while the installation's hosts cannot be told", async () => {
@@ -269,6 +328,90 @@ describe("carryOperatorPrivateConnections", () => {
         network: async () => ({ network: "private" }),
       }),
     ).toEqual({ carried: [], left: [] });
+  });
+
+  test("a row judged while the installation's hosts are not known yet is asked again, and kept once they are", async () => {
+    let asked = 0;
+    const waited: number[] = [];
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => ({ outcome: "carried" }),
+        privateHosts: ["llm.corp:4000"],
+        // The scheduler comes up after the API: its name answers late.
+        network: async () => {
+          asked += 1;
+          return asked < 3
+            ? { problem: "installation_hosts_unavailable" }
+            : { network: "private" };
+        },
+        wait: async (ms) => {
+          waited.push(ms);
+        },
+      }),
+    ).toEqual({ carried: ["inside"], left: [] });
+    expect(asked).toBe(3);
+    expect(waited).toEqual([5_000, 10_000]);
+  });
+
+  test("hosts unknown for long are asked for until known, at most every 30 seconds, and until shutdown", async () => {
+    const stop = new AbortController();
+    let asked = 0;
+    const waited: number[] = [];
+    let carried = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => {
+          carried += 1;
+          return { outcome: "carried" };
+        },
+        privateHosts: ["llm.corp:4000"],
+        network: async () => {
+          asked += 1;
+          return { problem: "installation_hosts_unavailable" };
+        },
+        wait: async (ms) => {
+          waited.push(ms);
+          // Shut down while the eighth wait sleeps.
+          if (waited.length === 8) stop.abort();
+          if (waited.length > 20) throw new Error("asked past shutdown");
+        },
+        stop: stop.signal,
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(asked).toBe(8);
+    expect(waited).toEqual([
+      5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 30_000, 30_000,
+    ]);
+    expect(carried).toBe(0);
+  });
+
+  test("a row judged private as shutdown starts is not carried", async () => {
+    const stop = new AbortController();
+    let carried = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => {
+          carried += 1;
+          return { outcome: "carried" };
+        },
+        privateHosts: ["llm.corp:4000"],
+        network: async () => {
+          stop.abort();
+          return { network: "private" };
+        },
+        stop: stop.signal,
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(carried).toBe(0);
   });
 });
 

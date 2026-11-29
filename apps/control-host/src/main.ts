@@ -199,18 +199,30 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     pass_timeout_ms: config.passTimeoutMs,
     status_file: config.statusFile,
   });
-  return runPassLoop({
-    name,
-    command: [
-      process.execPath,
-      "run",
-      join(import.meta.dir, "main.ts"),
-      role,
-      "--serve",
-    ],
-    ...(passEnv === undefined ? {} : { env: passEnv }),
-    config,
+  // Every address of this process, for the API to hold off a private
+  // upstream: its name answers with one of them alone.
+  const { startRoleAddressReports } = await import("./api/address-reports.ts");
+  const addressReports = startRoleAddressReports(
+    role,
+    queueDatabaseUrl(process.env),
     logger,
-    signal: shutdown.signal,
-  });
+  );
+  try {
+    return await runPassLoop({
+      name,
+      command: [
+        process.execPath,
+        "run",
+        join(import.meta.dir, "main.ts"),
+        role,
+        "--serve",
+      ],
+      ...(passEnv === undefined ? {} : { env: passEnv }),
+      config,
+      logger,
+      signal: shutdown.signal,
+    });
+  } finally {
+    await addressReports.stop();
+  }
 }
