@@ -4779,7 +4779,7 @@ describe.each(ENGINES)(
       expect((await links())[0]?.sessionId).toBe(made?.id);
     });
 
-    test("a DM's turn is not offered spawn_task: tasks start in channel threads alone", async () => {
+    test("a DM's turn is offered spawn_task, as a channel's: its task is bound to the DM thread", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, {
         type: "message",
@@ -4794,6 +4794,7 @@ describe.each(ENGINES)(
       expect(turn.decision_tools).toEqual([
         "reply",
         "route_to_task",
+        "spawn_task",
         "no_reply",
       ]);
       expect(turn.decision_tools).toEqual([

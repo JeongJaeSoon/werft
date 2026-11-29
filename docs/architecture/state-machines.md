@@ -679,7 +679,7 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 | --- | --- | --- | --- |
 | `decided`, `task_effect` 없음 | `routed` | 출처 글이 지워지지 않았고, 대상이 턴과 같은 대화의 열린 작업이고, 글쓴이가 그 작업에 `session.submit` 권한이 있고, 보관한 요청 사본이 있어 그 작업에 입력이 들어갔다. 이 턴의 입력이 이미 작업에 있으면(앞선 실행이나 나란히 돈 실행이 넣었다) 그 뒤 글이 지워졌거나 권한이 바뀌었어도 판정 없이 `routed`다 | 턴 끝내기 pass |
 | `decided`, `task_effect` 없음 | `refused` | (아래 셋은 이 턴의 입력이 작업에 없을 때만) 글쓴이의 `session.submit`이 거절됐다. 요청자에게만 알리고, 그 글이 닿지 않으면 스레드에 서버 한 줄을 단다 | 턴 끝내기 pass |
-| `decided`, `task_effect` 없음 | `failed` | 대상이 닫혔거나 다른 대화(다른 채널, 다른 사람의 DM)의 작업이다. 턴이 Slack 앱이나 Slack 주체에 묶여 있지 않다. 출처 집합이 넘쳤다. 요청 사본의 기한(1시간)이 지났다. 그 밖의 세션 거절. 스레드에 서버 한 줄을 단다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `failed` | 대상이 닫혔거나 다른 대화(다른 채널, 다른 사람의 DM)의 작업이다. DM 턴에서는 그 DM 대화의 작업 가운데 열린 링크가 이 턴의 설치·DM 채널에 없는 것(앞 Slack 계정의 DM 스레드에 묶인 작업)도 그렇다. 링크가 한 번도 없던 그 사람의 standalone 세션은 이 DM 스레드에 묶인 뒤 넘겨진다. 턴이 Slack 앱이나 Slack 주체에 묶여 있지 않다. 출처 집합이 넘쳤다. 요청 사본의 기한(1시간)이 지났다. 그 밖의 세션 거절. 스레드에 서버 한 줄을 단다 | 턴 끝내기 pass |
 | `decided`, `task_effect` 없음 | `voided` | 턴이 읽은 글에 지움 표식이 있다(효과 직전, 또는 입력을 받을 때). 아무것도 쓰지 않고 말하지 않는다 | 턴 끝내기 pass |
 | `routed`, `refused`, `failed`, `voided` | (없음) | 끝 상태다. 다시 돌려도 바뀌지 않는다 | — |
 
@@ -690,7 +690,7 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 - `routed`면 대상 작업에 그 글의 입력이 하나 있고, 다른 값이면 없다. 입력은 턴 id를 키로, 호출자가 보내는 어떤 키와도 겹치지 않는 범위에서 받는다. `routed`가 아닌 끝은 그 입력이 없을 때만 쓴다. 같은 턴을 몇 번 돌려도 입력, mirror 줄, 스레드 안내 줄은 하나다.
 - 입력을 넣는 일과 끝을 쓰는 일은 같은 잠금(그 턴의 입력 영수증 범위)을 잡는다. 끝을 쓰는 쪽은 잠금 뒤에 영수증을 읽고, 입력을 넣는 쪽은 잠금 뒤에 그 턴이 `routed`가 아닌 값으로 끝났으면 넣지 않는다. 그래서 같은 턴의 두 실행이 나란히 돌아도 입력과 끝이 어긋나지 않는다. 입력이 있어 끝을 쓰지 못한 실행은 그 자리에서 `routed`로 끝낸다.
 - 열린 작업인지는 입력을 넣기 전에 본다. 그 뒤 작업이 `failed`가 되었어도 입력 허용(admission)이 열려 있으면 입력은 들어가고 작업은 다시 줄을 선다. 원래 스레드의 후속 글과 같다.
-- 요청자에게만 보이는 거절 알림은 끝을 쓰기 전에 보낸다. 끝을 쓰기 전에 실행이 멈추거나 두 실행이 나란히 돌면 또 갈 수 있고, 다른 실행이 입력을 막 넣었다면 결국 `routed`로 끝나는 턴에도 갈 수 있다(`spawn_task`의 거절 알림과 같다).
+- 요청자에게만 보이는 거절 알림은 끝을 쓰기 전에 보낸다. 끝을 쓰기 전에 실행이 멈추거나 두 실행이 나란히 돌면 또 갈 수 있고, 다른 실행이 입력을 막 넣었다면 결국 `routed`로 끝나는 턴에도 갈 수 있다(채널 `spawn_task`의 즉시 거절 알림과 같다. DM의 계정 연결 안내는 같은 outbox 키로 한 행만 생긴다).
 - 넘긴 입력은 턴의 출처 집합 전체(direct와 inherited)를 싣는다. 그중 하나가 지워지면 그 출처를 실은 보내기가 막힌다.
 - `spawn_task`의 값(`opened`)과 `route_to_task`의 값(`routed`)은 섞이지 않는다. `routed_session_id`는 `route_to_task` 턴에만 있고, `routed`면 반드시 있다. 결정이 없는 턴에는 `task_draft`, `routed_session_id`, `task_effect`가 모두 없다(CHECK `conversation_turns_task_check`).
 
@@ -703,6 +703,23 @@ M1·M2는 `a model that fails twice and answers the third time: …`와 MR1의 �
 | `decided`, `task_effect` 없음 | `failed` | 턴이 묶여 있지 않다, 출처 집합이 넘쳤다, 스레드를 다른 글이 잡았다, 요청 사본이 없다 | 턴 끝내기 pass |
 | `decided`, `task_effect` 없음 | `voided` | 턴이 읽은 글에 지움 표식이 있다 | 턴 끝내기 pass |
 | 끝 상태 | (없음) | 다시 돌려도 바뀌지 않는다 | — |
+
+DM 턴도 같은 표를 따른다. 다른 것은 묶는 표면과 알리는 자리다.
+
+| 지금 상태 | 다음 상태 | 조건 (DM) | 누가 일으키나 |
+| --- | --- | --- | --- |
+| `decided`, `task_effect` 없음 | `opened` | `task.spawn`이 허용됐다. 세션은 공유 범위 `private`이고, 부모는 그 사람의 DM 대화다. 링크는 DM binding(설치당 하나, 채널을 적지 않는다) 아래 그 DM 스레드다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `refused` | `task.spawn`이 `unlinked`·`stale_link`·`requester_unresolved`·`requester_revoked`로 거절됐다. 연결하지 않은 사람의 DM이 받는 계정 연결 안내(`connect`)를 요청자에게만 보낸다. outbox notice이고 키는 receive path와 같다(`<설치>:<DM 채널>:<스레드>:<Slack 사용자>`). 스레드에는 줄이 없다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `refused` | 그 밖의 `task.spawn` 거절(DM의 사람이 요청자가 아니면 정책이 거절한다), 열린 작업 한도, 쓸 수 없는 저장소. 그 DM 스레드에 서버 한 줄을 단다. ephemeral은 없다 | 턴 끝내기 pass |
+| `decided`, `task_effect` 없음 | `failed`, `voided` | 채널과 같다 | 턴 끝내기 pass |
+
+지키는 성질(DM):
+
+- DM에서 연 작업은 요청자만 본다(`private`). 공유받지 않은 사람에게는 보이지 않는다. 시험: `apps/control-host/src/slack/dm-task.integration.test.ts`의 `the DM's task is the person's alone: another member does not see it`.
+- 진행 메시지는 그 DM 스레드에 간다. 시험: 같은 파일의 `a DM turn ending in spawn_task opens the person's private task, bound to the DM thread, its progress there`.
+- 계정 연결 거절의 안내는 스레드와 사람마다 한 번이다. receive path가 이미 보냈으면 다시 보내지 않는다. 키에 안내 종류가 없어서, 그 사람이 그 스레드에서 먼저 다른 거절 안내(예: `guestDisabled`)를 받았으면 계정 연결 안내는 나가지 않는다. receive path의 거절 안내도 같은 키를 쓴다. 시험: `a DM thread the receive path told to link the account already is not told again`, `a DM thread told another notice first is not told to link the account: one notice per thread and person`, `a DM's task.spawn refused as %s: …`.
+- DM 턴이 넘길 수 있는 작업(`list_open_tasks`, `route_to_task`의 재검사와 효과)은 그 DM 대화의 작업 가운데 열린 primary 링크가 이 턴의 설치와 DM 채널에 있는 것, 그리고 그 사람의 standalone 세션이다. 다른 Slack 계정을 연결하면 DM 채널이 달라지므로, 앞 계정의 DM 스레드에 묶인 작업은 새 DM에서 고를 수 없고 억지로 고르면 효과가 `failed`로 끝난다. 결과가 앞 계정의 DM으로 가지 않게 하기 위해서다. 시험: `after a Slack relink a DM's task is not the new DM's: not listed there, and a route to it is not handed`.
+- 다른 거절은 ephemeral 없이 스레드 한 줄이다. 시험: `a DM's other refusal is a line in the DM thread, no ephemeral`.
 
 ### 청하지 않은 턴
 

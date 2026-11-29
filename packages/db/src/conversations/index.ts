@@ -11,7 +11,10 @@ export {
   engagedJudgmentsInWindow,
   m1ChannelCap,
 } from "./conversation-judgments.ts";
-export { createPostgresConversationStore } from "./conversation-store.ts";
+export {
+  conversationKindOf,
+  createPostgresConversationStore,
+} from "./conversation-store.ts";
 export {
   countedTries,
   keptTurnRequest,
