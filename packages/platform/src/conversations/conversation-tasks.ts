@@ -242,6 +242,14 @@ export async function spawnConversationTask(
   // One kept in no shape a stored set's readers read names nothing sure,
   // and one cut short too little, for the task to be stopped by.
   if (task.sources != null && !isStoredSourceSet(task.sources)) {
+    // An earlier build may have reserved the thread for it, then stopped.
+    const reserved = await deps.links.find(
+      thread.installationId,
+      `${thread.channelId}:${thread.threadTs}`,
+    );
+    if (reserved?.openedByTs === thread.messageTs) {
+      await deps.store.dropUnopenedLink(reserved);
+    }
     return told("failed", "taskFailed", "sources_unreadable");
   }
   if (task.sources?.overflow === true) {

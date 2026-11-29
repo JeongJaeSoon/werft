@@ -247,3 +247,64 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
   });
 });
+
+describe("routeConversationTurn on what its turn read", () => {
+  test("a set kept in no shape a reader reads ends the turn failed, logged by its reason and ids alone", async () => {
+    const logged: unknown[] = [];
+    const settled: unknown[] = [];
+    const notCalled = async (): Promise<never> => {
+      throw new Error("not called");
+    };
+    const store: ConversationRouteStore = {
+      pending: async () =>
+        ({
+          ...ROUTE,
+          sources: {
+            direct: [{ team_id: "T", channel_id: "C", ts: "1792800000" }],
+            inherited: [],
+          },
+        }) as unknown as PendingConversationRoute,
+      handed: async () => false,
+      sourceDeleted: async () => false,
+      requestText: async () => "carry on",
+      openTask: async () => ({
+        kind: "linked",
+        channelId: "C",
+        threadTs: "1.0",
+        openedByTs: "1.0",
+      }),
+      bindStandalone: notCalled,
+      settle: async (_route, effect, line) => {
+        settled.push([effect, line]);
+        return true;
+      },
+    };
+    const outcome = await routeConversationTurn(
+      {
+        store,
+        authorization: { authorize: notCalled },
+        sessions: { appendMessage: notCalled },
+        tellRequester: notCalled,
+        connectUrl: "https://example.test/connect",
+        logger: {
+          info: (message, fields) => logged.push([message, fields]),
+          warn: (message, fields) => logged.push([message, fields]),
+        },
+      },
+      TURN,
+    );
+    expect(outcome).toBe("failed");
+    expect(settled).toEqual([["failed", "routeFailed"]]);
+    expect(logged).toEqual([
+      [
+        "Conversation turn not handed to its task",
+        {
+          turn_id: TURN,
+          agent_id: "a",
+          session_id: "s",
+          reason: "sources_unreadable",
+        },
+      ],
+    ]);
+  });
+});

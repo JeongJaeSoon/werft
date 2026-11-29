@@ -4776,6 +4776,41 @@ describe.each(ENGINES)(
       },
     );
 
+    test("a thread an earlier build reserved for the task, then stopped, is let go when what the turn read is kept in no shape a reader reads", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      await keptUnread(fixture, turn.turn_id, { direct: READ_POST.ts }, false);
+      const [installation] = await db.select().from(slackInstallations);
+      const [binding] = await db
+        .select()
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.surfaceKind, "public_channel"));
+      if (installation === undefined || binding === undefined) {
+        throw new Error("no channel binding");
+      }
+      await createPostgresSessionLinkStore(db).reserve({
+        workspaceId: fixture.workspaceId,
+        installationId: installation.id,
+        surfaceBindingId: binding.id,
+        surfaceRef: `${CHANNEL}:100.000100`,
+        channelId: CHANNEL,
+        threadId: "100.000100",
+        openedByTs: "100.000100",
+        agentId: fixture.agentId,
+        releaseId: fixture.releaseId,
+        createdBy: fixture.ownerId,
+      });
+      expect(await links()).toHaveLength(1);
+      await endings();
+      expect(await links()).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(await taskOfTurn(turn.turn_id)).toMatchObject({
+        effect: "failed",
+      });
+    });
+
     test("a session made before a crash is the task on the next run, past the deadline and the right too", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
