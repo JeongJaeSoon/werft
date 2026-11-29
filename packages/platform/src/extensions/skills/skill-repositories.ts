@@ -1,4 +1,5 @@
 import {
+  type AcknowledgeSkillRepositoryNoticeResponse,
   type CheckSkillRepositoryResponse,
   type PutSkillRepositoryRefResponse,
   type PutSkillRepositorySkillSwitchResponse,
@@ -9,6 +10,7 @@ import {
   type SkillRepositoryDetail,
   type SkillRepositoryList,
   type SkillRepositorySkillView,
+  type SkillRepositoryUsage as SkillRepositoryUsageView,
   type SkillRepositoryView,
 } from "@werft-ai/contracts";
 import {
@@ -34,6 +36,7 @@ import type {
 import type {
   SkillGateFindingRecord,
   SkillRepository,
+  SkillRepositoryNotice,
   SkillRepositoryRead,
   SkillRepositorySkill,
   SkillRepositorySkillCheck,
@@ -80,6 +83,8 @@ export type SkillRepositoryServiceDeps = {
   bundles: Pick<ReturnType<typeof createExtensionBundleService>, "register">;
   /** A check that failed outside GitHub, or a gate with no answer; never a secret or file content. */
   failed?: (error: unknown, fields: Record<string, unknown>) => void;
+  /** Skills a check left unread because their tree is the one that passed. */
+  skipped?: (fields: Record<string, unknown>) => void;
   now?: () => Date;
   /** How long a listing holds its repository; a replica that died lets go then. */
   leaseMs?: number;
@@ -101,6 +106,28 @@ type Listing =
   /** The ref names no commit, or the repository is gone or no longer public. */
   | { kind: "missing"; commit: string | null; what: "ref" | "repository" }
   | { kind: "refused"; commit: string; issues: SkillSyncIssue[] };
+
+/**
+ * The directory's tree is the one whose content last passed the gate, and that
+ * content is the current version: reading it again would write nothing new.
+ * A git tree sha covers every path, mode and byte under it. Any other last
+ * check (a blocked update, a withdrawn version) reads the files again, so an
+ * upstream that went back to what passed clears what that check said.
+ */
+function unchanged(skill: SkillRepositorySkill): boolean {
+  return (
+    skill.present &&
+    skill.passedTreeSha !== null &&
+    skill.passedTreeSha === skill.treeSha &&
+    skill.currentVersionId !== null &&
+    skill.lastCheck?.result === "passed" &&
+    skill.lastCheck.versionId === skill.currentVersionId &&
+    // An open notice behind the current version is read again to catch up.
+    (skill.notice === null ||
+      skill.notice.acknowledgedAt !== null ||
+      skill.notice.to.versionId === skill.currentVersionId)
+  );
+}
 
 /** The trigger a version, and the skill's own source row, keep of a repository's check. */
 function skillTrigger(
@@ -173,8 +200,25 @@ function sourceCheckOf(
   }
 }
 
+/**
+ * A skill switched on that a manager should look at: a notice not yet
+ * acknowledged, an update the gate or the checker held back, or no version
+ * after a check. Only a later check clears the last two.
+ */
+export function needsAttention(skill: SkillRepositorySkill): boolean {
+  if (!skill.enabled) return false;
+  if (skill.notice !== null && skill.notice.acknowledgedAt === null) {
+    return true;
+  }
+  if (skill.currentVersionId === null) return skill.lastCheck !== null;
+  const result = skill.lastCheck?.result;
+  return result === "blocked" || result === "rejected" || result === "withheld";
+}
+
+/** The skills it is given are the repository's: `attention_count` counts them. */
 export function skillRepositoryView(
   repository: SkillRepository,
+  skills: readonly SkillRepositorySkill[] = [],
 ): SkillRepositoryView {
   const sync = repository.lastSync;
   return {
@@ -200,6 +244,8 @@ export function skillRepositoryView(
             issues: sync.issues,
           },
     skill_count: repository.skillCount,
+    attention_count:
+      repository.removedAt === null ? skills.filter(needsAttention).length : 0,
     created_by: repository.createdBy,
     created_at: repository.createdAt.toISOString(),
     removed_by: repository.removedBy,
@@ -242,7 +288,45 @@ function statusOf(
     : "off";
 }
 
-function skillView(skill: SkillRepositorySkill): SkillRepositorySkillView {
+/** GitHub's comparison of two commits of `owner/name`; null when there is nothing to compare. */
+function compareUrl(
+  repository: string,
+  from: string | null,
+  to: string | null,
+): string | null {
+  if (from === null || to === null || from === to) return null;
+  return `https://github.com/${repository}/compare/${from}...${to}`;
+}
+
+function noticeView(
+  notice: SkillRepositoryNotice | null,
+  repository: SkillRepository,
+): SkillRepositorySkillView["notice"] {
+  if (notice === null) return null;
+  const point = (one: SkillRepositoryNotice["from"]) => ({
+    version_id: one.versionId,
+    version: one.version,
+    commit: one.commit,
+  });
+  return {
+    at: notice.at.toISOString(),
+    from: point(notice.from),
+    to: point(notice.to),
+    findings: notice.findings,
+    compare_url: compareUrl(
+      repository.repository,
+      notice.from.commit,
+      notice.to.commit,
+    ),
+    acknowledged_at: notice.acknowledgedAt?.toISOString() ?? null,
+    acknowledged_by: notice.acknowledgedBy,
+  };
+}
+
+function skillView(
+  skill: SkillRepositorySkill,
+  repository: SkillRepository,
+): SkillRepositorySkillView {
   return {
     id: skill.id,
     path: skill.path,
@@ -256,6 +340,7 @@ function skillView(skill: SkillRepositorySkill): SkillRepositorySkillView {
     present: skill.present,
     enabled: skill.enabled,
     current_version_id: skill.currentVersionId,
+    notice: noticeView(skill.notice, repository),
     last_check: skill.lastCheck === null ? null : checkView(skill.lastCheck),
     tree_sha: skill.treeSha,
     file_count: skill.fileCount,
@@ -280,11 +365,10 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
   async function detail(
     repository: SkillRepository,
   ): Promise<SkillRepositoryDetail> {
+    const skills = await store.skills(repository.workspaceId, repository.id);
     return {
-      repository: skillRepositoryView(repository),
-      skills: (await store.skills(repository.workspaceId, repository.id)).map(
-        skillView,
-      ),
+      repository: skillRepositoryView(repository, skills),
+      skills: skills.map((skill) => skillView(skill, repository)),
     };
   }
 
@@ -568,10 +652,15 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     }
     let held = true;
     let failure: { error: unknown } | null = null;
+    const skipped: string[] = [];
     for (const skill of await store.skills(workspaceId, id)) {
       const { grantId } = skill;
       if (!skill.enabled || grantId === null) continue;
       if (only !== null && skill.id !== only) continue;
+      if (unchanged(skill)) {
+        skipped.push(skill.path);
+        continue;
+      }
       // Each skill gets the whole lease: many take longer than one.
       if (!(await store.extend(workspaceId, id, leaseMs, token))) return false;
       try {
@@ -590,6 +679,18 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         // One skill failing off GitHub leaves the others their check.
         failure ??= { error };
       }
+    }
+    if (skipped.length > 0) {
+      // Skipping reads nothing and extends nothing: a check that lost its
+      // lease meanwhile must not report its successor's trees as its own.
+      if (!(await store.extend(workspaceId, id, leaseMs, token))) return false;
+      deps.skipped?.({
+        workspace_id: workspaceId,
+        skill_repository_id: id,
+        trigger: trigger.kind,
+        commit: listing.read.commit,
+        paths: skipped,
+      });
     }
     if (failure !== null) throw failure.error;
     return held;
@@ -728,11 +829,91 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       }
     },
 
+    /**
+     * Acknowledges a skill's update notice as read at `versionId`, its last
+     * version: one that has spanned on since is not.
+     */
+    async acknowledge(
+      caller: Caller,
+      id: string,
+      skillId: string,
+      versionId: string,
+    ): Promise<AcknowledgeSkillRepositoryNoticeResponse> {
+      await manager(caller);
+      const result = await store.acknowledge({
+        workspaceId: caller.ownerId,
+        id,
+        skillId,
+        versionId,
+        receiptId: newId(),
+        principal: caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      switch (result.outcome) {
+        case "not_found":
+          throw NOT_FOUND();
+        case "actor_inactive":
+          throw ACTOR_INACTIVE();
+        case "outranked":
+          throw OUTRANKED();
+        case "removed":
+          throw refused(
+            "repository_removed",
+            "The repository is removed; register it again to bring it back",
+          );
+        case "no_notice":
+          throw refused("no_notice", "The skill has no notice to acknowledge");
+        case "changed":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "The notice no longer ends at that version, or that version is no longer the current one; read it again",
+            undefined,
+            { reason_code: "notice_changed" },
+          );
+        case "unchanged":
+        case "acknowledged": {
+          const repository = await store.find(caller.ownerId, id);
+          if (repository === null) throw NOT_FOUND();
+          return {
+            ...(await detail(repository)),
+            receipt_id:
+              result.outcome === "acknowledged" ? result.receiptId : null,
+          };
+        }
+      }
+    },
+
+    /** Who uses the repository's skills now, removed or not. */
+    async usage(caller: Caller, id: string): Promise<SkillRepositoryUsageView> {
+      await reads(caller);
+      const usage = await store.usage(caller.ownerId, id);
+      if (usage === null) throw NOT_FOUND();
+      return {
+        agents: usage.agents,
+        sessions: usage.sessions,
+        skills: usage.skills.map((skill) => ({
+          skill_id: skill.skillId,
+          agents: skill.agents,
+          sessions: skill.sessions,
+        })),
+      };
+    },
+
     /** Every repository the workspace registered, removed ones too. */
     async list(caller: Caller): Promise<SkillRepositoryList> {
       await reads(caller);
+      const repositories = await store.list(caller.ownerId);
       return {
-        items: (await store.list(caller.ownerId)).map(skillRepositoryView),
+        items: await Promise.all(
+          repositories.map(async (repository) =>
+            skillRepositoryView(
+              repository,
+              repository.removedAt === null
+                ? await store.skills(caller.ownerId, repository.id)
+                : [],
+            ),
+          ),
+        ),
       };
     },
 

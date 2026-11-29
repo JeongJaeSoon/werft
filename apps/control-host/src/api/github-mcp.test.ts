@@ -423,6 +423,16 @@ describe("the built-in github MCP server on stored rows", () => {
       rpc: { method: "tools/call", tool: "whoami" },
     });
     expect(remote.status).toBe(403);
+    // Refused as the retired server the session's release named, with its
+    // receipt, and not as a name the session has no route for.
+    const refusals = (
+      await db.select({ result: schema.receipts.result }).from(schema.receipts)
+    )
+      .map(({ result }) => result as { reason?: string; server_id?: string })
+      .filter((result) => result?.reason !== undefined);
+    expect(refusals).toEqual([
+      expect.objectContaining({ reason: "catalog_moved", server_id: "fake" }),
+    ]);
     const builtin = await relay(token, {
       jsonrpc: "2.0",
       id: 1,
@@ -480,7 +490,7 @@ describe("the built-in github MCP server on stored rows", () => {
     expect(before?.mcp_servers).toEqual(current.mcp_servers);
   });
 
-  test("beside a retired catalog server, the configs a claim offered before come first, then today's", async () => {
+  test("beside a retired catalog server, the configs a claim offers are today's only, none with that server", async () => {
     const { claim } = await seeded({ remote: true });
     expect(
       claim.restore_runtime_configs?.map((config) => [
@@ -489,9 +499,6 @@ describe("the built-in github MCP server on stored rows", () => {
         config.tools.some((tool) => tool.startsWith("mcp__github__")),
       ]),
     ).toEqual([
-      [["fake", "github"], true, true],
-      [["fake"], false, false],
-      [["fake", "github"], false, true],
       [undefined, false, false],
       [["github"], false, true],
     ]);

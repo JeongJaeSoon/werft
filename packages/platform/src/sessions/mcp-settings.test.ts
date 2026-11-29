@@ -1,199 +1,54 @@
 import { describe, expect, test } from "bun:test";
-import { effectiveMcp, mcpDenyOf } from "./mcp-settings.ts";
+import { claimedCatalogServer, mcpDenyOf } from "./mcp-settings.ts";
 
-const release = {
-  server: "docs",
-  tools: ["mcp__docs__read", "mcp__docs__search"],
-  deny: [] as string[],
-};
 const start = (over: Record<string, unknown> = {}) => ({
   server: "docs",
-  allowed_tools: ["mcp__docs__read", "mcp__docs__search"],
+  allowed_tools: ["mcp__docs__read"],
   credential_refs: ["docs-key"],
   revision: 1,
   ...over,
 });
-const row = (
-  over: Partial<Parameters<typeof effectiveMcp>[0]["row"]> = {},
-) => ({
-  server: "docs" as string | null,
-  allowedTools: ["mcp__docs__read", "mcp__docs__search"],
-  copied: false,
-  ...over,
-});
 
-describe("effectiveMcp, a session without a snapshot", () => {
-  test("with no row it is the release's server and pins, as before", () => {
-    expect(effectiveMcp({ start: null, row: null, release })).toEqual({
-      server: "docs",
-      tools: ["mcp__docs__read", "mcp__docs__search"],
-    });
-  });
-
-  test("a release with no server has none", () => {
+describe("claimedCatalogServer", () => {
+  test("a session with a snapshot keeps the server it names, whatever its release names", () => {
     expect(
-      effectiveMcp({
-        start: null,
-        row: row(),
-        release: { server: null, tools: [], deny: [] },
-      }),
-    ).toEqual({ server: null, tools: [] });
-  });
-
-  test("a row copied from a release (no person) does not narrow it", () => {
+      claimedCatalogServer({ start: start(), releaseServer: "docs" }),
+    ).toBe("docs");
     expect(
-      effectiveMcp({
-        start: null,
-        row: row({ copied: true, allowedTools: [] }),
-        release,
-      }).tools,
-    ).toEqual(["mcp__docs__read", "mcp__docs__search"]);
-  });
-
-  test("a row a person saved narrows it to the tools both allow", () => {
-    expect(
-      effectiveMcp({
-        start: null,
-        row: row({ allowedTools: ["mcp__docs__read", "mcp__docs__write"] }),
-        release,
-      }).tools,
-    ).toEqual(["mcp__docs__read"]);
-  });
-
-  test("a person's row naming another server closes it, keeping the server", () => {
-    expect(
-      effectiveMcp({ start: null, row: row({ server: "wiki" }), release }),
-    ).toEqual({ server: "docs", tools: [] });
-  });
-});
-
-describe("effectiveMcp, a session with a snapshot", () => {
-  test("is the tools the snapshot and the row both allow", () => {
-    expect(
-      effectiveMcp({
-        start: start(),
-        row: row({ allowedTools: ["mcp__docs__read"] }),
-        release,
-      }),
-    ).toEqual({ server: "docs", tools: ["mcp__docs__read"] });
-  });
-
-  test("a tool the row gained after the start stays closed for it", () => {
-    expect(
-      effectiveMcp({
-        start: start({ allowed_tools: ["mcp__docs__read"] }),
-        row: row({ allowedTools: ["mcp__docs__read", "mcp__docs__search"] }),
-        release,
-      }).tools,
-    ).toEqual(["mcp__docs__read"]);
-  });
-
-  test("a row that is gone or names another server closes it", () => {
-    expect(effectiveMcp({ start: start(), row: null, release })).toEqual({
-      server: "docs",
-      tools: [],
-    });
-    expect(
-      effectiveMcp({ start: start(), row: row({ server: null }), release }),
-    ).toEqual({ server: "docs", tools: [] });
-  });
-
-  test("a snapshot that does not parse closes the session's MCP", () => {
-    expect(effectiveMcp({ start: { server: 3 }, row: row(), release })).toEqual(
-      { server: null, tools: [] },
+      claimedCatalogServer({ start: start(), releaseServer: "wiki" }),
+    ).toBe("docs");
+    expect(claimedCatalogServer({ start: start(), releaseServer: null })).toBe(
+      "docs",
     );
   });
 
-  test("a snapshot with no server has none whatever the release says", () => {
+  test("a snapshot that names no server, or that this image cannot read, gives none", () => {
     expect(
-      effectiveMcp({ start: start({ server: null }), row: row(), release }),
-    ).toEqual({ server: null, tools: [] });
+      claimedCatalogServer({
+        start: start({ server: null }),
+        releaseServer: "docs",
+      }),
+    ).toBeNull();
+    expect(
+      claimedCatalogServer({ start: { server: 3 }, releaseServer: "docs" }),
+    ).toBeNull();
   });
 
-  test("the row's migrated flag does not matter: a snapshot always follows the row", () => {
+  test("a session without a snapshot follows its release, or has none", () => {
+    expect(claimedCatalogServer({ start: null, releaseServer: "docs" })).toBe(
+      "docs",
+    );
     expect(
-      effectiveMcp({
-        start: start(),
-        row: row({ copied: true, allowedTools: ["mcp__docs__read"] }),
-        release,
-      }).tools,
-    ).toEqual(["mcp__docs__read"]);
-  });
-});
-
-// The tools come out in one order whatever order they went in: the claim, the
-// egress state and the list summary compare and hash them as lists.
-describe("effectiveMcp, the order of the tools", () => {
-  const search = "mcp__docs__search";
-  const read = "mcp__docs__read";
-
-  test("a release session's tools are sorted", () => {
+      claimedCatalogServer({ start: undefined, releaseServer: "docs" }),
+    ).toBe("docs");
     expect(
-      effectiveMcp({
-        start: null,
-        row: null,
-        release: { server: "docs", tools: [search, read], deny: [] },
-      }).tools,
-    ).toEqual([read, search]);
-    expect(
-      effectiveMcp({
-        start: null,
-        row: row({ allowedTools: [search, read] }),
-        release: { server: "docs", tools: [search, read], deny: [] },
-      }).tools,
-    ).toEqual([read, search]);
-  });
-
-  test("a snapshot session's tools are sorted", () => {
-    expect(
-      effectiveMcp({
-        start: start({ allowed_tools: [search, read] }),
-        row: row({ allowedTools: [search, read] }),
-        release,
-      }).tools,
-    ).toEqual([read, search]);
-  });
-});
-
-describe("effectiveMcp, the release's deny", () => {
-  const deny = ["mcp__docs__search"];
-  test("is taken out of a release session", () => {
-    expect(
-      effectiveMcp({ start: null, row: null, release: { ...release, deny } })
-        .tools,
-    ).toEqual(["mcp__docs__read"]);
-  });
-  test("is taken out of a snapshot session", () => {
-    expect(
-      effectiveMcp({
-        start: start(),
-        row: row(),
-        release: { ...release, deny },
-      }).tools,
-    ).toEqual(["mcp__docs__read"]);
-  });
-  test("a deny pin beats the agent's saved allow in both session kinds", () => {
-    const withDeny = { ...release, deny: ["mcp__docs__read"] };
-    expect(
-      effectiveMcp({ start: start(), row: row(), release: withDeny }).tools,
-    ).toEqual(["mcp__docs__search"]);
-    expect(
-      effectiveMcp({ start: null, row: row(), release: withDeny }).tools,
-    ).toEqual(["mcp__docs__search"]);
-  });
-  test("names of another server are never allowed", () => {
-    expect(
-      effectiveMcp({
-        start: start({ allowed_tools: ["mcp__wiki__read", "mcp__docs__"] }),
-        row: row({ allowedTools: ["mcp__wiki__read", "mcp__docs__"] }),
-        release,
-      }).tools,
-    ).toEqual([]);
+      claimedCatalogServer({ start: null, releaseServer: null }),
+    ).toBeNull();
   });
 });
 
 describe("mcpDenyOf", () => {
-  test("reads the snapshot key and ignores anything else", () => {
+  test("reads the snapshot's string names, and nothing else", () => {
     expect(mcpDenyOf({ mcp_deny: ["mcp__docs__x", 3] })).toEqual([
       "mcp__docs__x",
     ]);

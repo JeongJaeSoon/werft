@@ -55,7 +55,6 @@ import type {
 } from "@werft-ai/contracts";
 import {
   authorizationSubjectSchema,
-  canonicalJsonOfJson,
   conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
   ENGINE_COAUTHOR_EMAILS,
@@ -91,10 +90,8 @@ import {
   type EgressUpstream,
   GITHUB_MCP_ENDPOINT,
   githubMcpBinding,
-  mcpBinding,
   providerPathAllowed,
   providerUpstreamOf,
-  type RetiredSessionMcp,
   repositoryBinding,
   repositoryUpstreamOf,
   runtimeConfigWithMcp,
@@ -193,7 +190,6 @@ import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts
 import { hashToken } from "../token-hash.ts";
 import {
   appendNew,
-  dedupe,
   legacyConfigsFromRow,
   servedLegacyConfig,
 } from "./legacy-runtime-configs.ts";
@@ -783,12 +779,6 @@ export function createWorkerGateway(deps: {
     error: unknown,
     cut: { sessionId: string; attemptId: string },
   ) => void;
-  // Called when a session the retired catalog server ran in has more
-  // restore configs than a claim carries; the oldest are not offered.
-  onRestoreConfigsDropped?: (finding: {
-    sessionId: string;
-    dropped: number;
-  }) => void;
   onToolAudit?: (finding: {
     sessionId: string;
     attemptId: string;
@@ -1283,7 +1273,7 @@ export function createWorkerGateway(deps: {
   // The servers a claim named before the built-in `werft` server existed:
   // the workspace servers the session started with, then the built-in
   // `github` when the release carries GitHub settings. A retired catalog
-  // server is not claimed: a restore config names it (`retiredMcpServer`).
+  // server is not claimed, and no restore config names it.
   function claimedBeforeWerft(
     session: {
       workspaceMcp?: readonly SessionWorkspaceMcp[];
@@ -1360,20 +1350,6 @@ export function createWorkerGateway(deps: {
     return runtimeConfigWithMcp(config, mcp, mcpToken);
   }
 
-  // The retired catalog server as a claim before migration 0304 put it first
-  // in the session's list, binding and all, for a checkpoint taken with it.
-  function retiredMcpServer(retired: RetiredSessionMcp): ClaimedMcpServer {
-    return {
-      name: retired.server,
-      endpoint: retired.url,
-      binding: mcpBinding(retired.releaseId, retired.server, {
-        url: retired.url,
-        credential_ref: retired.credentialRef,
-      }),
-      tools: retired.tools,
-    };
-  }
-
   // The configs the session's checkpoints were made under other than the
   // one it runs now (before its model moved): the worker accepts a restored
   // checkpoint made under any of them, and runs the engine on runtime_config.
@@ -1386,7 +1362,6 @@ export function createWorkerGateway(deps: {
       | "repository"
       | "callerToolsDeny"
       | "workspaceMcp"
-      | "retiredMcp"
       | "sessionId"
       | "githubMcp"
     >,
@@ -1495,43 +1470,14 @@ export function createWorkerGateway(deps: {
         ),
       );
     };
-    const retired = binding.retiredMcp;
     // What a claim offered with the workspace server named `werft` comes
     // first: those are the configs the session's checkpoints carry.
     const live =
       squatted === undefined
         ? offeredFor(mcp, true)
         : appendNew(offeredFor(squatted, false), offeredFor(mcp, true));
-    if (retired == null || !retired.restorable) {
-      const offered = live.slice(0, MAX_RESTORE_CONFIGS);
-      return offered.length === 0 ? {} : { restore_runtime_configs: offered };
-    }
-    // A session a claim gave the retired catalog server before migration
-    // 0304 is offered first what that claim offered, its running config
-    // first. That claim had no workspace server of the same name. The
-    // config run now needs no slot; past the cap the oldest are dropped.
-    const running = canonicalJsonOfJson(withMcp(current, mcp, mcpToken));
-    const beforeRetired = dedupe(
-      offeredFor(
-        [
-          retiredMcpServer(retired),
-          // With the workspace server named `werft` that claim had, if any.
-          ...(squatted ?? mcp).filter(
-            (server) => server.name !== retired.server,
-          ),
-        ],
-        false,
-      ),
-    ).filter((config) => canonicalJsonOfJson(config) !== running);
-    const dropped = beforeRetired.length - MAX_RESTORE_CONFIGS;
-    if (dropped > 0) {
-      deps.onRestoreConfigsDropped?.({ sessionId: binding.sessionId, dropped });
-    }
-    const offered = appendNew(
-      beforeRetired.slice(0, MAX_RESTORE_CONFIGS),
-      live,
-    ).slice(0, MAX_RESTORE_CONFIGS);
-    return { restore_runtime_configs: offered };
+    const offered = live.slice(0, MAX_RESTORE_CONFIGS);
+    return offered.length === 0 ? {} : { restore_runtime_configs: offered };
   }
 
   // What each egress token is held to, taken from the catalog at the moment

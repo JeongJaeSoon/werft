@@ -7,9 +7,9 @@ const AFTER_EVERY_SESSION = new Date("2999-01-01T00:00:00Z");
 /**
  * Writes what a host wrote before migration 0304 retired the installation
  * catalog MCP: a version or release whose card names a catalog server. The
- * refusal triggers are off while `write` runs, and the server's restore
- * record is the one 0304 would have kept, retired after every session the
- * test makes, as 0304 ran after the sessions it found. One connection only
+ * refusal triggers are off while `write` runs, and the server's record is
+ * the one 0304 would have kept, retired after every session the test makes,
+ * as 0304 ran after the sessions it found. One connection only
  * (PGlite): the setting is the session's.
  */
 export async function beforeCatalogRetired<T>(

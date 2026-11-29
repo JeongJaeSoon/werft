@@ -36,7 +36,9 @@ spec:
         - {protocol: TCP, port: 3200}
     {{- end }}
 ---
-# The proxy takes connections from workers only. Its allowlists and the
+# The proxy takes connections from workers, and from the API on the
+# credential port alone, where the API asks it for its own addresses
+# (INSTALLATION_PROXY_ADDRESSES_URL). Its allowlists and the
 # authorizer's grants decide what is reached through it; its own egress is
 # every TCP port but the database's and the metrics listeners', and DNS. A
 # model endpoint registered as on the internal network is dialled from here,
@@ -66,6 +68,14 @@ spec:
         {{- end }}
       ports:
         - {protocol: TCP, port: 3128}
+        - {protocol: TCP, port: 3129}
+    # The API's question of each proxy Pod. Not 3128: the API forwards
+    # nothing through the proxy.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 14 }}
+      ports:
         - {protocol: TCP, port: 3129}
   {{- if .Values.networkPolicy.egressProxy.restrict }}
   egress:

@@ -7,6 +7,7 @@ import type {
   SkillAutoApprovalReason,
   SkillCheckRule,
   SkillList,
+  SkillRepositoryList,
   SkillVersion,
   SkillVersionFiles,
 } from "@werft-ai/contracts";
@@ -78,6 +79,42 @@ export function usePendingSkillCount(): number {
   });
   // A failed refetch keeps the old count, which may no longer hold.
   return manages && !skills.isError ? (skills.data ?? 0) : 0;
+}
+
+export const skillRepositoriesKey = (client: ApiClient) =>
+  scopedKey(client, "skill-repositories");
+
+export function skillRepositoriesQuery(client: ApiClient, enabled = true) {
+  return queryOptions({
+    queryKey: skillRepositoriesKey(client),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/workspace/skill-repositories"),
+      ) as Promise<SkillRepositoryList>,
+    enabled,
+    retry: false,
+  });
+}
+
+/**
+ * Repository skills switched on that a manager should look at: a notice not
+ * acknowledged, a held-back update, no version. Counted apart from the
+ * versions awaiting review: these are already in use, and none waits for
+ * an approval.
+ */
+export function useSkillUpdateCount(): number {
+  const { client } = useWerft();
+  const manages = useHasPermission("workspace.manage");
+  const repositories = useQuery({
+    ...skillRepositoriesQuery(client, manages),
+    select: (list) =>
+      list.items.reduce(
+        // An api from before the count answers without it.
+        (sum, repository) => sum + (repository.attention_count ?? 0),
+        0,
+      ),
+  });
+  return manages && !repositories.isError ? (repositories.data ?? 0) : 0;
 }
 
 export const digestShort = (digest: string) => digest.slice(0, 12);

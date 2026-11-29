@@ -11,6 +11,8 @@ import type {
   SkillGateFindingRecord,
   SkillListingEntry,
   SkillRepository,
+  SkillRepositoryNotice,
+  SkillRepositoryNoticePoint,
   SkillRepositorySkillCheck,
   SkillRepositoryStore,
   SkillRepositorySync,
@@ -28,14 +30,17 @@ import {
   sql,
 } from "drizzle-orm";
 import { lockedRole } from "../../access-control/index.ts";
+import { unarchivedAgents } from "../../agents/index.ts";
 import { DB_NOW, fromDbNow } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
+  extensionAttachments,
   extensionBundles,
   skillGitSources,
   skillRepositories,
   skillRepositorySkills,
 } from "../../schema.ts";
+import { liveSessionsPinning } from "../../sessions/index.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { recordCheckInTx } from "./skill-git-sources.ts";
 
@@ -141,6 +146,155 @@ function skillCheckOf(value: unknown): SkillRepositorySkillCheck | null {
     warnings: findingsOf(json.warnings),
     notices: findingsOf(json.notices),
   };
+}
+
+/** A version as a notice names it. */
+export function noticePoint(row: {
+  id: string;
+  version: number | null;
+  git: unknown;
+}): SkillRepositoryNoticePoint {
+  const commit = record(row.git).commit;
+  return {
+    versionId: row.id,
+    version: row.version ?? 0,
+    commit: typeof commit === "string" ? commit : null,
+  };
+}
+
+const pointJson = (point: SkillRepositoryNoticePoint) => ({
+  version_id: point.versionId,
+  version: point.version,
+  commit: point.commit,
+});
+
+/** The findings a notice holds by the version that brought them in. */
+export type NoticeStep = {
+  version: number;
+  findings: SkillGateFindingRecord[];
+};
+
+/**
+ * A notice as stored: `steps` each version's own findings, and `findings`
+ * the union of those up to its end, which every host reads. Steps past the
+ * end are kept for the content coming forward again, as a version the gate
+ * passed once is not judged again.
+ */
+export const noticeJson = (
+  notice: Omit<
+    SkillRepositoryNotice,
+    "acknowledgedAt" | "acknowledgedBy" | "findings"
+  > & { steps: readonly NoticeStep[] },
+) => ({
+  at: notice.at.toISOString(),
+  from: pointJson(notice.from),
+  to: pointJson(notice.to),
+  findings: mergeFindings(
+    ...notice.steps
+      .filter((step) => step.version <= notice.to.version)
+      .map((step) => step.findings),
+  ),
+  steps: notice.steps.map((step) => ({
+    version: step.version,
+    findings: step.findings,
+  })),
+});
+
+/** A notice written without steps holds its findings as its end's. */
+export function noticeStepsOf(
+  value: unknown,
+  notice: SkillRepositoryNotice,
+): NoticeStep[] {
+  const steps = record(value).steps;
+  if (!Array.isArray(steps)) {
+    return [{ version: notice.to.version, findings: notice.findings }];
+  }
+  return steps.flatMap((step) => {
+    const json = record(step);
+    return typeof json.version === "number"
+      ? [{ version: json.version, findings: findingsOf(json.findings) }]
+      : [];
+  });
+}
+
+/**
+ * A notice from `from` once `to` is its end; none when there is no end or
+ * no step past its start has anything to tell. One whose end is back at or
+ * before its start is kept, but tells nothing until it comes forward.
+ */
+export function noticeEndingAt(
+  from: SkillRepositoryNoticePoint,
+  steps: readonly NoticeStep[],
+  to: SkillRepositoryNoticePoint | null,
+  at: Date,
+) {
+  if (to === null) return null;
+  const left = steps.filter(
+    (step) => step.version > from.version && step.findings.length > 0,
+  );
+  return left.length === 0 ? null : noticeJson({ at, from, to, steps: left });
+}
+
+/** Whether a manager is shown the notice: an acknowledged one, or one with something to tell up to its end. */
+export const tells = (notice: SkillRepositoryNotice) =>
+  notice.acknowledgedAt !== null ||
+  (notice.to.version > notice.from.version && notice.findings.length > 0);
+
+function pointOf(value: unknown): SkillRepositoryNoticePoint | null {
+  const json = record(value);
+  return typeof json.version_id === "string" && typeof json.version === "number"
+    ? {
+        versionId: json.version_id,
+        version: json.version,
+        commit: typeof json.commit === "string" ? json.commit : null,
+      }
+    : null;
+}
+
+export function noticeOf(
+  value: unknown,
+  acknowledgedAt: Date | null,
+  acknowledgedBy: string | null,
+): SkillRepositoryNotice | null {
+  if (value === null || value === undefined) return null;
+  const json = record(value);
+  const from = pointOf(json.from);
+  const to = pointOf(json.to);
+  if (from === null || to === null) return null;
+  return {
+    at: new Date(String(json.at)),
+    from,
+    to,
+    findings: findingsOf(json.findings),
+    acknowledgedAt,
+    acknowledgedBy,
+  };
+}
+
+const MAX_LISTED = 20;
+
+/** One finding per rule, its paths and samples together, as many as one keeps. */
+export function mergeFindings(
+  ...lists: readonly (readonly SkillGateFindingRecord[])[]
+): SkillGateFindingRecord[] {
+  const merged = new Map<
+    string,
+    { paths: Set<string>; samples: Set<string> }
+  >();
+  for (const finding of lists.flat()) {
+    const one = merged.get(finding.rule) ?? {
+      paths: new Set<string>(),
+      samples: new Set<string>(),
+    };
+    for (const path of finding.paths) one.paths.add(path);
+    for (const sample of finding.samples) one.samples.add(sample);
+    merged.set(finding.rule, one);
+  }
+  return [...merged].map(([rule, one]) => ({
+    rule,
+    paths: [...one.paths].slice(0, MAX_LISTED),
+    samples: [...one.samples].slice(0, MAX_LISTED),
+  }));
 }
 
 const syncJson = (sync: SkillRepositorySync) => ({
@@ -548,6 +702,16 @@ export function createPostgresSkillRepositoryStore(
               );
       const skillAt = new Map(own.map((row) => [row.path, row.name]));
       const currentOf = new Map(current.map((row) => [row.name, row.id]));
+      const notices = new Map(
+        rows.map(({ skill }) => [
+          skill.id,
+          noticeOf(skill.notice, skill.acknowledgedAt, skill.acknowledgedBy),
+        ]),
+      );
+      const noticeFor = (skillId: string) => {
+        const notice = notices.get(skillId) ?? null;
+        return notice !== null && tells(notice) ? notice : null;
+      };
       return rows.map(({ skill }) => ({
         id: skill.id,
         path: skill.path,
@@ -565,6 +729,8 @@ export function createPostgresSkillRepositoryStore(
         skillName: skillAt.get(skill.path) ?? null,
         currentVersionId: currentOf.get(skillAt.get(skill.path) ?? "") ?? null,
         lastCheck: skillCheckOf(skill.lastGate),
+        passedTreeSha: skill.passedTreeSha,
+        notice: noticeFor(skill.id),
         nameOwner:
           skill.name === null || !ownerOf.has(skill.name)
             ? null
@@ -1037,6 +1203,169 @@ export function createPostgresSkillRepositoryStore(
         }
         return true;
       });
+    },
+
+    acknowledge(input) {
+      return db.transaction(async (tx) => {
+        const manager = await managerOf(tx, input);
+        if ("outcome" in manager) return manager;
+        // The order a version's write takes them in, which moves the notice.
+        const repository = await lockedShared(tx, input.workspaceId, input.id);
+        if (!repository) return { outcome: "not_found" };
+        if (repository.removedAt !== null) return { outcome: "removed" };
+        const [skill] = await tx
+          .select()
+          .from(skillRepositorySkills)
+          .where(
+            and(
+              eq(skillRepositorySkills.skillRepositoryId, repository.id),
+              eq(skillRepositorySkills.id, input.skillId),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!skill) return { outcome: "not_found" };
+        const notice = noticeOf(
+          skill.notice,
+          skill.acknowledgedAt,
+          skill.acknowledgedBy,
+        );
+        if (notice === null || !tells(notice)) return { outcome: "no_notice" };
+        // A uuid in any case names the same version.
+        if (
+          notice.to.versionId.toLowerCase() !== input.versionId.toLowerCase()
+        ) {
+          return { outcome: "changed" };
+        }
+        if (notice.acknowledgedAt !== null) return { outcome: "unchanged" };
+        // One left behind the current version (by a host from before notices,
+        // or a rejection) waits for the next check to catch it up.
+        const [end] = await tx
+          .select({ current: extensionBundles.current })
+          .from(extensionBundles)
+          .where(eq(extensionBundles.id, notice.to.versionId))
+          .limit(1)
+          // A rejection of that version writes this row: one waits for the other.
+          .for("share");
+        if (!end?.current) return { outcome: "changed" };
+        await tx
+          .update(skillRepositorySkills)
+          .set({
+            acknowledgedAt: DB_NOW,
+            acknowledgedBy: manager.userId,
+            updatedAt: DB_NOW,
+          })
+          .where(eq(skillRepositorySkills.id, skill.id));
+        await writeSucceededReceipt(tx, input.principal, {
+          id: input.receiptId,
+          operation: "acknowledge_skill_repository_notice",
+          resource: { kind: "workspace", id: input.workspaceId },
+          workspaceId: input.workspaceId,
+          result: {
+            skill_repository_id: repository.id,
+            repository_id: repository.repositoryId,
+            repository: repository.repository,
+            skill_id: skill.id,
+            path: skill.path,
+            name: skill.name,
+            // Every version the notice spans, one acknowledgement for them all.
+            range: `v${notice.from.version}...v${notice.to.version}`,
+            from: pointJson(notice.from),
+            to: pointJson(notice.to),
+            rules: notice.findings.map((finding) => finding.rule),
+          },
+        });
+        return { outcome: "acknowledged", receiptId: input.receiptId };
+      });
+    },
+
+    async usage(workspaceId, id) {
+      const [repository] = await db
+        .select({ id: skillRepositories.id })
+        .from(skillRepositories)
+        .where(ofWorkspace(workspaceId, id))
+        .limit(1);
+      if (!repository) return null;
+      const listed = await db
+        .select({
+          id: skillRepositorySkills.id,
+          path: skillRepositorySkills.path,
+        })
+        .from(skillRepositorySkills)
+        .where(eq(skillRepositorySkills.skillRepositoryId, id))
+        .orderBy(asc(skillRepositorySkills.path));
+      // The workspace skills its directories are, by the name each took.
+      const own = await db
+        .select({ name: skillGitSources.name, path: skillGitSources.path })
+        .from(skillGitSources)
+        .where(
+          and(
+            eq(skillGitSources.workspaceId, workspaceId),
+            eq(skillGitSources.repositorySourceId, id),
+          ),
+        );
+      const names = own.map((row) => row.name);
+      const agentsOf = new Map<string, Set<string>>();
+      const sessionsOf = new Map<string, Set<string>>();
+      const add = (to: Map<string, Set<string>>, name: string, one: string) =>
+        to.set(name, (to.get(name) ?? new Set()).add(one));
+      if (names.length > 0) {
+        const attached = await db
+          .select({
+            name: extensionAttachments.name,
+            agentId: extensionAttachments.agentId,
+          })
+          .from(extensionAttachments)
+          .where(
+            and(
+              eq(extensionAttachments.workspaceId, workspaceId),
+              eq(extensionAttachments.scope, "agent"),
+              inArray(extensionAttachments.name, names),
+              inArray(extensionAttachments.mode, ["required", "optional"]),
+            ),
+          );
+        const live = await unarchivedAgents(
+          db,
+          workspaceId,
+          attached.flatMap((row) => row.agentId ?? []),
+        );
+        for (const row of attached) {
+          if (row.agentId !== null && live.has(row.agentId)) {
+            add(agentsOf, row.name, row.agentId);
+          }
+        }
+        // A session keeps the versions it started with, by id.
+        const versions = await db
+          .select({ id: extensionBundles.id, name: extensionBundles.name })
+          .from(extensionBundles)
+          .where(
+            and(
+              eq(extensionBundles.workspaceId, workspaceId),
+              inArray(extensionBundles.name, names),
+            ),
+          );
+        const nameOf = new Map(versions.map((row) => [row.id, row.name]));
+        for (const pin of await liveSessionsPinning(db, workspaceId, [
+          ...nameOf.keys(),
+        ])) {
+          const name = nameOf.get(pin.bundleId);
+          if (name !== undefined) add(sessionsOf, name, pin.sessionId);
+        }
+      }
+      const nameAt = new Map(own.map((row) => [row.path, row.name]));
+      const count = (of: Map<string, Set<string>>, path: string) =>
+        of.get(nameAt.get(path) ?? "")?.size ?? 0;
+      const all = (of: Map<string, Set<string>>) =>
+        new Set([...of.values()].flatMap((one) => [...one])).size;
+      return {
+        agents: all(agentsOf),
+        sessions: all(sessionsOf),
+        skills: listed.map((skill) => ({
+          skillId: skill.id,
+          agents: count(agentsOf, skill.path),
+          sessions: count(sessionsOf, skill.path),
+        })),
+      };
     },
 
     async extend(workspaceId, id, leaseMs, token) {

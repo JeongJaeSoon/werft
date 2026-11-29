@@ -4541,7 +4541,9 @@ export const egressDenials = pgTable(
 // one. A row per process, replaced by that process alone and read for five
 // minutes after its last report; nothing a report says takes another row
 // away. Held off every upstream registered as on the internal network
-// (apps/control-host/src/api/installation-hosts.ts).
+// (apps/control-host/src/api/installation-hosts.ts). `stopped_at` is set
+// by a process on its way out: its addresses stay held off, and the row no
+// longer stands for whatever answers at them.
 export const installationComponentAddresses = pgTable(
   "installation_component_addresses",
   {
@@ -4551,6 +4553,7 @@ export const installationComponentAddresses = pgTable(
     reportedAt: timestamp("reported_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -8717,8 +8720,7 @@ export const retiredCatalogMcp = pgTable("retired_catalog_mcp", {
 
 /**
  * Each agent's catalog MCP selection (`agent_mcp_settings`) as it was
- * deleted, values only: the input a restore computes the session's old
- * server and tools from (`effectiveMcp`).
+ * deleted, values only. Nothing reads it.
  */
 export const retiredAgentMcpSettings = pgTable("retired_agent_mcp_settings", {
   agentId: uuid("agent_id").primaryKey(),

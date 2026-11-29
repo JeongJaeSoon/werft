@@ -188,20 +188,6 @@ export function isolationStampFor(config: LocalDockerBackendConfig): string {
   return stampOf(config, WORKER_LIMITS_PINNED);
 }
 
-/**
- * The stamp a host from before the worker limits were pinned gave the
- * containers it built, with that host's limits in it: `limits` are the ones
- * the container's worker was started with, from its env. A match says its
- * boundary is this host's, as current as one built here; whether its limits
- * still are is the scheduler's to judge, as for any launch.
- */
-export function legacyIsolationStampFor(
-  config: LocalDockerBackendConfig,
-  limits: WorkerLimits | null,
-): string {
-  return stampOf(config, limits);
-}
-
 function stampOf(config: LocalDockerBackendConfig, limits: unknown): string {
   return isolationStampOf(ISOLATION_CONTRACT, [
     config.egressProxyUrl,
@@ -2147,11 +2133,7 @@ function contractVerdictOf(
   const version = Number(stamp.split(":")[0]);
   if (!Number.isInteger(version) || version < 1) return "stale";
   if (version > ISOLATION_CONTRACT) return "newer";
-  return stamp === isolationStampFor(config) ||
-    stamp ===
-      legacyIsolationStampFor(config, workerLimitsOfContainer(container))
-    ? "current"
-    : "stale";
+  return stamp === isolationStampFor(config) ? "current" : "stale";
 }
 
 /** The fingerprint label, or null on a container from before the label. */
