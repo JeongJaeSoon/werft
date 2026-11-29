@@ -34,8 +34,11 @@ export function connectionNetworkCheck(
 ): (endpoint: string) => Promise<EndpointNetwork> {
   return async (endpoint) => {
     const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
+    // What either ask of the hosts could not ask, for this endpoint alone.
+    const thrown: unknown[] = [];
+    const watch = { failed: (error: unknown) => thrown.push(error) };
     // Before the name is looked up, as the proxy refuses it.
-    if (refusedHost(host, new Set((await own()) ?? []))) {
+    if (refusedHost(host, new Set((await own(watch)) ?? []))) {
       return { problem: "address_not_allowed" };
     }
     const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
@@ -57,18 +60,18 @@ export function connectionNetworkCheck(
     if (addresses.length === 0) return { problem: "unreachable" };
     // Asked again after the endpoint's answer: a component that holds an
     // address it answered with and shows in this ask is refused.
-    const thrown: unknown[] = [];
-    const hosts = await own({ failed: (error) => thrown.push(error) });
+    const hosts = await own(watch);
     const known = new Set(hosts ?? []);
     const network = registeredNetwork(host, addresses, known);
     if (network === null) return { problem: "address_not_allowed" };
     if (network === "private" && hosts === null) {
-      const cause = thrown
-        .map((error) => causeOf(error))
-        .find((found) => found !== null);
-      return cause === undefined || cause === null
-        ? { problem: "installation_hosts_unavailable" }
-        : { problem: "installation_hosts_unavailable", cause };
+      for (const error of thrown) {
+        const cause = causeOf(error);
+        if (cause !== null) {
+          return { problem: "installation_hosts_unavailable", cause };
+        }
+      }
+      return { problem: "installation_hosts_unavailable" };
     }
     return { network };
   };
