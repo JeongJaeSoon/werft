@@ -454,38 +454,15 @@ async function registerRepositoryVersion(
             .where(eq(extensionBundles.id, gate.baselineId))
             .limit(1)
         : [];
-    // A notice holds only while its start is an approved version the gate
-    // measures from or past (archived ones too, as the gate's baseline): one a
-    // manager rejected since, or one past what the gate measured from, leaves
-    // the change to be measured again.
-    if (start !== null) {
-      const [held] = await tx
-        .select({ review: extensionBundles.review })
-        .from(extensionBundles)
-        .where(eq(extensionBundles.id, start.versionId))
-        .limit(1);
-      if (held?.review !== "approved") {
-        // Measured from the approved version below it, so nothing a later
-        // version told is skipped.
-        const [below] = await tx
-          .select()
-          .from(extensionBundles)
-          .where(
-            and(
-              ofSkill(workspaceId, name),
-              eq(extensionBundles.review, "approved"),
-              lt(extensionBundles.version, start.version),
-            ),
-          )
-          .orderBy(desc(extensionBundles.version))
-          .limit(1);
-        start = below ? noticePoint(below) : null;
-      } else if (
-        baseline !== undefined &&
-        (baseline.version ?? 0) < start.version
-      ) {
-        start = null;
-      }
+    // Each step holds what its version told against the one the gate measured
+    // it from, so `from` only bounds the steps told: a gate that measured from
+    // further back widens it, whatever became of the version it names.
+    if (
+      start !== null &&
+      baseline !== undefined &&
+      (baseline.version ?? 0) < start.version
+    ) {
+      start = null;
     }
     const from = start ?? (baseline ? noticePoint(baseline) : null);
     if (from === null) {

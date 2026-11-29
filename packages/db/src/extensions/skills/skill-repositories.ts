@@ -708,34 +708,9 @@ export function createPostgresSkillRepositoryStore(
           noticeOf(skill.notice, skill.acknowledgedAt, skill.acknowledgedBy),
         ]),
       );
-      const starts = [...notices.values()].flatMap((notice) =>
-        notice && notice.acknowledgedAt === null ? [notice.from.versionId] : [],
-      );
-      // An open notice whose start a manager rejected since says nothing that
-      // holds; the next version measures the change again.
-      const standing = new Set(
-        starts.length === 0
-          ? []
-          : (
-              await db
-                .select({ id: extensionBundles.id })
-                .from(extensionBundles)
-                .where(
-                  and(
-                    inArray(extensionBundles.id, starts),
-                    eq(extensionBundles.review, "approved"),
-                  ),
-                )
-            ).map((row) => row.id),
-      );
       const noticeFor = (skillId: string) => {
         const notice = notices.get(skillId) ?? null;
-        return notice !== null &&
-          (!tells(notice) ||
-            (notice.acknowledgedAt === null &&
-              !standing.has(notice.from.versionId)))
-          ? null
-          : notice;
+        return notice !== null && tells(notice) ? notice : null;
       };
       return rows.map(({ skill }) => ({
         id: skill.id,
@@ -1272,15 +1247,6 @@ export function createPostgresSkillRepositoryStore(
           .limit(1)
           // A rejection of that version writes this row: one waits for the other.
           .for("share");
-        // A start a manager rejected since leaves no notice to acknowledge,
-        // whatever became of its end; the next version measures it again.
-        const [start] = await tx
-          .select({ review: extensionBundles.review })
-          .from(extensionBundles)
-          .where(eq(extensionBundles.id, notice.from.versionId))
-          .limit(1)
-          .for("share");
-        if (start?.review !== "approved") return { outcome: "no_notice" };
         if (!end?.current) return { outcome: "changed" };
         await tx
           .update(skillRepositorySkills)
