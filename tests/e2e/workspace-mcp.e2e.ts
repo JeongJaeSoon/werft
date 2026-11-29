@@ -276,41 +276,64 @@ const count = (text: string) => text.match(ISSUED)?.length ?? 0;
 const REPORTING = ["api", "egress-proxy", "scheduler", "reconciler", "slack"];
 
 /**
- * Waits for a live report from every reporting component this stack runs.
- * Until each has one the API holds every private target closed, and a
- * discover answers 503: the egress proxy is often up before the API and
- * reports only after it is.
+ * Waits until every address of every reporting container this stack runs
+ * is in one live report (not stopped, under 45 seconds old), as the API
+ * asks before it opens anything private: until then a discover answers
+ * 503. The egress proxy is often up before the API and reports only after
+ * it is. A row left by a container before this one does not count: its
+ * addresses are not this container's.
  */
 async function firstAddressReports(): Promise<void> {
-  const running = (
+  const ids = (
     await docker([
       "ps",
+      "-q",
       "--filter",
       `label=com.docker.compose.project=${project}`,
-      "--format",
-      '{{.Label "com.docker.compose.service"}}',
     ])
   )
     .split("\n")
     .map((line) => line.trim())
-    .filter((service) => REPORTING.includes(service));
-  expect(running).toContain("egress-proxy");
+    .filter((id) => id !== "");
+  const containers = (
+    await docker([
+      "inspect",
+      "--format",
+      '{{index .Config.Labels "com.docker.compose.service"}}{{range .NetworkSettings.Networks}} {{.IPAddress}}{{end}}',
+      ...ids,
+    ])
+  )
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([service]) => REPORTING.includes(service ?? ""))
+    .map(([service, ...addresses]) => ({
+      service,
+      addresses: addresses.filter((address) => address !== ""),
+    }));
+  const services = containers.map((container) => container.service).join(", ");
+  expect(services).toContain("egress-proxy");
   const since = Date.now();
   await poll(
-    `first address reports of ${running.join(", ")}`,
+    `first address reports of ${services}`,
     60_000,
     async () => {
-      const live = new Set(
+      const live = (
         await sql(
-          "select distinct component from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
+          "select array_to_string(addresses, ',') from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
+        )
+      ).map((row) => new Set(row.split(",")));
+      return containers.every((container) =>
+        live.some((row) =>
+          container.addresses.every((address) => row.has(address)),
         ),
-      );
-      return running.every((service) => live.has(service)) ? true : null;
+      )
+        ? true
+        : null;
     },
     100,
   );
   console.log(
-    `e2e: address reports of ${running.join(", ")} live after ${Date.now() - since} ms`,
+    `e2e: address reports of ${services} live after ${Date.now() - since} ms`,
   );
 }
 

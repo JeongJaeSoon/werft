@@ -78,6 +78,7 @@ describe("startAddressReports", () => {
     const failures: unknown[] = [];
     const tried: number[] = [];
     let clock = 0;
+    let reads = 0;
     const started = startAddressReports({
       report: async () => {
         tried.push(clock);
@@ -87,24 +88,28 @@ describe("startAddressReports", () => {
         }
       },
       failed: (error) => failures.push(error),
-      interfaces: () => ["172.30.0.9"],
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.9"];
+      },
       watchMs: 5,
       retryMs: 5_000,
       now: () => clock,
     });
     cleanups.push(started.stop);
-    // Sent at `at` and not a moment before, as the n-th report; then let
-    // the answer land before the clock moves on.
+    // Sent at `at` and not a moment before, as the n-th report. The clock
+    // moves on only once that one has settled: a look reads the interfaces
+    // again only when no report is on its way.
     const sentAt = async (at: number, n: number) => {
       clock = at - 1;
       await Bun.sleep(40);
       expect(tried).toHaveLength(n - 1);
       clock = at;
       await until(() => tried.length === n);
-      await Bun.sleep(30);
+      const before = reads;
+      await until(() => reads > before);
     };
-    await until(() => tried.length === 1);
-    await Bun.sleep(30);
+    await until(() => tried.length === 1 && reads > 1);
     // None written: the API holds everything private closed until one is.
     await sentAt(250, 2);
     await sentAt(750, 3);

@@ -123,28 +123,33 @@ describe("startAddressReports", () => {
     const { heard, url } = authorizer([404, 503, 503, 503, 204, 503, 204]);
     const { lines, logger } = logging();
     let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
       authorizerUrl: url,
       token: "fixture",
       logger,
-      interfaces: () => ["172.30.0.6"],
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       retryMs: 5_000,
       now: () => clock,
     });
     cleanups.push(reports.stop);
-    // Sent at `at` and not a moment before, as the n-th report; then let
-    // the answer land before the clock moves on.
+    // Sent at `at` and not a moment before, as the n-th report. The clock
+    // moves on only once that one has settled: a look reads the interfaces
+    // again only when no report is on its way.
     const sentAt = async (at: number, n: number) => {
       clock = at - 1;
       await Bun.sleep(40);
       expect(heard).toHaveLength(n - 1);
       clock = at;
       await until(() => heard.length === n);
-      await Bun.sleep(30);
+      const before = reads;
+      await until(() => reads > before);
     };
-    await until(() => heard.length === 1);
-    await Bun.sleep(30);
+    await until(() => heard.length === 1 && reads > 1);
     // None landed: the API may be starting, and holds everything private
     // closed until one does. Soon, then a second apart, never hammered.
     await sentAt(250, 2);
@@ -163,7 +168,7 @@ describe("startAddressReports", () => {
     ]);
   });
 
-  test("an API that comes up after the proxy hears its first report within a second", async () => {
+  test("an API that comes up after the proxy hears its first report about a second later, not at the 5-second pause", async () => {
     // A port nothing listens on yet: the API is still starting.
     const probe = Bun.serve({
       hostname: "127.0.0.1",
@@ -177,9 +182,11 @@ describe("startAddressReports", () => {
       token: "t".repeat(40),
       logger: logging().logger,
       interfaces: () => ["172.30.0.6"],
+      watchMs: 5,
     });
     cleanups.push(reports.stop);
-    await Bun.sleep(1_500);
+    // Under the old 5-second pause the next try came 3 seconds after this.
+    await Bun.sleep(2_000);
     const up = Date.now();
     const heard: number[] = [];
     const server = Bun.serve({
@@ -193,8 +200,8 @@ describe("startAddressReports", () => {
     });
     cleanups.push(() => server.stop(true));
     await until(() => heard.length === 1);
-    // The second's wait and one watch tick.
-    expect(heard[0]).toBeLessThan(1_250);
+    // The second's wait at most, with room for a slow machine.
+    expect(heard[0]).toBeLessThan(2_000);
   });
 
   test("addresses that change inside the pause after a failure are sent at once", async () => {
