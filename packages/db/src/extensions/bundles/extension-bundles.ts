@@ -54,9 +54,10 @@ import {
 } from "../skills/skill-git-sources.ts";
 import {
   mergeFindings,
-  noticeJson,
+  noticeEndingAt,
   noticeOf,
   noticePoint,
+  noticeStepsOf,
   SWITCH_OFF,
   skillCheckJson,
 } from "../skills/skill-repositories.ts";
@@ -467,19 +468,17 @@ async function registerRepositoryVersion(
       if (open !== null && open.acknowledgedAt === null) await dropOpenNotice();
       return;
     }
-    const all = mergeFindings(kept?.findings ?? [], findings);
+    const end = noticePoint(to);
+    const steps = [
+      ...(kept === null ? [] : noticeStepsOf(skill.notice, kept)).filter(
+        (step) => findings.length === 0 || step.version !== end.version,
+      ),
+      ...(findings.length > 0 ? [{ version: end.version, findings }] : []),
+    ];
     await tx
       .update(skillRepositorySkills)
       .set({
-        notice:
-          (to.version ?? 0) <= from.version || all.length === 0
-            ? null
-            : noticeJson({
-                at: git.checkedAt,
-                from,
-                to: noticePoint(to),
-                findings: all,
-              }),
+        notice: noticeEndingAt(from, steps, end, git.checkedAt),
         acknowledgedAt: null,
         acknowledgedBy: null,
         updatedAt: DB_NOW,
@@ -795,6 +794,9 @@ export function createPostgresExtensionBundleStore(
       managerRoles: readonly WorkspaceRole[];
       bundleId: string;
     },
+    // A review moves the current version, which an open notice follows: its
+    // directory's row is locked before the bundle, as a promotion takes them.
+    withDirectory = false,
   ): Promise<
     | { outcome: "actor_inactive" | "outranked" | "not_found" }
     | {
@@ -802,6 +804,7 @@ export function createPostgresExtensionBundleStore(
         row: Row;
         /** Whether the bundle is a version of a registered repository's skill. */
         repositorySkill: boolean;
+        directory?: typeof skillRepositorySkills.$inferSelect;
       }
   > {
     const actor = await managerCheck(
@@ -818,6 +821,29 @@ export function createPostgresExtensionBundleStore(
       found.version === null
         ? undefined
         : await lockSkill(tx, input.workspaceId, found.name);
+    let directory: typeof skillRepositorySkills.$inferSelect | undefined;
+    if (withDirectory && source?.repositorySourceId) {
+      await tx
+        .select({ id: skillRepositories.id })
+        .from(skillRepositories)
+        .where(eq(skillRepositories.id, source.repositorySourceId))
+        .limit(1)
+        .for("share");
+      [directory] = await tx
+        .select()
+        .from(skillRepositorySkills)
+        .where(
+          and(
+            eq(
+              skillRepositorySkills.skillRepositoryId,
+              source.repositorySourceId,
+            ),
+            eq(skillRepositorySkills.path, source.path),
+          ),
+        )
+        .limit(1)
+        .for("update");
+    }
     const [row] = await tx
       .select()
       .from(extensionBundles)
@@ -835,6 +861,7 @@ export function createPostgresExtensionBundleStore(
       row,
       repositorySkill:
         source !== undefined && source.repositorySourceId !== null,
+      ...(directory ? { directory } : {}),
     };
   }
 
@@ -1232,7 +1259,7 @@ export function createPostgresExtensionBundleStore(
 
     review(input) {
       return db.transaction(async (tx) => {
-        const locked = await lockBundleForManager(tx, input);
+        const locked = await lockBundleForManager(tx, input, true);
         if ("outcome" in locked) return locked;
         const { actor, row } = locked;
         if (row.archivedAt !== null) return { outcome: "archived" };
@@ -1288,6 +1315,35 @@ export function createPostgresExtensionBundleStore(
               row.name,
               after?.id ?? null,
             );
+          }
+          // A rejection takes the current version back, and with it what
+          // that version brought into an open notice.
+          const open = locked.directory
+            ? noticeOf(
+                locked.directory.notice,
+                locked.directory.acknowledgedAt,
+                null,
+              )
+            : null;
+          if (
+            locked.directory &&
+            open !== null &&
+            open.acknowledgedAt === null &&
+            input.review === "rejected" &&
+            after !== null
+          ) {
+            await tx
+              .update(skillRepositorySkills)
+              .set({
+                notice: noticeEndingAt(
+                  open.from,
+                  noticeStepsOf(locked.directory.notice, open),
+                  after ? noticePoint(after) : null,
+                  open.at,
+                ),
+                updatedAt: DB_NOW,
+              })
+              .where(eq(skillRepositorySkills.id, locked.directory.id));
           }
         }
         const moved = after !== null;

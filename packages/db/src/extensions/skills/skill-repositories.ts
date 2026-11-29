@@ -168,14 +168,69 @@ const pointJson = (point: SkillRepositoryNoticePoint) => ({
   commit: point.commit,
 });
 
+/** The findings a notice holds by the version that brought them in. */
+export type NoticeStep = {
+  version: number;
+  findings: SkillGateFindingRecord[];
+};
+
+/**
+ * A notice as stored: `findings` their union, which every host reads, and
+ * `steps` each version's own, so a version taken back takes its findings
+ * with it.
+ */
 export const noticeJson = (
-  notice: Omit<SkillRepositoryNotice, "acknowledgedAt" | "acknowledgedBy">,
+  notice: Omit<
+    SkillRepositoryNotice,
+    "acknowledgedAt" | "acknowledgedBy" | "findings"
+  > & { steps: readonly NoticeStep[] },
 ) => ({
   at: notice.at.toISOString(),
   from: pointJson(notice.from),
   to: pointJson(notice.to),
-  findings: notice.findings,
+  findings: mergeFindings(...notice.steps.map((step) => step.findings)),
+  steps: notice.steps.map((step) => ({
+    version: step.version,
+    findings: step.findings,
+  })),
 });
+
+/** A notice written without steps holds its findings as its end's. */
+export function noticeStepsOf(
+  value: unknown,
+  notice: SkillRepositoryNotice,
+): NoticeStep[] {
+  const steps = record(value).steps;
+  if (!Array.isArray(steps)) {
+    return [{ version: notice.to.version, findings: notice.findings }];
+  }
+  return steps.flatMap((step) => {
+    const json = record(step);
+    return typeof json.version === "number"
+      ? [{ version: json.version, findings: findingsOf(json.findings) }]
+      : [];
+  });
+}
+
+/**
+ * A notice from `from` once `to` is its end: the steps past it dropped, and
+ * none at all when `to` is back at or before its start, or nothing is left to tell.
+ */
+export function noticeEndingAt(
+  from: SkillRepositoryNoticePoint,
+  steps: readonly NoticeStep[],
+  to: SkillRepositoryNoticePoint | null,
+  at: Date,
+) {
+  if (to === null || to.version <= from.version) return null;
+  const left = steps.filter(
+    (step) =>
+      step.version > from.version &&
+      step.version <= to.version &&
+      step.findings.length > 0,
+  );
+  return left.length === 0 ? null : noticeJson({ at, from, to, steps: left });
+}
 
 function pointOf(value: unknown): SkillRepositoryNoticePoint | null {
   const json = record(value);
