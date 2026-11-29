@@ -205,7 +205,12 @@ type CreateBody = {
   message: string;
   extensions?: { enable: string[] };
 };
-type Attempt = { readonly key: string; readonly body: CreateBody };
+type Attempt = {
+  readonly key: string;
+  readonly body: CreateBody;
+  /** The names of the skills it turned on, as the dialog showed them. */
+  readonly skills: readonly string[];
+};
 type AgentSkill = AgentSkillList["items"][number];
 
 /**
@@ -372,10 +377,12 @@ export function NewSessionButton({
     const skill = skillRefusalOf(error);
     if (skill !== null)
       return skill.reason === "feature_unsupported"
-        ? // No switch is left to turn off: the skill is attached as required.
-          skillsUnsupported
-          ? t("newSession.skillRequiredUnsupported", { name: skill.bundle })
-          : t("newSession.skillsUnsupported")
+        ? // Judged by what was sent, not by a release read since: a skill
+          // this request did not turn on came from a required attachment,
+          // which no switch here turns off.
+          create.variables?.skills.includes(skill.bundle)
+          ? t("newSession.skillsUnsupported")
+          : t("newSession.skillRequiredUnsupported", { name: skill.bundle })
         : skill.reason === "skill_tool_not_allowed"
           ? t("newSession.skillToolMissing", { name: skill.bundle })
           : t("newSession.skillRefused", { name: skill.bundle });
@@ -428,6 +435,9 @@ export function NewSessionButton({
               message,
               ...(chosen ? { extensions: chosen } : {}),
             },
+            skills: offered
+              .filter((item) => enabled.includes(item.name))
+              .map((item) => item.name),
           });
     if (next === null) return;
     unanswered.current = next;

@@ -345,7 +345,8 @@ describe("이 에이전트로 새 세션", () => {
     const server = await released();
     const release = server.detail().active_release;
     if (!release) throw new Error("no active release");
-    renderAt(DETAIL, {
+    let engine = "codex_app_server";
+    const { services } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
       [`GET ${PATH}`]: () =>
@@ -354,16 +355,26 @@ describe("이 에이전트로 새 세션", () => {
           withRelease(server.detail(), {
             runtime_config_snapshot: {
               ...release.runtime_config_snapshot,
-              runtime: { kind: "codex_app_server", version: "0.167.0" },
+              runtime: { kind: engine, version: "0.167.0" },
             },
           }),
         ),
       [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
-      "POST /v1/sessions": () =>
-        apiError(409, "UNSUPPORTED_CAPABILITY", "carries skills", false, {
-          reason_code: "feature_unsupported",
-          bundle: "lint",
-        }),
+      "POST /v1/sessions": async () => {
+        // The detail turns back to Claude before the refusal lands.
+        engine = "claude_agent_sdk";
+        await services.queryClient.refetchQueries({ type: "active" });
+        return apiError(
+          409,
+          "UNSUPPORTED_CAPABILITY",
+          "carries skills",
+          false,
+          {
+            reason_code: "feature_unsupported",
+            bundle: "lint",
+          },
+        );
+      },
     });
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
