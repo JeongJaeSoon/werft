@@ -379,8 +379,9 @@ export function NewSessionButton({
       return skill.reason === "feature_unsupported"
         ? // Judged by what was sent, not by a release read since: a skill
           // this request did not turn on came from a required attachment,
-          // which no switch here turns off.
-          create.variables?.skills.includes(skill.bundle)
+          // which no switch here turns off. A refusal naming no skill gets the
+          // general line.
+          skill.bundle === "" || create.variables?.skills.includes(skill.bundle)
           ? t("newSession.skillsUnsupported")
           : t("newSession.skillRequiredUnsupported", { name: skill.bundle })
         : skill.reason === "skill_tool_not_allowed"

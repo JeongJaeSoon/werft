@@ -384,6 +384,26 @@ describe("이 에이전트로 새 세션", () => {
     );
   });
 
+  test("스킬 이름 없이 엔진이 스킬을 받지 않는다고 거절되면 지정 안내 대신 일반 안내를 보인다", async () => {
+    const server = await released();
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
+      "POST /v1/sessions": () =>
+        apiError(409, "UNSUPPORTED_CAPABILITY", "no bundles", false, {
+          reason_code: "feature_unsupported",
+          bundle: "",
+        }),
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await within(dialog).findByText(
+      "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 스킬을 끄고 보내세요.",
+    );
+  });
+
   test("켠 뒤 스킬 목록을 다시 읽지 못해도 켠 스킬을 싣는다", async () => {
     const server = await released();
     let failing = false;
