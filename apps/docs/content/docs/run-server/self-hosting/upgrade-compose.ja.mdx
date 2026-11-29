@@ -161,7 +161,7 @@ SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
   WHERE card_names_catalog_mcp(v.card) ORDER BY a.id;
 ```
 
-**release のない開いたセッション。** 一つ目の SQL の `id` ごとに下のコマンドを実行する。`<api-container>` は実行中の api コンテナである。閉じると待っていた turn と要求は取り消され(入力の receipt は `SESSION_CLOSED` で失敗する)、作業領域は回収され、つながった Slack スレッドの進捗メッセージは終了の状態に変わることがある。残すファイルは先に取り出す。受け付けられた終了は `status` イベントの `actor.by` に `operator_cli` として残る。出力が `closed` なら `receipt_status=accepted` でもセッションは閉じていて、残った実行の終了を確認している途中なだけである。`closing` ならまだ閉じている途中なので、少し後で一つ目の SQL をもう一度見る。そのセッションが `active` に戻っていればコマンドをもう一度実行し、`closing` のままならセッションの復旧のページの `CLOSE_BLOCKED` の案内に従う。コマンドが閉じられないと答えるか、セッションが `recovery_required` になった場合は、その行の案内と[セッションの復旧](/run-server/self-hosting/recover-sessions)に従う。
+**release のない開いたセッション。** 一つ目の SQL の `id` ごとに下のコマンドを実行する。`<api-container>` は実行中の api コンテナである。閉じると待っていた turn と要求は取り消され(入力の receipt は `SESSION_CLOSED` で失敗する)、作業領域は回収され、つながった Slack スレッドの進捗メッセージは終了の状態に変わることがある。残すファイルは先に取り出す。受け付けられた終了は `status` イベントの `actor.by` に `operator_cli` として残る。出力が `closed` なら `receipt_status=accepted` でもセッションは閉じていて、残った実行の終了を確認している途中なだけである。`closing` ならまだ閉じている途中なので、少し後で一つ目の SQL をもう一度見る。`closing` のままなら[セッションの復旧](/run-server/self-hosting/recover-sessions)の `CLOSE_BLOCKED` の案内に従う。その後も一つ目の SQL に出るセッションは、`recovery_required` ならセッションの復旧の案内に従い、`closing` 以外のそれ以外の状態ならコマンドをもう一度実行する。コマンドが閉じられないと答えた場合は、その行の案内に従う。
 
 ```bash
 docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
@@ -197,7 +197,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
 )
 ```
 
-出力の `status` が `failed` でも、直したカードと下書きは保存される(同じ内容のバージョンがあれば、そのバージョンが下書きになる)。コマンドが失敗したら、二つ目の SQL で今の下書きを確かめてから続ける。PATCH を送った後の失敗では保存されていることもある。
+出力の `status` が `failed` でも、直したカードと下書きは保存される。`unchanged` なら直したカードが今の release と同じなので、下書きは空になる。コマンドが失敗したら、二つ目の SQL で今の下書きを確かめてから続ける。PATCH を送った後の失敗では保存されていることもある。
 
 - 401: ログインではメールアドレスかパスワードが違うか、そのアカウントはパスワードでログインできない(パスワードログインの制限、無効なアカウント、メンバーシップなし)。ログイン後の要求ではセッションが無効なので、もう一度実行する。
 - GET の 404、PATCH の 403 `FORBIDDEN`: ログインした人に権限がない。owner か admin でログインし直す。403 の `message` が `Refused:` で始まる場合は権限ではなく CSRF 検査の拒否なので、`BASE` がコンソールのアドレスか確かめる。404 は `AGENT_ID` の誤り、削除したエージェント、別の workspace のエージェントでも出る。削除したエージェントの下書きは保存することがないので、そのままにする。
@@ -207,7 +207,7 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
 **そのままにする二つ。**
 
 - ターンの行がない Web 入力(`web_inputs_without_turn`): 本文と再試行の比較は入力の行にある自分の写しから読む。
-- 人宛てのモデルの案内(`model_notices_to_people`): api と slack の役割はこの行を人に新しく送らない。`pending` は未送信のまま残る。以前のリリースが送信中だった `sending` の行はすでに Slack に届いていることがあり、lease が切れると `uncertain` になって再送しない。残りは過去の記録である。起動時の整理と違い未送信の案内をセッションのスレッドに移さないので、その案内は Slack のスレッドには届かない。同じ案内はセッションの Web の履歴に残る。
+- 人宛てのモデルの案内(`model_notices_to_people`): api と slack の役割はこの行を人に新しく送らない。`pending` は未送信のまま残る。以前のリリースが送信中だった `sending` の行はすでに Slack に届いていることがあり、lease が切れると `uncertain` になって再送しない。残りは過去の記録である。起動時の整理と違い未送信の案内をセッションのスレッドに移さないので、その案内は Slack のスレッドには届かない。セッションに付く案内は、同じ内容がそのセッションの Web の履歴に残る。
 
 **確認。** 上の四つの数をもう一度数える。できる二つ(`agentless_sessions`、`catalog_drafts`)は 0 になり、残りの二つ(`web_inputs_without_turn`、`model_notices_to_people`)は残っても害がない。終了の途中か終了を拒否されたセッションは `agentless_sessions` に、削除したエージェントの下書きとこの手順で直せなかった下書きは `catalog_drafts` に残る。
 
