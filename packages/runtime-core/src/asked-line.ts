@@ -2963,7 +2963,12 @@ const SUBSTITUTED_TARGET =
 
 /** More spellings of one name than this, or braces more than this deep in it, are not read. */
 const SPELLINGS_READ = 64;
-/** The innermost brace a comma parts into choices; in a quote or after a backslash a comma, a brace or a blank is a character. */
+/**
+ * The innermost brace a comma parts into choices, wherever it opens: the
+ * quote around it may hold a script (`sh -c 'su{,}do'`), so one opened in
+ * a quote or after a backslash is expanded as well. Inside it, a comma, a
+ * brace or a blank in a quote or after a backslash is a character.
+ */
 const BRACE =
   /\{((?:[^{},'"\\]|\\.|'[^']*'|"[^"]*")*,(?:[^{}'"\\]|\\.|'[^']*'|"[^"]*")*)\}/;
 /** A `$( )`, which may hold one `( )`. */
