@@ -767,6 +767,13 @@ export function createSlackSessionHandler(
           ts: event.ts,
         })
       ) {
+        // Leading another claim's turn: that claim's reply is looked at
+        // again, without this one.
+        if (carried !== undefined && carried.lead.inboundEventId !== null) {
+          throw new CarriedInboundChanged(
+            `the Slack post leading a turn was answered: ${event.ts}`,
+          );
+        }
         deps.logger.info("Slack reply answered by an unasked turn", ids);
         return null;
       }
@@ -779,6 +786,11 @@ export function createSlackSessionHandler(
           ts: event.ts,
         })
       ) {
+        if (carried !== undefined && carried.lead.inboundEventId !== null) {
+          throw new CarriedInboundChanged(
+            `the Slack post leading a turn was taken: ${event.ts}`,
+          );
+        }
         deps.logger.info("Slack reply taken with another as one turn", ids);
         return null;
       }
