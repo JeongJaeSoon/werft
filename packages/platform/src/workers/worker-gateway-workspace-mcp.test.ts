@@ -304,12 +304,17 @@ describe("workspace MCP servers in the claim", () => {
   });
 
   test("a session created after the retire is not offered the retired server, even beside a workspace server of its name", async () => {
+    const fakeWorkspace = {
+      ...docs,
+      name: "fake",
+      tools: ["mcp__fake__search"],
+    };
     const { claim } = claimWith(
       {
         outcome: "claimed",
         binding: {
           ...binding,
-          workspaceMcp: [{ ...docs, name: "fake" }],
+          workspaceMcp: [fakeWorkspace],
           retiredMcp: { ...retired, restorable: false },
           restore,
         },
@@ -317,8 +322,15 @@ describe("workspace MCP servers in the claim", () => {
       { workspace_mcp: true },
     );
     const response = (await claim) as Claimed;
-    // The release's allow pin for the retired server's tool is not the
-    // workspace server's.
+    // The workspace server stays, with its own tools only: the release's
+    // allow pin for the retired server's tool is not its.
+    expect(
+      response.runtime_config.mcp_servers?.map((server) => [
+        server.name,
+        server.binding,
+      ]),
+    ).toContainEqual(["fake", workspaceMcpBinding(fakeWorkspace)]);
+    expect(response.runtime_config.tools).toContain("mcp__fake__search");
     expect(response.runtime_config.tools).not.toContain("mcp__fake__whoami");
     const retiredBinding = mcpBinding("rel-1", "fake", catalogServer);
     for (const config of response.restore_runtime_configs ?? []) {
