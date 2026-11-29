@@ -3352,6 +3352,16 @@ describe("what a call reads on its way is known, though the list stops short of 
     return { hosts, keys };
   };
 
+  test("an address only a report of a process no longer reporting holds is known", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      reported: async () => [{ addresses: ["93.184.216.78"], live: false }],
+      direct: [async () => null],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("93.184.216.78");
+  });
+
   test("a report's addresses are known up to and past one that is none", async () => {
     const { hosts, keys } = await knownBy({
       ...base,
