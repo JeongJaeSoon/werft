@@ -666,9 +666,9 @@ function fileTableTouches(
     // qualified name out around its dot. Postgres folds an unquoted name to
     // lower case and keeps a quoted one as written.
     const sql = text
-      .replace(/--[^\n]*/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, " ")
-      .replace(/'(?:[^']|'')*'/g, "''")
+      .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, (part) =>
+        part.startsWith("'") ? "''" : " ",
+      )
       .replace(/"(?:[^"]|"")*"|[^"]+/g, (part) =>
         part.startsWith('"') ? part : part.toLowerCase(),
       )
@@ -899,7 +899,12 @@ function fileTableTouches(
     if (argument) {
       const strings = stringsIn(scope, argument);
       const parent = node.parent;
-      if (strings) for (const text of strings) readSql(text);
+      // sql.identifier quotes its name.
+      const quoted =
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "identifier";
+      if (strings)
+        for (const text of strings) readSql(quoted ? `"${text}"` : text);
       else if (
         !ts.isTemplateSpan(parent) &&
         !(

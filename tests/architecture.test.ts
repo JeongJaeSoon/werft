@@ -1420,9 +1420,11 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
         (!node.exportClause || ts.isNamespaceExport(node.exportClause))
       ) {
         const module = checker.getSymbolAtLocation(node.moduleSpecifier);
+        // A plain star hands on no default; a namespace holds it.
         if (module)
           for (const symbol of checker.getExportsOfModule(module))
-            declared(symbol);
+            if (node.exportClause || symbol.escapedName !== "default")
+              declared(symbol);
       }
       if (
         ts.isExternalModuleReference(node) &&
@@ -4113,6 +4115,7 @@ describe("architecture", () => {
             'export { sourceOf } from "./conversations/index.ts";',
             'export { card } from "@werft-ai/contracts";',
             'export { bound } from "./conversations/bound.ts";',
+            'export { default } from "./conversations/heading.ts";',
           ].join("\n"),
           [platformFile("heading.ts")]:
             'export { default } from "./conversations/heading.ts";',
@@ -4187,6 +4190,8 @@ describe("architecture", () => {
             'export * from "@werft-ai/platform";',
           "packages/db/src/sessions/star-space.ts":
             'export * as contracts from "@werft-ai/contracts";',
+          "packages/db/src/sessions/star-whole.ts":
+            'export * as platform from "@werft-ai/platform";',
           // A method or a parameter named require loads nothing.
           "packages/db/src/sessions/registry.ts": [
             "export const pick = (registry: { require(kind: string): void }, kind: string) => registry.require(kind);",
@@ -4230,6 +4235,10 @@ describe("architecture", () => {
       "packages/db/src/sessions/reach.ts -> packages/platform/src/conversations/inner.ts",
       "packages/db/src/sessions/space.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/star-space.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/platform/src/conversations/bound.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/platform/src/conversations/heading.ts",
+      "packages/db/src/sessions/star-whole.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/star.ts -> packages/contracts/src/surface/card.ts",
       "packages/db/src/sessions/star.ts -> packages/platform/src/conversations/bound.ts",
       "packages/db/src/sessions/star.ts -> packages/platform/src/conversations/source.ts",

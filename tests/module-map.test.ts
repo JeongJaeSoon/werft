@@ -1129,6 +1129,10 @@ describe("module map", () => {
         'await db.execute(sql.raw("DELETE FR" + "OM " + name));',
       "packages/db/src/limits/upper.ts":
         'await db.execute(sql`UPDATE SESSIONS SET x = 1 WHERE id IN (SELECT id FROM "AGENTS")`);',
+      "packages/db/src/limits/upper-alias.ts":
+        'await db.execute(sql`SELECT 1 AS ${sql.identifier("AGENTS")}`);',
+      "packages/db/src/limits/dashes.ts":
+        "await db.execute(sql`SELECT regexp_replace(title, '--+', '-') FROM sessions`);",
       "packages/db/src/limits/whole.ts": [
         "const q = sql.raw(input);",
         "await db.execute(sql`${q}`);",
@@ -1156,6 +1160,7 @@ describe("module map", () => {
       ],
       reads: [
         "packages/db/src/limits/columns.ts -> agents",
+        "packages/db/src/limits/dashes.ts -> sessions",
         `packages/db/src/limits/identifier.ts -> ${unknownTable}`,
         "packages/db/src/limits/identifier.ts -> sessions",
         "packages/db/src/limits/joined.ts -> sessions",
