@@ -1175,7 +1175,9 @@ export function createPostgresSkillRepositoryStore(
           .select({ current: extensionBundles.current })
           .from(extensionBundles)
           .where(eq(extensionBundles.id, notice.to.versionId))
-          .limit(1);
+          .limit(1)
+          // A rejection of that version writes this row: one waits for the other.
+          .for("share");
         if (!end?.current) return { outcome: "changed" };
         await tx
           .update(skillRepositorySkills)

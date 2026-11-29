@@ -866,7 +866,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         case "changed":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
-            "The notice spans to a later version now; read it again",
+            "The notice no longer ends at that version, or that version is no longer the current one; read it again",
             undefined,
             { reason_code: "notice_changed" },
           );

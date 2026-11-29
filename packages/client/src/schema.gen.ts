@@ -40660,7 +40660,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent: the notice spans to another version than `version_id` (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

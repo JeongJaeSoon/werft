@@ -1601,6 +1601,35 @@ describe("an update's notice", () => {
     expect((await ws.skill()).notice).toBeNull();
   });
 
+  test("one whose versions are all rejected, so none is current, is dropped", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    for (const bundleId of [two.bundle.id, one.bundle.id]) {
+      const rejected = await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      expect(rejected.outcome).toBe("reviewed");
+    }
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    expect((await ws.skill()).notice?.to.versionId).toBe(two.bundle.id);
+    const again = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    expect(again.outcome).toBe("withheld");
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
   test("is refused for a skill without one, a removed repository and a member", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

@@ -417,6 +417,16 @@ async function registerRepositoryVersion(
   // A notice not yet acknowledged follows every new current version, findings
   // or not, so an acknowledgement always names the version in use; one that
   // came back to where it started has nothing left to tell.
+  // With no current version left, an open notice has nothing to end at; the
+  // skill counts for its manager as having no version.
+  const dropOpenNotice = async () => {
+    const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
+    if (open === null || open.acknowledgedAt !== null) return;
+    await tx
+      .update(skillRepositorySkills)
+      .set({ notice: null, updatedAt: DB_NOW })
+      .where(eq(skillRepositorySkills.id, skill.id));
+  };
   const raiseNotice = async (to: Row, judged = true) => {
     const gate = basis.gate;
     const findings =
@@ -590,6 +600,7 @@ async function registerRepositoryVersion(
       // An open notice may still end at the version a manager turned down.
       const current = await currentOf(tx, workspaceId, name);
       if (current) await raiseNotice(current, false);
+      else await dropOpenNotice();
       await checked("withheld", existing.id);
       await sourceChecked("unchanged", existing.id);
       return { outcome: "withheld", bundle: bundleOf(existing) };

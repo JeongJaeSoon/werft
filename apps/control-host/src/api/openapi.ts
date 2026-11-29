@@ -7006,7 +7006,7 @@ export const API_ROUTE_DECLARATIONS = [
     errorCodes: { 409: ["REVISION_CONFLICT"] },
     errorNotes: {
       REVISION_CONFLICT:
-        "Here no revision is sent: the notice spans to another version than `version_id` (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows.",
+        "Here no revision is sent: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows.",
     },
     idempotent: false,
   },
