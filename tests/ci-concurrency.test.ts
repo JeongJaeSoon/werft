@@ -252,9 +252,12 @@ describe("ci.yml main push group", () => {
       "${{ github.event_name != 'push' }}",
     );
     // release-auto.sh ci waits for the push run of the release commit itself,
-    // and a release commit is the one that adds a CHANGELOG.md heading.
+    // and a release commit is the one that adds a CHANGELOG.md heading. A push
+    // of several commits may carry one before its head, and a payload without
+    // the file list proves nothing.
     expect(ci?.concurrency?.group).toEndWith(
       "|| (github.event_name == 'push' && github.ref == 'refs/heads/main'" +
+        " && !github.event.commits[1] && github.event.head_commit.modified" +
         " && !contains(github.event.head_commit.added, 'CHANGELOG.md')" +
         " && !contains(github.event.head_commit.modified, 'CHANGELOG.md')" +
         " && 'main') || github.sha }}",

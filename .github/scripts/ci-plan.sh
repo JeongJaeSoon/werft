@@ -141,7 +141,7 @@ release_pending() {
   local kind found head
   head=$(git rev-parse HEAD)
   for kind in push workflow_dispatch; do
-    found=$(EVENT=$kind BEFORE="$base" AFTER="$head" GITHUB_OUTPUT=/dev/null \
+    found=$(EVENT=$kind BEFORE="$push_before" AFTER="$head" GITHUB_OUTPUT=/dev/null \
       bash "$(dirname "${BASH_SOURCE[0]}")/release-auto.sh" detect) || return 0
     [ "${found##*$'\n'}" = "release tag: none" ] || return 0
   done
@@ -167,6 +167,35 @@ unreadable() {
 }
 if [ -n "$base" ] && [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
   unreadable "invalid event base SHA"
+fi
+
+# ci.yml's main group keeps one waiting push run, and a newer push cancels it
+# before it has jobs. A commit whose run was cancelled was never planned on
+# main, so a push plans from the newest earlier commit whose push run was not
+# cancelled: what the dropped commits changed is planned here, the jobs only a
+# main push runs included. Main is squash-merged, one parent per commit. The
+# release read below stays on this push's own range.
+push_before=$base
+skip_dropped() {
+  local sha=$base conclusion n
+  for ((n = 0; n < 50; n++)); do
+    conclusion=$(gh api "repos/${GH_REPO:?}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
+      --jq '.workflow_runs[0] | select(.status == "completed") | .conclusion') || return 1
+    if [ "$conclusion" != cancelled ]; then
+      base=$sha
+      return 0
+    fi
+    sha=$(gh api "repos/${GH_REPO}/commits/${sha}" --jq '.parents[0].sha') || return 1
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  done
+  return 1
+}
+if [ "$event" = push ] && [ -n "$base" ]; then
+  if ! skip_dropped; then
+    unreadable "cannot read which earlier main commits had their push run cancelled"
+  elif [ "$base" != "$push_before" ]; then
+    echo "Push runs after ${base} were cancelled; planning from it"
+  fi
 fi
 if [ -n "$base" ] && ! git fetch --no-tags --depth=1 origin "$base"; then
   unreadable "cannot fetch the event base"

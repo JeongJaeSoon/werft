@@ -1269,6 +1269,13 @@ esac
       },
     );
 
+    test("a cancelled run says how to start the retry again", () => {
+      // ci.yml's main group replaces a waiting push run with a newer one.
+      const run = ciRun([runs(state("completed", "cancelled"))]);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("once that head's push run has finished");
+    });
+
     test("no run, or one that does not finish in time, is a failure and not a pass", () => {
       const missing = ciRun([runs("null none null")], { CI_WAIT_SECONDS: "0" });
       expect(missing.code).toBe(1);

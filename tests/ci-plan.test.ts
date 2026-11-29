@@ -59,16 +59,19 @@ function fixture(before: string[] = ["README.md"], after: string[] = []) {
   return { repo, base, temporary, output: join(temporary, "output") };
 }
 
-/** A `gh` that answers every tag lookup the same way. */
-function fakeGh(answer: "tagged" | "untagged" | "down") {
+/** A `gh` that answers every tag lookup the same way, or runs `script`. */
+function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
   const directory = mkdtempSync(join(root, "gh-"));
-  const body = {
-    tagged: "exit 0",
-    // No tag (a confirmed 404) and no Release.
-    untagged:
-      'case "$*" in */git/ref/tags/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac',
-    down: "echo 'gh: HTTP 502' >&2; exit 1",
-  }[answer];
+  const body =
+    typeof answer === "object"
+      ? answer.script
+      : {
+          tagged: "exit 0",
+          // No tag (a confirmed 404) and no Release.
+          untagged:
+            'case "$*" in */git/ref/tags/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac',
+          down: "echo 'gh: HTTP 502' >&2; exit 1",
+        }[answer];
   writeFileSync(join(directory, "gh"), `#!/usr/bin/env bash\n${body}\n`, {
     mode: 0o755,
   });
@@ -416,6 +419,69 @@ test("the paths a main push adds leave a pull request's selection alone", () => 
       k8s: "false",
     });
   }
+});
+
+describe("a main push after push runs ci.yml's main group cancelled", () => {
+  /**
+   * main: base, then `dropped` (its push run as `ran` says), then the pushed
+   * head; the push's before is `dropped`.
+   */
+  function burst(droppedPath: string, headPath: string, ran: string) {
+    const f = fixture();
+    put(f.repo, droppedPath, "dropped\n");
+    const dropped = commit(f.repo);
+    put(f.repo, headPath, "head\n");
+    commit(f.repo);
+    // No --jq here: the fake prints what the script's filter would.
+    const script = [
+      'case "$*" in',
+      `  *ci.yml/runs*head_sha=${dropped}*) echo ${ran} ;;`,
+      `  *commits/${dropped}*) echo ${f.base} ;;`,
+      "  *) exit 0 ;;",
+      "esac",
+    ].join("\n");
+    return {
+      f,
+      dropped,
+      result: plan(f, "push", dropped, "main", { script }),
+    };
+  }
+
+  test("plans from the newest earlier commit whose push run was not cancelled", () => {
+    // A path only a main push runs k8s-smoke for, under a docs-only head.
+    const { f, result } = burst(
+      "apps/worker/git-hooks/pre-push",
+      "docs/a.md",
+      "cancelled",
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.base).toBe(f.base);
+    expect(result.output).toEqual({ ...full, site: "false" });
+  });
+
+  test("a push run that was not cancelled keeps the push's own range", () => {
+    const { dropped, result } = burst(
+      "apps/worker/git-hooks/pre-push",
+      "docs/a.md",
+      "success",
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.base).toBe(dropped);
+    expect(result.output.docs_only).toBe("true");
+    expect(result.output.k8s).toBe("false");
+  });
+
+  test("a lookup that fails keeps the full plan", () => {
+    const f = fixture(["README.md"], ["docs/a.md"]);
+    const result = plan(f, "push", f.base, "main", {
+      script:
+        'case "$*" in *ci.yml/runs*) echo "gh: HTTP 502" >&2; exit 1 ;; esac',
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.base).toBe("");
+    expect(result.output.k8s).toBe("true");
+    expect(result.stderr).toContain("had their push run cancelled");
+  });
 });
 
 describe("a main commit a release needs runs the kind jobs", () => {

@@ -22,6 +22,7 @@
 #                                   workflow at that commit had no such job
 #   ok superseded                   cancelled before any job started: ci.yml's
 #                                   main group replaced it with a newer push
+#                                   (or a person cancelled it while queued)
 #   pending <status>                the job has not finished; judge it later
 #   reported <conclusion>           failed, and an issue already names the run
 #   unreported <conclusion> <run-url> <head-sha>
@@ -101,8 +102,8 @@ if [ -z "$job" ]; then
     echo "ok absent"
     exit 0
   fi
-  # A waiting run a newer push replaced: that push's run tests a tree that
-  # holds this one, so no harness signal is lost.
+  # A waiting run a newer push replaced: ci-plan.sh plans that push's run
+  # from before this commit, so this commit's changes reach the job there.
   if [ "${run_conclusion:-}" = cancelled ]; then
     echo "ok superseded"
     exit 0
