@@ -1273,7 +1273,7 @@ esac
       // ci.yml's main group replaces a waiting push run with a newer one.
       const run = ciRun([runs(state("completed", "cancelled"))]);
       expect(run.code).toBe(1);
-      expect(run.err).toContain("once that head's push run has finished");
+      expect(run.err).toContain("once that head's push run has passed");
     });
 
     test("no run, or one that does not finish in time, is a failure and not a pass", () => {

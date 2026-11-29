@@ -1405,9 +1405,13 @@ test("a reused PR run passes the required gates only with its URL", () => {
       REUSED: reused,
     }),
   ).not.toBe(0);
-  // The non-blocking probe has no PR run to reuse, so it still runs.
+  // The non-blocking probe has no PR run to reuse, so it still runs, also
+  // for the changes of push runs ci.yml's main group cancelled.
   expect(workflow.jobs["agent-sdk-compat"]?.if).toContain(
     "(needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')",
+  );
+  expect(workflow.jobs["agent-sdk-compat"]?.if).toContain(
+    "|| needs.changes.outputs.dropped != '')",
   );
 });
 

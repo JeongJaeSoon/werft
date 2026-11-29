@@ -85,6 +85,7 @@ function plan(
   baseRef = "main",
   gh: Parameters<typeof fakeGh>[0] = "tagged",
   head = "",
+  env: Record<string, string> = {},
 ) {
   const result = Bun.spawnSync(["bash", script], {
     cwd: f.repo,
@@ -100,10 +101,15 @@ function plan(
       GH_REPO: "owner/repo",
       HEAD_SHA: head,
       PATH: `${fakeGh(gh)}:${Bun.env.PATH}`,
+      ...env,
     },
   });
   const written = existsSync(f.output) ? readFileSync(f.output, "utf8") : "";
-  const { base: diffBase, ...output } = Object.fromEntries(
+  const {
+    base: diffBase,
+    dropped,
+    ...output
+  } = Object.fromEntries(
     written
       .trim()
       .split("\n")
@@ -115,6 +121,8 @@ function plan(
     output,
     /** The base the plan diffed against; "" where it kept the full plan. */
     base: diffBase,
+    /** Where the dropped push runs' changes were planned from (ci.yml only). */
+    dropped,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -422,65 +430,133 @@ test("the paths a main push adds leave a pull request's selection alone", () => 
 });
 
 describe("a main push after push runs ci.yml's main group cancelled", () => {
+  const dropping = { PLAN_DROPPED: "true" };
+  /** A docs-only push of main: what a push of docs/a.md plans by itself. */
+  const docsPush = {
+    tests: "false",
+    product: "false",
+    site: "false",
+    quickstart: "false",
+    docs_only: "true",
+    helm: "false",
+    k8s: "false",
+    domains: "[]",
+    demo: "false",
+    ui_pack: "false",
+  };
   /**
-   * main: base, then `dropped` (its push run as `ran` says), then the pushed
-   * head; the push's before is `dropped`.
+   * main: base, then one commit per entry of `chain` (oldest first, each
+   * changing its path and with its push run as `run` says), then the pushed
+   * head changing docs/a.md. The push's before is the last chain commit.
+   * `run` is what the script's --jq prints: "<status> <conclusion>".
    */
-  function burst(droppedPath: string, headPath: string, ran: string) {
+  function burst(chain: { path: string; run: string }[], env = dropping) {
     const f = fixture();
-    put(f.repo, droppedPath, "dropped\n");
-    const dropped = commit(f.repo);
-    put(f.repo, headPath, "head\n");
+    const shas: string[] = [];
+    for (const { path } of chain) {
+      put(f.repo, path, "dropped\n");
+      shas.push(commit(f.repo));
+    }
+    put(f.repo, "docs/a.md", "head\n");
     commit(f.repo);
-    // No --jq here: the fake prints what the script's filter would.
+    const lines = chain.flatMap(({ run }, i) => [
+      `  *ci.yml/runs*head_sha=${shas[i]}*) echo '${run}' ;;`,
+      `  *commits/${shas[i]}*) echo ${i === 0 ? f.base : shas[i - 1]} ;;`,
+    ]);
     const script = [
       'case "$*" in',
-      `  *ci.yml/runs*head_sha=${dropped}*) echo ${ran} ;;`,
-      `  *commits/${dropped}*) echo ${f.base} ;;`,
+      ...lines,
+      `  *ci.yml/runs*head_sha=${f.base}*) echo 'completed success' ;;`,
       "  *) exit 0 ;;",
       "esac",
     ].join("\n");
-    return {
-      f,
-      dropped,
-      result: plan(f, "push", dropped, "main", { script }),
-    };
+    const before = shas.at(-1) ?? f.base;
+    const result = plan(f, "push", before, "main", { script }, "", env);
+    return { f, before, shas, result };
   }
 
-  test("plans from the newest earlier commit whose push run was not cancelled", () => {
-    // A path only a main push runs k8s-smoke for, under a docs-only head.
-    const { f, result } = burst(
-      "apps/worker/git-hooks/pre-push",
-      "docs/a.md",
-      "cancelled",
+  test("plans the jobs only a main push runs for the dropped commits' changes", () => {
+    // A path only a main push runs k8s-smoke for, under a docs-only head: the
+    // suites a pull request runs stay on the push's own range.
+    const { f, before, result } = burst([
+      { path: "apps/worker/git-hooks/pre-push", run: "completed cancelled" },
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.base).toBe(before);
+    expect(result.dropped).toBe(f.base);
+    expect(result.output).toEqual({ ...docsPush, k8s: "true" });
+  });
+
+  test("walks past a commit with no run or an unfinished one, up to a finished run", () => {
+    // A commit another push carried has no run; one per-commit run may still
+    // be going when this one plans. Neither proves its changes on main.
+    const { f, result } = burst([
+      { path: "deploy/helm/werft/values.yaml", run: "null null" },
+      { path: "packages/ui/src/a.ts", run: "in_progress null" },
+      { path: "README.md", run: "completed cancelled" },
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.dropped).toBe(f.base);
+    expect(result.output).toEqual({
+      ...docsPush,
+      helm: "true",
+      k8s: "true",
+      demo: "true",
+      ui_pack: "true",
+    });
+  });
+
+  test("a push whose before ran keeps its own plan", () => {
+    for (const run of ["completed success", "completed failure"]) {
+      const { result } = burst([
+        { path: "apps/worker/git-hooks/pre-push", run },
+      ]);
+      expect(result.exitCode).toBe(0);
+      expect(result.dropped).toBe("");
+      expect(result.output).toEqual(docsPush);
+    }
+  });
+
+  test("a lookup that fails runs every job only a main push runs", () => {
+    const f = fixture(["README.md"], ["docs/a.md"]);
+    const result = plan(
+      f,
+      "push",
+      f.base,
+      "main",
+      { script: 'case "$*" in *ci.yml/runs*) exit 1 ;; esac' },
+      "",
+      dropping,
     );
     expect(result.exitCode).toBe(0);
     expect(result.base).toBe(f.base);
-    expect(result.output).toEqual({ ...full, site: "false" });
+    expect(result.dropped).toBe("unknown");
+    expect(result.output).toEqual({
+      ...docsPush,
+      helm: "true",
+      k8s: "true",
+      demo: "true",
+      ui_pack: "true",
+    });
+    expect(result.stdout).toContain("had their push run cancelled");
   });
 
-  test("a push run that was not cancelled keeps the push's own range", () => {
-    const { dropped, result } = burst(
-      "apps/worker/git-hooks/pre-push",
-      "docs/a.md",
-      "success",
+  test("Images' plan (no PLAN_DROPPED) stays on the push's own range", () => {
+    const { result } = burst(
+      [{ path: "apps/worker/git-hooks/pre-push", run: "completed cancelled" }],
+      {},
     );
     expect(result.exitCode).toBe(0);
-    expect(result.base).toBe(dropped);
-    expect(result.output.docs_only).toBe("true");
-    expect(result.output.k8s).toBe("false");
+    expect(result.dropped).toBe("");
+    expect(result.output).toEqual(docsPush);
   });
 
-  test("a lookup that fails keeps the full plan", () => {
-    const f = fixture(["README.md"], ["docs/a.md"]);
-    const result = plan(f, "push", f.base, "main", {
-      script:
-        'case "$*" in *ci.yml/runs*) echo "gh: HTTP 502" >&2; exit 1 ;; esac',
-    });
-    expect(result.exitCode).toBe(0);
-    expect(result.base).toBe("");
-    expect(result.output.k8s).toBe("true");
-    expect(result.stderr).toContain("had their push run cancelled");
+  test("only ci.yml's plan step sets PLAN_DROPPED", () => {
+    const workflows = join(import.meta.dir, "../.github/workflows");
+    const setting = readdirSync(workflows).filter((name) =>
+      readFileSync(join(workflows, name), "utf8").includes("PLAN_DROPPED"),
+    );
+    expect(setting).toEqual(["ci.yml"]);
   });
 });
 
@@ -714,7 +790,9 @@ test("the SDK consumer check reads the plan's base, not the event's", () => {
     };
   };
   const sdk = workflow.jobs.changes.steps.find((step) => step.id === "sdk");
-  expect(sdk?.env?.BASE_SHA).toBe("$" + "{{ steps.plan.outputs.base }}");
+  expect(sdk?.env?.BASE_SHA).toBe(
+    "$" + "{{ steps.plan.outputs.dropped || steps.plan.outputs.base }}",
+  );
   const sdkRun = (f: ReturnType<typeof fixture>, base: string) => {
     const output = join(f.temporary, "sdk-output");
     rmSync(output, { force: true });
@@ -739,6 +817,8 @@ test("the SDK consumer check reads the plan's base, not the event's", () => {
   ).toBe("run=true");
   // Where the plan kept full validation it gives no base, and the check runs.
   expect(sdkRun(f, plan(f).base)).toBe("run=true");
+  // So does a push whose cancelled push runs could not be read.
+  expect(sdkRun(f, "unknown")).toBe("run=true");
 });
 
 test("renames and deletions classify the old path as well as the new one", () => {

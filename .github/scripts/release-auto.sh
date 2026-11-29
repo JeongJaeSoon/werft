@@ -186,7 +186,7 @@ ci() {
     if [ "$status" = completed ]; then
       # ci.yml's main group replaces a waiting push run with a newer push's.
       [ "$conclusion" != cancelled ] \
-        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start it again once that head's push run has finished"
+        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start it again once that head's push run has passed"
       [ "$conclusion" = success ] || fail "ci.yml on ${sha} concluded ${conclusion}: ${url}"
       echo "ci.yml: green (${url})"
       return 0

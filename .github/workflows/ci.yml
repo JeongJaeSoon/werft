@@ -26,9 +26,10 @@ concurrency:
   # PR updates supersede their previous validation. Pushes to main take turns
   # in one group: one runs and only the last queued waits, so a burst of
   # merges does not queue a run per commit behind the runners. GitHub cancels
-  # a replaced waiting run before it has jobs; ci-plan.sh plans the next push
-  # from before the cancelled commits, and check-agent-sdk-compat-job.sh reads
-  # them as superseded. A running one is never cancelled.
+  # a replaced waiting run before it has jobs; ci-plan.sh plans the jobs only a
+  # main push runs for the cancelled commits' changes in the next push run, and
+  # check-agent-sdk-compat-job.sh reads them as superseded. A running one is
+  # never cancelled by this group.
   # release-auto.sh ci waits for the push run of a release commit itself, so a
   # push that may be one keeps a group of its own: one that adds or changes
   # CHANGELOG.md, carries more than one commit, or names no changed files.
@@ -64,6 +65,9 @@ jobs:
       domains: ${{ steps.reuse.outputs.reused != '' && '[]' || steps.plan.outputs.domains }}
       sdk_pack: ${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}
       reused: ${{ steps.reuse.outputs.reused }}
+      # The newest earlier main commit whose push run was not cancelled, when
+      # later ones were (ci-plan.sh); `unknown` when that could not be read.
+      dropped: ${{ steps.plan.outputs.dropped }}
       unit_parts: ${{ steps.units.outputs.matrix }}
       integration_matrix: ${{ steps.domains.outputs.matrix }}
       conformance: ${{ steps.conformance.outputs.run }}
@@ -89,15 +93,19 @@ jobs:
           # The head the checkout's merge must have as its second parent.
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BEFORE_SHA: ${{ github.event.before }}
-          # A main push asks whether a release needs its commit.
+          # A main push asks whether a release needs its commit, and plans the
+          # jobs only a main push runs for the commits whose push run this
+          # workflow's main group cancelled.
+          PLAN_DROPPED: "true"
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
       - id: sdk
         name: Plan SDK consumer check
         env:
-          # The base ci-plan.sh diffed against; empty where it kept the full plan.
-          BASE_SHA: ${{ steps.plan.outputs.base }}
+          # The base ci-plan.sh diffed against, or the one before the cancelled
+          # push runs; empty where it kept the full plan, `unknown` runs it.
+          BASE_SHA: ${{ steps.plan.outputs.dropped || steps.plan.outputs.base }}
         run: |
           run=true
           fetched=false
@@ -1099,7 +1107,8 @@ jobs:
       issues: write
     if: >-
       !cancelled() && needs.static.result != 'failure'
-      && (needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')
+      && ((needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')
+        || needs.changes.outputs.dropped != '')
       && github.event_name != 'pull_request'
       && contains(fromJSON('["all","agent-sdk-compat"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04

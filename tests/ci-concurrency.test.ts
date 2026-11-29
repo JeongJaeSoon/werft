@@ -245,8 +245,8 @@ describe("ci.yml main push group", () => {
   const ci = workflows.find((w) => w.file === "ci.yml")?.workflow;
 
   test("main pushes share one group, and a release commit's push keeps its own", () => {
-    // One main push runs and only the newest waits; a running one is never
-    // cancelled, so a burst of merges still finishes on its tip.
+    // One main push runs and only the last queued waits; a running one is
+    // never cancelled by the group, so a burst of merges still finishes runs.
     expect(ci?.concurrency?.["cancel-in-progress"]).toBe(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: workflow text
       "${{ github.event_name != 'push' }}",

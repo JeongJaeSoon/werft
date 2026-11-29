@@ -102,8 +102,8 @@ if [ -z "$job" ]; then
     echo "ok absent"
     exit 0
   fi
-  # A waiting run a newer push replaced: ci-plan.sh plans that push's run
-  # from before this commit, so this commit's changes reach the job there.
+  # A waiting run a newer push replaced. That push's run plans this job for
+  # the commits whose run was cancelled (ci-plan.sh, `dropped`).
   if [ "${run_conclusion:-}" = cancelled ]; then
     echo "ok superseded"
     exit 0
