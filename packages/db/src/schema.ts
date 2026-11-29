@@ -5069,8 +5069,7 @@ export const agentPullRequestSettings = pgTable(
   ],
 );
 
-// A group of people in a workspace. Named apart from the session teams Lotse
-// will add.
+// A group of people in a workspace.
 export const memberTeams = pgTable(
   "member_teams",
   {
