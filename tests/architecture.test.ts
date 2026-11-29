@@ -1413,6 +1413,17 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
         ts.isStringLiteral(node.moduleSpecifier)
       )
         load(node.moduleSpecifier.text);
+      // export * names none of what it hands on.
+      if (
+        ts.isExportDeclaration(node) &&
+        node.moduleSpecifier &&
+        (!node.exportClause || ts.isNamespaceExport(node.exportClause))
+      ) {
+        const module = checker.getSymbolAtLocation(node.moduleSpecifier);
+        if (module)
+          for (const symbol of checker.getExportsOfModule(module))
+            declared(symbol);
+      }
       if (
         ts.isExternalModuleReference(node) &&
         ts.isStringLiteral(node.expression)
@@ -4172,6 +4183,10 @@ describe("architecture", () => {
             "export const { bound } = { bound: 1 };",
           "packages/db/src/sessions/bound.ts":
             'import { bound } from "@werft-ai/platform";',
+          "packages/db/src/sessions/star.ts":
+            'export * from "@werft-ai/platform";',
+          "packages/db/src/sessions/star-space.ts":
+            'export * as contracts from "@werft-ai/contracts";',
           // A method or a parameter named require loads nothing.
           "packages/db/src/sessions/registry.ts": [
             "export const pick = (registry: { require(kind: string): void }, kind: string) => registry.require(kind);",
@@ -4214,6 +4229,10 @@ describe("architecture", () => {
       "packages/db/src/sessions/quoted.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/reach.ts -> packages/platform/src/conversations/inner.ts",
       "packages/db/src/sessions/space.ts -> packages/platform/src/conversations/source.ts",
+      "packages/db/src/sessions/star-space.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/star.ts -> packages/contracts/src/surface/card.ts",
+      "packages/db/src/sessions/star.ts -> packages/platform/src/conversations/bound.ts",
+      "packages/db/src/sessions/star.ts -> packages/platform/src/conversations/source.ts",
       "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts",
       "packages/db/src/sessions/stored-twice.ts -> packages/contracts/src/surface/card.ts",
       "packages/db/src/sessions/stored.ts -> packages/platform/src/conversations/source.ts",

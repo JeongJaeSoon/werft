@@ -84,6 +84,17 @@ describe("baseline ratchet", () => {
       expect(() => baseOf(repo, { HEAD_SHA: opened })).toThrow(
         `the checkout is not GitHub's merge of ${opened}: HEAD^2 is ${head}`,
       );
+      // An octopus with the head second is not GitHub's merge either.
+      git("switch", "-q", "-c", "other", opened);
+      writeFileSync(join(repo, "other.txt"), "other");
+      git("add", ".");
+      git("commit", "-q", "-m", "other");
+      git("switch", "-q", "-c", "octopus", moved);
+      git("merge", "-q", "--no-ff", "-m", "octopus", "pr", "other");
+      expect(git("rev-parse", "HEAD^2")).toBe(head);
+      expect(() => baseOf(repo, { HEAD_SHA: head })).toThrow(
+        `the checkout is not GitHub's merge of ${head}`,
+      );
       git("switch", "-q", "pr");
       expect(() => baseOf(repo, { HEAD_SHA: head })).toThrow(
         "HEAD^2 is missing",
@@ -160,6 +171,12 @@ describe("baseline ratchet", () => {
 
       change([], []);
       expect(ratchet(base)).toMatchObject({ code: 0 });
+
+      const absent = ratchet("0".repeat(40));
+      expect(absent.code).toBe(1);
+      expect(absent.out).toContain(
+        `::error::${"0".repeat(40)} is not in this clone`,
+      );
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
