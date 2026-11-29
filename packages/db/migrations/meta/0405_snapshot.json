@@ -1,5 +1,5 @@
 {
-  "id": "0344cb13-5b19-40ad-bb31-288fdcf005bc",
+  "id": "fe1395d3-0eeb-4f24-8a34-5d7931ba5807",
   "prevId": "6a2543dd-729d-4175-b155-0ca2fb61a090",
   "version": "7",
   "dialect": "postgresql",
@@ -18628,6 +18628,10 @@
           "name": "skill_git_sources_access_check",
           "value": "\"skill_git_sources\".\"access\" IN ('installation', 'public')"
         },
+        "skill_git_sources_repository_sync_check": {
+          "name": "skill_git_sources_repository_sync_check",
+          "value": "\"skill_git_sources\".\"repository_source_id\" IS NULL OR NOT \"skill_git_sources\".\"sync_enabled\""
+        },
         "skill_git_sources_auto_approve_check": {
           "name": "skill_git_sources_auto_approve_check",
           "value": "\"skill_git_sources\".\"auto_approve\" IN ('off', 'requested', 'on') AND (\"skill_git_sources\".\"auto_approve\" = 'off') = (\"skill_git_sources\".\"auto_approve_requested_by\" IS NULL) AND (\"skill_git_sources\".\"auto_approve\" = 'on') = (\"skill_git_sources\".\"auto_approve_consented_by\" IS NOT NULL) AND (\"skill_git_sources\".\"auto_approve\" = 'on') = (\"skill_git_sources\".\"auto_approve_grant_id\" IS NOT NULL)"
@@ -23617,12 +23621,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "oauth": {
           "name": "oauth",
           "type": "jsonb",
@@ -23731,10 +23729,6 @@
         "workspace_mcp_servers_auth_kind_check": {
           "name": "workspace_mcp_servers_auth_kind_check",
           "value": "\"workspace_mcp_servers\".\"auth_kind\" IN ('oauth', 'bearer', 'none')"
-        },
-        "workspace_mcp_servers_network_check": {
-          "name": "workspace_mcp_servers_network_check",
-          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private')"
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",

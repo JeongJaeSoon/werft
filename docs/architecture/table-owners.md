@@ -4,7 +4,7 @@
 
 - 표에 쓰는 것(insert, update, delete, `FOR UPDATE`·`FOR NO KEY UPDATE` 잠금)은 주인 폴더만 합니다.
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
-- `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞추고, 주인이 아닌 폴더의 쓰기와 읽기를 찾습니다. 지금 있는 것은 `tests/table-owners.baseline.ts`에 적혀 있고, 그 목록은 줄어들기만 합니다.
+- `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞추고, 주인이 아닌 폴더의 쓰기와 읽기를 찾습니다. 지금 있는 것은 `tests/table-owners.baseline.ts`에 적혀 있고, 그 목록은 줄어들기만 합니다. M5가 아직 읽지 못하는 쓰기 2쌍(`turn-sources.ts`가 `turns`·`slack_outbox`를 `sql.raw`로 잠그고 고침)과 읽기 1쌍(`release-card-refs.ts`가 `retired_catalog_mcp`를 읽음)은 같은 파일의 `unseenTouches`에 줄마다 근거 줄 번호와 함께 따로 적고, 판독을 고치는 뒤따르는 변경이 그 목록을 지웁니다. baseline은 쓰기 131쌍, 읽기(쓰기 포함) 539쌍입니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
