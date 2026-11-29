@@ -4425,9 +4425,18 @@ describe.each(ENGINES)(
     };
     const spawnDecided = async (
       draft: { goal?: string; done_when?: string; repository?: string } = {},
+      read: readonly string[] = [],
     ) => {
       slack.messages.length = 0;
       const turn = await leased();
+      if (read.length > 0) {
+        await createPostgresConversationReadToolStore(db).addDirectSources(
+          turn.turn_id,
+          read.map((ts) =>
+            placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
+          ),
+        );
+      }
       const decision: ConversationDecision = {
         tool: "spawn_task",
         ...DRAFT,
@@ -6169,6 +6178,23 @@ describe.each(ENGINES)(
       );
       await drain(handler().handle);
       expect(await taskTurns(task)).toHaveLength(2);
+    });
+
+    test("a task's first turn carries what the turn that opened it read, beside its own message", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      // The turn read another post of the channel with a tool.
+      await spawnDecided({}, ["100.000150"]);
+      expect(await endings()).toMatchObject({ spawned: 1 });
+      const link = (await links()).find((row) => row.threadId === "100.000100");
+      if (!link?.sessionId) throw new Error("no task");
+      const first = (await taskTurns(link.sessionId))[0]?.sources;
+      expect(
+        [...(first?.direct ?? []), ...(first?.inherited ?? [])]
+          .map((key) => key.ts)
+          .sort(),
+      ).toEqual(["100.000100", "100.000150"]);
     });
 
     // v1-b/E2: the 👀 on the message that called a turn that took it on.

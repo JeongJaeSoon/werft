@@ -2046,8 +2046,6 @@ export function createSlackSessionHandler(
       const written = replies.flatMap((post) => {
         if (
           own.has(post.ts) ||
-          // The turn's origin would not read it.
-          !slackTsSchema.safeParse(post.ts).success ||
           slackTsBefore(post.ts, from) ||
           !slackTsBefore(post.ts, event.ts) ||
           post.user === undefined ||
