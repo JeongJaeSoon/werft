@@ -645,7 +645,7 @@ export const sessionTaskSchema = z.object({
   }),
   limits_reached: z.boolean().meta({
     description:
-      "Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies.",
+      "Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies; it does not to a task waiting on a recovery decision (`recovery_required`), which gets its full `idle_days`.",
   }),
   last_activity_at: timestampSchema.meta({
     description:
@@ -653,7 +653,7 @@ export const sessionTaskSchema = z.object({
   }),
   estimated_close_at: timestampSchema.nullable().meta({
     description:
-      "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later. A turn queued or running, or a close the session cannot take yet, holds the close off past it. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`, `recovery_required`).",
+      "When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later. A turn queued or running (but for input queued behind a recovery decision), or a close the session cannot take yet, holds the close off past it. A task waiting on a recovery decision (`recovery_required`) comes due on its `idle_days` alone. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`).",
   }),
   estimated_close_rule: z.enum(TASK_CLOSE_RULE_VALUES).nullable().meta({
     description:
@@ -672,6 +672,10 @@ export type SessionTask = z.infer<typeof sessionTaskSchema>;
 export type TaskClosedBy = (typeof TASK_CLOSED_BY_VALUES)[number];
 
 export const sessionDetailSchema = sessionSummarySchema.extend({
+  workspace_retained_until: timestampSchema.nullable().optional().meta({
+    description:
+      "Until when the session's workspace volume is kept after the session closed: set when a task's closing rules closed it while it waited on a recovery decision nobody made, 14 days from that close. Null when no such time was set, and while a removal begun before the close is pending or once one removed the workspace; the workspace of a closed session is then reclaimed at once. Past it, the workspace is reclaimed as usual. Absent from a server older than the field.",
+  }),
   task: sessionTaskSchema.nullable().optional().meta({
     description:
       "The session's task: its closing rules, how near they are, and why it closed. Null on a session that is no task; absent from a server older than the field.",

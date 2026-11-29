@@ -128,6 +128,25 @@ describe("run configs kept on the session row, at claim", () => {
     expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
   });
 
+  test("a row's MCP servers never reach the worker: the claim binds its own", async () => {
+    const stored = await kept();
+    const held = {
+      ...stored,
+      mcp_servers: Array.from({ length: 11 }, (_, i) => ({
+        name: `row${i}`,
+        endpoint: `https://row${i}.example.test/mcp`,
+        binding: `sha256:${"0".repeat(64)}`,
+        access: { kind: "egress_token", token: LEGACY_CONFIG_TOKEN },
+      })),
+    };
+    const response = await claimWith(connection, {
+      legacyRuntimeConfigs: [held],
+    }).claimed;
+    const [offered] = response.restore_runtime_configs ?? [];
+    expect(offered?.model).toBe("sonnet-5-0");
+    expect(JSON.stringify(response)).not.toContain("row0");
+  });
+
   test("the same config kept twice is offered once", async () => {
     const stored = await kept();
     const response = await claimWith(connection, {
