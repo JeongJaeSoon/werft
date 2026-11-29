@@ -14,6 +14,10 @@ import {
   sessionsQuery,
   waitingSessionsQuery,
 } from "@werft-ai/core";
+import {
+  RUNTIME_KIND_VALUES,
+  RUNTIME_KINDS_WITH_SKILLS,
+} from "@werft-ai/core/forms";
 import { useWerft } from "@werft-ai/react";
 import { guidanceFor } from "@werft-ai/react/components";
 import {
@@ -100,6 +104,21 @@ export function unreadableActiveRelease(detail: AgentDetail): string | null {
   return detail.active_release === null || listed ? id : null;
 }
 
+/**
+ * Whether the release runs an engine that takes no skills, by the runtime its
+ * snapshot pins, which is what the server judges a session's skills by. A
+ * snapshot without a runtime is one the server does not judge either.
+ */
+export function takesNoSkills(
+  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
+): boolean {
+  const runtime = release?.runtime_config_snapshot.runtime as
+    | { kind?: unknown }
+    | undefined;
+  const kind = RUNTIME_KIND_VALUES.find((known) => known === runtime?.kind);
+  return kind !== undefined && !RUNTIME_KINDS_WITH_SKILLS.includes(kind);
+}
+
 export interface NewSessionStart {
   /** The release a start would send; null while there is none to send. */
   readonly releaseId: string | null;
@@ -108,6 +127,8 @@ export interface NewSessionStart {
   readonly line: ReactNode | undefined;
   /** The Release tab is where the reason is fixed. */
   readonly fixedOnReleaseTab: boolean;
+  /** The active release's engine takes no skills: none is offered. */
+  readonly skillsUnsupported: boolean;
 }
 
 export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
@@ -122,11 +143,13 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   const stopped = consolePolicyBlock(detail.agent);
   const unreadable = unreadableActiveRelease(detail);
   const releaseId = unreadable === null ? (release?.id ?? null) : null;
+  const skillsUnsupported = takesNoSkills(release);
   const blocked = (reason: string | undefined) => ({
     releaseId,
     reason,
     line: reason,
     fixedOnReleaseTab: false,
+    skillsUnsupported,
   });
   // One reason at a time, in this order: the next shows once it is lifted.
   if (scopeReason !== undefined) return blocked(scopeReason);
@@ -143,6 +166,7 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
       reason: say(false),
       line: say(true),
       fixedOnReleaseTab: true,
+      skillsUnsupported,
     };
   }
   const refused = release
@@ -181,7 +205,12 @@ type CreateBody = {
   message: string;
   extensions?: { enable: string[] };
 };
-type Attempt = { readonly key: string; readonly body: CreateBody };
+type Attempt = {
+  readonly key: string;
+  readonly body: CreateBody;
+  /** The names of the skills it turned on, as the dialog showed them. */
+  readonly skills: readonly string[];
+};
 type AgentSkill = AgentSkillList["items"][number];
 
 /**
@@ -278,7 +307,7 @@ export function NewSessionButton({
   readonly agentId: string;
   readonly start: NewSessionStart;
 }) {
-  const { releaseId, reason, line } = start;
+  const { releaseId, reason, line, skillsUnsupported } = start;
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -297,7 +326,8 @@ export function NewSessionButton({
     select: (list) => optionalSkills(list.items),
   });
   // A failed re-read keeps the last answer, so switches already on still send.
-  const offered = skills.data ?? [];
+  const listed = skills.data ?? [];
+  const offered = skillsUnsupported ? [] : listed;
   const enable = offered
     .filter((item) => enabled.includes(item.name))
     .flatMap((item) => (item.version ? [item.version.id] : []));
@@ -347,7 +377,13 @@ export function NewSessionButton({
     const skill = skillRefusalOf(error);
     if (skill !== null)
       return skill.reason === "feature_unsupported"
-        ? t("newSession.skillsUnsupported")
+        ? // Judged by what was sent, not by a release read since: a skill
+          // this request did not turn on came from a required attachment,
+          // which no switch here turns off. A refusal naming no skill gets the
+          // general line.
+          skill.bundle === "" || create.variables?.skills.includes(skill.bundle)
+          ? t("newSession.skillsUnsupported")
+          : t("newSession.skillRequiredUnsupported", { name: skill.bundle })
         : skill.reason === "skill_tool_not_allowed"
           ? t("newSession.skillToolMissing", { name: skill.bundle })
           : t("newSession.skillRefused", { name: skill.bundle });
@@ -400,6 +436,9 @@ export function NewSessionButton({
               message,
               ...(chosen ? { extensions: chosen } : {}),
             },
+            skills: offered
+              .filter((item) => enabled.includes(item.name))
+              .map((item) => item.name),
           });
     if (next === null) return;
     unanswered.current = next;
@@ -453,6 +492,16 @@ export function NewSessionButton({
                   : null}
             </FieldError>
           </Field>
+          {skillsUnsupported && listed.length > 0 ? (
+            <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+              <legend className="mb-1 font-medium text-control">
+                {t("newSession.skills")}
+              </legend>
+              <Text variant="sub" data-skills="unsupported">
+                {t("newSession.skillsEngineUnsupported")}
+              </Text>
+            </fieldset>
+          ) : null}
           {offered.length > 0 ? (
             <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
               <legend className="mb-1 font-medium text-control">

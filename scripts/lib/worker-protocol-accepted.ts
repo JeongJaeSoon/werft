@@ -14,4 +14,17 @@ export const ACCEPTED: readonly {
   problem: string;
   why: string;
   proof: string;
-}[] = [];
+}[] = [
+  {
+    problem:
+      "/bootstrap-claim response $.runtime_config.mcp_servers: the receiver's maxItems is 10; the sender's is 66",
+    why: "A claim holds more than 10 entries only for a session with more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers, and such a session is claimed only by a worker that announced `workspace_mcp_wide`, which a baseline worker cannot send. A restore config's servers are the same session's.",
+    proof: "packages/db/src/workspace-mcp-egress.integration.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].mcp_servers: the receiver's maxItems is 10; the sender's is 66",
+    why: "A claim holds more than 10 entries only for a session with more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers, and such a session is claimed only by a worker that announced `workspace_mcp_wide`, which a baseline worker cannot send. A restore config's servers are the same session's.",
+    proof: "packages/db/src/workspace-mcp-egress.integration.test.ts",
+  },
+];
