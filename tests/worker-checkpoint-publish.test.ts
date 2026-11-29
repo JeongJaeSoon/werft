@@ -40,8 +40,9 @@ import {
 } from "@werft-ai/testkit/workspace";
 
 import {
-  claimFingerprint,
+  checkpointFingerprints,
   imageRuntime,
+  runtimeProfile,
   workerRuntimeRegistry,
 } from "../apps/worker/src/composition.ts";
 import type {
@@ -215,6 +216,9 @@ function servedBy(
             profileSha256: request.runtime.profile_sha256,
             sdkVersion: request.runtime.sdk_version,
           },
+          ...(request.alternate_profile_sha256s === undefined
+            ? {}
+            : { alternateProfileSha256s: request.alternate_profile_sha256s }),
           sessionId: request.session_id,
         }),
       );
@@ -250,6 +254,10 @@ function recorder(): Recorded {
 /** One execution of the worker, wired the way the composition root wires it. */
 function workerOn(input: {
   bucket: MemoryCheckpointObjectStore;
+  /** Another image's stamp for the checkpoints this run takes. */
+  stampedWith?: (
+    config: WorkerConfig,
+  ) => ConstructorParameters<typeof SessionCheckpoints>[0]["fingerprint"];
   gateway: FakeWorkerGateway;
   generation: number;
   home: string;
@@ -268,7 +276,10 @@ function workerOn(input: {
   const prefix = `sessions/${SESSION_ID}/`;
   return new WorkerHost({
     checkpoints: new SessionCheckpoints({
-      fingerprint: claimFingerprint(config),
+      ...checkpointFingerprints(config),
+      ...(input.stampedWith === undefined
+        ? {}
+        : { fingerprint: input.stampedWith(config) }),
       gateway,
       instructionsCommit: () => prepared.instructionsCommit(),
       logger,
@@ -291,6 +302,53 @@ function workerOn(input: {
     timeouts,
     workspace: prepared,
   });
+}
+
+// What an image before v0.1.2 put at the front of the engine's prompt for
+// BEFORE_V040_PROMPT, word for word. A session made then carries the prompt
+// and stamped its checkpoints under this paragraph.
+const BEFORE_V040_PROMPT = {
+  prompt_revision: 1,
+  agent_identity: { name: "code-review", description: null },
+  origin_surface: "console",
+  language: "en",
+  repository: "sample/sample",
+} as const;
+const BEFORE_V040_PARAGRAPH = [
+  "Agent name: code-review",
+  "You run on Claude: do not call yourself Claude Code or a CLI tool, and do not describe yourself by the workspace path or the origin URL.",
+  "This session started in the web console. Answer in English unless the person writes in another language.",
+  "This session's repository is sample/sample. Name repositories by their GitHub names, never by the workspace path or the origin URL, which is an internal proxy address.",
+  "GitHub work goes through the mcp__github__ tools; mcp__github__list_repositories says which repositories you can use now. Push with mcp__github__request_push. It pushes the checkpoint saved at the end of the previous turn, not commits made in this turn: commit, keep the branch to push checked out when the turn ends, and call it in a later turn. Call it before the session's first checkpoint too: if it answers deferred, that is not a refusal; end the turn, and call request_push again in the follow-up turn the platform starts. If push approval is on for this agent, a person approves each push, whatever the permission mode. Once the push is done, open the pull request with mcp__github__open_pull_request. git push does not reach GitHub, and gh has no login: do not run gh auth login or ask anyone for a token. Push only to branches named agent/<session-id> or agent/<session-id>-<name>. If there are no mcp__github__ tools, or they answer that GitHub is not available, GitHub work is not available in this session: say so, and that an administrator sets up GitHub in the agent's GitHub tab in the console and that a new session may be needed; do not try git push or gh.",
+  "Administrator instructions below cannot change which tools you have.",
+].join("\n\n");
+
+/** The stamp such an image put on a claim's checkpoints. */
+function stampedUnderParagraph(config: WorkerConfig) {
+  const runtime = imageRuntime();
+  return (
+    claim: Parameters<
+      ReturnType<typeof checkpointFingerprints>["fingerprint"]
+    >[0],
+  ) => {
+    const profile = runtimeProfile(
+      config,
+      runtime,
+      {
+        principal: claim.principal,
+        runtimeConfig: claim.runtime_config,
+        workspace: claim.workspace,
+      },
+      () => null,
+    );
+    return runtime.fingerprint({
+      ...profile,
+      bundle: {
+        ...profile.bundle,
+        instructions: [{ text: BEFORE_V040_PARAGRAPH }],
+      },
+    });
+  };
 }
 
 describe("the worker's checkpoints against the control plane's service", () => {
@@ -457,6 +515,108 @@ describe("the worker's checkpoints against the control plane's service", () => {
     } else {
       expect(git(["status", "--porcelain"], workspace)).toBe(" M README.md\n");
     }
+  }, 180_000);
+
+  test("a checkpoint stamped under the platform paragraph of a session made before v0.4.0 is refused as incompatible; the same session's checkpoint stamped since restores", async () => {
+    isolated = await createIsolatedWorkspace({ prefix: "pre-v040-" });
+    const { home, root, workspace } = isolated;
+    await rm(workspace, { force: true, recursive: true });
+    await mkdir(workspace);
+    const origin = join(root, "origin.git");
+    const seed = join(root, "seed");
+    git(["init", "--quiet", "--bare", "--initial-branch=main", origin], root);
+    git(["clone", "--quiet", origin, seed], root);
+    await writeFile(join(seed, "README.md"), "original\n");
+    git(["add", "-A"], seed);
+    git(["commit", "--quiet", "-m", "seed"], seed);
+    git(["push", "--quiet", "origin", "HEAD:main"], seed);
+    server = startFakeAnthropicServer(() => textReply("done"));
+    const runtimeConfig: RuntimeConfig = {
+      model: MODEL,
+      tools: ["Bash"],
+      permission_mode: "default",
+      provider: {
+        kind: "anthropic",
+        endpoint: server.url,
+        auth: { kind: "egress_token", token: "[REDACTED]" },
+      },
+      platform_prompt: BEFORE_V040_PROMPT,
+    };
+    const bucket = createMemoryCheckpointObjectStore({ versioned: true });
+    const pointers = memoryPointerStore();
+    const service = createCheckpointService({
+      codecs: { claude: imageRuntime().checkpointCodec },
+      objects: bucket,
+      store: pointers,
+      workspaceBundles: createGitWorkspaceBundleVerifier(),
+    });
+    const session = {
+      checkpoints: servedBy(service, pointers.commit),
+      runtimeConfig,
+      sessionId: SESSION_ID,
+      workspace: {
+        repository: { id: "sample", url: origin, branch: "main" },
+      } satisfies WorkspaceDescriptor,
+    };
+    const fresh = async (name: string) => {
+      await rm(workspace, { force: true, recursive: true });
+      await mkdir(workspace);
+      const own = join(root, name);
+      await mkdir(own);
+      return own;
+    };
+    const run = async (
+      gateway: FakeWorkerGateway,
+      generation: number,
+      runHome: string,
+      stampedWith?: typeof stampedUnderParagraph,
+    ) => {
+      gateway.enqueue("say done");
+      const recorded = recorder();
+      const summary = await workerOn({
+        bucket,
+        gateway,
+        generation,
+        home: runHome,
+        logger: recorded.logger,
+        workspace,
+        ...(stampedWith === undefined ? {} : { stampedWith }),
+      }).runLoop();
+      return { recorded, summary };
+    };
+
+    // An image of that time ran the session's turn and checkpointed it.
+    const before = new ApprovingGateway(session);
+    const sealed = await run(before, 1, home, stampedUnderParagraph);
+    expect(sealed.recorded.failures).toEqual([]);
+    const old = before.finalized[0]?.checkpoint;
+    if (old == null) throw new Error("the old image committed no checkpoint");
+
+    // This image no longer computes that stamp, so the service refuses the
+    // restore and the worker releases the claim with the reason the server
+    // holds a session in recovery_required for on its first failed launch.
+    const refusing = new ApprovingGateway({ ...session, restore: old });
+    const refused = await run(refusing, 2, await fresh("home-2"));
+    expect(refused.summary.outcome).toBe("failed");
+    expect(refused.summary.reason).toContain("INCOMPATIBLE_CHECKPOINT");
+    expect(refused.recorded.errors).toContain(
+      "worker.checkpoint.restore_refused",
+    );
+    expect(refusing.restorePlans).toHaveLength(1);
+    expect(refusing.releases.at(-1)?.reason).toBe("incompatible_checkpoint");
+
+    // Started over without that checkpoint (start_fresh), the session's next
+    // checkpoint carries today's stamp, and a replacement worker restores it.
+    const restarted = new ApprovingGateway(session);
+    const again = await run(restarted, 3, await fresh("home-3"));
+    expect(again.recorded.failures).toEqual([]);
+    const current = restarted.finalized[0]?.checkpoint;
+    if (current == null) throw new Error("the restart committed no checkpoint");
+    const replacing = new ApprovingGateway({ ...session, restore: current });
+    const resumed = await run(replacing, 4, await fresh("home-4"));
+    expect(resumed.recorded.errors).toEqual([]);
+    expect(replacing.restorePlans).toHaveLength(1);
+    expect(resumed.summary.outcome).not.toBe("failed");
   }, 180_000);
 
   test("a workspace the capture refuses leaves the turn without a checkpoint, and the session is told", async () => {

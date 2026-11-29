@@ -33,12 +33,6 @@ import {
   writeGitTrailers,
 } from "./git-trailers.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
-import {
-  LEGACY_OUT_DIRECTORY_PROMPT,
-  LEGACY_OUT_DIRECTORY_PROMPT_STARTS_WITHOUT_REPOSITORY,
-  legacyPlatformPromptText,
-  startsWithoutRepository,
-} from "./legacy-platform-prompt.ts";
 import { messageOf } from "./message-of.ts";
 import {
   createWorkerObjectStore,
@@ -121,9 +115,7 @@ export function createWorkerHost(
     checkpoints:
       overrides.checkpoints ??
       new SessionCheckpoints({
-        fingerprint: claimFingerprint(config),
-        legacyFingerprint: claimFingerprint(config, true),
-        earlierSchemeFingerprints: earlierSchemeFingerprints(config),
+        ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
         logger: checkpointLogger,
@@ -175,7 +167,7 @@ export function createWorkerHost(
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,
-        text: instructionParts(claim.runtime_config, claim.workspace)
+        text: instructionParts(claim.workspace)
           .map((part) => part.text)
           .join("\n\n"),
         signal,
@@ -331,8 +323,7 @@ export function runtimeStart(
  * What the engine of a session without a repository is told: the one fact it
  * cannot see, which directory the platform collects outputs from. It is part
  * of the fingerprint of the checkpoints made after it, so rewording it stops
- * those sessions' checkpoints from resuming unless the old wording stays in
- * the legacy fingerprint.
+ * those sessions' checkpoints from resuming.
  */
 export const OUT_DIRECTORY_PROMPT =
   "`out/` at the workspace root is the directory whose files a checkpoint collects as outputs.";
@@ -347,7 +338,6 @@ export function runtimeProfile(
   module: Pick<RuntimeModule, "descriptor">,
   launch: Pick<RuntimeLaunch, "principal" | "runtimeConfig" | "workspace">,
   committedInstructions: () => string | null,
-  legacyPrompt = false,
 ): RuntimeProfileInput {
   const { principal, runtimeConfig } = launch;
   const { principal: owner, ...provider } = engineProfile(
@@ -366,11 +356,7 @@ export function runtimeProfile(
     },
     bindings: { principal: owner, provider },
     bundle: {
-      instructions: instructionParts(
-        runtimeConfig,
-        launch.workspace,
-        legacyPrompt,
-      ),
+      instructions: instructionParts(launch.workspace),
       repoInstructions:
         runtimeConfig.project_settings?.claude_md === true &&
         instructionFiles.length > 0
@@ -395,31 +381,10 @@ export function runtimeProfile(
  * (`placeInstructionFiles`), so the two cannot differ.
  */
 export function instructionParts(
-  runtimeConfig: RuntimeConfig,
   workspace:
     | Pick<BootstrapClaimResponse["workspace"], "repository">
     | undefined,
-  /** Only the checkpoint fingerprint of an older session asks for this. */
-  legacy = false,
 ): InstructionPart[] {
-  if (legacy) {
-    return [
-      ...(runtimeConfig.platform_prompt === undefined
-        ? []
-        : [{ text: legacyPlatformPromptText(runtimeConfig.platform_prompt) }]),
-      ...(workspace?.repository === null
-        ? [
-            {
-              text:
-                runtimeConfig.platform_prompt !== undefined &&
-                startsWithoutRepository(runtimeConfig.platform_prompt)
-                  ? LEGACY_OUT_DIRECTORY_PROMPT_STARTS_WITHOUT_REPOSITORY
-                  : LEGACY_OUT_DIRECTORY_PROMPT,
-            },
-          ]
-        : []),
-    ];
-  }
   return [
     ...(workspace?.repository === null ? [{ text: OUT_DIRECTORY_PROMPT }] : []),
   ];
@@ -446,13 +411,9 @@ function mcpServersOf(
  * read: the digest records only that the profile lets it in. A claim given
  * without its workspace is taken for a session with a repository, which is
  * all `image-runtime.ts` is fed.
- *
- * With `legacyPrompt`, the fingerprint the checkpoints of a session made
- * before the platform stopped giving engines its paragraph were stamped with.
  */
 export function claimFingerprint(
   config: Pick<WorkerConfig, "egressCredentialUrl" | "runtime">,
-  legacyPrompt = false,
   scheme?: number,
 ): (
   claim: Pick<BootstrapClaimResponse, "principal" | "runtime_config"> & {
@@ -473,16 +434,25 @@ export function claimFingerprint(
             : { workspace: claim.workspace }),
         },
         () => null,
-        legacyPrompt,
       ),
       scheme,
     );
 }
 
+/** What a worker stamps its checkpoints with, and what it offers to restore one. */
+export function checkpointFingerprints(
+  config: Pick<WorkerConfig, "egressCredentialUrl" | "runtime">,
+) {
+  return {
+    fingerprint: claimFingerprint(config),
+    earlierSchemeFingerprints: earlierSchemeFingerprints(config),
+  };
+}
+
 /**
  * The fingerprints an image of each earlier digest scheme this one resumes
- * would have stamped a config's checkpoints with, under the platform prompt
- * as it is and as it was. Empty for an image that resumes only its own.
+ * would have stamped a config's checkpoints with. Empty for an image that
+ * resumes only its own.
  */
 export function earlierSchemeFingerprints(
   config: Pick<WorkerConfig, "egressCredentialUrl" | "runtime">,
@@ -495,10 +465,9 @@ export function earlierSchemeFingerprints(
   const earlier = (restorableSchemes ?? []).filter(
     (scheme) => scheme !== profileDigestScheme,
   );
-  const fingerprints = earlier.flatMap((scheme) => [
-    claimFingerprint(config, false, scheme),
-    claimFingerprint(config, true, scheme),
-  ]);
+  const fingerprints = earlier.map((scheme) =>
+    claimFingerprint(config, scheme),
+  );
   return (claim) => fingerprints.map((fingerprint) => fingerprint(claim));
 }
 
