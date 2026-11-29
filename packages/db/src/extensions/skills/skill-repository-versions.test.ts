@@ -1350,3 +1350,228 @@ describe("a listing that reads another name for a directory switched on", () => 
     });
   });
 });
+
+describe("an update's notice", () => {
+  const COMMIT_C = "d".repeat(40);
+  const COMMIT_D = "e".repeat(40);
+  const acknowledge = (
+    ws: Awaited<ReturnType<typeof switchedOn>>,
+    versionId: string,
+  ) =>
+    ws.repositories.acknowledge({
+      ...ws.managed(),
+      id: ws.id,
+      skillId: ws.skillId,
+      versionId,
+    });
+
+  test("an update that changed what a manager should know raises one; the first version and one going back raise none", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    if (one.outcome !== "registered") throw new Error(one.outcome);
+    expect((await ws.skill()).notice).toBeNull();
+    // Nothing a notice names: the description and the scripts are as they were.
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    if (two.outcome !== "registered") throw new Error(two.outcome);
+    expect((await ws.skill()).notice).toBeNull();
+    const three = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    const raised = (await ws.skill()).notice;
+    expect(raised).toMatchObject({
+      at: AT,
+      from: { versionId: two.bundle.id, version: 2, commit: COMMIT_B },
+      to: { versionId: three.bundle.id, version: 3, commit: COMMIT_C },
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+    });
+    expect(raised?.findings).toContainEqual({
+      rule: "new_url",
+      paths: ["skills/pdf/SKILL.md"],
+      samples: ["a.example"],
+    });
+    // Back to the second version's content: approved in its day, no notice.
+    const back = await ws.check("Second.", { commit: COMMIT_D });
+    expect(back.outcome).toBe("already_registered");
+    expect((await ws.skill()).notice).toEqual(raised);
+  });
+
+  test("one not acknowledged spans on to the next update; one acknowledgement covers it all with the range in its receipt", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("See https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("See https://b.example/y.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const spanned = (await ws.skill()).notice;
+    expect(spanned).toMatchObject({
+      from: { versionId: one.bundle.id, version: 1, commit: COMMIT_A },
+      to: { versionId: three.bundle.id, version: 3, commit: COMMIT_C },
+    });
+    expect(
+      spanned?.findings.find((finding) => finding.rule === "new_url"),
+    ).toEqual({
+      rule: "new_url",
+      paths: ["skills/pdf/SKILL.md"],
+      samples: ["a.example", "b.example"],
+    });
+
+    // Read at the second version, the notice has moved on.
+    expect(await acknowledge(ws, two.bundle.id)).toEqual({
+      outcome: "changed",
+    });
+    const before = (await ws.receiptsOf()).length;
+    const done = await acknowledge(ws, three.bundle.id);
+    expect(done).toEqual({
+      outcome: "acknowledged",
+      receiptId: expect.any(String),
+    });
+    const receipts = await ws.receiptsOf();
+    expect(receipts).toHaveLength(before + 1);
+    expect(receipts.at(-1)).toMatchObject({
+      operation: "acknowledge_skill_repository_notice",
+      result: {
+        skill_repository_id: ws.id,
+        repository_id: 7,
+        skill_id: ws.skillId,
+        path: "skills/pdf",
+        name: "pdf",
+        range: "v1...v3",
+        from: { version_id: one.bundle.id, version: 1, commit: COMMIT_A },
+        to: { version_id: three.bundle.id, version: 3, commit: COMMIT_C },
+        rules: expect.arrayContaining(["new_url"]),
+      },
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      acknowledgedAt: expect.any(Date),
+      acknowledgedBy: ws.owner.userId,
+    });
+    expect(await acknowledge(ws, three.bundle.id)).toEqual({
+      outcome: "unchanged",
+    });
+
+    // The next update after an acknowledgement starts a notice of its own.
+    const four = await ws.check("See https://c.example/z.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: three.bundle.id, version: 3 },
+      to: { versionId: four.bundle.id, version: 4 },
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+    });
+  });
+
+  test("is refused for a skill without one, a removed repository and a member", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    if (one.outcome !== "registered") throw new Error(one.outcome);
+    expect(await acknowledge(ws, one.bundle.id)).toEqual({
+      outcome: "no_notice",
+    });
+    const member = await person(ws.workspaceId, "member");
+    expect(
+      await ws.repositories.acknowledge({
+        ...ws.managed(),
+        principal: member.caller,
+        id: ws.id,
+        skillId: ws.skillId,
+        versionId: one.bundle.id,
+      }),
+    ).toEqual({ outcome: "outranked" });
+    await ws.repositories.remove({ ...ws.managed(), id: ws.id });
+    expect(await acknowledge(ws, one.bundle.id)).toEqual({
+      outcome: "removed",
+    });
+  });
+});
+
+describe("who uses a repository's skills", () => {
+  test("agents with it required or optional, and sessions not ended that started with any of its versions, each once", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error(`${one.outcome} ${two.outcome}`);
+    }
+    const empty = await ws.repositories.usage(ws.workspaceId, ws.id);
+    expect(empty).toEqual({
+      agents: 0,
+      sessions: 0,
+      skills: [{ skillId: ws.skillId, agents: 0, sessions: 0 }],
+    });
+    await fixtureRelease(db, ws.workspaceId);
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(eq(agents.workspaceId, ws.workspaceId));
+    if (!agent) throw new Error("no fixture agent");
+    const attached = await ws.store.recordAttachment({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      scope: "agent",
+      agentId: agent.id,
+      mode: "required",
+      kind: "attach",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(attached.outcome).toBe("recorded");
+    const session = async (status: string, bundleIds: string[]) => {
+      const id = randomUUID();
+      await db.insert(schema.sessions).values({
+        id,
+        ownerId: ws.workspaceId,
+        workspaceId: ws.workspaceId,
+        title: "t",
+        repoUrl: "https://example.invalid/app.git",
+        branch: "main",
+        createdByUserId: ws.owner.userId,
+        status,
+        extensions: bundleIds.map((bundleId) => ({
+          bundle_id: bundleId,
+          name: "pdf",
+        })),
+      } as typeof schema.sessions.$inferInsert);
+      return id;
+    };
+    // Two live sessions on the two versions, one on both, and one ended.
+    await session("running", [one.bundle.id]);
+    await session("queued", [one.bundle.id, two.bundle.id]);
+    await session("stopped", [two.bundle.id]);
+    await session("running", [randomUUID()]);
+    expect(await ws.repositories.usage(ws.workspaceId, ws.id)).toEqual({
+      agents: 1,
+      sessions: 2,
+      skills: [{ skillId: ws.skillId, agents: 1, sessions: 2 }],
+    });
+    // An archived agent uses nothing.
+    await db
+      .update(agents)
+      .set({ status: "archived" })
+      .where(eq(agents.id, agent.id));
+    expect((await ws.repositories.usage(ws.workspaceId, ws.id))?.agents).toBe(
+      0,
+    );
+    // A removed repository still answers: its sessions keep their versions.
+    await ws.repositories.remove({ ...ws.managed(), id: ws.id });
+    expect((await ws.repositories.usage(ws.workspaceId, ws.id))?.sessions).toBe(
+      2,
+    );
+    expect(
+      await ws.repositories.usage(ws.workspaceId, randomUUID()),
+    ).toBeNull();
+  });
+});

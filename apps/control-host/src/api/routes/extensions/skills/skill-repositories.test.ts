@@ -447,8 +447,14 @@ describe("a skill's update notice", () => {
       reached += 1;
       throw new Error("not reached");
     };
-    for (const body of [{}, { version_id: "v3" }, { version_id: VERSION, all: true }]) {
-      expect((await send({ acknowledge }, "POST", path, body)).status).toBe(400);
+    for (const body of [
+      {},
+      { version_id: "v3" },
+      { version_id: VERSION, all: true },
+    ]) {
+      expect((await send({ acknowledge }, "POST", path, body)).status).toBe(
+        400,
+      );
     }
     expect(reached).toBe(0);
     for (const [code, reason, expected] of [
@@ -476,7 +482,9 @@ describe("who uses a repository's skills", () => {
     const usage = {
       agents: 2,
       sessions: 1,
-      skills: [{ skill_id: DETAIL.skills[0]?.id ?? "", agents: 2, sessions: 1 }],
+      skills: [
+        { skill_id: DETAIL.skills[0]?.id ?? "", agents: 2, sessions: 1 },
+      ],
     };
     const read = await send(
       {
@@ -490,9 +498,9 @@ describe("who uses a repository's skills", () => {
     );
     expect(read.status).toBe(200);
     expect(skillRepositoryUsageSchema.parse(await read.json())).toEqual(usage);
-    expect(await status(send({ usage: fail("FORBIDDEN") }, "GET", path))).toEqual(
-      [403, "FORBIDDEN", undefined],
-    );
+    expect(
+      await status(send({ usage: fail("FORBIDDEN") }, "GET", path)),
+    ).toEqual([403, "FORBIDDEN", undefined]);
     expect((await send({ usage: fail("NOT_FOUND") }, "GET", path)).status).toBe(
       404,
     );

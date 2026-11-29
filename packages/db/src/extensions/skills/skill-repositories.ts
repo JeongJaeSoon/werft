@@ -30,10 +30,9 @@ import {
   sql,
 } from "drizzle-orm";
 import { lockedRole } from "../../access-control/index.ts";
+import { unarchivedAgents } from "../../agents/index.ts";
 import { DB_NOW, fromDbNow } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
-import { unarchivedAgents } from "../../agents/index.ts";
-import { liveSessionsPinning } from "../../sessions/index.ts";
 import {
   extensionAttachments,
   extensionBundles,
@@ -41,6 +40,7 @@ import {
   skillRepositories,
   skillRepositorySkills,
 } from "../../schema.ts";
+import { liveSessionsPinning } from "../../sessions/index.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { recordCheckInTx } from "./skill-git-sources.ts";
 
@@ -179,8 +179,7 @@ export const noticeJson = (
 
 function pointOf(value: unknown): SkillRepositoryNoticePoint | null {
   const json = record(value);
-  return typeof json.version_id === "string" &&
-    typeof json.version === "number"
+  return typeof json.version_id === "string" && typeof json.version === "number"
     ? {
         versionId: json.version_id,
         version: json.version,
@@ -215,7 +214,10 @@ const MAX_LISTED = 20;
 export function mergeFindings(
   ...lists: readonly (readonly SkillGateFindingRecord[])[]
 ): SkillGateFindingRecord[] {
-  const merged = new Map<string, { paths: Set<string>; samples: Set<string> }>();
+  const merged = new Map<
+    string,
+    { paths: Set<string>; samples: Set<string> }
+  >();
   for (const finding of lists.flat()) {
     const one = merged.get(finding.rule) ?? {
       paths: new Set<string>(),
@@ -1203,7 +1205,10 @@ export function createPostgresSkillRepositoryStore(
         .limit(1);
       if (!repository) return null;
       const listed = await db
-        .select({ id: skillRepositorySkills.id, path: skillRepositorySkills.path })
+        .select({
+          id: skillRepositorySkills.id,
+          path: skillRepositorySkills.path,
+        })
         .from(skillRepositorySkills)
         .where(eq(skillRepositorySkills.skillRepositoryId, id))
         .orderBy(asc(skillRepositorySkills.path));

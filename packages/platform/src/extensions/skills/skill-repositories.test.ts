@@ -489,7 +489,8 @@ function memoryStore() {
       if (!skill) return { outcome: "not_found" };
       const notice = skill.notice ?? null;
       if (notice === null) return { outcome: "no_notice" };
-      if (notice.to.versionId !== input.versionId) return { outcome: "changed" };
+      if (notice.to.versionId !== input.versionId)
+        return { outcome: "changed" };
       if (notice.acknowledgedAt !== null) return { outcome: "unchanged" };
       skill.notice = {
         ...notice,
@@ -1283,11 +1284,12 @@ describe("switching a skill on and off", () => {
   });
 
   test("only the one switched on is checked then; a check of the repository checks every skill switched on, each under a lease it extended", async () => {
-    const { service, state, registered, extended, id, skills, on } = await listed({
-      "skills/docx/SKILL.md": skillFile("docx"),
-      "skills/pdf/SKILL.md": skillFile("pdf"),
-      "skills/xlsx/SKILL.md": skillFile("xlsx"),
-    });
+    const { service, state, registered, extended, id, skills, on } =
+      await listed({
+        "skills/docx/SKILL.md": skillFile("docx"),
+        "skills/pdf/SKILL.md": skillFile("pdf"),
+        "skills/xlsx/SKILL.md": skillFile("xlsx"),
+      });
     const docx = skills.find((skill) => skill.path === "skills/docx");
     if (!docx) throw new Error("no skills/docx");
     await on();
@@ -1705,7 +1707,13 @@ describe("a check of a repository whose skills are switched on", () => {
     at: new Date("2026-11-28T00:00:00.000Z"),
     from: { versionId: V3, version: 3, commit: COMMIT_A },
     to: { versionId: V5, version: 5, commit: COMMIT_B },
-    findings: [{ rule: "new_url", paths: ["skills/pdf/SKILL.md"], samples: ["a.example"] }],
+    findings: [
+      {
+        rule: "new_url",
+        paths: ["skills/pdf/SKILL.md"],
+        samples: ["a.example"],
+      },
+    ],
     acknowledgedAt: null,
     acknowledgedBy: null,
   };
@@ -1764,10 +1772,18 @@ describe("a check of a repository whose skills are switched on", () => {
     if (!skill) throw new Error("no skill");
     skill.currentVersionId = null;
     expect((await service.get(caller(), id)).skills[0]?.status).toBe("failed");
-    expect((await service.get(caller(), id)).repository.attention_count).toBe(1);
+    expect((await service.get(caller(), id)).repository.attention_count).toBe(
+      1,
+    );
 
-    skill.notice = { ...notice, acknowledgedAt: new Date(0), acknowledgedBy: USER };
-    expect((await service.get(caller(), id)).repository.attention_count).toBe(1);
+    skill.notice = {
+      ...notice,
+      acknowledgedAt: new Date(0),
+      acknowledgedBy: USER,
+    };
+    expect((await service.get(caller(), id)).repository.attention_count).toBe(
+      1,
+    );
     const off = await service.setSwitch(caller(), id, skill.id, false);
     expect(off.repository.attention_count).toBe(0);
   });
@@ -1790,15 +1806,17 @@ describe("a check of a repository whose skills are switched on", () => {
   test("who uses the repository's skills is read by its managers", async () => {
     const { service, rows, id } = await following();
     const usage = await service.usage(caller(), id);
+    const listed = rows.get(id)?.skills ?? [];
+    expect(listed.length).toBeGreaterThan(0);
     expect(usage.skills.map((one) => one.skill_id)).toEqual(
-      rows.get(id)?.skills.map((one) => one.id),
+      listed.map((one) => one.id),
     );
     expect(await refusal(service.usage(caller("member"), id))).toEqual([
       "FORBIDDEN",
       "role",
     ]);
-    expect(
-      await refusal(service.usage(caller(), crypto.randomUUID())),
-    ).toEqual(["NOT_FOUND", undefined]);
+    expect(await refusal(service.usage(caller(), crypto.randomUUID()))).toEqual(
+      ["NOT_FOUND", undefined],
+    );
   });
 });

@@ -463,7 +463,9 @@ export const skillRepositoryUsageSchema = z
   .object({
     ...skillRepositoryUseSchema,
     skills: z
-      .array(z.object({ skill_id: z.uuid(), ...skillRepositoryUseSchema }).strict())
+      .array(
+        z.object({ skill_id: z.uuid(), ...skillRepositoryUseSchema }).strict(),
+      )
       .meta({
         description:
           "Every listed directory, by path. The totals above count an agent or a session once, however many of the repository's skills it has.",
