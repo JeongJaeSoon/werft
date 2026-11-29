@@ -2763,6 +2763,41 @@ const WIDE: [string, string, string | null][] = [
     "a script the line does not show",
   ],
   [
+    "an echo the line does not show before a shell env -S splits",
+    'echo "$X" | env -S sh',
+    "a script the line does not show",
+  ],
+  [
+    "a shell given an option's value in a group behind a pipe",
+    "echo 'sudo ls' | { true; bash -o posix; }",
+    "a command run as another user",
+  ],
+  [
+    "a shell given an rc file in a group behind a pipe",
+    "echo 'sudo ls' | { true; bash --rcfile notes/rc; }",
+    "a command run as another user",
+  ],
+  [
+    "a shell given a plus option in a subshell behind a pipe",
+    "echo 'sudo ls' | (true; sh +x)",
+    "a command run as another user",
+  ],
+  [
+    "a shell env -S splits with an option's value behind a pipe",
+    "echo 'sudo ls' | { true; env -S sh -o posix; }",
+    "a script the line does not show",
+  ],
+  [
+    "a script file after a pipe the lexer reads",
+    "echo 'sudo ls' | cat; bash scripts/x.sh",
+    null,
+  ],
+  [
+    "a script file after an option's value",
+    "echo hi; bash -o posix scripts/x.sh",
+    null,
+  ],
+  [
     "a shell told to read its input in a group behind a pipe",
     "echo 'sudo ls' | { true; sh -s arg; }",
     "a command run as another user",
@@ -2834,6 +2869,11 @@ const LEXER: [string, string, string | null][] = [
   ],
   ["a case statement", "case x in x) ls;; esac", "a case command"],
   ["a quote left open", "echo 'a | cat", "an open quote"],
+  [
+    "a script read in each place the shell may stand",
+    "cd .git || cd sub; echo 'touch x' | sh",
+    "a written path that goes to a person",
+  ],
   ["a plain pipe", "git status | cat", null],
 ];
 

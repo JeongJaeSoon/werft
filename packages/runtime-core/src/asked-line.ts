@@ -2671,17 +2671,20 @@ function commandKept(
     if (readsInput(command.piped, words) && fed.unshown) {
       return "a script the line does not show";
     }
-    for (const text of readsInput(command.piped, words) ? fed.texts : []) {
-      const key = `${place.base}\0${text}`;
-      let kept = fed.read.get(key);
-      if (kept === undefined) {
-        kept =
-          depth >= NESTED_SCRIPTS
-            ? "a script quoted too deep to read"
-            : keptIn(text, place.root, [place.base], depth + 1, "shell");
-        fed.read.set(key, kept);
-      }
+    const texts = readsInput(command.piped, words) ? fed.texts : [];
+    for (let at = fed.read.get(place.base) ?? 0; at < texts.length; at++) {
+      const kept =
+        depth >= NESTED_SCRIPTS
+          ? "a script quoted too deep to read"
+          : keptIn(
+              texts[at] as string,
+              place.root,
+              [place.base],
+              depth + 1,
+              "shell",
+            );
       if (kept !== null) return kept;
+      fed.read.set(place.base, at + 1);
     }
     for (const text of command.strings.map((w) => w.text)) {
       const kept =
@@ -2789,12 +2792,12 @@ function commandKept(
 /**
  * What the commands before a shell may write into its input: the text each
  * plain `echo` or `printf` prints, whether one prints what the line does not
- * show, and the readings of those texts so far.
+ * show, and, by place, how many of those texts already read as passing.
  */
 type Feed = {
   texts: string[];
   unshown: boolean;
-  read: Map<string, string | null>;
+  read: Map<string, number>;
 };
 
 function noFeed(): Feed {
@@ -2831,13 +2834,25 @@ function feedOf(feed: Feed, command: WCommand): void {
   }
 }
 
+/** Shell options whose value is the next word, not a script file. */
+const SHELL_VALUE_OPTIONS = ["--rcfile", "--init-file"];
+
 /** A shell reads its script from its input: piped, or given no script file. */
 function readsInput(piped: boolean, words: readonly string[]): boolean {
-  return (
-    piped ||
-    words.includes("-s") ||
-    words.slice(1).every((word) => word.startsWith("-"))
-  );
+  if (piped || words.includes("-s")) return true;
+  for (let at = 1; at < words.length; at++) {
+    const word = words[at] as string;
+    // `-o posix`, `+O extglob`, `-eo pipefail`: the value is no script.
+    if (
+      SHELL_VALUE_OPTIONS.includes(word) ||
+      /^[-+][A-Za-z]*[oO]$/.test(word)
+    ) {
+      at += 1;
+    } else if (!/^[-+]/.test(word)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
