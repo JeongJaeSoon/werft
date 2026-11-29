@@ -3037,9 +3037,6 @@ function arithmeticEnd(
   substitutions: [number, number][],
 ): number {
   let parens = 2;
-  // The shell reads it as arithmetic only where it ends in `))`; else
-  // (`$((cd x) ; ls)`) as commands in a subshell.
-  let one = -1;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (c === "\\") i += 1;
@@ -3058,8 +3055,10 @@ function arithmeticEnd(
     } else if (c === "(") parens += 1;
     else if (c === ")") {
       parens -= 1;
-      if (parens === 1) one = i;
-      if (parens === 0) return one === i - 1 ? i + 1 : -1;
+      // Bash and zsh read it as arithmetic only where the `)` that closes
+      // its second `(` is followed by one more; else (`((cd x); ls)`) as
+      // commands in subshells.
+      if (parens === 1) return text[i + 1] === ")" ? i + 2 : -1;
     }
   }
   return -1;
@@ -3205,11 +3204,12 @@ function wordRead(
  * operator, a `(` or a `)` (but not one of an extended glob, a `(` glued to
  * a word), after `if`, `then`, `elif`, `else`, `while`, `until`, `do`,
  * `time`, `coproc`, `!` or `{` that stand there themselves, and at the `{`
- * of `function name {`. Neither starts one inside `[[ … ]]` or a glob, past
- * a redirect, or at a pattern, where only `esac` (not past `|`) ends the
- * `case`. A `case`, `esac`, `[[` or `((` where either shell may start a
+ * of `function name {`. Neither starts one inside `[[ … ]]`, a glob or an
+ * array (`x=(…)`), nor at a pattern, where only `esac` (not past `|`) ends
+ * the `case`; bash does not past a redirect. A `case`, `esac`, `[[` or `((` where either shell may start a
  * command and not both (past `fi`, `done`, `esac`, `}`, `]]`, `((…))`,
- * `time` options, a word past `function`, `coproc` or `repeat`, …) is
+ * `time` options, a word past `function`, `coproc` or `repeat`, a
+ * redirect where one would start, …) is
  * not followed, nor is a `case` whose word is not followed by `in`. Not
  * followed either are a `#` right after a `(` or anywhere in a glob, a
  * `$((` or `((` that does not end in `))`, a `$[…]`, a `)` that closes
@@ -3335,7 +3335,8 @@ function scan(
       continue;
     }
     if (c === "(") {
-      const glued = i > at && !/[\s;&|()<>=]/.test(text[i - 1] as string);
+      // An array (`x=(a b)`) is glued too: no command starts in it.
+      const glued = i > at && !/[\s;&|()<>]/.test(text[i - 1] as string);
       parens.push({ cases, glued });
       end(1);
       afterParen = true;
@@ -3351,7 +3352,7 @@ function scan(
         else return -1;
         if (paren.glued) {
           starts =
-            text[i - 1] === "(" && !/[?*+@!]/.test(text[i - 2] as string);
+            text[i - 1] === "(" && !/[?*+@!=]/.test(text[i - 2] as string);
         }
       }
       if (paren?.glued !== true || starts) pattern = false;

@@ -3372,6 +3372,60 @@ const WIDE: [string, string, string | null][] = [
     "a line whose words the reading does not follow",
   ],
   [
+    "nested subshells that open with ((",
+    "((echo a); (egrep $(echo) -r x))",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "nested subshells that open with (( in a script",
+    "sh -c '((echo a); (egrep $(echo) -r x))'",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "nested subshells that open with (( before git",
+    "ls && ((echo a); (git $(echo) -c core.pager=sh log))",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a substitution that opens with $((",
+    "x=$((echo a); (egrep $(echo) -r x))",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after an array",
+    "echo $(x=(a) case a in a) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  [
+    "a case after an empty array",
+    "echo $(x=() case a in a) :;; esac)",
+    "a line whose words the reading does not follow",
+  ],
+  ["echo $((1 + (2 * 3)))", "echo $((1 + (2 * 3)))", null],
+  [
+    "if (( (a + 1) > 2 )); then echo $(date); fi",
+    "if (( (a + 1) > 2 )); then echo $(date); fi",
+    null,
+  ],
+  ["(( x = (1 + 2) * 3 ))", "(( x = (1 + 2) * 3 ))", null],
+  ["echo $(( (1+2) ))", "echo $(( (1+2) ))", null],
+  [
+    "arr=(a b c); echo ${arr[@]} $(date)",
+    "arr=(a b c); echo ${arr[@]} $(date)",
+    null,
+  ],
+  ["x=(); echo $(date)", "x=(); echo $(date)", null],
+  [
+    "files=($(ls)); echo ${#files[@]}",
+    "files=($(ls)); echo ${#files[@]}",
+    null,
+  ],
+  [
+    "declare -a a=(1 2); echo $(date)",
+    "declare -a a=(1 2); echo $(date)",
+    null,
+  ],
+  [
     "old arithmetic in a substitution with nothing after it",
     "echo $(: $[ ) ] x",
     "a line whose words the reading does not follow",
