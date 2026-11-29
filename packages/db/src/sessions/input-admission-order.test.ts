@@ -534,17 +534,21 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
     };
   }
 
-  const inboxStatus = async (id: string) =>
-    rowsOf<{ status: string }>(
+  /** The row's status, and whether its payload is still kept. */
+  const inboxRow = async (id: string) =>
+    rowsOf<{ status: string; payload: boolean }>(
       await db.execute(sql`
-        SELECT status FROM slack_inbound_events WHERE id = ${id}::uuid`),
-    )[0]?.status;
+        SELECT status, payload IS NOT NULL AS payload
+        FROM slack_inbound_events WHERE id = ${id}::uuid`),
+    )[0];
+  const ENDED = { status: "processed", payload: false };
 
   /** The topic's inputs the session's turns took, in the topic's order. */
   const inputsOf = async (sessionId: string) =>
     rowsOf<Record<string, unknown>>(
       await db.execute(sql`
-        SELECT i.slack_ts AS ts, i.requester_kind, i.requester_id, t.sequence
+        SELECT i.slack_ts AS ts, i.topic_id::text AS topic, i.requester_kind,
+          i.requester_id, t.sequence
         FROM conversation_inputs i JOIN turns t ON t.id = i.turn_id
         WHERE t.session_id = ${sessionId}::uuid
         ORDER BY i.seq`),
@@ -575,19 +579,20 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
     expect(result.outcome).toBe("accepted");
     const own = { requester_kind: "user", requester_id: s.userId };
     expect(await inputsOf(sessionId)).toEqual([
-      { ts: FIRST, ...own, sequence: 1 },
-      { ts: SECOND, ...own, sequence: 2 },
+      { ts: FIRST, topic: s.topicId, ...own, sequence: 1 },
+      { ts: SECOND, topic: s.topicId, ...own, sequence: 2 },
       {
         ts: THIRD,
+        topic: s.topicId,
         requester_kind: "slack_user",
         requester_id: "U0CONTEXT",
         sequence: 2,
       },
     ]);
-    expect(await inboxStatus(carriedRow)).toBe("processed");
+    expect(await inboxRow(carriedRow)).toEqual(ENDED);
   });
 
-  test("a turn another reply's claim made ends its own post's inbox row with it", async () => {
+  test("a turn that names its own post's inbox row (`ownInboundEventId`) ends that row with it", async () => {
     const s = await stage();
     const sessionId = await created(s);
     const ownRow = await (await inboxOf(s))();
@@ -597,7 +602,7 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
       bound(s, { ownInboundEventId: ownRow }),
     );
     expect(result.outcome).toBe("accepted");
-    expect(await inboxStatus(ownRow)).toBe("processed");
+    expect(await inboxRow(ownRow)).toEqual(ENDED);
   });
 
   test("a turn whose own post's inbox row is no longer waiting is undone, and writes nothing", async () => {

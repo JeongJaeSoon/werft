@@ -210,7 +210,8 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
       );
       const starting = begun(uow().acceptInputAtomic(slackStart(s)));
       // Read without the binding held, the start would not wait: it would
-      // see the channel on and make a session the stop never finds.
+      // read the binding as it was before the stop and be accepted before
+      // the stop commits.
       expect(await waitsOn(db, pid, starting.settled)).toBe(true);
       await client.query("COMMIT");
       expect(await starting.result).toEqual({ outcome: "emergency_stopped" });
