@@ -4,7 +4,6 @@ import type {
   SkillGateFindingView,
   SkillRepositoryCheckResult,
   SkillRepositoryDetail,
-  SkillRepositoryList,
   SkillRepositorySkillStatus,
   SkillRepositorySkillView,
   SkillRepositorySyncResult,
@@ -18,20 +17,6 @@ import type { MessageKey, Translate } from "../i18n/i18n.tsx";
 export type SkillRepositoryId = SkillRepositoryView["id"];
 export type SkillRepositorySync = NonNullable<SkillRepositoryView["last_sync"]>;
 type SkillIssue = SkillRepositorySkillView["issues"][number];
-
-export const skillRepositoriesKey = (client: ApiClient) =>
-  scopedKey(client, "skill-repositories");
-
-export function skillRepositoriesQuery(client: ApiClient) {
-  return queryOptions({
-    queryKey: skillRepositoriesKey(client),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/workspace/skill-repositories"),
-      ) as Promise<SkillRepositoryList>,
-    retry: false,
-  });
-}
 
 export const skillRepositoryKey = (client: ApiClient, id: SkillRepositoryId) =>
   scopedKey(client, "skill-repositories", id);

@@ -45,11 +45,10 @@ import { FormDialog } from "./settings-entries.tsx";
 import {
   repositoryRefusalText,
   repositoryUrlOf,
-  skillRepositoriesKey,
-  skillRepositoriesQuery,
   skillRepositoryKey,
   syncText,
 } from "./skill-repositories-data.ts";
+import { skillRepositoriesKey, skillRepositoriesQuery } from "./skills-data.ts";
 
 const SKILLS = "/settings/workspace/skills";
 

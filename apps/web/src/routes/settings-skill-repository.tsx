@@ -59,13 +59,12 @@ import {
   SYNC_ALERT,
   SYNC_RESULT_LABEL,
   skillReasons,
-  skillRepositoriesKey,
   skillRepositoryQuery,
   syncText,
   unanswered,
   updateHeld,
 } from "./skill-repositories-data.ts";
-import { digestShort, skillsKey } from "./skills-data.ts";
+import { digestShort, skillRepositoriesKey, skillsKey } from "./skills-data.ts";
 
 const SKILLS = "/settings/workspace/skills";
 const POLL_MS = 3_000;
