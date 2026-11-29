@@ -109,7 +109,8 @@ export async function carryOperatorPrivateConnections(deps: {
   carry: (id: string) => Promise<{ outcome: "carried" | "unchanged" }>;
   privateHosts: readonly string[];
   network: (endpoint: string) => Promise<EndpointNetwork>;
-  wait?: () => Promise<void>;
+  wait?: (ms: number) => Promise<void>;
+  stop?: AbortSignal;
 }): Promise<{ carried: string[]; left: string[] }> {
   if (deps.privateHosts.length === 0) return { carried: [], left: [] };
   return carryListed(
@@ -142,7 +143,8 @@ export async function carryOperatorPrivateMcpServers(deps: {
   ) => Promise<{ outcome: "carried" | "unchanged" }>;
   privateHosts: readonly string[];
   network: (url: string) => Promise<EndpointNetwork>;
-  wait?: () => Promise<void>;
+  wait?: (ms: number) => Promise<void>;
+  stop?: AbortSignal;
 }): Promise<{ carried: string[]; left: string[] }> {
   if (deps.privateHosts.length === 0) return { carried: [], left: [] };
   return carryListed(
@@ -155,7 +157,24 @@ export async function carryOperatorPrivateMcpServers(deps: {
 }
 
 const UNKNOWN_HOSTS_RETRY_MS = 5_000;
-const UNKNOWN_HOSTS_TRIES = 24;
+const UNKNOWN_HOSTS_MAX_MS = 30_000;
+
+/** Waits `ms`, or less when `stop` fires first. */
+function untilStopped(
+  ms: number,
+  stop: AbortSignal | undefined,
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (stop?.aborted === true) return resolve();
+    const timer = setTimeout(done, ms);
+    stop?.addEventListener("abort", done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      stop?.removeEventListener("abort", done);
+      resolve();
+    }
+  });
+}
 
 async function carryListed<T>(
   rows: readonly T[],
@@ -166,29 +185,40 @@ async function carryListed<T>(
     privateHosts: readonly string[];
     network: (url: string) => Promise<EndpointNetwork>;
     /** Between questions while the installation's hosts are not known. */
-    wait?: () => Promise<void>;
+    wait?: (ms: number) => Promise<void>;
+    /** Shutdown: no question asked again and nothing carried after it. */
+    stop?: AbortSignal;
   },
 ): Promise<{ carried: string[]; left: string[] }> {
-  const wait = deps.wait ?? (() => Bun.sleep(UNKNOWN_HOSTS_RETRY_MS));
+  const wait = deps.wait ?? ((ms) => untilStopped(ms, deps.stop));
+  // A function, not a read: the signal fires while this pass awaits.
+  const stopped = () => deps.stop?.aborted === true;
   const carried: string[] = [];
   const left: string[] = [];
   for (const row of rows) {
+    // Stopped is not a verdict either: what is not carried yet stays on the
+    // proxy's lists, as before, and the next start asks again.
+    if (stopped()) break;
     const raw = urlOf(row);
     const url = raw === null ? null : URL.parse(raw);
     if (url === null || !deps.privateHosts.includes(hostPortOf(url))) continue;
     let judged = await deps.network(url.href);
     // Not known yet is not a verdict: at start a component may come up
-    // after the API (the scheduler waits for it), and this pass runs once.
+    // after the API (the scheduler waits for it), and this pass runs once,
+    // so it asks until they are known or the API stops.
     for (
       let tried = 1;
       "problem" in judged &&
-      judged.problem === "installation_hosts_unavailable" &&
-      tried < UNKNOWN_HOSTS_TRIES;
+      judged.problem === "installation_hosts_unavailable";
       tried += 1
     ) {
-      await wait();
+      await wait(
+        Math.min(UNKNOWN_HOSTS_RETRY_MS * tried, UNKNOWN_HOSTS_MAX_MS),
+      );
+      if (stopped()) break;
       judged = await deps.network(url.href);
     }
+    if (stopped()) break;
     if ("network" in judged && judged.network === "private") {
       if ((await carry(row)).outcome === "carried") carried.push(idOf(row));
     } else {

@@ -332,7 +332,7 @@ describe("carryOperatorPrivateConnections", () => {
 
   test("a row judged while the installation's hosts are not known yet is asked again, and kept once they are", async () => {
     let asked = 0;
-    let waited = 0;
+    const waited: number[] = [];
     expect(
       await carryOperatorPrivateConnections({
         rows: async () => [
@@ -347,31 +347,71 @@ describe("carryOperatorPrivateConnections", () => {
             ? { problem: "installation_hosts_unavailable" }
             : { network: "private" };
         },
-        wait: async () => {
-          waited += 1;
+        wait: async (ms) => {
+          waited.push(ms);
         },
       }),
     ).toEqual({ carried: ["inside"], left: [] });
-    expect([asked, waited]).toEqual([3, 2]);
+    expect(asked).toBe(3);
+    expect(waited).toEqual([5_000, 10_000]);
   });
 
-  test("hosts that stay unknown leave the row named, after a bounded wait", async () => {
+  test("hosts unknown for long are asked for until known, at most every 30 seconds, and until shutdown", async () => {
+    const stop = new AbortController();
     let asked = 0;
+    const waited: number[] = [];
+    let carried = 0;
     expect(
       await carryOperatorPrivateConnections({
         rows: async () => [
           { id: "inside", entry: entry("http://llm.corp:4000") },
         ],
-        carry: async () => ({ outcome: "carried" }),
+        carry: async () => {
+          carried += 1;
+          return { outcome: "carried" };
+        },
         privateHosts: ["llm.corp:4000"],
         network: async () => {
           asked += 1;
           return { problem: "installation_hosts_unavailable" };
         },
-        wait: async () => {},
+        wait: async (ms) => {
+          waited.push(ms);
+          // Shut down while the eighth wait sleeps.
+          if (waited.length === 8) stop.abort();
+          if (waited.length > 20) throw new Error("asked past shutdown");
+        },
+        stop: stop.signal,
       }),
-    ).toEqual({ carried: [], left: ["inside"] });
-    expect(asked).toBe(24);
+    ).toEqual({ carried: [], left: [] });
+    expect(asked).toBe(8);
+    expect(waited).toEqual([
+      5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 30_000, 30_000,
+    ]);
+    expect(carried).toBe(0);
+  });
+
+  test("a row judged private as shutdown starts is not carried", async () => {
+    const stop = new AbortController();
+    let carried = 0;
+    expect(
+      await carryOperatorPrivateConnections({
+        rows: async () => [
+          { id: "inside", entry: entry("http://llm.corp:4000") },
+        ],
+        carry: async () => {
+          carried += 1;
+          return { outcome: "carried" };
+        },
+        privateHosts: ["llm.corp:4000"],
+        network: async () => {
+          stop.abort();
+          return { network: "private" };
+        },
+        stop: stop.signal,
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(carried).toBe(0);
   });
 });
 

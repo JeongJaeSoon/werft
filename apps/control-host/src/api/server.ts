@@ -1198,12 +1198,15 @@ const settingsConsole = createSettingsConsoleService({
   },
 });
 // Not awaited: each name is resolved, and until a row is carried the proxy's
-// own lists hold it as they did.
+// own lists hold it as they did. Both passes end on shutdown (wired below,
+// where it is made).
+const carryStop = new AbortController();
 void carryOperatorPrivateConnections({
   rows: () => settingsDocumentStore.listRows("connection"),
   carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
   privateHosts: workspaceMcpHosts?.private ?? [],
   network: connectionNetwork,
+  stop: carryStop.signal,
 })
   .then(async ({ carried, left }) => {
     if (carried.length > 0) {
@@ -1232,6 +1235,7 @@ void carryOperatorPrivateMcpServers({
     workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
   privateHosts: workspaceMcpHosts?.private ?? [],
   network: connectionNetwork,
+  stop: carryStop.signal,
 })
   .then(({ carried, left }) => {
     if (carried.length > 0) {
@@ -1578,6 +1582,9 @@ const interrupts = createInterruptService({
   store: createPostgresTurnInterrupts(db, { logger }),
 });
 const shutdown = createShutdown({ logger });
+shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
+  once: true,
+});
 const titleEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
 const titleStore = createPostgresSessionTitleStore(db);
 if (titleEgressUrl === null) {
