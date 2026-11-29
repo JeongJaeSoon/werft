@@ -310,6 +310,28 @@ describe("startAddressReports", () => {
     await until(() => heard.length === 1);
   });
 
+  test("after interfaces could not be read, the same addresses are sent again at once, not when the repeat is due", async () => {
+    const { heard, url } = authorizer();
+    let broken = false;
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "bearer-of-the-proxy",
+      logger: logging().logger,
+      interfaces: () => {
+        if (broken) throw new Error("uv_interface_addresses");
+        return ["172.30.0.6"];
+      },
+      watchMs: 5,
+      repeatMs: 60_000,
+    });
+    cleanups.push(reports.stop);
+    await until(() => heard.length === 1);
+    broken = true;
+    await Bun.sleep(40);
+    broken = false;
+    await until(() => heard.length === 2);
+  });
+
   test("the host's interfaces hold loopback", () => {
     expect(interfaceAddresses()).toContain("127.0.0.1");
   });

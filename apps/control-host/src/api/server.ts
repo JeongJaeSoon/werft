@@ -247,7 +247,7 @@ import {
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
-import { startAddressReports } from "./address-reports.ts";
+import { createAddressPool, startAddressReports } from "./address-reports.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
 import {
@@ -1120,11 +1120,17 @@ if (componentHosts !== null && reportingHosts === null) {
 // running now for much less: a row left by one that is gone says nothing of
 // the one now at its address. Four reports fit in it.
 const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
+// Off the pool requests are served from: a request reads the reports while
+// it holds a connection of that pool (an MCP token is refreshed inside a
+// transaction), and ten of those would wait on one another. Two, so that a
+// read does not wait behind a write a slow database holds.
+const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
+const addressDb = drizzle(addressPool, { schema });
 // This process's own, for the other replicas: a name answers each of them
 // with one address of it.
-startAddressReports({
+const addressReports = startAddressReports({
   report: async (report) => {
-    await reportComponentAddresses(db, { component: "api", ...report });
+    await reportComponentAddresses(addressDb, { component: "api", ...report });
   },
   failed: (error) =>
     logger.warn(
@@ -1136,14 +1142,15 @@ startAddressReports({
 // Rows last reported over an hour ago: processes long gone, and read by
 // nothing since five minutes after that report.
 setInterval(
-  () => void forgetComponentAddresses(db, 60 * 60_000).catch(() => {}),
+  () => void forgetComponentAddresses(addressDb, 60 * 60_000).catch(() => {}),
   10 * 60_000,
 ).unref();
 const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
   reporting: reportingHosts,
-  reported: () => reportedComponentAddresses(db, COMPONENT_ADDRESS_TIMES),
+  reported: () =>
+    reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
   unreported: (host) =>
     logger.warn(
       "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
@@ -1988,7 +1995,7 @@ const authorizerListener =
               createComponentAddressHandler({
                 // Always a proxy's row: the bearer is the proxy's alone.
                 record: (report) =>
-                  reportComponentAddresses(db, {
+                  reportComponentAddresses(addressDb, {
                     component: "egress-proxy",
                     ...report,
                   }),
@@ -2437,6 +2444,13 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
           ? []
           : [{ name: "tracer", close: () => otelTracer.shutdown() }]),
         { name: "pool", close: () => pool.end() },
+        {
+          name: "address-pool",
+          close: async () => {
+            addressReports.stop();
+            await addressPool.end();
+          },
+        },
         { name: "probe-pool", close: () => probePool.end() },
       ],
     );

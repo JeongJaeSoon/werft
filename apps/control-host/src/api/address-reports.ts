@@ -8,6 +8,7 @@ import {
 import { createEnforcedPool } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
+import type { Pool } from "pg";
 
 /**
  * How often the interfaces are read: an address taken on a network joined
@@ -106,24 +107,42 @@ export function startAddressReports(deps: {
 }
 
 /**
+ * A pool for the address reports alone, so that they wait on nothing else
+ * the process does with the database and nothing waits on them. Small
+ * statements: a slow database holds one for 2 seconds of connecting and 3
+ * of the query at most.
+ */
+export function createAddressPool(
+  databaseUrl: string,
+  logger: StructuredLogger,
+  name: string,
+  max: number,
+): Pool {
+  return createEnforcedPool(
+    databaseUrl,
+    logger,
+    name,
+    { connectMs: 2_000, statementMs: 2_000, queryMs: 3_000 },
+    { max },
+  );
+}
+
+/**
  * The reports of a role that serves no request of its own (the scheduler,
  * the reconciler, Slack), written to the database on one connection kept
- * for it. `stop` ends the reports and the connection.
+ * for it. `stop` ends the reports and the connection, waiting no longer
+ * on a report under way than the pool holds one.
  */
 export function startRoleAddressReports(
   component: ReportingComponent,
   databaseUrl: string,
   logger: StructuredLogger,
 ): { stop: () => Promise<void> } {
-  const pool = createEnforcedPool(
+  const pool = createAddressPool(
     databaseUrl,
     logger,
     `${component}-addresses`,
-    // One small write: a slow database holds a report for 2 seconds of
-    // connecting and 3 of the query at most, so stopping the role waits no
-    // longer on it than those.
-    { connectMs: 2_000, statementMs: 2_000, queryMs: 3_000 },
-    { max: 1 },
+    1,
   );
   const db = drizzle(pool, { schema });
   const reports = startAddressReports({

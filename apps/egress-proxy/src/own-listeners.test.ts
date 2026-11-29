@@ -272,6 +272,27 @@ describe("the forward listener", () => {
     expect(dialled).toEqual([]);
   });
 
+  test("its own addresses unreadable right before a dial: that address is not dialled", async () => {
+    let broken = false;
+    const { proxy, dialled } = await forward({
+      selfAddresses: () => {
+        if (broken) throw new Error("uv_interface_addresses");
+        return ["172.30.0.6"];
+      },
+      allowPrivate: [{ host: "two.test", port: 3129 }],
+      resolve: async () => ["10.244.46.10", "10.244.46.11"],
+      onDial: () => {
+        broken = true;
+      },
+    });
+    const answer = await raw(
+      proxy.port,
+      "GET http://two.test:3129/mcp HTTP/1.1\r\nhost: two.test:3129\r\n\r\n",
+    );
+    expect(statusOf(answer)).toBe("HTTP/1.1 503 Service Unavailable");
+    expect(dialled).toEqual(["10.244.46.10:3129"]);
+  });
+
   test("each address is asked again right before it is dialled: one taken while an earlier one was tried is not", async () => {
     const own = ["172.30.0.6"];
     const { proxy, dialled } = await forward({

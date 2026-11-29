@@ -258,17 +258,16 @@ export function createInstallationHosts(deps: {
       ? deps.reporting
       : new Set(deps.reporting);
   // Per name: each address it answered with and when that lapses, the
-  // newest question of it that failed, and what its newest answer was. One
-  // per name for the life of the process; the addresses are only ever added
-  // to and aged.
+  // newest question of it that failed, and what it answered the questions
+  // a call still running may have to weigh. One per name for the life of
+  // the process; the addresses are only ever added to and aged.
   const known = new Map<
     string,
     {
       until: Map<string, number>;
       failed: number;
       told: boolean;
-      answered: number;
-      latest: readonly string[];
+      answers: { question: number; keys: readonly string[] }[];
       unreported: boolean;
     }
   >();
@@ -276,27 +275,23 @@ export function createInstallationHosts(deps: {
   // clock, which may read the same for two of them.
   let questions = 0;
 
-  /**
-   * Which question `name` answered and with what, or null when it did
-   * not.
-   */
+  /** Which question `name` answered, or null when it did not. */
   async function ask(
     name: string,
     absentOk: boolean,
     leftOut: boolean,
-  ): Promise<{ question: number; keys: readonly string[] } | null> {
+  ): Promise<number | null> {
     questions += 1;
     const question = questions;
     // An address names itself; its key is already in the list.
-    if (isIP(name) !== 0) return { question, keys: [] };
+    if (isIP(name) !== 0) return question;
     let state = known.get(name);
     if (state === undefined) {
       state = {
         until: new Map(),
         failed: 0,
         told: false,
-        answered: 0,
-        latest: [],
+        answers: [],
         unreported: false,
       };
       known.set(name, state);
@@ -339,19 +334,17 @@ export function createInstallationHosts(deps: {
     // An answer to a question asked before the newest failure says nothing
     // of whether the name answers now.
     if (question > state.failed) state.told = false;
-    if (question > state.answered) {
-      state.answered = question;
-      state.latest = keys as string[];
-    }
+    state.answers.push({ question, keys: keys as string[] });
     const at = now();
     for (const key of keys) until.set(key as string, at + MEMORY_MS);
     for (const [address, end] of until) {
       if (end <= at) until.delete(address);
     }
-    return { question, keys: keys as string[] };
+    return question;
   }
 
-  return async () => {
+  /** The list for a call whose first question is `first`. */
+  async function list(first: number): Promise<readonly string[] | null> {
     if (components === null || reporting === null) return null;
     // Interfaces that cannot be read are a list that cannot be told.
     const own = (): readonly string[] | null => {
@@ -401,25 +394,46 @@ export function createInstallationHosts(deps: {
       if (state === undefined) continue;
       // A question of this name asked after this call's failed: what this
       // call holds of it may be behind, and nothing says it is not.
-      if (state.failed > mine.question) return null;
+      if (state.failed > mine) return null;
       for (const [address, end] of state.until) {
         if (end > at) hosts.add(address);
       }
     }
     let unreported = false;
-    for (const [index, { name }] of wired.entries()) {
+    for (const { name } of wired) {
       const state = known.get(name);
       if (state === undefined || reporting?.has(name) !== true) continue;
-      // What this call was answered with, and the newest answer: a call
-      // asked later may have been answered with other replicas than this
-      // one, and neither answer says the other's replicas are gone.
-      const answered = [...(asked[index]?.keys ?? []), ...state.latest];
-      const missing = answered.some((address) => !held.has(address));
+      // Every answer since this call began, its own among them: a call
+      // asked meanwhile may have been answered with other replicas, and no
+      // answer says another's replicas are gone.
+      const missing = state.answers.some(
+        ({ question, keys }) =>
+          question >= first && keys.some((address) => !held.has(address)),
+      );
       if (missing && !state.unreported) deps.unreported?.(name);
       state.unreported = missing;
       unreported ||= missing;
     }
     if (unreported) return null;
     return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
+  }
+
+  // The first question of each call still running: an answer to a question
+  // older than all of them is weighed by none, and let go.
+  const calls = new Set<{ first: number }>();
+  return async () => {
+    const call = { first: questions + 1 };
+    calls.add(call);
+    try {
+      return await list(call.first);
+    } finally {
+      calls.delete(call);
+      const oldest = Math.min(...[...calls].map(({ first }) => first));
+      for (const state of known.values()) {
+        state.answers = state.answers.filter(
+          ({ question }) => question >= oldest,
+        );
+      }
+    }
   };
 }

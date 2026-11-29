@@ -1239,6 +1239,69 @@ describe("a component on a network its name does not answer for", () => {
     expect(await first).toBeNull();
   });
 
+  test("a call is held to every answer given since it began: a replica another call saw that no process reported leaves it no list, whatever a third was answered", async () => {
+    // A is answered with the replica that reported and waits on the
+    // reports; B is answered with one that has not; C with the first again.
+    const answers = [["172.30.0.6"], ["172.30.0.7"], ["172.30.0.6"]];
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      reporting: ["egress-proxy"],
+      reported: async () => {
+        reads += 1;
+        if (reads === 1) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return live(["172.30.0.6"]);
+      },
+      interfaces: () => [],
+      lookup: async () =>
+        (answers.shift() ?? ["172.30.0.6"]).map((address) => ({
+          address,
+          family: 4,
+        })),
+    });
+    const a = hosts();
+    while (reads === 0) await Bun.sleep(1);
+    expect(await hosts()).toBeNull();
+    expect(sorted(await hosts())).toEqual([
+      "172.30.0.6",
+      "172.30.0.7",
+      "egress-proxy",
+    ]);
+    release();
+    expect(await a).toBeNull();
+    // Nothing of it is kept once no call that began before it is running.
+    expect(sorted(await hosts())).toEqual([
+      "172.30.0.6",
+      "172.30.0.7",
+      "egress-proxy",
+    ]);
+  });
+
+  test("interfaces that cannot be read after the reports were leave no list either", async () => {
+    let reads = 0;
+    const hosts = createInstallationHosts({
+      names: [],
+      components: ["egress-proxy"],
+      reporting: ["egress-proxy"],
+      reported: async () => live(["172.30.0.6"]),
+      interfaces: () => {
+        reads += 1;
+        if (reads === 2) throw new Error("uv_interface_addresses");
+        return ["172.30.0.10"];
+      },
+      lookup: resolver({ "egress-proxy": ["172.30.0.6"] }),
+    });
+    expect(await hosts()).toBeNull();
+    expect(reads).toBe(2);
+    expect(await hosts()).not.toBeNull();
+  });
+
   test("interfaces that cannot be read leave no list", async () => {
     let broken = false;
     const hosts = createInstallationHosts({

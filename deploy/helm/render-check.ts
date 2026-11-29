@@ -1958,16 +1958,22 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
     noIngress?.policyTypes?.includes("Ingress") === true &&
     Array.isArray(noIngress.ingress) &&
     noIngress.ingress.length === 0;
-  const underNoIngress = (labels: Record<string, string> = {}): boolean =>
-    letsNothingIn &&
-    Object.entries(noIngress?.podSelector.matchLabels ?? {}).every(
+  // A label selector as Kubernetes reads one.
+  // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+  const selects = (selector: any, labels: Record<string, string>): boolean =>
+    Object.entries(selector?.matchLabels ?? {}).every(
       ([key, value]) => labels[key] === value,
     ) &&
-    (noIngress?.podSelector.matchExpressions ?? []).every(
-      // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
-      (e: any) =>
-        e.operator === "In" && (e.values ?? []).includes(labels[e.key]),
-    );
+    // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+    (selector?.matchExpressions ?? []).every((e: any) => {
+      const has = Object.hasOwn(labels, e.key);
+      if (e.operator === "In") return has && e.values.includes(labels[e.key]);
+      if (e.operator === "NotIn")
+        return !has || !e.values.includes(labels[e.key]);
+      return e.operator === "Exists" ? has : !has;
+    });
+  const underNoIngress = (labels: Record<string, string>): boolean =>
+    letsNothingIn && selects(noIngress?.podSelector, labels);
   for (const component of ["scheduler", "reconciler", "slack"]) {
     const workloads = manifests.filter(
       (m) =>
@@ -1978,14 +1984,24 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
       // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
       m.spec.template.spec.containers.flatMap((c: any) => c.ports ?? []),
     );
+    const labels: Record<string, string> =
+      workloads[0]?.spec.template.metadata?.labels ?? {};
+    // By what selects its Pods, whatever labels the selector goes by.
     const services = manifests.filter(
       (m) =>
         m.kind === "Service" &&
-        m.spec.selector?.["app.kubernetes.io/component"] === component,
+        Object.keys(m.spec.selector ?? {}).length > 0 &&
+        selects({ matchLabels: m.spec.selector }, labels),
     );
-    const closed = workloads.every((m) =>
-      underNoIngress(m.spec.template.metadata?.labels),
+    // Policies add up: one that lets something in opens what the
+    // no-ingress one closes.
+    const opened = manifests.filter(
+      (m) =>
+        m.kind === "NetworkPolicy" &&
+        (m.spec.ingress ?? []).length > 0 &&
+        selects(m.spec.podSelector, labels),
     );
+    const closed = underNoIngress(labels) && opened.length === 0;
     if (
       workloads.length !== 1 ||
       ports.length > 0 ||
@@ -1993,7 +2009,7 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
       !closed
     ) {
       found.push(
-        `${label}: ${component} is not one Deployment with no container port, no Service and the no-ingress policy on its Pods (${workloads.length} Deployments, ${ports.length} ports, ${services.length} Services, under the policy: ${closed}); the API waits on no address report of it`,
+        `${label}: ${component} is not one Deployment with no container port, no Service and the no-ingress policy alone on its Pods (${workloads.length} Deployments, ${ports.length} ports, ${services.length} Services, under the policy: ${underNoIngress(labels)}, policies that let in: ${opened.map((m) => m.metadata.name).join(",") || "none"}); the API waits on no address report of it`,
       );
     }
   }

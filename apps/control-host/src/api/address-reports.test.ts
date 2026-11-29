@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { interfaceAddresses, startAddressReports } from "./address-reports.ts";
+import { createLogger } from "@werft-ai/observability";
+import {
+  createAddressPool,
+  interfaceAddresses,
+  startAddressReports,
+} from "./address-reports.ts";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -186,6 +191,50 @@ describe("startAddressReports", () => {
     broken = false;
     await until(() => reports.length === 1);
     expect(reports[0]?.addresses).toEqual(["172.30.0.9"]);
+  });
+
+  test("after interfaces could not be read, the same addresses are sent again at once, not when the repeat is due", async () => {
+    const reports: Report[] = [];
+    let broken = false;
+    const started = startAddressReports({
+      report: async (report) => {
+        reports.push(report);
+      },
+      failed: () => undefined,
+      interfaces: () => {
+        if (broken) throw new Error("uv_interface_addresses");
+        return ["172.30.0.9"];
+      },
+      watchMs: 5,
+      repeatMs: 60_000,
+    });
+    cleanups.push(started.stop);
+    await until(() => reports.length === 1);
+    broken = true;
+    await Bun.sleep(40);
+    broken = false;
+    await until(() => reports.length === 2);
+    expect(reports[1]?.addresses).toEqual(["172.30.0.9"]);
+  });
+
+  test("the pool the reports go on is small and gives a statement up within seconds", () => {
+    const pool = createAddressPool(
+      "postgresql://user:secret@db.internal:5433/sessions",
+      createLogger({ sinks: [] }),
+      "api-addresses",
+      2,
+    );
+    try {
+      expect(pool.options).toMatchObject({
+        max: 2,
+        connectionTimeoutMillis: 2_000,
+        statement_timeout: 2_000,
+        query_timeout: 3_000,
+      });
+    } finally {
+      // Nothing connected; end() just settles the pool.
+      void pool.end();
+    }
   });
 
   test("the host's interfaces hold loopback", () => {
