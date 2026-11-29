@@ -56,20 +56,24 @@ async function textWithin(
 export function proxyAddressesDirect(proxies: {
   /** The name every egress proxy process answers under. */
   host: string;
-  ask: (addresses: readonly string[]) => Promise<readonly string[] | null>;
+  ask: (
+    addresses: readonly string[],
+    heard?: (said: readonly string[]) => void,
+  ) => Promise<readonly string[] | null>;
 }): (ctx: {
   answersOf: (host: string) => readonly string[];
   last: (check: () => boolean) => void;
+  known?: (addresses: readonly string[]) => void;
 }) => Promise<readonly string[] | null> {
   const named = proxies.host.replace(/^\[|\]$/g, "");
   const literal = isIP(named) === 0 ? null : addressKey(named);
-  return ({ answersOf, last }) => {
+  return ({ answersOf, last, known }) => {
     const at = new Set([
       ...(literal === null ? [] : [literal]),
       ...answersOf(proxies.host),
     ]);
     last(() => answersOf(proxies.host).every((address) => at.has(address)));
-    return proxies.ask([...at]);
+    return proxies.ask([...at], known);
   };
 }
 
@@ -84,7 +88,9 @@ export function proxyAddressesDirect(proxies: {
  * said a call ago says nothing of an address taken since.
  *
  * What is answered is only ever held off a private upstream. No address is
- * allowed, dialled or listed because a proxy said it.
+ * allowed, dialled or listed because a proxy said it. `heard` is told what
+ * each proxy that answered said, even when another did not: what is known
+ * of the installation then, never a list.
  */
 export function createProxyAddressReader(deps: {
   port: number;
@@ -93,7 +99,10 @@ export function createProxyAddressReader(deps: {
   timeoutMs?: number;
   /** Told once each time the proxies stop saying, with why. */
   unsaid?: (reason: string) => void;
-}): (addresses: readonly string[]) => Promise<readonly string[] | null> {
+}): (
+  addresses: readonly string[],
+  heard?: (said: readonly string[]) => void,
+) => Promise<readonly string[] | null> {
   const fetcher = deps.fetch ?? fetch;
   let told = false;
 
@@ -128,8 +137,16 @@ export function createProxyAddressReader(deps: {
     }
   }
 
-  return async (addresses) => {
+  return async (addresses, heard) => {
     const answers = await Promise.all(addresses.map(one));
+    for (const answer of answers) {
+      if (typeof answer === "string") continue;
+      try {
+        heard?.(answer);
+      } catch {
+        // Whoever listens does not decide what is said.
+      }
+    }
     const why = answers.find((answer) => typeof answer === "string");
     if (typeof why === "string") {
       if (!told) deps.unsaid?.(why);

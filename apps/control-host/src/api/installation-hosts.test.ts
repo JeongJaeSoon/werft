@@ -3303,3 +3303,158 @@ describe("while the list cannot be told, what is known of it is held off", () =>
     });
   });
 });
+
+describe("what a call reads on its way is known, though the list stops short of it", () => {
+  const lookup = async (host: string) => {
+    const answer = (
+      {
+        "vip.example.com": ["93.184.216.50"],
+        postgres: ["172.30.0.5"],
+        "egress-proxy": ["172.30.0.6"],
+        "late.example.org": ["93.184.216.77"],
+      } as Record<string, string[]>
+    )[host.toLowerCase()];
+    if (answer === undefined) {
+      throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+    }
+    return answer.map((address) => ({ address, family: 4 }));
+  };
+  const base = {
+    names: installationHostNames({
+      EGRESS_PRIVATE_DENY_HOSTS: "vip.example.com",
+    }),
+    components: ["egress-proxy", "postgres"],
+    interfaces: () => ["127.0.0.1", "172.30.0.10"],
+    lookup,
+    direct: [async () => ["172.30.0.5"]],
+  };
+  const knownBy = async (
+    deps: Parameters<typeof createInstallationHosts>[0],
+  ) => {
+    let keys: readonly string[] = [];
+    const hosts = await createInstallationHosts(deps)({
+      known: (told) => {
+        keys = told;
+      },
+    });
+    return { hosts, keys };
+  };
+
+  test("a report's addresses are known up to and past one that is none", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      reported: async () => [
+        { addresses: ["10.1.0.6", "not an address", "10.1.0.7"], live: true },
+        { addresses: ["10.1.0.8"], live: true },
+      ],
+    });
+    expect(hosts).toBeNull();
+    for (const key of ["10.1.0.6", "10.1.0.7", "10.1.0.8", "172.30.0.10"]) {
+      expect([key, keys.includes(key)]).toEqual([key, true]);
+    }
+  });
+
+  test("this process's interfaces are known when the reports or a later read cannot be had, and where nothing is configured", async () => {
+    for (const [why, deps] of [
+      ["reports that cannot be read", { ...base, reported: async () => null }],
+      ["no components named", { ...base, components: null }],
+      ["nowhere to ask directly", { ...base, direct: null }],
+    ] as const) {
+      const { hosts, keys } = await knownBy(deps);
+      expect([why, hosts]).toEqual([why, null]);
+      expect([why, keys.includes("172.30.0.10")]).toEqual([why, true]);
+    }
+    // Read before the names are asked, and not after.
+    let reads = 0;
+    const { hosts, keys } = await knownBy({
+      ...base,
+      interfaces: () => {
+        reads += 1;
+        if (reads > 1) throw new Error("no interfaces");
+        return ["172.30.0.11"];
+      },
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("172.30.0.11");
+  });
+
+  test("what one direct ask heard is known when it cannot tell the whole", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      direct: [
+        async ({ known }) => {
+          known(["10.244.46.5", "not an address", "FD24:2469:0:0:0:0:0:5"]);
+          return null;
+        },
+      ],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("10.244.46.5");
+    expect(keys).toContain("fd24:2469::5");
+    // The list is judged without what was heard.
+    expect(
+      await createInstallationHosts({
+        ...base,
+        direct: [
+          async ({ known }) => {
+            known(["10.244.46.9"]);
+            return ["10.244.46.5"];
+          },
+        ],
+      })(),
+    ).not.toContain("10.244.46.9");
+  });
+
+  test("an address only the first ask of a check knew is refused when the second gives no list", async () => {
+    let calls = 0;
+    const own = async (watch?: {
+      known?: (keys: readonly string[]) => void;
+    }) => {
+      calls += 1;
+      if (calls === 1) return ["93.184.216.77"];
+      watch?.known?.([]);
+      return null;
+    };
+    expect(
+      await connectionNetworkCheck(own, lookup)("https://late.example.org"),
+    ).toEqual({ problem: "address_not_allowed" });
+    calls = 0;
+    expect(
+      await connectionNetworkCheck(own, lookup)("https://vip.example.com"),
+    ).toEqual({ network: "public" });
+  });
+
+  test("an address only the second ask of a check knew is refused", async () => {
+    let calls = 0;
+    const check = connectionNetworkCheck(async (watch) => {
+      calls += 1;
+      watch?.known?.(calls === 1 ? [] : ["93.184.216.77"]);
+      return null;
+    }, lookup);
+    expect(await check("https://late.example.org")).toEqual({
+      problem: "address_not_allowed",
+    });
+  });
+
+  test("a known name is refused before it is looked up, as the proxy refuses it", async () => {
+    const looked: string[] = [];
+    const check = connectionNetworkCheck(
+      async (watch) => {
+        watch?.known?.(["vip.example.com"]);
+        return null;
+      },
+      async (host) => {
+        looked.push(host);
+        throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+      },
+    );
+    expect(await check("https://VIP.example.com.")).toEqual({
+      problem: "address_not_allowed",
+    });
+    expect(looked).toEqual([]);
+    expect(await check("https://other.example.com")).toEqual({
+      problem: "unreachable",
+    });
+    expect(looked).toEqual(["other.example.com"]);
+  });
+});

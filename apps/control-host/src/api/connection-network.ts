@@ -50,8 +50,11 @@ export function connectionNetworkCheck(
         for (const key of keys) known.add(key);
       },
     };
-    // Before the name is looked up, as the proxy refuses it.
-    if (refusedHost(host, new Set((await own(watch)) ?? known))) {
+    // Before the name is looked up, as the proxy refuses it. A list this
+    // ask gives is known to the next, which may give none.
+    const first = await own(watch);
+    for (const key of first ?? []) known.add(key);
+    if (refusedHost(host, first === null ? known : new Set(first))) {
       return { problem: "address_not_allowed" };
     }
     const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
