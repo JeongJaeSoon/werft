@@ -143,8 +143,8 @@ export type SurfaceOutboxBody = {
    */
   requested_by?: string;
   /**
-   * On the thread line of stopped work, marked after it is enqueued
-   * (`BoundReplyStore.holdFrom`): the earliest ts of the replies it was said
+   * On the thread line of stopped work, written with the row and moved by
+   * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
    * for, and the session's last turn then.
    */
   held_from_ts?: string;

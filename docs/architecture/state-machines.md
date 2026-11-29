@@ -198,7 +198,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 세션이 그 스레드에서 사람의 채널 글로 턴을 청할 때(resume한 멘션, 또는 웹에서 resume한 뒤의 답글·멘션) receive path는 세션의 줄 행 가운데 `held_turns`가 지금 마지막 턴 번호와 같은 것을 찾는다(`heldSince`). 있으면 Slack `conversations.replies`를 한 번 부른다(`heldReplies`: `oldest`가 가장 이른 `held_from_ts`, 그 글 포함, 51개까지). 받은 글 가운데 자기 글보다 앞선 것만 쓴다. 그 턴이 들어가면 마지막 턴 번호가 바뀌어, 다음 턴은 줄을 찾지 못한다. status 이벤트·receipt·시각은 이 조회에 쓰지 않는다. DM과 봇의 글로 청하는 턴은 읽지 않는다.
 
-넣는 글은 사람이 멘션 없이 쓴 답글 가운데 에이전트가 들을 수 있는 사람의 것(`unheardReason`)이다. 봇의 글, 에이전트를 멘션한 글, 멈춤 낱말, 채널 승인 전의 글, 삭제 표식이 있는 글(`deletedPosts`), 이미 다른 턴이 가져갔거나 청하지 않은 턴이 답한 글은 뺀다. 들을 수 있는 사람이면 요청 권한이 없어도 참고로 들어간다. 턴의 글에는 청하지 않은 턴(U1)의 맥락 규칙 그대로 넣는다(`unaskedTurnText`): 지시가 아니라 참고라고 적은 줄 아래 data block에, 오래된 것부터, 메시지 한도에 들어가는 만큼. 글마다 앞에 글쓴이(`<@U…>`)와 쓴 시각(Slack ts, UTC)을 적어, 턴을 읽는 사람이 언제 쓴 글인지 볼 수 있다. 넣은 글마다 그 턴의 입력 행(`conversation_inputs`, 요청자는 글을 쓴 Slack 사용자)이 생겨 턴의 출처가 된다. Slack 읽기는 턴 직전의 마지막 inbox lease 갱신 앞에서 한다.
+넣는 글은 사람이 멘션 없이 쓴 답글 가운데 에이전트가 들을 수 있는 사람의 것(`unheardReason`)이다. 봇의 글, 에이전트를 멘션한 글, 멈춤 낱말, 채널 승인 전의 글, 삭제 표식이 있는 글(`deletedPosts`), 이미 다른 턴이 가져갔거나 청하지 않은 턴이 답한 글은 뺀다. 들을 수 있는 사람이면 요청 권한이 없어도 참고로 들어간다. 턴의 글에는 청하지 않은 턴(U1)의 맥락 규칙 그대로 넣는다(`unaskedTurnText`): 지시가 아니라 참고라고 적은 줄 아래 data block에, 오래된 것부터, 메시지 한도에 들어가는 만큼. 글마다 앞에 글쓴이(`<@U…>`)와 쓴 시각(Slack ts, UTC, 초까지)을 적어, 턴을 읽는 사람이 언제 쓴 글인지 볼 수 있다. 넣은 글마다 그 턴의 입력 행(`conversation_inputs`, 요청자는 글을 쓴 Slack 사용자)이 생기고, 그 글이 턴의 direct source로 적힌다(`carriedSources`). 그래서 붙은 글을 나중에 Slack에서 지우면 그 턴의 자기 글을 지운 것처럼 세션이 멈추고 턴의 글이 가려진다. Slack 읽기는 턴 직전의 마지막 inbox lease 갱신 앞에서 한다.
 
 막을 전이(시험은 `apps/control-host/src/slack/session-handler.integration.test.ts`의 "Slack posts in the thread of stopped or paused work"):
 
@@ -222,6 +222,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 복원에 실패해 `paused`로 돌아온 세션(status 이벤트가 없는 전이)의 답글도 다음 resume 뒤 첫 턴에 붙는다("paused again after a resume that found no room: the replies of both pauses go with the first turn ...").
 - 늦게 처리된 더 이른 답글도 붙는다("a reply looked at after a later one is still among them: ..."). 줄의 행은 표시와 함께 쓰이고, 옛 턴 번호의 표시는 새로 적힌다("the line's row is written with its mark; ...").
 - 웹 턴이 먼저 들어가면 그 뒤 Slack 턴에는 붙지 않는다("a turn written on the web first: the Slack turn after it carries none of them").
+- 붙은 글은 턴의 source다. 나중에 지우면 세션이 멈춘다("a reply carried for reference and deleted in Slack afterwards stops the work, as any source of a turn does").
 - 참고 줄마다 글쓴이와 쓴 시각이 붙는다(`slack-stopped-work.test.ts`의 "the post stays the instruction; ...", 위 "the replies a stop left unheard go with the mention ..." 시험).
 - 맥락 글은 data block을 닫지 못한다. 줄마다 접두를 달아 넣는다(`slack-stopped-work.test.ts`의 "a reply that would end the block cannot: ..."). 모델이 그 글을 지시로 읽지 않는다는 것까지 문자열이 보장하지는 않는다. 청하지 않은 턴의 맥락과 같은 한계다.
 - Slack에서 지운 답글, 삭제 표식이 있는데 Slack이 아직 주는 답글은 맥락에 들지 않고 턴을 막지도 않는다(위 "resumed on the web ..." 시험, "a reply with a delete mark that Slack still gives is left out, ...").
@@ -239,7 +240,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 상태를 읽은 직후 세션이 멈추면(rollout `on`) 그 답글은 멈추기 직전에 쓴 글처럼 M1 판단을 기다린다. M1이 작업으로 보내면 세션의 거절로 위 표의 마지막 줄이 되고, 답하지 않기로 하면 줄도 표시도 없다.
 - Slack이 스레드를 주지 않으면(오류, 속도 제한) 맥락 없이 턴을 넣고 다시 읽지 않는다("Slack would not give the thread: ..."). slack 역할은 `Slack replies a stop left unheard not read`를 warn으로 남긴다.
 - Slack에 한 번, 51개(`SLACK_HELD_REPLY_MAX` + 1)까지 청한다. 스레드 첫 글이 같이 오므로 답글은 50개이고, 봇의 글과 멘션도 그 수에 든다. 더 있는 글은 읽지 않는다. 메시지 한도(32KiB)에 들어가지 않는 글은 새 글부터 뺀다.
-- 답글은 Slack에서 읽은 때의 글이다. 읽은 뒤 턴이 들어가기 전에 고친 글은 다시 대조하지 않는다. 그 사이 지운 글은 턴의 transaction이 거절해 글을 다시 본다.
+- 답글은 Slack에서 읽은 때의 글이다. 읽은 뒤 턴이 들어가기 전에 고친 글은 다시 대조하지 않는다. 그 사이 지운 글은 턴의 transaction이 거절하고, 글을 다시 볼 때 표식으로 걸러진다("a reply deleted between the Slack read and the turn is left out at the next look; ...").
 - 줄이 달린 적 없는 구간(권한 판정이 거절한 글만 온 회차 등)의 답글은 그 구간만으로는 맥락이 되지 않는다. 같은 턴 번호에 더 이른 줄이 있으면 그 줄부터 읽는 범위에 든다.
 - resume과 턴의 append는 따로인 두 transaction이다. resume 뒤 append가 다시 해 볼 수 있는 실패로 끝나면 inbox의 재시도가 그 글을 처음부터 다시 본다(그때의 상태와 권한으로, 턴의 idempotency key는 같다). 다시 해 볼 수 없는 거절(저장 한도 등)이면 세션은 다시 시작된 채 턴 없이 남고 그 거절의 안내가 나간다. 그 글 자체가 지워졌으면 안내 없이 끝난다.
 - 세션의 revision이 읽은 뒤 바뀌어 resume이 `REVISION_CONFLICT`로 거절되면 글을 2초 뒤 다시 본다(`SLACK_TASK_REPLY_RECHECK_MS`). 충돌이 이어지는 동안은 시도 횟수를 쓰지 않고 계속 미룬다.

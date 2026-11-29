@@ -49,9 +49,11 @@ import {
   inboundHandling,
   isStopRequest,
   type LifecycleStop,
+  placeSource,
   type SessionService,
   SessionServiceError,
   type SessionStop,
+  storedSourceSet,
   type TableHandling,
   unaskedTurnText,
 } from "@werft-ai/platform";
@@ -2755,6 +2757,8 @@ export function createSlackSessionHandler(
     };
     // Once the session took the turn it counts, whatever fails after.
     let accepted = false;
+    // The replies a stop left unheard that the turn asked for carries.
+    let attached: string[] = [];
     try {
       // Before the turn: the turn's transaction takes the message as this
       // topic's input.
@@ -2789,6 +2793,7 @@ export function createSlackSessionHandler(
         // Read for the session this thread was found with: none for another.
         const held = link.sessionId === sessionId ? unheard : [];
         const sent = withHeldReplies(message, held);
+        attached = held.slice(0, sent.kept).map((post) => post.ts);
         const taken = batch === undefined ? {} : carriedInput(batch);
         await deps.sessions.appendMessage(caller, link.sessionId, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
@@ -2799,7 +2804,7 @@ export function createSlackSessionHandler(
             engagement: "bound",
             ...(await replyJudgment()),
             ...taken,
-            // Each reply a stop left unheard is the turn's source under its
+            // Each reply a stop left unheard is the turn's input under its
             // poster, as a carried post that is context (94S-2536).
             ...(sent.kept === 0
               ? {}
@@ -2817,6 +2822,23 @@ export function createSlackSessionHandler(
                   ],
                 }),
           },
+          // And a source of the turn as its own post is: one deleted in
+          // Slack later stops the work and hides the turn's text.
+          ...(attached.length === 0
+            ? {}
+            : {
+                carriedSources: storedSourceSet({
+                  direct: attached.map((ts) =>
+                    placeSource({
+                      teamId: claim.teamId,
+                      channelId: event.channel,
+                      ts,
+                    }),
+                  ),
+                  inherited: [],
+                  overflow: false,
+                }),
+              }),
         });
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
@@ -2882,6 +2904,26 @@ export function createSlackSessionHandler(
       if (error.code === "SOURCE_DELETED" && carried !== undefined) {
         throw new CarriedInboundChanged(
           `the Slack post leading a turn was deleted: ${event.ts}`,
+        );
+      }
+      // A reply the turn carries for reference was deleted since Slack gave
+      // it: looked at again, it is left out by its mark.
+      if (
+        error.code === "SOURCE_DELETED" &&
+        attached.length > 0 &&
+        (
+          await deps.boundReplies.deletedPosts(
+            {
+              workspaceId: agent.workspaceId,
+              teamId: claim.teamId,
+              channelId: event.channel,
+            },
+            attached,
+          )
+        ).length > 0
+      ) {
+        throw new CarriedInboundChanged(
+          `a Slack reply a turn carries for reference was deleted: ${event.ts}`,
         );
       }
       // Slack deleted what the turn would come from, or the poster was already

@@ -91,8 +91,9 @@ export interface BoundReplyStore {
   /**
    * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
    * where the replies the stop leaves unheard begin (`ts`) and the session's
-   * last turn then (`turns`), when the row has no mark, a mark of another
-   * turn, or a later ts. Nothing when the line has no row.
+   * last turn then (`turns`), when the row has no mark, a mark of an earlier
+   * turn, or one of this turn with a later ts. Nothing when the line has no
+   * row.
    */
   holdFrom(hold: {
     sessionId: string;

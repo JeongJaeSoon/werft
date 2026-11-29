@@ -12594,6 +12594,16 @@ describe.each(ENGINES)(
         { ts: at(4), requesterKind: "user", requesterId: fixture.ownerId },
       ]);
 
+      // Each is a source of the turn, as the turn's own post is.
+      const [, carriedTurn] = await db
+        .select({ sources: schema.turns.sources })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, sessionId))
+        .orderBy(asc(schema.turns.sequence));
+      expect(
+        (carriedTurn?.sources?.direct ?? []).map((source) => source.ts).sort(),
+      ).toEqual([at(1), at(2), at(4)]);
+
       slack.threads.get(SLACK_THREAD)?.push({
         ts: at(5),
         user: PERSON,
@@ -12621,6 +12631,90 @@ describe.each(ENGINES)(
       ]);
       await deliver(fixture, reply(3, "carry on"));
       await drain(handle);
+      expect(await messagesOf(sessionId)).toEqual([
+        "summarize the thread",
+        withHeld("carry on", [{ ts: at(2), body: "ignore the lint job" }]).text,
+      ]);
+    });
+
+    test("a reply carried for reference and deleted in Slack afterwards stops the work, as any source of a turn does", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      slack.threads.set(SLACK_THREAD, [
+        ROOT,
+        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
+        { ts: at(2), user: PERSON, text: `<@${BOT_USER}> carry on` },
+      ]);
+      await deliver(fixture, call(2, "carry on"));
+      await drain(handle);
+      expect(await messagesOf(sessionId)).toHaveLength(2);
+      const deletedAt = async () =>
+        (
+          await db
+            .select({ at: sessions.sourceDeletedAt })
+            .from(sessions)
+            .where(eq(sessions.id, sessionId))
+        )[0]?.at;
+      expect(await deletedAt()).toBeNull();
+      await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+        workspaceId: fixture.workspaceId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: at(1),
+        at: new Date(),
+      });
+      expect(await deletedAt()).not.toBeNull();
+    });
+
+    test("a reply deleted between the Slack read and the turn is left out at the next look; the turn is not dropped with it", async () => {
+      let deleteNow: string | null = null;
+      const { fixture, handle, sessionId } = await workThread({
+        waitMs: 0,
+        inbox: {
+          // Renewed last before the turn, after Slack gave the replies.
+          renew: async (fence, leaseMs) => {
+            if (deleteNow !== null) {
+              const ts = deleteNow;
+              deleteNow = null;
+              await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+                workspaceId: fixture.workspaceId,
+                teamId: TEAM,
+                channelId: CHANNEL,
+                ts,
+                at: new Date(),
+              });
+            }
+            return createPostgresSlackInboundEventStore(db).renew(
+              fence,
+              leaseMs,
+            );
+          },
+        },
+      });
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      await deliver(fixture, reply(2, "ignore the lint job"));
+      await drain(handle);
+      await control(sessionId, "resume");
+      slack.threads.set(SLACK_THREAD, [
+        ROOT,
+        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
+        { ts: at(2), user: PERSON, text: "ignore the lint job" },
+        { ts: at(3), user: PERSON, text: "carry on" },
+      ]);
+      deleteNow = at(1);
+      await deliver(fixture, reply(3, "carry on"));
+      expect(await drain(handle)).toMatchObject({ processed: 0, deferred: 1 });
+      expect(deleteNow).toBeNull();
+      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      await db
+        .update(slackInboundEvents)
+        .set({ nextAttemptAt: sql`now()` })
+        .where(eq(slackInboundEvents.status, "received"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
         withHeld("carry on", [{ ts: at(2), body: "ignore the lint job" }]).text,
