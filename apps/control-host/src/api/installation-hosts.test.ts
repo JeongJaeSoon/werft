@@ -123,6 +123,9 @@ describe("installationHostNames", () => {
         ["postgres"],
       ],
       ["postgresql://user@/sessions?host=/var/run/postgresql", []],
+      // The driver reads the value untrimmed: here no socket path but a
+      // relative URL with a host parameter.
+      [" /sessions?host=db.corp", ["db.corp"]],
       // An IPv6 address the driver dials with its zone is held off without
       // it.
       [

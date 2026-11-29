@@ -358,6 +358,7 @@ describe("the host the driver connects to", () => {
       ["postgresql://user@x/sessions?host=a&host=b", "b"],
       // The parser reads text that is no URL against a base of its own.
       ["?host=other", "other"],
+      [" /sessions?host=other", "other"],
       ["not a url", "base"],
       // A connection string in the parameters is parsed once more, over
       // the rest.

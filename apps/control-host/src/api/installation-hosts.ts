@@ -64,7 +64,9 @@ export function installationHostNames(
       // Where the driver connects (a `host` parameter over the URL's own)
       // and the URL's own host besides: either may be the database. A
       // socket path names no host to hold off.
-      for (const host of [connectionHost(value), URL.parse(value)?.hostname]) {
+      // The driver parses the value as given, untrimmed.
+      const driver = connectionHost(env[variable] ?? value);
+      for (const host of [driver, URL.parse(value)?.hostname]) {
         if (!host) continue;
         // The driver dials an IPv6 address with its zone; the address
         // alone is what is held off, as an interface's is.
