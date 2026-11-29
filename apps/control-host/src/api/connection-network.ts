@@ -79,7 +79,15 @@ export function privateConnectionOutbound(
       );
     }
     return outboundUnder(
-      { plainHttp: "refuse", registeredPrivate: { own: new Set(hosts) } },
+      {
+        plainHttp: "refuse",
+        registeredPrivate: {
+          own: async () => {
+            const now = await own();
+            return now === null ? null : new Set(now);
+          },
+        },
+      },
       request,
     )(outbound);
   };

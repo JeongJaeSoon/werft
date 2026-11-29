@@ -33,10 +33,11 @@ export type NetworkPolicy = {
   /**
    * Set: the URL is an upstream registered as private. It may be plain
    * http, every address must be private as `registeredNetwork` judges it,
-   * and none may be one of the installation's `own` hosts (keys). Nothing
-   * else of the policy is read then.
+   * and none may be one of the installation's `own` hosts (keys), asked
+   * after the name resolves; null, nothing is sent. Nothing else of the
+   * policy is read then.
    */
-  registeredPrivate?: { own: ReadonlySet<string> };
+  registeredPrivate?: { own: () => Promise<ReadonlySet<string> | null> };
 };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -176,10 +177,19 @@ export async function judgedAddresses(
     );
   }
   if (policy.registeredPrivate !== undefined) {
+    // After the answer: a component that took an address it holds is in
+    // DNS by then, and so in the list.
+    const own = await Promise.race([policy.registeredPrivate.own(), timedOut]);
+    if (own === null) {
+      throw new OidcUnavailableError(
+        "unreachable",
+        "The installation's own addresses could not be told",
+      );
+    }
     const network = registeredNetwork(
       host,
       answers.map(({ address }) => address),
-      policy.registeredPrivate.own,
+      own,
     );
     if (network !== "private") {
       throw new OidcUnavailableError(

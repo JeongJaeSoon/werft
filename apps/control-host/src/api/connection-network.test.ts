@@ -165,6 +165,49 @@ describe("privateConnectionOutbound", () => {
     }
   });
 
+  test("the installation's hosts are asked again after the name resolves, before anything is sent", async () => {
+    // The proxy restarts at the address the name answers with while it is
+    // being looked up.
+    let restarted = false;
+    const sent: string[] = [];
+    const request = createProviderRequest({
+      lookup: async () => {
+        restarted = true;
+        return [{ address: "10.0.0.5", family: 4 }];
+      },
+      fetch: (async (target: URL | string) => {
+        sent.push(String(target));
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    const outbound = privateConnectionOutbound(
+      async () =>
+        restarted
+          ? ["egress-proxy", "172.20.0.6", "10.0.0.5"]
+          : ["egress-proxy", "172.20.0.6"],
+      request,
+    );
+    const error = await outbound(get("http://llm.corp:4000/v1/models")).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(OutboundRefusedError);
+    expect((error as OutboundRefusedError).reason).toBe("address_not_allowed");
+    expect(sent).toEqual([]);
+  });
+
+  test("nothing is sent when the hosts cannot be told after the name resolves", async () => {
+    let asked = 0;
+    const { sent, request } = sending({ "llm.corp": ["10.0.0.5"] });
+    const outbound = privateConnectionOutbound(
+      async () => (asked++ === 0 ? ["egress-proxy"] : null),
+      request,
+    );
+    await expect(
+      outbound(get("http://llm.corp:4000/v1/models")),
+    ).rejects.toBeInstanceOf(OutboundRefusedError);
+    expect(sent).toEqual([]);
+  });
+
   test("nothing is sent while the installation's hosts cannot be told", async () => {
     const { sent, request } = sending({ "llm.corp": ["10.0.0.5"] });
     const outbound = privateConnectionOutbound(own(null), request);
