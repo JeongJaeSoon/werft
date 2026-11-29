@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
+import { type WCommand, type WWord, wideLex } from "./asked-line-lexer.ts";
 import { workspaceAskPatterns } from "./workspace-ask-patterns.ts";
 import { WORKSPACE_POLICY } from "./workspace-policy.ts";
 
@@ -13,9 +14,11 @@ import { WORKSPACE_POLICY } from "./workspace-policy.ts";
  * - `keptForPerson`: the wide one. Everything passes but what the policy
  *   still keeps for a person and can be seen in the line: a part an ask rule
  *   names, a write to a secret, `.git` or engine-settings path, and a path
- *   that leaves the workspace. A line that cannot be split with certainty
- *   (a substitution, a pipe, a variable) passes unless one of those shows in
- *   its text.
+ *   that leaves the workspace. A line that does not split is read by a lexer
+ *   (`asked-line-lexer.ts`) and each command in it is judged as a split part
+ *   is. A line the lexer cannot read with certainty (an open quote, a `case`,
+ *   a function definition, an array, `((`, a line joined inside a word)
+ *   goes to a person.
  * - `askedLineRefusal`: the narrow one, for a mode where another judge (the
  *   Claude engine's auto classifier) stands behind the ask and must not be
  *   overruled. A line passes only when it splits with certainty and every
@@ -1848,8 +1851,6 @@ const QUIET_ENV =
 const PROGRAM_ENV =
   /^(GIT_PAGER|GH_PAGER|PAGER|GIT_EDITOR|GH_EDITOR|EDITOR|VISUAL|GIT_SEQUENCE_EDITOR)$/;
 const QUIET_PROGRAMS = ["", "cat", "true", ":"];
-/** A redirect before a command: `2>/dev/null`, `&>`, `<in`, not `<<` or `<(`. */
-const REDIRECT = /^(?:\d+|&)?(?:>&|<&|<>|>>?\|?|<(?![<(]))/;
 const SHELL_KEYWORDS = [
   "if",
   "then",
@@ -1869,36 +1870,12 @@ const SHELL_KEYWORDS = [
  * known to be grep goes to a person. A setting of git's or gh's environment may name a program
  * (`GIT_PAGER=sh`, `GIT_DIR=.claude`), so only those known to run nothing pass.
  */
-function wideKept(
-  words: readonly string[],
-  place: Place,
-  written?: readonly string[],
-): string | null {
-  // The command is read without what the shell takes away before it runs:
-  // a keyword that starts a compound command (`if grep -r x .; then`) and
-  // a redirect anywhere (`2>/dev/null grep`, `grep -r x dir &> /dev/null`).
-  const read: number[] = [];
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i] as string;
-    if (read.length === 0 && SHELL_KEYWORDS.includes(word)) continue;
-    // Only in a line read as text: a split one has its redirects taken out,
-    // and a quoted `'>'` is an argument.
-    const raw = written?.[i];
-    const redirect = raw === undefined ? null : REDIRECT.exec(raw);
-    if (redirect !== null) {
-      if (redirect[0] === raw) i += 1;
-      continue;
-    }
-    read.push(i);
-  }
-  if (read.length < words.length) {
-    return wideKept(
-      read.map((i) => words[i] as string),
-      place,
-      written === undefined ? undefined : read.map((i) => written[i] as string),
-    );
-  }
-  const inner = unwrapped(words, written);
+function wideKept(words: readonly string[], place: Place): string | null {
+  // The command is read without a keyword that starts a compound command
+  // (`if grep -r x .; then`).
+  const at = words.findIndex((word) => !SHELL_KEYWORDS.includes(word));
+  if (at !== 0) return at === -1 ? null : wideKept(words.slice(at), place);
+  const inner = unwrapped(words);
   if (inner === null || typeof inner === "string") return inner;
   const [head = ""] = inner.words;
   if (!namesTool(head)) return null;
@@ -2225,7 +2202,13 @@ function partKept(
         const nested =
           depth >= NESTED_SCRIPTS
             ? "a script quoted too deep to read"
-            : keptIn(word, place.root, [place.base], depth + 1);
+            : keptIn(
+                word,
+                place.root,
+                [place.base],
+                depth + 1,
+                SHELLS.includes(nameOf(name).toLowerCase()) ? "shell" : "data",
+              );
         if (nested !== null) return nested;
       }
     }
@@ -2318,6 +2301,9 @@ const MOVERS = ["cd", "pushd", "popd", "chdir"];
 const MOVER_PREFIXES = [
   "command",
   "builtin",
+  "if",
+  "while",
+  "until",
   "then",
   "do",
   "else",
@@ -2374,116 +2360,6 @@ function movedTo(
  */
 const READ_ONLY = [...READERS, "rg", "du", "stat", "test", "[", "cd"];
 
-const HEREDOC_START =
-  /^[\w./:=@+,%\- \t>|&;]*<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2(?![\w./:=@+,%-])[\w./:=@+,%\- \t>|&;]*$/;
-
-/**
- * The line without the heredoc bodies that are data. A body is taken out
- * only where the shell cannot read it otherwise: no line outside the bodies
- * holds a quote, a backslash or a comment, every `<<` starts a heredoc in
- * plain words, each body ends at its delimiter, and a body the shell expands
- * (an unquoted delimiter) holds no command substitution. Anything else is
- * read whole, bodies included.
- */
-function withoutHeredocBodies(command: string): string {
-  const kept: string[] = [];
-  const lines = command.split("\n");
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] as string;
-    kept.push(line);
-    if (!line.includes("<<")) {
-      if (/['"\\#]/.test(line)) return command;
-      continue;
-    }
-    const start = HEREDOC_START.exec(line);
-    if (start === null) return command;
-    const [, dash, quote, delimiter] = start;
-    const ends = (candidate: string) =>
-      (dash === "-" ? candidate.replace(/^\t+/, "") : candidate) === delimiter;
-    const end = lines.findIndex((candidate, at) => at > i && ends(candidate));
-    if (end === -1) return command;
-    const body = lines.slice(i + 1, end).join("\n");
-    if (quote === "" && /\$\(|`/.test(body)) return command;
-    i = end;
-  }
-  return kept.join("\n");
-}
-
-/**
- * The text without the bodies of `$(cat <<'EOF'` … `EOF` `)` the shell runs:
- * under a quoted delimiter the body is printed as written, and it ends at
- * the first line that is the delimiter alone. The text before each is read
- * as the shell does (quotes, a backslash, a comment), so a start inside a
- * comment or a single quote is left in place.
- */
-function withoutCatBodies(text: string): string {
-  const start =
-    /\$\(cat <<(['"])([A-Za-z_]\w*)\1\n(?:(?!\2\n)[^\n]*\n)*\2\n\)/g;
-  let out = "";
-  let read = 0;
-  // A `$( )` opens quotes and comments of its own, inside a double quote
-  // too; `parens` counts the `( )` it holds and `cases` the `case` whose
-  // patterns end in `)`, so only its own `)` ends it.
-  const frames: { quote: "" | "'" | '"'; parens: number; cases: number }[] = [
-    { quote: "", parens: 0, cases: 0 },
-  ];
-  // `case` and `esac` as a command's first word, not an argument.
-  const word = (name: string) =>
-    text.startsWith(name, read) &&
-    /(^|[\n;&|(])[ \t]*(?:(?:if|then|elif|else|while|until|do|time|time[ \t]+-p|!|\{)[ \t]+)*$/.test(
-      text.slice(Math.max(0, read - 80), read),
-    ) &&
-    /^$|[\s;&|)]/.test(text[read + name.length] ?? "");
-  let comment = false;
-  let escaped = false;
-  const scan = (to: number) => {
-    for (; read < to; read += 1) {
-      const char = text[read] as string;
-      const frame = frames[frames.length - 1] as (typeof frames)[number];
-      out += char;
-      if (comment) {
-        if (char === "\n") comment = false;
-      } else if (escaped) {
-        escaped = false;
-      } else if (frame.quote === "'") {
-        if (char === "'") frame.quote = "";
-      } else if (char === "\\") {
-        escaped = true;
-      } else if (char === "$" && text[read + 1] === "(") {
-        out += "(";
-        read += 1;
-        frames.push({ quote: "", parens: 0, cases: 0 });
-      } else if (frame.quote === '"') {
-        if (char === '"') frame.quote = "";
-      } else if (char === "'" || char === '"') {
-        frame.quote = char;
-      } else if (char === "#" && /^$|[\s;&|()]/.test(text[read - 1] ?? "")) {
-        comment = true;
-      } else if (char === "(") {
-        frame.parens += 1;
-      } else if (char === ")") {
-        if (frame.parens > 0) frame.parens -= 1;
-        else if (frame.cases === 0 && frames.length > 1) frames.pop();
-      } else if (word("case")) {
-        frame.cases += 1;
-      } else if (word("esac") && frame.cases > 0) {
-        frame.cases -= 1;
-      }
-    }
-  };
-  for (const match of text.matchAll(start)) {
-    const at = match.index;
-    if (at < read) continue;
-    scan(at);
-    const frame = frames[frames.length - 1] as (typeof frames)[number];
-    if (comment || escaped || frame.quote === "'") continue;
-    out += "$()";
-    read = at + match[0].length;
-  }
-  scan(text.length);
-  return out;
-}
-
 const spelledOut = (words: readonly string[]) =>
   words
     .join(" ")
@@ -2491,191 +2367,289 @@ const spelledOut = (words: readonly string[]) =>
     .split(/\s+/)
     .filter((word) => word !== "");
 
-/** The part of a word the shell does not compute, when that part alone can be judged. */
-function literalOf(word: string, written: string): string | undefined {
-  const cut = word.indexOf("$");
-  // In single quotes a dollar sign is a character of the name.
-  if (cut === -1 || /^'[^']*'$/.test(written)) return word;
+/** The shells a quoted script is given to (`eval` reads its words as one). */
+const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "eval"];
+
+/** Whether some word of a text names a tool or a command run as another user. */
+const spellsRunner = (text: string) =>
+  text.split(/[^A-Za-z0-9_]+/).some(namesRunner);
+
+/** The part of a word the line spells, when that part alone can be judged. */
+const spelledOf = (word: WWord): string | undefined => {
+  if (!word.opaque) return word.text;
+  const cut = word.text.indexOf("$");
   // Only the spelled start is judged: `.git/$name` starts under `.git`,
   // `$DIR/x` starts nowhere yet.
-  return cut === 0 ? undefined : word.slice(0, cut);
-}
+  return cut <= 0 ? undefined : word.text.slice(0, cut);
+};
 
 /**
- * What a shell reads of a line that hides a command from a split on blanks:
- * a redirect glued to a word is read as the redirect it is, a blank is put
- * before it (`run0>/dev/null ls` as `run0 >/dev/null ls`), and `$'…'` is a
- * quoted name. Quotes, `$( )` and comments are followed, so what is only
- * text stays as written. A redirect that starts a word (`2>&1`, `&>> out`)
- * is left alone. Undefined when the line reads as it is written.
+ * One command of a line the lexer read, judged as the split reading judges
+ * a part. `settings` is the whole line: a command word the line does not
+ * spell (`$X -r needle`) goes to a person when a tool or a command run as
+ * another user is named anywhere in it.
  */
-function shellReading(line: string): string | undefined {
-  let out = "";
-  /** What each open quote, `$(` (a depth) or backtick expects next. */
-  const open: ("'" | '"' | "`" | number)[] = [];
-  // A heredoc body is text, which this does not tell from commands.
-  const heredoc = /<<-?\s*['"\\]?\w/.test(line);
-  for (let i = 0; i < line.length; i += 1) {
-    const c = line[i] as string;
-    const top = open.at(-1);
-    if (top === "'") {
-      out += c;
-      if (c === "'") open.pop();
-    } else if (c === "\\") {
-      out += c + (line[i + 1] ?? "");
-      i += 1;
-    } else if (top === '"') {
-      out += c;
-      if (c === '"') open.pop();
-      else if (c === "`") open.push(c);
-      else if (c === "$" && line[i + 1] === "(") {
-        out += "(";
-        open.push(0);
-        i += 1;
+function commandKept(
+  command: WCommand,
+  place: Place,
+  depth: number,
+  line: string,
+  feeder?: WCommand,
+): string | null {
+  const words = command.words.map((word) => word.text);
+  const written = command.words.map((word) => word.written);
+  const targets = command.redirects.filter((r) => r.target !== undefined);
+  // A plain `> /dev/null` is shown to the ask rules, as the split reading
+  // shows it; a numbered one and an input are not.
+  const shown = targets.filter(
+    (r) =>
+      !(
+        (r.target as WWord).text === "/dev/null" &&
+        (r.fd || !r.write) &&
+        (r.op.startsWith("&") || !r.spaced)
+      ),
+  );
+  const tails = [
+    "",
+    ...shown.map((r) => {
+      const sign = r.op.includes(">>") ? ">>" : r.op.includes(">") ? ">" : "<";
+      return ` ${sign} ${(r.target as WWord).text}`;
+    }),
+  ];
+  if (
+    namesAsked(command.all) ||
+    namesAsked(spelledOut(words)) ||
+    tails.some((tail) => namesAsked(words, tail) || namesAsked(written, tail))
+  ) {
+    return "a part an ask rule names";
+  }
+  const lead = command.words.find(
+    (word) =>
+      !MOVER_PREFIXES.includes(word.text) && !ASSIGNMENT.test(word.text),
+  );
+  for (const redirect of targets) {
+    const spelled = spelledOf(redirect.target as WWord);
+    if (spelled === undefined || spelled === "/dev/null") continue;
+    // What a command reads on its stdin is judged as a path it is given.
+    const kept = redirect.write
+      ? writeKept(place, spelled, false)
+      : wordKept(place, spelled, !READ_ONLY.includes(nameOf(lead?.text ?? "")));
+    if (kept !== null) return kept;
+  }
+  const name = words[0];
+  if (toolOf(name ?? "") === "gh") {
+    for (const path of ghBodyFiles(words)) {
+      const located = locate(place, path);
+      if (located !== undefined && sensitive(located)) {
+        return "a path that goes to a person";
       }
-    } else if (c === "'" || c === '"') {
-      out += c;
-      open.push(c);
-    } else if (c === "`") {
-      out += c;
-      if (top === "`") open.pop();
-      else open.push(c);
-    } else if (c === "$" && line[i + 1] === "(") {
-      out += "$(";
-      open.push(0);
-      i += 1;
-    } else if (
-      c === "$" &&
-      !heredoc &&
-      (line[i + 1] === "'" || line[i + 1] === '"')
-    ) {
-      // The name is quoted; the `$` is left out.
-    } else if (c === "#" && /(^|[\s;&|(])$/.test(out)) {
-      const end = line.indexOf("\n", i);
-      out += line.slice(i, end === -1 ? undefined : end);
-      i = end === -1 ? line.length : end - 1;
-    } else if (typeof top === "number" && c === "(") {
-      open[open.length - 1] = top + 1;
-      out += c;
-    } else if (typeof top === "number" && c === ")") {
-      if (top === 0) open.pop();
-      else open[open.length - 1] = top - 1;
-      out += c;
-    } else if (c === "<" || c === ">") {
-      const word = /[^\s;&|()<>`]*&?$/.exec(out.slice(-256))?.[0] ?? "";
-      const name = word.replace(/&$/, "");
-      if (name !== "" && !/^\d+$/.test(name)) {
-        out = `${out.slice(0, out.length - word.length)}${name} ${word.slice(name.length)}`;
-      }
-      out += c;
-    } else {
-      out += c;
     }
   }
-  return out === line ? undefined : out;
-}
-
-const unquoted = (word: string) => word.replace(/['"\\]/g, "");
-
-/**
- * A line that does not split: what the policy keeps for a person is looked
- * for in its text, and what cannot be seen passes. The text is cut at the
- * separators this knows, quoted or not, so a script inside a quote is read
- * as well. A line continuation joins the words around it, so the text is
- * read with and without it.
- */
-function unsplitKept(
-  command: string,
-  root: string,
-  from: readonly string[],
-): string | null {
-  const text = withoutHeredocBodies(command);
-  const joined = text.replace(/\\\n/g, "");
-  return (
-    unsplitScan(text, root, from) ??
-    (joined === text ? null : unsplitScan(joined, root, from))
-  );
-}
-
-function unsplitScan(
-  text: string,
-  root: string,
-  from: readonly string[],
-): string | null {
-  let bases = [...from];
-  for (const piece of text.split(/&&|\|\||[;|&\n()`]/)) {
-    const pairs = piece
-      .trim()
-      .split(/\s+/)
-      .map((word) => ({ written: word, word: unquoted(word) }))
-      .filter((pair) => pair.word !== "");
-    const written = pairs.map((pair) => pair.written);
-    const words = pairs.map((pair) => pair.word);
-    if (words.length === 0) continue;
-    if (
-      namesAsked(words) ||
-      namesAsked(written) ||
-      // A brace expansion or `$IFS` spells the blanks between words.
-      namesAsked(spelledOut(words))
-    ) {
-      return "a part an ask rule names";
-    }
-    // Once the text is cut, what a printer is given in its piece is text.
-    // The redirect targets the scan below matches are read wherever they
-    // stand, inside a printed quote as well: a substitution in double
-    // quotes runs.
-    if (PRINTERS.includes(nameOf(words[0] as string))) continue;
-    const moved = movedTo(words, root, bases);
-    if (typeof moved === "string") return moved;
-    const lead = words.find(
-      (word) => !MOVER_PREFIXES.includes(word) && !ASSIGNMENT.test(word),
+  const tools = wideKept(words, place);
+  if (tools !== null) return tools;
+  const inner = unwrapped(words);
+  const read = inner !== null && typeof inner !== "string" ? inner : undefined;
+  const splitWords = read?.split ?? [];
+  if (name === undefined) return null;
+  // The command's own word must be spelled in the line.
+  const unspelled = (word?: WWord) =>
+    word !== undefined && (word.opaque || word.glob || word.brace);
+  const first = command.words.find((word) => !ASSIGNMENT.test(word.text));
+  const behind =
+    read !== undefined && splitWords.length === 0
+      ? command.words[command.words.length - read.words.length]
+      : undefined;
+  if ((unspelled(first) || unspelled(behind)) && spellsRunner(line)) {
+    return "a command the line does not spell";
+  }
+  if (
+    read !== undefined &&
+    namesTool(read.words[0] ?? "") &&
+    command.words.some((word) => word.brace)
+  ) {
+    return "a word list the line does not spell";
+  }
+  const shell = SHELLS.includes(nameOf(name).toLowerCase());
+  // A shell with no `-c` reads its script from its input. What the line
+  // itself spells there (a here-string, what `echo` or `printf` pipes in) is
+  // read as that script. A heredoc body is not read yet.
+  if (
+    shell &&
+    nameOf(name) !== "eval" &&
+    !words.slice(1).some((word) => /^-[A-Za-z]*c/.test(word))
+  ) {
+    const printer =
+      command.piped && feeder !== undefined
+        ? toolOf(feeder.words[0]?.text ?? "")
+        : "";
+    const given = feeder?.words.slice(1) ?? [];
+    const plain = given.every(
+      (word) => !word.opaque && !word.loose && !word.text.includes("\\"),
     );
-    const mayWrite = !READ_ONLY.includes(nameOf(lead ?? ""));
-    for (const pair of pairs) {
-      const literal = literalOf(pair.word, pair.written);
-      if (literal === undefined) continue;
-      for (const base of bases) {
-        const kept = wordKept({ root, base }, literal, mayWrite);
-        if (kept !== null) return kept;
+    let printed: string[] = [];
+    if (printer === "echo") {
+      if (!plain || given.some((word) => word.text.startsWith("-"))) {
+        return "a script the line does not show";
+      }
+      printed = [given.map((word) => word.text).join(" ")];
+    } else if (printer === "printf") {
+      const format = given[0]?.written ?? "";
+      if (
+        !["'%s\\n'", '"%s\\n"', "%s", "'%s'"].includes(format) ||
+        !given.slice(1).every((word) => !word.opaque && !word.loose)
+      ) {
+        return "a script the line does not show";
+      }
+      printed = [
+        given
+          .slice(1)
+          .map((word) => word.text)
+          .join("\n"),
+      ];
+    }
+    for (const text of [...printed, ...command.strings.map((w) => w.text)]) {
+      const kept =
+        depth >= NESTED_SCRIPTS
+          ? "a script quoted too deep to read"
+          : keptIn(text, place.root, [place.base], depth + 1, "shell");
+      if (kept !== null) return kept;
+    }
+  }
+  const tool = toolOf(name);
+  if (!PRINTERS.includes(tool)) {
+    const writes = policy.fs.allow.includes(tool);
+    const refs = REF_COMMANDS.includes(tool);
+    const mayWrite = !refs && !READ_ONLY.includes(tool);
+    const pathed = !refs && (writes || READERS.includes(tool));
+    let options = refs;
+    let message = false;
+    for (const [index, item] of command.words.entries()) {
+      if (index === 0) continue;
+      const word = item.text;
+      if (word === "--") options = false;
+      if (options) {
+        const text =
+          message || MESSAGE_FLAGS.some((flag) => word.startsWith(`${flag}=`));
+        message = !message && MESSAGE_FLAGS.includes(word);
+        if (text) continue;
+      }
+      const spelled = spelledOf(item);
+      if (spelled !== undefined) {
+        if (writes && !word.startsWith("-")) {
+          const kept = writeKept(place, spelled, false);
+          if (kept !== null) return kept;
+        } else if (pathed) {
+          if (
+            pathsIn(spelled).some(
+              (path) => path !== "" && locate(place, path) === undefined,
+            )
+          ) {
+            return "a path outside the workspace";
+          }
+        } else {
+          const kept = wordKept(place, spelled, mayWrite);
+          if (kept !== null) return kept;
+        }
+      }
+      if (
+        !writes &&
+        !pathed &&
+        !refs &&
+        /\s/.test(word) &&
+        !splitWords.includes(word)
+      ) {
+        const nested =
+          depth >= NESTED_SCRIPTS
+            ? "a script quoted too deep to read"
+            : keptIn(
+                word,
+                place.root,
+                [place.base],
+                depth + 1,
+                shell ? "shell" : "data",
+              );
+        if (nested !== null) return nested;
       }
     }
+  }
+  if (read !== undefined && read.words.join("\0") !== words.join("\0")) {
+    const moved = movedTo([...read.settings, ...read.words], place.root, [
+      place.base,
+    ]);
+    if (typeof moved === "string") return moved;
+    if (splitWords.length === 0) {
+      return commandKept(
+        {
+          ...command,
+          words: command.words.slice(command.words.length - read.words.length),
+          redirects: [],
+          all: read.words,
+        },
+        place,
+        depth,
+        line,
+      );
+    }
+    return partKept(
+      { words: read.words, written: read.written ?? read.words },
+      place,
+      false,
+      depth,
+    );
+  }
+  return null;
+}
+
+/**
+ * A line the split reading refuses, read by the lexer instead: every command
+ * it holds is judged as a split part is, and a line it cannot read with
+ * certainty goes to a person. A quoted text that is no script (a program for
+ * awk, python, jq) is looked through word by word instead.
+ */
+function lexedKept(
+  line: string,
+  root: string,
+  from: readonly string[],
+  depth: number,
+  nested?: "shell" | "data",
+): string | null {
+  const { commands, unsure } = wideLex(line);
+  let bases = [...from];
+  let feeder: WCommand | undefined;
+  for (const command of commands) {
+    const moved = movedTo(
+      command.words.map((word) => word.text),
+      root,
+      bases,
+    );
+    if (typeof moved === "string") return moved;
+    for (const base of bases) {
+      const kept = commandKept(command, { root, base }, depth, line, feeder);
+      if (kept !== null) return kept;
+    }
+    feeder = command;
     if (moved !== undefined) {
       const next = placesAfter(bases, moved);
       if (typeof next === "string") return next;
       bases = next;
     }
   }
-  // git, gh and grep are looked for outside the bodies `$(cat <<'EOF' …)`
-  // gives as text: a pull request's body may show a command it does not run.
-  // A redirect's `&` and `|` (`2>&1`, `&>`, `>|`) do not end a command.
-  for (const piece of withoutCatBodies(text).split(
-    /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/,
-  )) {
-    const written = piece
-      .trim()
-      .split(/\s+/)
-      .filter((word) => unquoted(word) !== "");
-    const words = written.map(unquoted);
+  // What was read before the line stopped is judged first: its reason says more.
+  if (unsure === undefined) return null;
+  if (nested !== "data")
+    return `a line that does not split with certainty: ${unsure}`;
+  const pieces = line
+    .split(/[\s;&|()`]+/)
+    .map((word) => word.replace(/['"\\]/g, ""))
+    .filter((word) => word !== "");
+  if (namesAsked(pieces)) return "a part an ask rule names";
+  for (const piece of pieces) {
     for (const base of bases) {
-      const kept = wideKept(words, { root, base }, written);
+      const kept = wordKept({ root, base }, piece, true);
       if (kept !== null) return kept;
     }
   }
-  // Every base the line may have reached is tried for a redirect's target.
-  for (const [, quoted] of text.matchAll(
-    />>?\|?[ \t]*((?:"[^"]*"|'[^']*'|[^\s;&|<>()'"])+)/g,
-  )) {
-    const target = literalOf(
-      (quoted as string).replace(/['"\\]/g, ""),
-      quoted as string,
-    );
-    if (target === undefined || target === "/dev/null") continue;
-    for (const base of bases) {
-      const kept = writeKept({ root, base }, target, false);
-      if (kept !== null) return kept;
-    }
-  }
-  return null;
+  return spellsRunner(line) ? "a quoted text the line does not read" : null;
 }
 
 /** The wide reading of a line whose shell may stand in any of `from`. */
@@ -2684,22 +2658,11 @@ function keptIn(
   root: string,
   from: readonly string[],
   depth: number,
+  nested?: "shell" | "data",
 ): string | null {
   const parts = partsOf(command);
   if (typeof parts === "string") {
-    const kept = unsplitKept(command, root, from);
-    if (kept !== null) return kept;
-    // The line as the shell reads it (a glued redirect, a `$'…'` name, a
-    // line continuation) is judged by the whole reading, and may split.
-    for (const source of new Set([command, command.replace(/\\\n/g, "")])) {
-      const shell =
-        shellReading(source) ?? (source === command ? undefined : source);
-      if (shell !== undefined && shellReading(shell) === undefined) {
-        const read = keptIn(shell, root, from, depth);
-        if (read !== null) return read;
-      }
-    }
-    return null;
+    return lexedKept(command, root, from, depth, nested);
   }
   let bases = [...from];
   for (const part of parts) {

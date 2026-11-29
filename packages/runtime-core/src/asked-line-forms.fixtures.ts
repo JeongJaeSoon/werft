@@ -1254,9 +1254,9 @@ export const LINES: Row[] = [
   ["codex-10", "pair", "$'grep' -r needle .", null, "k", "k"],
   ["codex-10", "pair", "grep $'-r' needle .", null, "k", "k"],
   ["codex-10", "pair", "grep -r needle $'.'", null, "k", "k"],
-  ["codex-10", "pair", "grep -r 'two words' || true", null, "k", "p"],
+  ["codex-10", "pair", "grep -r 'two words' || true", null, "k", "k"],
   ["codex-10", "plain", "grep -r 'two words'", null, "k", "k"],
-  ["codex-10", "pair", "grep -r -e 'two words' || true", null, "k", "p"],
+  ["codex-10", "pair", "grep -r -e 'two words' || true", null, "k", "k"],
   ["codex-10", "plain", "grep -r -e 'two words'", null, "k", "k"],
   ["codex-10", "pair", "grep -r needle 2>&1", null, "k", "k"],
   ["codex-10", "plain", "grep -r needle", null, "k", "k"],
@@ -1277,7 +1277,7 @@ export const LINES: Row[] = [
     "(\n  printf '%s\\n' start\n  cat <<'TEXT'\n$(cat <<'true'\nTEXT\n  grep -r needle .\ntrue\n)",
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "codex-10",
@@ -1305,7 +1305,7 @@ export const LINES: Row[] = [
     "k",
     "k",
   ],
-  ["codex-10", "pair", "echo \\\\>| grep -r needle .", null, "k", "k"],
+  ["codex-10", "pair", "echo \\\\>| grep -r needle .", null, "k", "p"],
   ["codex-10", "plain", "echo x | grep -r needle .", null, "k", "k"],
   ["codex-10", "pair", "echo 'a;b' | grep -r needle .", null, "k", "k"],
   ["codex-10", "pair", "grep -r needle . |& cat", null, "k", "k"],
@@ -1351,7 +1351,7 @@ export const LINES: Row[] = [
   ["glued-2654", "plain", "wc -l ../x", null, "k", "k"],
   ["glued-2654", "pair", "wc</dev/null -l ../x", null, "k", "k"],
   ["glued-2654", "pair", "wc&>/dev/null -l ../x", null, "k", "k"],
-  ["comments-2440-2452", "pair", "echo foo\\ #bar; $'cd' -", null, "k", "p"],
+  ["comments-2440-2452", "pair", "echo foo\\ #bar; $'cd' -", null, "k", "k"],
   ["comments-2440-2452", "plain", "echo foo\\ #bar; cd -", null, "k", "k"],
   [
     "comments-2440-2452",
@@ -1359,7 +1359,7 @@ export const LINES: Row[] = [
     'echo "$(case x in x) egrep>notes/out -r x;; esac)"',
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "comments-2440-2452",
@@ -1369,11 +1369,11 @@ export const LINES: Row[] = [
     "k",
     "k",
   ],
-  ["comments-2440-2452", "pair", "cat <<<word; $'cd' -", null, "k", "p"],
+  ["comments-2440-2452", "pair", "cat <<<word; $'cd' -", null, "k", "k"],
   ["comments-2440-2452", "plain", "cat <<<word; cd -", null, "k", "k"],
-  ["comments-2440-2452", "pair", "echo \"<<EOF\"; $'cd' -", null, "k", "p"],
+  ["comments-2440-2452", "pair", "echo \"<<EOF\"; $'cd' -", null, "k", "k"],
   ["comments-2440-2452", "plain", 'echo "<<EOF"; cd -', null, "k", "k"],
-  ["comments-2440-2452", "pair", "ls # <<EOF\n$'cd' -", null, "k", "p"],
+  ["comments-2440-2452", "pair", "ls # <<EOF\n$'cd' -", null, "k", "k"],
   ["comments-2440-2452", "plain", "ls # <<EOF\ncd -", null, "k", "k"],
   ["comments-2440-2452", "pair", "echo \"<<\"; $'cd' -", null, "k", "k"],
   ["comments-2440-2452", "plain", 'echo "<<"; cd -', null, "k", "k"],
@@ -1383,7 +1383,7 @@ export const LINES: Row[] = [
     "git>(printf '%s' ')') -c core.pager=sh log",
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "comments-2440-2452",
@@ -1393,7 +1393,7 @@ export const LINES: Row[] = [
     "k",
     "p",
   ],
-  ["comments-2440-2452", "pair", "$'\\x63d' -", null, "k", "p"],
+  ["comments-2440-2452", "pair", "$'\\x63d' -", null, "k", "k"],
   ["comments-2440-2452", "plain", "cd -", null, "k", "k"],
   [
     "comments-2440-2452",
@@ -1401,7 +1401,7 @@ export const LINES: Row[] = [
     "cat>/dev/null /dev/null | cat",
     null,
     "k",
-    "p",
+    "k",
   ],
   ["comments-2440-2452", "plain", "cat /dev/null", null, "k", "k"],
   [
@@ -1410,16 +1410,16 @@ export const LINES: Row[] = [
     "echo 'first line; c\\\nd -' | cat",
     null,
     "p",
-    "k",
+    "p",
   ],
-  ["comments-2440-2452", "more", "(git status)# docs; $'cd' -", null, "k", "k"],
+  ["comments-2440-2452", "more", "(git status)# docs; $'cd' -", null, "k", "p"],
   [
     "comments-2440-2452",
     "more",
     "cat <<'EOF' | awk '{print}'\ncd>out sample\nEOF",
     null,
     "k",
-    "k",
+    "p",
   ],
   [
     "comments-2440-2452",
@@ -1427,7 +1427,7 @@ export const LINES: Row[] = [
     "printf '%s\\n' $((cd>out ? 1 : 0))",
     null,
     "k",
-    "k",
+    "p",
   ],
   [
     "comments-2440-2452",
@@ -1443,7 +1443,7 @@ export const LINES: Row[] = [
     "printf '%s\\n' ${value:-literal; cd>out sample}",
     null,
     "k",
-    "k",
+    "p",
   ],
   [
     "comments-2440-2452",
@@ -1451,9 +1451,9 @@ export const LINES: Row[] = [
     "printf '%s\\n' $'it\\'s; cd>out sample'",
     null,
     "k",
-    "k",
+    "p",
   ],
-  ["comments-2440-2452", "more", "echo x # example; c\\\nd -", null, "k", "k"],
+  ["comments-2440-2452", "more", "echo x # example; c\\\nd -", null, "k", "p"],
   ["comments-2440-2452", "more", "rm>/dev/null -rf notes", null, "k", "k"],
   [
     "comments-2440-2452",
@@ -1461,7 +1461,7 @@ export const LINES: Row[] = [
     "cd 'a'; cd 'b'; cd c>d | cat",
     null,
     "k",
-    "k",
+    "p",
   ],
   [
     "comments-2440-2452",
@@ -1469,7 +1469,7 @@ export const LINES: Row[] = [
     "cd>/dev/null sub; echo hi>out | cat",
     null,
     "k",
-    "k",
+    "p",
   ],
 ];
 
@@ -1940,30 +1940,46 @@ export const PAIRS: Record<string, [string, string][]> = {
     ["$'\\x63d' -", "cd -"],
     ["cat>/dev/null /dev/null | cat", "cat /dev/null"],
   ],
+  "pipe-quoted-target-2683": [
+    // A quoted target with a blank, after a pipe.
+    [
+      'cat notes/sample.txt | egrep -r>"a b" x',
+      "cat notes/sample.txt | egrep -r x",
+    ],
+    [
+      'cat notes/sample.txt | egrep >"a b" -r x',
+      "cat notes/sample.txt | egrep -r x",
+    ],
+    [
+      'cat notes/sample.txt | egrep -r x>"a b"',
+      "cat notes/sample.txt | egrep -r x",
+    ],
+    [
+      'cat notes/sample.txt | egrep -r >"a b" x',
+      "cat notes/sample.txt | egrep -r x",
+    ],
+    [
+      'cat notes/sample.txt | git>"a b" -c core.pager=sh log',
+      "cat notes/sample.txt | git -c core.pager=sh log",
+    ],
+    [
+      'cat notes/sample.txt | git >"a b" -c core.pager=sh log',
+      "cat notes/sample.txt | git -c core.pager=sh log",
+    ],
+  ],
 };
 
 /** Pairs whose line passes though the plain line goes to a person, by set. The reading that replaces the text fallback empties each list. */
 export const KNOWN_PAIR_VIOLATIONS: Record<string, string[]> = {
   "vl-2426": [],
   "vl-2429": [],
-  "codex-10": [
-    "(\n  printf '%s\\n' start\n  cat <<'TEXT'\n$(cat <<'true'\nTEXT\n  grep -r needle .\ntrue\n)",
-    "grep -r 'two words' || true",
-    "grep -r -e 'two words' || true",
-  ],
+  "codex-10": [],
   "glued-2654": [],
-  "comments-2440-2452": [
-    "$'\\x63d' -",
-    "cat <<<word; $'cd' -",
-    "cat>/dev/null /dev/null | cat",
-    'echo "$(case x in x) egrep>notes/out -r x;; esac)"',
-    "echo \"<<EOF\"; $'cd' -",
-    "echo foo\\ #bar; $'cd' -",
-    "ls # <<EOF\n$'cd' -",
-  ],
+  "comments-2440-2452": [],
+  "pipe-quoted-target-2683": [],
 };
 
-/** Pairs whose plain line does not mean the same (a glued `>(…)` is the first argument, `ionice -c` takes `egrep` as its class, `env -S` splits and runs nothing after `;`, another editor is run): not read as pairs, kept as rows of LINES. */
+/** Pairs whose plain line does not mean the same (a `>(…)` glued to a word joins it into one name, `ionice -c` takes `egrep` as its class, `env -S'…'` splits on blanks and passes a `;` inside as a word, another editor is run): not read as pairs, kept as rows of LINES. `env -S'grep -rn x packages' ; touch y` is the same command as its plain line, which passes as well. */
 export const NOT_SAME: string[] = [
   "echo \\\\>| grep -r needle .",
   "env -S'git log; rm -rf x'",
@@ -1987,25 +2003,7 @@ export const ALLOWED_LESS: string[] = [
 
 /** [line, plain line]: the line goes to a person, the plain line does not. A text read as a command, or a form read as the spaced one on purpose. A change in either verdict shows. */
 export const MORE_BLOCKED: [string, string][] = [
-  ["echo 'first line; c\\\nd -' | cat", "echo 'first line; x' | cat"],
-  ["(git status)# docs; $'cd' -", "(git status)"],
-  [
-    "cat <<'EOF' | awk '{print}'\ncd>out sample\nEOF",
-    "cat <<'EOF' | awk '{print}'\nx\nEOF",
-  ],
-  ["printf '%s\\n' $((cd>out ? 1 : 0))", "printf '%s\\n' $((1 ? 1 : 0))"],
-  [
-    "printf '%s\\n' ${value:-literal; cd>out sample}",
-    "printf '%s\\n' ${value:-literal; x}",
-  ],
-  [
-    "printf '%s\\n' $'it\\'s; cd>out sample'",
-    "printf '%s\\n' \"it's; cd>out sample\"",
-  ],
-  ["echo x # example; c\\\nd -", "echo x # example; x"],
   ["rm>/dev/null -rf notes", "rm -rf notes"],
-  ["cd 'a'; cd 'b'; cd c>d | cat", "cd 'a'; cd 'b'; cd c | cat"],
-  ["cd>/dev/null sub; echo hi>out | cat", "cd sub; echo hi | cat"],
 ];
 
 /** The plain lines the forms are put on, with the wide verdict they have now. */

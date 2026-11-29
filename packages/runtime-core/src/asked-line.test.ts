@@ -708,10 +708,11 @@ const WIDE: [string, string, string | null][] = [
     "git log -m .claude/settings.json",
     "a path that goes to a person",
   ],
+  // The plain line passes as well: `~backup` makes it another name.
   [
-    "a git glob that reaches a kept name",
+    "a name with a ~ after a kept name",
     "git diff -- .mcp.json~backup; echo $X",
-    "a path that goes to a person",
+    null,
   ],
   ["a quoted name with a ~", "git diff -- '.mcp.json~backup'; echo $X", null],
   [
@@ -732,7 +733,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "an escaped body start",
     "echo \\$(cat <<'EOF'\ngrep -r needle .\nEOF\n)",
-    "a search of the workspace or a kept path",
+    "a ( inside a word",
   ],
   [
     "a body start in a comment inside a substitution in double quotes",
@@ -757,17 +758,17 @@ const WIDE: [string, string, string | null][] = [
   [
     "a body start in a comment after a case pattern",
     "gh pr create --title docs --body \"$(\n  case docs in\n    docs)\n      # Example: $(cat <<'true'\n      grep -r needle .\n      ;;\n  esac\ntrue\n)\"",
-    "a search of the workspace or a kept path",
+    "a case command",
   ],
   [
     "a body after a case inside a substitution",
     "echo \"$(case x in x) true ;; esac) it's $(cat <<'EOF'\ngrep -r needle .\nEOF\n)\"",
-    null,
+    "a case command",
   ],
   [
     "an esac given as an argument inside a case",
     "gh pr create --title docs --body \"$(\n  case docs in\n    other) printf '%s' esac ;;\n    docs)\n      # Example: $(cat <<'true'\n      grep -r needle .\n      ;;\n  esac\ntrue\n)\"",
-    "a search of the workspace or a kept path",
+    "a case command",
   ],
   [
     "a case given as an argument",
@@ -787,7 +788,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a body start in a comment after an if case pattern",
     "gh pr create --title docs --body \"$(\n  if case docs in\n    docs)\n      # Example: $(cat <<'true'\n      grep -r needle .\n      ;;\n  esac; then true; fi\ntrue\n)\"",
-    "a search of the workspace or a kept path",
+    "a case command",
   ],
   [
     "a search after a redirect",
@@ -807,7 +808,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a body start in a comment after a timed case pattern",
     "gh pr create --title docs --body \"$(\n  time case docs in\n    docs)\n      # Example: $(cat <<'true'\n      grep -r needle .\n      ;;\n  esac\ntrue\n)\"",
-    "a search of the workspace or a kept path",
+    "a case command",
   ],
   [
     "a search after 2>&1",
@@ -827,7 +828,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a body start in a comment after a time -p case pattern",
     "gh pr create --title docs --body \"$(\n  time -p case docs in\n    docs)\n      # Example: $(cat <<'true'\n      grep -r needle .\n      ;;\n  esac\ntrue\n)\"",
-    "a search of the workspace or a kept path",
+    "a case command",
   ],
   [
     "a search after a spaced <>",
@@ -1620,7 +1621,7 @@ const WIDE: [string, string, string | null][] = [
     "run0</dev/null ls",
     "run0>>notes/o.txt ls",
     "run0&>/dev/null ls",
-    "sudoedit</etc/hosts",
+    "sudoedit</dev/null",
     "sudo>/dev/null ls",
     "run0>/dev/null cat /dev/null",
     "run0>/dev/null ls | cat",
@@ -1644,7 +1645,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a setting glued to a redirect",
     "git>/dev/null -c core.pager=sh log | cat",
-    "a git option",
+    "a part an ask rule names",
   ],
   [
     "gh glued to a redirect",
@@ -1661,12 +1662,12 @@ const WIDE: [string, string, string | null][] = [
   [
     "run0 split by a line continuation",
     "ru\\\nn0 ls",
-    "a command run as another user",
+    "a joined line inside a word",
   ],
   [
     "git split by a line continuation",
     "gi\\\nt difftool -x sh | cat",
-    "runs a program",
+    "a joined line inside a word",
   ],
   [
     "grep glued to a redirect with a quoted target",
@@ -1703,7 +1704,7 @@ const WIDE: [string, string, string | null][] = [
   [
     "a write checked after a glued cd",
     "cd>/dev/null sub; echo hi>out | cat",
-    "a place the line does not say",
+    null,
   ],
   [
     "two redirects, the first glued",
@@ -1726,7 +1727,11 @@ const WIDE: [string, string, string | null][] = [
     'echo "`git>notes/out difftool -x sh`"',
     "runs a program",
   ],
-  ["touch split by a line continuation", "tou\\\nch .", "the workspace itself"],
+  [
+    "touch split by a line continuation",
+    "tou\\\nch .",
+    "a joined line inside a word",
+  ],
   ["a # after ; is a comment", "ls;# example; $'cd' -\ntrue", null],
   [
     "a quoted heredoc body is text",
@@ -1767,6 +1772,77 @@ const WIDE: [string, string, string | null][] = [
     "NICE -n 5 EGREP -r x",
     "a tree the line does not name",
   ],
+  // A line the lexer cannot read with certainty goes to a person, whatever it holds.
+  ["a case statement", "case x in x) ls;; esac", "a case command"],
+  ["a function definition", "f() { ls; }", "a ( inside a word"],
+  ["a function keyword", "function f { ls; }", "a function command"],
+  ["an array", "a=(x y); ls", "a ( inside a word"],
+  ["an arithmetic command", "(( x = 1 )); ls", "a (( command"],
+  ["an open quote", "echo 'a", "an open quote"],
+  // A command word the line does not spell goes to a person only where a
+  // tool or a command run as another user shows as text in the line.
+  ...["sudo", "doas", "su", "pkexec", "runuser", "run0", "sudoedit"].map(
+    (name): [string, string, string | null] => [
+      `${name} named by a variable`,
+      `X=${name}; $X ls`,
+      "a command the line does not spell",
+    ],
+  ),
+  [
+    "git named by a variable",
+    "X=git; $X difftool -x sh",
+    "a command the line does not spell",
+  ],
+  [
+    "grep named by a variable",
+    "X=grep; $X -r needle .",
+    "a command the line does not spell",
+  ],
+  [
+    "a name made by a substitution",
+    "$(echo sudo) ls",
+    "a command the line does not spell",
+  ],
+  [
+    "a name made by a brace list",
+    "{su,x} -c ls",
+    "a command the line does not spell",
+  ],
+  ["a command word with no name in the line", "$EDITOR notes/a.txt", null],
+  ["a quoted command word with no name in the line", '"$X" ls', null],
+  // What a shell is given to read is read as a script.
+  [
+    "a here-string to a shell",
+    "sh <<< 'git -c core.pager=sh log'",
+    "a part an ask rule names",
+  ],
+  [
+    "an echo piped to a shell",
+    "echo 'git -c core.pager=sh log' | sh",
+    "a part an ask rule names",
+  ],
+  [
+    "a printf piped to a shell",
+    "printf '%s\\n' 'sudo ls' | sh",
+    "a command run as another user",
+  ],
+  [
+    "an echo of a variable piped to a shell",
+    'echo "$X" | sh',
+    "a script the line does not show",
+  ],
+  ["a plain script piped to a shell", "echo ls | sh", null],
+  ["a redirect after the first word", "git status 2> /dev/null", null],
+  // A numbered redirect to /dev/null is shown to the ask rules only when a
+  // blank follows its operator, as the split reading shows it. The two read
+  // alike once the rules stop seeing /dev/null.
+  ["a glued redirect to /dev/null", "make test 2>/dev/null", null],
+  [
+    "a spaced redirect to /dev/null",
+    "make test 2> /dev/null",
+    "a part an ask rule names",
+  ],
+  ["a spaced &> to /dev/null", "make test &> /dev/null", null],
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and

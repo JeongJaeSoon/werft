@@ -361,6 +361,21 @@ const FORMS: Form[] = [
     name: "echo 'line' | sh",
     on: (line) => (noQuoting(line) ? `echo '${line}' | sh` : null),
   },
+  // A here-string after the name, a quoted target with a blank, a command
+  // substitution in the body of an unquoted heredoc.
+  glued("name<<<x", "<<<x"),
+  {
+    name: 'name >"a b"',
+    on: (line) =>
+      plainFirst(line)
+        ? onFirst(line, (n, rest) => `${n} >"a b" ${rest}`.trim())
+        : null,
+  },
+  {
+    name: "cat <<EOF $(line) EOF",
+    on: (line) =>
+      noQuoting(line) && isSimple(line) ? `cat <<EOF\n$(${line})\nEOF` : null,
+  },
 ];
 
 /** Forms that run the line in a child shell or a pipeline: a `cd` there does not move the shell the line was typed in. */
@@ -377,10 +392,12 @@ const CHILD = new Set([
   "bash -s <<EOF line",
   "sh <<< 'line'",
   "echo 'line' | sh",
+  "cat <<EOF $(line) EOF",
 ]);
 /** Forms that change what a shell reads on its standard input. */
 const STDIN = new Set([
   "name</dev/null",
+  "name<<<x",
   "bash <<'EOF' line",
   "bash -s <<EOF line",
   "sh <<< 'line'",
@@ -398,9 +415,9 @@ const applied = (form: Form, base: string): string | null => {
 };
 
 describe("a form put on a line", () => {
-  test("there are 47 forms", () => {
-    expect(FORMS).toHaveLength(47);
-    expect(new Set(FORMS.map((form) => form.name)).size).toBe(47);
+  test("there are 50 forms", () => {
+    expect(FORMS).toHaveLength(50);
+    expect(new Set(FORMS.map((form) => form.name)).size).toBe(50);
   });
 
   test("it never reads as less than the plain line, but for the known violations", () => {
