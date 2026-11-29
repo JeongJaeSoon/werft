@@ -378,16 +378,18 @@ describe("an input to a Slack session: the order of its refusals", () => {
     expect(await append(s, sessionId)).toEqual({
       outcome: "emergency_stopped",
     });
+    expect(await stored(sessionId)).toEqual(untouched);
     await turnOn(s);
     const set = (values: Partial<typeof sessions.$inferInsert>) =>
       db.update(sessions).set(values).where(eq(sessions.id, sessionId));
     await set({ checkpointPendingReason: "a reason no build knows" });
+    const held = await stored(sessionId);
     expect(await append(s, sessionId)).toEqual({
       outcome: "checkpoint_unavailable",
       reason: "a reason no build knows",
     });
+    expect(await stored(sessionId)).toEqual(held);
     await set({ checkpointPendingReason: null });
-    expect(await stored(sessionId)).toEqual(untouched);
 
     await stopChannel(s);
     await set({ admissionState: "paused" });

@@ -105,25 +105,32 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
     ]);
 
   /**
-   * Resolves once every one of `writes` waits on a lock `pid` holds; one
-   * that ended first never waited, and is said at once.
+   * Resolves once all of `writes` wait together on a lock `pid` holds. A
+   * write that ended before they did is said at once.
    */
   async function waiting(pid: number, writes: { settled(): boolean }[]) {
-    const count = writes.length;
+    const ended = () => {
+      if (writes.some((write) => write.settled())) {
+        throw new Error(
+          `a write ended before all ${writes.length} waited on ${pid} together`,
+        );
+      }
+    };
     const until = Date.now() + 10_000;
     while (Date.now() < until) {
-      if (writes.some((write) => write.settled())) {
-        throw new Error(`a write ended before it waited on ${pid}`);
-      }
+      ended();
       const [row] = rowsOf<{ n: number }>(
         await db.execute(sql`
           SELECT count(*)::int AS n FROM pg_stat_activity
           WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`),
       );
-      if (row?.n === count) return;
+      ended();
+      if (row?.n === writes.length) return;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    throw new Error(`${count} backends never waited on ${pid}`);
+    throw new Error(
+      `${writes.length} backends never waited on ${pid} together`,
+    );
   }
 
   const judged = (s: SlackAcceptanceStage) => ({
