@@ -95,7 +95,11 @@ function gatewayWith(
 
 function claimWith(
   result: ClaimResult,
-  capabilities?: { workspace_mcp: true; workspace_mcp_wide?: true },
+  capabilities?: {
+    workspace_mcp: true;
+    workspace_mcp_wide?: true;
+    werft_mcp?: true;
+  },
 ): { claim: Promise<unknown>; asked: ClaimInput[] } {
   const asked: ClaimInput[] = [];
   const gateway = gatewayWith({
@@ -204,11 +208,14 @@ describe("workspace MCP servers in the claim", () => {
     );
     const { claim, asked } = claimWith(
       { outcome: "claimed", binding: { ...binding, workspaceMcp: many } },
-      { workspace_mcp: true, workspace_mcp_wide: true },
+      { workspace_mcp: true, workspace_mcp_wide: true, werft_mcp: true },
     );
     const response = (await claim) as Claimed;
     expect(asked[0]?.workspaceMcpWide).toBe(true);
-    expect(response.runtime_config.mcp_servers).toHaveLength(many.length + 1);
+    // With `github` and `werft`: more than an older worker's 10.
+    expect(
+      response.runtime_config.mcp_servers?.map((server) => server.name),
+    ).toEqual([...many.map((server) => server.name), "github", "werft"]);
     expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
   });
 

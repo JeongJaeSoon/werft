@@ -143,7 +143,7 @@ export const workerCapabilitiesSchema = z
     /**
      * With `workspace_mcp`: `runtime_config.mcp_servers` may hold up to
      * `2 + SESSION_WORKSPACE_MCP_SERVERS_MAX` entries. A worker without it is
-     * never claimed a session of more than AGENT_WORKSPACE_MCP_SERVERS_MAX
+     * never handed a claim of more than AGENT_WORKSPACE_MCP_SERVERS_MAX
      * workspace servers.
      */
     workspace_mcp_wide: z.literal(true).optional(),

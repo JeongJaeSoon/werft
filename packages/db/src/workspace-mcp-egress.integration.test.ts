@@ -375,6 +375,20 @@ integration("workspace MCP servers in the claim and the egress", () => {
         expect(replayed.result.outcome).toBe("replayed");
       }, 60_000);
 
+      test("the count is what the claim holds: a server the release denies whole leaves it to either worker", async () => {
+        const { sessionId } = await setup({
+          more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 1,
+          mcpDeny: ["mcp__more0__*"],
+        });
+        const claimed = await claim(sessionId);
+        expect(claimed.result.outcome).toBe("claimed");
+        if (claimed.result.outcome === "claimed") {
+          expect(claimed.result.binding.workspaceMcp).toHaveLength(
+            AGENT_WORKSPACE_MCP_SERVERS_MAX,
+          );
+        }
+      }, 60_000);
+
       test("a session with as many as the API saves is claimed by either worker", async () => {
         for (const workspaceMcpWide of [false, true]) {
           const { sessionId } = await setup({
