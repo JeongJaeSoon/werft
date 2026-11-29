@@ -209,8 +209,8 @@ export function stoppedWorkHandling(post: {
   // enqueued, so the thread's is still unsaid once the channel is on again.
   if (post.fromBot || post.emergencyStopHolds) return "nothing";
   if (!post.called) return "tell_thread";
-  // Only work a person stopped comes back by a mention: a pause is lifted
-  // where it says, and work still stopping has nothing to resume yet.
+  // Only stopped work comes back by a mention: a pause is lifted where its
+  // line says, and work still stopping has nothing to resume yet.
   return post.admission === "stopped" ? "resume" : "tell_alone";
 }
 
@@ -246,13 +246,20 @@ function slackTsBefore(a: string, b: string): boolean {
 /**
  * A turn's text with the replies a stop left unheard under it, by the unasked
  * turn's rule (U1): for reference only, in a data block, oldest first, as many
- * as the message holds. `kept`: how many went in.
+ * as the message holds, each under who wrote it and when (its Slack ts, in
+ * UTC), so whoever reads the turn can tell when a reply was written. `kept`:
+ * how many went in.
  */
 export function withHeldReplies(
   message: string,
-  held: readonly { ts: string; body: string }[],
+  held: readonly { ts: string; body: string; slackUserId: string }[],
 ): { text: string; kept: number } {
-  let posts = held;
+  let posts = held.map((post) => ({
+    ts: post.ts,
+    body: `<@${post.slackUserId}> at ${new Date(Number(post.ts) * 1000)
+      .toISOString()
+      .slice(0, 19)}Z: ${post.body}`,
+  }));
   while (posts.length > 0) {
     const fitted = unaskedTurnText(
       { ts: "", body: message },
@@ -1816,7 +1823,8 @@ export function createSlackSessionHandler(
      * alone, each time, unless the work is stopped and they may control it:
      * then the call resumes it (`resume`) and goes on to ask for its turn.
      * Nothing is enqueued for a bot, while an emergency stop holds, or for a
-     * mention Slack deleted. True when the post ends here.
+     * post with a delete mark. Judged by the session's state now, not when
+     * the post was written. True when the post ends here.
      */
     const stoppedWorkEnds = async (
       caller: Caller,
@@ -1845,19 +1853,23 @@ export function createSlackSessionHandler(
             emergencyStopHolds: stopped.emergencyStopHolds,
           });
       if (handling === "nothing") return true;
-      if (handling === "resume" && resume) {
-        // A mention deleted before it was looked at resumes nothing, as its
-        // turn would be refused: nothing is said of it.
-        const deleted = await deps.boundReplies.deletedPosts(
-          {
-            workspaceId: agent.workspaceId,
-            teamId: claim.teamId,
-            channelId: event.channel,
-          },
-          [event.ts],
-        );
-        if (deleted.length > 0) return true;
-        if (await resumeStopped(caller, sessionId, stopped)) return false;
+      // A post deleted before it was looked at resumes nothing and has no
+      // line enqueued, as its turn would be refused in silence.
+      const deleted = await deps.boundReplies.deletedPosts(
+        {
+          workspaceId: agent.workspaceId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+        },
+        [event.ts],
+      );
+      if (deleted.length > 0) return true;
+      if (
+        handling === "resume" &&
+        resume &&
+        (await resumeStopped(caller, sessionId, stopped))
+      ) {
+        return false;
       }
       const line = {
         workspaceId: agent.workspaceId,
@@ -1886,26 +1898,33 @@ export function createSlackSessionHandler(
           ? "stopped"
           : "paused",
       );
-      await deps.notices.recordInThread({
-        ...line,
-        sessionId,
-        sessionLinkId: link.id,
-        onceKey,
-        readerSlackUserId: event.user,
-      });
       // Where the replies this stop leaves unheard begin: the earliest of
-      // the posts this one goes with, or itself. A reply looked at after a
-      // later one moves the mark back.
-      await deps.boundReplies.holdFrom({
-        sessionId,
-        dedupeKey: slackThreadNoticeDedupeKey(onceKey),
-        ts: (batch?.posts ?? [])
+      // the posts this one goes with, or itself.
+      const held = {
+        fromTs: (batch?.posts ?? [])
           .map((post) => post.ts)
           .reduce(
             (first, ts) => (slackTsBefore(ts, first) ? ts : first),
             event.ts,
           ),
         turns: stopped.turns,
+      };
+      // The line's row is written with its mark. A line said already keeps
+      // its row: the mark is moved back for a reply looked at after a later
+      // one, and written again when it is of an earlier turn.
+      await deps.notices.recordInThread({
+        ...line,
+        sessionId,
+        sessionLinkId: link.id,
+        onceKey,
+        readerSlackUserId: event.user,
+        held,
+      });
+      await deps.boundReplies.holdFrom({
+        sessionId,
+        dedupeKey: slackThreadNoticeDedupeKey(onceKey),
+        ts: held.fromTs,
+        turns: held.turns,
       });
       return true;
     };
@@ -2842,9 +2861,9 @@ export function createSlackSessionHandler(
           `the Slack post leading a turn was taken alone: ${event.ts}`,
         );
       }
-      // The post's turn was taken under the same key with other replies
-      // beside it (a pass back after its lease read Slack at another time):
-      // looked at again, it is found taken, not told it failed.
+      // The post has its turn already, taken under the same key with another
+      // text (as by a pass back after its lease, which read Slack at another
+      // time): looked at again, it is found taken, not told it failed.
       if (
         error.code === "IDEMPOTENCY_CONFLICT" &&
         link.sessionId !== null &&
@@ -2877,7 +2896,8 @@ export function createSlackSessionHandler(
         return;
       }
       // Stopped or paused since the look above: told as it would have been,
-      // never resumed on a turn already refused.
+      // never resumed on a turn already refused. Going again by this look,
+      // the refusal is told as a failure below.
       if (
         (error.code === "SESSION_STOPPED" || error.code === "SESSION_PAUSED") &&
         link.sessionId !== null &&

@@ -37,6 +37,11 @@ export type SlackThreadNoticeRecord = Omit<
    * written in; absent, or no one linked, the deployment's.
    */
   readerSlackUserId?: string;
+  /**
+   * On the line of stopped work, written with its row: the earliest ts of
+   * the replies it is said for, and the session's last turn then.
+   */
+  held?: { fromTs: string; turns: number };
 };
 
 export interface SlackNoticeSink {

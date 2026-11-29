@@ -131,7 +131,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // reply, and to whoever mentioned the agent alone when the mention does
   // not resume the work. A pause says why and where it is lifted, by its
   // pause_reason. None is said while an emergency stop holds in the channel,
-  // so the emergency stop's line is read once the channel is on again.
+  // so the emergency stop's line is read once the channel is on again; none
+  // is said for a post already deleted either.
   workStopped:
     "이 작업은 멈춰 있어요. 이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요.",
   workPaused:

@@ -90,9 +90,9 @@ export interface BoundReplyStore {
   stoppedWork(sessionId: string): Promise<StoppedWork | null>;
   /**
    * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
-   * where the replies the stop leaves unheard begin: `ts`, when the row has
-   * none or a later one, and the session's last turn then (`turns`). Nothing
-   * when the line has no row.
+   * where the replies the stop leaves unheard begin (`ts`) and the session's
+   * last turn then (`turns`), when the row has no mark, a mark of another
+   * turn, or a later ts. Nothing when the line has no row.
    */
   holdFrom(hold: {
     sessionId: string;

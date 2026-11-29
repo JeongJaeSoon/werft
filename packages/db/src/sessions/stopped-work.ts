@@ -20,9 +20,9 @@ export type StoppedWork = {
   /** What a resume of it is asked against. */
   revision: number;
   /**
-   * Which stop this is: the id of the last status event that carried the
-   * admission `active` or `resuming` ("0" when none did). A resume writes
-   * one, so a session stopped again is in another.
+   * Which stop this is: the id of the last status event still in the table
+   * that carried the admission `active` or `resuming` ("0" when none is). A
+   * resume writes one, so a session stopped again is in another.
    */
   episode: string;
   /** The number of its last turn: none is made while it is stopped. */

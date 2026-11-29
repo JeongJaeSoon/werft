@@ -12318,6 +12318,15 @@ describe.each(ENGINES)(
           .where(eq(schema.slackOutbox.agentId, fixture.agentId))
           .orderBy(asc(schema.slackOutbox.seq))
       ).map((row) => ({ kind: row.kind, to: row.to, text: row.body.text }));
+    /** A turn's text with the replies under it, all written by PERSON. */
+    const withHeld = (
+      message: string,
+      replies: { ts: string; body: string }[],
+    ) =>
+      withHeldReplies(
+        message,
+        replies.map((reply) => ({ ...reply, slackUserId: PERSON })),
+      );
     const inThread = (text: string) => ({
       kind: "failure_notice" as const,
       to: null,
@@ -12562,12 +12571,16 @@ describe.each(ENGINES)(
       await deliver(fixture, call(4, "carry on"));
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
       expect((await rowOf(sessionId)).admission).toBe("active");
-      const carried = withHeldReplies("carry on", [
+      const carried = withHeld("carry on", [
         { ts: at(1), body: "the staging one is flaky" },
         { ts: at(2), body: "ignore the lint job" },
       ]);
       expect(carried.kept).toBe(2);
       expect(carried.text).toContain(HELD_REPLY_REFERENCE_LINE);
+      // Each under who wrote it and when, by its Slack ts.
+      expect(carried.text).toContain(
+        `[message] <@${PERSON}> at 1970-01-01T00:01:40Z: the staging one is flaky`,
+      );
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
         carried.text,
@@ -12610,9 +12623,7 @@ describe.each(ENGINES)(
       await drain(handle);
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
-        withHeldReplies("carry on", [
-          { ts: at(2), body: "ignore the lint job" },
-        ]).text,
+        withHeld("carry on", [{ ts: at(2), body: "ignore the lint job" }]).text,
       ]);
     });
 
@@ -12752,7 +12763,7 @@ describe.each(ENGINES)(
       // What was written while the emergency stop held is not carried.
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
-        withHeldReplies("carry on", [{ ts: at(3), body: "still there?" }]).text,
+        withHeld("carry on", [{ ts: at(3), body: "still there?" }]).text,
       ]);
     });
 
@@ -12789,7 +12800,7 @@ describe.each(ENGINES)(
       await drain(handle);
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
-        withHeldReplies("carry on", [
+        withHeld("carry on", [
           { ts: at(1), body: "the staging one is flaky" },
           { ts: at(2), body: "ignore the lint job" },
         ]).text,
@@ -12814,7 +12825,7 @@ describe.each(ENGINES)(
       await drain(handle);
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
-        withHeldReplies("carry on", [
+        withHeld("carry on", [
           { ts: at(1), body: "the staging one is flaky" },
           { ts: at(2), body: "ignore the lint job" },
         ]).text,
@@ -12844,9 +12855,7 @@ describe.each(ENGINES)(
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
       expect(await messagesOf(sessionId)).toEqual([
         "summarize the thread",
-        withHeldReplies("carry on", [
-          { ts: at(2), body: "ignore the lint job" },
-        ]).text,
+        withHeld("carry on", [{ ts: at(2), body: "ignore the lint job" }]).text,
       ]);
     });
 
@@ -12865,6 +12874,50 @@ describe.each(ENGINES)(
       expect((await rowOf(sessionId)).admission).toBe("stopped");
       expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
       expect(await told(fixture)).toEqual([]);
+    });
+
+    test("a mention Slack deleted before it was looked at has no line enqueued either, whatever stopped the work", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await control(sessionId, "pause");
+      for (const n of [1, 2]) {
+        await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: fixture.workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: at(n),
+          at: new Date(),
+        });
+      }
+      await deliver(fixture, call(1, "carry on"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      await deliver(fixture, reply(2, "anyone there?"));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      expect(await told(fixture)).toEqual([]);
+      expect(await marked()).toBe(0);
+      expect((await rowOf(sessionId)).admission).toBe("paused");
+    });
+
+    test("the line's row is written with its mark; a mark of an earlier turn is written again for the stop that reuses the line", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      const marks = async () =>
+        (
+          await db
+            .select({ body: schema.slackOutbox.body })
+            .from(schema.slackOutbox)
+            .where(eq(schema.slackOutbox.sessionId, sessionId))
+        ).map((row) => [row.body.held_from_ts, row.body.held_turns]);
+      expect(await marks()).toEqual([[at(1), 1]]);
+      // As a line whose key came round again holds it: of a turn long past.
+      await db.execute(sql`
+        UPDATE slack_outbox SET body = body ||
+          '{"held_from_ts": "50.000100", "held_turns": 0}'::jsonb
+        WHERE session_id = ${sessionId}::uuid`);
+      await deliver(fixture, reply(2, "ignore the lint job"));
+      await drain(handle);
+      expect(await marks()).toEqual([[at(2), 1]]);
     });
 
     test("work stopped after its reply was read open: the session's refusal is told as the stop, not as a failure", async () => {

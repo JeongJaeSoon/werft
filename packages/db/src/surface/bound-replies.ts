@@ -125,6 +125,7 @@ export function createPostgresBoundReplyStore(
         WHERE dedupe_key = ${hold.dedupeKey}
           AND session_id = ${hold.sessionId}::uuid
           AND (body->>'held_from_ts' IS NULL
+            OR (body->>'held_turns')::int IS DISTINCT FROM ${hold.turns}::int
             OR (body->>'held_from_ts')::numeric > ${hold.ts}::numeric)`);
     },
 

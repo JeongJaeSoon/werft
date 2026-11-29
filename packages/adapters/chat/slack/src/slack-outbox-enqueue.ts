@@ -216,6 +216,12 @@ export function createOutboxSlackNoticeSink(
           text: slackNoticeText(locale, notice.notice),
           locale,
           ...link,
+          ...(notice.held === undefined
+            ? {}
+            : {
+                held_from_ts: notice.held.fromTs,
+                held_turns: notice.held.turns,
+              }),
         },
         dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
       });
