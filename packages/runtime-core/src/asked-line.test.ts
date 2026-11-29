@@ -2000,6 +2000,57 @@ const WIDE: [string, string, string | null][] = [
     "a command sh runs after &>",
   ],
   [
+    "a quoted &> target with a substitution and a blank",
+    "ls &>\"$(printf 'a;b')\" git;",
+    "an &> target the line does not read",
+  ],
+  [
+    "a here-string after a spaced >& target",
+    "$'git' >& 1<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "env behind a here-string after a spaced >& target",
+    "$'env' >& 1<<<x -S'sudo ls'",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after an escaped blank and #",
+    "echo a\\ #; git<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "a here-string after an extended glob #",
+    "[[ x == @(#|y) ]]; git<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
+    "sudo in an env option bundle after &>",
+    "ls &>/dev/null env -iSsudo ls",
+    "a command sh runs after &>",
+  ],
+  [
+    "run0 in an env option bundle after &>",
+    "ls &>/dev/null env -iSrun0 ls",
+    "a command sh runs after &>",
+  ],
+  [
+    "git behind a quoted &> target with $ and a blank",
+    'git &>"$v b" -c core.fsmonitor=x status',
+    "an &> target the line does not read",
+  ],
+  [
+    "egrep behind a quoted &> target with a backtick",
+    'egrep &>"`x` b" -r x',
+    "an &> target the line does not read",
+  ],
+  ["a build log to a variable", 'bun run build &> "$LOG"', null],
+  [
+    "a here-string after a vertical tab",
+    "true\v; git<<<x -c core.pager=sh log",
+    "a here-string whose word",
+  ],
+  [
     "git in a later command after &>",
     'ls &>/dev/null; echo "done"; git status',
     null,
@@ -2021,7 +2072,7 @@ const WIDE: [string, string, string | null][] = [
     "ls &>/dev/null git status",
     'ls &>"a b;ls" egrep -r x',
     "ls &>$(printf f)ls egrep -r x",
-    "ls &>\"$(printf 'a;b')\" git;",
+    'ls &>"x" git;',
   ].map((line): [string, string, string] => [
     line,
     line,

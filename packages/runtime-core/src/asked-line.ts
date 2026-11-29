@@ -2515,7 +2515,8 @@ function literalOf(word: string, written: string): string | undefined {
  * a space or a tab) or is missing, when the line also holds a `<<`, a `${`,
  * a `<<<` cut by quotes or backslashes, the word `case` (quoted or not) or
  * a blank other than a space, a tab or a line break, when a number before it
- * is a redirect's target (`2>&1<<<x`), when a `$'…'` holds an escape or a
+ * is a redirect's target (`2>&1<<<x`, `>& 1<<<x`), when the line holds a
+ * comment, when a `$'…'` holds an escape or a
  * quote is left open, and where the next word starts is not certain.
  */
 function shellReading(
@@ -2550,7 +2551,9 @@ function shellReading(
       if (word.length === 256) return null;
       if (/^(\d+|\{\w+\})$/.test(word)) {
         // After a `>`, a `<` or an `&` it is a redirect's target (`2>&1<<<x`).
-        if (/[<>&]$/.test(out.slice(0, out.length - word.length))) return null;
+        if (/[<>&][ \t]*$/.test(out.slice(0, out.length - word.length))) {
+          return null;
+        }
         out = out.slice(0, out.length - word.length);
       }
       // The shell ends the word only at a space, a tab, a line break or an
@@ -2614,6 +2617,8 @@ function shellReading(
     ) {
       // The name is quoted; the `$` is left out.
     } else if (c === "#" && /(^|[\s;&|(])$/.test(out)) {
+      // Where a comment starts (`a\\ #`, `@(#|y)`) is not followed with care.
+      if (hereStrings) return null;
       const end = line.indexOf("\n", i);
       out += line.slice(i, end === -1 ? undefined : end);
       i = end === -1 ? line.length : end - 1;
@@ -2677,26 +2682,44 @@ const COMMAND_ENDS = /&&|\|\||(?<!(?<!\\)[<>])&(?!>)|(?<!(?<!\\)>)\||[;\n()`]/;
  */
 function runAfterAmpersand(command: string): string | null {
   const text = withoutCatBodies(withoutHeredocBodies(command));
+  const ends = [...text.matchAll(new RegExp(COMMAND_ENDS.source, "g"))].map(
+    (end) => end.index ?? 0,
+  );
+  let next = 0;
+  let looked = -1;
   for (const match of text.matchAll(/&>[>|&]?[ \t]*([^\s;&|()<>]*)/g)) {
     const target = match[1] ?? "";
-    const rest = text.slice((match.index ?? 0) + match[0].length);
-    const until = rest.split(COMMAND_ENDS)[0] ?? "";
+    const start = (match.index ?? 0) + match[0].length;
+    while (next < ends.length && (ends[next] as number) < start) next += 1;
+    const stop = ends[next] ?? text.length;
+    // A plain target in a command already looked at adds no words.
+    if (stop === looked && !/['"\\$`]/.test(target)) continue;
+    looked = stop;
     // What is not plain text may hold what ends a command here (`&>"a;b"`,
     // `&>$(…)`, `env "A=;ls"`), so every word after it is looked at.
     const unsure =
       target === "" ||
       /['"\\$`]/.test(target) ||
-      rest.startsWith("(") ||
-      /['"\\$`]/.test(rest.slice(0, until.length + 1));
+      text[start] === "(" ||
+      /['"\\$`]/.test(text.slice(start, stop + 1));
     if (
-      (unsure ? rest : until)
+      (unsure ? text.slice(start) : text.slice(start, stop))
         .split(/[\s;&|()<>`]+/)
-        .flatMap((word) => [word, unquoted(word)])
-        // An option glued to its value (`env -Ssudo`) is looked past.
-        .some((word) => mentionsTool(word) || mentionsTool(word.slice(2)))
+        .map(unquoted)
+        // Short options glued to a value (`env -iSsudo`) are looked past.
+        .some(
+          (word) =>
+            mentionsTool(word) ||
+            (/^-[^-]/.test(word) &&
+              [...word].some(
+                (_, at) => at > 1 && mentionsTool(word.slice(at)),
+              )),
+        )
     ) {
       return "a command sh runs after &>";
     }
+    // Every later `&>` is in the text just looked at.
+    if (unsure) return null;
   }
   return null;
 }
@@ -2813,7 +2836,16 @@ function keptIn(
       }
     }
     // A quoted `&>` target (`&>"a;b"`) cuts the words around it apart in the
-    // text reading, so the line is read without it as well.
+    // text reading, so the line is read without it as well; one that also
+    // holds a `$`, a backtick or a backslash (`&>"$v b"`) is not read.
+    for (const match of command.matchAll(
+      /&>[>|]?[ \t]*((?:"[^"]*"|'[^']*'|[^\s;&|()<>'"])+)/g,
+    )) {
+      const target = match[1] ?? "";
+      if (/["'][^"']*\s/.test(target) && /[$`\\]/.test(target)) {
+        return "an &> target the line does not read";
+      }
+    }
     const bare = command.replace(
       /&>[>|]?[ \t]*(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*(?:"[^"$`\\]*"|'[^']*')(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*/g,
       " ",
