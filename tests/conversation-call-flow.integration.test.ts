@@ -248,7 +248,7 @@ integration("conversation call through the egress proxy on PostgreSQL", () => {
     expect(account?.spentTokens).toBeGreaterThan(0);
   });
 
-  test("a provider that never answers leaves its call unknown, its reservation held", async () => {
+  test("a provider that never answers: its caller gives the call up as timed out, its reservation held as of unknown end", async () => {
     const executor = createConversationCallExecutor({
       calls: createConversationCalls({
         store: createPostgresConversationCalls(db),
@@ -264,19 +264,22 @@ integration("conversation call through the egress proxy on PostgreSQL", () => {
     );
     expect(result).toMatchObject({ outcome: "timed_out", retryable: true });
     if (result.outcome !== "timed_out") throw new Error(result.outcome);
-    expect(await rowOf(result.callId)).toMatchObject({ state: "in_flight" });
-    // Past the provider exchange lease, as the reconciler would find it.
+    const row = await rowOf(result.callId);
+    expect(row?.state).toBe("timed_out");
+    expect(row?.unknownAt).toBeInstanceOf(Date);
+    expect(row?.endedAt).toBeInstanceOf(Date);
+    // Past the provider exchange lease the reconciler finds nothing more to do.
     await db
       .update(conversationCalls)
       .set({ startedAt: sql`now() - interval '1 hour'` })
       .where(eq(conversationCalls.id, result.callId));
-    await createPostgresConversationCalls(db).markUnknown({
-      limit: 100,
-      dryRun: false,
+    const store = createPostgresConversationCalls(db);
+    expect(await store.markUnknown({ limit: 100, dryRun: false })).toEqual({
+      unknown: 0,
     });
-    const row = await rowOf(result.callId);
-    expect(row?.state).toBe("in_flight");
-    expect(row?.unknownAt).toBeInstanceOf(Date);
+    expect(await store.timeOutStale({ limit: 100, dryRun: false })).toEqual({
+      timedOut: [],
+    });
     const reservation = await reservationOf(result.callId);
     expect(reservation?.state).toBe("reserved");
     expect(reservation?.unknownAt).toBeInstanceOf(Date);

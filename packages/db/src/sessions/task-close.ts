@@ -1,22 +1,31 @@
 import { randomUUID } from "node:crypto";
-import type { TaskClosedReason } from "@werft-ai/contracts";
+import {
+  type SessionTask,
+  type TaskClosedBy,
+  type TaskClosedReason,
+  taskClosedReasonSchema,
+  taskClosingSchema,
+  taskInterpretationSchema,
+} from "@werft-ai/contracts";
 import type {
   Principal,
   RequesterCloseReason,
   TaskCloseOutcome,
   TaskCloses,
 } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { sessionWorkClosed } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessions } from "../schema.ts";
+import { events, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   closeAtomic,
   IDLE_RULE,
+  OPERATOR_CLI,
   PULL_REQUEST_EVENT,
   taskClosePayloadHash,
 } from "./close-control.ts";
+import { STOP_BEFORE_START } from "./stop-control.ts";
 
 // A session that moves between the read and the close is read again.
 const REVISION_ATTEMPTS = 3;
@@ -82,6 +91,34 @@ const SETTLED_AS_TASK = sql`(
     END >= (SELECT min(fl.created_at) FROM session_links fl
       WHERE fl.session_id = s.id AND fl.role = 'primary'))`;
 
+/** Whether task `s`'s turns, or the time they ran (`a`), reached its limits. */
+const LIMITS_REACHED = sql`(
+  a.turns >= (s.task_interpretation -> 'limits' ->> 'turns')::int
+  OR a.worked >= make_interval(
+    hours => (s.task_interpretation -> 'limits' ->> 'hours')::int))`;
+
+/** Days after task `s`'s last activity its idle rule, and its quiet rule, come due. */
+const IDLE_DAYS = sql`make_interval(days => (s.task_closing ->> 'idleDays')::int)`;
+const QUIET_DAYS = sql`make_interval(
+  days => (s.task_closing ->> 'quietAfterLimitDays')::int)`;
+
+/**
+ * When task `s`'s time rules come due, for the session detail's estimate:
+ * TIME_RULE_DUE's own bounds turned around, idle days after its last
+ * activity, or its quiet days once it reached its limits, whichever is
+ * sooner. On a database clock without daylight saving the two agree to the
+ * microsecond; across a shift they can differ by the shift.
+ */
+const TIME_RULE_DUE_AT = sql`least(a.at + ${IDLE_DAYS},
+  CASE WHEN ${LIMITS_REACHED} THEN a.at + ${QUIET_DAYS} END)`;
+
+/**
+ * The states a time rule closes a task from: closeAtomic's. One settling
+ * (pausing, stopping, resuming, recovery_required decided) is taken once it
+ * is in one.
+ */
+const TIME_RULE_STATES = sql`s.admission_state IN ('active', 'paused', 'stopped')`;
+
 /**
  * A task's time rules (v1-b/C2), on the database clock, over sessions `s`
  * joined to their turns as `a` (`TURN_CLOCK`): no activity for the idle
@@ -95,15 +132,8 @@ const TIME_RULE_DUE = sql`
   AND NOT EXISTS (
     SELECT 1 FROM turns q
     WHERE q.session_id = s.id AND q.status IN ('queued', 'running'))
-  AND (
-    a.at <= now() - make_interval(days => (s.task_closing ->> 'idleDays')::int)
-    OR (
-      a.at <= now() - make_interval(
-        days => (s.task_closing ->> 'quietAfterLimitDays')::int)
-      AND (
-        a.turns >= (s.task_interpretation -> 'limits' ->> 'turns')::int
-        OR a.worked >= make_interval(
-          hours => (s.task_interpretation -> 'limits' ->> 'hours')::int))))`;
+  AND (a.at <= now() - ${IDLE_DAYS}
+    OR (a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}))`;
 
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
@@ -290,16 +320,14 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
     },
 
     async closeOnTimeRules(limit) {
-      // The states closeAtomic closes from; one settling (pausing,
-      // stopping, resuming, recovery_required decided) is taken once it is
-      // in one. The sweep is made anew each pass (reconcileOnce) and a pass
-      // child can be replaced, so no cursor carries over: a random order
-      // keeps tasks the close keeps refusing from holding the others out
-      // of every pass.
+      // The sweep is made anew each pass (reconcileOnce) and a pass child
+      // can be replaced, so no cursor carries over: a random order keeps
+      // tasks the close keeps refusing from holding the others out of every
+      // pass.
       const due = rowsOf<{ id: string }>(
         await db.execute(sql`
           SELECT s.id FROM ${sessions} s ${TURN_CLOCK}
-          WHERE s.admission_state IN ('active', 'paused', 'stopped')
+          WHERE ${TIME_RULE_STATES}
             AND ${TIME_RULE_DUE}
           ORDER BY random()
           LIMIT ${limit}`),
@@ -323,4 +351,111 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
       return closed;
     },
   };
+}
+
+const asDate = (value: Date | string): Date =>
+  value instanceof Date ? value : new Date(value);
+
+/**
+ * The session detail's `task`: its closing rules, how near its time rules
+ * are on the close's own bounds (TIME_RULE_DUE_AT), and why and
+ * by whom it closed. Null for a session that is no task, or none at all.
+ */
+export async function readSessionTask(
+  db: Database,
+  sessionId: string,
+): Promise<SessionTask | null> {
+  const [row] = rowsOf<{
+    closing: unknown;
+    interpretation: unknown;
+    reason: string | null;
+    at: Date | string;
+    turns: number | string;
+    worked_ms: number | string;
+    reached: boolean;
+    due_at: Date | string | null;
+    quiet_first: boolean;
+  }>(
+    await db.execute(sql`
+      SELECT s.task_closing AS closing,
+        s.task_interpretation AS interpretation,
+        s.task_closed_reason AS reason,
+        a.at, a.turns,
+        greatest(0, floor(extract(epoch FROM a.worked) * 1000)) AS worked_ms,
+        coalesce(${LIMITS_REACHED}, false) AS reached,
+        CASE WHEN s.task_closed_reason IS NULL AND ${TIME_RULE_STATES}
+          THEN ${TIME_RULE_DUE_AT} END AS due_at,
+        (s.task_closing ->> 'quietAfterLimitDays')::int
+          < (s.task_closing ->> 'idleDays')::int AS quiet_first
+      FROM ${sessions} s ${TURN_CLOCK}
+      WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
+  );
+  if (!row) return null;
+  const closing = taskClosingSchema.parse(row.closing);
+  const limits =
+    taskInterpretationSchema.nullable().parse(row.interpretation)?.limits ??
+    null;
+  const reason = taskClosedReasonSchema.nullable().parse(row.reason);
+  return {
+    closing: {
+      event_rules: closing.eventRules,
+      idle_days: closing.idleDays,
+      quiet_after_limit_days: closing.quietAfterLimitDays,
+    },
+    limits,
+    turns: Number(row.turns),
+    worked_ms: Number(row.worked_ms),
+    limits_reached: row.reached,
+    last_activity_at: asDate(row.at).toISOString(),
+    estimated_close_at:
+      row.due_at === null ? null : asDate(row.due_at).toISOString(),
+    estimated_close_rule:
+      row.due_at === null
+        ? null
+        : row.reached && row.quiet_first
+          ? "quiet_after_limit"
+          : "idle",
+    closed_reason: reason,
+    closed_by: reason === null ? null : await closedBy(db, sessionId),
+  };
+}
+
+/**
+ * Who the status event of the task's close names, by kind. An event moved
+ * to the archive, or one from before closes named anyone, says nothing.
+ */
+async function closedBy(
+  db: Database,
+  sessionId: string,
+): Promise<TaskClosedBy | null> {
+  const [close] = await db
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, sessionId),
+        eq(events.type, "status"),
+        // Written by the server, not a worker's stream (source_sequence).
+        isNull(events.sourceSequence),
+        sql`${events.payload} ->> 'admission_state' IN ('closing', 'closed')`,
+        sql`(${events.payload} -> 'actor' ->> 'by' IN (${IDLE_RULE}, ${PULL_REQUEST_EVENT}, ${OPERATOR_CLI})
+          OR jsonb_typeof(${events.payload} -> 'actor' -> 'owner_id') = 'string'
+          OR ${events.payload} ->> 'closed_by' = ${STOP_BEFORE_START})`,
+      ),
+    )
+    .orderBy(desc(events.id))
+    .limit(1);
+  const payload = close?.payload as
+    | {
+        actor?: { by?: unknown; owner_id?: unknown };
+        closed_by?: unknown;
+      }
+    | undefined;
+  const by = payload?.actor?.by;
+  if (by === IDLE_RULE) return "idle_rule";
+  if (by === PULL_REQUEST_EVENT) return "pull_request_event";
+  if (by === OPERATOR_CLI) return "operator";
+  if (typeof payload?.actor?.owner_id === "string") return "requester";
+  if (payload?.closed_by === STOP_BEFORE_START) return "requester";
+  return null;
 }

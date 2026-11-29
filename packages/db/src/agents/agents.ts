@@ -766,7 +766,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           workspaceId: input.workspaceId,
           updatedBy: input.createdBy,
         });
-        // D3: whoever creates an agent administers it.
+        // Whoever creates an agent administers it.
         await tx.insert(agentAdmins).values({
           workspaceId: input.workspaceId,
           agentId,

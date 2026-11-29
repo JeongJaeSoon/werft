@@ -15,7 +15,8 @@ import {
   turns,
 } from "../schema.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { createPostgresTaskCloses } from "./task-close.ts";
+import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
+import { createPostgresTaskCloses, readSessionTask } from "./task-close.ts";
 
 let client: PGlite;
 let db: Database;
@@ -156,6 +157,10 @@ describe("the actor a task's close is recorded as", () => {
     expect(await actorsOf(sessionId)).toEqual([
       { kind: "system", by: "pull_request_event" },
     ]);
+    expect(await readSessionTask(db, sessionId)).toMatchObject({
+      closed_reason: "completed",
+      closed_by: "pull_request_event",
+    });
   });
 
   test("its requester's close names the owner it closed under", async () => {
@@ -173,6 +178,11 @@ describe("the actor a task's close is recorded as", () => {
       }),
     ).toBe("closed");
     expect(await actorsOf(sessionId)).toEqual([{ owner_id: ownerId }]);
+    // The detail names the kind, never the owner.
+    expect(await readSessionTask(db, sessionId)).toMatchObject({
+      closed_reason: "cancelled",
+      closed_by: "requester",
+    });
   });
 });
 
@@ -430,6 +440,156 @@ describe("a task's time rules", () => {
       });
     },
   );
+
+  // 94S-2541: the session detail's task reads the close's own reckoning.
+  describe("the session detail's task", () => {
+    const dbNow = async () =>
+      new Date(
+        (
+          (await db.execute(sql`SELECT now()::text AS now`)) as unknown as {
+            rows: { now: string }[];
+          }
+        ).rows[0]?.now ?? "",
+      ).getTime();
+
+    test.each([
+      ["idle days", 14, {}, "idle", 14],
+      ["quiet days past its limits", 7, { count: 40 }, "quiet_after_limit", 7],
+    ] as const)(
+      "on the edge of its %s, the estimate is due exactly when the close is",
+      async (_, days, options, rule, ruleDays) => {
+        // A second either side of the rule's days after its last activity.
+        for (const [offset, due] of [
+          [-1000, false],
+          [1000, true],
+        ] as const) {
+          const sessionId = await quietTask(
+            `${days}${offset}`,
+            days + offset / DAY,
+            options,
+          );
+          const task = await readSessionTask(db, sessionId);
+          if (!task?.estimated_close_at) throw new Error("no estimate");
+          expect(task.estimated_close_rule).toBe(rule);
+          expect(
+            Date.parse(task.estimated_close_at) -
+              Date.parse(task.last_activity_at),
+          ).toBe(ruleDays * DAY);
+          expect(Date.parse(task.estimated_close_at) <= (await dbNow())).toBe(
+            due,
+          );
+          expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(
+            due ? 1 : 0,
+          );
+          expect((await taskOf(sessionId))?.reason).toBe(
+            due ? "abandoned" : null,
+          );
+        }
+      },
+    );
+
+    test("an open task shows its rules and limits as it was opened with them", async () => {
+      const sessionId = await quietTask("1", 2, { count: 3, minutes: 10 });
+      await db
+        .update(sessions)
+        .set({
+          taskClosing: {
+            eventRules: false,
+            idleDays: 9,
+            quietAfterLimitDays: 3,
+          },
+        })
+        .where(eq(sessions.id, sessionId));
+      expect(await readSessionTask(db, sessionId)).toEqual({
+        closing: {
+          event_rules: false,
+          idle_days: 9,
+          quiet_after_limit_days: 3,
+        },
+        limits: { ...TASK_LIMITS_DEFAULT },
+        turns: 3,
+        worked_ms: 30 * 60_000,
+        limits_reached: false,
+        last_activity_at: expect.any(String),
+        estimated_close_at: expect.any(String),
+        estimated_close_rule: "idle",
+        closed_reason: null,
+        closed_by: null,
+      });
+    });
+
+    test.each([
+      "pausing",
+      "stopping",
+      "resuming",
+      "recovery_required",
+    ] as const)(
+      "a task %s has no estimate: its time rules do not close it there",
+      async (state) => {
+        const sessionId = await quietTask("1", 2);
+        await db
+          .update(sessions)
+          .set({ admissionState: state })
+          .where(eq(sessions.id, sessionId));
+        expect(await readSessionTask(db, sessionId)).toMatchObject({
+          estimated_close_at: null,
+          estimated_close_rule: null,
+        });
+      },
+    );
+
+    test("a session that is no task has none", async () => {
+      const sessionId = await quietTask("1", 2, { task: false });
+      expect(await readSessionTask(db, sessionId)).toBeNull();
+    });
+
+    test("GET /v1/sessions/{id}'s detail carries it, null on a session that is no task", async () => {
+      const reader = createPostgresSessionReader(db);
+      for (const task of [true, false]) {
+        const sessionId = await quietTask(String(task), 2, { task });
+        const [row] = await db
+          .select({ ownerId: sessions.ownerId })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId));
+        const detail = await reader.getSession(row?.ownerId ?? "", sessionId);
+        expect(detail?.task ?? null).toEqual(
+          task ? await readSessionTask(db, sessionId) : null,
+        );
+        if (task) expect(detail?.task?.closing.idle_days).toBe(14);
+      }
+    });
+
+    test("a turn whose clock went back counts no negative time", async () => {
+      const sessionId = await quietTask("1", 2);
+      await db
+        .update(turns)
+        .set({ endedAt: sql`started_at - interval '1 second'` })
+        .where(eq(turns.sessionId, sessionId));
+      expect((await readSessionTask(db, sessionId))?.worked_ms).toBe(0);
+    });
+
+    test("its time rules' close reads as abandoned by the idle rule, whatever a worker's stream wrote after", async () => {
+      const sessionId = await quietTask("1", 15);
+      await createPostgresTaskCloses(db).closeOnTimeRules(50);
+      // A worker's status carries its own source sequence; it names no closer.
+      await db.insert(events).values({
+        sessionId,
+        type: "status",
+        payload: {
+          phase: "stopped",
+          admission_state: "closed",
+          actor: { kind: "operator", by: "operator_cli" },
+        },
+        attemptId: "attempt-1",
+        sourceSequence: 1,
+      });
+      expect(await readSessionTask(db, sessionId)).toMatchObject({
+        estimated_close_at: null,
+        closed_reason: "abandoned",
+        closed_by: "idle_rule",
+      });
+    });
+  });
 });
 
 test("a close of a session no longer there is not_found, not closed work", async () => {
