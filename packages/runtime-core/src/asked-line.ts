@@ -3234,7 +3234,13 @@ function scan(
           tabs: op.endsWith("-"),
         });
       }
-      tokens?.push({ kind: "word", start: i, end: target.end, target: true });
+      tokens?.push({
+        kind: "word",
+        start: i,
+        end: target.end,
+        target: true,
+        substitutions: target.substitutions,
+      });
       i = target.end;
       continue;
     }
@@ -3368,7 +3374,7 @@ function wordsApart(line: string): string | null | undefined {
         /[\s;&|()<>`]/.test(line.slice(target.start, target.end))
       ) {
         cuts.push([t.start, target.end, " "]);
-      } else if (t.substitutions?.length && words.at(-1) !== t) {
+      } else if (t.substitutions?.length && !t.target && words.at(-1) !== t) {
         for (const [from, to] of t.substitutions) {
           // A `<( )` gives a path, a word of its own; arithmetic a number.
           const put = /[<>]/.test(line[from] as string)
@@ -3394,6 +3400,48 @@ function wordsApart(line: string): string | null | undefined {
   }
   out += line.slice(read);
   return out === line ? undefined : out;
+}
+
+/**
+ * The commands the substitutions of a line run, outside single quotes: the
+ * text of each `$( )`, backtick pair and `<( )` (one in a `${…}` is among
+ * them). Null when the line is not followed to its end.
+ */
+function bodiesOf(line: string): string[] | null {
+  const tokens: ShellToken[] = [];
+  if (scan(line, 0, undefined, 0, tokens) === -1) return null;
+  const bodies: string[] = [];
+  for (const token of tokens) {
+    for (const [from, to] of token.substitutions ?? []) {
+      if (line.startsWith("$((", from) || line.startsWith("${", from)) continue;
+      bodies.push(line.slice(from + (line[from] === "`" ? 1 : 2), to - 1));
+    }
+  }
+  return bodies;
+}
+
+/**
+ * The readings {@link wordsApart} adds for a line and for each command its
+ * substitutions run (`x=$(egrep $(echo) -r x)`), which the shell runs as
+ * a line of its own, with its `{name}` taken out. Null when the line, or a
+ * command in it that holds what would be taken out, is not followed to its
+ * end.
+ */
+function apartReadings(line: string, depth = 0): string[] | null {
+  const apart = wordsApart(line);
+  if (apart === null) return null;
+  const readings = typeof apart === "string" ? [apart] : [];
+  for (const body of bodiesOf(line) ?? []) {
+    if (depth >= SCAN_DEPTH) return null;
+    const named = descriptorsNamed(body);
+    const inner = apartReadings(named, depth + 1);
+    if (inner === null) {
+      if (APART_UNSURE.test(named)) return null;
+      continue;
+    }
+    readings.push(...inner);
+  }
+  return readings;
 }
 
 /** More spellings of one name than this, or braces more than this deep in it, are not read. */
@@ -3568,7 +3616,7 @@ function keptIn(
   for (const line of written) {
     const named = descriptorsNamed(line);
     add(named);
-    add(wordsApart(named));
+    for (const apart of apartReadings(named) ?? []) add(apart);
   }
   for (const line of lines) {
     const kept = keptAsWritten(line, root, from, depth);
@@ -3678,7 +3726,7 @@ function widelyKept(command: string, place: Place): string | null {
   if (read !== null) return read;
   // What the line would have taken out where it is not followed to its end.
   const named = descriptorsNamed(command);
-  return wordsApart(named) === null && APART_UNSURE.test(command)
+  return apartReadings(named) === null && APART_UNSURE.test(command)
     ? "a line whose words the reading does not follow"
     : null;
 }

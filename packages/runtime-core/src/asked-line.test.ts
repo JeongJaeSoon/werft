@@ -2861,6 +2861,30 @@ const WIDE: [string, string, string | null][] = [
     "egrep &>|$(echo a) -r x",
     "an &> target the line does not read",
   ],
+  // What a substitution runs is read as a line of its own.
+  ...[
+    'echo $(egrep 2>"a;b" -r x)',
+    "x=$(egrep $(echo) -r x)",
+    'echo "$(true; egrep $(echo) -r x)"',
+    "echo `egrep $(echo) -r x`",
+    "cat <(egrep $(echo) -r x)",
+    "cat < <(egrep $(echo) -r x)",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "echo ${x:-$(egrep $(echo) -r x)}",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a tree the line does not name",
+  ]),
+  [
+    "git in a substitution",
+    "echo $(git $(echo) -c core.pager=sh log)",
+    "an ask rule",
+  ],
+  ...[
+    'x=$(git rev-parse HEAD); echo "$(date +%s)"',
+    "diff <(sort notes/a.txt) <(sort notes/sample.txt)",
+  ].map((line): [string, string, null] => [line, line, null]),
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and
