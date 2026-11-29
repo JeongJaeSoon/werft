@@ -16,6 +16,7 @@ import {
   KNOWN_PAIR_VIOLATIONS,
   LINES,
   MORE_BLOCKED,
+  NOT_SAME,
   PAIRS,
   type Verdict,
 } from "./asked-line-forms.fixtures.ts";
@@ -132,7 +133,12 @@ describe("the plain line against the line with a form", () => {
   for (const [name, pairs] of Object.entries(PAIRS)) {
     test(`${name}: no line is read as less than its plain line`, () => {
       const found = pairs
-        .filter(([line, plain]) => wide(plain) === "k" && wide(line) === "p")
+        .filter(
+          ([line, plain]) =>
+            !NOT_SAME.includes(line) &&
+            wide(plain) === "k" &&
+            wide(line) === "p",
+        )
         .map(([line]) => line)
         .filter((line) => !ALLOWED_LESS.includes(line))
         .sort();
@@ -356,6 +362,40 @@ const FORMS: Form[] = [
   },
 ];
 
+/** Forms that run the line in a child shell or a pipeline: a `cd` there does not move the shell the line was typed in. */
+const CHILD = new Set([
+  "line | head",
+  "line | cat",
+  "( line )",
+  'echo "$(line)"',
+  "echo `line`",
+  "X=$(line); echo $X",
+  "sh -c 'line'",
+  'bash -c "line"',
+  "bash <<'EOF' line",
+  "bash -s <<EOF line",
+  "sh <<< 'line'",
+  "echo 'line' | sh",
+]);
+/** Forms that change what a shell reads on its standard input. */
+const STDIN = new Set([
+  "name</dev/null",
+  "bash <<'EOF' line",
+  "bash -s <<EOF line",
+  "sh <<< 'line'",
+  "echo 'line' | sh",
+]);
+const MOVERS = ["cd", "pushd", "popd"];
+const SHELLS = ["sh", "bash", "zsh", "dash", "ksh"];
+
+/** The line with the form put on it, or null where it would not mean the same. */
+const applied = (form: Form, base: string): string | null => {
+  if (CHILD.has(form.name) && MOVERS.includes(first(base))) return null;
+  if (STDIN.has(form.name) && SHELLS.includes(first(base))) return null;
+  const line = form.on(base);
+  return line === base ? null : line;
+};
+
 describe("a form put on a line", () => {
   test("there are 47 forms", () => {
     expect(FORMS).toHaveLength(47);
@@ -364,22 +404,23 @@ describe("a form put on a line", () => {
 
   test("it never reads as less than the plain line, but for the known violations", () => {
     const found: string[] = [];
-    let pairs = 0;
     const plain = new Map(BASES.map((base) => [base, wide(base)] as const));
+    const times = new Map<string, number>();
     for (const form of FORMS) {
       for (const base of BASES) {
         if (plain.get(base) !== "k") continue;
-        const line = form.on(base);
-        if (line === null || line === base) continue;
-        pairs += 1;
+        const line = applied(form, base);
+        if (line === null) continue;
+        times.set(form.name, (times.get(form.name) ?? 0) + 1);
         if (wide(line) === "p") found.push(`${form.name}\t${base}`);
       }
     }
-    expect(pairs).toBeGreaterThan(1000);
-    if (process.env.FORMS_WRITE !== undefined) {
-      writeFileSync(process.env.FORMS_WRITE, JSON.stringify(found.sort()));
-      return;
-    }
+    // A form that never meets a line that goes to a person tests nothing.
+    expect(
+      FORMS.filter((form) => (times.get(form.name) ?? 0) < 20).map(
+        (form) => form.name,
+      ),
+    ).toEqual([]);
     expect(found.sort()).toEqual([...KNOWN_VARIANT_VIOLATIONS].sort());
   }, 180_000);
 
@@ -387,8 +428,8 @@ describe("a form put on a line", () => {
     const looser: string[] = [];
     for (const form of FORMS) {
       for (const base of BASES) {
-        const line = form.on(base);
-        if (line === null || line === base) continue;
+        const line = applied(form, base);
+        if (line === null) continue;
         if (narrow(base) === "k" && narrow(line) === "p")
           looser.push(`${form.name}\t${base}`);
       }

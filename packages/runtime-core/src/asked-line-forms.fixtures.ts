@@ -16,13 +16,13 @@ export type Row = [
 export const LINES: Row[] = [
   ["2399", "2549-home", "git log --output=~/x", null, "k", "k"],
   ["2399", "2549-home", "git diff --output=~/x HEAD~1", null, "k", "k"],
-  ["2399", "2549-home", "git show HEAD:~/x", null, "k", "p"],
+  ["2399", "2549-home", "git show HEAD:~/forms-x", null, "k", "p"],
   ["2399", "2549-home", "git diff ~/x", null, "k", "k"],
   ["2399", "2549-home", "git diff -- ~user/x", null, "k", "k"],
   ["2399", "2549-home", "git log -- ~", null, "k", "k"],
   ["2399", "2549-home", "git checkout HEAD~1 -- ~/x", null, "k", "k"],
   ["2399", "2549-home", "git diff HEAD~1 > ~/out.txt", null, "k", "k"],
-  ["2399", "2549-home", "git log -p HEAD^ -- :~/x", null, "k", "p"],
+  ["2399", "2549-home", "git log -p HEAD^ -- :~/forms-x", null, "k", "p"],
   ["2399", "2549-home", "git -C ~/x log", null, "k", "k"],
   ["2399", "2549-home", "git log --format=x --output ~/x", null, "k", "k"],
   ["2399", "2549-home", "git log ^main HEAD", null, "k", "p"],
@@ -1982,11 +1982,21 @@ export const KNOWN_PAIR_VIOLATIONS: Record<string, string[]> = {
     'echo "$(case x in x) egrep>notes/out -r x;; esac)"',
     "echo \"<<EOF\"; $'cd' -",
     "echo foo\\ #bar; $'cd' -",
-    "git >(printf '%s' ')') -c core.pager=sh log",
-    "git>(printf '%s' ')') -c core.pager=sh log",
     "ls # <<EOF\n$'cd' -",
   ],
 };
+
+/** Pairs whose plain line does not mean the same (a glued `>(…)` is the first argument, `ionice -c` takes `egrep` as its class, `env -S` splits and runs nothing after `;`): not read as pairs, kept as rows of LINES. */
+export const NOT_SAME: string[] = [
+  "echo \\\\\\\\>| grep -r needle .",
+  "env -S'git log; rm -rf x'",
+  "env -S'grep -rn x packages' ; touch y",
+  "ionice -c egrep -r x",
+  "ionice -n egrep -r x",
+  "ionice -p 1 egrep -r x",
+  "git>(printf '%s' ')') -c core.pager=sh log",
+  "git >(printf '%s' ')') -c core.pager=sh log",
+];
 
 /** Passing is right: the command is given the words another way than the plain line shows. */
 export const ALLOWED_LESS: string[] = [
