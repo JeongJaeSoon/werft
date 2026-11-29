@@ -164,6 +164,7 @@ domains:
       - tests/module-map.
       - tests/message-keys.
       - tests/korean-copy.
+      - tests/slack-notice-setting-labels.
       - tests/ci-concurrency.
       - tests/ci-images.
       - tests/ci-services.
