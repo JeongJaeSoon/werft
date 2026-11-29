@@ -2821,8 +2821,8 @@ const WIDE: [string, string, string | null][] = [
     "echo $((2 > 1)) x",
   ].map((line): [string, string, null] => [line, line, null]),
   [
-    "a substitution in arithmetic",
-    "egrep $(( $(echo 1) )) -r x",
+    "a quote in arithmetic",
+    "egrep $(( '1' )) -r x",
     "a line whose words the reading does not follow",
   ],
   // The redirect check reads the text: a `>` in arithmetic is looked at too.
@@ -2885,6 +2885,64 @@ const WIDE: [string, string, string | null][] = [
     'x=$(git rev-parse HEAD); echo "$(date +%s)"',
     "diff <(sort notes/a.txt) <(sort notes/sample.txt)",
   ].map((line): [string, string, null] => [line, line, null]),
+  // The substitutions of a heredoc body whose delimiter is not quoted run.
+  ...[
+    'cat <<EOF\n$(egrep 2>"a;b" -r x)\nEOF',
+    'cat <<-EOF\n\t$(egrep 2>"a;b" -r x)\n\tEOF',
+    'x=$(cat <<EOF\n$(egrep 2>"a;b" -r x)\nEOF\n)',
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a tree the line does not name",
+  ]),
+  [
+    "git in a heredoc body",
+    "cat > notes/a.md <<EOF\n`git $(echo) -c core.pager=sh log`\nEOF",
+    "an ask rule",
+  ],
+  ...[
+    "cat <<'EOF'\n$(egrep 2>\"a;b\" -r x)\nEOF",
+    "cat <<EOF > notes/a.md\n# Title\nuse it here, $HOME\nEOF",
+  ].map((line): [string, string, null] => [line, line, null]),
+  // In backticks the shell drops the backslash before `$`, a backtick and a
+  // backslash.
+  ...[
+    "echo `egrep \\$(echo) -r x`",
+    "echo `egrep \\`echo\\` -r x`",
+    'echo "`egrep 2>\\"a;b\\" -r x`"',
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a tree the line does not name",
+  ]),
+  [
+    "an elevator split by backticks in backticks",
+    "echo `s\\`echo\\`udo ls`",
+    "a command run as another user",
+  ],
+  // Arithmetic that holds a substitution is followed.
+  ...[
+    "echo $(( $(date +%s) - 1 ))",
+    "n=$(( $(wc -l < package.json) + 1 ))",
+    "echo $(( `date +%s` - 1 ))",
+    "egrep $(( $(echo 1) )) -r x",
+  ].map((line): [string, string, null] => [line, line, null]),
+  [
+    "a command in arithmetic",
+    "echo $(( $(egrep $(echo) -r x) + 1 ))",
+    "a tree the line does not name",
+  ],
+  // Sixteen redirects after a target are followed; one more is not.
+  [
+    "sixteen redirects after a target",
+    `ls >$(mktemp)${" 2>/dev/null".repeat(16)}`,
+    null,
+  ],
+  [
+    "seventeen redirects after a target",
+    `ls >$(mktemp)${" 2>/dev/null".repeat(17)}`,
+    "a redirect target the line does not read",
+  ],
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and

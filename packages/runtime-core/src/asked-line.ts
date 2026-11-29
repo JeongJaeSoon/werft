@@ -3020,17 +3020,33 @@ function backtickEnd(text: string, at: number): number {
 
 /**
  * Where an arithmetic `$((…))` or `((…))` whose text starts at `at` ends,
- * or -1: its `<<` and `>` are operators, not redirects. One that holds a
- * quote, a backtick or a `$( )` is not followed.
+ * or -1: its `<<` and `>` are operators, not redirects. The `$( )` and
+ * backtick pairs in it are put in `substitutions`; one that holds a quote is
+ * not followed.
  */
-function arithmeticEnd(text: string, at: number): number {
+function arithmeticEnd(
+  text: string,
+  at: number,
+  depth: number,
+  substitutions: [number, number][],
+): number {
   let parens = 2;
   for (let i = at; i < text.length; i += 1) {
     const c = text[i];
     if (c === "\\") i += 1;
-    else if (c === "'" || c === '"' || c === "`") return -1;
-    else if (c === "$" && text[i + 1] === "(" && text[i + 2] !== "(") return -1;
-    else if (c === "(") parens += 1;
+    else if (c === "'" || c === '"') return -1;
+    else if (
+      c === "`" ||
+      (c === "$" && text[i + 1] === "(" && text[i + 2] !== "(")
+    ) {
+      const end =
+        c === "`"
+          ? backtickEnd(text, i + 1)
+          : scan(text, i + 2, ")", depth + 1);
+      if (end === -1) return -1;
+      substitutions.push([i, end]);
+      i = end - 1;
+    } else if (c === "(") parens += 1;
     else if (c === ")") {
       parens -= 1;
       if (parens === 0) return i + 1;
@@ -3059,6 +3075,7 @@ function wordRead(
   text: string,
   at: number,
   depth: number,
+  to?: number,
 ): { end: number; substitutions: [number, number][]; computes: boolean } {
   const substitutions: [number, number][] = [];
   let computes = false;
@@ -3073,7 +3090,7 @@ function wordRead(
         c === "`"
           ? backtickEnd(text, i + 1)
           : text[i + 2] === "("
-            ? arithmeticEnd(text, i + 3)
+            ? arithmeticEnd(text, i + 3, depth, substitutions)
             : scan(text, i + 2, ")", depth + 1);
       if (end !== -1) substitutions.push([i, end]);
       return end;
@@ -3116,6 +3133,17 @@ function wordRead(
     return undefined;
   };
   let i = at;
+  // Text read as in a double quote, up to `to`: a heredoc's body.
+  if (to !== undefined) {
+    while (i < to) {
+      const end = part(i, true);
+      if (end === -1 || (end ?? 0) > to) {
+        return { end: -1, substitutions, computes };
+      }
+      i = end ?? i + 1;
+    }
+    return { end: to, substitutions, computes };
+  }
   if ((text[i] === "<" || text[i] === ">") && text[i + 1] === "(") {
     computes = true;
     i = scan(text, i + 2, ")", depth + 1);
@@ -3150,7 +3178,7 @@ function scan(
   tokens?: ShellToken[],
 ): number {
   if (depth > SCAN_DEPTH) return -1;
-  const heredocs: { delimiter: string; tabs: boolean }[] = [];
+  const heredocs: { delimiter: string; tabs: boolean; quoted: boolean }[] = [];
   let parens = 0;
   // A `case` pattern ends in a `)` of its own.
   let cases = 0;
@@ -3179,16 +3207,30 @@ function scan(
     afterParen = false;
     if (c === "\n") {
       end(1);
-      // Each body runs to the line that is its delimiter alone.
+      // Each body runs to the line that is its delimiter alone. The shell
+      // substitutes in one whose delimiter is not quoted.
       for (const heredoc of heredocs.splice(0)) {
+        const from = i;
+        let to = i;
         for (;;) {
           if (i >= text.length) return -1;
+          to = i;
           const stop = text.indexOf("\n", i);
           const line = text.slice(i, stop === -1 ? undefined : stop);
           i = stop === -1 ? text.length : stop + 1;
           const bare = heredoc.tabs ? line.replace(/^\t+/, "") : line;
           if (bare === heredoc.delimiter) break;
         }
+        if (heredoc.quoted) continue;
+        const body = wordRead(text, from, depth, to);
+        if (body.end === -1) return -1;
+        tokens?.push({
+          kind: "word",
+          start: from,
+          end: to,
+          target: true,
+          substitutions: body.substitutions,
+        });
       }
       continue;
     }
@@ -3199,9 +3241,10 @@ function scan(
       continue;
     }
     if (first && c === "(" && text[i + 1] === "(") {
-      const close = arithmeticEnd(text, i + 2);
+      const substitutions: [number, number][] = [];
+      const close = arithmeticEnd(text, i + 2, depth, substitutions);
       if (close === -1) return -1;
-      tokens?.push({ kind: "word", start: i, end: close, substitutions: [] });
+      tokens?.push({ kind: "word", start: i, end: close, substitutions });
       i = close;
       first = false;
       continue;
@@ -3232,6 +3275,7 @@ function scan(
         heredocs.push({
           delimiter: text.slice(i, target.end).replace(/['"\\]/g, ""),
           tabs: op.endsWith("-"),
+          quoted: /['"\\]/.test(text.slice(i, target.end)),
         });
       }
       tokens?.push({
@@ -3279,7 +3323,7 @@ function scan(
  */
 function wordAfter(text: string, at: number): boolean | undefined {
   let i = at;
-  for (let read = 0; read < REDIRECTS_READ; read += 1) {
+  for (let read = 0; read <= REDIRECTS_READ; read += 1) {
     for (;;) {
       if (text[i] === " " || text[i] === "\t") i += 1;
       else if (text[i] === "\\" && text[i + 1] === "\n") i += 2;
@@ -3294,6 +3338,7 @@ function wordAfter(text: string, at: number): boolean | undefined {
     REDIRECT_OP.lastIndex = i;
     const op = REDIRECT_OP.exec(text)?.[0];
     if (op === undefined) return !/[;&|\n)]/.test(text[i] as string);
+    if (read === REDIRECTS_READ) return undefined;
     i += op.length;
     while (text[i] === " " || text[i] === "\t") i += 1;
     const target = wordRead(text, i, 0);
@@ -3414,7 +3459,17 @@ function bodiesOf(line: string): string[] | null {
   for (const token of tokens) {
     for (const [from, to] of token.substitutions ?? []) {
       if (line.startsWith("$((", from) || line.startsWith("${", from)) continue;
-      bodies.push(line.slice(from + (line[from] === "`" ? 1 : 2), to - 1));
+      if (line[from] !== "`") {
+        bodies.push(line.slice(from + 2, to - 1));
+        continue;
+      }
+      // In backticks the shell first drops the backslash before `$`, a
+      // backtick and a backslash, and before `"` when they stand in a double
+      // quote.
+      const body = line
+        .slice(from + 1, to - 1)
+        .replace(/\\([$`\\])/g, (_, c: string) => c);
+      bodies.push(body, body.replace(/\\"/g, '"'));
     }
   }
   return bodies;
