@@ -102,6 +102,39 @@ test("a later refusal with no Slack account to tell alone goes to the thread", a
   ]);
 });
 
+test("a failed turn a session's own limit refused names the setting that lifts it, never to try again", async () => {
+  const rows = await rowsFor([
+    turn(4, { sessionLimit: "unknown_price_tokens" }),
+    turn(5, { sessionLimit: "spend" }),
+  ]);
+  expect(rows.map((row) => [row.kind, row.slackUserId, row.text])).toEqual([
+    ["failure_notice", null, SLACK_NOTICE_MESSAGES.ko.sessionLimitUnknownPrice],
+    ["failure_notice", null, SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend],
+  ]);
+  for (const row of rows) {
+    expect(row.text).not.toBe(SLACK_NOTICE_MESSAGES.ko.failed);
+  }
+});
+
+test("an account's refusal beside a session limit is told as the account's", async () => {
+  const rows = await rowsFor([
+    turn(6, {
+      budgetRefusal: { owner: "user", first: true },
+      sessionLimit: "spend",
+    }),
+  ]);
+  expect(rows.map((row) => row.text)).toEqual([userLine]);
+});
+
+test("a completed turn's answer is its own whatever a session limit refused before", async () => {
+  const rows = await rowsFor([
+    turn(7, { state: "completed", sessionLimit: "unknown_price_tokens" }),
+  ]);
+  expect(rows.map((row) => row.text)).not.toContain(
+    SLACK_NOTICE_MESSAGES.ko.sessionLimitUnknownPrice,
+  );
+});
+
 test("a failed turn no budget account refused keeps its notice", async () => {
   const rows = await rowsFor([turn(3, { budgetRefusal: null })]);
   expect(rows.map((row) => [row.kind, row.text])).toEqual([

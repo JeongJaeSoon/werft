@@ -10,7 +10,9 @@ import {
   RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   rememberRuleSchema,
+  SESSION_REFUSED_LIMIT_VALUES,
   type SessionEventPayload,
+  type SessionRefusedLimit,
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_NOTICE_VERSIONS,
   SLACK_USER_CHANNEL_CODE,
@@ -270,6 +272,23 @@ const budgetRefusalOfTurn = sql<NonNullable<
       AND r.type = 'error'
       AND r.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
       AND r.payload->>'budget_owner' IN (${sqlLiterals(BUDGET_OWNER_KIND_VALUES)})
+    ORDER BY r.id
+    LIMIT 1)
+  END
+)`;
+
+// The session's own limit recordSessionLimitRefusal kept on a failed turn
+// (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
+const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
+  CASE WHEN ${turns.status} <> 'completed' THEN (
+    SELECT r.payload->>'session_limit'
+    FROM events r
+    WHERE r.session_id = ${turns.sessionId}
+      AND r.attempt_id = ${turns.attemptId}
+      AND r.turn_id = ${turns.id}
+      AND r.type = 'error'
+      AND r.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND r.payload->>'session_limit' IN (${sqlLiterals(SESSION_REFUSED_LIMIT_VALUES)})
     ORDER BY r.id
     LIMIT 1)
   END
@@ -1695,6 +1714,7 @@ export function createPostgresSlackOutboxStore(
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: starterLocale,
           budgetRefusal: budgetRefusalOfTurn,
+          sessionLimit: sessionLimitOfTurn,
         })
         .from(sessionLinks)
         .innerJoin(sessions, eq(sessions.id, sessionLinks.sessionId))

@@ -6716,6 +6716,36 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
+    for (const locale of ["en", "ko", "ja"] as const) {
+      test(`a try its account's limit and the month's tokens of unknown price both refused names both, in the requester's language (${locale})`, async () => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await db.update(users).set({ locale });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        const turn = await leased();
+        await db
+          .update(schema.conversationTurnPermits)
+          .set({
+            refusal: "budget",
+            refusedBy: "budget",
+            unknownPriceToo: true,
+          })
+          .where(eq(schema.conversationTurnPermits.turnId, turn.turn_id));
+        await report(turn, { outcome: "failed", reason: "engine_failed" });
+        expect(await endings()).toMatchObject({ budgetRefused: 1, retried: 0 });
+        await endingsPastWait();
+        slack.messages.length = 0;
+        await sendOutbox();
+        const texts = postsIn("100.000100").map((post) => post.text);
+        expect(texts).toHaveLength(1);
+        expect(
+          texts[0]?.startsWith(
+            SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+          ),
+        ).toBe(true);
+      });
+    }
+
     test("a try that left a Slack row is not tried again: the failure line at once, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));

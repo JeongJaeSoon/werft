@@ -96,6 +96,7 @@ export function createPostgresMentionTurnRetries(
         input_id: ConversationInputId | null;
         user_root: boolean | null;
         refused_by: ConversationCallRefusedBy | null;
+        unknown_price_too: boolean;
         stopped: boolean;
         engaged: boolean;
       }>(
@@ -111,6 +112,8 @@ export function createPostgresMentionTurnRetries(
             u.locale, q.input_id,
             p.requester_user_id IS NOT NULL AS user_root,
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
+            coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)
+              AS unknown_price_too,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.
@@ -149,7 +152,8 @@ export function createPostgresMentionTurnRetries(
         return "silent";
       }
       // The month's tokens of unknown price, which no budget limit lifts,
-      // else whose account refused, as the call's grant chose it (v1-b/F2).
+      // else whose account refused, as the call's grant chose it (v1-b/F2),
+      // with the tokens of unknown price beside it when they refused it too.
       const text: SlackNoticeMessage =
         line === "retrying"
           ? "mentionRetrying"
@@ -158,8 +162,12 @@ export function createPostgresMentionTurnRetries(
             : turn.refused_by === "unknown_price_tokens"
               ? "unknownPriceTokens"
               : turn.user_root === false
-                ? "budgetAccountTeam"
-                : "budgetAccountUser";
+                ? turn.unknown_price_too
+                  ? "budgetAccountTeamAndUnknownPrice"
+                  : "budgetAccountTeam"
+                : turn.unknown_price_too
+                  ? "budgetAccountUserAndUnknownPrice"
+                  : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,

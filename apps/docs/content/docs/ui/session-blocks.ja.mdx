@@ -13,6 +13,16 @@ description: "SessionList と SessionDetail でセッション一覧とセッシ
 - ブラウザがログインしていること。cookie はポートを区別しないので、同じブラウザで `http://127.0.0.1:3000` の Web コンソールにログインすると、`http://127.0.0.1:5173` のアプリのリクエストにもその cookie が送られる。
 - 見えるセッションとできることは、ログインした人の権限に従う。
 
+### 応答の検査(`validate`)
+
+`createApiClient` の `validate` は、2xx の応答を API の契約と照らし合わせるかを決める。検査は `validators` で渡す(Web コンソールは `@werft-ai/core/schemas` の `contractValidators` を使う)。検査のない応答は、どの値でも検査しない。
+
+- `off`(既定): 検査しない。
+- `warn`: 食い違いを `onContractMismatch`(既定は `console.warn`)に知らせ、応答はそのまま使う。Web コンソールの本番ビルドはこの値である。
+- `strict`: 食い違うと `CLIENT_CONTRACT_MISMATCH` エラーを投げる。Web コンソールの開発モードはこの値である。
+
+サーバーが応答に新しいフィールドを加えると、strict は失敗する。そのため、サーバーを上げるときはクライアントも一緒に上げる。
+
 ## アプリのコード
 
 ```tsx title="ui-demo/src/main.tsx"

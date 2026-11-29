@@ -2199,6 +2199,13 @@
       "when": 1795907541991,
       "tag": "0404_conversation_call_timed_out",
       "breakpoints": true
+    },
+    {
+      "idx": 408,
+      "version": "7",
+      "when": 1795914657693,
+      "tag": "0408_conversation_turn_unknown_price_too",
+      "breakpoints": true
     }
   ]
 }

@@ -22,7 +22,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { saveBudgetLimit } from "./limits/budget-accounts.ts";
+import { reserveBudgetIn, saveBudgetLimit } from "./limits/budget-accounts.ts";
 import { createPostgresConversationCalls } from "./limits/conversation-calls.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -538,12 +538,14 @@ describe("a conversation turn's calls on the limit on tokens of unknown price", 
       .select({
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
+        unknownPriceToo: conversationTurnPermits.unknownPriceToo,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
     expect(permit).toEqual({
       refusal: "budget",
       refusedBy: "unknown_price_tokens",
+      unknownPriceToo: false,
     });
     expect(await callCount()).toBe(2);
     // The account's month, not the turn: the next turn starts refused, a
@@ -575,10 +577,45 @@ describe("a conversation turn's calls on the limit on tokens of unknown price", 
       .select({
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
+        unknownPriceToo: conversationTurnPermits.unknownPriceToo,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
-    expect(permit).toEqual({ refusal: "budget", refusedBy: "budget" });
+    expect(permit).toEqual({
+      refusal: "budget",
+      refusedBy: "budget",
+      unknownPriceToo: false,
+    });
+  });
+
+  test("a turn's call its account's limit and the month's tokens of unknown price both refused keeps both: a budget refusal, the tokens of unknown price beside it", async () => {
+    const { agentId, teamId, conversationId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: null, tokens: 1 },
+    );
+    const turn = await permitOf(agentId, conversationId, UNPRICED);
+    // The call's own reserve alone reaches the limit on tokens of unknown price.
+    expect(await turn.call(T)).toMatchObject({
+      outcome: "refused",
+      by: "budget",
+    });
+    const [permit] = await db
+      .select({
+        refusal: conversationTurnPermits.refusal,
+        refusedBy: conversationTurnPermits.refusedBy,
+        unknownPriceToo: conversationTurnPermits.unknownPriceToo,
+      })
+      .from(conversationTurnPermits)
+      .where(eq(conversationTurnPermits.turnId, turn.turnId));
+    expect(permit).toEqual({
+      refusal: "budget",
+      refusedBy: "budget",
+      unknownPriceToo: true,
+    });
+    expect(await callCount()).toBe(0);
   });
 
   test("a priced turn on an account with no tokens of unknown price is granted as before, however low the limit", async () => {
@@ -598,6 +635,55 @@ describe("a conversation turn's calls on the limit on tokens of unknown price", 
       .from(conversationCalls);
     expect(marks.every((row) => row.reservePricedBy === "table")).toBe(true);
   });
+});
+
+describe("reserveBudgetIn asks the judgment of unknown price whatever the limit says", () => {
+  // The four meetings of the account's limit and the judgment: refused when
+  // either refuses, as before; asked in all four.
+  test.each([
+    [true, true, { outcome: "reserved" }],
+    [true, false, { outcome: "refused", by: "unknown_price_tokens" }],
+    [false, true, { outcome: "refused" }],
+    [false, false, { outcome: "refused", alsoBy: "unknown_price_tokens" }],
+  ] as const)(
+    "limit admits %p, judgment admits %p",
+    async (limitAdmits, judgmentAdmits, expected) => {
+      const teamId = randomUUID();
+      if (!limitAdmits) {
+        await saveBudgetLimit(
+          db,
+          WORKSPACE,
+          { kind: "team", teamId },
+          { costUsd: null, tokens: 1 },
+        );
+      }
+      const asked: (string | null)[] = [];
+      const result = await db.transaction((tx) =>
+        reserveBudgetIn(
+          tx,
+          {
+            callId: randomUUID(),
+            workspaceId: WORKSPACE,
+            choice: { rootKind: "key", owner: { kind: "team", teamId } },
+            reserve: { costUsd: 0, tokens: T },
+            unmetered: false,
+          },
+          async (accountId) => {
+            asked.push(accountId);
+            return judgmentAdmits;
+          },
+        ),
+      );
+      expect(result).toMatchObject(expected);
+      if (result.outcome === "refused") {
+        expect("by" in result && "alsoBy" in result).toBe(false);
+      }
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toEqual(expect.any(String));
+      const held = await db.select().from(budgetReservations);
+      expect(held).toHaveLength(expected.outcome === "reserved" ? 1 : 0);
+    },
+  );
 });
 
 describe("a conversation call the proxy estimated because its answer named no token", () => {

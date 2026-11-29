@@ -168,3 +168,40 @@ describe("authorizationSurfaceSchema", () => {
     }
   });
 });
+
+describe("a budget refusal's notice says when and by whom it lifts", () => {
+  // Each locale's words for: the account's limit, the month's tokens of
+  // unknown price, the 1st of next month, and "try again shortly".
+  const WORDS = {
+    ko: ["예산 한도", "단가를 모르는 모델", "다음 달 1일", "잠시 뒤"],
+    en: ["budget limit", "no known price", "1st of next month", "try again"],
+    ja: ["予算上限", "単価が分からない", "来月1日", "しばらくしてから"],
+  } as const;
+
+  for (const locale of USER_LOCALE_VALUES) {
+    const [budget, unknown, month, later] = WORDS[locale];
+    const m = SLACK_NOTICE_MESSAGES[locale];
+
+    test(`both reasons, and only both, are named when both refused (${locale})`, () => {
+      for (const text of [
+        m.budgetAccountUserAndUnknownPrice,
+        m.budgetAccountTeamAndUnknownPrice,
+      ]) {
+        expect(text).toContain(budget);
+        expect(text).toContain(unknown);
+        expect(text).toContain(month);
+      }
+      expect(m.budgetAccountUser).not.toContain(unknown);
+      expect(m.unknownPriceTokens).not.toContain(budget);
+    });
+
+    test(`a session's own limit is no month's and no wait's (${locale})`, () => {
+      for (const text of [m.sessionLimitUnknownPrice, m.sessionLimitSpend]) {
+        expect(text).not.toContain(month);
+        expect(text.toLowerCase()).not.toContain(later);
+        expect(text).not.toBe(m.failed);
+      }
+      expect(m.failed.toLowerCase()).toContain(later);
+    });
+  }
+});

@@ -565,6 +565,38 @@ describe("a session's own limit refusing a call at its open", () => {
     expect(await owed(who.sessionId)).toMatchObject([
       { state: "failed", budgetRefusal: null },
     ]);
+    // Its own limit, which the thread's notice names in place of "try again".
+    const told = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((turn) => turn.sessionId === who.sessionId);
+    expect(told.map((turn) => turn.sessionLimit)).toEqual([
+      "unknown_price_tokens",
+    ]);
+  });
+
+  test("a turn no session limit refused, or one that completed after, names none", async () => {
+    const who = await threaded();
+    await who.run();
+    await who.run("completed");
+    const refused = await who.run();
+    await recordSessionLimitRefusal(db, {
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      turnId: "3",
+      limit: "spend",
+    });
+    await db
+      .update(turns)
+      .set({ status: "completed", endedAt: new Date() })
+      .where(eq(turns.id, refused));
+    const told = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((turn) => turn.sessionId === who.sessionId);
+    expect(told.map((turn) => turn.sessionLimit ?? null)).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 
   test("is told until a turn of the session completes after it, the latest limit first", async () => {
