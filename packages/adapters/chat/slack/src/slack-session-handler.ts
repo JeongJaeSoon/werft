@@ -46,9 +46,12 @@ import {
   inboundHandling,
   isStopRequest,
   type LifecycleStop,
+  placeSource,
   type SessionService,
   SessionServiceError,
   type SessionStop,
+  type StoredSourceSet,
+  storedSourceSet,
   type TableHandling,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -202,7 +205,25 @@ function carriedInput(
 }
 
 /**
- * The one message of a bound thread's replies taken together (94S-2536):
+ * The posts the turn carries beside its own, as direct sources of the turn:
+ * one deleted in Slack stops the work and hides the turn's text, as its own
+ * post's delete does.
+ */
+function carriedSourcesOf(
+  batch: CarriedBatch,
+  place: { teamId: string; channelId: string },
+): StoredSourceSet | null {
+  return storedSourceSet({
+    direct: batch.posts
+      .filter((post) => post !== batch.lead)
+      .map((post) => placeSource({ ...place, ts: post.ts })),
+    inherited: [],
+    overflow: false,
+  });
+}
+
+/**
+ * The one message of a bound thread's replies taken together:
  * each post in order under its poster, the requests apart from the context.
  */
 export function slackBatchMessage(
@@ -2369,6 +2390,14 @@ export function createSlackSessionHandler(
             ...(await replyJudgment()),
             ...(batch === undefined ? {} : carriedInput(batch)),
           },
+          ...(batch === undefined
+            ? {}
+            : {
+                carriedSources: carriedSourcesOf(batch, {
+                  teamId: claim.teamId,
+                  channelId: event.channel,
+                }),
+              }),
         });
       }
       // The turn's insert marks the thread's status due; the outbox pass
@@ -2406,12 +2435,31 @@ export function createSlackSessionHandler(
           `the Slack post leading a turn was taken alone: ${event.ts}`,
         );
       }
-      // A reply behind the claim's own that led its turn, deleted since it
-      // was read: the claim's reply is looked at again without it.
-      if (error.code === "SOURCE_DELETED" && carried !== undefined) {
-        throw new CarriedInboundChanged(
-          `the Slack post leading a turn was deleted: ${event.ts}`,
+      // A post of the batch, deleted since it was read (the one leading the
+      // turn, or one it carries, which the turn holds among its sources): the
+      // claim's reply is looked at again without it. So is one no longer
+      // among the rows behind it (ended, or past the limit behind a post that
+      // came late): the next look builds the batch from the rows then behind
+      // it, and an ended or deleted row is left out. Another deleted source,
+      // such as the thread's first message, ends it as below: looking again
+      // would meet the same refusal every time.
+      if (error.code === "SOURCE_DELETED" && batch !== undefined) {
+        const behind = new Map(
+          (await deps.inbox.followers(claim, SLACK_TASK_REPLY_BATCH_MAX)).map(
+            (row) => [row.id, row.deleted],
+          ),
         );
+        if (
+          batch.posts.some(
+            (post) =>
+              post.inboundEventId !== null &&
+              behind.get(post.inboundEventId) !== false,
+          )
+        ) {
+          throw new CarriedInboundChanged(
+            `a Slack post of the turn was deleted: ${event.ts}`,
+          );
+        }
       }
       // Slack deleted what the turn would come from, or the poster was already
       // told of the stop's refusal: nothing is said, the warning above is the
