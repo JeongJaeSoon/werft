@@ -215,6 +215,22 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
 }
 
 /**
+ * What one call to the installation's hosts tells beside its list.
+ * `failed`: what a direct ask of this call threw. `known`: told once when
+ * the call leaves no list, with every key it knows the installation holds
+ * all the same (each wired name, what the names answered within the five
+ * minutes, the interfaces, reports and direct answers it read). Those are
+ * never a list: whoever takes them still treats anything else as unknown.
+ */
+export type InstallationHostsWatch = {
+  failed?: (error: unknown) => void;
+  known?: (keys: readonly string[]) => void;
+};
+
+/** What a call read on its way, for `InstallationHostsWatch.known`. */
+type Seen = { hosts: Set<string> | null; direct: string[] };
+
+/**
  * The installation's own hosts as keys, for a private grant's deny list
  * and for refusing one at registration: every address of this process's
  * interfaces and each of `names` with the addresses it resolves to, and
@@ -298,9 +314,7 @@ export function createInstallationHosts(deps: {
   now?: () => number;
   /** Told once each time a name stops answering, with why. */
   unanswered?: (host: string, reason: string) => void;
-}): (watch?: {
-  failed?: (error: unknown) => void;
-}) => Promise<readonly string[] | null> {
+}): (watch?: InstallationHostsWatch) => Promise<readonly string[] | null> {
   const lookup = deps.lookup ?? freshLookup;
   const now = deps.now ?? (() => performance.now());
   const interfaces =
@@ -431,10 +445,10 @@ export function createInstallationHosts(deps: {
   async function list(
     first: number,
     failed: ((error: unknown) => void) | undefined,
+    seen: Seen,
   ): Promise<readonly string[] | null> {
-    if (components === null || reporting === null || deps.direct === null) {
-      return null;
-    }
+    const configured =
+      components !== null && reporting !== null && deps.direct !== null;
     // Interfaces that cannot be read are a list that cannot be told.
     const own = (): readonly string[] | null => {
       try {
@@ -443,11 +457,13 @@ export function createInstallationHosts(deps: {
         return null;
       }
     };
-    const before = own();
-    if (before === null) return null;
+    const before = configured ? own() : null;
+    // Asked even when no list can follow: what the names answer is known
+    // all the same, and held off where a judgment takes what is known.
     const asked = await Promise.all(
       wired.map(({ name, absentOk, leftOut }) => ask(name, absentOk, leftOut)),
     );
+    if (!configured || before === null) return null;
     // After the names: a report that landed while they were asked counts.
     const reported =
       deps.reported === undefined
@@ -455,6 +471,7 @@ export function createInstallationHosts(deps: {
         : await deps.reported().catch(() => null);
     if (reported === null) return null;
     const hosts = new Set<string>(wired.map(({ key }) => key));
+    seen.hosts = hosts;
     // This process's, and those of the processes still reporting: what a
     // name in `reporting` may answer with.
     const held = new Set<string>();
@@ -540,6 +557,14 @@ export function createInstallationHosts(deps: {
         }
       }),
     );
+    // Known whatever the list comes to; kept apart from it, which is judged
+    // below without them.
+    for (const addresses of told) {
+      for (const address of addresses ?? []) {
+        const key = typeof address === "string" ? answerKey(address) : null;
+        if (key !== null) seen.direct.push(key);
+      }
+    }
     // While those were awaited a call beside this one may have seen what
     // this one has not, so what was weighed before them is weighed again.
     const last = own();
@@ -585,14 +610,38 @@ export function createInstallationHosts(deps: {
   // The first question of each call still running: an answer to a question
   // older than all of them is weighed by none, and let go.
   const calls = new Set<{ first: number }>();
-  return async (watch?: { failed?: (error: unknown) => void }) => {
+  /** What `watch.known` is told for a call that leaves no list. */
+  function knownOf(seen: Seen): string[] {
+    const keys = new Set<string>(seen.hosts ?? []);
+    const at = now();
+    for (const { key, name } of wired) {
+      keys.add(key);
+      for (const [address, end] of known.get(name)?.until ?? []) {
+        if (end > at) keys.add(address);
+      }
+    }
+    for (const key of seen.direct) keys.add(key);
+    return [...keys];
+  }
+
+  return async (watch?: InstallationHostsWatch) => {
     const call = { first: questions + 1 };
     calls.add(call);
     try {
-      return await list(
+      const seen: Seen = { hosts: null, direct: [] };
+      const hosts = await list(
         call.first,
         typeof watch?.failed === "function" ? watch.failed : undefined,
+        seen,
       );
+      if (hosts === null && typeof watch?.known === "function") {
+        try {
+          watch.known(knownOf(seen));
+        } catch {
+          // Whoever watches does not decide the list.
+        }
+      }
+      return hosts;
     } finally {
       calls.delete(call);
       const oldest = Math.min(...[...calls].map(({ first }) => first));
