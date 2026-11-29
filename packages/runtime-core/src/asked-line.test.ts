@@ -2794,7 +2794,47 @@ const WIDE: [string, string, string | null][] = [
   ],
   [
     "a script file after an option's value",
-    "echo hi; bash -o posix scripts/x.sh",
+    "echo 'sudo ls' | cat; bash -o posix scripts/x.sh",
+    null,
+  ],
+  [
+    "an option's value at the end of a cluster",
+    "echo 'sudo ls' | { true; bash -eo pipefail; }",
+    "a command run as another user",
+  ],
+  [
+    "a shopt value in a group behind a pipe",
+    "echo 'sudo ls' | { true; bash -O extglob; }",
+    "a command run as another user",
+  ],
+  [
+    "a shopt value turned off in a group behind a pipe",
+    "echo 'sudo ls' | { true; bash +O extglob; }",
+    "a command run as another user",
+  ],
+  [
+    "an init file in a group behind a pipe",
+    "echo 'sudo ls' | { true; bash --init-file notes/rc; }",
+    "a command run as another user",
+  ],
+  [
+    "a cd behind while keeps the reason of what follows",
+    "while cd -; do sudo ls; done",
+    "a command run as another user",
+  ],
+  [
+    "a cd behind if keeps the reason of what follows",
+    "if cd -; then cat .env; fi",
+    "a part an ask rule names",
+  ],
+  [
+    "a cd behind if with its errors dropped",
+    "if cd - 2>/dev/null; then touch x; fi",
+    "a shell moved to a place the line does not say",
+  ],
+  [
+    "a cd into the workspace behind if with its errors dropped",
+    "if cd sub 2>/dev/null; then ls; fi",
     null,
   ],
   [

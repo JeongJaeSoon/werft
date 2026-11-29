@@ -2281,9 +2281,12 @@ function partKept(
     typeof inner !== "string" &&
     inner.words.join("\0") !== part.words.join("\0")
   ) {
-    const moved = movedTo([...inner.settings, ...inner.words], place.root, [
-      place.base,
-    ]);
+    const moved = movedTo(
+      [...inner.settings, ...inner.words],
+      place.root,
+      [place.base],
+      !textOnly,
+    );
     if (typeof moved === "string") return moved;
     const { redirect: _redirect, ...alone } = part;
     return partKept(
@@ -2371,9 +2374,11 @@ const MOVER_PREFIXES = [
   "time",
 ];
 /**
- * Words a move may stand behind as well. Kept out of MOVER_PREFIXES, which
- * also finds the command that decides whether a word may be written: behind
- * `if`, a reader would no longer be asked about a kept path.
+ * Words a move may stand behind as well, read by the lexer's reading only:
+ * the text reading reads a line as main does, reasons included. Kept out of
+ * MOVER_PREFIXES, which also finds the command that decides whether a word
+ * may be written: behind `if`, a reader would no longer be asked about a
+ * kept path.
  */
 const MOVER_KEYWORDS = ["if", "while", "until"];
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
@@ -2386,11 +2391,12 @@ function movedTo(
   words: readonly string[],
   root: string,
   bases: readonly string[],
+  keywords = true,
 ): string[] | string | undefined {
   const at = words.findIndex(
     (word) =>
       !MOVER_PREFIXES.includes(word) &&
-      !MOVER_KEYWORDS.includes(word) &&
+      !(keywords && MOVER_KEYWORDS.includes(word)) &&
       !ASSIGNMENT.test(word),
   );
   const name = words[at];
@@ -3288,7 +3294,7 @@ function unsplitScan(
     // stand, inside a printed quote as well: a substitution in double
     // quotes runs.
     if (PRINTERS.includes(nameOf(words[0] as string))) continue;
-    const moved = movedTo(words, root, bases);
+    const moved = movedTo(words, root, bases, false);
     if (typeof moved === "string") return moved;
     const lead = words.find(
       (word) => !MOVER_PREFIXES.includes(word) && !ASSIGNMENT.test(word),
@@ -3592,7 +3598,7 @@ function keptAsWritten(
   }
   let bases = [...from];
   for (const part of parts) {
-    const moved = movedTo(part.words, root, bases);
+    const moved = movedTo(part.words, root, bases, reader.lexer);
     if (typeof moved === "string") return moved;
     for (const base of bases) {
       const kept = partKept(part, { root, base }, false, depth, !reader.lexer);
