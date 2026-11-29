@@ -1221,6 +1221,55 @@ describe("UsageCostTable", () => {
     expect(document.body.textContent).not.toContain("$0.00");
   });
 
+  test("단가 미상 줄은 건수부터 줄 끝까지 한 덩어리(inline-block)로 렌더된다", () => {
+    const figures = {
+      session_count: 1,
+      input_tokens: 45,
+      output_tokens: 0,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      token_count: 45,
+    };
+    const table = withPlatform(
+      <UsageCostTable
+        label="모델별"
+        head="모델"
+        by="model"
+        rows={[
+          {
+            key: "m2",
+            label: "m2",
+            ...figures,
+            cost_usd: "1.50",
+            unknown_price: { call_count: 3, token_count: 20 },
+          },
+          {
+            key: "m3",
+            label: "m3",
+            ...figures,
+            cost_usd: null,
+            unknown_price: { call_count: 2, token_count: 45 },
+          },
+        ]}
+      />,
+    );
+    // Each row's cost cell, not the whole table: other inline blocks may come.
+    const costCell = (i: number) =>
+      [
+        ...(table
+          .getAllByRole("row")
+          [i]?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
+      ].at(-1);
+    for (const [i, kept, line] of [
+      [1, "3건", "+ 단가 미상 3건"],
+      [2, "2건", "단가 미상 2건"],
+    ] as const) {
+      const block = costCell(i)?.querySelector("span.inline-block");
+      expect(block?.textContent).toBe(kept);
+      expect(block?.parentElement?.textContent).toBe(line);
+    }
+  });
+
   const row = (key: string | null, label: string | null, cost: string) => ({
     key,
     label,

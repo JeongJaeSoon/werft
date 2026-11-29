@@ -297,6 +297,17 @@ export type ConversationMentionTurnInput = Omit<
    * marked set back, held by this one; `duplicate` once it moved already.
    */
   retryOf?: ConversationTurnId;
+  /**
+   * Posts behind the mention in its thread, released with it and taken into
+   * its one turn: the mentions among them are engaged by this turn, and
+   * their inbox rows end with it. A try again carries none.
+   */
+  carried?: {
+    /** Every post it carries; the mentions among them. */
+    posts: readonly string[];
+    mentions: readonly string[];
+    inboundEventIds: readonly string[];
+  };
 };
 
 export type ConversationUnsolicitedTurnInput = Omit<
@@ -393,3 +404,27 @@ export type ConversationCallSettle =
   | { outcome: "unknown_call" }
   // Another exchange's call, or the same exchange reported other usage.
   | { outcome: "conflict" };
+
+/**
+ * What a turn carries of the rows behind its own changed under it: one was
+ * deleted, taken by another turn, or claimed. The turn is undone, and its own
+ * row is looked at again soon, its try not spent.
+ */
+export class CarriedInboundChanged extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CarriedInboundChanged";
+  }
+}
+
+/**
+ * The post a turn would come from is another turn's already: a claim that
+ * lost its lease while another's turn took it, or a later event of a post an
+ * earlier session took. Nothing more is done with it; its row ends.
+ */
+export class InboundPostTaken extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InboundPostTaken";
+  }
+}

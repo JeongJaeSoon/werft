@@ -1112,6 +1112,9 @@ export function createWorkerGateway(deps: {
       ? null
       : createWorkspaceMcpEgress({
           ...deps.workspaceMcp,
+          ...(deps.privateUpstream === undefined
+            ? {}
+            : { privateUpstream: deps.privateUpstream }),
           ...(deps.onMcpReceiptError === undefined
             ? {}
             : { onReceiptError: deps.onMcpReceiptError }),
@@ -1763,11 +1766,13 @@ export function createWorkerGateway(deps: {
   // it; null for any other token, and for one that is unknown, expired,
   // used up or bound to another exchange, which the session route then
   // refuses as any token it does not know. Its account was held when it was
-  // issued, so nothing is judged here but the token.
+  // issued, so nothing is judged here but the token and, after the bind,
+  // the private mark its upstream goes out with.
   async function authorizedConversationEgress(
     token: string,
     path: string | undefined,
     exchangeId: string | undefined,
+    proxyReadsMark: boolean | undefined,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
     // A proxy from before names no exchange: there is none to bind.
     if (deps.conversationCalls === undefined || exchangeId === undefined) {
@@ -1783,6 +1788,7 @@ export function createWorkerGateway(deps: {
         token,
         path,
         exchangeId,
+        proxyReadsMark,
       );
     }
     const result = await deps.conversationCalls.store.authorizeAtomic({
@@ -1795,9 +1801,11 @@ export function createWorkerGateway(deps: {
     requireProviderPath(connection.provider.kind, path);
     return {
       conversation_call_id: result.callId,
-      // Never the private mark: a call the proxy refuses before it connects
-      // is not settled yet, so the proxy's own lists hold this upstream.
-      upstream: providerUpstreamOf(connection.provider),
+      upstream: await marked(
+        providerUpstreamOf(connection.provider),
+        connection.network,
+        proxyReadsMark,
+      ),
       request_limits: {
         path: result.path,
         model: result.model,
@@ -1813,6 +1821,7 @@ export function createWorkerGateway(deps: {
     token: string,
     path: string | undefined,
     exchangeId: string,
+    proxyReadsMark: boolean | undefined,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
     let unknownPriceTokenLimit: number;
     try {
@@ -1859,13 +1868,17 @@ export function createWorkerGateway(deps: {
         return result;
     }
     // No model check here: the call is committed by now, and a regrant
-    // carries on one already sent.
+    // carries on the one recorded for this exchange.
     const connection = connectionOf(catalog, result.connectionId);
     if (!connection) moved("call's connection");
     requireProviderPath(connection.provider.kind, path);
     return {
       conversation_call_id: result.callId,
-      upstream: providerUpstreamOf(connection.provider),
+      upstream: await marked(
+        providerUpstreamOf(connection.provider),
+        connection.network,
+        proxyReadsMark,
+      ),
       request_limits: {
         path: result.path,
         model: result.model,
@@ -2425,6 +2438,16 @@ export function createWorkerGateway(deps: {
         }
         decision = await decide(result, request);
       }
+      if (decision.kind === "unavailable") {
+        throw new WorkerGatewayError(
+          503,
+          "BACKEND_UNAVAILABLE",
+          decision.message,
+          true,
+          undefined,
+          decision.reasonCode,
+        );
+      }
       if (decision.kind === "refused") {
         throw new WorkerGatewayError(
           decision.status,
@@ -2795,6 +2818,7 @@ export function createWorkerGateway(deps: {
       path?: string | undefined;
       /** The proxy's exchange, which the call's token is bound to. */
       exchange_id?: string | undefined;
+      registeredPrivateUpstream?: boolean | undefined;
     }): Promise<
       ConversationCallEgressGrant | ConversationTurnCallRefused | null
     > {
@@ -2802,6 +2826,7 @@ export function createWorkerGateway(deps: {
         request.token,
         request.path,
         request.exchange_id,
+        request.registeredPrivateUpstream,
       );
     },
 

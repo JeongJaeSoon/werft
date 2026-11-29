@@ -13,15 +13,14 @@ import {
   textResponse,
 } from "@werft-ai/testkit/fake-responses";
 import { OidcUnavailableError } from "./oidc/errors.ts";
-import type {
-  Lookup,
-  NetworkPolicy,
-  PinnedRequest,
+import {
+  createProviderRequest,
+  type NetworkPolicy,
+  type PinnedRequest,
 } from "./oidc/provider-http.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
-  workspaceMcpAddressCheck,
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
   workspaceMcpOutbound,
@@ -132,21 +131,13 @@ describe("connectionEndpointProblem", () => {
 });
 
 describe("workspaceMcpServerUrlProblem", () => {
-  const hosts = workspaceMcpHostsFromEnv({
-    EGRESS_CREDENTIAL_ALLOWLIST: "mcp.example.com:443",
-    EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "mcp.lan:8080,10.0.0.9:8080",
-  });
   const cases: [string, "url_insecure" | "url_invalid" | null][] = [
-    // Off both lists: a public https server needs no operator entry.
     ["https://mcp.atlassian.com/v2/mcp", null],
     ["https://MCP.Other.example.:8443/mcp", null],
-    ["https://mcp.example.com/v1/mcp", null],
+    // Plain http is told once the name resolves: a private server only.
     ["http://mcp.lan:8080/mcp", null],
     ["http://10.0.0.9:8080/mcp", null],
-    ["https://mcp.lan:8080/mcp", null],
-    ["http://example.com/mcp", "url_insecure"],
-    ["http://mcp.lan/mcp", "url_insecure"],
-    ["http://mcp.example.com/v1/mcp", "url_insecure"],
+    ["http://example.com/mcp", null],
     ["ftp://mcp.lan:8080/mcp", "url_insecure"],
     // The proxy dials an https upstream by name only.
     ["https://10.0.0.5/mcp", "url_invalid"],
@@ -154,127 +145,12 @@ describe("workspaceMcpServerUrlProblem", () => {
     ["https://169.254.169.254/", "url_invalid"],
     ["https://[::1]/mcp", "url_invalid"],
     ["https://0x7f.1/mcp", "url_invalid"],
-    ["https://10.0.0.9:8080/mcp", "url_invalid"],
   ];
   for (const [url, problem] of cases) {
     test(`${url} is ${problem ?? "allowed"}`, () => {
-      expect(workspaceMcpServerUrlProblem(hosts, url)).toBe(problem);
+      expect(workspaceMcpServerUrlProblem(url)).toBe(problem);
     });
   }
-
-  test("with no list set a public https server is still allowed, plain http never", () => {
-    expect(
-      workspaceMcpServerUrlProblem(null, "https://mcp.atlassian.com/v2/mcp"),
-    ).toBeNull();
-    expect(workspaceMcpServerUrlProblem(null, "http://mcp.lan:8080/mcp")).toBe(
-      "url_insecure",
-    );
-  });
-});
-
-describe("workspaceMcpAddressCheck", () => {
-  const hosts = workspaceMcpHostsFromEnv({
-    EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "mcp.lan:8080",
-  });
-  const answering =
-    (addresses: string[]): Lookup =>
-    async () =>
-      addresses.map((address) => ({
-        address,
-        family: address.includes(":") ? 6 : 4,
-      }));
-  const PUBLIC = "93.184.215.14";
-  const cases: [
-    string,
-    string,
-    string[],
-    "address_not_allowed" | "unreachable" | null,
-  ][] = [
-    ["a public name", "https://mcp.example.com/mcp", [PUBLIC], null],
-    [
-      "a public name over IPv6",
-      "https://mcp.example.com/mcp",
-      ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"],
-      null,
-    ],
-    [
-      "a name that resolves privately",
-      "https://mcp.example.com/mcp",
-      ["10.0.0.5"],
-      "address_not_allowed",
-    ],
-    [
-      "a name with one private answer among public ones",
-      "https://mcp.example.com/mcp",
-      [PUBLIC, "192.168.1.4"],
-      "address_not_allowed",
-    ],
-    [
-      "a loopback name",
-      "https://mcp.example.com/mcp",
-      ["127.0.0.1"],
-      "address_not_allowed",
-    ],
-    [
-      "the metadata address",
-      "https://mcp.example.com/mcp",
-      ["169.254.169.254"],
-      "address_not_allowed",
-    ],
-    [
-      "a private address carried in IPv6",
-      "https://mcp.example.com/mcp",
-      ["::ffff:10.0.0.5"],
-      "address_not_allowed",
-    ],
-    [
-      "a private-list host that resolves privately",
-      "http://mcp.lan:8080/mcp",
-      ["10.0.0.5"],
-      null,
-    ],
-    [
-      "a private-list host that resolves publicly",
-      "http://mcp.lan:8080/mcp",
-      [PUBLIC],
-      "address_not_allowed",
-    ],
-    [
-      "a private-list host's metadata address",
-      "http://mcp.lan:8080/mcp",
-      ["100.100.100.200"],
-      "address_not_allowed",
-    ],
-    [
-      "the private-list host on another port",
-      "https://mcp.lan/mcp",
-      ["10.0.0.5"],
-      "address_not_allowed",
-    ],
-    [
-      "a metadata service name, whatever it answers",
-      "https://Metadata.Google.Internal./computeMetadata/v1/",
-      [PUBLIC],
-      "address_not_allowed",
-    ],
-    ["a name with no answer", "https://mcp.example.com/mcp", [], "unreachable"],
-  ];
-  for (const [what, url, addresses, problem] of cases) {
-    test(`${what} is ${problem ?? "allowed"}`, async () => {
-      expect(
-        await workspaceMcpAddressCheck(hosts, answering(addresses))(url),
-      ).toBe(problem);
-    });
-  }
-
-  test("a lookup that fails is unreachable, not allowed", async () => {
-    const lookup: Lookup = async () => {
-      throw new Error("ENOTFOUND");
-    };
-    expect(
-      await workspaceMcpAddressCheck(hosts, lookup)("https://mcp.example.com/"),
-    ).toBe("unreachable");
-  });
 });
 
 describe("workspaceMcpListed", () => {
@@ -387,6 +263,132 @@ describe("workspaceMcpOutbound", () => {
       expect((caught as OutboundRefusedError).reason).toBe(reason);
     });
   }
+});
+
+describe("a host on the operator's private list and the installation's own", () => {
+  // Where a private server's authorization server on another origin, and a
+  // server from before the network column, are sent to.
+  const hosts = workspaceMcpHostsFromEnv({
+    EGRESS_CREDENTIAL_ALLOWLIST: "auth.example:443",
+    EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "auth.lan:8080,egress-proxy:3129",
+  });
+  function sending(
+    answers: Record<string, string[]>,
+    own: ReadonlySet<string> | null,
+    under: typeof workspaceMcpOutbound = workspaceMcpOutbound,
+  ) {
+    const sent: string[] = [];
+    let asked = 0;
+    const outbound = under(
+      hosts,
+      createProviderRequest({
+        lookup: async (host) =>
+          (answers[host] ?? []).map((address) => ({ address, family: 4 })),
+        fetch: (async (target: URL | string) => {
+          sent.push(String(target));
+          return new Response("{}", { status: 200 });
+        }) as unknown as typeof fetch,
+      }),
+      async () => {
+        asked += 1;
+        return own;
+      },
+    );
+    const reasonOf = (url: string) =>
+      outbound({ url, method: "POST", body: "{}" }).then(
+        () => "sent",
+        (error: unknown) =>
+          error instanceof OutboundRefusedError ? error.reason : "thrown",
+      );
+    return { sent, asked: () => asked, reasonOf };
+  }
+  const OWN = new Set(["egress-proxy", "172.30.0.6", "10.244.46.3"]);
+
+  test("one that answers with an address of the installation's own is not sent to, by one answer of several or by its name", async () => {
+    for (const answers of [
+      { "auth.lan": ["10.244.46.3"] },
+      { "auth.lan": ["10.0.0.5", "10.244.46.3"] },
+      { "auth.lan": ["172.30.0.6"] },
+    ]) {
+      const { sent, reasonOf } = sending(answers, OWN);
+      expect(await reasonOf("http://auth.lan:8080/token")).toBe(
+        "address_not_allowed",
+      );
+      expect(sent).toEqual([]);
+    }
+    // Listed by the operator under the component's own name, at an address
+    // no report holds yet.
+    const byName = sending({ "egress-proxy": ["10.9.9.9"] }, OWN);
+    expect(await byName.reasonOf("http://egress-proxy:3129/token")).toBe(
+      "address_not_allowed",
+    );
+    expect(byName.sent).toEqual([]);
+  });
+
+  test("one that answers with a loopback address is not sent to, whichever of them: every one arrives at this process", async () => {
+    for (const answers of [
+      { "auth.lan": ["127.0.0.2"] },
+      { "auth.lan": ["10.0.0.5", "127.8.9.10"] },
+      { "auth.lan": ["::ffff:127.0.0.53"] },
+    ]) {
+      // No loopback address among the installation's own, as when the
+      // interface is given as another of them.
+      const { sent, reasonOf } = sending(answers, OWN);
+      expect(await reasonOf("http://auth.lan:8080/token")).toBe(
+        "address_not_allowed",
+      );
+      expect(sent).toEqual([]);
+    }
+  });
+
+  test("one that answers outside is sent to, and nothing is sent while the installation's hosts cannot be told", async () => {
+    const outside = sending({ "auth.lan": ["10.0.0.5"] }, OWN);
+    expect(await outside.reasonOf("http://auth.lan:8080/token")).toBe("sent");
+    expect(outside.sent).toEqual(["http://10.0.0.5:8080/token"]);
+    const unknown = sending({ "auth.lan": ["10.0.0.5"] }, null);
+    expect(await unknown.reasonOf("http://auth.lan:8080/token")).toBe(
+      "unreachable",
+    );
+    expect(unknown.sent).toEqual([]);
+  });
+
+  test("a model connection from before its network was written down is asked for its models under the same rule", async () => {
+    const cases: [
+      Record<string, string[]>,
+      ReadonlySet<string> | null,
+      string,
+    ][] = [
+      [{ "auth.lan": ["10.244.46.3"] }, OWN, "address_not_allowed"],
+      [{ "egress-proxy": ["10.9.9.9"] }, OWN, "address_not_allowed"],
+      [{ "auth.lan": ["127.0.0.2"] }, OWN, "address_not_allowed"],
+      [{ "auth.lan": ["10.0.0.5"] }, null, "unreachable"],
+      [{ "auth.lan": ["10.0.0.5"] }, OWN, "sent"],
+    ];
+    for (const [answers, own, reason] of cases) {
+      const { sent, reasonOf } = sending(
+        answers,
+        own,
+        connectionModelsOutbound,
+      );
+      const host = Object.keys(answers)[0] as string;
+      const port = host === "auth.lan" ? 8080 : 3129;
+      expect([
+        answers,
+        await reasonOf(`http://${host}:${port}/v1/models`),
+      ]).toEqual([answers, reason]);
+      expect(sent).toHaveLength(reason === "sent" ? 1 : 0);
+    }
+  });
+
+  test("a public host is not asked about: it goes out with the installation's hosts unknown", async () => {
+    const { sent, asked, reasonOf } = sending(
+      { "auth.example": ["93.184.216.34"] },
+      null,
+    );
+    expect(await reasonOf("https://auth.example/token")).toBe("sent");
+    expect(sent).toHaveLength(1);
+    expect(asked()).toBe(0);
+  });
 });
 
 describe("workspaceMcpRedirectUri", () => {

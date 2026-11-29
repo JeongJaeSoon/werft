@@ -1,0 +1,185 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  forgetComponentAddresses,
+  reportComponentAddresses,
+  reportedComponentAddresses,
+} from "./component-addresses.ts";
+
+const FIVE_MINUTES = 5 * 60_000;
+
+describe("component address reports", () => {
+  let client: PGlite;
+  let db: Database;
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+  });
+  afterAll(async () => {
+    await client.close();
+  });
+  beforeEach(async () => {
+    await client.exec("DELETE FROM installation_component_addresses");
+  });
+
+  const age = (instanceId: string, seconds: number) =>
+    client.query(
+      `UPDATE installation_component_addresses SET reported_at = clock_timestamp() - interval '${seconds} seconds' WHERE instance_id = $1`,
+      [instanceId],
+    );
+  const rows = () =>
+    reportedComponentAddresses(db, { heldMs: FIVE_MINUTES, liveMs: 45_000 });
+  const read = async () =>
+    [...new Set((await rows()).flatMap((row) => row.addresses))].sort();
+
+  test("every address of every process that reported is read, each once", async () => {
+    const proxy = randomUUID();
+    const scheduler = randomUUID();
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: proxy,
+        component: "egress-proxy",
+        addresses: ["172.30.0.6", "10.244.46.3", "127.0.0.1"],
+      }),
+    ).toBe(true);
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: scheduler,
+        component: "scheduler",
+        addresses: ["172.30.0.12", "127.0.0.1"],
+      }),
+    ).toBe(true);
+    expect(await read()).toEqual([
+      "10.244.46.3",
+      "127.0.0.1",
+      "172.30.0.12",
+      "172.30.0.6",
+    ]);
+  });
+
+  test("a process replaces its own row and no other", async () => {
+    const first = randomUUID();
+    const second = randomUUID();
+    for (const [instanceId, addresses] of [
+      [first, ["172.30.0.6", "10.244.46.3"]],
+      [second, ["172.30.0.7"]],
+    ] as const) {
+      await reportComponentAddresses(db, {
+        instanceId,
+        component: "egress-proxy",
+        addresses,
+      });
+    }
+    // The first proxy left the extra network; the second's row is untouched.
+    await reportComponentAddresses(db, {
+      instanceId: first,
+      component: "egress-proxy",
+      addresses: ["172.30.0.6"],
+    });
+    expect(await read()).toEqual(["172.30.0.6", "172.30.0.7"]);
+  });
+
+  test("a report under another component's instance id changes nothing", async () => {
+    const api = randomUUID();
+    await reportComponentAddresses(db, {
+      instanceId: api,
+      component: "api",
+      addresses: ["172.30.0.10", "10.244.46.2"],
+    });
+    await age(api, 60);
+    // What the proxy's bearer can send: the id of the API's row, no address.
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: api,
+        component: "egress-proxy",
+        addresses: [],
+      }),
+    ).toBe(false);
+    expect(await read()).toEqual(["10.244.46.2", "172.30.0.10"]);
+    const row = await client.query<{ component: string; fresh: boolean }>(
+      "SELECT component, reported_at > clock_timestamp() - interval '30 seconds' AS fresh FROM installation_component_addresses WHERE instance_id = $1",
+      [api],
+    );
+    // Neither taken over nor made to look alive.
+    expect(row.rows).toEqual([{ component: "api", fresh: false }]);
+  });
+
+  test("a row is read for five minutes after its last report, by the database's clock", async () => {
+    const proxy = randomUUID();
+    await reportComponentAddresses(db, {
+      instanceId: proxy,
+      component: "egress-proxy",
+      addresses: ["10.244.46.3"],
+    });
+    await age(proxy, 4 * 60 + 50);
+    expect(await read()).toEqual(["10.244.46.3"]);
+    await age(proxy, 5 * 60 + 1);
+    expect(await read()).toEqual([]);
+    // Reporting again brings it back under the same id.
+    await reportComponentAddresses(db, {
+      instanceId: proxy,
+      component: "egress-proxy",
+      addresses: ["10.244.46.3"],
+    });
+    expect(await read()).toEqual(["10.244.46.3"]);
+  });
+
+  test("a row counts as a running process for 45 seconds after its last report, and is read for five minutes", async () => {
+    const proxy = randomUUID();
+    await reportComponentAddresses(db, {
+      instanceId: proxy,
+      component: "egress-proxy",
+      addresses: ["10.244.46.3"],
+    });
+    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: true }]);
+    await age(proxy, 40);
+    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: true }]);
+    await age(proxy, 46);
+    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: false }]);
+    await age(proxy, 5 * 60 + 1);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("forgetting drops only rows unreported for the given time", async () => {
+    const old = randomUUID();
+    const live = randomUUID();
+    for (const instanceId of [old, live]) {
+      await reportComponentAddresses(db, {
+        instanceId,
+        component: "slack",
+        addresses: [instanceId === old ? "172.30.0.20" : "172.30.0.21"],
+      });
+    }
+    await age(old, 3601);
+    await age(live, 200);
+    await forgetComponentAddresses(db, 3_600_000);
+    const left = await client.query<{ instance_id: string }>(
+      "SELECT instance_id FROM installation_component_addresses",
+    );
+    expect(left.rows).toEqual([{ instance_id: live }]);
+    expect(await read()).toEqual(["172.30.0.21"]);
+  });
+
+  test("a component the table does not know is refused by the database", async () => {
+    await expect(
+      reportComponentAddresses(db, {
+        instanceId: randomUUID(),
+        component: "worker" as "api",
+        addresses: ["172.30.0.30"],
+      }),
+    ).rejects.toThrow();
+  });
+});
