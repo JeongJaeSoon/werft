@@ -254,10 +254,16 @@ function interpolate(text: string, context: Record<string, unknown>): string {
 }
 
 function evaluate(source: string, context: Record<string, unknown>): unknown {
-  const tokens =
-    source.match(
-      /'(?:[^']|'')*'|\d+|[A-Za-z_][\w-]*|==|!=|&&|\|\||[!().,[\]]/g,
-    ) ?? [];
+  // A character no token starts with (`===`, say) is refused, as Actions does.
+  const tokens: string[] = [];
+  const pattern =
+    /\s*('(?:[^']|'')*'|\d+|[A-Za-z_][\w-]*|==|!=|&&|\|\||[!().,[\]])/y;
+  while (pattern.lastIndex < source.trimEnd().length) {
+    const from = pattern.lastIndex;
+    const match = pattern.exec(source);
+    if (!match) throw new Error(`cannot read ${source.slice(from)}`);
+    tokens.push(match[1] ?? "");
+  }
   let at = 0;
   const peek = () => tokens[at];
   const take = (expected?: string) => {
@@ -396,7 +402,9 @@ describe("ci.yml main push group", () => {
     expect(
       evaluate("contains(github.event.missing.message, 'x')", { github }),
     ).toBe(false);
+    expect(evaluate("'Main' == 'main'", {})).toBe(true);
     expect(evaluate("'Main' == 'main' && 0 || 'x'", {})).toBe("x");
+    expect(() => evaluate("'a' === 'a'", {})).toThrow();
   });
 
   test("main pushes share one group, and a running one is never cancelled", () => {
@@ -427,6 +435,14 @@ describe("ci.yml main push group", () => {
     ]) {
       expect(group(push(...messages))).toBe(`CI-push-${sha}`);
     }
+    // A push that lists no commit (main moved to one already pushed) is read
+    // by its head commit, not by commits[0].
+    const moved = (message: string) => {
+      const github = push(message);
+      return { ...github, event: { ...github.event, commits: [] } };
+    };
+    expect(group(moved("chore(release): v0.7.0 (#4)"))).toBe(`CI-push-${sha}`);
+    expect(group(moved("fix: a"))).toBe("CI-push-main");
     const release = readFileSync(
       join(dir, "..", "scripts", "release-auto.sh"),
       "utf8",

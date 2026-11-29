@@ -1274,6 +1274,9 @@ esac
       const run = ciRun([runs(state("completed", "cancelled"))]);
       expect(run.code).toBe(1);
       expect(run.err).toContain("once that head's push run has passed");
+      expect(run.err).toContain(
+        "conformance and k8s-smoke evidence of its own",
+      );
     });
 
     test("no run, or one that does not finish in time, is a failure and not a pass", () => {
