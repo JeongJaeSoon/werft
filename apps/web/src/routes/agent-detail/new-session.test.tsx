@@ -1039,7 +1039,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       const alert = await within(dialog).findByRole("alert");
       const shown = alert.querySelector("[data-release-id]") as HTMLElement;
       // One whole text, clipped on screen to the prefix and 12 digits.
-      expect(shown.textContent).toBe(OLDER);
+      expect(shown?.textContent).toBe(OLDER);
       expect(shown.className).toContain("max-w-[19ch]");
       const copy = within(alert).getByRole("button", {
         name: "릴리스 ID 복사",

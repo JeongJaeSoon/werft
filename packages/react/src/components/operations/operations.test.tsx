@@ -1253,14 +1253,21 @@ describe("UsageCostTable", () => {
         ]}
       />,
     );
-    const kept = [...table.container.querySelectorAll("span.inline-block")].map(
-      (node) => node.textContent,
-    );
-    expect(kept).toEqual(["3건", "2건"]);
-    // The count's own line carries the sentence around the block.
-    expect(table.getByText("3건").parentElement?.textContent).toBe(
-      "+ 단가 미상 3건",
-    );
+    // Each row's cost cell, not the whole table: other inline blocks may come.
+    const costCell = (i: number) =>
+      [
+        ...(table
+          .getAllByRole("row")
+          [i]?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
+      ].at(-1);
+    for (const [i, kept, line] of [
+      [1, "3건", "+ 단가 미상 3건"],
+      [2, "2건", "단가 미상 2건"],
+    ] as const) {
+      const block = costCell(i)?.querySelector("span.inline-block");
+      expect(block?.textContent).toBe(kept);
+      expect(block?.parentElement?.textContent).toBe(line);
+    }
   });
 
   const row = (key: string | null, label: string | null, cost: string) => ({
