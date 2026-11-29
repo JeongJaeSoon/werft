@@ -240,7 +240,9 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
  * `proxies` are asked last, each egress proxy process itself: a report is
  * as old as the proxy's watch of its interfaces, and an address it took
  * since is in none. All of what they say is in the list; while one of them
- * does not say, there is no list.
+ * does not say, there is no list. What other calls learnt while they were
+ * asked counts as it does above, and a proxy the name answered with in that
+ * time, which was not asked, leaves no list.
  */
 export function createInstallationHosts(deps: {
   names: readonly string[];
@@ -449,50 +451,73 @@ export function createInstallationHosts(deps: {
         if (live) held.add(key);
       }
     }
-    const at = now();
-    for (const [index, { name }] of wired.entries()) {
-      const mine = asked[index];
-      if (mine === null || mine === undefined) return null;
-      const state = known.get(name);
-      if (state === undefined) continue;
-      // A question of this name asked after this call's failed: what this
-      // call holds of it may be behind, and nothing says it is not.
-      if (state.failed > mine) return null;
-      for (const [address, end] of state.until) {
-        if (end > at) hosts.add(address);
+    // What the names answered, as it stands now, held to the reports:
+    // false when the list cannot be told from it.
+    const weigh = (): boolean => {
+      const at = now();
+      for (const [index, { name }] of wired.entries()) {
+        const mine = asked[index];
+        if (mine === null || mine === undefined) return false;
+        const state = known.get(name);
+        if (state === undefined) continue;
+        // A question of this name asked after this call's failed: what this
+        // call holds of it may be behind, and nothing says it is not.
+        if (state.failed > mine) return false;
+        for (const [address, end] of state.until) {
+          if (end > at) hosts.add(address);
+        }
       }
-    }
-    let unreported = false;
-    for (const { name } of wired) {
-      const state = known.get(name);
-      if (state === undefined || reporting?.has(name) !== true) continue;
-      // Every answer since this call began, its own among them: a call
-      // asked meanwhile may have been answered with other replicas, and no
-      // answer says another's replicas are gone.
-      const missing = state.answers.some(
-        ({ question, keys }) =>
-          question >= first && keys.some((address) => !held.has(address)),
-      );
-      if (missing && !state.unreported) deps.unreported?.(name);
-      state.unreported = missing;
-      unreported ||= missing;
-    }
-    if (unreported) return null;
+      let unreported = false;
+      for (const { name } of wired) {
+        const state = known.get(name);
+        if (state === undefined || reporting?.has(name) !== true) continue;
+        // Every answer since this call began, its own among them: a call
+        // asked meanwhile may have been answered with other replicas, and no
+        // answer says another's replicas are gone.
+        const missing = state.answers.some(
+          ({ question, keys }) =>
+            question >= first && keys.some((address) => !held.has(address)),
+        );
+        if (missing && !state.unreported) deps.unreported?.(name);
+        state.unreported = missing;
+        unreported ||= missing;
+      }
+      return !unreported;
+    };
+    if (!weigh()) return null;
     if (proxies !== undefined) {
       // Every address the name answered since this call began, as above:
       // each is a proxy process, and each is asked. After everything else,
       // so what they say is as new as this call can have it.
-      const at = isIP(proxies.host) !== 0 ? [proxies.host] : [];
-      for (const { question, keys } of known.get(proxies.host)?.answers ?? []) {
-        if (question >= first) at.push(...keys);
-      }
-      const said = await proxies.ask([...new Set(at)]).catch(() => null);
+      const answered = () =>
+        (known.get(proxies.host)?.answers ?? []).flatMap(
+          ({ question, keys }) => (question >= first ? keys : []),
+        );
+      const at = new Set([
+        ...(isIP(proxies.host) !== 0 ? [proxies.host] : []),
+        ...answered(),
+      ]);
+      const said = await proxies.ask([...at]).catch(() => null);
       if (said === null) return null;
       for (const address of said) {
         const key = answerKey(address);
         if (key === null) return null;
         hosts.add(key);
       }
+      // They took time to say it, and other calls asked the names
+      // meanwhile: an address this process took since is read, what the
+      // names answered is weighed once more, and a proxy the name answered
+      // with since was not asked.
+      const since = own();
+      if (since === null) return null;
+      for (const address of since) {
+        const key = answerKey(address);
+        if (key === null) return null;
+        hosts.add(key);
+        held.add(key);
+      }
+      if (!weigh()) return null;
+      if (answered().some((address) => !at.has(address))) return null;
     }
     return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
   }

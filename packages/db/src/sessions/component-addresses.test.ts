@@ -211,7 +211,7 @@ describe("component address reports", () => {
     expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: false }]);
   });
 
-  test("a report after the one that said stopped is a running process again; another component's bearer cannot say stopped for it", async () => {
+  test("the word that it stopped is the row's last: a report written after it does not take it back, and another component's bearer cannot say it", async () => {
     const api = randomUUID();
     const report = (stopped: boolean, component: "api" | "egress-proxy") =>
       reportComponentAddresses(db, {
@@ -226,8 +226,39 @@ describe("component address reports", () => {
     expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: true }]);
     await report(true, "api");
     expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: false }]);
-    await report(false, "api");
-    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: true }]);
+    // One sent before the stop and written after it, as a slow database
+    // may order them: the id is one process's, and that process stopped.
+    expect(await report(false, "api")).toBe(true);
+    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: false }]);
+  });
+
+  test("the word marks the row and changes nothing else: what was last reported stays, and its time is not moved", async () => {
+    const proxy = randomUUID();
+    await reportComponentAddresses(db, {
+      instanceId: proxy,
+      component: "egress-proxy",
+      addresses: ["172.30.0.6", "10.244.46.3"],
+    });
+    await age(proxy, 30);
+    // An interface gone a moment before the stop: said with one address less.
+    await reportComponentAddresses(db, {
+      instanceId: proxy,
+      component: "egress-proxy",
+      addresses: ["172.30.0.6"],
+      stopped: true,
+    });
+    expect(await rows()).toEqual([
+      { addresses: ["172.30.0.6", "10.244.46.3"], live: false },
+    ]);
+    const row = await client.query<{ aged: boolean }>(
+      "SELECT reported_at < clock_timestamp() - interval '29 seconds' AS aged FROM installation_component_addresses WHERE instance_id = $1",
+      [proxy],
+    );
+    // A replica from before the mark counts 45 seconds from the last
+    // report, not from the stop.
+    expect(row.rows).toEqual([{ aged: true }]);
+    await age(proxy, 5 * 60 + 1);
+    expect(await rows()).toEqual([]);
   });
 
   test("forgetting drops only rows unreported for the given time", async () => {

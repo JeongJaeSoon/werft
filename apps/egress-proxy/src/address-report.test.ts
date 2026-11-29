@@ -398,7 +398,7 @@ describe("startAddressReports", () => {
     expect(landed).toEqual([undefined, true]);
   });
 
-  test("a stop the authorizer does not take, or does not answer in time, still ends and logs nothing new", async () => {
+  test("a stop the authorizer does not take, or does not answer in time, still ends, and the log says it was not said", async () => {
     // An API from before the word answers 400 to a field it does not know.
     const { heard, url } = authorizer([204, 400]);
     const { lines, logger } = logging();
@@ -412,7 +412,10 @@ describe("startAddressReports", () => {
     await until(() => heard.length === 1);
     await refused.stop();
     expect(heard).toHaveLength(2);
-    expect(lines).toEqual([]);
+    // Its own line: not the one for addresses the API cannot tell.
+    const unsaid =
+      "Stop not reported; for up to 45 seconds this proxy's last report stands for whatever answers at its addresses";
+    expect(lines).toEqual([unsaid]);
 
     const silentServer = Bun.serve({
       hostname: "127.0.0.1",
@@ -436,6 +439,7 @@ describe("startAddressReports", () => {
     const before = Date.now();
     await held.stop();
     expect(Date.now() - before).toBeLessThan(2_000);
+    expect(lines).toEqual([unsaid, unsaid]);
   });
 
   test("the host's interfaces hold loopback", () => {

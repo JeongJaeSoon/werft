@@ -89,6 +89,68 @@ describe("asking the egress proxies for their own addresses", () => {
     expect(heard).toEqual([`GET /own-addresses Bearer ${WORD}`]);
   });
 
+  test("over the wire: an answer that begins and does not end is no answer once the time is up", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode('{"addresses":["127.0.0.1"'),
+              );
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    cleanups.push(() => server.stop(true));
+    const reasons: string[] = [];
+    const read = createProxyAddressReader({
+      port: server.port as number,
+      token: "w".repeat(40),
+      timeoutMs: 150,
+      unsaid: (reason) => reasons.push(reason),
+    });
+    const before = performance.now();
+    expect(await read(["127.0.0.1"])).toBeNull();
+    // The time given covers the body, not the head alone.
+    expect(performance.now() - before).toBeLessThan(1_500);
+    expect(reasons).toEqual(["TimeoutError"]);
+  });
+
+  test("over the wire: a redirect is no answer, and nothing is sent where it points", async () => {
+    let followed = 0;
+    const elsewhere = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        followed += 1;
+        return Response.json({ addresses: ["127.0.0.1"] });
+      },
+    });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        return Response.redirect(
+          `http://127.0.0.1:${elsewhere.port}/own-addresses`,
+          307,
+        );
+      },
+    });
+    cleanups.push(() => server.stop(true));
+    cleanups.push(() => elsewhere.stop(true));
+    const read = createProxyAddressReader({
+      port: server.port as number,
+      token: "w".repeat(40),
+    });
+    expect(await read(["127.0.0.1"])).toBeNull();
+    expect(followed).toBe(0);
+  });
+
   test("nothing is kept between calls: each asks again, and what was said before is not said for it", async () => {
     let held = ["172.30.0.6", "10.244.46.3"];
     const { asked, fetcher } = answering({

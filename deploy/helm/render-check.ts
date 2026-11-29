@@ -2072,7 +2072,12 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
     );
   }
   // And the proxy's policy lets the API in for that question alone: on the
-  // credential port, never the forward one.
+  // credential port, never the forward one. Read as it admits, not as it is
+  // spelled: a rule with no peer admits every Pod, a peer with no Pod
+  // selector every Pod of the namespaces or addresses it names, a rule
+  // with no port every port, and a port may be the start of a range.
+  const apiLabels: Record<string, string> =
+    api?.spec.template.metadata.labels ?? {};
   const fromApi = (
     manifests.find(
       (m) =>
@@ -2081,17 +2086,23 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
           "egress-proxy",
     )?.spec.ingress ?? []
   )
-    .filter((rule: { from?: Record<string, unknown>[] }) =>
-      (rule.from ?? []).some(
-        // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
-        (peer: any) =>
-          peer.podSelector?.matchLabels?.["app.kubernetes.io/component"] ===
-          "api",
-      ),
-    )
-    .flatMap((rule: { ports?: { protocol: string; port: number }[] }) =>
-      (rule.ports ?? [{ protocol: "any", port: 0 }]).map(
-        (port) => `${port.protocol}/${port.port}`,
+    // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+    .filter((rule: { from?: any[] }) => {
+      const peers = rule.from ?? [];
+      return (
+        peers.length === 0 ||
+        peers.some(
+          (peer) =>
+            peer.podSelector === undefined ||
+            selects(peer.podSelector, apiLabels),
+        )
+      );
+    })
+    .flatMap((rule: { ports?: Port[] }) =>
+      (rule.ports?.length ? rule.ports : [{} as Port]).map((p) =>
+        p.port === undefined
+          ? "every port"
+          : `${p.protocol ?? "TCP"}/${p.port}${p.endPort === undefined || p.endPort === Number(p.port) ? "" : `-${p.endPort}`}`,
       ),
     );
   if (JSON.stringify(fromApi) !== JSON.stringify([`TCP/${credentialPort}`])) {

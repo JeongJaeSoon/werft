@@ -323,19 +323,34 @@ describe("startAddressReports", () => {
     expect(none).toEqual([]);
   });
 
-  test("a stop whose report cannot be written still ends, and is not told as addresses unreported", async () => {
+  test("a stop whose report cannot be written still ends, and is told as a stop unsaid, not as addresses unreported", async () => {
     const failures: unknown[] = [];
+    const unsaid: unknown[] = [];
     const started = startAddressReports({
       report: async (report) => {
         if (report.stopped === true) throw new Error("database away");
       },
       failed: (error) => failures.push(error),
+      unsaid: (error) => unsaid.push((error as Error).message),
       interfaces: () => ["172.30.0.9"],
       watchMs: 60_000,
     });
     await Bun.sleep(10);
     await started.stop();
     expect(failures).toEqual([]);
+    expect(unsaid).toEqual(["database away"]);
+
+    // One that was written tells nothing.
+    const said = startAddressReports({
+      report: async () => undefined,
+      failed: (error) => failures.push(error),
+      unsaid: (error) => unsaid.push(error),
+      interfaces: () => ["172.30.0.9"],
+      watchMs: 60_000,
+    });
+    await Bun.sleep(10);
+    await said.stop();
+    expect(unsaid).toHaveLength(1);
   });
 
   test("the pool the reports go on is small and gives a statement up within seconds", () => {

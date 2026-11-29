@@ -23,6 +23,13 @@ const REPEAT_MS = 10_000;
 /** The wait after a report that failed. */
 const RETRY_MS = 5_000;
 
+/** What a process logs when its last report, that it stopped, did not land. */
+export const STOP_UNSAID =
+  "Stop not reported; for up to 45 seconds this process's last report stands for whatever answers at its addresses";
+
+const nameOf = (error: unknown): string =>
+  error instanceof Error ? error.name : "error";
+
 /** Every address this host answers on. */
 export function interfaceAddresses(): string[] {
   return Object.values(networkInterfaces()).flatMap((entries) =>
@@ -43,7 +50,8 @@ export function interfaceAddresses(): string[] {
  * API then holds its addresses off as before and no longer takes its row
  * for whatever answers at them next. It is the caller's to call as the stop
  * is asked for, not after everything else has ended: a process killed
- * first has said nothing, and its row stands for 45 seconds.
+ * first has said nothing, and its row stands for 45 seconds. So does one
+ * whose last report did not land, which `unsaid` is told.
  */
 export function startAddressReports(deps: {
   report: (report: {
@@ -53,6 +61,7 @@ export function startAddressReports(deps: {
     stopped?: true;
   }) => Promise<void>;
   failed: (error: unknown) => void;
+  unsaid?: (error: unknown) => void;
   interfaces?: () => readonly string[];
   watchMs?: number;
   repeatMs?: number;
@@ -121,9 +130,11 @@ export function startAddressReports(deps: {
       stopping ??= (async () => {
         stopped = true;
         clearInterval(timer);
-        // A report on its way lands first: landing after the last one, it
-        // would say this process is running.
+        // A report on its way is let land first; one written after this
+        // word leaves it standing all the same.
         await under;
+        // For a process no report of which landed: there is no row then,
+        // and the word writes one. A row there is keeps what it holds.
         let addresses = told;
         try {
           addresses = [...new Set(interfaces())].sort();
@@ -134,8 +145,9 @@ export function startAddressReports(deps: {
         if (addresses === null) return;
         try {
           await deps.report({ instanceId, addresses, stopped: true });
-        } catch {
+        } catch (error) {
           // Unsaid, the row counts as running for 45 seconds more.
+          deps.unsaid?.(error);
         }
       })();
       return stopping;
@@ -194,6 +206,7 @@ export function startRoleAddressReports(
         // given, the instance id among it.
         { error: error instanceof Error ? error.name : "error" },
       ),
+    unsaid: (error) => logger.warn(STOP_UNSAID, { error: nameOf(error) }),
   });
   let stopping: Promise<void> | null = null;
   return {

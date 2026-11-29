@@ -36,8 +36,11 @@ const ago = (ms: number) =>
  * by another component is left as it was, and false comes back. No other
  * row is read or written, so a report never takes an address off what
  * another process reported. `stopped` is a process's last word, on its way
- * out: the addresses stay as held off as before, and the row is no longer
- * a running process's. A later report under the same id takes that back.
+ * out: it marks the row and changes nothing else of it, so what the process
+ * last reported is held off for as long as it would have been, and the row
+ * is no longer a running process's. The word is final: a report under the
+ * same id written after it (one sent before it and written late) leaves
+ * the mark. With no row yet, the word writes one, already stopped.
  */
 export async function reportComponentAddresses(
   db: Database,
@@ -49,7 +52,7 @@ export async function reportComponentAddresses(
   },
 ): Promise<boolean> {
   const addresses = [...report.addresses];
-  const stoppedAt = report.stopped === true ? DB_NOW : null;
+  const stopped = report.stopped === true;
   const written = await db
     .insert(installationComponentAddresses)
     .values({
@@ -57,11 +60,14 @@ export async function reportComponentAddresses(
       component: report.component,
       addresses,
       reportedAt: DB_NOW,
-      stoppedAt,
+      stoppedAt: stopped ? DB_NOW : null,
     })
     .onConflictDoUpdate({
       target: installationComponentAddresses.instanceId,
-      set: { addresses, reportedAt: DB_NOW, stoppedAt },
+      // Neither touches what the other wrote: the mark leaves the last
+      // report and its time as they are (a replica from before the mark
+      // goes by that time), and a report leaves the mark.
+      set: stopped ? { stoppedAt: DB_NOW } : { addresses, reportedAt: DB_NOW },
       setWhere: eq(installationComponentAddresses.component, report.component),
     })
     .returning({ instanceId: installationComponentAddresses.instanceId });

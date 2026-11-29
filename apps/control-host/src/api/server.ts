@@ -248,7 +248,11 @@ import {
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
-import { createAddressPool, startAddressReports } from "./address-reports.ts";
+import {
+  createAddressPool,
+  STOP_UNSAID,
+  startAddressReports,
+} from "./address-reports.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
 import {
@@ -1155,6 +1159,10 @@ const addressReports = startAddressReports({
       // The name alone: a failed query's message spells out its parameters.
       { error: error instanceof Error ? error.name : "error" },
     ),
+  unsaid: (error) =>
+    logger.warn(STOP_UNSAID, {
+      error: error instanceof Error ? error.name : "error",
+    }),
 });
 // Rows last reported over an hour ago: processes long gone, and read by
 // nothing since five minutes after that report.

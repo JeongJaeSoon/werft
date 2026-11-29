@@ -159,18 +159,28 @@ export function startAddressReports(options: {
       stopping ??= (async () => {
         stopped = true;
         clearInterval(timer);
-        // A report on its way lands first: landing after the last one, it
-        // would say this proxy is running.
+        // A report on its way is let land first; one written after this
+        // word leaves it standing all the same.
         await under;
+        // For a proxy no report of which landed: there is no row then, and
+        // the word writes one. A row there is keeps what it holds.
         let addresses = told;
         try {
           addresses = [...new Set(interfaces())].sort();
         } catch {
           // What it last said, then.
         }
-        // Never read and never said: there is no row to end. Unsaid or
-        // refused, the row counts as running for 45 seconds more.
-        if (addresses !== null) await send(addresses, true);
+        // Never read and never said: there is no row to end.
+        if (addresses === null) return;
+        const why = await send(addresses, true);
+        if (why !== null) {
+          // Unsaid or refused (an API from before the word answers 400),
+          // the row counts as running for 45 seconds more.
+          options.logger.warn(
+            "Stop not reported; for up to 45 seconds this proxy's last report stands for whatever answers at its addresses",
+            { error: why },
+          );
+        }
       })();
       return stopping;
     },
