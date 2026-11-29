@@ -676,7 +676,9 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
       );
       expect(result).toMatchObject(expected);
       if (result.outcome === "refused") {
-        expect("by" in result && "alsoBy" in result).toBe(false);
+        // Exactly the reasons expected: no `by` or `alsoBy` beside them.
+        const { accountId: _, ...reasons } = result;
+        expect(reasons).toEqual(expected);
       }
       expect(asked).toHaveLength(1);
       expect(asked[0]).toEqual(expect.any(String));

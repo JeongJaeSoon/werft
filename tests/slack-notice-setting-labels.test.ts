@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
+import { commonEn, commonJa, commonKo } from "../apps/web/src/i18n/common.ts";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -25,6 +26,12 @@ const NAMED = {
   sessionLimitSpend: ["limits.cost.label", "limits.tokens.label"],
 } as const;
 
+const ROLES: Record<UserLocale, Record<string, string>> = {
+  ko: commonKo,
+  en: commonEn,
+  ja: commonJa,
+};
+
 for (const locale of ["ko", "en", "ja"] as const) {
   test(`the settings a notice names are the screen's labels (${locale})`, () => {
     const screen = SCREEN[locale];
@@ -33,6 +40,10 @@ for (const locale of ["ko", "en", "ja"] as const) {
     for (const [message, keys] of Object.entries(NAMED)) {
       const text = SLACK_NOTICE_MESSAGES[locale][message as keyof typeof NAMED];
       expect(text).toContain(locale === "ja" ? quoted.ja(title) : title);
+      // Only the owner may change Execution limits (installation.settings.manage).
+      const owner = ROLES[locale]["role.owner"];
+      if (owner === undefined) throw new Error("no owner role");
+      expect(text.toLowerCase()).toContain(owner.toLowerCase());
       for (const key of keys) {
         const label = screen[key];
         if (label === undefined) throw new Error(`no label ${key}`);

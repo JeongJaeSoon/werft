@@ -21,7 +21,7 @@ description: "SessionList와 SessionDetail로 세션 목록과 세션 화면을 
 - `warn`: 어긋난 곳을 `onContractMismatch`(기본은 `console.warn`)로 알리고 응답은 그대로 쓴다. 웹 콘솔의 운영 빌드가 이 값이다.
 - `strict`: 어긋나면 `CLIENT_CONTRACT_MISMATCH` 오류를 던진다. 웹 콘솔의 개발 모드가 이 값이다.
 
-서버가 응답에 새 칸을 더하면 strict는 실패한다. 그러므로 서버를 올릴 때 클라이언트도 함께 올린다.
+서버가 응답에 새 칸을 더하면 strict는 실패한다(그 응답의 검사기가 모르는 칸을 받지 않을 때. 모르는 칸을 그냥 두는 검사기도 있다). 그러므로 서버를 올릴 때 클라이언트도 함께 올린다.
 
 ## 앱 코드
 

@@ -21,7 +21,7 @@ A block calls `/v1` on the same origin with the client from `@werft-ai/client`, 
 - `warn`: a mismatch is reported to `onContractMismatch` (`console.warn` by default) and the answer is used as it came. The web console's production build uses this.
 - `strict`: a mismatch throws a `CLIENT_CONTRACT_MISMATCH` error. The web console's development mode uses this.
 
-When the server adds a new field to a response, strict fails. So upgrade the client together with the server.
+When the server adds a new field to a response, strict fails (where that response's check refuses fields it does not know; some checks let them through). So upgrade the client together with the server.
 
 ## App code
 
