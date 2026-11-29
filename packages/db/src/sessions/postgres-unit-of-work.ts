@@ -485,7 +485,8 @@ export async function lockedNotRunnable(
  * read, one given beside the old form's fields, or what a conversation turn
  * read for a new session that opens no task (`handedOn` false). An append
  * takes that as the old form's `carriedSources`, with or without a turn
- * that hands it on: a Slack reply carries what it read with none (94S-2701).
+ * that hands it on: a Slack reply carries the posts its turn takes together
+ * with none.
  */
 function originOf(
   participation: SessionInputParticipation,
