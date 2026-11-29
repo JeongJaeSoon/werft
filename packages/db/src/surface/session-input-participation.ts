@@ -43,7 +43,7 @@ export const slackSessionInputParticipation: SessionInputParticipation = {
     ) {
       return "source_deleted";
     }
-    // Last of the acceptance's locks, so none is taken after the binding's.
+    // The binding's lock is the last this part takes for a new session.
     if (
       releaseId !== undefined &&
       (await channelEmergencyStopped(tx, {

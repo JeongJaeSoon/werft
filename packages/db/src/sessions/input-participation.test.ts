@@ -149,7 +149,11 @@ describe("the acceptance and the part a surface has in it", () => {
   /** A part that records what it is called with, and answers as told. */
   function part(answers: Partial<SessionInputParticipation> = {}) {
     const calls: string[] = [];
-    const handed: { start?: StartFrom; input?: InputFrom | null } = {};
+    const handed: {
+      start?: StartFrom;
+      input?: InputFrom | null;
+      taken?: Pick<StartFrom, "slackMessage" | "slackInput">;
+    } = {};
     const participation: SessionInputParticipation = {
       async startRefused(tx, input) {
         calls.push("startRefused");
@@ -181,8 +185,9 @@ describe("the acceptance and the part a surface has in it", () => {
           }
         );
       },
-      async takeInput() {
+      async takeInput(_tx, input) {
         calls.push("takeInput");
+        handed.taken = input.from;
       },
       async taskInput() {
         calls.push("taskInput");
@@ -228,6 +233,24 @@ describe("the acceptance and the part a surface has in it", () => {
     expect(stored?.task_request).toEqual({
       inputId: INPUT,
       text: "write the notes",
+    });
+  });
+
+  test("the surface's fields are read when a part is called: one the caller took away in between is not handed to a later part", async () => {
+    const s = await slackAcceptanceStage(db);
+    const input = slackStart(s);
+    const limits = input.limits;
+    // The limits are asked for between the refusals and the turn's insert.
+    input.limits = () => {
+      delete input.slackInput;
+      return limits as Exclude<typeof limits, () => unknown>;
+    };
+    const { handed, uow } = part();
+    expect((await uow.acceptInputAtomic(input)).outcome).toBe("accepted");
+    expect(handed.start?.slackInput).toBeDefined();
+    expect(handed.taken).toEqual({
+      slackMessage: input.slackMessage,
+      slackInput: undefined,
     });
   });
 

@@ -39,9 +39,10 @@ export type InputFrom = {
  */
 export type SessionInputParticipation = {
   /**
-   * A new session: what its surface refuses the input for. After the
-   * agent's own refusals and the last of their locks; before the input is
-   * counted against a limit.
+   * A new session: what its surface refuses the input for. Called after the
+   * agent's own refusals and before the input is counted against a limit.
+   * The locks it takes come after those refusals' and before the task
+   * count's.
    */
   startRefused(
     tx: Database,

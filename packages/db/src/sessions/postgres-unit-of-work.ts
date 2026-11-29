@@ -686,17 +686,20 @@ export function createPostgresSessionUnitOfWork(
             receiptId,
           };
         }
-        // What the input's surface refuses it for. Last of the acceptance's
-        // locks, so none is taken after the surface's.
-        const from: StartFrom = {
+        // What the input brought from its surface, read each time a part of
+        // that surface is called.
+        const from = (): StartFrom => ({
           slackMessage: input.slackMessage,
           slackInput: input.slackInput,
           taskSources: input.task?.sources,
-        };
+        });
+        // What the input's surface refuses it for, with the locks it takes
+        // for that: after every lock taken above, and before the task
+        // count's lock and the GitHub policy's rows below.
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
-          from,
+          from: from(),
         });
         if (surfaceRefusal === "source_deleted") {
           return { outcome: "source_deleted" };
@@ -805,21 +808,24 @@ export function createPostgresSessionUnitOfWork(
           ...usageRecord(usage, requester),
           requesterAuth: requesterAuthOf(actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
-          sources: await participation.startSources(tx, { sessionId, from }),
+          sources: await participation.startSources(tx, {
+            sessionId,
+            from: from(),
+          }),
         });
         await participation.takeInput(tx, {
           workspaceId: actor?.workspaceId,
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sessionId,
           sequence: 1,
-          from,
+          from: from(),
         });
         if (input.task !== undefined) {
           await writeTaskRequest(tx, {
             sessionId,
             inputId: await participation.taskInput(tx, {
               releaseId: input.agentReleaseId,
-              from,
+              from: from(),
             }),
             text: input.task.requestText,
           });
@@ -908,15 +914,17 @@ export function createPostgresSessionUnitOfWork(
               ),
             );
         }
-        const from: InputFrom = {
+        // What the input brought from its surface, read each time a part of
+        // that surface is called.
+        const from = (): InputFrom => ({
           slackMessage: input.slackMessage,
           slackInput: input.slackInput,
           carriedSources: input.carriedSources,
           conversationTurnId: input.conversationTurnId,
-        };
+        });
         // What handed the input on may have ended otherwise since: it then
         // hands nothing on.
-        if (await participation.handedOnEnded(tx, from)) {
+        if (await participation.handedOnEnded(tx, from())) {
           return { outcome: "conflict" };
         }
         const platform = input.platform;
@@ -928,7 +936,10 @@ export function createPostgresSessionUnitOfWork(
         // The locks the input's surface takes before the session's row, so
         // that it and whoever takes them in that order never wait on each
         // other in a cycle.
-        await participation.lockBeforeSession(tx, { sessionId, from });
+        await participation.lockBeforeSession(tx, {
+          sessionId,
+          from: from(),
+        });
         // The session row lock serializes every append to one session, so
         // max(sequence)+1 below cannot be handed out twice or leave a gap.
         const [session] = await tx
@@ -1158,7 +1169,7 @@ export function createPostgresSessionUnitOfWork(
         const carried = await participation.inputSources(tx, {
           workspaceId: session.workspaceId,
           sessionId,
-          from: platform === undefined ? from : null,
+          from: platform === undefined ? from() : null,
         });
         if (carried.deleted) return { outcome: "source_deleted" };
         const sources = carried.sources;
@@ -1214,7 +1225,7 @@ export function createPostgresSessionUnitOfWork(
               releaseId === null ? null : agentOfRelease(tx, releaseId),
             sessionId,
             sequence,
-            from,
+            from: from(),
           });
         }
         await tx
