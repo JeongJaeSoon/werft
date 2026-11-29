@@ -1122,8 +1122,9 @@ if (componentHosts !== null && reportingHosts === null) {
 const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
 // Off the pool requests are served from: a request reads the reports while
 // it holds a connection of that pool (an MCP token is refreshed inside a
-// transaction), and ten of those would wait on one another. Two, so that a
-// read does not wait behind a write a slow database holds.
+// transaction), and on that pool ten of those would wait on one another.
+// Two: one read goes on beside one write a slow database holds; behind two
+// writes a read waits, for the 2 seconds this pool gives a connection.
 const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
 const addressDb = drizzle(addressPool, { schema });
 // This process's own, for the other replicas: a name answers each of them

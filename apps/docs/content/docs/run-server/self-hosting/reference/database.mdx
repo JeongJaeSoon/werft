@@ -40,6 +40,8 @@ Helm 기본값(api 2개, slack 1개, scheduler·reconciler 1개, metrics 꺼짐)
 | `idle_in_transaction_session_timeout` | 30초 | 30초 | 트랜잭션을 연 채 30초 동안 문장을 내지 않은 연결을 서버가 끊는다. 그 연결이 쥔 잠금도 풀린다 |
 | `application_name` | `werft:<역할>` | `werft:migrate` | `pg_stat_activity`와 서버 로그에서 역할을 가른다. `DATABASE_URL`에 `application_name`이 있으면 그 값을 쓴다 |
 
+주소 알림 풀(api의 `werft:api-addresses`, scheduler·reconciler·slack loop의 `werft:<역할>-addresses`)은 작은 문장만 내므로 앞의 세 값이 더 짧다. 연결 대기 2초, `statement_timeout` 2초, 응답 읽기 3초다. 나머지 두 설정은 표와 같다.
+
 ## migration이 잠그는 시간
 
 오래된 main 설치에서 오는 경우 `0127_session_provider_tokens`는 사용량 INSERT trigger를 만든 뒤 기존 사용량을 backfill한다. `0129_session_provider_tokens_cap`는 합계가 JavaScript 안전 정수 상한을 넘지 않도록 trigger를 교체한다. `0169_usage_breakdown_rollup`은 사용량 INSERT를 SHARE lock으로 멈춘 상태에서 세션·모델 집계를 backfill하므로 데이터가 많으면 쓰기 중단이 길어진다. 이 세 migration이 이미 적용된 설치에는 다시 적용하지 않는다. 미적용 설치는 유지보수 창과 DB 데이터량을 확인하고 변경 기록의 버전별 작업을 따른다.

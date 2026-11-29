@@ -43,6 +43,8 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 | `idle_in_transaction_session_timeout` | 30秒 | 30秒 | transactionを開いたまま30秒SQLを送らない接続を切り、保持ロックも解放します |
 | `application_name` | `werft:<role>` | `werft:migrate` | pg_stat_activityとログで役割を区別します。DATABASE_URLにapplication_nameがあればその値を使います |
 
+アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続待ち2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
+
 <a id="migration이-잠그는-시간" />
 ## migrationによるロック時間
 
