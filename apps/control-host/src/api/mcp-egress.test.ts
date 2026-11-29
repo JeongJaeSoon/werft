@@ -227,7 +227,8 @@ describe("a session of a release that named a retired catalog server", () => {
       .select({ executionId: schema.sessions.executionId })
       .from(schema.sessions)
       .where(eq(schema.sessions.id, sessionId));
-    if (!row?.executionId) throw new Error("the claimed session has no execution");
+    if (!row?.executionId)
+      throw new Error("the claimed session has no execution");
     await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
       executionId: row.executionId,
       now: new Date(),
