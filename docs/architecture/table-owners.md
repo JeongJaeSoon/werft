@@ -188,10 +188,10 @@
 M5가 따라가는 길은 다음과 같습니다.
 
 - import: `schema.ts`와 `packages/db/src/index.ts`, 다른 파일을 거친 재수출(`export { x as y } from`, `export *`, import 뒤 `export { x }`, `export const`와 그 구조 분해, `export default`), `@werft-ai/db` 패키지 경로, 정적 지정자의 동적 import(`await import("…")`를 변수나 구조 분해로 받거나, 받은 모듈을 다시 구조 분해하는 꼴)
-- 표 객체: 별칭 const, 조건식(`flag ? a : b`의 두 표, `flag ? db.select()… : null`에 건 잠금), 구조 분해 기본값, `alias()`, 객체 리터럴 const의 속성, 표를 담은 리터럴 배열의 for-of, `x.y`와 `x["y"]` 접근, `db.query.<표>`(읽기)
+- 표 객체: 별칭 const, 쓰기 인자에 직접 쓴 조건식(`db.delete(flag ? a : b)`의 두 표), 조건식으로 고른 질의에 건 잠금(`flag ? db.select()… : null`), 구조 분해 기본값, `alias()`, 객체 리터럴 const의 속성, 표를 담은 리터럴 배열의 for-of, `x.y`와 `x["y"]` 접근, `db.query.<표>`(읽기)
 - SQL: `sql` 템플릿(drizzle-orm에서 이름을 바꿔 import한 태그 포함), `sql` 조각을 담은 상수·조건식과 span, `sql.join`의 리터럴 배열, `sql.raw`·`sql.identifier`, 태그 없는 템플릿, SQL로 읽히는 문자열과 그 `+` 이음. `--`와 `/* */` 주석은 SQL로 읽지 않습니다. 조건식 조각은 두 분기를 모두 읽을 수 있을 때 펼치고, `undefined`·`null` 분기는 빈 조각으로 읽습니다. 잠금 모드는 상수로 써도 읽고, 읽지 못하는 모드(매개변수로 받은 모드 등)는 쓰기 잠금으로 셉니다. SQL 잠금의 대상은 FROM 바로 뒤에 쉼표로 늘어놓은 표와 JOIN이 바로 이름 붙인 표입니다.
 
-다음은 따라가지 못합니다. 'M5가 세는 것' 칸에서 **놓침**은 그 쓰기나 잠금이 어떤 쌍에도 남지 않는다는 뜻입니다.
+다음은 따라가지 못합니다. 'M5가 세는 것' 칸에서 **놓침**은 그 쓰기나 잠금이 쓰기 쌍에 남지 않는다는 뜻입니다(읽기 쌍에는 남을 수 있습니다).
 
 | 꼴 | M5가 세는 것 |
 |---|---|
@@ -199,7 +199,9 @@ M5가 따라가는 길은 다음과 같습니다.
 | 함수가 돌려준 질의에 건 drizzle 잠금(`candidates(tx).for("update")`), `` .from(sql`…`) `` 조각에 건 drizzle 잠금 | `(unknown table)` 쓰기 |
 | SQL 잠금의 OF가 M5가 찾은 표나 별칭이 아닌 경우(서브쿼리 별칭, JOIN이나 서브쿼리 뒤에 쉼표로 이어 쓴 표: `FROM a JOIN b ON … , c FOR UPDATE OF c`) | `(unknown table)` 쓰기 |
 | OF 없는 SQL 잠금 가운데 FROM이 없는 조각(다른 함수가 넘긴 `` sql`FOR UPDATE` ``를 그 함수 밖에서 이어 붙임) | **놓침** |
-| `TRUNCATE a, b`의 둘째 표부터 | **놓침**. 첫 표만 쓰기 |
+| `TRUNCATE a, b`·`LOCK TABLE a, b`의 둘째 표부터 | **놓침**. 첫 표만 쓰기 |
+| SQL로 판별되지 않는 일반 문자열의 `MERGE INTO`·`TRUNCATE`·`LOCK TABLE`(`sql` 태그·`sql.raw`·SQL로 읽히는 문자열 밖) | **놓침** |
+| 조건식으로 고른 표를 변수에 담은 쓰기(`const target = flag ? a : b; db.delete(target)`) | **놓침** |
 | 동사가 M5가 읽지 못하는 템플릿 span에서 오는 SQL(`${verb} INTO turns`) | 읽기 |
 | `export * as ns from`, `.then((m) => …)`로 받는 동적 import, 지정자가 리터럴이 아닌 동적 import | **놓침**(쓰기와 읽기 모두) |
 | 같은 이름의 변수가 둘인 파일(이름은 범위를 가리지 않고 뒤의 것으로 풂), `let`의 다시 대입 | 뒤의 변수나 첫 대입의 표. 다른 표면 **놓침** |
