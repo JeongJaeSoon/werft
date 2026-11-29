@@ -12490,7 +12490,7 @@ describe.each(ENGINES)(
       expect(await told(fixture)).toEqual([]);
     });
 
-    test("the lines are written in the language the work's release fixes, whoever reads them; with none fixed, in their reader's", async () => {
+    test("the lines are written in the language the work's release fixes, whatever its writer reads; with none fixed, in the writer's Werft language", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await db
         .update(users)
@@ -12504,7 +12504,11 @@ describe.each(ENGINES)(
       await deliver(fixture, reply(1, "and the next step"));
       await drain(handle);
       // A release row never changes: the session runs one that answers in
-      // Korean from here on.
+      // Korean from here on, and its writer reads English.
+      await db
+        .update(users)
+        .set({ locale: "en" })
+        .where(eq(users.id, fixture.ownerId));
       const [release] = await db
         .select()
         .from(schema.agentReleases)
@@ -12528,6 +12532,37 @@ describe.each(ENGINES)(
         inThread(SLACK_NOTICE_MESSAGES.ja.workStopped),
         alone(SLACK_NOTICE_MESSAGES.ko.workStopped),
       ]);
+    });
+
+    test("someone who is no Werft user is answered in English, by the prompt to link an account: no line of the stop, whatever language the work's starter reads", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await db
+        .update(users)
+        .set({ locale: "ja" })
+        .where(eq(users.id, fixture.ownerId));
+      await control(sessionId, "terminate");
+      await deliver(
+        fixture,
+        reply(1, "and the next step", { user: "U0STRANGER" }),
+      );
+      await drain(handle);
+      await deliver(
+        fixture,
+        mention(at(2), {
+          thread_ts: THREAD,
+          text: `<@${BOT_USER}> carry on`,
+          user: "U0STRANGER",
+        }),
+      );
+      await drain(handle);
+      expect(await told(fixture)).toEqual([
+        {
+          kind: "notice",
+          to: "U0STRANGER",
+          text: SLACK_NOTICE_MESSAGES.en.connect,
+        },
+      ]);
+      expect((await rowOf(sessionId)).admission).toBe("stopped");
     });
 
     for (const rollout of ["off", "shadow"] as const) {
