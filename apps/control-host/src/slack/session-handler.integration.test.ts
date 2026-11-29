@@ -6986,6 +6986,7 @@ describe.each(ENGINES)(
       role: "admin" | "member" = "admin",
       long = false,
       beforeRelease: (fixture: Fixture) => Promise<void> = async () => {},
+      releaseWith?: (fixture: Fixture) => ReturnType<typeof outboxHandler>,
     ) => {
       slack.messages.length = 0;
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7025,7 +7026,7 @@ describe.each(ENGINES)(
       await beforeRelease(fixture);
       expect(await closeLinks()).toBe(1);
       await dueNow();
-      await drain(handle);
+      await drain((releaseWith?.(fixture) ?? { handle }).handle);
       return fixture;
     };
     const RELEASED_TEXT = slackBatchMessage(
@@ -7174,6 +7175,66 @@ describe.each(ENGINES)(
       expect(
         (await conversationRepliesOf(fixture)).map((row) => row.status),
       ).toContain("voided_by_delete");
+    });
+
+    test("a released mention deleted after it was read, before the turn is written, leaves the first its turn without it, looked at again (94S-2536)", async () => {
+      const fixture = await releasedTogether(
+        "admin",
+        false,
+        // The post's one event: no other event of it looks at it again.
+        async () => {
+          await db.execute(
+            sql`DELETE FROM slack_inbound_events WHERE event_type = 'message' AND status = 'received' AND payload -> 'event' ->> 'ts' = '100.000300'`,
+          );
+        },
+        (fixture) =>
+          handler(
+            {
+              followers: async (fence, limit) => {
+                const rows = await createPostgresSlackInboundEventStore(
+                  db,
+                ).followers(fence, limit);
+                await schema
+                  .createPostgresSlackSourceMarkStore(db)
+                  .markDeleted({
+                    workspaceId: fixture.workspaceId,
+                    teamId: TEAM,
+                    channelId: CHANNEL,
+                    ts: "100.000400",
+                    at: new Date(),
+                  });
+                return rows;
+              },
+            },
+            logger,
+            undefined,
+            LIMITS,
+            undefined,
+            createOutboxSlackNoticeSink(
+              schema.createPostgresSlackOutboxStore(db),
+            ),
+          ),
+      );
+      for (let look = 0; look < 3; look += 1) {
+        await dueNow();
+        await drain(outboxHandler().handle);
+      }
+      expect(await waitingEvents(fixture)).toEqual([]);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      const turn = await leased();
+      expect(turn.input.text).toBe(
+        slackBatchMessage(
+          [
+            { slackUserId: PERSON, text: "check the build", role: "request" },
+            {
+              slackUserId: SECOND,
+              text: "the docs moved last week",
+              role: "context",
+            },
+          ],
+          "mentions",
+        ),
+      );
     });
 
     test("a released mention by someone who may not ask the agent goes with the first as context, not a request, and gets no refusal of its own (94S-2536 Q2)", async () => {

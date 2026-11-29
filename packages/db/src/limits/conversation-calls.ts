@@ -15,6 +15,7 @@ import {
 import {
   type BudgetChoice,
   type BudgetRoot,
+  CarriedInboundChanged,
   CHANNEL_LIMITED_CLASS,
   CONVERSATION_CALL_LIMIT_VALUES,
   CONVERSATION_CALL_LIMITS,
@@ -781,6 +782,17 @@ export function createPostgresConversationCalls(
             sources,
             throughTurn: null,
           });
+          // A post a first try carries, deleted since it was read: the turn
+          // is written again without it, its mention looked at again.
+          if (
+            deleted !== null &&
+            input.carried !== undefined &&
+            deleted.ts !== message.ts
+          ) {
+            throw new CarriedInboundChanged(
+              `Slack post ${deleted.ts} a turn carries was deleted`,
+            );
+          }
           if (deleted !== null) return { outcome: "source_deleted" as const };
           // A first try is taken only under the agent's rollout on; a try
           // again is written only while it still is. Shared, as a change of
