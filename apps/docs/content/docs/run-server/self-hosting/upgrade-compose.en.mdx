@@ -128,8 +128,8 @@ Up to `v0.6.2`, the api cleaned four kinds of rows an earlier release left every
 
 1. From a release before `v0.6.0`, first upgrade to a release from `v0.6.0` through `v0.6.2`.
 2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write such rows after the passes are done.
-3. Restart the api once, then check that the four counts below are all 0. If one is not, read the warnings in the log and restart the api again. Failed rows and model notice rows that were being sent (`sending`) are looked at again on the next start.
-4. When all four are 0, upgrade to this release.
+3. Restart the api once, then check that the four counts below are all 0. If one is not, read the warnings in the log and restart the api again. Failed rows are looked at again on the next start. The api skips a model notice row being sent (`sending`): once the slack role marks it `uncertain` after its lease (log `Slack send outlived its lease; marked uncertain`), restart the api and it is deleted.
+4. When all four are 0, upgrade to this release. If only drafts the pass could not read are left in `catalog_drafts`, you may upgrade as is.
 
 ```sql
 SELECT
@@ -143,12 +143,12 @@ SELECT
     WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
 ```
 
-- `catalog_drafts`: agent drafts naming a catalog MCP server (moved from `v0.4.0`, log `Drafts naming a retired catalog MCP server reconciled`). A draft counted `unreadable` is not moved by the pass: remove the server in the console and save it.
+- `catalog_drafts`: agent drafts naming a catalog MCP server (moved from `v0.4.0`, log `Drafts naming a retired catalog MCP server reconciled`). A draft whose card the pass could not read (`unreadable` in the log) is not moved. If the console opens that agent, remove the server and save it; if not, the draft only keeps naming the catalog server, as below.
 - `agentless_sessions`: open sessions without an agent release (closed from `v0.4.0`, log `Sessions without an agent release closed`).
 - `web_inputs_without_turn`: web inputs taken before migration `0345` (given turn rows from `v0.5.0`, log `Web inputs given their turn rows`).
 - `model_notices_to_people`: model notices an earlier release wrote to a person (cleaned from `v0.6.0`, log `Model notices taken off people's direct messages`).
 
-This release starts even with rows left, but nothing cleans them any more. A draft keeps naming the catalog server, a session without a release stays open, a model notice to a person stays `pending` and is never sent, and a web input without a turn row is read from its own copy of the text.
+This release starts even with rows left, but nothing cleans them any more. A draft keeps naming the catalog server, a session without a release stays open, a model notice to a person not yet sent (`pending`) stays unsent, and a web input without a turn row is read from its own copy of the text.
 
 <a id="프로필-제거의-롤백-하한" />
 ### Rollback floor of the profile removal
