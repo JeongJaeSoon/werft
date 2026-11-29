@@ -2234,6 +2234,13 @@
       "when": 1795954551032,
       "tag": "0409_workspace_retained_until",
       "breakpoints": true
+    },
+    {
+      "idx": 410,
+      "version": "7",
+      "when": 1795958940264,
+      "tag": "0410_installation_database_network_files",
+      "breakpoints": true
     }
   ]
 }

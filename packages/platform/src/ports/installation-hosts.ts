@@ -1,0 +1,21 @@
+/**
+ * Why the installation's own hosts are not known, where the cause is one a
+ * person can act on: the database would not run the function that reads
+ * its server's addresses, or what it read could not be made out.
+ */
+export type InstallationHostsCause =
+  | "database_function_refused"
+  | "database_addresses_unreadable";
+
+/** The clause a refusal opens with when the installation's hosts are not known. */
+export function installationHostsUnknown(
+  cause: InstallationHostsCause | undefined,
+): string {
+  if (cause === "database_function_refused") {
+    return "this installation's own addresses cannot be told: the database function that reads the database server's addresses was refused, as its owner may not read server files or this role may not run it";
+  }
+  if (cause === "database_addresses_unreadable") {
+    return "this installation's own addresses cannot be told: the database server's addresses could not be read";
+  }
+  return "this installation's own addresses could not be told just now";
+}

@@ -1,4 +1,5 @@
 import type { Principal } from "../../access-control/index.ts";
+import type { InstallationHostsCause } from "../../ports/installation-hosts.ts";
 
 export type WorkspaceMcpAuthKind = "oauth" | "bearer" | "none";
 export type WorkspaceMcpNetwork = "public" | "private";
@@ -11,6 +12,8 @@ export type WorkspaceMcpServerNetwork =
         | "unreachable"
         /** A private URL, and the installation's own hosts are not known. */
         | "installation_hosts_unavailable";
+      /** Why they are not known, where something says. */
+      cause?: InstallationHostsCause;
     };
 export type WorkspaceMcpConnectionState = "none" | "active" | "needs_reauth";
 export type WorkspaceMcpReauthReason =

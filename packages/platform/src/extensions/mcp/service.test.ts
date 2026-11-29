@@ -63,6 +63,10 @@ function setup(
       | "unreachable"
       | "installation_hosts_unavailable"
       | null;
+    /** Why the hosts cannot be told, beside that problem. */
+    addressCause?:
+      | "database_function_refused"
+      | "database_addresses_unreadable";
     /** What a URL that resolves is judged; public unless set. */
     network?: "public" | "private";
     /** Requests a private server's own origin is sent under. */
@@ -95,9 +99,10 @@ function setup(
     serverNetwork: async (url) => {
       addressAsked.push(url);
       const problem = options.addressProblem ?? null;
-      return problem === null
-        ? { network: options.network ?? "public" }
-        : { problem };
+      if (problem === null) return { network: options.network ?? "public" };
+      return options.addressCause === undefined
+        ? { problem }
+        : { problem, cause: options.addressCause };
     },
     ...(options.privateRemote === undefined
       ? {}
@@ -1038,6 +1043,41 @@ describe("a server on the internal network", () => {
       reason: "installation_hosts_unavailable",
     });
     expect((await context.service.list(admin)).items).toEqual([]);
+  });
+
+  test("the refusal says why the addresses cannot be told, where the database is what could not tell them; the reason code is the same", async () => {
+    for (const [cause, said] of [
+      [undefined, "could not be told just now; nothing"],
+      [
+        "database_function_refused",
+        "cannot be told: the database function that reads the database server's addresses was refused, as its owner may not read server files or this role may not run it; nothing",
+      ],
+      [
+        "database_addresses_unreadable",
+        "cannot be told: the database server's addresses could not be read; nothing",
+      ],
+    ] as const) {
+      const context = setup({
+        addressProblem: "installation_hosts_unavailable",
+        ...(cause === undefined ? {} : { addressCause: cause }),
+      });
+      for (const run of [
+        context.service.create(admin, { ...none, acknowledge_private: true }),
+        context.service.discover(admin, FAKE_MCP_URL, true),
+      ]) {
+        const error = await run.catch((thrown: unknown) => thrown);
+        expect(error).toBeInstanceOf(SessionServiceError);
+        const refused = error as SessionServiceError;
+        expect(refused.code).toBe("BACKEND_UNAVAILABLE");
+        expect(refused.details).toEqual({
+          reason_code: "installation_hosts_unavailable",
+        });
+        expect(refused.message).toBe(
+          `This installation's own addresses ${said} was sent or saved, try again`,
+        );
+      }
+      expect((await context.service.list(admin)).items).toEqual([]);
+    }
   });
 
   test("only its own origin goes under the private rules; an authorization server elsewhere stays under the others", async () => {
