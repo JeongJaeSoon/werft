@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { DatabaseServerAddressesError } from "@werft-ai/db";
 import { OutboundRefusedError } from "@werft-ai/platform";
 import {
   connectionNetworkCheck,
   privateConnectionOutbound,
 } from "./connection-network.ts";
+import { createDatabaseAddresses } from "./database-addresses.ts";
 import {
   componentHostNames,
   createInstallationHosts,
@@ -2775,6 +2777,86 @@ describe("an address a proxy took since its last report", () => {
       );
       expect(first).toBeNull();
     });
+  });
+
+  test("the database server's reader asked beside the proxies is as it is asked on its own: null leaves no list, what it throws is told to the call that asked and worded as the database's cause", async () => {
+    const proxies = {
+      host: "egress-proxy",
+      ask: says(["172.30.0.6", "10.244.46.3"]),
+    };
+    type Reader = () => Promise<readonly string[] | null>;
+    // Beside the proxies, as the API wires it, and as an element of its own.
+    const wired = (reader: Reader) => [
+      joined(undefined, {
+        direct: [proxyAddressesDirect(proxies, [reader])],
+      }),
+      joined(undefined, { direct: [reader, proxyAddressesDirect(proxies)] }),
+    ];
+    // As the API words what a reader threw.
+    const causeOf = (error: unknown) => {
+      if (!(error instanceof DatabaseServerAddressesError)) return null;
+      return error.problem === "refused"
+        ? ("database_function_refused" as const)
+        : ("database_addresses_unreadable" as const);
+    };
+    const lookup = resolver({ "mcp.corp": ["10.244.46.10"] });
+    const PRIVATE = "http://mcp.corp:8080/mcp";
+
+    for (const [problem, cause] of [
+      ["refused", "database_function_refused"],
+      ["unreadable", "database_addresses_unreadable"],
+    ] as const) {
+      const database = createDatabaseAddresses({
+        read: async () => {
+          throw new DatabaseServerAddressesError(problem);
+        },
+        changed: () => undefined,
+        failed: () => undefined,
+      });
+      for (const own of wired(() => database.read())) {
+        const told: unknown[] = [];
+        expect(await own({ failed: (error) => told.push(error) })).toBeNull();
+        expect(told).toHaveLength(1);
+        expect(told[0]).toBeInstanceOf(DatabaseServerAddressesError);
+        expect((told[0] as DatabaseServerAddressesError).problem).toBe(problem);
+        expect(
+          await connectionNetworkCheck(own, lookup, causeOf)(PRIVATE),
+        ).toEqual({ problem: "installation_hosts_unavailable", cause });
+        // What is public does not wait on it.
+        expect(
+          await connectionNetworkCheck(
+            own,
+            resolver({ "api.example.com": ["93.184.216.34"] }),
+            causeOf,
+          )("https://api.example.com/mcp"),
+        ).toEqual({ network: "public" });
+      }
+    }
+
+    // Null is not knowing, told to no one and worded with no cause.
+    for (const own of wired(async () => null)) {
+      const told: unknown[] = [];
+      expect(await own({ failed: (error) => told.push(error) })).toBeNull();
+      expect(told).toEqual([]);
+      expect(
+        await connectionNetworkCheck(own, lookup, causeOf)(PRIVATE),
+      ).toEqual({ problem: "installation_hosts_unavailable" });
+    }
+
+    // Read, its addresses are in the list beside what the proxies said, the
+    // same list either way.
+    const [beside, alone] = wired(async () => ["10.244.46.5"]);
+    const list = sorted((await beside?.()) ?? null);
+    expect(list).toEqual(sorted((await alone?.()) ?? null));
+    expect(list).toContain("10.244.46.5");
+    expect(list).toContain("10.244.46.3");
+    expect(
+      await connectionNetworkCheck(
+        beside as NonNullable<typeof beside>,
+        lookup,
+        causeOf,
+      )(PRIVATE),
+    ).toEqual({ network: "private" });
   });
 
   test("a proxy given by its address is asked at that address, an IPv6 one as a URL spells it among them", async () => {
