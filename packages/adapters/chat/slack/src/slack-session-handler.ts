@@ -207,7 +207,7 @@ function carriedInput(
 /**
  * The posts the turn carries beside its own, as direct sources of the turn:
  * one deleted in Slack stops the work and hides the turn's text, as its own
- * post's delete does (94S-2701).
+ * post's delete does.
  */
 function carriedSourcesOf(
   batch: CarriedBatch,
@@ -223,7 +223,7 @@ function carriedSourcesOf(
 }
 
 /**
- * The one message of a bound thread's replies taken together (94S-2536):
+ * The one message of a bound thread's replies taken together:
  * each post in order under its poster, the requests apart from the context.
  */
 export function slackBatchMessage(
