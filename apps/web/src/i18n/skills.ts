@@ -232,7 +232,7 @@ export const skillsKo = {
   "skills.repos.switch.onChecking":
     "{name} 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
   "skills.repos.switch.onUnchecked":
-    "{name} 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 다시 검사합니다.",
+    "{name} 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 저장소 확인을 다시 시도합니다.",
   "skills.repos.switch.onConflict":
     "{name} 스킬은 워크스페이스의 다른 스킬이 먼저 이름을 가져가서 켜지 못했습니다.",
   "skills.repos.switch.off":
@@ -731,7 +731,7 @@ export const skillsEn = {
   "skills.repos.switch.onChecking":
     "{name} is switched on. Its status changes when the check ends.",
   "skills.repos.switch.onUnchecked":
-    "{name} is switched on. The check that ran with it did not get to this skill. Check now runs it again.",
+    "{name} was switched on. The check that ran with it did not get to this skill. Check now tries the repository's check again.",
   "skills.repos.switch.onConflict":
     "{name} could not be switched on: another skill of the workspace took the name first.",
   "skills.repos.switch.off":
@@ -1231,7 +1231,7 @@ export const skillsJa = {
   "skills.repos.switch.onChecking":
     "{name} スキルをオンにしました。検査が終わると状態が変わります。",
   "skills.repos.switch.onUnchecked":
-    "{name} スキルをオンにしました。オンにしたときの確認は、このスキルまで検査できませんでした。「今すぐ確認」を押すと、もう一度検査します。",
+    "{name} スキルをオンにしました。オンにしたときの確認は、このスキルまで検査できませんでした。「今すぐ確認」を押すと、リポジトリの確認をもう一度試します。",
   "skills.repos.switch.onConflict":
     "{name} スキルは、ワークスペースの別のスキルが先に名前を取ったため、オンにできませんでした。",
   "skills.repos.switch.off":

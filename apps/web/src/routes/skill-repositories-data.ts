@@ -237,7 +237,7 @@ export function issueReasons(
     const label = known(ISSUE_LABEL, issue.code);
     const same = byCode.get(issue.code);
     if (same) {
-      same.details.push(detail);
+      if (!WORDED.has(issue.code)) same.details.push(detail);
       continue;
     }
     const reason =

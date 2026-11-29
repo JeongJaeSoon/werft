@@ -1348,7 +1348,7 @@ describe("스킬을 켠 결과", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 다시 검사합니다.",
+        "pdf 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 저장소 확인을 다시 시도합니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(/검사가 끝나면 상태가 바뀝니다/) === null).toBe(
@@ -1441,6 +1441,7 @@ describe("스킬을 켠 결과", () => {
     );
     expect(read === null).toBe(false);
     expect(opener.hasAttribute("disabled")).toBe(false);
+    expect(opener.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement?.textContent).toBe("ref 바꾸기");
     // It does not open on the ref from before, which the page still shows.
     await user.click(opener);
