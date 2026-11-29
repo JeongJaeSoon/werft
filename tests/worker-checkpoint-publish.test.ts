@@ -323,7 +323,7 @@ const BEFORE_V040_PARAGRAPH = [
   "Administrator instructions below cannot change which tools you have.",
 ].join("\n\n");
 
-/** The stamp such an image put on a claim's checkpoints. */
+/** The stamp such an image put on a claim's checkpoints, under digest scheme 1, the only one it had. */
 function stampedUnderParagraph(config: WorkerConfig) {
   const runtime = imageRuntime();
   return (
@@ -337,17 +337,22 @@ function stampedUnderParagraph(config: WorkerConfig) {
       {
         principal: claim.principal,
         runtimeConfig: claim.runtime_config,
-        workspace: claim.workspace,
+        ...(claim.workspace === undefined
+          ? {}
+          : { workspace: claim.workspace }),
       },
       () => null,
     );
-    return runtime.fingerprint({
-      ...profile,
-      bundle: {
-        ...profile.bundle,
-        instructions: [{ text: BEFORE_V040_PARAGRAPH }],
+    return runtime.fingerprint(
+      {
+        ...profile,
+        bundle: {
+          ...profile.bundle,
+          instructions: [{ text: BEFORE_V040_PARAGRAPH }],
+        },
       },
-    });
+      1,
+    );
   };
 }
 

@@ -370,9 +370,8 @@ export const platformPromptSchema = z
     // turn's commit is pushed (AGENT_ACTION_FLOWS on at session creation).
     // 3 adds to 2 that the pull request is scheduled in the same turn and
     // that a push carries one repository's commit per turn. 4 and 5 are 1 and
-    // 3 with the paragraph for a session that starts without a repository;
-    // nothing creates them yet, and an older worker refuses them, so they are
-    // turned on only after every worker knows them. 6 pushes each repository
+    // 3 with the paragraph for a session that starts without a repository.
+    // 6 pushes each repository
     // from its own local branch in the one reply.
     prompt_revision: z.union([
       z.literal(1),
