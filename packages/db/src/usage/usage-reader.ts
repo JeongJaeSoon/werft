@@ -35,6 +35,7 @@ import {
   achievementTypes,
   agentReleases,
   agents,
+  budgetAdjustments,
   checkpointOutputObjects,
   checkpointOutputTotals,
   checkpoints,
@@ -133,12 +134,17 @@ function talkedBy(filter: UsageSummaryFilter): SQL {
   }
 }
 
-// Only a settled call has a cost (conversation_calls_settled_check); a
-// reserved, in-flight, timed-out or resolved one keeps the figure
-// incomplete, as an open or unreported turn keeps a session's. A released
-// one never ran and is read nowhere (talkInPeriod), so an agent with only
-// those has no row.
-const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved')`;
+// A call's cost is what settled it (conversation_calls_settled_check) or,
+// for one an operator resolved, the late report its adjustment recorded:
+// the resolve's charge plus that adjustment, as the budget account spent
+// it. A reserved, in-flight, timed-out or resolved call with no such report
+// keeps the figure incomplete, as an open or unreported turn keeps a
+// session's. A released one never ran and is read nowhere (talkInPeriod),
+// so an agent with only those has no row.
+const talkFrom = sql`${conversationCalls}
+  LEFT JOIN ${budgetAdjustments} ON ${budgetAdjustments.callId} = ${conversationCalls.id}::text`;
+const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${budgetAdjustments.reportedCostUsd})`;
+const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND ${budgetAdjustments.callId} IS NULL`;
 
 // Each split of a conversation's cost is one FILTER list over the calls.
 const TALK_BY_CLASS = [
@@ -165,11 +171,11 @@ const TALK_SPLITS = [...TALK_BY_CLASS, ...TALK_BY_REQUESTER];
 const talkFigures = sql.join(
   [
     sql`count(*) AS call_count`,
-    sql`coalesce(sum(${conversationCalls.costUsd}), 0) AS cost_usd`,
+    sql`coalesce(sum(${talkCost}), 0) AS cost_usd`,
     sql`count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete`,
     ...TALK_SPLITS.map(
       ([name, where]) =>
-        sql`coalesce(sum(${conversationCalls.costUsd}) FILTER (WHERE ${where}), 0) AS ${sql.raw(name)}`,
+        sql`coalesce(sum(${talkCost}) FILTER (WHERE ${where}), 0) AS ${sql.raw(name)}`,
     ),
   ],
   sql`, `,
@@ -288,7 +294,7 @@ function breakdownByAgent(inPeriod: SQL, pairs: SQL, talk: SQL) {
     talk AS (
       SELECT ${conversationCalls.agentId} AS agent_id,
              grouping(${conversationCalls.agentId}) = 1 AS total, ${talkFigures}
-      FROM ${conversationCalls}
+      FROM ${talkFrom}
       WHERE ${talk}
       GROUP BY GROUPING SETS ((${conversationCalls.agentId}), ())
     ),
@@ -1148,9 +1154,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         ),
         talk_day AS (
           SELECT (${conversationCalls.createdAt} AT TIME ZONE 'UTC')::date AS day,
-                 sum(${conversationCalls.costUsd}) AS cost_usd,
+                 sum(${talkCost}) AS cost_usd,
                  count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete
-          FROM ${conversationCalls}
+          FROM ${talkFrom}
           WHERE ${talkInPeriod(filter, since, until)}
           GROUP BY 1
         ),
@@ -1320,9 +1326,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                  ${conversationCalls.requesterUserId}::text AS user_id,
                  ${users.displayName} AS label,
                  count(*)::int AS call_count,
-                 coalesce(sum(${conversationCalls.costUsd}), 0)::text AS cost_usd,
+                 coalesce(sum(${talkCost}), 0)::text AS cost_usd,
                  (count(*) FILTER (WHERE ${talkIncomplete}))::int AS incomplete
-          FROM ${conversationCalls}
+          FROM ${talkFrom}
           LEFT JOIN ${users} ON ${users.id} = ${conversationCalls.requesterUserId}
           WHERE ${conversationCalls.createdAt} >= ${since}
             AND ${conversationCalls.createdAt} < ${until}
@@ -1332,7 +1338,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             ${reach.agentId === undefined ? sql`` : sql`AND ${conversationCalls.agentId} = ${reach.agentId}`}
           GROUP BY GROUPING SETS
             ((${conversationCalls.requesterUserId}, ${users.displayName}), ())
-          ORDER BY total DESC, sum(${conversationCalls.costUsd}) DESC NULLS LAST,
+          ORDER BY total DESC, sum(${talkCost}) DESC NULLS LAST,
                    label NULLS LAST, user_id NULLS LAST`),
       );
       const [total, ...people] = rows;
