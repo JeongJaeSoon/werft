@@ -762,9 +762,9 @@ export const usageSeriesResponseSchema = z
           // The conversation calls created that day, apart from the
           // sessions' cost above; the day's whole spend is the two together.
           conversation_cost_usd: costUsdSchema,
-          // false while one of those calls is reserved, in flight or
-          // resolved without a report; a report that came after its call was
-          // resolved is added as its adjustment.
+          // false while one of those calls is reserved, in flight, timed out
+          // or resolved without a report; a report that came after its call
+          // was resolved is added as its adjustment.
           conversation_cost_complete: z.boolean(),
         })
         .strict(),

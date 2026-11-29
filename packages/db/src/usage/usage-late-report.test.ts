@@ -194,13 +194,15 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     return call;
   }
 
+  const period = () => ({
+    since: new Date(Date.now() - 86_400_000),
+    until: new Date(Date.now() + 86_400_000),
+  });
+
   const conversation = async () => {
     const record = await createPostgresUsageReader(db).usageBreakdown(
       { kind: "installation" },
-      {
-        since: new Date(Date.now() - 86_400_000),
-        until: new Date(Date.now() + 86_400_000),
-      },
+      period(),
       "agent",
     );
     const figures = record.totals.conversation;
@@ -209,6 +211,25 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       cost: micro(figures.costUsd),
       incomplete: figures.incompleteCallCount,
       calls: figures.callCount,
+    };
+  };
+
+  // The series and the people read the calls as the breakdown does.
+  const seriesAndPeople = async () => {
+    const reader = createPostgresUsageReader(db);
+    const series = await reader.usageSeries({ kind: "installation" }, period());
+    const people = await reader.usagePeople({ ownerId: workspaceId }, period());
+    return {
+      series: series.buckets.reduce(
+        (sum, b) => sum + micro(b.conversationCostUsd),
+        0,
+      ),
+      seriesIncomplete: series.buckets.reduce(
+        (sum, b) => sum + b.conversationIncompleteCallCount,
+        0,
+      ),
+      people: micro(people.totals.costUsd),
+      peopleIncomplete: people.totals.incompleteCallCount,
     };
   };
 
@@ -256,6 +277,12 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       calls: 2,
     });
     expect((await ledger()).cost).toBe(7_000);
+    expect(await seriesAndPeople()).toEqual({
+      series: 7_000,
+      seriesIncomplete: 0,
+      people: 7_000,
+      peopleIncomplete: 0,
+    });
 
     // The same report again adjusts nothing more, on either side.
     expect(await report(closed, 300, 0.005)).toMatchObject({
@@ -313,7 +340,10 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     await report(closed, 300, 0.05);
     expect((await ledger()).cost).toBe(50_000);
     expect((await conversation()).cost).toBe(50_000);
-    expect((await issue(PRICED)).outcome).toBe("refused");
+    expect(await issue(PRICED)).toMatchObject({
+      outcome: "refused",
+      by: "budget",
+    });
   });
 
   test("a timed-out call keeps the cost incomplete until a late report settles it", async () => {

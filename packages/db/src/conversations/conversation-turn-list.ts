@@ -103,12 +103,19 @@ export function createPostgresConversationTurnListStore(
                   FILTER (WHERE cc.state = 'settled'), 0) AS input_tokens,
                 COALESCE(sum((cc.usage->>'outputTokens')::bigint)
                   FILTER (WHERE cc.state = 'settled'), 0) AS output_tokens,
-                COALESCE(sum(cc.cost_usd)
-                  FILTER (WHERE cc.state = 'settled'), 0)::text AS cost_usd,
+                -- A call an operator resolved costs what its late report
+                -- said, kept on its adjustment, as the usage reads count it;
+                -- that report's tokens are not split, so none are added.
+                COALESCE(sum(COALESCE(cc.cost_usd, ba.reported_cost_usd))
+                  FILTER (WHERE cc.state = 'settled' OR ba.call_id IS NOT NULL),
+                  0)::text AS cost_usd,
                 count(*) FILTER (
                   WHERE cc.state IN ('reserved', 'in_flight', 'resolved')
+                    AND ba.call_id IS NULL
                 ) AS unpriced_calls
-              FROM conversation_calls cc WHERE cc.conversation_turn_id = ct.id
+              FROM conversation_calls cc
+              LEFT JOIN budget_adjustments ba ON ba.call_id = cc.id::text
+              WHERE cc.conversation_turn_id = ct.id
             ) calls
             LEFT JOIN LATERAL (
               SELECT sl.session_id FROM session_links sl
