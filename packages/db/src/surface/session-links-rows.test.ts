@@ -234,11 +234,11 @@ describe("the turn a Slack message became", () => {
     },
   );
 
-  // No writer keeps a number there: every turn's Slack message is typed by
-  // slackMessageRefSchema, all text, since the column came to be. A row that
-  // held one anyway is the one place the two reads part: the earlier build
-  // compared its text, this one matches the value, so the turn is not found
-  // and the message is taken as new.
+  // The two reads agree on the rows writers keep: every turn's Slack message
+  // is typed by slackMessageRefSchema, all text, since the column came to be.
+  // They part on a value that is not text (a number here, or a boolean): the
+  // earlier build compared its text, this one matches the value, so the turn
+  // is not found and the message is taken as new. No writer keeps one.
   test("a turn whose kept ts is a number, the one row the reads part on, is found by the earlier build only", async () => {
     const sessionId = await session();
     const requester = await turn(sessionId, 1, { ...stored, ts: 1700000000.5 });
@@ -324,6 +324,38 @@ describe("a link's row, written by either build", () => {
     expect(await linkRow(old)).toEqual(expected("200.000100"));
   });
 
+  test("a link this build reserved and filled is read by the earlier build's find and history", async () => {
+    await installation();
+    const bindingId = await binding("public_channel", "C1");
+    const input = thread(bindingId, "C1", "250.000100");
+    const { link } = await store().reserve(input);
+    const sessionId = await session();
+    await store().attachSession(link.id, sessionId);
+    const oldFind = async () =>
+      (
+        await client.query<{ id: string; session_id: string | null }>(
+          `SELECT id, session_id FROM session_links
+           WHERE installation_id = $1 AND surface_ref = $2 AND closed_at IS NULL
+           LIMIT 1`,
+          [INSTALLATION, input.surfaceRef],
+        )
+      ).rows;
+    expect(await oldFind()).toEqual([{ id: link.id, session_id: sessionId }]);
+    await client.query(
+      `UPDATE session_links SET closed_at = now(), closed_reason = 'completed'
+       WHERE id = $1`,
+      [link.id],
+    );
+    expect(await oldFind()).toEqual([]);
+    const { rows: history } = await client.query<{ session_id: string }>(
+      `SELECT session_id FROM session_links
+       WHERE installation_id = $1 AND surface_ref = $2
+         AND closed_at IS NOT NULL AND session_id IS NOT NULL`,
+      [INSTALLATION, input.surfaceRef],
+    );
+    expect(history).toEqual([{ session_id: sessionId }]);
+  });
+
   test("a link the earlier build reserved is found, taken and filled as one this build reserved", async () => {
     await installation();
     const bindingId = await binding("public_channel", "C1");
@@ -366,10 +398,12 @@ describe("a link's row, written by either build", () => {
     const fresh = await session();
     const widened = await session();
     const kept = await session();
+    const narrow = await session();
     await client.query(
       `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision)
-       VALUES ($1, $3::text, $3::uuid, 'workspace', 3), ($2, $3::text, $3::uuid, 'private', 2)`,
-      [widened, kept, WORKSPACE],
+       VALUES ($1, $3::text, $3::uuid, 'workspace', 3), ($2, $3::text, $3::uuid, 'private', 2),
+         ($4, $3::text, $3::uuid, 'private_channel', 5)`,
+      [widened, kept, WORKSPACE, narrow],
     );
     const attach = async (sessionId: string, threadId: string) => {
       const { link } = await store().reserve(
@@ -380,6 +414,7 @@ describe("a link's row, written by either build", () => {
     await attach(fresh, "500.000100");
     await attach(widened, "500.000200");
     await attach(kept, "500.000300");
+    await attach(narrow, "500.000400");
     const share = (scope: string, revision: number) => ({
       owner_id: WORKSPACE,
       workspace_id: WORKSPACE,
@@ -390,6 +425,7 @@ describe("a link's row, written by either build", () => {
     expect(await shareRow(fresh)).toEqual(share("private_channel", 1));
     expect(await shareRow(widened)).toEqual(share("private_channel", 4));
     expect(await shareRow(kept)).toEqual(share("private", 2));
+    expect(await shareRow(narrow)).toEqual(share("private_channel", 5));
 
     // A link that names its session already keeps it, and its share.
     const { link } = await store().reserve(
