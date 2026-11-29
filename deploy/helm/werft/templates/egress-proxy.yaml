@@ -101,3 +101,26 @@ spec:
     - name: credential
       port: 3129
       targetPort: credential
+---
+# Every proxy Pod's address under one name, for the API: it holds an upstream
+# registered as on the internal network off each replica's listeners
+# (INSTALLATION_COMPONENT_HOSTS), and the Service above answers with its
+# ClusterIP alone. Headless, and with the Pods that are not ready yet.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ap.proxyPodsHost" . }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "egress-proxy") | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "ap.selectorLabels" (dict "root" . "component" "egress-proxy") | nindent 4 }}
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: proxy
+    - name: credential
+      port: 3129
+      targetPort: credential

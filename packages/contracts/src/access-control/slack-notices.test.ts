@@ -168,3 +168,62 @@ describe("authorizationSurfaceSchema", () => {
     }
   });
 });
+
+describe("a budget refusal's notice says when and by whom it lifts", () => {
+  // Each locale's words for: the account's limit, the month's tokens of
+  // unknown price, the 1st of next month, and "try again shortly".
+  const WORDS = {
+    ko: ["예산 한도", "단가를 모르는 모델", "다음 달 1일", "잠시 뒤"],
+    en: ["budget limit", "no known price", "1st of next month", "try again"],
+    ja: ["予算上限", "単価が分からない", "来月1日", "しばらくしてから"],
+  } as const;
+  const ADMIN = { ko: "관리자", en: "admin", ja: "管理者" } as const;
+  const OWNER = { ko: "오너", en: "owner", ja: "オーナー" } as const;
+
+  for (const locale of USER_LOCALE_VALUES) {
+    const [budget, unknown, month, later] = WORDS[locale];
+    const m = SLACK_NOTICE_MESSAGES[locale];
+
+    test(`both reasons, and only both, are named when both refused (${locale})`, () => {
+      for (const text of [
+        m.budgetAccountUserAndUnknownPrice,
+        m.budgetAccountTeamAndUnknownPrice,
+      ]) {
+        expect(text).toContain(budget);
+        expect(text).toContain(unknown);
+        expect(text).toContain(month);
+      }
+      expect(m.budgetAccountUser).not.toContain(unknown);
+      expect(m.unknownPriceTokens).not.toContain(budget);
+    });
+
+    test(`a person's limit lifts only with the month, a team's also by an admin (${locale})`, () => {
+      // No screen or API raises a person's budget limit; a team's has one.
+      const admin = ADMIN[locale];
+      for (const text of [
+        m.budgetAccountUser,
+        m.budgetAccountUserAndUnknownPrice,
+      ]) {
+        expect(text).toContain(month);
+        expect(text.toLowerCase()).not.toContain(admin);
+        expect(text.toLowerCase()).not.toContain(OWNER[locale]);
+      }
+      for (const text of [
+        m.budgetAccountTeam,
+        m.budgetAccountTeamAndUnknownPrice,
+      ]) {
+        expect(text).toContain(month);
+        expect(text.toLowerCase()).toContain(admin);
+      }
+    });
+
+    test(`a session's own limit is no month's and no wait's (${locale})`, () => {
+      for (const text of [m.sessionLimitUnknownPrice, m.sessionLimitSpend]) {
+        expect(text).not.toContain(month);
+        expect(text.toLowerCase()).not.toContain(later);
+        expect(text).not.toBe(m.failed);
+      }
+      expect(m.failed.toLowerCase()).toContain(later);
+    });
+  }
+});

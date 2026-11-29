@@ -179,6 +179,16 @@ const title = (gateway: Gateway, reads?: boolean) =>
     purpose: "provider",
     ...(reads === undefined ? {} : { registeredPrivateUpstream: reads }),
   });
+const conversationCall = (prefix: string, gateway: Gateway, reads?: boolean) =>
+  gateway.authorizeConversationCallEgress({
+    token: `${prefix}${"c".repeat(40)}`,
+    exchange_id: EXCHANGE,
+    ...(reads === undefined ? {} : { registeredPrivateUpstream: reads }),
+  }) as Promise<{ conversation_call_id: string; upstream: EgressUpstream }>;
+const call = (gateway: Gateway, reads?: boolean) =>
+  conversationCall(CONVERSATION_CALL_TOKEN_PREFIX, gateway, reads);
+const turnCall = (gateway: Gateway, reads?: boolean) =>
+  conversationCall(CONVERSATION_TURN_PERMIT_TOKEN_PREFIX, gateway, reads);
 const judgment = (gateway: Gateway, reads?: boolean) =>
   gateway.authorizeJudgmentEgress({
     token: `${JUDGMENT_TOKEN_PREFIX}x`,
@@ -219,7 +229,7 @@ describe("a connection registered as private", () => {
       judgeNetwork: "private",
     });
     for (const reads of [false, undefined]) {
-      for (const ask of [session, title, judgment]) {
+      for (const ask of [session, title, judgment, call, turnCall]) {
         await expect(ask(gateway, reads)).rejects.toMatchObject({
           status: 403,
           code: "FORBIDDEN",
@@ -243,6 +253,9 @@ describe("a connection registered as private", () => {
       headers: [["x-api-key", "provider-key"]],
     });
     expect((await judgment(gateway, false)).upstream).toEqual(JUDGE);
+    for (const ask of [call, turnCall]) {
+      expect((await ask(gateway, false)).upstream).toEqual(UNMARKED);
+    }
   });
 
   test("hosts that cannot all be told leave no private grant: a retryable refusal, never a mark with a shorter list", async () => {
@@ -253,7 +266,7 @@ describe("a connection registered as private", () => {
         deny: null,
         operatorListed,
       });
-      for (const ask of [session, title, judgment]) {
+      for (const ask of [session, title, judgment, call, turnCall]) {
         await expect(ask(gateway, true)).rejects.toMatchObject({
           status: 503,
           code: "BACKEND_UNAVAILABLE",
@@ -264,25 +277,14 @@ describe("a connection registered as private", () => {
     }
   });
 
-  test("a conversation call's grant never carries the mark: the proxy's own lists hold it", async () => {
+  test("a conversation call's and a turn call's grants carry the mark and the installation's hosts too, collected for each", async () => {
     const { gateway, denyAsked } = harness({ network: "private" });
-    for (const prefix of [
-      CONVERSATION_CALL_TOKEN_PREFIX,
-      CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
-    ]) {
-      const granted = await gateway.authorizeConversationCallEgress({
-        token: `${prefix}x`,
-        exchange_id: EXCHANGE,
-      });
-      expect(granted).toMatchObject({
-        conversation_call_id: CALL,
-        upstream: { url: INSIDE, headers: [["x-api-key", "provider-key"]] },
-      });
-      expect(
-        Object.keys((granted as { upstream: object }).upstream).sort(),
-      ).toEqual(["headers", "url"]);
+    for (const ask of [call, turnCall]) {
+      const granted = await ask(gateway, true);
+      expect(granted.conversation_call_id).toBe(CALL);
+      expect(granted.upstream).toEqual({ ...UNMARKED, ...MARK });
     }
-    expect(denyAsked).toEqual([]);
+    expect(denyAsked).toHaveLength(2);
   });
 });
 
@@ -301,6 +303,9 @@ describe("any other connection", () => {
           "allow",
         );
         expect((await judgment(gateway, reads)).upstream).toEqual(JUDGE);
+        for (const ask of [call, turnCall]) {
+          expect((await ask(gateway, reads)).upstream).toEqual(UNMARKED);
+        }
       }
       expect(denyAsked).toEqual([]);
     }
@@ -309,5 +314,8 @@ describe("any other connection", () => {
   test("a gateway given no way to tell the installation's hosts marks nothing", async () => {
     const { gateway } = harness({ network: "private", gate: false });
     expect((await session(gateway, true)).upstream).not.toHaveProperty("allow");
+    for (const ask of [call, turnCall]) {
+      expect((await ask(gateway, true)).upstream).toEqual(UNMARKED);
+    }
   });
 });

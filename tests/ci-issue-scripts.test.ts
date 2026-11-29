@@ -834,6 +834,28 @@ describe("check-agent-sdk-compat-job.sh", () => {
     expect(outcome.stdout).toBe(`unreported missing ${runUrl} abc1234def\n`);
   });
 
+  test("a run cancelled before any job started is superseded, not missing", async () => {
+    // ci.yml's main group replaces a waiting push run with the newer one.
+    const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
+      [runQuery]: `${completedRun} cancelled`,
+      [jobsQuery]: "jobs 0",
+    });
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toBe("ok superseded\n");
+  });
+
+  test("a run that failed to start is still a missing conclusion", async () => {
+    const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
+      [runQuery]: `${completedRun} startup_failure`,
+      [jobsQuery]: "jobs 0",
+      [issuesQuery]: "[]",
+      [commentsQuery]: "[]",
+    });
+
+    expect(outcome.stdout).toBe(`unreported missing ${runUrl} abc1234def\n`);
+  });
+
   test("an unfinished run without an agent-sdk-compat job yet is pending", async () => {
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: `queued ${created} ${runUrl} abc1234def`,

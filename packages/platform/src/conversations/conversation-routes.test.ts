@@ -123,7 +123,7 @@ const DM_ROUTE = {
 function standalone(options: {
   found: ConversationRouteTask | null;
   bind?: "bound" | "gone" | "thread_taken" | "other_parent";
-  append?: () => Promise<void>;
+  append?: (...handed: unknown[]) => Promise<void>;
 }) {
   const steps: string[] = [];
   const settled: [string, unknown, unknown][] = [];
@@ -151,9 +151,9 @@ function standalone(options: {
           authorize: async () => ({ outcome: "allow" }) as never,
         },
         sessions: {
-          appendMessage: async () => {
+          appendMessage: async (...handed) => {
             steps.push("append");
-            await options.append?.();
+            await options.append?.(...handed);
             return {} as never;
           },
         },
@@ -222,5 +222,28 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
     expect(await h.run()).toBe("routed");
     expect(h.settled).toEqual([["routed", null, null]]);
+  });
+
+  test("the input it hands on is keyed by the turn, in the turn's own key space, with the request as its body", async () => {
+    const handed: unknown[][] = [];
+    const h = standalone({
+      found: {
+        kind: "linked",
+        channelId: "D1",
+        threadTs: "5.0",
+        openedByTs: "5.0",
+      },
+      append: async (...input) => {
+        handed.push(input);
+      },
+    });
+    expect(await h.run()).toBe("routed");
+    expect(handed).toHaveLength(1);
+    expect(handed[0]?.[1]).toBe("s");
+    expect(handed[0]?.[2]).toMatchObject({
+      idempotencyKey: `conversation_route:${TURN}`,
+      conversationTurnId: TURN,
+      body: { message: "carry on", mode: "enqueue" },
+    });
   });
 });

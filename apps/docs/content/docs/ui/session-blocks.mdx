@@ -13,6 +13,16 @@ description: "SessionList와 SessionDetail로 세션 목록과 세션 화면을 
 - 브라우저가 로그인돼 있어야 한다. cookie는 포트를 가리지 않으므로, 같은 브라우저로 `http://127.0.0.1:3000` 웹 콘솔에 로그인하면 `http://127.0.0.1:5173`의 앱 요청에도 그 cookie가 간다.
 - 보이는 세션과 할 수 있는 일은 로그인한 사람의 권한을 따른다.
 
+### 응답 검사(`validate`)
+
+`createApiClient`의 `validate`는 2xx 응답을 API 계약에 맞춰 볼지 정한다. 검사기는 `validators`로 넘긴다(웹 콘솔은 `@werft-ai/core/schemas`의 `contractValidators`를 쓴다). 검사기가 없는 응답은 어느 값에서도 검사하지 않는다.
+
+- `off`(기본): 검사하지 않는다.
+- `warn`: 어긋난 곳을 `onContractMismatch`(기본은 `console.warn`)로 알리고 응답은 그대로 쓴다. 웹 콘솔의 운영 빌드가 이 값이다.
+- `strict`: 어긋나면 `CLIENT_CONTRACT_MISMATCH` 오류를 던진다. 웹 콘솔의 개발 모드가 이 값이다.
+
+서버가 응답에 새 칸을 더하면 strict는 실패한다(그 응답의 검사기가 모르는 칸을 받지 않을 때. 모르는 칸을 그냥 두는 검사기도 있다). 그러므로 서버를 올릴 때 클라이언트도 함께 올린다.
+
 ## 앱 코드
 
 ```tsx title="ui-demo/src/main.tsx"

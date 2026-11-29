@@ -15,12 +15,14 @@ import {
   holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
   lockSlackSourceMark,
+  postEngaged,
   sessionWorkClosed,
   threadWorkSession,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { CLOSE } from "../sessions/index.ts";
+import { CLOSE, lastTurnOf, stoppedWork } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
@@ -105,6 +107,63 @@ export function createPostgresBoundReplyStore(
       return sessionWorkClosed(session?.admission_state) ? "closed" : "open";
     },
 
+    async stoppedWork(sessionId) {
+      const stopped = await stoppedWork(db, sessionId);
+      if (stopped === null) return null;
+      return {
+        ...stopped,
+        emergencyStopHolds: await emergencyStopHolds(db, sessionId),
+      };
+    },
+
+    async holdFrom(hold) {
+      // The line's row, by the outbox's key index. A Slack ts orders as the
+      // number it reads as.
+      await db.execute(sql`
+        UPDATE slack_outbox SET body = body || jsonb_build_object(
+          'held_from_ts', ${hold.ts}::text, 'held_turns', ${hold.turns}::int)
+        WHERE dedupe_key = ${hold.dedupeKey}
+          AND session_id = ${hold.sessionId}::uuid
+          AND (body->>'held_from_ts' IS NULL
+            OR body->>'held_turns' IS NULL
+            OR (body->>'held_turns')::int < ${hold.turns}::int
+            OR ((body->>'held_turns')::int = ${hold.turns}::int
+              AND (body->>'held_from_ts')::numeric > ${hold.ts}::numeric))`);
+    },
+
+    async heldSince(sessionId) {
+      // By the outbox's session index; a session never stopped has no such
+      // row, and its turns are not read.
+      const lines = rowsOf<{ ts: string; at_turn: number }>(
+        await db.execute(sql`
+          SELECT o.body->>'held_from_ts' AS ts,
+            (o.body->>'held_turns')::int AS at_turn
+          FROM slack_outbox o
+          WHERE o.session_id = ${sessionId}::uuid
+            AND o.kind = 'failure_notice'
+            AND o.body->>'held_from_ts' IS NOT NULL
+          ORDER BY (o.body->>'held_from_ts')::numeric`),
+      );
+      if (lines.length === 0) return null;
+      const last = await lastTurnOf(db, sessionId);
+      return lines.find((line) => line.at_turn === last)?.ts ?? null;
+    },
+
+    async deletedPosts(place, tss) {
+      if (tss.length === 0) return [];
+      return rowsOf<{ ts: string }>(
+        await db.execute(sql`
+          SELECT ts FROM deleted_sources
+          WHERE workspace_id = ${place.workspaceId}::uuid
+            AND team_id = ${place.teamId}
+            AND channel_id = ${place.channelId}
+            AND ts IN (${sql.join(
+              tss.map((ts) => sql`${ts}`),
+              sql`, `,
+            )})`),
+      ).map((row) => row.ts);
+    },
+
     async closedWork(sessionId) {
       // The close receipt a closing's drain waits on, by the owner's index:
       // closeAtomic writes it under the session owner's partition, whoever
@@ -178,6 +237,18 @@ export function createPostgresBoundReplyStore(
     async answeredUnasked(post) {
       return rowsOf(await db.execute(answeredOf(post))).length > 0;
     },
+
+    async takenByTurn(post) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM conversation_inputs i
+          WHERE ${atPost(post, "i")} AND i.slack_ts = ${post.ts}
+            AND i.turn_id IS NOT NULL`),
+      );
+      return rows.length > 0;
+    },
+
+    engagedBefore: (post) => postEngaged(db, post),
 
     async taskReply(reply) {
       const limit = await bufferLimit();

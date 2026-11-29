@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { AGENT_WORKSPACE_MCP_SERVERS_MAX } from "@werft-ai/contracts";
 import {
   type EgressIssue,
   hashWorkerToken,
@@ -76,8 +77,11 @@ integration("workspace MCP servers in the claim and the egress", () => {
   /**
    * An agent with `tracker` (connected, generation 2) and `wiki` (never
    * connected) and a session it started with both on, unless `on` is false.
+   * `more` servers `more0`, `more1`, … (never connected) are on as well.
    */
-  async function setup(options: { mcpDeny?: string[]; on?: boolean } = {}) {
+  async function setup(
+    options: { mcpDeny?: string[]; on?: boolean; more?: number } = {},
+  ) {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
     await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
@@ -135,10 +139,19 @@ integration("workspace MCP servers in the claim and the egress", () => {
       connectedAt: new Date(),
     });
     if (options.on !== false) {
-      await db.insert(agentWorkspaceMcpServers).values([
-        { agentId, workspaceId, serverId: tracker },
-        { agentId, workspaceId, serverId: wiki },
-      ]);
+      const more: string[] = [];
+      for (let i = 0; i < (options.more ?? 0); i++) {
+        more.push(await server(workspaceId, `more${i}`, ["read"]));
+      }
+      // Straight into the table: the API saves no more than
+      // AGENT_WORKSPACE_MCP_SERVERS_MAX yet.
+      await db.insert(agentWorkspaceMcpServers).values(
+        [tracker, wiki, ...more].map((serverId) => ({
+          agentId,
+          workspaceId,
+          serverId,
+        })),
+      );
     }
     const accepted = await createPostgresSessionUnitOfWork(
       db,
@@ -176,6 +189,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
     options: {
       again?: Launch;
       workspaceMcp?: boolean;
+      workspaceMcpWide?: boolean;
       // As the gateway's bindingsOf does for names that collide.
       collide?: boolean;
     } = {},
@@ -186,6 +200,9 @@ integration("workspace MCP servers in the claim and the egress", () => {
       ...(options.workspaceMcp === false
         ? {}
         : { workspaceMcp: true as const }),
+      ...(options.workspaceMcpWide === true
+        ? { workspaceMcpWide: true as const }
+        : {}),
       settingsGeneration: Number.MAX_SAFE_INTEGER,
       unsettledRepositoryIds: new Set(),
       unsettledConnectionIds: new Set(),
@@ -300,6 +317,93 @@ integration("workspace MCP servers in the claim and the egress", () => {
         "claimed",
       );
     }, 60_000);
+
+    describe("more servers than an older worker's claim takes", () => {
+      const rowOf = async (sessionId: string) =>
+        (await db.select().from(sessions).where(eq(sessions.id, sessionId)))[0];
+
+      test("a session started with more is read whole and waits for a worker that announced workspace_mcp_wide", async () => {
+        const over = AGENT_WORKSPACE_MCP_SERVERS_MAX + 1;
+        const { sessionId } = await setup({ more: over - 2 });
+        const start = (await rowOf(sessionId))?.workspaceMcpStart as {
+          servers: unknown[];
+        };
+        expect(start.servers).toHaveLength(over);
+        const launch = await launchSession(db, { sessionId });
+        const before = await rowOf(sessionId);
+        const old = await claim(sessionId, { again: launch });
+        expect(old.result.outcome).toBe("workspace_mcp_wide_unsupported");
+        expect(old.asked).toEqual([]);
+        expect(await rowOf(sessionId)).toEqual(before);
+
+        const wide = await claim(sessionId, {
+          again: launch,
+          workspaceMcpWide: true,
+        });
+        expect(wide.result.outcome).toBe("claimed");
+        if (wide.result.outcome === "claimed") {
+          expect(wide.result.binding.workspaceMcp).toHaveLength(over);
+        }
+        expect(wide.asked[0]?.workspaceMcp).toHaveLength(over);
+        // The egress reads the same snapshot: its connected server is there.
+        expect(
+          (
+            await createPostgresWorkspaceMcpEgressStore(db).sessionState({
+              sessionId,
+              attemptId: "att_x",
+              server: "tracker",
+            })
+          )?.available,
+        ).toBe(true);
+      }, 60_000);
+
+      test("a retry by an older worker is refused the same way, before anything rotates", async () => {
+        const { sessionId } = await setup({
+          more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 1,
+        });
+        const first = await claim(sessionId, { workspaceMcpWide: true });
+        expect(first.result.outcome).toBe("claimed");
+        const before = await rowOf(sessionId);
+        const old = await claim(sessionId, { again: first.launch });
+        expect(old.result.outcome).toBe("workspace_mcp_wide_unsupported");
+        expect(old.asked).toEqual([]);
+        expect(await rowOf(sessionId)).toEqual(before);
+        const replayed = await claim(sessionId, {
+          again: first.launch,
+          workspaceMcpWide: true,
+        });
+        expect(replayed.result.outcome).toBe("replayed");
+      }, 60_000);
+
+      test("the count is what the claim holds: a server the release denies whole leaves it to either worker", async () => {
+        const { sessionId } = await setup({
+          more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 1,
+          mcpDeny: ["mcp__more0__*"],
+        });
+        const claimed = await claim(sessionId);
+        expect(claimed.result.outcome).toBe("claimed");
+        if (claimed.result.outcome === "claimed") {
+          expect(claimed.result.binding.workspaceMcp).toHaveLength(
+            AGENT_WORKSPACE_MCP_SERVERS_MAX,
+          );
+        }
+      }, 60_000);
+
+      test("a session with as many as the API saves is claimed by either worker", async () => {
+        for (const workspaceMcpWide of [false, true]) {
+          const { sessionId } = await setup({
+            more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 2,
+          });
+          const claimed = await claim(sessionId, { workspaceMcpWide });
+          expect(claimed.result.outcome).toBe("claimed");
+          if (claimed.result.outcome === "claimed") {
+            expect(claimed.result.binding.workspaceMcp).toHaveLength(
+              AGENT_WORKSPACE_MCP_SERVERS_MAX,
+            );
+          }
+        }
+      }, 60_000);
+    });
 
     test("a session with none on is claimed by either worker as before", async () => {
       const { sessionId } = await setup({ on: false });
@@ -421,6 +525,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
         serverId: tracker,
         available: true,
         url: "https://tracker.example.com/mcp",
+        // A row from before says no network.
+        network: null,
         connection: { state: "active", generation: 2 },
         // Sorted, as the claim's are.
         tools: ["mcp__tracker__create", "mcp__tracker__search"],
@@ -433,6 +539,11 @@ integration("workspace MCP servers in the claim and the egress", () => {
       // Not in the snapshot: left to the other decisions.
       expect(await stateOf(sessionId, "github")).toBeNull();
       expect(await stateOf(randomUUID(), "tracker")).toBeNull();
+      await db
+        .update(workspaceMcpServers)
+        .set({ network: "private" })
+        .where(eq(workspaceMcpServers.id, tracker));
+      expect((await stateOf(sessionId, "tracker"))?.network).toBe("private");
     });
 
     test("a server turned off, a reauth, a narrowed tool list and a delete each show at once", async () => {

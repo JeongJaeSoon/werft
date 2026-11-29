@@ -4,7 +4,6 @@ import {
   cpuQuantity,
   ENV,
   isolationStampFor,
-  legacyIsolationStampFor,
   nonceSecretFor,
   nonceSecretNameOf,
   podFor,
@@ -285,17 +284,8 @@ describe("worker Pod", () => {
 
   // Every running Pod carries one of these; a different value marks them all
   // stale at once.
-  test("the isolation stamps of this config are pinned", () => {
-    const got = { maxTurnSeconds: 900, providerMaxRetries: 2 };
-    expect([
-      isolationStampFor(config, PROXY_ADDRESS),
-      legacyIsolationStampFor(config, PROXY_ADDRESS, got),
-      legacyIsolationStampFor(config, PROXY_ADDRESS, null),
-    ]).toEqual([
-      "2:f8db087b6e473ab1",
-      "2:bdb3697e7e8ef670",
-      "2:fe99af9c5ff1c874",
-    ]);
+  test("the isolation stamp of this config is pinned", () => {
+    expect(isolationStampFor(config, PROXY_ADDRESS)).toBe("2:f8db087b6e473ab1");
   });
 
   test("a Pod that checked out at the mount's root reads as another stamp", () => {
@@ -321,25 +311,6 @@ describe("worker Pod", () => {
     };
     expect(isolationStampFor(moved, PROXY_ADDRESS)).toBe(
       isolationStampFor(config, PROXY_ADDRESS),
-    );
-    // A host from before the pin stamped the limits its worker got, or none
-    // before they existed; neither is this host's stamp.
-    const got = { maxTurnSeconds: 900, providerMaxRetries: 2 };
-    expect(legacyIsolationStampFor(config, PROXY_ADDRESS, got)).not.toBe(
-      isolationStampFor(config, PROXY_ADDRESS),
-    );
-    expect(legacyIsolationStampFor(config, PROXY_ADDRESS, null)).not.toBe(
-      isolationStampFor(config, PROXY_ADDRESS),
-    );
-    expect(
-      legacyIsolationStampFor(config, PROXY_ADDRESS, {
-        ...got,
-        maxTurnSeconds: 1800,
-      }),
-    ).not.toBe(legacyIsolationStampFor(config, PROXY_ADDRESS, got));
-    // The limits this host was configured with play no part in it.
-    expect(legacyIsolationStampFor(moved, PROXY_ADDRESS, got)).toBe(
-      legacyIsolationStampFor(config, PROXY_ADDRESS, got),
     );
   });
 

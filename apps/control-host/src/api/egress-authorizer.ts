@@ -547,6 +547,10 @@ export function createEgressAuthorizer(deps: {
             return deps.gateway.authorizeMcpEgress({
               ...body,
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
+              registeredPrivateUpstream: proxyKeepsTo(
+                request,
+                "registered-private-upstream",
+              ),
             });
           case "packages":
             return deps.gateway.authorizePackagesEgress(body);
@@ -600,6 +604,10 @@ export function createEgressAuthorizer(deps: {
       token: body.token,
       path: body.path,
       exchange_id: exchangeId.success ? exchangeId.data : undefined,
+      registeredPrivateUpstream: proxyKeepsTo(
+        request,
+        "registered-private-upstream",
+      ),
     });
     if (called !== null && "outcome" in called) {
       // A turn's call refused with nothing held: the turn ends on it, and

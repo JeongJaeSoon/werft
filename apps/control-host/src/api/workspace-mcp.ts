@@ -1,13 +1,9 @@
 import { isIP } from "node:net";
 import type { OutboundHttp } from "@werft-ai/platform";
 import { entryHostPort, parseEgressAllowlist } from "./egress-allowlist.ts";
-import { OidcUnavailableError } from "./oidc/errors.ts";
 import {
   createProviderRequest,
-  defaultLookup,
   hostPortOf,
-  judgedAddresses,
-  type Lookup,
   type NetworkPolicy,
   type PinnedRequest,
 } from "./oidc/provider-http.ts";
@@ -57,14 +53,22 @@ export function connectionEndpointProblem(
 
 /**
  * A model connection's model list: the private allowlist's hosts may be plain
- * http and private, under the address rules every request keeps.
+ * http and private, under the address rules every request keeps. With
+ * `own`, such a host may be none of the installation's own, as for a
+ * workspace server below: a connection from before its network was written
+ * down is asked under this policy, with its stored key.
  */
 export function connectionModelsOutbound(
   hosts: WorkspaceMcpHosts | null,
   request: PinnedRequest = createProviderRequest(),
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
   return outboundUnder(
-    { plainHttp: "refuse", privateHosts: hosts?.private ?? [] },
+    {
+      plainHttp: "refuse",
+      privateHosts: hosts?.private ?? [],
+      ...(own === undefined ? {} : { privateHostsOwn: own }),
+    },
     request,
   );
 }
@@ -72,64 +76,39 @@ export function connectionModelsOutbound(
 /**
  * What a workspace server and its authorization server are held to: https
  * and public addresses, but the private allowlist's hosts, which may be plain
- * http and must resolve privately, as the egress proxy holds them.
+ * http and must resolve privately, as the egress proxy holds them. With
+ * `own`, such a host may be none of the installation's own, by name or by
+ * what it resolves to: a private server's authorization server on another
+ * origin is sent to under this policy.
  */
 export function workspaceMcpPolicy(
   hosts: WorkspaceMcpHosts | null,
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): NetworkPolicy {
   return {
     plainHttp: "refuse",
     privateHosts: hosts?.private ?? [],
     privateHostsStayPrivate: true,
+    ...(own === undefined ? {} : { privateHostsOwn: own }),
   };
 }
 
 /**
  * Why a workspace admin may not register this server URL, before anything
- * is resolved: https, but plain http for a host on the private allowlist,
- * and an https host named, not an address, since the egress proxy checks a
- * certificate for a name only. Null when the URL may go on.
+ * is resolved: http or https, and an https host named, not an address,
+ * since the egress proxy checks a certificate for a name only. Plain http
+ * is told after the name is resolved: only a private server may have it.
+ * Null when the URL may go on.
  */
 export function workspaceMcpServerUrlProblem(
-  hosts: WorkspaceMcpHosts | null,
   value: string,
 ): "url_insecure" | "url_invalid" | null {
   const url = new URL(value);
-  if (url.protocol !== "https:") {
-    const inside = (hosts?.private ?? []).includes(hostPortOf(url));
-    return url.protocol === "http:" && inside ? null : "url_insecure";
-  }
+  if (url.protocol === "http:") return null;
+  if (url.protocol !== "https:") return "url_insecure";
   return isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0
     ? null
     : "url_invalid";
-}
-
-/**
- * Resolves the server's name and judges every address under
- * `workspaceMcpPolicy`: `unreachable` when it did not resolve in ten
- * seconds, `address_not_allowed` when an answer is refused.
- */
-export function workspaceMcpAddressCheck(
-  hosts: WorkspaceMcpHosts | null,
-  lookup: Lookup = defaultLookup,
-): (url: string) => Promise<"address_not_allowed" | "unreachable" | null> {
-  const policy = workspaceMcpPolicy(hosts);
-  return async (url) => {
-    try {
-      await judgedAddresses(
-        new URL(url),
-        policy,
-        lookup,
-        AbortSignal.timeout(10_000),
-      );
-      return null;
-    } catch (error) {
-      if (!(error instanceof OidcUnavailableError)) throw error;
-      return error.kind === "address_not_allowed"
-        ? "address_not_allowed"
-        : "unreachable";
-    }
-  };
 }
 
 /**
@@ -153,8 +132,9 @@ export function workspaceMcpListed(
 export function workspaceMcpOutbound(
   hosts: WorkspaceMcpHosts | null,
   request: PinnedRequest = createProviderRequest(),
+  own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
-  return outboundUnder(workspaceMcpPolicy(hosts), request);
+  return outboundUnder(workspaceMcpPolicy(hosts, own), request);
 }
 
 /** The console page an authorization server sends the admin back to. */

@@ -49,24 +49,65 @@ const KEYWORDS_SKIPPED = [
   "}",
 ];
 const KEYWORDS_UNSURE = ["case", "esac", "function", "select", "coproc"];
-const ANSI: Record<string, string> = {
-  n: "\n",
-  t: "\t",
-  r: "\r",
+const ANSI_C_LETTERS: Readonly<Record<string, string>> = {
   a: "\x07",
   b: "\b",
   e: "\x1b",
   E: "\x1b",
   f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
   v: "\v",
   "\\": "\\",
   "'": "'",
   '"': '"',
-  "?": "?",
 };
 
+/**
+ * The text a `$'…'` gives, where bash and zsh read its escapes alike: a
+ * letter, a quote, a backslash, a character by its number in octal or hex
+ * (one above ASCII is kept as that character, not as bytes). Null when an
+ * escape is read another way by one of them, or by neither: a control
+ * character (`\cx`), `\x{…}`, a `\0` before three more digits, a number
+ * that gives a NUL or more than a byte, an ASCII character by its code
+ * point (a bash before 4.2 keeps that escape as written), a letter that
+ * names nothing.
+ */
+export function ansiC(quoted: string): string | null {
+  let read = true;
+  const text = quoted.replace(
+    /\\(?:x([\da-fA-F]{1,2})|(?!0[0-7]{3})([0-7]{1,3})|u([\da-fA-F]{1,4})|U([\da-fA-F]{1,8})|([\s\S]))/g,
+    (_, hex, octal, short, long, letter) => {
+      const byte = hex !== undefined || octal !== undefined;
+      const point = Number.parseInt(
+        octal ?? hex ?? short ?? long ?? "",
+        octal === undefined ? 16 : 8,
+      );
+      const given =
+        letter !== undefined
+          ? ANSI_C_LETTERS[letter]
+          : point >= (byte ? 1 : 0x80) && point <= (byte ? 0xff : 0x10ffff)
+            ? String.fromCodePoint(point)
+            : undefined;
+      read &&= given !== undefined;
+      return given ?? "";
+    },
+  );
+  return read ? text : null;
+}
+
 export type Lexed = { commands: WCommand[]; unsure?: string };
-export function wideLex(src: string, level = 0, body = false): Lexed {
+/**
+ * `shAmpersand` reads `&>` as sh does: the `&` ends the command and the
+ * `>` starts a redirect of the next one. bash and zsh read a redirect there.
+ */
+export function wideLex(
+  src: string,
+  level = 0,
+  body = false,
+  shAmpersand = false,
+): Lexed {
   const out: WCommand[] = [];
   let i = 0;
   const pending: {
@@ -115,7 +156,7 @@ export function wideLex(src: string, level = 0, body = false): Lexed {
       if (!found) unsure("a heredoc without its end");
       const body = lines.join("\n");
       if (!h.quoted) {
-        const sub = wideLex(body, level + 1, true);
+        const sub = wideLex(body, level + 1, true, shAmpersand);
         out.push(...sub.commands);
         if (sub.unsure !== undefined) unsure(sub.unsure);
       }
@@ -185,43 +226,16 @@ export function wideLex(src: string, level = 0, body = false): Lexed {
       return;
     }
     if (n === "'" && !inQuote) {
-      i += 2;
-      for (;;) {
-        if (i >= src.length) unsure("an open quote");
-        const c = src[i] as string;
-        if (c === "'") {
-          i += 1;
-          return;
-        }
-        if (c !== "\\") {
-          st.text += c;
-          i += 1;
-          continue;
-        }
-        const e = src[i + 1] ?? "";
-        const hex =
-          /^x([0-9a-fA-F]{1,2})/.exec(src.slice(i + 1, i + 4)) ??
-          /^u([0-9a-fA-F]{1,4})/.exec(src.slice(i + 1, i + 6));
-        const oct = /^[0-7]{1,3}/.exec(src.slice(i + 1, i + 4));
-        let code: number | undefined;
-        let taken = 0;
-        if (Object.hasOwn(ANSI, e)) {
-          st.text += ANSI[e];
-          i += 2;
-          continue;
-        }
-        if (hex !== null) {
-          code = Number.parseInt(hex[1] as string, 16);
-          taken = hex[0].length;
-        } else if (oct !== null) {
-          code = Number.parseInt(oct[0], 8);
-          taken = oct[0].length;
-        }
-        if (code === undefined || code < 0x20 || code > 0x7e)
-          unsure("an escape in $' ' this does not read");
-        st.text += String.fromCodePoint(code as number);
-        i += 1 + taken;
-      }
+      // The quote ends at the first `'` no backslash escapes.
+      let j = i + 2;
+      for (; j < src.length && src[j] !== "'"; j += 1)
+        if (src[j] === "\\") j += 1;
+      if (j >= src.length) unsure("an open quote");
+      const text = ansiC(src.slice(i + 2, j));
+      if (text === null) unsure("an escape the line does not read");
+      st.text += text as string;
+      i = j + 1;
+      return;
     }
     if (n === '"' && !inQuote) unsure('a $" quote');
     if (n !== undefined && /[A-Za-z_]/.test(n)) {
@@ -255,7 +269,7 @@ export function wideLex(src: string, level = 0, body = false): Lexed {
     if (body.includes("`")) unsure("backticks inside backticks");
     if (body.includes("\n") && pending.length > 0)
       unsure("a line break inside a substitution while a heredoc waits");
-    const sub = wideLex(body, level + 1);
+    const sub = wideLex(body, level + 1, false, shAmpersand);
     out.push(...sub.commands);
     if (sub.unsure !== undefined) unsure(sub.unsure);
     i = j + 1;
@@ -517,7 +531,7 @@ export function wideLex(src: string, level = 0, body = false): Lexed {
         continue;
       }
       if (c === "&") {
-        if (src[i + 1] === ">") {
+        if (src[i + 1] === ">" && !shAmpersand) {
           redirect(cmd);
           continue;
         }

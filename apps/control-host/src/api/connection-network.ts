@@ -1,5 +1,6 @@
 import {
   type EndpointNetwork,
+  type InstallationHostsCause,
   type OutboundHttp,
   OutboundRefusedError,
 } from "@werft-ai/platform";
@@ -19,18 +20,27 @@ const LOOKUP_TIMEOUT_MS = 10_000;
  * Resolves a new model connection's endpoint and judges every address with
  * `registeredNetwork`. `own` is the installation's hosts as keys; when
  * they cannot be told (null) a private endpoint is not registered, since
- * nothing says it is not one of them.
+ * nothing says it is not one of them. What `own` could not ask for this
+ * call it tells `failed`, and `causeOf` words that as the refusal's cause
+ * where it can; a failure of another call is none of this one's. A public
+ * endpoint is judged without them.
  */
 export function connectionNetworkCheck(
-  own: () => Promise<readonly string[] | null>,
+  own: (watch?: {
+    failed?: (error: unknown) => void;
+  }) => Promise<readonly string[] | null>,
   lookup: Lookup = freshLookup,
+  causeOf: (error: unknown) => InstallationHostsCause | null = () => null,
 ): (endpoint: string) => Promise<EndpointNetwork> {
   return async (endpoint) => {
     const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
-    const hosts = await own();
-    const known = new Set(hosts ?? []);
+    // What either ask of the hosts could not ask, for this endpoint alone.
+    const thrown: unknown[] = [];
+    const watch = { failed: (error: unknown) => thrown.push(error) };
     // Before the name is looked up, as the proxy refuses it.
-    if (refusedHost(host, known)) return { problem: "address_not_allowed" };
+    if (refusedHost(host, new Set((await own(watch)) ?? []))) {
+      return { problem: "address_not_allowed" };
+    }
     const deadline = AbortSignal.timeout(LOOKUP_TIMEOUT_MS);
     let addresses: string[];
     try {
@@ -48,9 +58,19 @@ export function connectionNetworkCheck(
       return { problem: "unreachable" };
     }
     if (addresses.length === 0) return { problem: "unreachable" };
+    // Asked again after the endpoint's answer: a component that holds an
+    // address it answered with and shows in this ask is refused.
+    const hosts = await own(watch);
+    const known = new Set(hosts ?? []);
     const network = registeredNetwork(host, addresses, known);
     if (network === null) return { problem: "address_not_allowed" };
     if (network === "private" && hosts === null) {
+      for (const error of thrown) {
+        const cause = causeOf(error);
+        if (cause !== null) {
+          return { problem: "installation_hosts_unavailable", cause };
+        }
+      }
       return { problem: "installation_hosts_unavailable" };
     }
     return { network };
@@ -75,7 +95,15 @@ export function privateConnectionOutbound(
       );
     }
     return outboundUnder(
-      { plainHttp: "refuse", registeredPrivate: { own: new Set(hosts) } },
+      {
+        plainHttp: "refuse",
+        registeredPrivate: {
+          own: async () => {
+            const now = await own();
+            return now === null ? null : new Set(now);
+          },
+        },
+      },
       request,
     )(outbound);
   };
@@ -97,21 +125,120 @@ export async function carryOperatorPrivateConnections(deps: {
   carry: (id: string) => Promise<{ outcome: "carried" | "unchanged" }>;
   privateHosts: readonly string[];
   network: (endpoint: string) => Promise<EndpointNetwork>;
+  wait?: (ms: number) => Promise<void>;
+  stop?: AbortSignal;
 }): Promise<{ carried: string[]; left: string[] }> {
+  if (deps.privateHosts.length === 0) return { carried: [], left: [] };
+  return carryListed(
+    (await deps.rows()).filter(
+      (row) => row.network !== "public" && row.network !== "private",
+    ),
+    (row) => {
+      const endpoint = (row.entry as { endpoint?: unknown } | null)?.endpoint;
+      return typeof endpoint === "string" ? endpoint : null;
+    },
+    (row) => row.id,
+    (row) => deps.carry(row.id),
+    deps,
+  );
+}
+
+/**
+ * The same pass for workspace MCP servers: one with no network yet whose
+ * URL's host:port is on the operator's private allowlist, and whose name
+ * resolves as a registered private server's may now, is kept as `private`.
+ * Ids only, in every workspace.
+ */
+export async function carryOperatorPrivateMcpServers(deps: {
+  rows: () => Promise<
+    ReadonlyArray<{ workspaceId: string; serverId: string; url: string }>
+  >;
+  carry: (
+    workspaceId: string,
+    serverId: string,
+  ) => Promise<{ outcome: "carried" | "unchanged" }>;
+  privateHosts: readonly string[];
+  network: (url: string) => Promise<EndpointNetwork>;
+  wait?: (ms: number) => Promise<void>;
+  stop?: AbortSignal;
+}): Promise<{ carried: string[]; left: string[] }> {
+  if (deps.privateHosts.length === 0) return { carried: [], left: [] };
+  return carryListed(
+    await deps.rows(),
+    (row) => row.url,
+    (row) => row.serverId,
+    (row) => deps.carry(row.workspaceId, row.serverId),
+    deps,
+  );
+}
+
+const UNKNOWN_HOSTS_RETRY_MS = 5_000;
+const UNKNOWN_HOSTS_MAX_MS = 30_000;
+
+/** Waits `ms`, or less when `stop` fires first. */
+function untilStopped(
+  ms: number,
+  stop: AbortSignal | undefined,
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (stop?.aborted === true) return resolve();
+    const timer = setTimeout(done, ms);
+    stop?.addEventListener("abort", done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      stop?.removeEventListener("abort", done);
+      resolve();
+    }
+  });
+}
+
+async function carryListed<T>(
+  rows: readonly T[],
+  urlOf: (row: T) => string | null,
+  idOf: (row: T) => string,
+  carry: (row: T) => Promise<{ outcome: "carried" | "unchanged" }>,
+  deps: {
+    privateHosts: readonly string[];
+    network: (url: string) => Promise<EndpointNetwork>;
+    /** Between questions while the installation's hosts are not known. */
+    wait?: (ms: number) => Promise<void>;
+    /** Shutdown: no question asked again and nothing carried after it. */
+    stop?: AbortSignal;
+  },
+): Promise<{ carried: string[]; left: string[] }> {
+  const wait = deps.wait ?? ((ms) => untilStopped(ms, deps.stop));
+  // A function, not a read: the signal fires while this pass awaits.
+  const stopped = () => deps.stop?.aborted === true;
   const carried: string[] = [];
   const left: string[] = [];
-  if (deps.privateHosts.length === 0) return { carried, left };
-  for (const row of await deps.rows()) {
-    if (row.network === "public" || row.network === "private") continue;
-    const endpoint = (row.entry as { endpoint?: unknown } | null)?.endpoint;
-    const url = typeof endpoint === "string" ? URL.parse(endpoint) : null;
+  for (const row of rows) {
+    // Stopped is not a verdict either: what is not carried yet stays on the
+    // proxy's lists, as before, and the next start asks again.
+    if (stopped()) break;
+    const raw = urlOf(row);
+    const url = raw === null ? null : URL.parse(raw);
     if (url === null || !deps.privateHosts.includes(hostPortOf(url))) continue;
-    const judged = await deps.network(url.href);
+    let judged = await deps.network(url.href);
+    // Not known yet is not a verdict: at start a component may come up
+    // after the API (the scheduler waits for it), and this pass runs once,
+    // so it asks until they are known or the API stops.
+    for (
+      let tried = 1;
+      "problem" in judged &&
+      judged.problem === "installation_hosts_unavailable";
+      tried += 1
+    ) {
+      await wait(
+        Math.min(UNKNOWN_HOSTS_RETRY_MS * tried, UNKNOWN_HOSTS_MAX_MS),
+      );
+      if (stopped()) break;
+      judged = await deps.network(url.href);
+    }
+    if (stopped()) break;
     if ("network" in judged && judged.network === "private") {
-      if ((await deps.carry(row.id)).outcome === "carried")
-        carried.push(row.id);
+      if ((await carry(row)).outcome === "carried") carried.push(idOf(row));
     } else {
-      left.push(row.id);
+      left.push(idOf(row));
     }
   }
   return { carried, left };

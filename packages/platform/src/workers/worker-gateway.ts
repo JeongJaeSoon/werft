@@ -55,7 +55,6 @@ import type {
 } from "@werft-ai/contracts";
 import {
   authorizationSubjectSchema,
-  canonicalJsonOfJson,
   conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
   ENGINE_COAUTHOR_EMAILS,
@@ -91,10 +90,8 @@ import {
   type EgressUpstream,
   GITHUB_MCP_ENDPOINT,
   githubMcpBinding,
-  mcpBinding,
   providerPathAllowed,
   providerUpstreamOf,
-  type RetiredSessionMcp,
   repositoryBinding,
   repositoryUpstreamOf,
   runtimeConfigWithMcp,
@@ -193,7 +190,6 @@ import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts
 import { hashToken } from "../token-hash.ts";
 import {
   appendNew,
-  dedupe,
   legacyConfigsFromRow,
   servedLegacyConfig,
 } from "./legacy-runtime-configs.ts";
@@ -762,11 +758,11 @@ export function createWorkerGateway(deps: {
   // Issues the credential of a GitHub repository. Absent, a repository
   // whose credential GitHub issues (`github_app`) is refused.
   github?: GitHubGate;
-  // Absent, the remote MCP route is refused: nothing can say whether the
-  // agent's credential is still bound.
+  // Absent, the route of a name neither built in nor a workspace server
+  // is 503: nothing can write the retired catalog server's receipt.
   mcp?: McpEgressStore;
-  // Absent, a workspace server's route is refused; the catalog's and
-  // `github` stay as they are.
+  // Absent, a workspace server's route is refused; the retired catalog
+  // server's and `github` stay as they are.
   workspaceMcp?: {
     store: WorkspaceMcpEgressStore;
     credentialFor: (
@@ -783,12 +779,6 @@ export function createWorkerGateway(deps: {
     error: unknown,
     cut: { sessionId: string; attemptId: string },
   ) => void;
-  // Called when a session the retired catalog server ran in has more
-  // restore configs than a claim carries; the oldest are not offered.
-  onRestoreConfigsDropped?: (finding: {
-    sessionId: string;
-    dropped: number;
-  }) => void;
   onToolAudit?: (finding: {
     sessionId: string;
     attemptId: string;
@@ -1101,7 +1091,6 @@ export function createWorkerGateway(deps: {
     deps.mcp === undefined
       ? null
       : createMcpEgress({
-          catalog,
           store: deps.mcp,
           ...(deps.onMcpReceiptError === undefined
             ? {}
@@ -1112,6 +1101,9 @@ export function createWorkerGateway(deps: {
       ? null
       : createWorkspaceMcpEgress({
           ...deps.workspaceMcp,
+          ...(deps.privateUpstream === undefined
+            ? {}
+            : { privateUpstream: deps.privateUpstream }),
           ...(deps.onMcpReceiptError === undefined
             ? {}
             : { onReceiptError: deps.onMcpReceiptError }),
@@ -1281,7 +1273,7 @@ export function createWorkerGateway(deps: {
   // The servers a claim named before the built-in `werft` server existed:
   // the workspace servers the session started with, then the built-in
   // `github` when the release carries GitHub settings. A retired catalog
-  // server is not claimed: a restore config names it (`retiredMcpServer`).
+  // server is not claimed, and no restore config names it.
   function claimedBeforeWerft(
     session: {
       workspaceMcp?: readonly SessionWorkspaceMcp[];
@@ -1358,20 +1350,6 @@ export function createWorkerGateway(deps: {
     return runtimeConfigWithMcp(config, mcp, mcpToken);
   }
 
-  // The retired catalog server as a claim before migration 0304 put it first
-  // in the session's list, binding and all, for a checkpoint taken with it.
-  function retiredMcpServer(retired: RetiredSessionMcp): ClaimedMcpServer {
-    return {
-      name: retired.server,
-      endpoint: retired.url,
-      binding: mcpBinding(retired.releaseId, retired.server, {
-        url: retired.url,
-        credential_ref: retired.credentialRef,
-      }),
-      tools: retired.tools,
-    };
-  }
-
   // The configs the session's checkpoints were made under other than the
   // one it runs now (before its model moved): the worker accepts a restored
   // checkpoint made under any of them, and runs the engine on runtime_config.
@@ -1384,7 +1362,6 @@ export function createWorkerGateway(deps: {
       | "repository"
       | "callerToolsDeny"
       | "workspaceMcp"
-      | "retiredMcp"
       | "sessionId"
       | "githubMcp"
     >,
@@ -1493,43 +1470,14 @@ export function createWorkerGateway(deps: {
         ),
       );
     };
-    const retired = binding.retiredMcp;
     // What a claim offered with the workspace server named `werft` comes
     // first: those are the configs the session's checkpoints carry.
     const live =
       squatted === undefined
         ? offeredFor(mcp, true)
         : appendNew(offeredFor(squatted, false), offeredFor(mcp, true));
-    if (retired == null || !retired.restorable) {
-      const offered = live.slice(0, MAX_RESTORE_CONFIGS);
-      return offered.length === 0 ? {} : { restore_runtime_configs: offered };
-    }
-    // A session a claim gave the retired catalog server before migration
-    // 0304 is offered first what that claim offered, its running config
-    // first. That claim had no workspace server of the same name. The
-    // config run now needs no slot; past the cap the oldest are dropped.
-    const running = canonicalJsonOfJson(withMcp(current, mcp, mcpToken));
-    const beforeRetired = dedupe(
-      offeredFor(
-        [
-          retiredMcpServer(retired),
-          // With the workspace server named `werft` that claim had, if any.
-          ...(squatted ?? mcp).filter(
-            (server) => server.name !== retired.server,
-          ),
-        ],
-        false,
-      ),
-    ).filter((config) => canonicalJsonOfJson(config) !== running);
-    const dropped = beforeRetired.length - MAX_RESTORE_CONFIGS;
-    if (dropped > 0) {
-      deps.onRestoreConfigsDropped?.({ sessionId: binding.sessionId, dropped });
-    }
-    const offered = appendNew(
-      beforeRetired.slice(0, MAX_RESTORE_CONFIGS),
-      live,
-    ).slice(0, MAX_RESTORE_CONFIGS);
-    return { restore_runtime_configs: offered };
+    const offered = live.slice(0, MAX_RESTORE_CONFIGS);
+    return offered.length === 0 ? {} : { restore_runtime_configs: offered };
   }
 
   // What each egress token is held to, taken from the catalog at the moment
@@ -1763,11 +1711,13 @@ export function createWorkerGateway(deps: {
   // it; null for any other token, and for one that is unknown, expired,
   // used up or bound to another exchange, which the session route then
   // refuses as any token it does not know. Its account was held when it was
-  // issued, so nothing is judged here but the token.
+  // issued, so nothing is judged here but the token and, after the bind,
+  // the private mark its upstream goes out with.
   async function authorizedConversationEgress(
     token: string,
     path: string | undefined,
     exchangeId: string | undefined,
+    proxyReadsMark: boolean | undefined,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
     // A proxy from before names no exchange: there is none to bind.
     if (deps.conversationCalls === undefined || exchangeId === undefined) {
@@ -1783,6 +1733,7 @@ export function createWorkerGateway(deps: {
         token,
         path,
         exchangeId,
+        proxyReadsMark,
       );
     }
     const result = await deps.conversationCalls.store.authorizeAtomic({
@@ -1795,9 +1746,11 @@ export function createWorkerGateway(deps: {
     requireProviderPath(connection.provider.kind, path);
     return {
       conversation_call_id: result.callId,
-      // Never the private mark: a call the proxy refuses before it connects
-      // is not settled yet, so the proxy's own lists hold this upstream.
-      upstream: providerUpstreamOf(connection.provider),
+      upstream: await marked(
+        providerUpstreamOf(connection.provider),
+        connection.network,
+        proxyReadsMark,
+      ),
       request_limits: {
         path: result.path,
         model: result.model,
@@ -1813,6 +1766,7 @@ export function createWorkerGateway(deps: {
     token: string,
     path: string | undefined,
     exchangeId: string,
+    proxyReadsMark: boolean | undefined,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
     let unknownPriceTokenLimit: number;
     try {
@@ -1859,13 +1813,17 @@ export function createWorkerGateway(deps: {
         return result;
     }
     // No model check here: the call is committed by now, and a regrant
-    // carries on one already sent.
+    // carries on the one recorded for this exchange.
     const connection = connectionOf(catalog, result.connectionId);
     if (!connection) moved("call's connection");
     requireProviderPath(connection.provider.kind, path);
     return {
       conversation_call_id: result.callId,
-      upstream: providerUpstreamOf(connection.provider),
+      upstream: await marked(
+        providerUpstreamOf(connection.provider),
+        connection.network,
+        proxyReadsMark,
+      ),
       request_limits: {
         path: result.path,
         model: result.model,
@@ -2065,6 +2023,9 @@ export function createWorkerGateway(deps: {
         ...(request.capabilities?.workspace_mcp === true
           ? { workspaceMcp: true as const }
           : {}),
+        ...(request.capabilities?.workspace_mcp_wide === true
+          ? { workspaceMcpWide: true as const }
+          : {}),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2119,6 +2080,15 @@ export function createWorkerGateway(deps: {
             503,
             "BACKEND_UNAVAILABLE",
             "The session has workspace MCP servers and this worker does not carry them yet",
+            true,
+          );
+        // Retryable, nothing consumed, as above: the session waits for a
+        // worker that announces `workspace_mcp_wide`.
+        case "workspace_mcp_wide_unsupported":
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The session has more workspace MCP servers than this worker carries yet",
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.
@@ -2400,9 +2370,9 @@ export function createWorkerGateway(deps: {
         purpose: "mcp",
       });
       // A built-in server's name is its own: `werft` and `github` never go
-      // to a workspace server's decision. A workspace server's name never
-      // equals a catalog id in one session (the claim refuses it), so for
-      // any other name the snapshot decides the route.
+      // to a workspace server's decision. For any other name the workspace
+      // snapshot decides the route; a name it does not hold is never
+      // granted (`createMcpEgress`).
       const builtin =
         request.server === WERFT_MCP_SERVER
           ? decideWerftMcp
@@ -2424,6 +2394,16 @@ export function createWorkerGateway(deps: {
           );
         }
         decision = await decide(result, request);
+      }
+      if (decision.kind === "unavailable") {
+        throw new WorkerGatewayError(
+          503,
+          "BACKEND_UNAVAILABLE",
+          decision.message,
+          true,
+          undefined,
+          decision.reasonCode,
+        );
       }
       if (decision.kind === "refused") {
         throw new WorkerGatewayError(
@@ -2795,6 +2775,7 @@ export function createWorkerGateway(deps: {
       path?: string | undefined;
       /** The proxy's exchange, which the call's token is bound to. */
       exchange_id?: string | undefined;
+      registeredPrivateUpstream?: boolean | undefined;
     }): Promise<
       ConversationCallEgressGrant | ConversationTurnCallRefused | null
     > {
@@ -2802,6 +2783,7 @@ export function createWorkerGateway(deps: {
         request.token,
         request.path,
         request.exchange_id,
+        request.registeredPrivateUpstream,
       );
     },
 

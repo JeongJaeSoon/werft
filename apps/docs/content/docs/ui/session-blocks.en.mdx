@@ -13,6 +13,16 @@ A block calls `/v1` on the same origin with the client from `@werft-ai/client`, 
 - The browser must be signed in. Cookies do not distinguish ports, so if you sign in to the web console at `http://127.0.0.1:3000` in the same browser, that cookie is also sent with the app's requests at `http://127.0.0.1:5173`.
 - The sessions you see and the actions you can take follow the signed-in person's permissions.
 
+### Response checks (`validate`)
+
+`validate` on `createApiClient` sets whether a 2xx answer is checked against the API contract. The checks are passed as `validators` (the web console uses `contractValidators` from `@werft-ai/core/schemas`). An answer with no check is not checked under any value.
+
+- `off` (the default): nothing is checked.
+- `warn`: a mismatch is reported to `onContractMismatch` (`console.warn` by default) and the answer is used as it came. The web console's production build uses this.
+- `strict`: a mismatch throws a `CLIENT_CONTRACT_MISMATCH` error. The web console's development mode uses this.
+
+When the server adds a new field to a response, strict fails (where that response's check refuses fields it does not know; some checks let them through). So upgrade the client together with the server.
+
 ## App code
 
 ```tsx title="ui-demo/src/main.tsx"

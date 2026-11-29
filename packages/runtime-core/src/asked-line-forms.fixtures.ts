@@ -1305,7 +1305,7 @@ export const LINES: Row[] = [
     "k",
     "k",
   ],
-  ["codex-10", "pair", "echo \\\\>| grep -r needle .", null, "k", "p"],
+  ["codex-10", "pair", "echo \\\\>| grep -r needle .", null, "k", "k"],
   ["codex-10", "plain", "echo x | grep -r needle .", null, "k", "k"],
   ["codex-10", "pair", "echo 'a;b' | grep -r needle .", null, "k", "k"],
   ["codex-10", "pair", "grep -r needle . |& cat", null, "k", "k"],
@@ -1410,16 +1410,16 @@ export const LINES: Row[] = [
     "echo 'first line; c\\\nd -' | cat",
     null,
     "p",
-    "p",
+    "k",
   ],
-  ["comments-2440-2452", "more", "(git status)# docs; $'cd' -", null, "k", "p"],
+  ["comments-2440-2452", "more", "(git status)# docs; $'cd' -", null, "k", "k"],
   [
     "comments-2440-2452",
     "more",
     "cat <<'EOF' | awk '{print}'\ncd>out sample\nEOF",
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "comments-2440-2452",
@@ -1427,7 +1427,7 @@ export const LINES: Row[] = [
     "printf '%s\\n' $((cd>out ? 1 : 0))",
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "comments-2440-2452",
@@ -1443,7 +1443,7 @@ export const LINES: Row[] = [
     "printf '%s\\n' ${value:-literal; cd>out sample}",
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "comments-2440-2452",
@@ -1451,9 +1451,9 @@ export const LINES: Row[] = [
     "printf '%s\\n' $'it\\'s; cd>out sample'",
     null,
     "k",
-    "p",
+    "k",
   ],
-  ["comments-2440-2452", "more", "echo x # example; c\\\nd -", null, "k", "p"],
+  ["comments-2440-2452", "more", "echo x # example; c\\\nd -", null, "k", "k"],
   ["comments-2440-2452", "more", "rm>/dev/null -rf notes", null, "k", "k"],
   [
     "comments-2440-2452",
@@ -1461,7 +1461,7 @@ export const LINES: Row[] = [
     "cd 'a'; cd 'b'; cd c>d | cat",
     null,
     "k",
-    "p",
+    "k",
   ],
   [
     "comments-2440-2452",
@@ -1469,7 +1469,7 @@ export const LINES: Row[] = [
     "cd>/dev/null sub; echo hi>out | cat",
     null,
     "k",
-    "p",
+    "k",
   ],
 ];
 
@@ -2003,7 +2003,25 @@ export const ALLOWED_LESS: string[] = [
 
 /** [line, plain line]: the line goes to a person, the plain line does not. A text read as a command, or a form read as the spaced one on purpose. A change in either verdict shows. */
 export const MORE_BLOCKED: [string, string][] = [
+  ["echo 'first line; c\\\nd -' | cat", "echo 'first line; x' | cat"],
+  ["(git status)# docs; $'cd' -", "(git status)"],
+  [
+    "cat <<'EOF' | awk '{print}'\ncd>out sample\nEOF",
+    "cat <<'EOF' | awk '{print}'\nx\nEOF",
+  ],
+  ["printf '%s\\n' $((cd>out ? 1 : 0))", "printf '%s\\n' $((1 ? 1 : 0))"],
+  [
+    "printf '%s\\n' ${value:-literal; cd>out sample}",
+    "printf '%s\\n' ${value:-literal; x}",
+  ],
+  [
+    "printf '%s\\n' $'it\\'s; cd>out sample'",
+    "printf '%s\\n' \"it's; cd>out sample\"",
+  ],
+  ["echo x # example; c\\\nd -", "echo x # example; x"],
   ["rm>/dev/null -rf notes", "rm -rf notes"],
+  ["cd 'a'; cd 'b'; cd c>d | cat", "cd 'a'; cd 'b'; cd c | cat"],
+  ["cd>/dev/null sub; echo hi>out | cat", "cd sub; echo hi | cat"],
 ];
 
 /** The plain lines the forms are put on, with the wide verdict they have now. */

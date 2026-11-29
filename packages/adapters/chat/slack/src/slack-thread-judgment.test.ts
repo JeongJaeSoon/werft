@@ -3,7 +3,11 @@ import {
   type ConversationRollout,
   MESSAGE_MAX_BYTES,
 } from "@werft-ai/contracts";
-import type { SurfaceInboundClaim, TaskReplyRoute } from "@werft-ai/platform";
+import type {
+  StoppedWork,
+  SurfaceInboundClaim,
+  TaskReplyRoute,
+} from "@werft-ai/platform";
 import { SlackInboundDeferred } from "./slack-inbox.ts";
 import { createSlackSessionHandler } from "./slack-session-handler.ts";
 
@@ -33,6 +37,8 @@ async function receive(options: {
   held?: boolean;
   /** The work began closing after the route read it open. */
   closing?: boolean;
+  /** The bound session is stopped or paused. */
+  stopped?: StoppedWork;
   /** null: an event that does not say its channel's kind. */
   channelType?: string | null;
   /** The kind Slack says the channel is, asked. */
@@ -80,6 +86,7 @@ async function receive(options: {
       slackTurn: async () =>
         (options.taken ?? true) ? { sequence: 3, requesterId: "user-1" } : null,
     },
+    inbox: { followers: async () => [] },
     buffer: {
       place: async () => ({
         rollout: options.rollout,
@@ -116,8 +123,14 @@ async function receive(options: {
       },
     },
     boundReplies: {
+      stoppedWork: async () => options.stopped ?? null,
+      heldSince: async () => null,
+      holdFrom: async () => undefined,
+      deletedPosts: async () => [],
       heldForWork: async () => options.held ?? false,
       answeredUnasked: async () => false,
+      takenByTurn: async () => false,
+      engagedBefore: async () => false,
       heldWorkSession: async () =>
         options.held === true
           ? { sessionId: "sess", spokeUnanswered: false }
@@ -442,6 +455,30 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
     ).rejects.toThrow(WENT_ON);
     expect(lastTaskReplies).toEqual([]);
   });
+
+  for (const admission of ["stopped", "paused"] as const) {
+    test(`work ${admission}: M1 is asked of no reply, which goes the current path (94S-2520)`, async () => {
+      await expect(
+        receive({
+          rollout: "on",
+          linked: true,
+          taken: false,
+          work: "open",
+          taskRoute: "waiting",
+          stopped: {
+            admission,
+            pauseReason: null,
+            revision: 3,
+            episode: "0",
+            turns: 1,
+            emergencyStopHolds: false,
+            language: null,
+          },
+        }),
+      ).rejects.toThrow(WENT_ON);
+      expect(lastTaskReplies).toEqual([]);
+    });
+  }
 
   test("a reply held before answers by its hold, though Slack cannot say its audience now", async () => {
     const { receipt, taskReplies } = await receive({

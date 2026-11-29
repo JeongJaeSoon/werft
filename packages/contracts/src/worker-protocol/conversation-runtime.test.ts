@@ -24,17 +24,9 @@ describe("conversation decision tools by requester (G2)", () => {
         "no_reply",
       ]);
     }
-    // A DM's turn opens no task, whoever asks.
-    expect([...conversationDecisionTools("user", "dm")]).toEqual([
-      "reply",
-      "route_to_task",
-      "no_reply",
-    ]);
-    expect([...conversationDecisionTools("operator", "dm")]).toEqual([
-      "reply",
-      "route_to_task",
-      "no_reply",
-    ]);
+    // A DM's turn may open a task, as a channel's: the same tools.
+    expect([...conversationDecisionTools("user", "dm")]).toEqual([...all]);
+    expect([...conversationDecisionTools("operator", "dm")]).toEqual([...all]);
     expect([...conversationDecisionTools("slack_bot", "dm")]).toEqual([
       "reply",
       "no_reply",

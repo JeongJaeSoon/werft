@@ -3096,7 +3096,7 @@ export interface paths {
         put?: never;
         /**
          * Register a remote MCP server for the workspace
-         * @description Owners and admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. `auth_kind: none` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 `no_credential`. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. The URL is held to discovery's rules; a `bearer` or `none` server's name is resolved and judged before anything is stored. Writes a `create_workspace_mcp_server` receipt, never the token.
+         * @description Owners and admins signed in to the console as a person; never an API key. `auth_kind: oauth` pins what discovery finds; connect it with the OAuth start and callback. `auth_kind: bearer` stores the token, connects it under the caller and reads the server's tools. `auth_kind: none` stores nothing, connects it under no one and reads the tools without a credential; its calls carry no credential, and a token, OAuth client, sign-in or disconnect asked of it answers 400 `no_credential`. The name is the tool prefix `mcp__<name>__`: one taken by the installation catalog or by another server of this workspace answers 409 ALREADY_EXISTS, and `github` and `browser` are reserved. Before anything is sent to it, whatever it signs in with, the URL's name is resolved and every address judged as a model connection's endpoint is: https with a named host, not an address (400 `url_insecure`, `url_invalid`); metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`. A server on the internal network (every address private) is registered as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; only it may be plain http. For a public server, metadata or an authorization server it names at another origin is reached only over https at public addresses. 503 `installation_hosts_unavailable` when the installation's own addresses cannot be told just then. Writes a `create_workspace_mcp_server` receipt with the `network` (and `acknowledged_private` for a private one), never the token.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3118,7 +3118,7 @@ export interface paths {
         put?: never;
         /**
          * Read what a remote MCP server asks for before registering it
-         * @description Owners and admins signed in to the console as a person; never an API key. Sends the server an unauthenticated `initialize` and follows its protected resource metadata to the authorization server's. `oauth` null: the server asks for no OAuth, register it with a static token. The URL must be https with a named host, not an address (400 `url_insecure`, `url_invalid`), and every address it resolves to public (400 `address_not_allowed`); plain http and private addresses only for a host:port on the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and not on its `EGRESS_CREDENTIAL_ALLOWLIST`, which must then resolve privately. A name that does not resolve or a server that does not answer is 503 `mcp_unreachable`. Writes nothing.
+         * @description Owners and admins signed in to the console as a person; never an API key. Sends the server an unauthenticated `initialize` and follows its protected resource metadata to the authorization server's. `oauth` null: the server asks for no OAuth, register it with a static token. `acknowledge_private` and the address rules are registration's: nothing is sent to a server on the internal network before a manager acknowledges it. A name that does not resolve or a server that does not answer is 503 `mcp_unreachable`. Writes nothing.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3416,7 +3416,7 @@ export interface paths {
         put?: never;
         /**
          * Register a public GitHub repository for its skills
-         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, and nothing here switches one on, so no skill version is made. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_found`, `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_found`, `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3445,7 +3445,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a skill repository
-         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository becomes `removed` and a listing that was running writes nothing. No row is deleted: registering the same repository again brings it back. Writes a `remove_skill_repository` receipt; one already removed answers `receipt_id: null`.
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository becomes `removed` and a check that was running writes nothing: no listing, no skill version. Its skills are withdrawn: a new session leaves them out, even where an agent requires one, and a session that runs keeps the version it started with. No row and no version is deleted: registering the same repository again brings it back, every switch off. Writes a `remove_skill_repository` receipt; one already removed answers `receipt_id: null`.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3466,7 +3466,7 @@ export interface paths {
         put?: never;
         /**
          * Read a skill repository's listing again now
-         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. A removed repository is 400 `repository_removed`.
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, approved and current with no person's review. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier approved version of the skill becomes its current version again. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3487,11 +3487,77 @@ export interface paths {
         get?: never;
         /**
          * Point a skill repository at another ref
-         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository must still be public (400 `repository_not_public`) and GitHub must resolve `ref` to a commit first (400 `ref_not_found`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one: `check` says whether it ended (`checked`) or waits behind a running one (`queued`). Writes an `update_skill_repository_ref` receipt with the ref before and after; the ref it already follows answers `receipt_id: null` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, `last_sync` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at `ref`, 200 with `receipt_id: null`; restored or pointed elsewhere, 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written. An `Idempotency-Key` is not read: sending the call again is a new change. A removed repository is 400 `repository_removed`.
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository must still be public (400 `repository_not_public`) and GitHub must resolve `ref` to a commit first (400 `ref_not_found`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one, with every skill switched on checked there: `check` says whether it ended (`checked`), waits behind a running one (`queued`) or was taken over (`lease_lost`). Writes an `update_skill_repository_ref` receipt with the ref before and after; the ref it already follows answers `receipt_id: null` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, `last_sync` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at `ref`, 200 with `receipt_id: null`; restored or pointed elsewhere, 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written. An `Idempotency-Key` is not read: sending the call again is a new change. A removed repository is 400 `repository_removed`.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putSkillRepositoryRef"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch a repository's skill on or off
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given, once its content passes. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `failed` without one, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, approved and current with no person's review. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier approved version of the skill becomes its current version again. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`). A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no approval, revert or sync setting of its own: those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. An `Idempotency-Key` is not read.
+         *
+         *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["putSkillRepositorySkillSwitch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge a repository skill's update notice
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. An update the gate passed is already the skill's current version; its `notice` says what it changed that a manager should know, and acknowledging approves nothing. Send the notice's `to.version_id` as it was read: a notice that has spanned on to a later version since answers 409 `REVISION_CONFLICT` `notice_changed`, so read it again. One acknowledgement covers every version the notice spans. The repository's `attention_count` drops by one unless the skill also has a held-back update or no version. Refused with 400 `no_notice` for a skill without one and `repository_removed`. Writes an `acknowledge_skill_repository_notice` receipt with the versions and commits the notice spans (`range`, for example `v3...v5`) and its rules; a notice already acknowledged answers `receipt_id: null`. An `Idempotency-Key` is not read.
+         *
+         *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["acknowledgeSkillRepositoryNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/skill-repositories/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who uses a skill repository's skills
+         * @description The agents and the sessions not ended that use the repository's skills now, in total and for each listed directory: what removing the repository, or switching a skill off, takes from them. An agent counts where a skill is attached to it as `required` or `optional` and it is not archived. A session counts where it started with a version of the skill and has not ended; it keeps that version to its end. The totals count an agent or a session once, however many of the repository's skills it has. A removed repository answers too. Owners and admins read it.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["getSkillRepositoryUsage"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3824,7 +3890,7 @@ export interface paths {
         };
         /**
          * The agent's conversation turns, newest first
-         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: this month's tokens of unknown price of its account, with none its agent's; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens`, `output_tokens` (uncached input and output, cache reads and writes not included) and `cost_usd` sum its settled calls, and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Owners, admins and the agent's admins; API keys are refused. It changes nothing.
+         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: this month's tokens of unknown price of its account, with none its agent's; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Owners, admins and the agent's admins; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -5510,7 +5576,7 @@ export interface paths {
          *
          *     The buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a day whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1. A long session's cost and time count on the day it started.
          *
-         *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created that day, apart from `cost_usd`: the day's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a day with a call reserved, in flight or resolved without a report.
+         *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created that day, apart from `cost_usd`: the day's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a day with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, on the day the call was made.
          *
          *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
          *
@@ -5543,7 +5609,7 @@ export interface paths {
          *     - `by=agent`: each session counts once under its agent (`key` is the agent id, `label` its name), so the rows add up to `totals` in every column. Sessions without an agent are the row whose `key` and `label` are null.
          *     - `by=model`: a session counts under every model it called, so the rows' `session_count` may add up to more than the totals'. A session's cost its metered calls do not explain, such as an engine's turn totals from before proxy metering, is the row whose `key` and `label` are null, with no tokens.
          *
-         *     With `by=agent` each row and `totals` carry `conversation`: the agent's conversation calls (a Slack mention or DM it answers, not a session) created in the period, apart from the sessions' figures, which they leave unchanged. `scope=installation` counts every call, `scope=me` the calls asked for by the caller as a person (a personal key's maker); a key no person created has none. An agent with calls and no session is a row with `session_count` 0, and the rows go largest session plus conversation cost first. A call counts as it settled: `cost_usd` is the settled calls' cost, split in `by_class` into `judgment_usd` (M1's judgment of whether to step in), `turn_usd` (an M2 conversation turn's calls), `summary_usd` (a channel summary's) and `other_usd` (a call from before the class was recorded), which add up to it. A call reserved, in flight (its end unknown included) or resolved without a report adds 0 and makes `cost_complete` false, as an open or unreported turn does to a session; a released call never ran and adds nothing. `call_count` counts every call but the released ones. `by=model` has no `conversation`.
+         *     With `by=agent` each row and `totals` carry `conversation`: the agent's conversation calls (a Slack mention or DM it answers, not a session) created in the period, apart from the sessions' figures, which they leave unchanged. `scope=installation` counts every call, `scope=me` the calls asked for by the caller as a person (a personal key's maker); a key no person created has none. An agent with calls and no session is a row with `session_count` 0, and the rows go largest session plus conversation cost first. A call counts as it settled: `cost_usd` is the settled calls' cost, split in `by_class` into `judgment_usd` (M1's judgment of whether to step in), `turn_usd` (an M2 conversation turn's calls), `summary_usd` (a channel summary's) and `other_usd` (a call from before the class was recorded), which add up to it. A call reserved, in flight (its end unknown included), timed out or resolved without a report adds 0 and makes `cost_complete` false, as an open or unreported turn does to a session; a report that came after its call was resolved is added as its adjustment: the call adds what that report cost (on a budget account, what the resolve charged and the adjustment add up to) and is complete. A released call never ran and adds nothing. `call_count` counts every call but the released ones. `by=model` has no `conversation`.
          *
          *     `by_requester` splits the same `cost_usd` by who started each call's chain (its budget root): `person_usd` a person (root `user`) or a key a person made (`key`), `agent_usd` nobody (`none`, the agent on its own or for its team) or an allowed Slack bot (`slack_bot`). The two add up to `cost_usd`, so a row's or the totals' spend is three parts that add up: `person_usd`, `agent_usd` and the sessions' `cost_usd`. Each part's calls are listed by `GET /v1/agents/{id}/conversation-turns` with `initiator=person` or `initiator=agent`, except M1's judgments (`judgment_usd`), which are no turn: those are in `GET /v1/agents/{id}/slack/judgments`. The person part is split per person by `GET /v1/usage/people`.
          *
@@ -5569,7 +5635,7 @@ export interface paths {
         };
         /**
          * What each person's conversation calls cost in a period
-         * @description Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight or resolved without a report adds 0 and makes `cost_complete` false, and a released call is not one. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.
+         * @description Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight, timed out or resolved without a report adds 0 and makes `cost_complete` false, a report that came after its call was resolved is added as its adjustment, and a released call is not one. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.
          *
          *     Without `agent_id` it reads the whole workspace: its owner and admins only. With `agent_id` it reads that agent's calls: the workspace's owner and admins and the agent's admins; an agent of another workspace, or none, is 404 for everyone. Anyone else, and every API key, gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.
          *
@@ -5648,7 +5714,7 @@ export interface paths {
          *     - `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.
          *     - `interrupt`: `{turn_id, terminal, no_op}` once settled.
          *     - `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.
-         *     - `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn.
+         *     - `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.
          *     - `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.
          *     - `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.
          *     - `answer`: null; only `status` and `error` change.
@@ -7118,6 +7184,8 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description Until when the session's workspace volume is kept after the session closed: set when a task's closing rules closed it while it waited on a recovery decision nobody made, 14 days from that close. Null when no such time was set, and while a removal begun before the close is pending or once one removed the workspace; the workspace of a closed session is then reclaimed at once. Past it, the workspace is reclaimed as usual. Absent from a server older than the field. */
+            workspace_retained_until?: string | null;
             /** @description The session's task: its closing rules, how near they are, and why it closed. Null on a session that is no task; absent from a server older than the field. */
             task?: {
                 /** @description The closing rules the task was opened under, fixed then: `event_rules`, whether its pull requests close it: one merged (`completed`), or one closed unmerged with none merged and none left open (`cancelled`), counting, for a session handed to a task from a DM, only those merged or closed at or after the hand-off; `idle_days`, the days without activity after which it closes as `abandoned`; `quiet_after_limit_days`, the days without activity, once it reached `limits`, after which it closes as `abandoned`. */
@@ -7135,14 +7203,14 @@ export interface components {
                 turns: number;
                 /** @description How long its turns ran, in milliseconds, as its limits count it. */
                 worked_ms: number;
-                /** @description Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies. */
+                /** @description Whether `turns` or `worked_ms` reached `limits`, so `quiet_after_limit_days` applies; it does not to a task waiting on a recovery decision (`recovery_required`), which gets its full `idle_days`. */
                 limits_reached: boolean;
                 /**
                  * Format: date-time
                  * @description The task's last activity on the clock its time rules read: its creation, a turn queued, started or ended, a request answered, an input taken into its thread's topic, or a person's post in its thread (through its open link).
                  */
                 last_activity_at: string;
-                /** @description When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later. A turn queued or running, or a close the session cannot take yet, holds the close off past it. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`, `recovery_required`). */
+                /** @description When its time rules come due, from `last_activity_at`: the same reckoning the close takes, so new activity moves it later. A turn queued or running (but for input queued behind a recovery decision), or a close the session cannot take yet, holds the close off past it. A task waiting on a recovery decision (`recovery_required`) comes due on its `idle_days` alone. Null on a task closing or closed, and on one in a state the time rules do not close from (`pausing`, `stopping`, `resuming`). */
                 estimated_close_at: string | null;
                 /** @description The rule `estimated_close_at` comes from: `idle` (`idle_days`) or `quiet_after_limit` (`quiet_after_limit_days`). Null when it is. */
                 estimated_close_rule: ("idle" | "quiet_after_limit") | null;
@@ -8874,7 +8942,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -12601,6 +12669,7 @@ export interface components {
         };
         DiscoverWorkspaceMcpServerRequest: {
             url: string;
+            acknowledge_private?: boolean;
         };
         DiscoverWorkspaceMcpServerResponse: {
             url: string;
@@ -12614,18 +12683,21 @@ export interface components {
         CreateWorkspaceMcpServerRequest: {
             name: string;
             url: string;
+            acknowledge_private?: boolean;
             /** @constant */
             auth_kind: "bearer";
             token: string;
         } | {
             name: string;
             url: string;
+            acknowledge_private?: boolean;
             /** @constant */
             auth_kind: "oauth";
             scope?: string;
         } | {
             name: string;
             url: string;
+            acknowledge_private?: boolean;
             /** @constant */
             auth_kind: "none";
         };
@@ -12687,6 +12759,8 @@ export interface components {
                     path: string;
                     ref: string;
                     sync_enabled: boolean;
+                    /** @description The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own. */
+                    skill_repository_id: string | null;
                     /** @enum {string} */
                     webhook: "ready" | "no_public_url" | "no_secret";
                     /** @description Auto-approve: while on, the sync approves a version that passes the fixed-rule checks, with no person's review. */
@@ -12883,13 +12957,13 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected";
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -12899,6 +12973,8 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
                 /** Format: uuid */
                 created_by: string;
                 /** Format: date-time */
@@ -12917,8 +12993,8 @@ export interface components {
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
-                status: "off" | "unavailable" | "conflict";
-                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; empty unless `unavailable`. */
+                status: "off" | "unavailable" | "conflict" | "checking" | "on" | "failed";
+                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on. */
                 issues: {
                     path: string;
                     code: string;
@@ -12930,7 +13006,94 @@ export interface components {
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
+                /** @description The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given. */
                 enabled: boolean;
+                /** @description The skill's current version; null while it has none, and for a directory that holds no skill of the workspace. */
+                current_version_id: string | null;
+                /** @description What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was. */
+                notice: {
+                    /**
+                     * Format: date-time
+                     * @description When the last version it spans became the current one.
+                     */
+                    at: string;
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
+                    from: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    to: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
+                    findings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    acknowledged_at: string | null;
+                    acknowledged_by: string | null;
+                } | null;
+                /** @description The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays. */
+                last_check: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the content was read at; null when none was. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "passed" | "blocked" | "rejected" | "source_missing" | "github_unavailable" | "gate_unavailable" | "withheld" | "baseline_changed" | "name_conflict";
+                    /** @description The version the content is, when it is one (`passed`, `withheld`); null otherwise. */
+                    version_id: string | null;
+                    /** @description Why the checker refused the tree; empty unless `rejected`. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                    /** @description The rules that refused the content; empty unless `blocked`. */
+                    blocks: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What the gate found and let through, in what changed since the approved version before it. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                } | null;
                 tree_sha: string;
                 file_count: number;
                 size_bytes: number;
@@ -12973,13 +13136,13 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected";
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -12989,6 +13152,8 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
                 /** Format: uuid */
                 created_by: string;
                 /** Format: date-time */
@@ -13025,13 +13190,13 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected";
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13041,6 +13206,8 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
                 /** Format: uuid */
                 created_by: string;
                 /** Format: date-time */
@@ -13059,8 +13226,8 @@ export interface components {
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
-                status: "off" | "unavailable" | "conflict";
-                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; empty unless `unavailable`. */
+                status: "off" | "unavailable" | "conflict" | "checking" | "on" | "failed";
+                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on. */
                 issues: {
                     path: string;
                     code: string;
@@ -13072,7 +13239,94 @@ export interface components {
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
+                /** @description The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given. */
                 enabled: boolean;
+                /** @description The skill's current version; null while it has none, and for a directory that holds no skill of the workspace. */
+                current_version_id: string | null;
+                /** @description What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was. */
+                notice: {
+                    /**
+                     * Format: date-time
+                     * @description When the last version it spans became the current one.
+                     */
+                    at: string;
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
+                    from: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    to: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
+                    findings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    acknowledged_at: string | null;
+                    acknowledged_by: string | null;
+                } | null;
+                /** @description The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays. */
+                last_check: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the content was read at; null when none was. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "passed" | "blocked" | "rejected" | "source_missing" | "github_unavailable" | "gate_unavailable" | "withheld" | "baseline_changed" | "name_conflict";
+                    /** @description The version the content is, when it is one (`passed`, `withheld`); null otherwise. */
+                    version_id: string | null;
+                    /** @description Why the checker refused the tree; empty unless `rejected`. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                    /** @description The rules that refused the content; empty unless `blocked`. */
+                    blocks: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What the gate found and let through, in what changed since the approved version before it. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                } | null;
                 tree_sha: string;
                 file_count: number;
                 size_bytes: number;
@@ -13108,13 +13362,13 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected";
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13124,6 +13378,8 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
                 /** Format: uuid */
                 created_by: string;
                 /** Format: date-time */
@@ -13162,13 +13418,13 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected";
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13178,6 +13434,8 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
                 /** Format: uuid */
                 created_by: string;
                 /** Format: date-time */
@@ -13196,8 +13454,8 @@ export interface components {
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
-                status: "off" | "unavailable" | "conflict";
-                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; empty unless `unavailable`. */
+                status: "off" | "unavailable" | "conflict" | "checking" | "on" | "failed";
+                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on. */
                 issues: {
                     path: string;
                     code: string;
@@ -13209,7 +13467,94 @@ export interface components {
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
+                /** @description The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given. */
                 enabled: boolean;
+                /** @description The skill's current version; null while it has none, and for a directory that holds no skill of the workspace. */
+                current_version_id: string | null;
+                /** @description What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was. */
+                notice: {
+                    /**
+                     * Format: date-time
+                     * @description When the last version it spans became the current one.
+                     */
+                    at: string;
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
+                    from: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    to: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
+                    findings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    acknowledged_at: string | null;
+                    acknowledged_by: string | null;
+                } | null;
+                /** @description The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays. */
+                last_check: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the content was read at; null when none was. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "passed" | "blocked" | "rejected" | "source_missing" | "github_unavailable" | "gate_unavailable" | "withheld" | "baseline_changed" | "name_conflict";
+                    /** @description The version the content is, when it is one (`passed`, `withheld`); null otherwise. */
+                    version_id: string | null;
+                    /** @description Why the checker refused the tree; empty unless `rejected`. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                    /** @description The rules that refused the content; empty unless `blocked`. */
+                    blocks: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What the gate found and let through, in what changed since the approved version before it. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                } | null;
                 tree_sha: string;
                 file_count: number;
                 size_bytes: number;
@@ -13217,10 +13562,10 @@ export interface components {
                 has_scripts: boolean;
             }[];
             /**
-             * @description `queued`: a listing of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing.
+             * @description `queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything.
              * @enum {string}
              */
-            outcome: "checked" | "queued";
+            outcome: "checked" | "queued" | "lease_lost";
         };
         PutSkillRepositoryRefRequest: {
             ref: string;
@@ -13253,13 +13598,13 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected";
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13269,6 +13614,8 @@ export interface components {
                 } | null;
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
                 /** Format: uuid */
                 created_by: string;
                 /** Format: date-time */
@@ -13287,8 +13634,8 @@ export interface components {
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
-                status: "off" | "unavailable" | "conflict";
-                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; empty unless `unavailable`. */
+                status: "off" | "unavailable" | "conflict" | "checking" | "on" | "failed";
+                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on. */
                 issues: {
                     path: string;
                     code: string;
@@ -13300,7 +13647,94 @@ export interface components {
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
+                /** @description The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given. */
                 enabled: boolean;
+                /** @description The skill's current version; null while it has none, and for a directory that holds no skill of the workspace. */
+                current_version_id: string | null;
+                /** @description What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was. */
+                notice: {
+                    /**
+                     * Format: date-time
+                     * @description When the last version it spans became the current one.
+                     */
+                    at: string;
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
+                    from: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    to: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
+                    findings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    acknowledged_at: string | null;
+                    acknowledged_by: string | null;
+                } | null;
+                /** @description The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays. */
+                last_check: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the content was read at; null when none was. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "passed" | "blocked" | "rejected" | "source_missing" | "github_unavailable" | "gate_unavailable" | "withheld" | "baseline_changed" | "name_conflict";
+                    /** @description The version the content is, when it is one (`passed`, `withheld`); null otherwise. */
+                    version_id: string | null;
+                    /** @description Why the checker refused the tree; empty unless `rejected`. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                    /** @description The rules that refused the content; empty unless `blocked`. */
+                    blocks: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What the gate found and let through, in what changed since the approved version before it. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                } | null;
                 tree_sha: string;
                 file_count: number;
                 size_bytes: number;
@@ -13309,15 +13743,391 @@ export interface components {
             }[];
             /** @description Null when the repository already followed that ref. */
             receipt_id: string | null;
-            /** @description The listing this call ran at the new ref; null when the ref did not change. */
-            check: ("checked" | "queued") | null;
+            /** @description The check this call ran at the new ref; null when the ref did not change. */
+            check: ("checked" | "queued" | "lease_lost") | null;
+        };
+        PutSkillRepositorySkillSwitchRequest: {
+            enabled: boolean;
+        };
+        PutSkillRepositorySkillSwitchResponse: {
+            repository: {
+                /** Format: uuid */
+                id: string;
+                repository_id: number;
+                repository: string;
+                ref: string;
+                /** @enum {string} */
+                access: "public";
+                /** Format: uuid */
+                connection_id: string;
+                installation_id: number;
+                /** @description The owning GitHub account's id when it was registered. */
+                owner_id: number;
+                /** @description The repository's license as GitHub names it (an SPDX id) at the last listing; null when GitHub names none. */
+                license: string | null;
+                /**
+                 * @description `removed`: its skills are withdrawn. Registering the same repository again brings the row back.
+                 * @enum {string}
+                 */
+                state: "active" | "removed";
+                /** @description The commit of the listing shown. */
+                last_commit: string | null;
+                last_sync: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the ref named; null when it was not resolved. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    /** @description Why the listing was refused; empty otherwise. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                } | null;
+                /** @description Skill directories the last listing found. */
+                skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
+                /** Format: uuid */
+                created_by: string;
+                /** Format: date-time */
+                created_at: string;
+                removed_by: string | null;
+                removed_at: string | null;
+            };
+            /** @description Every skill directory listed, by path. */
+            skills: {
+                /** Format: uuid */
+                id: string;
+                /** @description The directory holding `SKILL.md`; empty for the root. */
+                path: string;
+                /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
+                name: string | null;
+                description: string | null;
+                license: string | null;
+                /** @enum {string} */
+                status: "off" | "unavailable" | "conflict" | "checking" | "on" | "failed";
+                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on. */
+                issues: {
+                    path: string;
+                    code: string;
+                    message: string;
+                }[];
+                /** @description The source of the workspace skill that holds this name; null when none does. */
+                name_owner: ("upload" | "github") | null;
+                /** @description Another listed directory, in this or another registered repository, reads the same name. */
+                name_shared: boolean;
+                /** @description False once the directory is gone from the repository. */
+                present: boolean;
+                /** @description The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given. */
+                enabled: boolean;
+                /** @description The skill's current version; null while it has none, and for a directory that holds no skill of the workspace. */
+                current_version_id: string | null;
+                /** @description What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was. */
+                notice: {
+                    /**
+                     * Format: date-time
+                     * @description When the last version it spans became the current one.
+                     */
+                    at: string;
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
+                    from: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    to: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
+                    findings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    acknowledged_at: string | null;
+                    acknowledged_by: string | null;
+                } | null;
+                /** @description The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays. */
+                last_check: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the content was read at; null when none was. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "passed" | "blocked" | "rejected" | "source_missing" | "github_unavailable" | "gate_unavailable" | "withheld" | "baseline_changed" | "name_conflict";
+                    /** @description The version the content is, when it is one (`passed`, `withheld`); null otherwise. */
+                    version_id: string | null;
+                    /** @description Why the checker refused the tree; empty unless `rejected`. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                    /** @description The rules that refused the content; empty unless `blocked`. */
+                    blocks: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What the gate found and let through, in what changed since the approved version before it. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                } | null;
+                tree_sha: string;
+                file_count: number;
+                size_bytes: number;
+                /** @description A file with an execute bit or without a document extension, as the tree names them. */
+                has_scripts: boolean;
+            }[];
+            /** @description Null when the switch already was in that state. */
+            receipt_id: string | null;
+            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing. */
+            check: ("checked" | "queued" | "lease_lost") | null;
+        };
+        AcknowledgeSkillRepositoryNoticeRequest: {
+            /**
+             * Format: uuid
+             * @description The notice's `to.version_id` as it was read: a notice that has since moved on to a later version is not acknowledged.
+             */
+            version_id: string;
+        };
+        AcknowledgeSkillRepositoryNoticeResponse: {
+            repository: {
+                /** Format: uuid */
+                id: string;
+                repository_id: number;
+                repository: string;
+                ref: string;
+                /** @enum {string} */
+                access: "public";
+                /** Format: uuid */
+                connection_id: string;
+                installation_id: number;
+                /** @description The owning GitHub account's id when it was registered. */
+                owner_id: number;
+                /** @description The repository's license as GitHub names it (an SPDX id) at the last listing; null when GitHub names none. */
+                license: string | null;
+                /**
+                 * @description `removed`: its skills are withdrawn. Registering the same repository again brings the row back.
+                 * @enum {string}
+                 */
+                state: "active" | "removed";
+                /** @description The commit of the listing shown. */
+                last_commit: string | null;
+                last_sync: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the ref named; null when it was not resolved. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    /** @description Why the listing was refused; empty otherwise. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                } | null;
+                /** @description Skill directories the last listing found. */
+                skill_count: number;
+                /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
+                attention_count: number;
+                /** Format: uuid */
+                created_by: string;
+                /** Format: date-time */
+                created_at: string;
+                removed_by: string | null;
+                removed_at: string | null;
+            };
+            /** @description Every skill directory listed, by path. */
+            skills: {
+                /** Format: uuid */
+                id: string;
+                /** @description The directory holding `SKILL.md`; empty for the root. */
+                path: string;
+                /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
+                name: string | null;
+                description: string | null;
+                license: string | null;
+                /** @enum {string} */
+                status: "off" | "unavailable" | "conflict" | "checking" | "on" | "failed";
+                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on. */
+                issues: {
+                    path: string;
+                    code: string;
+                    message: string;
+                }[];
+                /** @description The source of the workspace skill that holds this name; null when none does. */
+                name_owner: ("upload" | "github") | null;
+                /** @description Another listed directory, in this or another registered repository, reads the same name. */
+                name_shared: boolean;
+                /** @description False once the directory is gone from the repository. */
+                present: boolean;
+                /** @description The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given. */
+                enabled: boolean;
+                /** @description The skill's current version; null while it has none, and for a directory that holds no skill of the workspace. */
+                current_version_id: string | null;
+                /** @description What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was. */
+                notice: {
+                    /**
+                     * Format: date-time
+                     * @description When the last version it spans became the current one.
+                     */
+                    at: string;
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
+                    from: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    to: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
+                    findings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    acknowledged_at: string | null;
+                    acknowledged_by: string | null;
+                } | null;
+                /** @description The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays. */
+                last_check: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the content was read at; null when none was. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "passed" | "blocked" | "rejected" | "source_missing" | "github_unavailable" | "gate_unavailable" | "withheld" | "baseline_changed" | "name_conflict";
+                    /** @description The version the content is, when it is one (`passed`, `withheld`); null otherwise. */
+                    version_id: string | null;
+                    /** @description Why the checker refused the tree; empty unless `rejected`. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                    /** @description The rules that refused the content; empty unless `blocked`. */
+                    blocks: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What the gate found and let through, in what changed since the approved version before it. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                } | null;
+                tree_sha: string;
+                file_count: number;
+                size_bytes: number;
+                /** @description A file with an execute bit or without a document extension, as the tree names them. */
+                has_scripts: boolean;
+            }[];
+            /** @description Null when the notice already was acknowledged. */
+            receipt_id: string | null;
+        };
+        /** @description Who uses the repository's skills now: what removing it, or switching a skill off, takes from them. */
+        SkillRepositoryUsage: {
+            /** @description Agents not archived with the skill attached as `required` or `optional`; `forbidden` uses nothing. */
+            agents: number;
+            /** @description Sessions not ended (`failed`, `stopped`) that started with a version of the skill. They keep that version to their end, whatever happens to the repository. */
+            sessions: number;
+            /** @description Every listed directory, by path. The totals above count an agent or a session once, however many of the repository's skills it has. */
+            skills: {
+                /** Format: uuid */
+                skill_id: string;
+                /** @description Agents not archived with the skill attached as `required` or `optional`; `forbidden` uses nothing. */
+                agents: number;
+                /** @description Sessions not ended (`failed`, `stopped`) that started with a version of the skill. They keep that version to their end, whatever happens to the repository. */
+                sessions: number;
+            }[];
         };
         CheckSkillResponse: {
             /**
-             * @description `queued`: a check of the skill was running, and it runs once more when it ends.
+             * @description `queued`: a check of the skill was running, and it runs once more when it ends. `lease_lost`: another process took the skill over before this check had written its outcome; `last_check` is that process's or an earlier one.
              * @enum {string}
              */
-            outcome: "checked" | "queued";
+            outcome: "checked" | "queued" | "lease_lost";
             last_check: {
                 /** Format: date-time */
                 at: string;
@@ -13368,6 +14178,8 @@ export interface components {
                 path: string;
                 ref: string;
                 sync_enabled: boolean;
+                /** @description The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own. */
+                skill_repository_id: string | null;
                 /** @enum {string} */
                 webhook: "ready" | "no_public_url" | "no_secret";
                 /** @description Auto-approve: while on, the sync approves a version that passes the fixed-rule checks, with no person's review. */
@@ -13412,8 +14224,8 @@ export interface components {
             };
             /** @description Null when sync already was in that state. */
             receipt_id: string | null;
-            /** @description The check this call ran, on a resume or on turning auto-approve on. `queued`: a check of the skill was running, and it runs once more when it ends. Null when the call ran none. */
-            check: ("checked" | "queued") | null;
+            /** @description The check this call ran, on a resume or on turning auto-approve on. `queued`: a check of the skill was running, and it runs once more when it ends. `lease_lost`: another process took the skill over before this check had written its outcome. Null when the call ran none. */
+            check: ("checked" | "queued" | "lease_lost") | null;
         };
         PutSkillAutoApproveRequest: {
             /**
@@ -38189,6 +39001,7 @@ export interface operations {
                      *         "path": "skills/release-notes",
                      *         "ref": "main",
                      *         "sync_enabled": false,
+                     *         "skill_repository_id": null,
                      *         "auto_approve": {
                      *           "state": "off",
                      *           "enabled_by": null
@@ -38354,6 +39167,7 @@ export interface operations {
                      *         "path": "skills/release-notes",
                      *         "ref": "main",
                      *         "sync_enabled": true,
+                     *         "skill_repository_id": null,
                      *         "auto_approve": {
                      *           "state": "on",
                      *           "enabled_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
@@ -38531,6 +39345,7 @@ export interface operations {
                      *             "issues": []
                      *           },
                      *           "skill_count": 1,
+                     *           "attention_count": 0,
                      *           "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "created_at": "2026-11-28T09:00:00.000Z",
                      *           "removed_by": null,
@@ -38645,6 +39460,7 @@ export interface operations {
                      *           "issues": []
                      *         },
                      *         "skill_count": 1,
+                     *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-11-28T09:00:00.000Z",
                      *         "removed_by": null,
@@ -38663,6 +39479,9 @@ export interface operations {
                      *           "name_shared": false,
                      *           "present": true,
                      *           "enabled": false,
+                     *           "current_version_id": null,
+                     *           "notice": null,
+                     *           "last_check": null,
                      *           "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                      *           "file_count": 3,
                      *           "size_bytes": 4096,
@@ -38828,6 +39647,7 @@ export interface operations {
                      *           "issues": []
                      *         },
                      *         "skill_count": 1,
+                     *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-11-28T09:00:00.000Z",
                      *         "removed_by": null,
@@ -38846,6 +39666,9 @@ export interface operations {
                      *           "name_shared": false,
                      *           "present": true,
                      *           "enabled": false,
+                     *           "current_version_id": null,
+                     *           "notice": null,
+                     *           "last_check": null,
                      *           "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                      *           "file_count": 3,
                      *           "size_bytes": 4096,
@@ -38968,6 +39791,7 @@ export interface operations {
                      *           "issues": []
                      *         },
                      *         "skill_count": 1,
+                     *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-11-28T09:00:00.000Z",
                      *         "removed_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -39106,6 +39930,7 @@ export interface operations {
                      *           "issues": []
                      *         },
                      *         "skill_count": 1,
+                     *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-11-28T09:00:00.000Z",
                      *         "removed_by": null,
@@ -39124,6 +39949,9 @@ export interface operations {
                      *           "name_shared": false,
                      *           "present": true,
                      *           "enabled": false,
+                     *           "current_version_id": null,
+                     *           "notice": null,
+                     *           "last_check": null,
                      *           "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                      *           "file_count": 3,
                      *           "size_bytes": 4096,
@@ -39285,6 +40113,7 @@ export interface operations {
                      *           "issues": []
                      *         },
                      *         "skill_count": 1,
+                     *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-11-28T09:00:00.000Z",
                      *         "removed_by": null,
@@ -39303,6 +40132,9 @@ export interface operations {
                      *           "name_shared": false,
                      *           "present": true,
                      *           "enabled": false,
+                     *           "current_version_id": null,
+                     *           "notice": null,
+                     *           "last_check": null,
                      *           "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
                      *           "file_count": 3,
                      *           "size_bytes": 4096,
@@ -39423,6 +40255,529 @@ export interface operations {
                 };
             };
             /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if its ref is still not the one wanted. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    putSkillRepositorySkillSwitch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The skill repository's id. */
+                id: string;
+                /** @description The listed skill directory's id, as the repository's `skills` give it. */
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "enabled": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["PutSkillRepositorySkillSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description The repository and its skills after the change. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "repository": {
+                     *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
+                     *         "repository_id": 123456789,
+                     *         "repository": "acme/skills",
+                     *         "ref": "main",
+                     *         "access": "public",
+                     *         "connection_id": "019a0000-0000-7000-8000-0000000000b1",
+                     *         "installation_id": 4242,
+                     *         "owner_id": 9919,
+                     *         "license": "Apache-2.0",
+                     *         "state": "active",
+                     *         "last_commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *         "last_sync": {
+                     *           "at": "2026-11-28T09:00:00.000Z",
+                     *           "trigger": {
+                     *             "kind": "register",
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *           },
+                     *           "commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *           "result": "listed",
+                     *           "issues": []
+                     *         },
+                     *         "skill_count": 1,
+                     *         "attention_count": 0,
+                     *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *         "created_at": "2026-11-28T09:00:00.000Z",
+                     *         "removed_by": null,
+                     *         "removed_at": null
+                     *       },
+                     *       "skills": [
+                     *         {
+                     *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
+                     *           "path": "skills/release-notes",
+                     *           "name": "release-notes",
+                     *           "description": "Drafts release notes from merged pull requests.",
+                     *           "license": "Apache-2.0",
+                     *           "status": "on",
+                     *           "issues": [],
+                     *           "name_owner": "github",
+                     *           "name_shared": false,
+                     *           "present": true,
+                     *           "enabled": true,
+                     *           "current_version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
+                     *           "notice": null,
+                     *           "last_check": {
+                     *             "at": "2026-11-28T09:05:00.000Z",
+                     *             "trigger": {
+                     *               "kind": "enable",
+                     *               "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *             },
+                     *             "commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *             "result": "passed",
+                     *             "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
+                     *             "issues": [],
+                     *             "blocks": [],
+                     *             "warnings": [
+                     *               {
+                     *                 "rule": "license_notice_missing",
+                     *                 "paths": [
+                     *                   "skills/release-notes/SKILL.md"
+                     *                 ],
+                     *                 "samples": []
+                     *               }
+                     *             ],
+                     *             "notices": []
+                     *           },
+                     *           "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *           "file_count": 3,
+                     *           "size_bytes": 4096,
+                     *           "has_scripts": false
+                     *         }
+                     *       ],
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                     *       "check": "checked"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PutSkillRepositorySkillSwitchResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). Here no key is read; nothing was changed, so send the request again. */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "ALREADY_EXISTS";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if the switch is still not as wanted. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    acknowledgeSkillRepositoryNotice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The skill repository's id. */
+                id: string;
+                /** @description The listed skill directory's id, as the repository's `skills` give it. */
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AcknowledgeSkillRepositoryNoticeRequest"];
+            };
+        };
+        responses: {
+            /** @description The repository and its skills, the notice acknowledged. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "repository": {
+                     *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
+                     *         "repository_id": 123456789,
+                     *         "repository": "acme/skills",
+                     *         "ref": "main",
+                     *         "access": "public",
+                     *         "connection_id": "019a0000-0000-7000-8000-0000000000b1",
+                     *         "installation_id": 4242,
+                     *         "owner_id": 9919,
+                     *         "license": "Apache-2.0",
+                     *         "state": "active",
+                     *         "last_commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *         "last_sync": {
+                     *           "at": "2026-11-28T09:00:00.000Z",
+                     *           "trigger": {
+                     *             "kind": "register",
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *           },
+                     *           "commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *           "result": "listed",
+                     *           "issues": []
+                     *         },
+                     *         "skill_count": 1,
+                     *         "attention_count": 0,
+                     *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *         "created_at": "2026-11-28T09:00:00.000Z",
+                     *         "removed_by": null,
+                     *         "removed_at": null
+                     *       },
+                     *       "skills": [
+                     *         {
+                     *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
+                     *           "path": "skills/release-notes",
+                     *           "name": "release-notes",
+                     *           "description": "Drafts release notes from merged pull requests.",
+                     *           "license": "Apache-2.0",
+                     *           "status": "off",
+                     *           "issues": [],
+                     *           "name_owner": null,
+                     *           "name_shared": false,
+                     *           "present": true,
+                     *           "enabled": false,
+                     *           "current_version_id": null,
+                     *           "notice": null,
+                     *           "last_check": null,
+                     *           "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *           "file_count": 3,
+                     *           "size_bytes": 4096,
+                     *           "has_scripts": false
+                     *         }
+                     *       ],
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AcknowledgeSkillRepositoryNoticeResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getSkillRepositoryUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The skill repository's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who uses the repository's skills. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "agents": 2,
+                     *       "sessions": 1,
+                     *       "skills": [
+                     *         {
+                     *           "skill_id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
+                     *           "agents": 2,
+                     *           "sessions": 1
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SkillRepositoryUsage"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
             503: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

@@ -270,6 +270,140 @@ describe("이 에이전트로 새 세션", () => {
     });
   });
 
+  test("스킬을 받지 않는 엔진의 릴리스는 선택 스킬을 내지 않고 그 이유를 보이며 스킬 없이 보낸다", async () => {
+    const server = await released();
+    const release = server.detail().active_release;
+    if (!release) throw new Error("no active release");
+    const { api } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      // The release pins the engine; the connection list need not be read.
+      [`GET ${PATH}`]: () =>
+        json(
+          200,
+          withRelease(server.detail(), {
+            runtime_config_snapshot: {
+              ...release.runtime_config_snapshot,
+              runtime: { kind: "codex_app_server", version: "0.167.0" },
+            },
+          }),
+        ),
+      "GET /v1/connections": () => apiError(500, "INTERNAL", "boom"),
+      [`GET ${PATH}/skills`]: () =>
+        json(200, {
+          items: [
+            {
+              name: "notes",
+              scope: "agent",
+              mode: "optional",
+              follows: false,
+              availability: "ok",
+              version: {
+                id: "9a8b7c6d-0000-4000-8000-000000000001",
+                name: "notes",
+                version: 1,
+                digest: "1".repeat(64),
+                source: "upload",
+                git: null,
+                size_bytes: 512,
+                has_scripts: false,
+                review: "approved",
+                registered_by: null,
+                registered_at: "2026-11-21T03:00:00.000Z",
+                reviewed_by: null,
+                reviewed_at: null,
+                archived_at: null,
+                current: true,
+              },
+            },
+          ],
+        }),
+      "POST /v1/sessions": created,
+    });
+    const { user, dialog } = await openDialog();
+    await within(dialog).findByText(
+      "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
+    );
+    expect(within(dialog).queryByRole("switch", { name: "notes 켜기" })).toBe(
+      null,
+    );
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await waitFor(() =>
+      expect(
+        api.calls.find(
+          (call) => call.method === "POST" && call.path === "/v1/sessions",
+        )?.body,
+      ).toEqual({
+        agent_release_id: server.detail().active_release?.id,
+        message: "요약해 줘",
+      }),
+    );
+  });
+
+  test("스킬을 받지 않는 엔진에서 필수 스킬로 거절되면 스위치 대신 그 지정을 빼라고 안내한다", async () => {
+    const server = await released();
+    const release = server.detail().active_release;
+    if (!release) throw new Error("no active release");
+    let engine = "codex_app_server";
+    const { services } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET ${PATH}`]: () =>
+        json(
+          200,
+          withRelease(server.detail(), {
+            runtime_config_snapshot: {
+              ...release.runtime_config_snapshot,
+              runtime: { kind: engine, version: "0.167.0" },
+            },
+          }),
+        ),
+      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
+      "POST /v1/sessions": async () => {
+        // The detail turns back to Claude before the refusal lands.
+        engine = "claude_agent_sdk";
+        await services.queryClient.refetchQueries({ type: "active" });
+        return apiError(
+          409,
+          "UNSUPPORTED_CAPABILITY",
+          "carries skills",
+          false,
+          {
+            reason_code: "feature_unsupported",
+            bundle: "lint",
+          },
+        );
+      },
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await within(dialog).findByText(
+      "이 에이전트의 엔진은 스킬을 받지 않는데 lint 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 lint을(를) 빼야 세션을 시작할 수 있습니다.",
+    );
+  });
+
+  test("스킬 이름 없이 엔진이 스킬을 받지 않는다고 거절되면 지정 안내 대신 일반 안내를 보인다", async () => {
+    const server = await released();
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
+      "POST /v1/sessions": () =>
+        apiError(409, "UNSUPPORTED_CAPABILITY", "no bundles", false, {
+          reason_code: "feature_unsupported",
+          bundle: "",
+        }),
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await within(dialog).findByText(
+      "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 스킬을 끄고 보내세요.",
+    );
+  });
+
   test("켠 뒤 스킬 목록을 다시 읽지 못해도 켠 스킬을 싣는다", async () => {
     const server = await released();
     let failing = false;
@@ -1010,6 +1144,47 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     );
   });
 
+  test("409 안내도 릴리스 id를 12자리로 줄여 보이고, 복사 버튼은 전체 id를 복사한다", async () => {
+    const server = await released();
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      "POST /v1/sessions": () =>
+        apiError(409, "RELEASE_SPEC_UNAVAILABLE", "unreadable", false, {
+          reason_code: "release_unreadable",
+          release_id: OLDER,
+          unreadable: "policy_pins_unreadable",
+        }),
+    });
+    // After the user-event setup, which installs a clipboard of its own.
+    const { user, dialog } = await openDialog();
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          written.push(text);
+        },
+      },
+    });
+    try {
+      await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+      await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+      const alert = await within(dialog).findByRole("alert");
+      const shown = alert.querySelector("[data-release-id]") as HTMLElement;
+      // One whole text, clipped on screen to the prefix and 12 digits.
+      expect(shown?.textContent).toBe(OLDER);
+      expect(shown.className).toContain("max-w-[19ch]");
+      const copy = within(alert).getByRole("button", {
+        name: "릴리스 ID 복사",
+      });
+      await user.click(copy);
+      await waitFor(() => expect(written).toEqual([OLDER]));
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   // The two shapes of a detail whose active release cannot be read.
   const unreadableActive = (detail: AgentDetail, carried: boolean) => {
     const id = detail.agent.active_release_id;
@@ -1065,6 +1240,58 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       expect(document.activeElement).toBe(
         screen.getByRole("tab", { name: agentsKo["agent.tabs.release"] }),
       );
+    });
+  }
+
+  for (const [shape, carried] of [
+    ["상세에 릴리스가 없으면", false],
+    ["읽지 못한 목록에 그 id가 있으면", true],
+  ] as const) {
+    test(`활성 릴리스를 읽지 못하고 ${shape} 개요의 켜기까지 3단계는 완료가 아니라 할 일이고 링크만 보인다`, async () => {
+      const server = await released();
+      const { id, detail } = unreadableActive(server.detail(), carried);
+      renderAt(DETAIL, {
+        ...meAs(me()),
+        ...server.routes,
+        [`GET ${PATH}`]: () => json(200, detail),
+      });
+      const section = (
+        await screen.findByRole("heading", { name: "켜기까지" })
+      ).closest("section") as HTMLElement;
+      const stepOf = (title: string) =>
+        within(section).getByText(title).closest("li") as HTMLElement;
+      // The button would belong to the first open step, so the steps before
+      // the activation must have settled as done first.
+      await waitFor(() => {
+        for (const title of [
+          agentsKo["agent.ready.credentials"],
+          agentsKo["agent.ready.release"],
+        ])
+          expect(stepOf(title).textContent).toContain(
+            agentsKo["agent.ready.stepDone"],
+          );
+      });
+      const step = stepOf(agentsKo["agent.ready.activate"]);
+      // The step is open, blocked by the reason, and not marked done.
+      expect(step.textContent).toContain(agentsKo["agent.ready.stepTodo"]);
+      expect(step.textContent).not.toContain(agentsKo["agent.ready.stepDone"]);
+      expect(spoken(step)).toContain(reasonFor(id));
+      expect(
+        within(section).getByText(agentsKo["agent.ready.todo"]),
+      ).toBeTruthy();
+      expect(
+        within(section).queryByText(agentsKo["agent.ready.on"]),
+      ).toBeNull();
+      // The reason carries its own link: no second way out beside it.
+      expect(
+        within(section).getAllByRole("link", { name: TO_RELEASE }),
+      ).toHaveLength(1);
+      // By tag, not role: the button is in the DOM even where a role query misses it.
+      expect(
+        [...section.querySelectorAll("button")].filter(
+          (found) => found.textContent === TO_RELEASE,
+        ),
+      ).toHaveLength(0);
     });
   }
 
@@ -1258,6 +1485,12 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       }
     },
   );
+
+  test("복사 버튼의 이름은 세 언어에서 릴리스 ID를 복사한다고 고정한다", () => {
+    expect(agentsKo["release.copyId"]).toBe("릴리스 ID 복사");
+    expect(agentsEn["release.copyId"]).toBe("Copy release ID");
+    expect(agentsJa["release.copyId"]).toBe("リリース ID をコピー");
+  });
 
   test("안내는 세 언어 모두 고치는 법을 담는다", () => {
     for (const table of [agentsKo, agentsEn, agentsJa]) {

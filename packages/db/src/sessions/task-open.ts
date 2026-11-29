@@ -1,4 +1,3 @@
-import type { SlackMessageRef } from "@werft-ai/contracts";
 import { taskRequestSchema } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -51,36 +50,23 @@ export async function openTaskLimit(
 
 /**
  * Writes a task session's request (G6): the requester's text, attached by
- * the server, and the input turn 1 took its Slack message as. In the
- * acceptance's transaction, after that input is taken.
+ * the server, and the input turn 1 took its message as. In the acceptance's
+ * transaction, after that input is taken.
  */
 export async function writeTaskRequest(
   tx: Database,
   input: {
     sessionId: string;
-    agentReleaseId: string;
-    slackMessage: SlackMessageRef | undefined;
+    /** The input its surface took the first turn's message as. */
+    inputId: string | undefined;
     text: string;
   },
 ): Promise<void> {
-  const message = input.slackMessage;
-  if (message === undefined) {
-    throw new Error("a task session needs the Slack message it came from");
-  }
-  const [taken] = rowsOf<{ id: string }>(
-    await tx.execute(sql`
-      SELECT i.id FROM conversation_inputs i
-      JOIN agent_releases r ON r.agent_id = i.agent_id
-      WHERE r.id = ${input.agentReleaseId}
-        AND i.slack_team_id = ${message.team_id}
-        AND i.slack_channel_id = ${message.channel_id}
-        AND i.slack_ts = ${message.ts}`),
-  );
-  if (taken === undefined) {
+  if (input.inputId === undefined) {
     throw new Error("a task session's message was not taken as an input");
   }
   const request = taskRequestSchema.parse({
-    inputId: taken.id,
+    inputId: input.inputId,
     text: input.text,
   });
   await tx.execute(sql`

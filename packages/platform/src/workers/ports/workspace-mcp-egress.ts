@@ -32,6 +32,11 @@ export type WorkspaceMcpSessionState = {
   available: boolean;
   /** The row's URL; null when the row is gone. */
   url: string | null;
+  /**
+   * What the URL was registered as; null when the row is gone or from
+   * before, which the egress proxy's own lists go on deciding.
+   */
+  network: "public" | "private" | null;
   /** Null when the row is gone. */
   connection: {
     state: "none" | "active" | "needs_reauth";

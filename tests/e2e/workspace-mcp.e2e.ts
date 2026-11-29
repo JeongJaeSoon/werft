@@ -331,6 +331,8 @@ describe("workspace MCP servers an admin connects", () => {
         oauth: { issuer: string; default_scope: string | null } | null;
       }>("POST", "/v1/workspace/mcp-servers/discover", {
         url: `${MCP}/oauth/mcp`,
+        // fake-mcp answers from inside the stack's network.
+        acknowledge_private: true,
       });
       expect(discovered.status).toBe(200);
       expect(discovered.body.oauth).toMatchObject({
@@ -342,6 +344,7 @@ describe("workspace MCP servers an admin connects", () => {
         name: TRACKER,
         url: `${MCP}/oauth/mcp`,
         auth_kind: "oauth",
+        acknowledge_private: true,
       });
       expect(created.status).toBe(201);
       oauthServer = created.body;
@@ -444,6 +447,7 @@ describe("workspace MCP servers an admin connects", () => {
         name: WIKI,
         url: `${MCP}/static/mcp`,
         auth_kind: "bearer",
+        acknowledge_private: true,
         token: staticToken,
       });
       expect(created.status).toBe(201);
@@ -623,6 +627,91 @@ describe("workspace MCP servers an admin connects", () => {
       expect(dump).toContain(`${MCP}/oauth/mcp`);
       expect(dump).toContain(`${MCP}/static/mcp`);
       expect(count(dump)).toBe(0);
+    },
+    TIMEOUT,
+  );
+});
+
+describe("the stack's database on a network added to it", () => {
+  // A range no Docker default pool gives out, and the same address
+  // written three other ways.
+  const SUBNET = "10.247.23.0/24";
+  const ADDRESS = "10.247.23.5";
+  const SPELLINGS = [
+    ADDRESS,
+    "183965445",
+    "0x0af71705",
+    "[::ffff:10.247.23.5]",
+  ];
+  const network = `${project}-added-${tag}`;
+
+  const reason = async (
+    path: string,
+    body: Record<string, unknown>,
+  ): Promise<[number, unknown]> => {
+    const answer = await web<ErrorBody>("POST", path, body);
+    return [answer.status, answer.body?.error?.details?.reason_code];
+  };
+  const discover = (host: string) =>
+    reason("/v1/workspace/mcp-servers/discover", {
+      url: `http://${host}:5432/mcp`,
+      acknowledge_private: true,
+    });
+
+  afterAll(async () => {
+    const postgres = await serviceContainer("postgres").catch(() => null);
+    if (postgres !== null) {
+      await docker(["network", "disconnect", "-f", network, postgres]).catch(
+        () => {},
+      );
+    }
+    await docker(["network", "rm", network]).catch(() => {});
+  });
+
+  test(
+    "postgres's address there is refused as an internal-network MCP server from the request after it is attached, and is nobody's again once detached",
+    async () => {
+      // The control: nothing holds the address yet, so the API tries it
+      // and reaches nothing.
+      const [, before] = await discover(ADDRESS);
+      expect(before).not.toBe("address_not_allowed");
+      expect(before).not.toBe("installation_hosts_unavailable");
+
+      const postgres = await serviceContainer("postgres");
+      await docker(["network", "create", "--subnet", SUBNET, network]);
+      // postgres alone: no name of the stack answers with this address, and
+      // postgres reports none.
+      await docker(["network", "connect", "--ip", ADDRESS, network, postgres]);
+
+      for (const host of SPELLINGS) {
+        expect([host, ...(await discover(host))]).toEqual([
+          host,
+          400,
+          "address_not_allowed",
+        ]);
+      }
+      expect(
+        await reason("/v1/workspace/mcp-servers", {
+          name: `added${tag}`,
+          url: `http://${ADDRESS}:5432/mcp`,
+          auth_kind: "none",
+          acknowledge_private: true,
+        }),
+      ).toEqual([400, "address_not_allowed"]);
+      // The stack's own private server is still reached.
+      expect(
+        (
+          await web("POST", "/v1/workspace/mcp-servers/discover", {
+            url: `${MCP}/oauth/mcp`,
+            acknowledge_private: true,
+          })
+        ).status,
+      ).toBe(200);
+
+      await docker(["network", "disconnect", network, postgres]);
+      const [, after] = await discover(ADDRESS);
+      expect(after).not.toBe("address_not_allowed");
+      expect(after).not.toBe("installation_hosts_unavailable");
     },
     TIMEOUT,
   );

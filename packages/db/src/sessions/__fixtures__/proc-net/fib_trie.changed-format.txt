@@ -1,0 +1,8 @@
+Main:
+  +-- 0.0.0.0/1 2 0 2
+     |-- 0.0.0.0
+        /0 universe UNICAST
+     |-- 10.244.46.5
+        prefix 32 scope host type local
+     |-- 127.0.0.1
+        /32 host LOCAL

@@ -1,5 +1,6 @@
 import {
   AFTER_TURN_FIELD,
+  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   budgetEndedTerminal,
   type CheckpointBlockReason,
   type CheckpointRef,
@@ -141,7 +142,7 @@ import {
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import {
-  retiredSessionMcpOf,
+  retiredCatalogServerOfSession,
   sessionGitHubMcpOf,
 } from "../github/mcp-egress.ts";
 import {
@@ -1854,14 +1855,14 @@ async function noteRetiredCatalogMcp(
   input: {
     sessionId: string;
     attemptId: string;
-    retired: WorkerBinding["retiredMcp"];
+    server: string | null;
     now: Date;
   },
 ): Promise<void> {
-  if (input.retired == null) return;
+  if (input.server === null) return;
   const [noted] = await tx
     .insert(retiredCatalogMcpNotices)
-    .values({ sessionId: input.sessionId, server: input.retired.server })
+    .values({ sessionId: input.sessionId, server: input.server })
     .onConflictDoNothing()
     .returning({ sessionId: retiredCatalogMcpNotices.sessionId });
   if (noted === undefined) return;
@@ -1871,7 +1872,7 @@ async function noteRetiredCatalogMcp(
     payload: catalogMcpSkippedEventDataSchema.parse({
       type: "system",
       subtype: "catalog_mcp_skipped",
-      server: input.retired.server,
+      server: input.server,
     }),
     turnRowId: null,
     attemptId: input.attemptId,
@@ -1904,7 +1905,6 @@ async function bindingOf(
     )),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
-    retiredMcp: await retiredSessionMcpOf(tx, session),
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
@@ -2436,11 +2436,17 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             return { outcome: "user_env_unsupported" };
           }
-          if (
-            input.workspaceMcp !== true &&
-            (await sessionWorkspaceMcpOf(tx, bound.session)).length > 0
-          ) {
+          const workspaceServers = (
+            await sessionWorkspaceMcpOf(tx, bound.session)
+          ).length;
+          if (input.workspaceMcp !== true && workspaceServers > 0) {
             return { outcome: "workspace_mcp_unsupported" };
+          }
+          if (
+            input.workspaceMcpWide !== true &&
+            workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
+          ) {
+            return { outcome: "workspace_mcp_wide_unsupported" };
           }
           // A retry can land on a replica whose catalog lost this
           // connection. Rotating the token first would revoke the old one,
@@ -2612,12 +2618,18 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { outcome: "user_env_unsupported" };
         }
-        // Same for the workspace servers it started with.
-        if (
-          input.workspaceMcp !== true &&
-          (await sessionWorkspaceMcpOf(tx, locked)).length > 0
-        ) {
+        // Same for the workspace servers it started with, and for more of
+        // them than an older worker's claim schema takes.
+        const workspaceServers = (await sessionWorkspaceMcpOf(tx, locked))
+          .length;
+        if (input.workspaceMcp !== true && workspaceServers > 0) {
           return { outcome: "workspace_mcp_unsupported" };
+        }
+        if (
+          input.workspaceMcpWide !== true &&
+          workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
+        ) {
+          return { outcome: "workspace_mcp_wide_unsupported" };
         }
 
         // Read once: the binding hands the worker exactly the restore the
@@ -2696,7 +2708,7 @@ export function createPostgresWorkerUnitOfWork(
         await noteRetiredCatalogMcp(tx, {
           sessionId: session.id,
           attemptId: attempt.id,
-          retired: binding.retiredMcp,
+          server: await retiredCatalogServerOfSession(tx, session),
           now: input.now,
         });
         return {

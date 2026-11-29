@@ -3,6 +3,7 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export { enqueueWithin } from "./enqueue.ts";
+export type { SessionInputParticipation } from "./input-participation.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {
@@ -13,6 +14,7 @@ export {
   awaitingInputAt,
   sessionNeedsInput,
 } from "./pending-status.ts";
+export { liveSessionsPinning } from "./pinned-bundles.ts";
 export {
   channelBindingKind,
   lockChannelKind,
@@ -30,5 +32,11 @@ export type {
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
+export {
+  lastTurnOf,
+  type StoppedWork,
+  stoppedWork,
+} from "./stopped-work.ts";
+export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";

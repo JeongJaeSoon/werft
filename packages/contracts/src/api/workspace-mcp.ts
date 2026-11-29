@@ -145,8 +145,18 @@ export const workspaceMcpServerParamsSchema = z
   .object({ id: workspaceMcpServerIdSchema })
   .strict();
 
+/**
+ * True once the manager has checked that a URL resolving to private
+ * addresses is an MCP server they run. Such a URL is neither discovered nor
+ * registered without it (`private_address_unacknowledged`).
+ */
+const acknowledgePrivateSchema = z.boolean().optional();
+
 export const discoverWorkspaceMcpServerRequestSchema = z
-  .object({ url: workspaceMcpUrlSchema })
+  .object({
+    url: workspaceMcpUrlSchema,
+    acknowledge_private: acknowledgePrivateSchema,
+  })
   .strict();
 export type DiscoverWorkspaceMcpServerRequest = z.infer<
   typeof discoverWorkspaceMcpServerRequestSchema
@@ -178,6 +188,7 @@ export const createWorkspaceMcpServerRequestSchema = z.discriminatedUnion(
       .object({
         name: mcpServerIdSchema,
         url: workspaceMcpUrlSchema,
+        acknowledge_private: acknowledgePrivateSchema,
         auth_kind: z.literal("bearer"),
         token: workspaceMcpSecretSchema,
       })
@@ -186,6 +197,7 @@ export const createWorkspaceMcpServerRequestSchema = z.discriminatedUnion(
       .object({
         name: mcpServerIdSchema,
         url: workspaceMcpUrlSchema,
+        acknowledge_private: acknowledgePrivateSchema,
         auth_kind: z.literal("oauth"),
         /** Narrower than discovery offered, or left out for its default. */
         scope: scopeSchema.optional(),
@@ -196,6 +208,7 @@ export const createWorkspaceMcpServerRequestSchema = z.discriminatedUnion(
       .object({
         name: mcpServerIdSchema,
         url: workspaceMcpUrlSchema,
+        acknowledge_private: acknowledgePrivateSchema,
         auth_kind: z.literal("none"),
       })
       .strict(),

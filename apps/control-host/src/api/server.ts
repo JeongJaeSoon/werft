@@ -97,7 +97,10 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
+  DatabaseServerAddressesError,
+  databaseServerAddresses,
   fillSessionParents,
+  forgetComponentAddresses,
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
@@ -110,6 +113,8 @@ import {
   recordBudgetAccountRefusal,
   recordEgressDenial,
   recordSessionLimitRefusal,
+  reportComponentAddresses,
+  reportedComponentAddresses,
   slackAppKind,
   tellConversationTurnQueue,
   workspaceRepositoryCeiling,
@@ -212,7 +217,10 @@ import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { installationProfileFromEnv } from "../installation-profile.ts";
-import { forgettingChannelsOnBindingPut } from "../wiring/chat-slack.ts";
+import {
+  forgettingChannelsOnBindingPut,
+  slackOriginWording,
+} from "../wiring/chat-slack.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -223,6 +231,7 @@ import {
   wireGitHubSkillReader,
   wireGitPusher,
 } from "../wiring/github-api.ts";
+import { gitleaksScanner } from "../wiring/gitleaks.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import {
@@ -230,6 +239,7 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
+import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
@@ -242,6 +252,7 @@ import {
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
+import { createAddressPool, startAddressReports } from "./address-reports.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
 import {
@@ -278,7 +289,12 @@ import {
   extensionBundleSource,
 } from "./checkpoints.ts";
 import {
+  createComponentAddressHandler,
+  routeComponentAddresses,
+} from "./component-addresses.ts";
+import {
   carryOperatorPrivateConnections,
+  carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
 } from "./connection-network.ts";
@@ -291,6 +307,11 @@ import {
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
+import {
+  createDatabaseAddresses,
+  databaseComponent,
+} from "./database-addresses.ts";
+import { workerEgressHosts } from "./egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -318,8 +339,10 @@ import {
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
 import {
+  componentHostNames,
   createInstallationHosts,
   installationHostNames,
+  reportingHostNames,
 } from "./installation-hosts.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
 import {
@@ -333,7 +356,7 @@ import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
-import { oneHostOutbound } from "./outbound-http.ts";
+import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -373,6 +396,7 @@ import {
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import {
+  checkBeyondRequest,
   listingBeyondRequest,
   registerSkillRepositoryRoutes,
 } from "./routes/extensions/skills/skill-repositories.ts";
@@ -452,7 +476,6 @@ import { werftMcpParts } from "./werft-mcp.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
-  workspaceMcpAddressCheck,
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
   workspaceMcpOutbound,
@@ -867,6 +890,7 @@ const agents = createAgentService({
 });
 const archivedEvents = archivedEventSource(checkpointStorage);
 const sessions = createSessionService({
+  originWording: slackOriginWording,
   authorization,
   inputs: createPostgresSessionUnitOfWork(db),
   controls: createPostgresSessionControl(db, {
@@ -1084,7 +1108,102 @@ const envVariableService = createEnvVariableService({
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
+const componentHosts = componentHostNames(process.env);
+if (componentHosts === null) {
+  logger.warn(
+    "INSTALLATION_COMPONENT_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
+    {},
+  );
+}
+// The components whose processes report their own addresses. A name the
+// component list does not hold stops the start; with none named the API
+// starts, warns and opens nothing private.
+const reportingHosts = reportingHostNames(process.env, componentHosts);
+if (componentHosts !== null && reportingHosts === null) {
+  logger.warn(
+    "INSTALLATION_REPORTING_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
+    {},
+  );
+}
+// Held off for as long as a name's answer is remembered: a process that
+// stopped reporting may still hold its addresses. Counted as the process
+// running now for much less: a row left by one that is gone says nothing of
+// the one now at its address. Four reports fit in it.
+const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
+// Off the pool requests are served from: a request reads the reports while
+// it holds a connection of that pool (an MCP token is refreshed inside a
+// transaction), and on that pool ten of those would wait on one another.
+// Two: one read goes on beside one write a slow database holds; behind two
+// writes a read waits for one to come free, 2 seconds at most.
+const addressPool = createAddressPool(databaseUrl, logger, "api-addresses", 2);
+const addressDb = drizzle(addressPool, { schema });
+// This process's own, for the other replicas: a name answers each of them
+// with one address of it.
+const addressReports = startAddressReports({
+  report: async (report) => {
+    await reportComponentAddresses(addressDb, { component: "api", ...report });
+  },
+  failed: (error) =>
+    logger.warn(
+      "Own addresses not reported; nothing private is registered or granted by a replica that cannot tell them",
+      // The name alone: a failed query's message spells out its parameters.
+      { error: error instanceof Error ? error.name : "error" },
+    ),
+});
+// Rows last reported over an hour ago: processes long gone, and read by
+// nothing since five minutes after that report.
+setInterval(
+  () => void forgetComponentAddresses(addressDb, 60 * 60_000).catch(() => {}),
+  10 * 60_000,
+).unref();
+// Where the database is one of the installation's own services, its server
+// says nothing of itself and its name answers with one address: its
+// addresses are read from the server whenever the hosts are told. A
+// database the deployment does not run is held off by name and answer.
+const databaseHost = databaseComponent(databaseUrl, componentHosts);
+if (databaseHost === null) {
+  logger.info(
+    "The database server's addresses are not read: DATABASE_URL names none of this installation's components, so the database is held off by its name and what the name answers with",
+    {},
+  );
+} else {
+  logger.info(
+    "The database server's addresses are read whenever this installation's hosts are told: DATABASE_URL names one of its components",
+    { component: databaseHost },
+  );
+}
+const databaseAddresses =
+  databaseHost === null
+    ? null
+    : createDatabaseAddresses({
+        read: () => databaseServerAddresses(addressDb),
+        changed: (addresses) =>
+          logger.info("The database server's addresses, as it lists them", {
+            addresses,
+          }),
+        failed: (problem) =>
+          logger.warn(
+            "The database server's addresses could not be read; nothing private is registered or granted until they are",
+            { problem },
+          ),
+      });
 const installationHosts = createInstallationHosts({
+  // Null when the deployment names none: no private upstream then.
+  components: componentHosts,
+  reporting: reportingHosts,
+  direct: databaseAddresses === null ? [] : [() => databaseAddresses.read()],
+  reported: () =>
+    reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  unreported: (host) =>
+    logger.warn(
+      "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
+      { host },
+    ),
+  unanswered: (host, reason) =>
+    logger.warn(
+      "An installation host did not answer; nothing private is registered or granted until it does",
+      { host, reason },
+    ),
   names: [
     ...new Set([
       ...installationHostNames(process.env),
@@ -1101,19 +1220,51 @@ const installationHosts = createInstallationHosts({
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-const connectionNetwork = connectionNetworkCheck(installationHosts);
+// A refusal for hosts that cannot be told says why, where the database is
+// what could not tell.
+const connectionNetwork = connectionNetworkCheck(
+  installationHosts,
+  undefined,
+  (error) => {
+    if (!(error instanceof DatabaseServerAddressesError)) return null;
+    return error.problem === "refused"
+      ? "database_function_refused"
+      : "database_addresses_unreadable";
+  },
+);
+/** The installation's own hosts as keys; null while they cannot be told. */
+const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
+  const own = await installationHosts();
+  return own === null ? null : new Set(own);
+};
+const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
-  store: createPostgresWorkspaceMcpStore(db, secretKey),
+  store: workspaceMcpStore,
   secretStoreOn: secretKey !== null,
   remote: {
-    http: workspaceMcpOutbound(workspaceMcpHosts),
+    // A host on the operator's private list is held off the installation's
+    // own too: a private server's authorization server on another origin,
+    // and a server from before the network column, are sent to under this.
+    http: workspaceMcpOutbound(workspaceMcpHosts, undefined, installationOwn),
     allowsUrl: (url) =>
       endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
   },
-  serverUrlProblem: (url) =>
-    workspaceMcpServerUrlProblem(workspaceMcpHosts, url),
-  serverAddressProblem: workspaceMcpAddressCheck(workspaceMcpHosts),
+  serverUrlProblem: workspaceMcpServerUrlProblem,
+  // The one judgment a model connection's endpoint has too.
+  serverNetwork: connectionNetwork,
+  publicRemote: {
+    http: outboundUnder({ plainHttp: "refuse", privateHosts: [] }),
+    allowsUrl: (url) =>
+      endpointProblem(url, { plainHttp: "refuse", privateHosts: [] }) === null,
+  },
+  privateRemote: {
+    http: privateConnectionOutbound(installationHosts),
+    allowsUrl: (url) => {
+      const { protocol } = new URL(url);
+      return protocol === "https:" || protocol === "http:";
+    },
+  },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
@@ -1166,26 +1317,36 @@ const settingsConsole = createSettingsConsoleService({
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
     urlProblem: (url) => connectionEndpointProblem(workspaceMcpHosts, url),
-    http: connectionModelsOutbound(workspaceMcpHosts),
+    // A connection from before its network was written down: its host on
+    // the operator's private list is held off the installation's own too.
+    http: connectionModelsOutbound(
+      workspaceMcpHosts,
+      undefined,
+      installationOwn,
+    ),
     privateHttp: privateConnectionOutbound(installationHosts),
     log: (fields) => logger.info("Connection model list read", fields),
     caughtUp: () => catalogRegistry.caughtUp(),
   },
 });
 // Not awaited: each name is resolved, and until a row is carried the proxy's
-// own lists hold it as they did.
+// own lists hold it as they did. Both passes end on shutdown (wired below,
+// where it is made).
+const carryStop = new AbortController();
 void carryOperatorPrivateConnections({
   rows: () => settingsDocumentStore.listRows("connection"),
   carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
   privateHosts: workspaceMcpHosts?.private ?? [],
   network: connectionNetwork,
+  stop: carryStop.signal,
 })
   .then(async ({ carried, left }) => {
     if (carried.length > 0) {
       logger.info("Connections on the private allowlist kept as private", {
         connection_ids: carried,
       });
-      await rereadSettings();
+      // Shutting down, the pools may be closing: the next start reads them.
+      if (!carryStop.signal.aborted) await rereadSettings();
     }
     if (left.length > 0) {
       logger.warn(
@@ -1196,6 +1357,34 @@ void carryOperatorPrivateConnections({
   })
   .catch((error: unknown) => {
     logger.warn("Connections on the private allowlist were not carried", {
+      error_name: error instanceof Error ? error.name : typeof error,
+    });
+  });
+// The same for workspace MCP servers. Not awaited: until a server is
+// carried the proxy's own lists hold it as they did.
+void carryOperatorPrivateMcpServers({
+  rows: () => workspaceMcpStore.unjudged(),
+  carry: (workspaceId, serverId) =>
+    workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+  privateHosts: workspaceMcpHosts?.private ?? [],
+  network: connectionNetwork,
+  stop: carryStop.signal,
+})
+  .then(({ carried, left }) => {
+    if (carried.length > 0) {
+      logger.info("MCP servers on the private allowlist kept as private", {
+        server_ids: carried,
+      });
+    }
+    if (left.length > 0) {
+      logger.warn(
+        "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
+        { server_ids: left },
+      );
+    }
+  })
+  .catch((error: unknown) => {
+    logger.warn("MCP servers on the private allowlist were not carried", {
       error_name: error instanceof Error ? error.name : typeof error,
     });
   });
@@ -1526,6 +1715,9 @@ const interrupts = createInterruptService({
   store: createPostgresTurnInterrupts(db, { logger }),
 });
 const shutdown = createShutdown({ logger });
+shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
+  once: true,
+});
 const titleEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
 const titleStore = createPostgresSessionTitleStore(db);
 if (titleEgressUrl === null) {
@@ -1569,17 +1761,29 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for auto-approve and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
-const skillGitSync =
+// Versions from GitHub, a skill's own source and a registered repository's
+// alike. The gate judges only the repository's: the rules and the secret
+// scan, each in a child process of its own.
+const skillBundles =
   skillObjects === undefined
+    ? undefined
+    : createExtensionBundleService({
+        store: createPostgresExtensionBundleStore(db),
+        objects: skillObjects,
+        hosts: skillHosts,
+        gate: {
+          runner: skillGateProcess(),
+          secrets: gitleaksScanner(),
+          allowedHosts: () => workerEgressHosts(process.env),
+        },
+      });
+const skillGitSync =
+  skillBundles === undefined
     ? undefined
     : createSkillGitSync({
         authorization,
         sources: createPostgresSkillGitSourceStore(db),
-        bundles: createExtensionBundleService({
-          store: createPostgresExtensionBundleStore(db),
-          objects: skillObjects,
-          hosts: skillHosts,
-        }),
+        bundles: skillBundles,
         reader: skillReader,
         apps: (workspaceId) =>
           githubAppStore.credentials("author", workspaceId),
@@ -1610,7 +1814,7 @@ const skillRepositoryListing = listingBeyondRequest(
   (workspaceId: string) => githubAppStore.credentials("author", workspaceId),
 );
 const skillRepositories =
-  skillObjects === undefined
+  skillBundles === undefined
     ? undefined
     : createSkillRepositoryService({
         authorization,
@@ -1618,7 +1822,31 @@ const skillRepositories =
         reader: skillReader,
         apps: skillRepositoryListing.apps,
         installations: (app) => githubAppDirectory.installations(app),
+        bundles: checkBeyondRequest(skillBundles),
+        // No error message: a store's can quote what a check found in a file.
+        failed: (error, fields) =>
+          logger.warn("A skill repository check failed", {
+            ...fields,
+            error_name: error instanceof Error ? error.name : typeof error,
+          }),
+        skipped: (fields) =>
+          logger.info(
+            "A skill repository check skipped skills whose tree already passed",
+            fields,
+          ),
       });
+if (skillRepositories !== undefined) {
+  // Beside the per-skill pass above: a repository's listing and every skill
+  // switched on in it, about once a day.
+  const daily = () => {
+    void skillRepositories.daily().catch((error: unknown) =>
+      logger.warn("The daily skill repository check failed", {
+        error_name: error instanceof Error ? error.name : typeof error,
+      }),
+    );
+  };
+  setInterval(daily, SKILL_DAILY_CHECK_PASS_MS).unref();
+}
 const skills =
   skillObjects === undefined
     ? undefined
@@ -1735,12 +1963,6 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onRestoreConfigsDropped: ({ sessionId, dropped }) => {
-    logger.warn("claim.retired_catalog_restore_dropped", {
-      session_id: sessionId,
-      dropped,
-    });
-  },
   onToolAudit: ({ dropped, conflicts, unverified, sessionId, attemptId }) => {
     // Counts only: what the worker sent is never put in a log.
     const fields = { session_id: sessionId, attempt_id: attemptId };
@@ -1830,38 +2052,56 @@ const authorizerListener =
               logger,
               token: egressAuthorizer.token,
             }),
-            createEgressAuthorizer({
-              gateway: workers,
-              logger,
-              exchanges: createProviderExchangeLedger(db, {
-                admits: async () =>
-                  admitsReservations(await installationConfig.exchangeBudget()),
+            routeComponentAddresses(
+              createComponentAddressHandler({
+                // Always a proxy's row: the bearer is the proxy's alone.
+                record: (report) =>
+                  reportComponentAddresses(addressDb, {
+                    component: "egress-proxy",
+                    ...report,
+                  }),
+                logger,
+                token: egressAuthorizer.token,
               }),
-              budgetOf: (call) => budgetChoiceOfCall(db, call),
-              recordAccountRefusal: (refusal) =>
-                recordBudgetAccountRefusal(db, refusal),
-              recordSessionRefusal: (refusal) =>
-                recordSessionLimitRefusal(db, refusal),
-              ...(githubMcpGrantKey === null
-                ? {}
-                : {
-                    githubMcp: {
-                      handle: githubMcp,
-                      grantKey: githubMcpGrantKey,
-                    },
-                  }),
-              ...(werftMcpGrantKey === null
-                ? {}
-                : {
-                    werftMcp: { handle: werftMcp, grantKey: werftMcpGrantKey },
-                  }),
-              ...(checkpointStorage === "disabled"
-                ? {}
-                : {
-                    objectStore: checkpointObjectRouteSigner(checkpointStorage),
-                  }),
-              token: egressAuthorizer.token,
-            }),
+              createEgressAuthorizer({
+                gateway: workers,
+                logger,
+                exchanges: createProviderExchangeLedger(db, {
+                  admits: async () =>
+                    admitsReservations(
+                      await installationConfig.exchangeBudget(),
+                    ),
+                }),
+                budgetOf: (call) => budgetChoiceOfCall(db, call),
+                recordAccountRefusal: (refusal) =>
+                  recordBudgetAccountRefusal(db, refusal),
+                recordSessionRefusal: (refusal) =>
+                  recordSessionLimitRefusal(db, refusal),
+                ...(githubMcpGrantKey === null
+                  ? {}
+                  : {
+                      githubMcp: {
+                        handle: githubMcp,
+                        grantKey: githubMcpGrantKey,
+                      },
+                    }),
+                ...(werftMcpGrantKey === null
+                  ? {}
+                  : {
+                      werftMcp: {
+                        handle: werftMcp,
+                        grantKey: werftMcpGrantKey,
+                      },
+                    }),
+                ...(checkpointStorage === "disabled"
+                  ? {}
+                  : {
+                      objectStore:
+                        checkpointObjectRouteSigner(checkpointStorage),
+                    }),
+                token: egressAuthorizer.token,
+              }),
+            ),
           ),
         ),
       });
@@ -2265,6 +2505,13 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
           ? []
           : [{ name: "tracer", close: () => otelTracer.shutdown() }]),
         { name: "pool", close: () => pool.end() },
+        {
+          name: "address-pool",
+          close: async () => {
+            addressReports.stop();
+            await addressPool.end();
+          },
+        },
         { name: "probe-pool", close: () => probePool.end() },
       ],
     );

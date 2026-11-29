@@ -184,6 +184,9 @@ ci() {
       || fail "could not read the ci.yml runs of ${sha}"
     read -r status conclusion url <<<"$line"
     if [ "$status" = completed ]; then
+      # ci.yml's main group replaces a waiting push run with a newer push's.
+      [ "$conclusion" != cancelled ] \
+        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start it again once that head's push run has passed, and that head has conformance and k8s-smoke evidence of its own (a manual ci.yml run with only=conformance or only=k8s-smoke on it where its push run planned none)"
       [ "$conclusion" = success ] || fail "ci.yml on ${sha} concluded ${conclusion}: ${url}"
       echo "ci.yml: green (${url})"
       return 0

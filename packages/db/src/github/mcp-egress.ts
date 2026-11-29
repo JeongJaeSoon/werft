@@ -10,34 +10,26 @@ import {
   storedAgentGitHubSchema,
 } from "@werft-ai/contracts";
 import {
-  deniedMcpTools,
-  type EffectiveMcp,
-  effectiveMcp,
+  claimedCatalogServer,
   type GitHubMcpStore,
   type McpEgressStore,
   type McpRefusalRecord,
   type McpSessionState,
   mcpDenyOf,
-  pinnedMcpTools,
   type RefusalRecord,
-  type RetiredSessionMcp,
   type SessionGitHubMcp,
-  visibleMcpTools,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { retiredMcpSettingsOf } from "../agents/index.ts";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
   agentReleases,
   agents,
   agentVersions,
-  credentialBindings,
   receipts,
   retiredCatalogMcp,
   sessions,
   turns,
-  workspaces,
 } from "../schema.ts";
 import {
   githubPolicyColumns,
@@ -89,65 +81,28 @@ export async function releaseMcpOf(
 }
 
 /**
- * The catalog server and tools a claim gave the session before migration
- * 0304 retired them, from the inputs it read then: the session's snapshot
- * of the agent's selection, the selection's retired row, and the release.
+ * The retired catalog server a claim gave the session, for the notice of
+ * its first claim; null when the claim gave it none, or the server was not
+ * a catalog row migration 0304 recorded.
  */
-async function retiredEffectiveMcp(
+export async function retiredCatalogServerOfSession(
   executor: Database,
-  session: { mcpStart: unknown },
-  release: ReleaseMcp,
-): Promise<EffectiveMcp> {
-  return effectiveMcp({
-    start: session.mcpStart,
-    row: await retiredMcpSettingsOf(executor, release.agentId),
-    release: {
-      server: release.retired,
-      tools:
-        release.retired === null
-          ? []
-          : pinnedMcpTools(release.retired, release.perTool),
-      deny: [...release.deny, ...deniedMcpTools(release.perTool)],
-    },
-  });
-}
-
-/**
- * The retired catalog server of a claimed session, for its restore configs
- * only; null when the claim gave it none, or the server was not a catalog
- * row migration 0304 recorded.
- */
-export async function retiredSessionMcpOf(
-  executor: Database,
-  session: {
-    agentReleaseId: string | null;
-    mcpStart: unknown;
-    createdAt: Date;
-  },
-): Promise<RetiredSessionMcp | null> {
+  session: { agentReleaseId: string | null; mcpStart: unknown },
+): Promise<string | null> {
   if (session.agentReleaseId === null) return null;
   const release = await releaseMcpOf(executor, session.agentReleaseId);
   if (release === null) return null;
-  const effective = await retiredEffectiveMcp(executor, session, release);
-  if (effective.server === null) return null;
+  const server = claimedCatalogServer({
+    start: session.mcpStart,
+    releaseServer: release.retired,
+  });
+  if (server === null) return null;
   const [retired] = await executor
-    .select({
-      url: retiredCatalogMcp.url,
-      credentialRef: retiredCatalogMcp.credentialRef,
-      retiredAt: retiredCatalogMcp.retiredAt,
-    })
+    .select({ name: retiredCatalogMcp.name })
     .from(retiredCatalogMcp)
-    .where(eq(retiredCatalogMcp.name, effective.server))
+    .where(eq(retiredCatalogMcp.name, server))
     .limit(1);
-  if (retired === undefined) return null;
-  return {
-    releaseId: session.agentReleaseId,
-    server: effective.server,
-    url: retired.url,
-    credentialRef: retired.credentialRef,
-    tools: effective.tools,
-    restorable: session.createdAt < retired.retiredAt,
-  };
+  return retired === undefined ? null : server;
 }
 
 /**
@@ -343,49 +298,29 @@ export function createPostgresMcpEgressStore(db: Database): McpEgressStore {
       const [session] = await db
         .select({
           ownerId: sessions.ownerId,
-          workspaceId: sessions.workspaceId,
-          workspaceSlug: workspaces.slug,
           agentReleaseId: sessions.agentReleaseId,
           createdByUserId: sessions.createdByUserId,
           createdByApiKeyId: sessions.createdByApiKeyId,
           mcpStart: sessions.mcpStart,
         })
         .from(sessions)
-        .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
         .where(eq(sessions.id, input.sessionId))
         .limit(1);
       if (!session || session.agentReleaseId === null) return null;
       const release = await releaseMcpOf(db, session.agentReleaseId);
       if (release === null) return null;
-      // A call still naming the retired server finds it in no catalog and is
-      // refused as `catalog_moved`.
-      const effective = await retiredEffectiveMcp(db, session, release);
-      const bound =
-        session.workspaceId === null
-          ? []
-          : await db
-              .select({ ref: credentialBindings.credentialRef })
-              .from(credentialBindings)
-              .where(
-                and(
-                  eq(credentialBindings.workspaceId, session.workspaceId),
-                  eq(credentialBindings.target, "agent"),
-                  eq(credentialBindings.targetId, release.agentId),
-                  isNull(credentialBindings.revokedAt),
-                ),
-              );
+      // The server a claim gave the session before migration 0304, read
+      // from the session's start (else the release), never the catalog's.
+      const server = claimedCatalogServer({
+        start: session.mcpStart,
+        releaseServer: release.retired,
+      });
       const turnId = await runningTurnId(db, input);
       return {
         ownerId: session.ownerId,
-        workspaceSlug: session.workspaceSlug,
         agentId: release.agentId,
         releaseId: session.agentReleaseId,
-        server: effective.server,
-        tools:
-          effective.server === null
-            ? []
-            : visibleMcpTools(effective.server, effective.tools),
-        boundRefs: bound.map((row) => row.ref),
+        server,
         turnId,
         actor: creatorOf(session, release.agentId),
       };

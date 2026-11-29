@@ -27,7 +27,7 @@ export function AccessTab({
         onOutcome={outcomeAt("workspaceMcp")}
       />
       <AgentSkills
-        agentId={detail.agent.id}
+        detail={detail}
         result={<PlacedOutcome placed={placed} at="skills" />}
         onOutcome={outcomeAt("skills")}
       />

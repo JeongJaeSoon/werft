@@ -6,6 +6,7 @@ import type {
   ConversationTurnId,
   PendingQuestion,
   PushRequestOrigin,
+  SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
   UserLocale,
@@ -142,6 +143,13 @@ export type SurfaceOutboxBody = {
    * AI line; absent when no linked person asked.
    */
   requested_by?: string;
+  /**
+   * On the thread line of stopped work, written with the row and moved by
+   * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
+   * for, and the session's last turn then.
+   */
+  held_from_ts?: string;
+  held_turns?: number;
 };
 
 export type SurfaceOutboxEntry = {
@@ -298,6 +306,12 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * Null or absent otherwise.
    */
   budgetRefusal?: { owner: BudgetOwnerKind; first: boolean } | null;
+  /**
+   * Which of the session's own limits refused a call of the turn, as
+   * recordSessionLimitRefusal kept it on the turn; null or absent when none
+   * did, or the turn completed.
+   */
+  sessionLimit?: SessionRefusedLimit | null;
   /**
    * The final attempt's top-level assistant and tool_use event payloads,
    * in order; empty unless the turn completed.

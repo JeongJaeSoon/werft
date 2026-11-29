@@ -7,6 +7,7 @@ import type {
   CallerLimitGate,
 } from "../access-control/ports/agent-caller-limits-store.ts";
 import { testCatalog } from "../testing/catalog-fakes.ts";
+import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
   AcceptSessionInput,
   AcceptSessionResult,
@@ -14,6 +15,16 @@ import type {
   AppendMessageResult,
 } from "./ports/session-unit-of-work.ts";
 import { createSessionService } from "./session-service.ts";
+
+// A stand-in for the words the API and Slack processes are put together with.
+const SLACK_WORDS: Record<OriginRefusal, string> = {
+  source_deleted: "This session holds a deleted Slack message",
+  session_source_deleted:
+    "A Slack message this session drew on was deleted; it takes no messages and cannot be resumed, only closed",
+  emergency_stopped:
+    "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again",
+};
+const slackWords: OriginWording = (refusal) => SLACK_WORDS[refusal];
 
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
@@ -25,11 +36,13 @@ function setup(options: {
   gate?: CallerLimitDimension | null;
   accept?: AcceptSessionResult;
   append?: AppendMessageResult;
+  plainWords?: true;
 }) {
   const asked: Parameters<CallerLimitGate["startRefusal"]>[0][] = [];
   const accepted: AcceptSessionInput[] = [];
   const appended: AppendMessageInput[] = [];
   const service = createSessionService({
+    ...(options.plainWords ? {} : { originWording: slackWords }),
     authorization: {
       async authorize() {
         return {
@@ -234,4 +247,146 @@ describe("a write whose turn would carry a source deleted in Slack", () => {
     const error = await failure(service.createSession(actor, start as never));
     expect(error.code).toBe("SOURCE_DELETED");
   });
+});
+
+// What the session write is handed for a request, whatever came with it from
+// Slack: a build that hands the same key and hash is answered for a request
+// another build accepted.
+describe("the key and the hash a write is handed", () => {
+  const START_HASH =
+    "a96d187f6600d9bacee43c10c1ef86874d41908664d5a1723f99f9ad5297428b";
+  const INPUT_HASH =
+    "298ce8c8d668893d017d18d99d1e9fd135af56f0fdc5e87977649f4655b5aa85";
+  const slack = {
+    slackMessage: {
+      team_id: "T0ABC",
+      channel_id: "C0ABC",
+      ts: "1792800000.000100",
+      thread_ts: null,
+      permalink: null,
+    },
+    slackInput: {
+      topicId: "019a0000-0000-7000-8000-0000000000d1",
+      engagement: "mention",
+    },
+  };
+
+  test("a start: the caller's key and the hash of the request's body alone, with or without its Slack message", async () => {
+    const { service, accepted } = setup({});
+    await service.createSession(actor, start as never);
+    await service.createSession(actor, {
+      ...start,
+      ...slack,
+      parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
+    } as never);
+    expect(
+      accepted.map((input) => [input.idempotencyKey, input.payloadHash]),
+    ).toEqual([
+      ["key-1", START_HASH],
+      ["key-1", START_HASH],
+    ]);
+    expect(accepted[1]).toMatchObject({
+      channel: "slack",
+      ...slack,
+      parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
+    });
+  });
+
+  test("an input: the same, with or without its Slack message and the conversation turn that hands it on", async () => {
+    const { service, appended } = setup({});
+    const input = {
+      idempotencyKey: "key-2",
+      body: { message: "more", mode: "enqueue" },
+    };
+    const handed = {
+      conversationTurnId: "019a0000-0000-7000-8000-0000000000e1",
+      carriedSources: { direct: [], inherited: [] },
+    };
+    await service.appendMessage(actor, SESSION, input as never);
+    await service.appendMessage(actor, SESSION, {
+      ...input,
+      ...slack,
+      ...handed,
+    } as never);
+    expect(
+      appended.map((sent) => [sent.idempotencyKey, sent.payloadHash]),
+    ).toEqual([
+      ["key-2", INPUT_HASH],
+      ["key-2", INPUT_HASH],
+    ]);
+    expect(appended[1]).toMatchObject({
+      channel: "slack",
+      ...slack,
+      ...handed,
+    });
+  });
+});
+
+describe("a write Slack's side of the acceptance refuses, in the words the API gives", () => {
+  const STOPPED =
+    "An admin emergency-stopped this agent in the session's Slack channel; it takes no input and cannot be resumed until the channel is turned on again";
+
+  test("a start and an input in a channel under an emergency stop are refused FORBIDDEN", async () => {
+    const started = await failure(
+      setup({ accept: { outcome: "emergency_stopped" } }).service.createSession(
+        actor,
+        start as never,
+      ),
+    );
+    expect([started.code, started.message]).toEqual(["FORBIDDEN", STOPPED]);
+    const sent = await failure(
+      setup({ append: { outcome: "emergency_stopped" } }).service.appendMessage(
+        actor,
+        SESSION,
+        { idempotencyKey: "key-4", body: { message: "more" } } as never,
+      ),
+    );
+    expect([sent.code, sent.message]).toEqual(["FORBIDDEN", STOPPED]);
+  });
+
+  test("a start from a deleted Slack message says which", async () => {
+    const error = await failure(
+      setup({ accept: { outcome: "source_deleted" } }).service.createSession(
+        actor,
+        start as never,
+      ),
+    );
+    expect(error.message).toBe("This session holds a deleted Slack message");
+  });
+
+  test("given no surface's words, the refusals name no surface", async () => {
+    const said = await Promise.all(
+      (["emergency_stopped", "source_deleted"] as const).map(
+        async (outcome) =>
+          (
+            await failure(
+              setup({
+                accept: { outcome },
+                plainWords: true,
+              }).service.createSession(actor, start as never),
+            )
+          ).message,
+      ),
+    );
+    expect(said).toEqual([
+      "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
+      "This session holds a deleted message",
+    ]);
+  });
+
+  test.each(["conversation", "agent"] as const)(
+    "a task past the open tasks of its %s is refused FORBIDDEN with that reason",
+    async (scope) => {
+      const error = await failure(
+        setup({
+          accept: { outcome: "task_limit", scope },
+        }).service.createSession(actor, start as never),
+      );
+      expect(error.code).toBe("FORBIDDEN");
+      expect(error.message).toBe(
+        `The ${scope} already has its most open tasks`,
+      );
+      expect(error.details).toEqual({ reason_code: `task_limit_${scope}` });
+    },
+  );
 });

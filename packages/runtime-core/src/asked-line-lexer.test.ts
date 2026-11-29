@@ -82,8 +82,12 @@ const STOPS: [string, string, string][] = [
   ["a function definition", "f() { ls; }", "a ( inside a word"],
   ["an array", "a=(x y)", "a ( inside a word"],
   ["a localized quote", 'echo $"x"', 'a $" quote'],
-  ["an escape out of ASCII", "echo $'\\xff'", "an escape in $' '"],
-  ["an unknown escape", "echo $'\\q'", "an escape in $' '"],
+  [
+    "an escape bash and zsh read apart",
+    "echo $'\\x{64}'",
+    "an escape the line does not read",
+  ],
+  ["an unknown escape", "echo $'\\q'", "an escape the line does not read"],
   [
     "a command in a parameter expansion",
     "echo ${ ls; }",
@@ -183,5 +187,27 @@ describe("what a command carries", () => {
   test("a piped command knows it is fed", () => {
     const commands = wideLex("echo a | cat").commands;
     expect(commands.map((command) => command.piped)).toEqual([false, true]);
+  });
+
+  test("&> is a redirect, or as sh reads it the end of a command", () => {
+    const words = (line: string, sh: boolean) =>
+      wideLex(line, 0, false, sh).commands.map((command) =>
+        command.words.map((word) => word.text),
+      );
+    expect(words("ls &>f sudo ls", false)).toEqual([["ls", "sudo", "ls"]]);
+    expect(words("ls &>f sudo ls", true)).toEqual([["ls"], ["sudo", "ls"]]);
+    expect(words("echo $(ls &>>f run0 ls)", true)).toEqual([
+      ["ls"],
+      ["run0", "ls"],
+      ["echo", "$()"],
+    ]);
+  });
+
+  test("a $' ' is read where bash and zsh read it alike", () => {
+    const text = (line: string) => wideLex(line).commands[0]?.words[1]?.text;
+    expect(text("echo $'a\\tb\\x41\\101\\u2713'")).toBe("a\tbAA✓");
+    expect(wideLex("echo $'\\cA'").unsure).toBe(
+      "an escape the line does not read",
+    );
   });
 });

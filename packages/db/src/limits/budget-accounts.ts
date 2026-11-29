@@ -12,7 +12,7 @@ import {
   type BudgetSettleResult,
   personLimitOf,
 } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -219,9 +219,10 @@ async function replayOf(
  * the account row: a caller may hold advisory locks of its own before it,
  * but no row lock an account's holder could be waiting on.
  *
- * `admitsUnknownPrice` is asked once the limit admits the reserve, with the
- * account's row (null: none) locked, so two reserves of one account are
- * judged by it one after the other too; false refuses it with nothing held.
+ * `admitsUnknownPrice` is asked whatever the limit says, with the account's
+ * row (null: none) locked, so two reserves of one account are judged by it
+ * one after the other too; false refuses it with nothing held. Asked past a
+ * refusal of the limit, it decides nothing but the refusal's `alsoBy`.
  */
 export async function reserveBudgetIn(
   tx: Database,
@@ -257,11 +258,14 @@ export async function reserveBudgetIn(
     reserve: { costUsd, tokens },
   });
   const accountId = account?.id ?? null;
-  if (!admitted) return { outcome: "refused", accountId };
-  if (
-    admitsUnknownPrice !== undefined &&
-    !(await admitsUnknownPrice(accountId))
-  ) {
+  const unknownPriceAdmits =
+    admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
+  if (!admitted) {
+    return unknownPriceAdmits
+      ? { outcome: "refused", accountId }
+      : { outcome: "refused", accountId, alsoBy: "unknown_price_tokens" };
+  }
+  if (!unknownPriceAdmits) {
     return { outcome: "refused", accountId, by: "unknown_price_tokens" };
   }
   const inserted = await tx
@@ -371,6 +375,25 @@ export async function releaseBudgetIn(
       .where(eq(budgetAccounts.id, row.accountId));
   }
   return "released";
+}
+
+/**
+ * The late report a resolved call's adjustment keeps, for a read elsewhere
+ * that counts what its calls cost: joined by the call's id, one row at most
+ * (the adjustment is keyed by the call). `join` follows the read's FROM;
+ * `costUsd` is what the report cost, the resolve's charge and the
+ * adjustment together, and null with no report.
+ */
+export function lateReportJoin(callId: SQL): {
+  join: SQL;
+  costUsd: SQL;
+  reported: SQL;
+} {
+  return {
+    join: sql`LEFT JOIN ${budgetAdjustments} AS late_report ON late_report.call_id = ${callId}::text`,
+    costUsd: sql`late_report.reported_cost_usd`,
+    reported: sql`late_report.call_id IS NOT NULL`,
+  };
 }
 
 /**

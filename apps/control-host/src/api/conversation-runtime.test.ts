@@ -299,13 +299,18 @@ describe("an operator's conversation turn", () => {
     });
   });
 
-  test("in a DM is not given spawn_task, as the server refuses it there", async () => {
+  test("in a DM is given spawn_task, as in a channel", async () => {
     const h = operatorHarness({ realTime: true, decided: true, place: "dm" });
     expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
     const running = h.operator.run(h.request);
     const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });
     if (turn === null) throw new Error("the turn was not queued");
-    expect(turn.decision_tools).toEqual(["reply", "route_to_task", "no_reply"]);
+    expect(turn.decision_tools).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+    ]);
     await h.turns.turnResult({
       runtimeId,
       turnId: turn.turn_id,

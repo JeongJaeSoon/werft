@@ -1244,6 +1244,41 @@ describe("a new connection's network", () => {
     }
   });
 
+  test("hosts that cannot be told say why, where the database is what could not tell them; the reason code is the same", async () => {
+    for (const [cause, said] of [
+      [undefined, "could not be told just now; nothing"],
+      [
+        "database_function_refused",
+        "cannot be told: the database function that reads the database server's addresses was refused, as its owner may not read server files or this role may not run it; nothing",
+      ],
+      [
+        "database_addresses_unreadable",
+        "cannot be told: the database server's addresses could not be read; nothing",
+      ],
+    ] as const) {
+      const { settings, writes } = service(
+        judging({
+          problem: "installation_hosts_unavailable",
+          ...(cause === undefined ? {} : { cause }),
+        }),
+      );
+      const failed = await refusal(
+        settings.createConnection(caller("owner"), {
+          ...INSIDE,
+          acknowledge_private: true,
+        }),
+      );
+      expect(failed.code).toBe("BACKEND_UNAVAILABLE");
+      expect(failed.details).toEqual({
+        reason_code: "installation_hosts_unavailable",
+      });
+      expect(failed.message).toContain(
+        `.endpoint: this installation's own addresses ${said} was saved, try again`,
+      );
+      expect(writes).toEqual([]);
+    }
+  });
+
   test("a private connection's model list is asked under the private rules, not the operator's list", async () => {
     const key = "sk-ant-example-0001";
     const resolved = (network?: "public" | "private") => ({

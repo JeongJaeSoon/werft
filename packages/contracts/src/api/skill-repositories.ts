@@ -7,14 +7,17 @@ import {
 } from "../shared/index.ts";
 import {
   githubRepositoryIdSchema,
+  SKILL_CHECK_OUTCOME_VALUES,
   skillGitRefSchema,
   skillIssueSchema,
   skillNameSchema,
+  skillVersionIdSchema,
 } from "./skills.ts";
 
 // Skill repositories: a workspace registers a public GitHub repository, and
 // registering is the approval. Every `SKILL.md` directory in it is listed,
-// each switched off; nothing in this file turns one on.
+// each switched off. A manager switches a skill on; its content then passes
+// the automatic gate before it is stored, and no person approves a version.
 
 export const SKILL_REPOSITORY_ACCESS_VALUES = [
   // A public repository, read with an installation of the workspace's App.
@@ -27,6 +30,10 @@ export const SKILL_REPOSITORY_TRIGGER_VALUES = [
   "register",
   "manual",
   "ref",
+  // The daily pass.
+  "daily",
+  // A skill's switch turned on, by a person: that skill is checked.
+  "enable",
 ] as const;
 export type SkillRepositoryTriggerKind =
   (typeof SKILL_REPOSITORY_TRIGGER_VALUES)[number];
@@ -39,6 +46,9 @@ export const SKILL_REPOSITORY_SYNC_RESULT_VALUES = [
   "source_missing",
   // The tree is past what a listing reads; `issues` says which limit.
   "rejected",
+  // Another account owns the repository than when it was registered. Nothing
+  // of it is read until it is removed and registered again.
+  "owner_changed",
 ] as const;
 export type SkillRepositorySyncResult =
   (typeof SKILL_REPOSITORY_SYNC_RESULT_VALUES)[number];
@@ -50,9 +60,41 @@ export const SKILL_REPOSITORY_SKILL_STATUS_VALUES = [
   "unavailable",
   // Another skill of the workspace holds its name.
   "conflict",
+  // Switched on, and not checked yet.
+  "checking",
+  // Switched on with a current version: an agent can be given it.
+  "on",
+  // Switched on with no current version; `last_check` says why.
+  "failed",
 ] as const;
 export type SkillRepositorySkillStatus =
   (typeof SKILL_REPOSITORY_SKILL_STATUS_VALUES)[number];
+
+export const SKILL_REPOSITORY_CHECK_RESULT_VALUES = [
+  // The content passed the gate, or is a version that already had: it is the
+  // skill's current version.
+  "passed",
+  // The gate refused the content; `blocks` says by which rules. None of it
+  // is stored.
+  "blocked",
+  // The checker refused the tree; `issues` says why.
+  "rejected",
+  // The directory is gone at that commit.
+  "source_missing",
+  "github_unavailable",
+  // The gate or the secret scan gave no answer (busy, out of time, failed).
+  // That is never a pass: the next check runs them again.
+  "gate_unavailable",
+  // The content is a version a manager rejected or archived: it stays out.
+  "withheld",
+  // Another version of the skill was approved or rejected while the gate
+  // ran; the next check judges again.
+  "baseline_changed",
+  // Another skill of the workspace took the name first; the switch is off.
+  "name_conflict",
+] as const;
+export type SkillRepositoryCheckResult =
+  (typeof SKILL_REPOSITORY_CHECK_RESULT_VALUES)[number];
 
 /**
  * `https://github.com/<owner>/<name>`, with or without `.git` or a last
@@ -85,16 +127,75 @@ export type PutSkillRepositoryRefRequest = z.infer<
 >;
 
 export const skillRepositoryParamsSchema = z.object({ id: z.uuid() }).strict();
+export const skillRepositorySkillParamsSchema = z
+  .object({ id: z.uuid(), skill_id: z.uuid() })
+  .strict();
+
+export const putSkillRepositorySkillSwitchRequestSchema = z
+  .object({ enabled: z.boolean() })
+  .strict();
+export type PutSkillRepositorySkillSwitchRequest = z.infer<
+  typeof putSkillRepositorySkillSwitchRequestSchema
+>;
+
+const skillRepositoryTriggerSchema = z
+  .object({
+    kind: z.enum(SKILL_REPOSITORY_TRIGGER_VALUES),
+    user_id: userIdSchema.nullable(),
+  })
+  .strict();
+
+export const skillGateFindingSchema = z
+  .object({
+    rule: z.string().meta({
+      description:
+        "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more.",
+    }),
+    paths: z.array(z.string()).meta({
+      description: "Up to 20 stored-tree paths the rule matched.",
+    }),
+    samples: z.array(z.string()).meta({
+      description:
+        "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret.",
+    }),
+  })
+  .strict();
+export type SkillGateFindingView = z.infer<typeof skillGateFindingSchema>;
+
+export const skillRepositorySkillCheckSchema = z
+  .object({
+    at: timestampSchema,
+    trigger: skillRepositoryTriggerSchema,
+    commit: z.string().nullable().meta({
+      description: "The commit the content was read at; null when none was.",
+    }),
+    result: z.enum(SKILL_REPOSITORY_CHECK_RESULT_VALUES),
+    version_id: skillVersionIdSchema.nullable().meta({
+      description:
+        "The version the content is, when it is one (`passed`, `withheld`); null otherwise.",
+    }),
+    issues: z.array(skillIssueSchema).meta({
+      description: "Why the checker refused the tree; empty unless `rejected`.",
+    }),
+    blocks: z.array(skillGateFindingSchema).meta({
+      description:
+        "The rules that refused the content; empty unless `blocked`.",
+    }),
+    warnings: z.array(skillGateFindingSchema).meta({
+      description:
+        "What the gate found and let through, in what changed since the approved version before it.",
+    }),
+    notices: z.array(skillGateFindingSchema),
+  })
+  .strict();
+export type SkillRepositorySkillCheckView = z.infer<
+  typeof skillRepositorySkillCheckSchema
+>;
 
 export const skillRepositorySyncSchema = z
   .object({
     at: timestampSchema,
-    trigger: z
-      .object({
-        kind: z.enum(SKILL_REPOSITORY_TRIGGER_VALUES),
-        user_id: userIdSchema.nullable(),
-      })
-      .strict(),
+    trigger: skillRepositoryTriggerSchema,
     commit: z.string().nullable().meta({
       description: "The commit the ref named; null when it was not resolved.",
     }),
@@ -104,6 +205,43 @@ export const skillRepositorySyncSchema = z
     }),
   })
   .strict();
+
+/** One version a notice spans from or to. */
+const skillRepositoryNoticePointSchema = z
+  .object({
+    version_id: skillVersionIdSchema,
+    version: z.number().int().positive(),
+    commit: z.string().nullable().meta({
+      description: "The commit the version was read at.",
+    }),
+  })
+  .strict();
+
+export const skillRepositoryNoticeSchema = z
+  .object({
+    at: timestampSchema.meta({
+      description: "When the last version it spans became the current one.",
+    }),
+    from: skillRepositoryNoticePointSchema.meta({
+      description:
+        "The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`.",
+    }),
+    to: skillRepositoryNoticePointSchema,
+    findings: z.array(skillGateFindingSchema).meta({
+      description:
+        "What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more.",
+    }),
+    compare_url: z.string().nullable().meta({
+      description:
+        "GitHub's comparison of the two commits; null when either is unknown or they are the same.",
+    }),
+    acknowledged_at: timestampSchema.nullable(),
+    acknowledged_by: userIdSchema.nullable(),
+  })
+  .strict();
+export type SkillRepositoryNoticeView = z.infer<
+  typeof skillRepositoryNoticeSchema
+>;
 
 export const skillRepositorySchema = z
   .object({
@@ -135,6 +273,10 @@ export const skillRepositorySchema = z
     skill_count: z.number().int().nonnegative().meta({
       description: "Skill directories the last listing found.",
     }),
+    attention_count: z.number().int().nonnegative().meta({
+      description:
+        "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not.",
+    }),
     created_by: userIdSchema,
     created_at: timestampSchema,
     removed_by: userIdSchema.nullable(),
@@ -158,7 +300,7 @@ export const skillRepositorySkillSchema = z
     status: z.enum(SKILL_REPOSITORY_SKILL_STATUS_VALUES),
     issues: z.array(skillIssueSchema).meta({
       description:
-        "What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; empty unless `unavailable`.",
+        "What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on.",
     }),
     name_owner: z.enum(["upload", "github"]).nullable().meta({
       description:
@@ -171,7 +313,22 @@ export const skillRepositorySkillSchema = z
     present: z.boolean().meta({
       description: "False once the directory is gone from the repository.",
     }),
-    enabled: z.boolean(),
+    enabled: z.boolean().meta({
+      description:
+        "The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given.",
+    }),
+    current_version_id: skillVersionIdSchema.nullable().meta({
+      description:
+        "The skill's current version; null while it has none, and for a directory that holds no skill of the workspace.",
+    }),
+    notice: skillRepositoryNoticeSchema.nullable().meta({
+      description:
+        "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was.",
+    }),
+    last_check: skillRepositorySkillCheckSchema.nullable().meta({
+      description:
+        "The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays.",
+    }),
     tree_sha: z.string(),
     file_count: z.number().int().nonnegative(),
     size_bytes: z.number().int().nonnegative(),
@@ -227,9 +384,9 @@ export type RemoveSkillRepositoryResponse = z.infer<
 
 export const checkSkillRepositoryResponseSchema = skillRepositoryDetailSchema
   .extend({
-    outcome: z.enum(["checked", "queued"]).meta({
+    outcome: z.enum(SKILL_CHECK_OUTCOME_VALUES).meta({
       description:
-        "`queued`: a listing of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing.",
+        "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything.",
     }),
   })
   .strict();
@@ -242,12 +399,81 @@ export const putSkillRepositoryRefResponseSchema = skillRepositoryDetailSchema
     receipt_id: receiptIdSchema.nullable().meta({
       description: "Null when the repository already followed that ref.",
     }),
-    check: z.enum(["checked", "queued"]).nullable().meta({
+    check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
       description:
-        "The listing this call ran at the new ref; null when the ref did not change.",
+        "The check this call ran at the new ref; null when the ref did not change.",
     }),
   })
   .strict();
 export type PutSkillRepositoryRefResponse = z.infer<
   typeof putSkillRepositoryRefResponseSchema
 >;
+
+export const putSkillRepositorySkillSwitchResponseSchema =
+  skillRepositoryDetailSchema
+    .extend({
+      receipt_id: receiptIdSchema.nullable().meta({
+        description: "Null when the switch already was in that state.",
+      }),
+      check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
+        description:
+          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing.",
+      }),
+    })
+    .strict();
+export type PutSkillRepositorySkillSwitchResponse = z.infer<
+  typeof putSkillRepositorySkillSwitchResponseSchema
+>;
+export const acknowledgeSkillRepositoryNoticeRequestSchema = z
+  .object({
+    version_id: skillVersionIdSchema.meta({
+      description:
+        "The notice's `to.version_id` as it was read: a notice that has since moved on to a later version is not acknowledged.",
+    }),
+  })
+  .strict();
+export type AcknowledgeSkillRepositoryNoticeRequest = z.infer<
+  typeof acknowledgeSkillRepositoryNoticeRequestSchema
+>;
+
+export const acknowledgeSkillRepositoryNoticeResponseSchema =
+  skillRepositoryDetailSchema
+    .extend({
+      receipt_id: receiptIdSchema.nullable().meta({
+        description: "Null when the notice already was acknowledged.",
+      }),
+    })
+    .strict();
+export type AcknowledgeSkillRepositoryNoticeResponse = z.infer<
+  typeof acknowledgeSkillRepositoryNoticeResponseSchema
+>;
+
+const skillRepositoryUseSchema = {
+  agents: z.number().int().nonnegative().meta({
+    description:
+      "Agents not archived with the skill attached as `required` or `optional`; `forbidden` uses nothing.",
+  }),
+  sessions: z.number().int().nonnegative().meta({
+    description:
+      "Sessions not ended (`failed`, `stopped`) that started with a version of the skill. They keep that version to their end, whatever happens to the repository.",
+  }),
+};
+
+export const skillRepositoryUsageSchema = z
+  .object({
+    ...skillRepositoryUseSchema,
+    skills: z
+      .array(
+        z.object({ skill_id: z.uuid(), ...skillRepositoryUseSchema }).strict(),
+      )
+      .meta({
+        description:
+          "Every listed directory, by path. The totals above count an agent or a session once, however many of the repository's skills it has.",
+      }),
+  })
+  .strict()
+  .meta({
+    description:
+      "Who uses the repository's skills now: what removing it, or switching a skill off, takes from them.",
+  });
+export type SkillRepositoryUsage = z.infer<typeof skillRepositoryUsageSchema>;

@@ -23,14 +23,17 @@ import {
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
+import { installationHostsUnknown } from "../../ports/installation-hosts.ts";
 import { hashToken } from "../../token-hash.ts";
 import type {
   ManagerCheck,
   WorkspaceMcpCredential,
+  WorkspaceMcpNetwork,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpRefreshDecision,
   WorkspaceMcpRefreshInput,
   WorkspaceMcpRevocation,
+  WorkspaceMcpServerNetwork,
   WorkspaceMcpServerRecord,
   WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
@@ -67,18 +70,30 @@ export type WorkspaceMcpServiceDeps = {
   remote: WorkspaceMcpRemoteDeps;
   /**
    * Why a server URL may not be registered before anything is resolved
-   * (https unless the host is on the operator's private list, an https host
-   * named rather than an address), or null when it may.
+   * (a scheme other than http or https, an https host named rather than an
+   * address), or null when it may.
    */
   serverUrlProblem: (url: string) => string | null;
   /**
-   * Resolves the server's name and judges every address: public, or private
-   * for a host on the operator's private list. A bearer server is checked
-   * with it before it is stored; discovery checks an OAuth one on its own.
+   * Resolves the server's name and judges every address with the one
+   * judgment a model connection's endpoint has too: public, private, or a
+   * problem. Asked before anything is sent to a URL being discovered or
+   * registered.
    */
-  serverAddressProblem: (
-    url: string,
-  ) => Promise<"address_not_allowed" | "unreachable" | null>;
+  serverNetwork: (url: string) => Promise<WorkspaceMcpServerNetwork>;
+  /**
+   * What control-host reaches a server registered as private with, for
+   * requests to that server's own origin only: plain http allowed, every
+   * address private and none the installation's own. Absent, a private
+   * server is reached under `remote`, which refuses it unless the
+   * operator's private list names it.
+   */
+  privateRemote?: WorkspaceMcpRemoteDeps;
+  /**
+   * The same for a server registered as public: https, every address
+   * public, whatever the operator's lists name. Absent, `remote`.
+   */
+  publicRemote?: WorkspaceMcpRemoteDeps;
   /** The console callback for a server; null when the console origin is unset. */
   redirectUriFor: (serverId: string) => string | null;
   now?: () => Date;
@@ -247,22 +262,84 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     }
   }
 
-  async function checkAddress(url: string): Promise<void> {
-    const problem = await deps.serverAddressProblem(url);
-    if (problem === "unreachable") {
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        "The server's name did not resolve",
-        undefined,
-        { reason_code: "mcp_unreachable" },
-      );
-    }
-    if (problem !== null) {
+  /**
+   * What the URL resolves to, before anything is sent to it. A private one
+   * only once the manager acknowledged it; plain http only for a private one.
+   */
+  async function judgedNetwork(
+    url: string,
+    acknowledged: boolean,
+  ): Promise<WorkspaceMcpNetwork> {
+    const judged = await deps.serverNetwork(url);
+    if ("problem" in judged) {
+      if (judged.problem === "unreachable") {
+        throw new SessionServiceError(
+          "BACKEND_UNAVAILABLE",
+          "The server's name did not resolve",
+          undefined,
+          { reason_code: "mcp_unreachable" },
+        );
+      }
+      if (judged.problem === "installation_hosts_unavailable") {
+        const unknown = installationHostsUnknown(judged.cause);
+        throw new SessionServiceError(
+          "BACKEND_UNAVAILABLE",
+          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved, try again`,
+          undefined,
+          { reason_code: judged.problem },
+        );
+      }
       throw refused(
         "address_not_allowed",
         "The server resolves to an address this server may not call",
       );
     }
+    if (judged.network === "private") {
+      if (!acknowledged) {
+        throw refused(
+          "private_address_unacknowledged",
+          "The server is on the internal network. Werft sends it the agents' MCP requests and the credential stored for it; send acknowledge_private: true once you have checked it is an MCP server you run",
+        );
+      }
+      return "private";
+    }
+    if (new URL(url).protocol !== "https:") {
+      throw refused(
+        "url_insecure",
+        "Plain http is only for a server on the internal network",
+      );
+    }
+    return "public";
+  }
+
+  /**
+   * What a server's requests go out with: its own origin under the policy
+   * of the network it was registered on. Every other URL a public server
+   * names (metadata, an authorization server elsewhere) is held to the
+   * public policy too, since only newly registered servers are public; a
+   * private one's, as one carried from the operator's list may hold, and
+   * a server from before the network column stay under `remote`.
+   */
+  function remoteFor(server: {
+    url: string;
+    network: WorkspaceMcpNetwork | null;
+  }): WorkspaceMcpRemoteDeps {
+    const own =
+      server.network === "private"
+        ? deps.privateRemote
+        : server.network === "public"
+          ? deps.publicRemote
+          : undefined;
+    if (own === undefined) return remote;
+    const elsewhere =
+      server.network === "public" ? (deps.publicRemote ?? remote) : remote;
+    const origin = new URL(server.url).origin;
+    const at = (url: string) =>
+      URL.canParse(url) && new URL(url).origin === origin ? own : elsewhere;
+    return {
+      http: (request) => at(request.url).http(request),
+      allowsUrl: (url) => at(url).allowsUrl(url),
+    };
   }
 
   function oauthOf(record: WorkspaceMcpServerRecord): WorkspaceMcpOAuthPin {
@@ -289,12 +366,13 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   /** Best effort, after the commit that took the token out. */
   async function revoke(
     revocation: WorkspaceMcpRevocation | null,
+    server: { url: string; network: WorkspaceMcpNetwork | null } | null,
   ): Promise<boolean | null> {
     if (revocation === null || revocation.oauth.revocationEndpoint === null)
       return null;
     const client = revocation.oauth.client;
     if (client === null) return null;
-    return revokeToken(remote, {
+    return revokeToken(server === null ? remote : remoteFor(server), {
       pin: revocation.oauth,
       client,
       clientSecret: revocation.clientSecret,
@@ -330,7 +408,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         return { kind: "keep" };
       }
       try {
-        const tokens = await refreshTokens(remote, {
+        const tokens = await refreshTokens(remoteFor(input.server), {
           pin: input.oauth,
           client: input.oauth.client,
           clientSecret: input.clientSecret,
@@ -406,7 +484,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     if (credential === null) return record;
     const token = tokenOf(credential);
     try {
-      const { tools, skipped } = await listTools(remote, {
+      const { tools, skipped } = await listTools(remoteFor(record), {
         url: record.url,
         serverName: record.name,
         token,
@@ -442,10 +520,16 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     async discover(
       caller: Caller,
       url: string,
+      acknowledgePrivate = false,
     ): Promise<DiscoverWorkspaceMcpServerResponse> {
       await manager(caller);
       checkUrl(url);
-      const found = await remoteCall(() => discover(remote, url));
+      // Discovery sends the server a request, so it is judged as
+      // registration is.
+      const network = await judgedNetwork(url, acknowledgePrivate);
+      const found = await remoteCall(() =>
+        discover(remoteFor({ url, network }), url),
+      );
       return {
         url: found.url,
         oauth:
@@ -474,13 +558,16 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
       }
       checkUrl(body.url);
-      // Nothing calls a bearer or credential-free server before it is
-      // stored; an OAuth one's discovery below resolves and judges it on its
-      // own.
-      if (body.auth_kind !== "oauth") await checkAddress(body.url);
+      // Before anything is sent to it, whatever it signs in with.
+      const network = await judgedNetwork(
+        body.url,
+        body.acknowledge_private === true,
+      );
       let oauth: WorkspaceMcpOAuthPin | null = null;
       if (body.auth_kind === "oauth") {
-        const found = await remoteCall(() => discover(remote, body.url));
+        const found = await remoteCall(() =>
+          discover(remoteFor({ url: body.url, network }), body.url),
+        );
         if (found.oauth === null) {
           throw refused(
             "oauth_unavailable",
@@ -505,6 +592,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         authKind: body.auth_kind,
         oauth,
         bearerToken: body.auth_kind === "bearer" ? body.token : null,
+        network,
         max: WORKSPACE_MCP_SERVERS_MAX,
       });
       switch (result.outcome) {
@@ -536,13 +624,15 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
     ): Promise<DeleteWorkspaceMcpServerResponse> {
       const check = await manager(caller);
+      // Read first: once deleted, the URL its token is revoked at is gone.
+      const server = await store.get(caller.ownerId, serverId);
       const result = await store.delete({
         ...check,
         workspaceId: caller.ownerId,
         serverId,
       });
       if (result.outcome !== "deleted") throw notDone(result.outcome);
-      await revoke(result.revocation);
+      await revoke(result.revocation, server);
       return { id: serverId };
     },
 
@@ -603,7 +693,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
     ): Promise<StartWorkspaceMcpOAuthResponse> {
       const check = await manager(caller);
-      const pin = oauthOf(await existing(caller, serverId));
+      const server = await existing(caller, serverId);
+      const pin = oauthOf(server);
       const callback = redirectUri(serverId);
       let client = pin.client;
       let registered: {
@@ -618,7 +709,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           );
         }
         registered = await remoteCall(() =>
-          registerClient(remote, pin, callback),
+          registerClient(remoteFor(server), pin, callback),
         );
         client = registered.client;
       }
@@ -665,6 +756,9 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
       const flow = await store.readFlow(caller.ownerId, serverId);
       if (flow === null) throw flowGone();
+      const server = await store.get(caller.ownerId, serverId);
+      if (server === null) throw flowGone();
+      const serverRemote = remoteFor(server);
       const sent = hashToken(body.state);
       if (
         sent.length !== flow.stateSha256.length ||
@@ -701,7 +795,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       const client = oauth.client;
       if (client === null) throw flowGone();
       const tokens = await remoteCall(() =>
-        exchangeCode(remote, {
+        exchangeCode(serverRemote, {
           pin: oauth,
           client,
           clientSecret: flow.clientSecret,
@@ -712,7 +806,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         }),
       );
       const revokeReceived = () =>
-        revokeToken(remote, {
+        revokeToken(serverRemote, {
           pin: oauth,
           client,
           clientSecret: flow.clientSecret,
@@ -763,7 +857,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       if (result.outcome !== "disconnected") throw notDone(result.outcome);
       return {
         server: view(result.record),
-        revoked: await revoke(result.revocation),
+        revoked: await revoke(result.revocation, result.record),
       };
     },
 
@@ -784,7 +878,11 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       }
       const token = tokenOf(credential);
       const { tools, skipped } = await remoteCall(() =>
-        listTools(remote, { url: record.url, serverName: record.name, token }),
+        listTools(remoteFor(record), {
+          url: record.url,
+          serverName: record.name,
+          token,
+        }),
       );
       const saved = await store.saveTools({
         ...check,

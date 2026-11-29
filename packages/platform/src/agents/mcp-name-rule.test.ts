@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mcpToolOfServer } from "@werft-ai/contracts";
-import { mcpToolDenied } from "../catalog/index.ts";
-import { effectiveMcp } from "../sessions/mcp-settings.ts";
+import { mcpToolDenied, visibleMcpTools } from "../catalog/index.ts";
 
 // What a save that adds `name` to the server `docs` takes: a whole tool of
 // the server that the release's deny does not block.
@@ -19,11 +18,7 @@ const BLOCKABLE = new Set([
 const blockable = (name: string) => BLOCKABLE.has(name);
 
 const runs = (name: string, deny: string[]) =>
-  effectiveMcp({
-    start: null,
-    row: null,
-    release: { server: "docs", tools: [name], deny },
-  }).tools.includes(name);
+  visibleMcpTools("docs", [name], deny).includes(name);
 
 const NAMES = [
   "mcp__docs__read",

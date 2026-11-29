@@ -369,6 +369,9 @@ export function createMentionConversationTurns(deps: {
       message: request.message,
       slackSubject: request.slackSubject,
       ...(tried.retryOf === undefined ? {} : { retryOf: tried.retryOf }),
+      ...(tried.retryOf === undefined && request.carried !== undefined
+        ? { carried: request.carried }
+        : {}),
       ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
       releaseId: release.id,
       connectionId: release.connection_id,

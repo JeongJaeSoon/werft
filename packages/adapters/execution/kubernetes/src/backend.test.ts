@@ -19,7 +19,6 @@ import { CODEX_SECCOMP_NODE_LABEL } from "./codex-seccomp.ts";
 import type { KubernetesBackendConfig } from "./config.ts";
 import {
   ANNOTATIONS,
-  legacyIsolationStampFor,
   podNameFor,
   selectorFor,
   workspaceClaimNameFor,
@@ -366,30 +365,20 @@ describe("worker limits pinned to the launch", () => {
     );
   }
 
-  test("a Pod a host from before the pin built is current when its stamp names the limits its worker got", async () => {
+  test("a Pod a host from before the pin built reads as stale, even with its worker's limits in its stamp", async () => {
     const api = new FakeKubernetes();
     const { intent } = intentFor();
-    // Its worker got 900 seconds, from the host that built it.
     await withLimits(api, limits).ensureExecution(intent);
     api.setPhase(NS, podName, "Running");
     const annotations = api.objects.get(`${NS}/pods/${podName}`)?.metadata
       .annotations as Record<string, string> | undefined;
     if (annotations === undefined) throw new Error("no pod");
-    const stampWith = (workerLimits: typeof limits) =>
-      legacyIsolationStampFor(
-        testConfig(NS, INSTALLATION),
-        TEST_PROXY_ADDRESS,
-        workerLimits,
-      );
-    // Whatever this host is configured with: the Pod's env speaks.
-    const host = withLimits(api, { ...limits, maxTurnSeconds: 1800 });
-
-    annotations[ANNOTATIONS.isolation] = stampWith(limits);
+    const host = withLimits(api, limits);
     expect((await host.inspect(intent)).stale).toBeUndefined();
-    annotations[ANNOTATIONS.isolation] = stampWith({
-      ...limits,
-      maxTurnSeconds: 1800,
-    });
+
+    // What a v0.3.0 host stamped this config's Pod with, its worker given
+    // `limits`.
+    annotations[ANNOTATIONS.isolation] = "2:83f1edc3b6cd4f37";
     expect((await host.inspect(intent)).stale).toBe(true);
   });
 

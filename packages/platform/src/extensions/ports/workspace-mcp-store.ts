@@ -1,6 +1,20 @@
 import type { Principal } from "../../access-control/index.ts";
+import type { InstallationHostsCause } from "../../ports/installation-hosts.ts";
 
 export type WorkspaceMcpAuthKind = "oauth" | "bearer" | "none";
+export type WorkspaceMcpNetwork = "public" | "private";
+/** What a server URL's name resolved to, judged as a model endpoint is. */
+export type WorkspaceMcpServerNetwork =
+  | { network: WorkspaceMcpNetwork }
+  | {
+      problem:
+        | "address_not_allowed"
+        | "unreachable"
+        /** A private URL, and the installation's own hosts are not known. */
+        | "installation_hosts_unavailable";
+      /** Why they are not known, where something says. */
+      cause?: InstallationHostsCause;
+    };
 export type WorkspaceMcpConnectionState = "none" | "active" | "needs_reauth";
 export type WorkspaceMcpReauthReason =
   | "invalid_grant"
@@ -59,6 +73,11 @@ export type WorkspaceMcpServerRecord = {
   /** A kind a later release stored reads as itself; nothing here sends with it. */
   authKind: WorkspaceMcpAuthKind | (string & {});
   oauth: WorkspaceMcpOAuthPin | null;
+  /**
+   * What the URL resolved to at registration; null on a row from before,
+   * which the egress proxy's own lists go on deciding.
+   */
+  network: WorkspaceMcpNetwork | null;
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
   toolsReadAt: Date | null;
@@ -144,6 +163,8 @@ export interface WorkspaceMcpStore {
       name: string;
       url: string;
       authKind: WorkspaceMcpAuthKind;
+      /** `private` only once the manager acknowledged it. */
+      network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
       bearerToken: string | null;
       /** Servers a workspace may hold. */
@@ -270,6 +291,18 @@ export interface WorkspaceMcpStore {
    * actor still manages the workspace and the connection is still that
    * one and active (`stale` otherwise).
    */
+  /** Every server with no network yet, in every workspace. */
+  unjudged(): Promise<
+    ReadonlyArray<{ workspaceId: string; serverId: string; url: string }>
+  >;
+  /**
+   * Marks a server with no network yet as `private`, with a system receipt
+   * (`by: "env_import"`); `unchanged` when it has one already, or is gone.
+   */
+  carryOperatorPrivate(
+    workspaceId: string,
+    serverId: string,
+  ): Promise<{ outcome: "carried" | "unchanged" }>;
   saveTools(
     input: ManagerCheck & {
       workspaceId: string;
