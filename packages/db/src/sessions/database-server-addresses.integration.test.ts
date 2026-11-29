@@ -106,6 +106,11 @@ integration("the database server's addresses, from a real server", () => {
         .query("SELECT pg_read_file('/proc/net/fib_trie', 0, 16)")
         .catch((thrown) => thrown);
       expect((own as { code?: string }).code).toBe("42501");
+      // missing_ok passes over a file that is not there, never a refusal.
+      const second = await pool
+        .query("SELECT pg_read_file('/proc/net/if_inet6', 0, 16, true)")
+        .catch((thrown) => thrown);
+      expect((second as { code?: string }).code).toBe("42501");
       expect(await databaseServerAddresses(db)).toContain("127.0.0.1");
     } finally {
       await pool.query("RESET ROLE");
@@ -123,6 +128,17 @@ integration("the database server's addresses, from a real server", () => {
         .query(`SELECT * FROM ${FUNCTION}()`)
         .catch((thrown) => thrown);
       expect((refused as { code?: string }).code).toBe("42501");
+    } finally {
+      await pool.query("ROLLBACK");
+    }
+    await pool.query("BEGIN");
+    try {
+      await pool.query(`ALTER FUNCTION ${FUNCTION}() OWNER TO ${owner}`);
+      // The second file alone: refused, not the null of a missing file.
+      const second = await pool
+        .query(`SELECT if_inet6 FROM ${FUNCTION}()`)
+        .catch((thrown) => thrown);
+      expect((second as { code?: string }).code).toBe("42501");
     } finally {
       await pool.query("ROLLBACK");
     }

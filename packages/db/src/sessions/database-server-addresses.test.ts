@@ -294,6 +294,38 @@ describe("the function the migrations make for it", () => {
     );
   });
 
+  test("the second file's missing_ok passes over a file that is not there, never a refusal: an owner that may not read server files is refused for it too", async () => {
+    const second =
+      "SELECT pg_read_file('/proc/net/if_inet6', 0, 16, true) AS text";
+    // PGlite has no /proc/net: as the migrating role the file is missing,
+    // which is null.
+    expect(
+      (await client.query<{ text: string | null }>(second)).rows[0]?.text,
+    ).toBeNull();
+    await client.exec("SET ROLE address_probe");
+    try {
+      const error = await client.query(second).catch((thrown) => thrown);
+      expect((error as { code?: string }).code).toBe("42501");
+    } finally {
+      await client.exec("RESET ROLE");
+    }
+    const owner = (
+      await client.query<{ owner: string }>(
+        `SELECT pg_get_userbyid(proowner) AS owner FROM pg_proc WHERE proname = '${FUNCTION}'`,
+      )
+    ).rows[0]?.owner;
+    await client.exec(`ALTER FUNCTION ${FUNCTION}() OWNER TO address_probe`);
+    try {
+      const error = await client
+        .query(`SELECT if_inet6 FROM ${FUNCTION}()`)
+        .catch((thrown) => thrown);
+      expect((error as { code?: string }).code).toBe("42501");
+      expect(await problemOf(db)).toBe("refused");
+    } finally {
+      await client.exec(`ALTER FUNCTION ${FUNCTION}() OWNER TO "${owner}"`);
+    }
+  });
+
   test("a server whose files cannot be read is unreadable, not an empty list", async () => {
     // PGlite has no /proc/net: the first file is missing.
     expect(await problemOf(db)).toBe("unreadable");
