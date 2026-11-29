@@ -20,7 +20,6 @@ const quoted: Record<UserLocale, (label: string) => string> = {
   ja: (label) => `「${label}」`,
 };
 const NAMED = {
-  budgetAccountUserAndUnknownPrice: ["limits.unknownTokens.label"],
   budgetAccountTeamAndUnknownPrice: ["limits.unknownTokens.label"],
   sessionLimitUnknownPrice: ["limits.unknownTokens.label"],
   sessionLimitSpend: ["limits.cost.label", "limits.tokens.label"],

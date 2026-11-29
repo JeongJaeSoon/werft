@@ -599,6 +599,38 @@ describe("a session's own limit refusing a call at its open", () => {
     ]);
   });
 
+  test("a failed turn's spend refusal is told; one of unknown outcome, or another attempt's, is not", async () => {
+    const who = await threaded();
+    const refuse = (turnId: string, attemptId = who.attemptId) =>
+      recordSessionLimitRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId,
+        turnId,
+        limit: "spend",
+      });
+    await who.run();
+    await refuse("1");
+    const gone = await who.run();
+    await refuse("2");
+    await who.run();
+    await refuse("3", `att-${crypto.randomUUID()}`);
+    await who.run();
+    // The execution went before the turn was finalized: raising a limit does
+    // not decide it.
+    await db
+      .update(turns)
+      .set({ status: "outcome_unknown", terminalReason: "execution_gone" })
+      .where(eq(turns.id, gone));
+    const told = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((turn) => turn.sessionId === who.sessionId);
+    expect(told.map((turn) => turn.sessionLimit ?? null)).toEqual([
+      "spend",
+      null,
+      null,
+    ]);
+  });
+
   test("is told until a turn of the session completes after it, the latest limit first", async () => {
     const who = await threaded({ link: false });
     expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();

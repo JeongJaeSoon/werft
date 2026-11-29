@@ -279,8 +279,9 @@ const budgetRefusalOfTurn = sql<NonNullable<
 
 // The session's own limit recordSessionLimitRefusal kept on a failed turn
 // (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
+// Not on one of unknown outcome: raising the limit does not decide it.
 const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
-  CASE WHEN ${turns.status} <> 'completed' THEN (
+  CASE WHEN ${turns.status} = 'failed' THEN (
     SELECT r.payload->>'session_limit'
     FROM events r
     WHERE r.session_id = ${turns.sessionId}

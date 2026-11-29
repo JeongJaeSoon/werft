@@ -177,6 +177,8 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
     en: ["budget limit", "no known price", "1st of next month", "try again"],
     ja: ["予算上限", "単価が分からない", "来月1日", "しばらくしてから"],
   } as const;
+  const ADMIN = { ko: "관리자", en: "admin", ja: "管理者" } as const;
+  const OWNER = { ko: "오너", en: "owner", ja: "オーナー" } as const;
 
   for (const locale of USER_LOCALE_VALUES) {
     const [budget, unknown, month, later] = WORDS[locale];
@@ -193,6 +195,26 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
       }
       expect(m.budgetAccountUser).not.toContain(unknown);
       expect(m.unknownPriceTokens).not.toContain(budget);
+    });
+
+    test(`a person's limit lifts only with the month, a team's also by an admin (${locale})`, () => {
+      // No screen or API raises a person's budget limit; a team's has one.
+      const admin = ADMIN[locale];
+      for (const text of [
+        m.budgetAccountUser,
+        m.budgetAccountUserAndUnknownPrice,
+      ]) {
+        expect(text).toContain(month);
+        expect(text.toLowerCase()).not.toContain(admin);
+        expect(text.toLowerCase()).not.toContain(OWNER[locale]);
+      }
+      for (const text of [
+        m.budgetAccountTeam,
+        m.budgetAccountTeamAndUnknownPrice,
+      ]) {
+        expect(text).toContain(month);
+        expect(text.toLowerCase()).toContain(admin);
+      }
     });
 
     test(`a session's own limit is no month's and no wait's (${locale})`, () => {
