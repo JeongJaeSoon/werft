@@ -2512,7 +2512,7 @@ function literalOf(word: string, written: string): string | undefined {
  * `git -c …`). Undefined when the line reads as it is written, null when a
  * here-string's word is not plain text (a quote, a `$`, a backslash, a
  * backtick, a `#` first, an extended glob's `(` after it, a blank other than
- * a space or a tab) or is missing, when the line also holds a heredoc, when
+ * a space or a tab) or is missing, when the line also holds a `<<`, when
  * a `$'…'` holds an escape or a quote is left open, and where the next word
  * starts is not certain.
  */
@@ -2523,12 +2523,10 @@ function shellReading(
   let out = "";
   /** What each open quote, `$(` (a depth) or backtick expects next. */
   const open: ("'" | '"' | "`" | number)[] = [];
-  // A heredoc body is text, which this does not tell from commands.
-  const heredoc = (
-    hereStrings ? /(?<!<)<<(?!<)-?\s*['"\\]?\w/ : /<<-?\s*['"\\]?\w/
-  ).test(line);
-  // So a here-string beside one is not read either.
-  if (hereStrings && heredoc) return null;
+  // A heredoc body is text, which this does not tell from commands, so a
+  // here-string beside a `<<` of any delimiter (`<<.END`) is not read.
+  if (hereStrings && /(?<!<)<<(?!<)/.test(line)) return null;
+  const heredoc = !hereStrings && /<<-?\s*['"\\]?\w/.test(line);
   for (let i = 0; i < line.length; i += 1) {
     const c = line[i] as string;
     const top = open.at(-1);

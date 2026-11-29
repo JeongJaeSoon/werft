@@ -1813,6 +1813,8 @@ const WIDE: [string, string, string | null][] = [
     'cat <<EOF\na"b\nEOF\negrep <<<x -r x\ncat <<EOF\na"b\nEOF',
     "cat <<-EOF\n\tit's\n\tEOF\negrep <<<x -r x\ncat <<-EOF\n\tit's\n\tEOF",
     "echo 'a; egrep <<<x -r x",
+    "cat <<.END\nit's\n.END\negrep <<<x -r x\ncat <<.END\nit's\n.END",
+    'cat <<"$d"\nit\'s\n$d\negrep <<<x -r x\ncat <<"$d"\nit\'s\n$d',
     `egrep {${"f".repeat(300)}}<<<x -r x`,
   ].map((line): [string, string, string] => [
     line,
