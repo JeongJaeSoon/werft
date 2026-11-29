@@ -1011,6 +1011,16 @@ function RepositorySkills({
   }, [uncounted, cache, client, repository.id]);
   const seen = lastSyncAt(repository);
   const sectionId = useId();
+  // The count as the cache holds it at the click: one being read again
+  // since the last render is not known.
+  const usageAtClick = (skill: SkillRepositorySkillView) => {
+    const read = cache.getQueryState<SkillRepositoryUsage>(
+      skillRepositoryUsageKey(client, repository.id),
+    );
+    return read?.status === "success" && read.fetchStatus === "idle"
+      ? read.data?.skills.find((item) => item.skill_id === skill.id)
+      : undefined;
+  };
   // Rows that read one name, or none, are told apart by their directory.
   const named = new Map<string, number>();
   for (const { name } of skills)
@@ -1066,7 +1076,7 @@ function RepositorySkills({
                 // it leaves their new sessions; on, it comes back to the
                 // agents still attached to it.
                 // Not knowing who it comes back to asks too.
-                const use = usageNow(usage, skill);
+                const use = usageAtClick(skill);
                 if (
                   enabled
                     ? use === undefined || use.agents > 0
@@ -1464,6 +1474,25 @@ function RepositoryNotices({
     },
   );
   const shown = open.length;
+  // The notice holding the focus, to hand it on when a read takes it away,
+  // as when another manager acknowledged it.
+  const holding = useRef<{
+    readonly index: number;
+    readonly skillId: string;
+  } | null>(null);
+  const openIds = open.map(({ skill }) => skill.id).join(",");
+  useEffect(() => {
+    const held = holding.current;
+    if (held === null || openIds.split(",").includes(held.skillId)) return;
+    holding.current = null;
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    const buttons =
+      listRef.current?.querySelectorAll<HTMLElement>("[data-acknowledge]");
+    const next = buttons?.[Math.min(held.index, (buttons?.length ?? 0) - 1)];
+    (next ?? document.getElementById(sectionId))?.focus();
+  }, [openIds, sectionId]);
   const gone =
     handOff !== null && !open.some(({ skill }) => skill.id === handOff.skillId);
   useEffect(() => {
@@ -1518,6 +1547,16 @@ function RepositoryNotices({
               <li
                 key={skill.id}
                 className="flex flex-col items-start gap-2 rounded-card border bg-card p-4"
+                onFocus={() => {
+                  holding.current = { index, skillId: skill.id };
+                }}
+                onBlur={(event) => {
+                  // Gone from the page, a row may blur with nowhere to go;
+                  // only focus that moved on lets it go.
+                  const next = event.relatedTarget;
+                  if (next !== null && !event.currentTarget.contains(next))
+                    holding.current = null;
+                }}
               >
                 <Text as="span" weight="medium" className="wrap-anywhere">
                   {t("skills.repos.notice.title", {

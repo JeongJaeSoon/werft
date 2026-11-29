@@ -4094,3 +4094,49 @@ describe("제거와 복구를 지난 결과와 초점", () => {
     },
   );
 });
+
+describe("다른 관리자의 확인과 클릭 순간의 사용처", () => {
+  test("다른 관리자가 확인해 초점이 있던 알림이 다시 읽기로 사라지면 초점은 다음 알림으로 간다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      noticed(1, "pdf"),
+      noticed(2, "docx"),
+    ];
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+    });
+    (await screen.findByRole("button", { name: "pdf 알림 확인함" })).focus();
+    // Acknowledged by another manager; this page reads it gone.
+    skills = [acknowledged(noticed(1, "pdf")), noticed(2, "docx")];
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryByText("pdf v3 → v4 반영됨") === null).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        document.activeElement ===
+          screen.getByRole("button", { name: "docx 알림 확인함" }),
+      ).toBe(true),
+    );
+  });
+
+  test("사용처를 다시 읽기 시작한 직후, 화면이 바뀌기 전에 누른 켜기도 묻는다", async () => {
+    let reads = 0;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([skill(1, "pdf")])),
+      [USAGE]: () => (reads++ === 0 ? nobody() : parked),
+    });
+    await screen.findByText("에이전트 0개 · 끝나지 않은 세션 0개");
+    const pdf = await toggle("pdf");
+    // Before the page renders the read that just began.
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    fireEvent.click(pdf);
+    expect(
+      (await dialog()).textContent?.includes(
+        "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다.",
+      ),
+    ).toBe(true);
+    expect(writes(api.calls)).toEqual([]);
+  });
+});
