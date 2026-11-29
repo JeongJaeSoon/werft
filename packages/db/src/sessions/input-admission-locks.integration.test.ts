@@ -199,6 +199,31 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
     });
   }, 30_000);
 
+  test("a Slack start waits for an emergency stop that holds its channel's binding, and is refused by it once the stop commits", async () => {
+    const s = await slackAcceptanceStage(db);
+    await elsewhere(async ({ client, pid, begun }) => {
+      // The stop, written but not yet committed: its binding's row is held.
+      await client.query(
+        `UPDATE surface_bindings SET mode = 'off', emergency_stopped_at = now(),
+           emergency_stop_reason = 'a leak suspected' WHERE id = $1`,
+        [s.bindingId],
+      );
+      const starting = begun(uow().acceptInputAtomic(slackStart(s)));
+      // Read without the binding held, the start would not wait: it would
+      // see the channel on and make a session the stop never finds.
+      expect(await waitsOn(db, pid, starting.settled)).toBe(true);
+      await client.query("COMMIT");
+      expect(await starting.result).toEqual({ outcome: "emergency_stopped" });
+    });
+    const [made] = rowsOf<{ n: number }>(
+      await db.execute(sql`
+        SELECT count(*)::int AS n FROM sessions s
+        JOIN agent_releases r ON r.id = s.agent_release_id
+        WHERE r.agent_id = ${s.agentId}::uuid`),
+    );
+    expect(made?.n).toBe(0);
+  }, 30_000);
+
   test("a judged reply takes its channel's bindings before its session's row, as an emergency stop does", async () => {
     const s = await slackAcceptanceStage(db);
     const sessionId = await session(s);
