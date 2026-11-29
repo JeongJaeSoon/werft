@@ -12318,11 +12318,15 @@ describe.each(ENGINES)(
           .orderBy(asc(schema.slackOutbox.seq))
       ).map((row) => ({ kind: row.kind, to: row.to, text: row.body.text }));
     const inThread = (text: string) => ({
-      kind: "failure_notice",
+      kind: "failure_notice" as const,
       to: null,
       text,
     });
-    const alone = (text: string) => ({ kind: "notice", to: PERSON, text });
+    const alone = (text: string) => ({
+      kind: "notice" as const,
+      to: PERSON,
+      text,
+    });
     const messagesOf = async (sessionId: string) =>
       (await turnsOf(sessionId)).map((turn) => turn.message);
     const judgments = () =>
@@ -12474,6 +12478,46 @@ describe.each(ENGINES)(
       expect((await rowOf(sessionId)).admission).toBe("stopped");
       expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
       expect(await told(fixture)).toEqual([]);
+    });
+
+    test("the lines are written in the language the work's release fixes, whoever reads them; with none fixed, in their reader's", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await db
+        .update(users)
+        .set({ locale: "ja" })
+        .where(eq(users.id, fixture.ownerId));
+      await db
+        .update(surfaceBindings)
+        .set({ ceilingActions: ["session.read", "session.submit"] })
+        .where(eq(surfaceBindings.id, fixture.bindingId));
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "and the next step"));
+      await drain(handle);
+      // A release row never changes: the session runs one that answers in
+      // Korean from here on.
+      const [release] = await db
+        .select()
+        .from(schema.agentReleases)
+        .where(eq(schema.agentReleases.id, fixture.releaseId));
+      const korean = `sha256:${randomUUID().replaceAll("-", "").padEnd(64, "0")}`;
+      await db.insert(schema.agentReleases).values({
+        ...(release as typeof schema.agentReleases.$inferInsert),
+        id: korean,
+        runtimeConfigSnapshot: {
+          ...(release?.runtimeConfigSnapshot as Record<string, unknown>),
+          language: "ko",
+        },
+      });
+      await db
+        .update(sessions)
+        .set({ agentReleaseId: korean })
+        .where(eq(sessions.id, sessionId));
+      await deliver(fixture, call(2, "carry on"));
+      await drain(handle);
+      expect(await told(fixture)).toEqual([
+        inThread(SLACK_NOTICE_MESSAGES.ja.workStopped),
+        alone(SLACK_NOTICE_MESSAGES.ko.workStopped),
+      ]);
     });
 
     for (const rollout of ["off", "shadow"] as const) {
