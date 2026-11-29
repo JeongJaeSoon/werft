@@ -1,4 +1,6 @@
 import {
+  acknowledgeSkillRepositoryNoticeRequestSchema,
+  acknowledgeSkillRepositoryNoticeResponseSchema,
   checkSkillRepositoryResponseSchema,
   putSkillRepositoryRefRequestSchema,
   putSkillRepositoryRefResponseSchema,
@@ -11,6 +13,7 @@ import {
   skillRepositoryListSchema,
   skillRepositoryParamsSchema,
   skillRepositorySkillParamsSchema,
+  skillRepositoryUsageSchema,
 } from "@werft-ai/contracts";
 import {
   SKILL_CHECK_LEASE_MS,
@@ -171,5 +174,34 @@ export function registerSkillRepositoryRoutes(
       putSkillRepositorySkillSwitchResponseSchema,
       changed,
     );
+  });
+
+  apiRoute(router, "acknowledgeSkillRepositoryNotice", async (context) => {
+    const params = requireParams(context, skillRepositorySkillParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      acknowledgeSkillRepositoryNoticeRequestSchema,
+    );
+    const acknowledged = await mapped(() =>
+      service.acknowledge(
+        context.get("caller"),
+        params.id,
+        params.skill_id,
+        body.version_id,
+      ),
+    );
+    return jsonWithSchema(
+      context,
+      acknowledgeSkillRepositoryNoticeResponseSchema,
+      acknowledged,
+    );
+  });
+
+  apiRoute(router, "getSkillRepositoryUsage", async (context) => {
+    const params = requireParams(context, skillRepositoryParamsSchema);
+    const usage = await mapped(() =>
+      service.usage(context.get("caller"), params.id),
+    );
+    return jsonWithSchema(context, skillRepositoryUsageSchema, usage);
   });
 }

@@ -1017,4 +1017,15 @@ describe("a skill of a registered repository", () => {
       autoApprove: { state: "off" },
     });
   });
+
+  test("the skill list names its repository, so a screen can leave those controls out; a skill added alone names none", async () => {
+    const { sync } = ofRepository();
+    expect(
+      (await sync.views(WORKSPACE)).get("research")?.skill_repository_id,
+    ).toBe("019a0000-0000-7000-8000-0000000000c1");
+    const alone = setup({ sources: [source()] });
+    expect(
+      (await alone.sync.views(WORKSPACE)).get("research")?.skill_repository_id,
+    ).toBeNull();
+  });
 });

@@ -97,6 +97,8 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createProviderExchangeLedger,
+  DatabaseServerAddressesError,
+  databaseServerAddresses,
   fillSessionParents,
   forgetComponentAddresses,
   forgetLostCheckpointsAtStart,
@@ -305,6 +307,10 @@ import {
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
+import {
+  createDatabaseAddresses,
+  databaseComponent,
+} from "./database-addresses.ts";
 import { workerEgressHosts } from "./egress-allowlist.ts";
 import {
   createEgressAuthorizer,
@@ -1150,10 +1156,42 @@ setInterval(
   () => void forgetComponentAddresses(addressDb, 60 * 60_000).catch(() => {}),
   10 * 60_000,
 ).unref();
+// Where the database is one of the installation's own services, its server
+// says nothing of itself and its name answers with one address: its
+// addresses are read from the server whenever the hosts are told. A
+// database the deployment does not run is held off by name and answer.
+const databaseHost = databaseComponent(databaseUrl, componentHosts);
+if (databaseHost === null) {
+  logger.info(
+    "The database server's addresses are not read: DATABASE_URL names none of this installation's components, so the database is held off by its name and what the name answers with",
+    {},
+  );
+} else {
+  logger.info(
+    "The database server's addresses are read whenever this installation's hosts are told: DATABASE_URL names one of its components",
+    { component: databaseHost },
+  );
+}
+const databaseAddresses =
+  databaseHost === null
+    ? null
+    : createDatabaseAddresses({
+        read: () => databaseServerAddresses(addressDb),
+        changed: (addresses) =>
+          logger.info("The database server's addresses, as it lists them", {
+            addresses,
+          }),
+        failed: (problem) =>
+          logger.warn(
+            "The database server's addresses could not be read; nothing private is registered or granted until they are",
+            { problem },
+          ),
+      });
 const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
   reporting: reportingHosts,
+  direct: databaseAddresses === null ? [] : [() => databaseAddresses.read()],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
   unreported: (host) =>
@@ -1182,7 +1220,18 @@ const installationHosts = createInstallationHosts({
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-const connectionNetwork = connectionNetworkCheck(installationHosts);
+// A refusal for hosts that cannot be told says why, where the database is
+// what could not tell.
+const connectionNetwork = connectionNetworkCheck(
+  installationHosts,
+  undefined,
+  (error) => {
+    if (!(error instanceof DatabaseServerAddressesError)) return null;
+    return error.problem === "refused"
+      ? "database_function_refused"
+      : "database_addresses_unreadable";
+  },
+);
 /** The installation's own hosts as keys; null while they cannot be told. */
 const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   const own = await installationHosts();
@@ -1780,6 +1829,11 @@ const skillRepositories =
             ...fields,
             error_name: error instanceof Error ? error.name : typeof error,
           }),
+        skipped: (fields) =>
+          logger.info(
+            "A skill repository check skipped skills whose tree already passed",
+            fields,
+          ),
       });
 if (skillRepositories !== undefined) {
   // Beside the per-skill pass above: a repository's listing and every skill

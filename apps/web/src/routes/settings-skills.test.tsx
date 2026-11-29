@@ -81,6 +81,7 @@ function gitSource(over: Partial<SkillGitSource> = {}): SkillGitSource {
     path: "skills/triage",
     ref: "main",
     sync_enabled: true,
+    skill_repository_id: null,
     webhook: "ready",
     auto_approve: { state: "off", enabled_by: null },
     last_check: check(),

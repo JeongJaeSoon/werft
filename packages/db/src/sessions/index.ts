@@ -14,6 +14,7 @@ export {
   awaitingInputAt,
   sessionNeedsInput,
 } from "./pending-status.ts";
+export { liveSessionsPinning } from "./pinned-bundles.ts";
 export {
   channelBindingKind,
   lockChannelKind,

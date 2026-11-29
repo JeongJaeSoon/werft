@@ -103,6 +103,76 @@ describe("connectionNetworkCheck", () => {
     });
   });
 
+  test("a private endpoint refused for hosts that cannot be told carries why, where something says; nothing is asked for one that is judged", async () => {
+    let asked = 0;
+    const refused = new Error("refused");
+    const why =
+      (cause: "database_function_refused" | null) => (error: unknown) => {
+        asked += 1;
+        expect(error).toBe(refused);
+        return cause;
+      };
+    // Hosts that cannot be told because something asked for this call threw.
+    const failing = async (watch?: { failed?: (error: unknown) => void }) => {
+      watch?.failed?.(refused);
+      return null;
+    };
+    const blind = (cause: "database_function_refused" | null) =>
+      connectionNetworkCheck(failing, lookup, why(cause));
+    expect(
+      await blind("database_function_refused")("http://llm.corp:4000"),
+    ).toEqual({
+      problem: "installation_hosts_unavailable",
+      cause: "database_function_refused",
+    });
+    expect(await blind(null)("http://llm.corp:4000")).toEqual({
+      problem: "installation_hosts_unavailable",
+    });
+    expect(asked).toBeGreaterThan(0);
+    // Thrown at the first ask alone, the second having no list for a reason
+    // of its own: still this endpoint's cause.
+    let asks = 0;
+    expect(
+      await connectionNetworkCheck(
+        async (watch) => {
+          asks += 1;
+          if (asks === 1) watch?.failed?.(refused);
+          return null;
+        },
+        lookup,
+        why("database_function_refused"),
+      )("http://llm.corp:4000"),
+    ).toEqual({
+      problem: "installation_hosts_unavailable",
+      cause: "database_function_refused",
+    });
+    expect(asks).toBe(2);
+    asked = 0;
+    // Hosts that cannot be told with nothing thrown for this call: what
+    // another call was told is none of this one's, and nothing is asked.
+    expect(
+      await connectionNetworkCheck(
+        own(null),
+        lookup,
+        why("database_function_refused"),
+      )("http://llm.corp:4000"),
+    ).toEqual({ problem: "installation_hosts_unavailable" });
+    expect(asked).toBe(0);
+    // A public endpoint is judged without the hosts, whatever went wrong.
+    expect(
+      await blind("database_function_refused")("https://api.example.com"),
+    ).toEqual({ network: "public" });
+    // And with them known, a private one is too.
+    expect(
+      await connectionNetworkCheck(
+        own(["postgres", "10.0.0.7"]),
+        lookup,
+        why("database_function_refused"),
+      )("http://llm.corp:4000"),
+    ).toEqual({ network: "private" });
+    expect(asked).toBe(0);
+  });
+
   test("without the installation's hosts a private endpoint is not registered; a public one is", async () => {
     const blind = connectionNetworkCheck(own(null), lookup);
     expect(await blind("http://llm.corp:4000")).toEqual({

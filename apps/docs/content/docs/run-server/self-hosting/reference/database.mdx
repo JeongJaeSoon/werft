@@ -47,3 +47,21 @@ Helm 기본값(api 2개, slack 1개, scheduler·reconciler 1개, metrics 꺼짐)
 오래된 main 설치에서 오는 경우 `0127_session_provider_tokens`는 사용량 INSERT trigger를 만든 뒤 기존 사용량을 backfill한다. `0129_session_provider_tokens_cap`는 합계가 JavaScript 안전 정수 상한을 넘지 않도록 trigger를 교체한다. `0169_usage_breakdown_rollup`은 사용량 INSERT를 SHARE lock으로 멈춘 상태에서 세션·모델 집계를 backfill하므로 데이터가 많으면 쓰기 중단이 길어진다. 이 세 migration이 이미 적용된 설치에는 다시 적용하지 않는다. 미적용 설치는 유지보수 창과 DB 데이터량을 확인하고 변경 기록의 버전별 작업을 따른다.
 
 migrate job은 문장마다 최대 300초를 쓴다. migrate가 둘 겹치면(손으로 돌린 `db:migrate`와 Helm hook Job 등) 뒤의 것은 앞의 것이 끝날 때까지 기다린 뒤 남은 migration만 적용한다. Helm hook Job은 `migrate.activeDeadlineSeconds`(기본 600초)가 지나면 끝난다. 커지는 표에 인덱스를 만드는 migration은 `CREATE INDEX CONCURRENTLY`로 쓰기를 막지 않고 만든다. 표가 커서 300초를 넘길 것 같으면 그 migration의 릴리스 노트가 따로 알린다. `CONCURRENTLY` 인덱스는 시작할 때 열려 있던 트랜잭션이 모두 끝나기를 기다리므로, 오래 열린 운영자 세션(`psql`의 열린 `BEGIN`)이 있으면 그만큼 늦어진다.
+
+## DB 서버의 주소를 읽는 함수
+
+migration이 함수 `installation_database_network_files()`를 만든다. `DATABASE_URL`의 host가 설치 자신의 컴포넌트 이름일 때(Compose의 `postgres`) API는 내부 네트워크 대상의 목록을 만들 때마다 이 함수를 불러 DB 서버의 interface 주소를 읽고, 내부 네트워크 MCP 서버와 모델 연결이 그 주소에 닿지 못하게 막는다([환경 변수와 Helm values](/run-server/self-hosting/reference/configuration)의 `EGRESS_PRIVATE_DENY_HOSTS`). 값을 기억해 두지 않으므로 postgres를 껐다 켜거나 다른 네트워크에 붙여도 다음 목록에 바로 반영된다. 차트와 외부·관리형 DB에서는 부르지 않는다.
+
+함수는 인자를 받지 않고 DB 서버의 `/proc/net/fib_trie`와 `/proc/net/if_inet6` 두 파일만 읽는다. 부른 role이 아니라 함수 주인의 권한으로 돌고(`SECURITY DEFINER`), `search_path`는 `pg_catalog, pg_temp`로 고정돼 있다. `PUBLIC`은 실행할 수 없다.
+
+함수의 주인은 migration을 돌린 role이다. 이 role이 superuser이거나 `pg_read_server_files`를 받았어야 함수가 파일을 읽는다. Compose의 기본 구성은 superuser로 migrate하므로 할 일이 없다. 서버 파일을 읽을 권한이 없는 role(superuser가 아니고 `pg_read_server_files`도 받지 않은 role)로 migrate했다면 함수가 거절되며, 다음 둘 중 하나로 푼다. migration은 이것을 스스로 고치지 않는다.
+
+첫째, migrate role에 `pg_read_server_files`를 준다(`GRANT pg_read_server_files TO werft_migrate;`). 이 권한은 그 role이 DB 서버의 파일을 읽게 하는 넓은 권한이다.
+
+둘째, DBA가 한 번, 함수의 주인을 그 권한이 있는 role로 바꾼다(`ALTER FUNCTION installation_database_network_files() OWNER TO postgres;`). migrate role에는 넓은 권한을 주지 않아도 된다.
+
+API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권한을 준다(`GRANT EXECUTE ON FUNCTION installation_database_network_files() TO werft_api;`). 같은 role이면 할 일이 없다.
+
+`werft_migrate`, `werft_api`, `postgres`는 예시 이름이다. 자기 설치의 role 이름으로 바꾼다.
+
+함수가 거절되거나 답을 읽지 못하는 동안에는 내부 네트워크 MCP 서버와 모델 연결만 닫힌다. 새 등록과 discover는 503 `installation_hosts_unavailable`로 거절되고, 답의 문구가 까닭(함수가 거절됨, 또는 DB 서버의 주소를 읽지 못함)을 알린다. 이미 등록된 내부 네트워크 서버와 연결로는 요청을 보내지 않는다. control-host가 직접 보내는 요청은 닿지 못한 것으로 답하고, 세션의 사설 표시 grant는 나가지 않는다. 사설 표시를 읽지 않는 옛 egress proxy에는 전과 같이 운영자 private 목록에 있는 host만 그 proxy의 목록대로 나간다. 읽기가 실패하기 시작하면 API 로그에 경고가 남는다. 공개 주소로 가는 연결과 MCP 서버는 그대로 돈다. DB 서버가 loopback 밖의 IPv4 주소 범위 전체에 답하도록 설정돼 있으면(범위 단위의 local route) 주소를 하나씩 셀 수 없으므로 읽기 실패로 본다. IPv6의 그런 범위는 읽는 파일에 나타나지 않는다. `EGRESS_PRIVATE_DENY_HOSTS`는 주소를 하나씩만 받고 범위(CIDR)는 받지 않으므로, 그런 범위는 방화벽이나 네트워크 정책으로 막는다. 이 함수를 만드는 migration을 적용하기 전의 DB에 새 API가 붙어 있는 동안에도 같고, migrate가 끝나면 풀린다. API는 기동할 때 DB 서버의 주소를 읽는지와 그 까닭을 로그 한 줄로 알린다.

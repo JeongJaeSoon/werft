@@ -78,6 +78,9 @@ const MIGRATIONS_ONLY = [
   // 0249: a session's copied variable values go when it closes, by one write
   // every close path passes through.
   "function env_start_without_values(snapshot jsonb) jsonb language sql volatility=i parallel=u body md5 961af7aed215f5220cdabdca4a5a3e41",
+  // 0410: the two procfs files that list the database server's addresses,
+  // read by the owner's right for a caller that has none; PUBLIC may not run it.
+  "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
   // 0299: a memory revision's content never changes.
   "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 c481264f119362c48c6f1f5ef599601d",
   // 0291: a decision model turned on with none other on starts the judging window.

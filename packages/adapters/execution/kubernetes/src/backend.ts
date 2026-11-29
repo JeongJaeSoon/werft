@@ -38,7 +38,6 @@ import {
   ISOLATION_CONTRACT,
   isolationStampFor,
   LABELS,
-  legacyIsolationStampFor,
   nonceSecretFor,
   nonceSecretNameFor,
   nonceSecretNameOf,
@@ -904,13 +903,7 @@ export class KubernetesBackend implements ExecutionBackend {
     const version = Number(stamp.split(":")[0]);
     if (!Number.isInteger(version) || version < 1) return "stale";
     if (version > ISOLATION_CONTRACT) return "newer";
-    return stamp === isolationStampFor(this.config, proxyAddress) ||
-      stamp ===
-        legacyIsolationStampFor(
-          this.config,
-          proxyAddress,
-          workerLimitsOfPod(pod),
-        )
+    return stamp === isolationStampFor(this.config, proxyAddress)
       ? "current"
       : "stale";
   }
