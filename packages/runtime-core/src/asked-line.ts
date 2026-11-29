@@ -3067,8 +3067,8 @@ function ansiEnd(text: string, at: number): number {
 /**
  * The word that starts at `at`, followed as the shell reads it: where it
  * ends (-1 when that is not certain: a quote or a substitution left open, a
- * quote left open in a `${…}`, one of the cases {@link scan} does not
- * follow), the substitutions it holds outside single quotes, and whether one started
+ * single quote in a `${…}` left open or inside a double quote, one of the
+ * cases {@link scan} does not follow), the substitutions it holds outside single quotes, and whether one started
  * in it, followed to its end or not.
  */
 function wordRead(
@@ -3102,12 +3102,14 @@ function wordRead(
       let j = i + 2;
       for (; j < text.length && braces > 0; ) {
         const d = text[j] as string;
-        // In a double quote a single quote here is a character; outside one
-        // it quotes up to the next.
-        if (d === "'" && !quoted) {
-          const close = text.indexOf("'", j + 1);
-          if (close === -1) return -1;
-          j = close + 1;
+        if (d === "'" || (d === "$" && text[j + 1] === "'")) {
+          // In a double quote shells pair it differently (bash as a quote,
+          // zsh as a character).
+          if (quoted) return -1;
+          const end =
+            d === "'" ? text.indexOf("'", j + 1) + 1 : ansiEnd(text, j + 2);
+          if (end <= 0) return -1;
+          j = end;
           continue;
         }
         // A double quote in it (`${x:-"$(date)"}`) is followed as one.

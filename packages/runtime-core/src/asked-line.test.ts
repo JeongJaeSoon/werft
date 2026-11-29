@@ -2781,11 +2781,41 @@ const WIDE: [string, string, string | null][] = [
     "egrep @(#x\n) $(echo) -r x",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "egrep ${x:-'a b} $(echo) -r x",
+    // Shells pair a single quote in a double-quoted ${…} differently.
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'printf \'%s\\n\' "${AUTHOR:-O\'Reilly}" "$(date +%F)"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "${x#\'"\'}" ; egrep $(echo) -r x; echo } "\'" \\\'',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "${x#\'"\'}" ; git $(echo) -c core.pager=sh log; echo } "\'" \\\'',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'echo "${x#\'"\'}" ; egrep 2>"a;b" -r x; echo } "\'" \\\'',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "egrep ${x:-${y:-'a}'}} $(echo) -r x",
   ].map((line): [string, string, string] => [
     line,
     line,
     "a line whose words the reading does not follow",
   ]),
+  // A `$'…'` in a ${…} ends where the shell ends it.
+  [
+    "an escaped quote in a parameter",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "cat <<EOF\nx\nEOF\necho ${x:-$'a\\'b'}; egrep $(echo) -r x; echo \\'}",
+    "a search of a tree the line does not name",
+  ],
+  [
+    "an escaped quote in a parameter before git",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "cat <<EOF\nx\nEOF\necho ${x:-$'a\\'b'}; git $(echo) -c core.pager=sh log; echo \\'}",
+    "a part an ask rule names",
+  ],
+  [
+    "an escaped quote in a parameter before a quoted target",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "cat <<EOF\nx\nEOF\necho ${x:-$'a\\'b'}; egrep 2>\"a;b\" -r x; echo \\'}",
+    "a search of a tree the line does not name",
+  ],
   // A name whose computed parts are not found as written is not fitted.
   ...['s$x""$y ls', "$d/s$x ls"].map((line): [string, string, string] => [
     line,
@@ -2832,8 +2862,6 @@ const WIDE: [string, string, string | null][] = [
   ...[
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
     "egrep ${x:-'a b'} $(echo) -r x",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
-    'printf \'%s\\n\' "${AUTHOR:-O\'Reilly}" "$(date +%F)"',
     'echo "$( ( # timestamp\n date +%F\n) )"',
   ].map((line): [string, string, null] => [line, line, null]),
   [
