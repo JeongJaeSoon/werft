@@ -164,7 +164,7 @@ describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
           "is paused",
           (s) => s.admission_state === "paused",
         );
-        // The resume in stage 3 must start a worker of its own.
+        // The resume in stage 4 must start a worker of its own.
         const deadline = Date.now() + 120_000;
         while ((await workers(state.sessionA)).some((w) => w.running)) {
           if (Date.now() > deadline) {

@@ -206,6 +206,9 @@ while read -r role service; do
     egress-proxy) proxies+=("$service") ;;
   esac
 done < <(roles "$root")
+# With no service named, `up` would bring up the whole project.
+[ "${#control_hosts[@]}" -gt 0 ] && [ "${#proxies[@]}" -gt 0 ] ||
+  { echo "compat: this checkout's stack names no control-host or no proxy service" >&2; exit 1; }
 dc() {
   docker compose -p "$project" "${files[@]}" -f "$out/overlay-new.yml" --profile apps "$@"
 }
