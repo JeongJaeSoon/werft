@@ -2159,13 +2159,13 @@ const WIDE: [string, string, string | null][] = [
     "egrep &>a\\\\$(echo a) -r x",
     "egrep &>$x$(echo a) -r x",
     "egrep &>'a'$(echo a) -r x",
-    // Where a comment starts is not followed: one that holds the form goes
-    // to a person as well.
-    "echo ok # &> $(printf draft)",
+    // Where a comment starts is not followed: one that holds the form with
+    // a word after its target goes to a person as well.
+    "echo ok # &> $(printf draft) x",
     // So does one in a heredoc body the reader does not take out as text.
-    "cat <<EOF\n&> $(echo a)\nEOF",
+    "cat <<EOF\n&> $(echo a) x\nEOF",
     "git &> >(cat) -c core.pager=sh log",
-    "ls &>$(echo a)",
+    "ls &>$(echo a) x",
     "egrep &>$'a\\';b' -r x",
     "egrep &> $'a\\';b' -r x",
     "git &>$'a\\';b' -c core.pager=sh log",
@@ -2319,9 +2319,7 @@ const WIDE: [string, string, string | null][] = [
     "eval $'echo a\\C-jsu\\x64o ls'",
     "bash -c $'su\\x{64}o ls' | cat",
     "sh -c \"$'s\\qudo' ls\"",
-    "sh -c \"echo $'it\\'s \\q'\"",
     "sh -c \"$'\\'ls\" | cat",
-    "grep -E $'foo\\.bar' notes/sample.txt",
   ].map((line): [string, string, string] => [
     line,
     line,
@@ -2566,6 +2564,245 @@ const WIDE: [string, string, string | null][] = [
     "make target{a,b,c,d,e,f,g,h,i}{1,2,3,4,5,6,7,8}",
     "x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} ls",
   ].map((line): [string, string, null] => [line, line, null]),
+  // A `{name}` before a redirect names the descriptor it opens, glued to a
+  // word as well: the line is read as the shell reads it.
+  ...[
+    "egrep {fd}>/dev/null -r x",
+    "egrep {fd}>>notes/o -r x",
+    "egrep {fd}<notes/a.txt -r x",
+    "egrep {fd}>&1 -r x",
+    "egrep {fd}>&- -r x",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a tree the line does not name",
+  ]),
+  [
+    "git after a named descriptor",
+    "git {fd}>/dev/null -c core.pager=sh log",
+    "an ask rule",
+  ],
+  [
+    "run0 glued to a named descriptor",
+    "run0{fd}>/dev/null ls",
+    "a command run as another user",
+  ],
+  ["a named descriptor before nothing asked", "echo x {fd}>/dev/null", null],
+  ["a descriptor opened by name", "exec {fd}>notes/o", null],
+  // A redirect's target that holds a blank or an operator in a quote is
+  // read apart from the words around it.
+  ...[
+    'egrep 2>"a;b" -r x',
+    'egrep >"$v;b" -r x',
+    "egrep 2>'a b' -r x",
+    'egrep <"a;b" -r x',
+    'egrep >|"a;b" -r x',
+    'egrep 2>&"a;b" -r x',
+    'egrep 2>"a;b" >"c;d" -r x',
+    'egrep 2>"a(b)" -r x',
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a tree the line does not name",
+  ]),
+  [
+    "git after a quoted target",
+    'git >"a;b" -c core.pager=sh log',
+    "an ask rule",
+  ],
+  [
+    "run0 after a quoted target",
+    'echo x 2>"a;b" && run0 ls',
+    "a command run as another user",
+  ],
+  ["a quoted target with a blank", 'ls >"notes/a b.txt"', null],
+  ["a quoted target with an operator", 'echo x 2>"notes/a;b"', null],
+  // A substitution in a redirect's target cuts the words around it apart:
+  // a word after it, or a target that is not followed to its end, is not
+  // read. Nothing but a redirect or the end of the command after it hides
+  // no word.
+  ...[
+    "egrep >$(echo a) -r x",
+    "egrep >&$(echo a) -r x",
+    "egrep 2>$(echo a) -r x",
+    "egrep >>$(echo a) -r x",
+    "egrep >`echo a` -r x",
+    "egrep > >(cat) -r x",
+    "egrep < <(cat) -r x",
+    "egrep >notes/$(echo a).log -r x",
+    'egrep >"$(echo a)" -r x',
+    "egrep >$(echo a) 2>&1 -r x",
+    "git >$(echo a) -c core.pager=sh log",
+    "egrep >$(echo a -r x",
+    // In a quote as well: where a quote stands is not followed.
+    'echo "a -> $(b) c"',
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a redirect target the line does not read",
+  ]),
+  ...[
+    "ls >$(mktemp)",
+    "bun test > notes/out-$(date +%s).log 2>&1",
+    "ls > $(mktemp) | cat",
+    "while read l; do echo $l; done < <(git ls-files)",
+    "egrep -r x notes >$(mktemp); echo done",
+    "egrep -r x notes > >(tee notes/log)",
+    'egrep -r x notes 2>"$(mktemp)" >/dev/null',
+  ].map((line): [string, string, null] => [line, line, null]),
+  // An `&>` target alike: what the sh reading runs after it is read before.
+  ...[
+    "bun run build &> $(mktemp)",
+    "bun test &> notes/out-$(date +%s).log",
+    "ls &>$(echo a) | cat",
+    "./build.sh &> >(tee notes/build.log)",
+    // These were kept for a person while every substitution in an `&>`
+    // target was: no word follows the target.
+    "echo ok # &> $(printf draft)",
+    "cat <<EOF\n&> $(echo a)\nEOF",
+    "ls &>$(echo a)",
+  ].map((line): [string, string, null] => [line, line, null]),
+  // A substitution in a word another word of its command follows cuts them
+  // apart: the line is read with it as the nothing it may give.
+  ...[
+    "egrep $(echo) -r x",
+    "egrep $(:) -r x",
+    "egrep `echo` -r x",
+    "egrep $(a) $(b) -r x",
+    "egrep -$(echo)r x",
+    "egrep $(echo $(echo)) -r x",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a tree the line does not name",
+  ]),
+  [
+    "git after a substitution",
+    "git $(echo) -c core.pager=sh log",
+    "an ask rule",
+  ],
+  // A `<( )` gives one word, a path.
+  ["a process substitution as a pattern", "egrep >(cat) -r x", null],
+  [
+    "a process substitution as git's verb",
+    "git <(cat) -c core.pager=sh log",
+    null,
+  ],
+  [
+    "files a process substitution gives",
+    "diff <(git show HEAD:notes/a.txt) <(cat notes/a.txt) -u",
+    null,
+  ],
+  [
+    "a path after a quoted substitution",
+    'egrep "$(echo)" -r .env',
+    "goes to a person",
+  ],
+  [
+    "run0 after a substitution",
+    "nice $(echo) run0 ls",
+    "a command run as another user",
+  ],
+  // A substitution in a quote gives a word, empty as `""` is.
+  ["a quoted substitution as a pattern", 'egrep "$(echo)" -r x', null],
+  [
+    "a substitution last in its command",
+    "grep -rn TODO $(git ls-files '*.ts')",
+    null,
+  ],
+  [
+    "a substitution in a revision range",
+    "git log $(git merge-base HEAD main)..HEAD --oneline",
+    null,
+  ],
+  [
+    "a body from a heredoc between options",
+    "gh pr create --title x --body \"$(cat <<'EOF'\nbody (a) b\nEOF\n)\" --base main",
+    null,
+  ],
+  [
+    "a case in a substitution",
+    "egrep $(case x in x) echo;; esac) -r x",
+    "a tree the line does not name",
+  ],
+  // A line whose words are not followed to their end is not read where it
+  // holds what would be taken out.
+  ...["egrep $( -r x", "egrep `echo -r x", "egrep $(echo @(#x)) -r x"].map(
+    (line): [string, string, string] => [
+      line,
+      line,
+      "a line whose words the reading does not follow",
+    ],
+  ),
+  // An escape that only keeps or drops its backslash is read both ways, and
+  // without it: what none of them keeps for a person passes.
+  ...[
+    "echo $'50\\% done'",
+    "echo $'a\\dc' | cat",
+    "echo $'a\\qb'",
+    "grep -E $'foo\\.bar' notes/sample.txt",
+    "sh -c \"echo $'it\\'s \\q'\"",
+  ].map((line): [string, string, null] => [line, line, null]),
+  ...["$'s\\%udo' ls", "$'su\\.do' ls", "echo $'a\\d'; $'su\\do' ls"].map(
+    (line): [string, string, string] => [
+      line,
+      line,
+      "an escape the line does not read",
+    ],
+  ),
+  // A name that may be a command run as another user stands where the plain
+  // name passes: it passes as well.
+  ...[
+    'echo "x; d$y"',
+    'git commit -m "chore: bump (deps); s$x"',
+    'echo "a (r$n)"',
+  ].map((line): [string, string, null] => [line, line, null]),
+  // Where the words end is followed past what does not cut them.
+  ["a target in a subshell", "(ls >$(mktemp)) && echo ok", null],
+  ["a named descriptor after a target", "ls >$(mktemp) {fd}>/dev/null", null],
+  [
+    "nested substitutions in a range",
+    "git log $(git rev-parse $(echo HEAD))..main --oneline",
+    null,
+  ],
+  [
+    "a heredoc body is not read as words",
+    "cat <<'EOF' >notes/x\nit's\nEOF\negrep $(echo) -r x",
+    "a tree the line does not name",
+  ],
+  [
+    "a parameter that runs a command",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    "egrep ${x:-$(echo)} -r x",
+    "a tree the line does not name",
+  ],
+  ...[
+    "egrep @(#x) $(echo) -r x",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+    'egrep ${x:-"a b"} $(echo) -r x',
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a line whose words the reading does not follow",
+  ]),
+  // A name whose computed parts are not found as written is not fitted.
+  ...['s$x""$y ls', "$d/s$x ls"].map((line): [string, string, string] => [
+    line,
+    line,
+    "a name that may run a command as another user",
+  ]),
+  // A backslash in such a name is taken out before its letters are matched.
+  ...[
+    "s\\$x ls",
+    "\\s$x ls",
+    "r\\un$x ls",
+    "s\\ud$(echo o) ls",
+    "p\\k$x ls",
+  ].map((line): [string, string, string] => [
+    line,
+    line,
+    "a name that may run a command as another user",
+  ]),
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and

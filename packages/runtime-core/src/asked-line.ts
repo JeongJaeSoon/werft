@@ -392,22 +392,9 @@ function locate(place: Place, path: string): Located | undefined {
   if (path.startsWith("~") || path.split("/").includes("..")) return undefined;
   const full = resolve(place.base, path);
   if (!inside(place.root, full)) return undefined;
-  let at = full;
-  for (;;) {
-    try {
-      lstatSync(at);
-      break;
-    } catch {
-      if (at === place.root) return undefined;
-      at = dirname(at);
-    }
-  }
-  let real: string;
-  try {
-    real = realpathSync(at);
-  } catch {
-    return undefined;
-  }
+  const found = existing(place.root, full);
+  if (found === undefined) return undefined;
+  const { at, real } = found;
   if (!inside(place.root, real)) return undefined;
   const named = (target: string) =>
     relative(place.root, target).split(sep).join("/");
@@ -415,6 +402,36 @@ function locate(place: Place, path: string): Located | undefined {
     spelled: named(full),
     real: named(resolve(real, relative(at, full))),
   };
+}
+
+/** What each path resolved to while one line is read; the same words come back in every reading of it. */
+let resolved: Map<string, { at: string; real: string } | undefined> | undefined;
+
+/** The nearest existing path at or above `full`, and where it leads. */
+function existing(root: string, full: string) {
+  const key = `${root}\0${full}`;
+  if (resolved?.has(key)) return resolved.get(key);
+  let found: { at: string; real: string } | undefined;
+  let at = full;
+  for (;;) {
+    try {
+      lstatSync(at);
+      break;
+    } catch {
+      if (at === root) {
+        resolved?.set(key, undefined);
+        return undefined;
+      }
+      at = dirname(at);
+    }
+  }
+  try {
+    found = { at, real: realpathSync(at) };
+  } catch {
+    found = undefined;
+  }
+  resolved?.set(key, found);
+  return found;
 }
 
 /** A secret, `.git` or engine-settings path, by its name or through a link to one. */
@@ -1577,6 +1594,9 @@ const mayElevate = (word: string) => {
   const fits = new RegExp(`^${globOf(shape.replace(/\*+/g, "*"), ".*")}$`);
   return ELEVATORS.some((elevator) => fits.test(elevator));
 };
+const MAY_ELEVATE = "a name that may run a command as another user";
+/** Off while a line is read again with {@link mayElevate} left out, by {@link namesFitted}. */
+let fitNames = true;
 /** A tool, or a command that runs another as another user. */
 const namesRunner = (word: string) => namesTool(word) || elevates(word);
 /** Whether a word or any piece of it may name a tool or a command run as another user (`-S'x egrep'`, `-u/x/grep`, `-u/x/sudo`). */
@@ -1637,9 +1657,7 @@ function unwrapped(
       return "a wrapper the line does not read";
     }
     if (elevates(word)) return "a command run as another user";
-    if (mayElevate(written?.[at] ?? word)) {
-      return "a name that may run a command as another user";
-    }
+    if (fitNames && mayElevate(written?.[at] ?? word)) return MAY_ELEVATE;
     if (namesTool(word)) {
       return {
         words: words.slice(at),
@@ -2545,6 +2563,14 @@ const ANSI_C_LETTERS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * A letter whose escape names nothing: one shell keeps the backslash and
+ * another may drop it, and that is all (`\%`, `\d`). Not one that starts a
+ * control or meta character (`\c`, `\C-`, `\M-`), a number (`\x{…}`,
+ * `\u`, a digit) or a blank.
+ */
+const UNKNOWN_LETTER = /^[^\scCMxuU\d]$/;
+
+/**
  * The text a `$'…'` gives, where bash and zsh read its escapes alike: a
  * letter, a quote, a backslash, a character by its number in octal or hex
  * (one above ASCII is kept as that character, not as bytes). Null when an
@@ -2552,9 +2578,10 @@ const ANSI_C_LETTERS: Readonly<Record<string, string>> = {
  * character (`\cx`), `\x{…}`, a `\0` before three more digits, a number
  * that gives a NUL or more than a byte, an ASCII character by its code
  * point (a bash before 4.2 keeps that escape as written), a letter that
- * names nothing.
+ * names nothing. Given `unknown`, a letter that names nothing (one of
+ * {@link UNKNOWN_LETTER}) is read with its backslash dropped, or left out.
  */
-function ansiC(quoted: string): string | null {
+function ansiC(quoted: string, unknown?: "drop" | "omit"): string | null {
   let read = true;
   const text = quoted.replace(
     /\\(?:x([\da-fA-F]{1,2})|(?!0[0-7]{3})([0-7]{1,3})|u([\da-fA-F]{1,4})|U([\da-fA-F]{1,8})|([\s\S]))/g,
@@ -2566,7 +2593,10 @@ function ansiC(quoted: string): string | null {
       );
       const given =
         letter !== undefined
-          ? ANSI_C_LETTERS[letter]
+          ? (ANSI_C_LETTERS[letter] ??
+            (unknown !== undefined && UNKNOWN_LETTER.test(letter)
+              ? { drop: letter, omit: "" }[unknown]
+              : undefined))
           : point >= (byte ? 1 : 0x80) && point <= (byte ? 0xff : 0x10ffff)
             ? String.fromCodePoint(point)
             : undefined;
@@ -2629,12 +2659,14 @@ function quotedInScript(
  * a blank other than a space, a tab or a line break, when a number before it
  * is a redirect's target (`2>&1<<<x`, `>& 1<<<x`, `>| 1<<<x`), when the line
  * holds a comment, when a `$'…'` holds an escape or a quote is left open, and
- * where the next word starts is not certain.
+ * where the next word starts is not certain. `unknown` is handed to
+ * {@link ansiC}.
  */
 function shellReading(
   line: string,
   hereStrings = false,
   quotes = false,
+  unknown?: "drop" | "omit",
 ): string | null | undefined {
   let out = "";
   /** What each open quote, `$(` (a depth) or backtick expects next. */
@@ -2722,7 +2754,7 @@ function shellReading(
       // In a script it is a quote as well (`sh -c "$'su\x64o' ls"`), with
       // its `$` kept from the line's shell or not: it is written out there.
       const inner = quotedInScript(written, written.indexOf("'", i));
-      const text = inner === undefined ? null : ansiC(inner[0]);
+      const text = inner === undefined ? null : ansiC(inner[0], unknown);
       if (inner === undefined || text === null) return null;
       // What the line's shell would take is kept from it.
       const plain = text.replaceAll("'", "'\\''").replace(/[$`"\\]/g, "\\$&");
@@ -2770,7 +2802,7 @@ function shellReading(
       // text (`$'a\'b'` as `'a'\''b'`).
       ANSI_C.lastIndex = i + 1;
       const quoted = quotes ? ANSI_C.exec(written)?.[1] : undefined;
-      const text = quoted?.includes("\\") ? ansiC(quoted) : undefined;
+      const text = quoted?.includes("\\") ? ansiC(quoted, unknown) : undefined;
       if (text === null) return null;
       if (text !== undefined) {
         written = `${written.slice(0, i + 1)}'${text.replaceAll("'", "'\\''")}'${written.slice(ANSI_C.lastIndex)}`;
@@ -2957,9 +2989,355 @@ function unsplitScan(
   return null;
 }
 
-/** An `&>` whose target holds a `$( )`, a backtick or a `>( )`; in single quotes or after a backslash those are characters of its name. */
-const SUBSTITUTED_TARGET =
-  /&>[>|]?[ \t]*(?:[<>]\(|(?:'[^']*'|\\.|\$(?!\()|[^\s;&|()<>'\\`$])*(?:`|\$\())/;
+/** What ends a word the shell reads, outside a quote. */
+const WORD_ENDS = " \t\n;&|<>()";
+/** How many redirects after a target are followed. */
+const REDIRECTS_READ = 16;
+/** How deep substitutions are followed before a word is taken as not followed. */
+const SCAN_DEPTH = 32;
+/** A redirect where a command's token starts: a descriptor or a `{name}` before it, a here-string or a heredoc. */
+const REDIRECT_OP =
+  /(?:\d+|\{\w+\})?(?:&>>?|&>\||<<<|<<-?|>>|>\||>&|<&|<>|>(?!\()|<(?!\())/y;
+
+type ShellToken = {
+  kind: "word" | "redirect" | "end";
+  start: number;
+  end: number;
+  /** A redirect's target or a heredoc's delimiter. */
+  target?: true;
+  /** The `$( )`, backtick pairs and `<( )` in the word, as spans of the line. */
+  substitutions?: [number, number][];
+};
+
+/** Where a backtick pair that opens before `at` ends, or -1. */
+function backtickEnd(text: string, at: number): number {
+  for (let i = at; i < text.length; i += 1) {
+    if (text[i] === "\\") i += 1;
+    else if (text[i] === "`") return i + 1;
+  }
+  return -1;
+}
+
+/** Where a `$'…'` whose text starts at `at` ends, or -1. */
+function ansiEnd(text: string, at: number): number {
+  for (let i = at; i < text.length; i += 1) {
+    if (text[i] === "\\") i += 1;
+    else if (text[i] === "'") return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * The word that starts at `at`, followed as the shell reads it: where it
+ * ends (-1 when that is not certain: a quote or a substitution left open, a
+ * `${…}` that holds a quote, one of the cases {@link scan} does not follow),
+ * the substitutions it holds outside single quotes, and whether one started
+ * in it, followed to its end or not.
+ */
+function wordRead(
+  text: string,
+  at: number,
+  depth: number,
+): { end: number; substitutions: [number, number][]; computes: boolean } {
+  const substitutions: [number, number][] = [];
+  let computes = false;
+  /** Past the quote, escape or substitution at `i`; -1 when it is left open, undefined when none starts there. */
+  const part = (i: number, quoted: boolean): number | undefined => {
+    const c = text[i];
+    const next = text[i + 1];
+    if (c === "\\") return i + 1 < text.length ? i + 2 : -1;
+    if (c === "`" || (c === "$" && next === "(")) {
+      computes = true;
+      const end =
+        c === "`"
+          ? backtickEnd(text, i + 1)
+          : scan(text, i + 2, ")", depth + 1);
+      if (end !== -1) substitutions.push([i, end]);
+      return end;
+    }
+    if (c === "$" && next === "{") {
+      const before = computes;
+      computes = false;
+      let braces = 1;
+      let j = i + 2;
+      for (; j < text.length && braces > 0; ) {
+        const d = text[j] as string;
+        if (d === "'" || d === '"') return -1;
+        if (d === "}") braces -= 1;
+        if (d === "{") braces += 1;
+        const end = d === "{" || d === "}" ? undefined : part(j, true);
+        if (end === -1) return -1;
+        j = end ?? j + 1;
+      }
+      if (braces > 0) return -1;
+      // A parameter that runs a command is a substitution as a whole.
+      if (computes) substitutions.push([i, j]);
+      computes ||= before;
+      return j;
+    }
+    if (quoted) return undefined;
+    if (c === "'") {
+      const close = text.indexOf("'", i + 1);
+      return close === -1 ? -1 : close + 1;
+    }
+    if (c === "$" && next === "'") return ansiEnd(text, i + 2);
+    if (c === '"') {
+      for (let j = i + 1; j < text.length; ) {
+        if (text[j] === '"') return j + 1;
+        const end = part(j, true);
+        if (end === -1) return -1;
+        j = end ?? j + 1;
+      }
+      return -1;
+    }
+    return undefined;
+  };
+  let i = at;
+  if ((text[i] === "<" || text[i] === ">") && text[i + 1] === "(") {
+    computes = true;
+    i = scan(text, i + 2, ")", depth + 1);
+    if (i === -1) return { end: -1, substitutions, computes };
+    substitutions.push([at, i]);
+  }
+  while (i < text.length && !WORD_ENDS.includes(text[i] as string)) {
+    const end = part(i, false);
+    if (end === -1) return { end: -1, substitutions, computes };
+    i = end ?? i + 1;
+  }
+  return { end: i, substitutions, computes };
+}
+
+/**
+ * The commands starting at `at` as the shell splits them into tokens, up to the
+ * `)` that closes a `$( )` or a `<( )` under `closer`, or to the end
+ * of the line: where that is, or -1 when it is not certain. Quotes,
+ * substitutions, comments and heredoc bodies are followed; not followed are
+ * a `case` in a substitution, whose patterns end in `)`, a `#` right after
+ * a `(`, which an extended glob reads as a character, and what is left open.
+ * The tokens outside substitutions are put in `tokens`.
+ */
+function scan(
+  text: string,
+  at: number,
+  closer: ")" | undefined,
+  depth: number,
+  tokens?: ShellToken[],
+): number {
+  if (depth > SCAN_DEPTH) return -1;
+  const heredocs: { delimiter: string; tabs: boolean }[] = [];
+  let parens = 0;
+  // A `case` pattern ends in a `)` of its own.
+  let cases = 0;
+  let afterParen = false;
+  let first = true;
+  let i = at;
+  const end = (length: number) => {
+    tokens?.push({ kind: "end", start: i, end: i + length });
+    i += length;
+    first = true;
+  };
+  while (i < text.length) {
+    const c = text[i] as string;
+    if (c === " " || c === "\t") {
+      i += 1;
+      continue;
+    }
+    if (c === "\\" && text[i + 1] === "\n") {
+      i += 2;
+      continue;
+    }
+    const opened = afterParen;
+    afterParen = false;
+    if (c === "\n") {
+      end(1);
+      // Each body runs to the line that is its delimiter alone.
+      for (const heredoc of heredocs.splice(0)) {
+        for (;;) {
+          if (i >= text.length) return -1;
+          const stop = text.indexOf("\n", i);
+          const line = text.slice(i, stop === -1 ? undefined : stop);
+          i = stop === -1 ? text.length : stop + 1;
+          const bare = heredoc.tabs ? line.replace(/^\t+/, "") : line;
+          if (bare === heredoc.delimiter) break;
+        }
+      }
+      continue;
+    }
+    if (c === "#") {
+      if (opened) return -1;
+      const stop = text.indexOf("\n", i);
+      i = stop === -1 ? text.length : stop;
+      continue;
+    }
+    if (c === "(") {
+      parens += 1;
+      end(1);
+      afterParen = true;
+      continue;
+    }
+    if (c === ")") {
+      if (parens === 0 && cases === 0 && closer === ")") {
+        return heredocs.length > 0 ? -1 : i + 1;
+      }
+      if (parens > 0) parens -= 1;
+      end(1);
+      continue;
+    }
+    REDIRECT_OP.lastIndex = i;
+    const op = REDIRECT_OP.exec(text)?.[0];
+    if (op !== undefined) {
+      tokens?.push({ kind: "redirect", start: i, end: i + op.length });
+      i += op.length;
+      while (text[i] === " " || text[i] === "\t") i += 1;
+      const target = wordRead(text, i, depth);
+      if (target.end === -1 || target.end === i) return -1;
+      if (op.endsWith("<<") || op.endsWith("<<-")) {
+        heredocs.push({
+          delimiter: text.slice(i, target.end).replace(/['"\\]/g, ""),
+          tabs: op.endsWith("-"),
+        });
+      }
+      tokens?.push({ kind: "word", start: i, end: target.end, target: true });
+      i = target.end;
+      continue;
+    }
+    const ends = /&&|\|\||;;&?|;&|\|&|[;&|]/y;
+    ends.lastIndex = i;
+    const ended = ends.exec(text)?.[0];
+    if (ended !== undefined) {
+      end(ended.length);
+      continue;
+    }
+    const word = wordRead(text, i, depth);
+    if (word.end === -1 || word.end === i) return -1;
+    const written = text.slice(i, word.end);
+    if (first && written === "case") cases += 1;
+    if (first && written === "esac" && cases > 0) cases -= 1;
+    first = /^(?:if|then|elif|else|while|until|do|time|!|\{)$/.test(written);
+    tokens?.push({
+      kind: "word",
+      start: i,
+      end: word.end,
+      substitutions: word.substitutions,
+    });
+    i = word.end;
+  }
+  return closer === undefined && heredocs.length === 0 && cases === 0 ? i : -1;
+}
+
+/**
+ * Whether a word of the command follows `at`, past the redirects between
+ * (`2>&1`, `>/dev/null`): undefined when one of those is not followed.
+ */
+function wordAfter(text: string, at: number): boolean | undefined {
+  let i = at;
+  for (let read = 0; read < REDIRECTS_READ; read += 1) {
+    while (text[i] === " " || text[i] === "\t") i += 1;
+    if (i >= text.length) return false;
+    // A `{name}` before a redirect is its descriptor, with a blank between
+    // as well, as {@link shellReading} writes a glued one apart.
+    const named = /\{\w+\}[ \t]+(?=[<>]|&>)/y;
+    named.lastIndex = i;
+    if (named.test(text)) i = named.lastIndex;
+    REDIRECT_OP.lastIndex = i;
+    const op = REDIRECT_OP.exec(text)?.[0];
+    if (op === undefined) return !/[;&|\n)]/.test(text[i] as string);
+    i += op.length;
+    while (text[i] === " " || text[i] === "\t") i += 1;
+    const target = wordRead(text, i, 0);
+    if (target.end === -1 || target.end === i) return undefined;
+    i = target.end;
+  }
+  return undefined;
+}
+
+/**
+ * Why a redirect's target that holds a substitution (`>$(…)`, `2>\`…\``,
+ * `> >(…)`, `&>$(…)`) leaves the line unread: the text reading cuts the
+ * words around it apart, so a word after it (`egrep >$(echo a) -r x`) is not
+ * read with its command. Where nothing but a redirect or the end of the
+ * command follows (`ls >$(mktemp)`, `bun test > out-$(date +%s).log 2>&1`),
+ * no word is hidden. Every redirect the text holds is looked at, in a quote
+ * or a comment as well: where its target or what follows is not followed
+ * to its end, the line is not read.
+ */
+function targetUnread(text: string): string | null {
+  for (const match of text.matchAll(
+    /(?<![<>])(?:&>[>|]?|>>|>\||[<>]&|<>|>(?!\()|<(?![<(]))/g,
+  )) {
+    let start = (match.index ?? 0) + match[0].length;
+    while (text[start] === " " || text[start] === "\t") start += 1;
+    const target = wordRead(text, start, 0);
+    if (!target.computes) continue;
+    if (target.end === -1 || wordAfter(text, target.end) !== false) {
+      return match[0].startsWith("&>")
+        ? "an &> target the line does not read"
+        : "a redirect target the line does not read";
+    }
+  }
+  return null;
+}
+
+/** The line with each `{name}` before a redirect, which names the descriptor it opens (`egrep {fd}>/dev/null -r x`), as a blank; one glued to a word is read so as well. */
+const descriptorsNamed = (line: string) =>
+  line.replace(/(?<!\$)\{\w+\}(?=[<>]|&>)/g, " ");
+
+/** What {@link wordsApart} would take out of a line it does not follow to its end. */
+const APART_UNSURE = /(?:[<>]|&>)[ \t]*['"$`]|[<>]\(|\$\(|`|\{\w+\}[<>]/;
+
+/**
+ * The line with what cuts its words apart in the text reading taken out, as
+ * the shell splits it: a redirect whose target holds a blank, an operator or
+ * a substitution, with its target (`egrep 2>"a;b" -r x` as `egrep -r x`), and
+ * a substitution in a word another word of its command follows, as the
+ * nothing it may give (`egrep $(echo) -r x` as `egrep -r x`), or a `<( )`
+ * as the one word it gives. Undefined when
+ * nothing is taken out, null when the line is not followed to its end.
+ */
+function wordsApart(line: string): string | null | undefined {
+  const tokens: ShellToken[] = [];
+  if (scan(line, 0, undefined, 0, tokens) === -1) return null;
+  const cuts: [number, number, string][] = [];
+  let command: ShellToken[] = [];
+  for (const token of [
+    ...tokens,
+    { kind: "end", start: 0, end: 0 } as ShellToken,
+  ]) {
+    if (token.kind !== "end") {
+      command.push(token);
+      continue;
+    }
+    const words = command.filter((t) => t.kind === "word" && !t.target);
+    for (const [k, t] of command.entries()) {
+      const target = command[k + 1];
+      if (
+        t.kind === "redirect" &&
+        target !== undefined &&
+        /[\s;&|()<>`]/.test(line.slice(target.start, target.end))
+      ) {
+        cuts.push([t.start, target.end, " "]);
+      } else if (t.substitutions?.length && words.at(-1) !== t) {
+        for (const [from, to] of t.substitutions) {
+          // A `<( )` gives a path, a word of its own.
+          cuts.push([from, to, /[<>]/.test(line[from] as string) ? "_" : ""]);
+        }
+      }
+    }
+    command = [];
+  }
+  // A substitution inside another goes with it.
+  let out = "";
+  let read = 0;
+  for (const [from, to, put] of cuts.sort(
+    (a, b) => a[0] - b[0] || b[1] - a[1],
+  )) {
+    if (from < read) continue;
+    out += line.slice(read, from) + put;
+    read = to;
+  }
+  out += line.slice(read);
+  return out === line ? undefined : out;
+}
 
 /** More spellings of one name than this, or braces more than this deep in it, are not read. */
 const SPELLINGS_READ = 64;
@@ -3089,9 +3467,11 @@ function elevatorsSpelled(line: string): string | undefined {
  * The wide reading of a line whose shell may stand in any of the places
  * given: the line as it is written, then with what stands in or beside a
  * quote read as the shell reads it, then each of the two with the names
- * that may spell a command run as another user spelled out. Each reading
- * is added to the ones before it: none of them reads a line as less than
- * they did.
+ * that may spell a command run as another user spelled out, and each of the
+ * two with a `{name}` before a redirect taken out and with a redirect whose
+ * target the text reading cuts, or a substitution between words, taken out
+ * as the shell would leave it. Each reading is added to the ones before it:
+ * none of them reads a line as less than they did.
  */
 function keptIn(
   command: string,
@@ -3101,16 +3481,41 @@ function keptIn(
 ): string | null {
   const kept = keptAsWritten(command, root, from, depth);
   if (kept !== null) return kept;
-  const quoted = shellReading(command, false, true);
-  if (quoted === null) return "an escape the line does not read";
-  const lines = quoted === undefined ? [] : [quoted];
-  for (const line of [command, ...lines]) {
-    const spelled = elevatorsSpelled(line);
-    if (spelled !== undefined) lines.push(spelled);
+  let quoted = shellReading(command, false, true);
+  if (quoted === null) {
+    // An escape that only keeps or drops its backslash (`$'50\% done'`) is
+    // read with the backslash dropped, which the text reading does to a kept
+    // one as well, and with the escape left out; what either way keeps for a
+    // person stays unread.
+    const ways = (["drop", "omit"] as const).map((unknown) =>
+      shellReading(command, false, true, unknown),
+    );
+    for (const way of ways) {
+      if (typeof way !== "string" || keptIn(way, root, from, depth) !== null) {
+        return "an escape the line does not read";
+      }
+    }
+    quoted = undefined;
+  }
+  const read = new Set([command]);
+  const lines: string[] = [];
+  const add = (line: string | null | undefined) => {
+    if (typeof line === "string" && !read.has(line)) {
+      read.add(line);
+      lines.push(line);
+    }
+  };
+  const written = quoted === undefined ? [command] : [command, quoted];
+  add(quoted);
+  for (const line of written) add(elevatorsSpelled(line));
+  for (const line of written) {
+    const named = descriptorsNamed(line);
+    add(named);
+    add(wordsApart(named));
   }
   for (const line of lines) {
-    const read = keptAsWritten(line, root, from, depth);
-    if (read !== null) return read;
+    const kept = keptAsWritten(line, root, from, depth);
+    if (kept !== null) return kept;
   }
   return null;
 }
@@ -3162,6 +3567,10 @@ function keptAsWritten(
         return "an &> target the line does not read";
       }
     }
+    const after = runAfterAmpersand(command);
+    const target =
+      after ?? targetUnread(withoutCatBodies(withoutHeredocBodies(command)));
+    if (after === null && target !== null) return target;
     const bare = command.replace(
       /(?:&>[>|]?|>&)[ \t]*(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*(?:"[^"$`\\]*"|'[^']*')(?:"[^"$`\\]*"|'[^']*'|[^\s;&|()<>'"$`\\])*/g,
       " ",
@@ -3170,12 +3579,7 @@ function keptAsWritten(
       const read = keptIn(bare, root, from, depth);
       if (read !== null) return read;
     }
-    return (
-      runAfterAmpersand(command) ??
-      (SUBSTITUTED_TARGET.test(withoutCatBodies(withoutHeredocBodies(command)))
-        ? "an &> target the line does not read"
-        : null)
-    );
+    return after;
   }
   let bases = [...from];
   for (const part of parts) {
@@ -3201,9 +3605,75 @@ function keptAsWritten(
  */
 export function keptForPerson(command: string, at: LinePlace): string | null {
   const place = placeOf(at);
-  return typeof place === "string"
-    ? place
-    : keptIn(command, place.root, [place.base], 0);
+  if (typeof place === "string") return place;
+  resolved = new Map();
+  try {
+    return widelyKept(command, place);
+  } finally {
+    resolved = undefined;
+  }
+}
+
+function widelyKept(command: string, place: Place): string | null {
+  const kept = keptIn(command, place.root, [place.base], 0);
+  const read = kept === MAY_ELEVATE ? namesFitted(command, place) : kept;
+  if (read !== null) return read;
+  // What the line would have taken out where it is not followed to its end.
+  const named = descriptorsNamed(command);
+  return wordsApart(named) === null && APART_UNSURE.test(named)
+    ? "a line whose words the reading does not follow"
+    : null;
+}
+
+/**
+ * A line kept for a name that may run a command as another user, read with
+ * each such name written as the commands it fits (`s$x` as `su`, `sudo`
+ * and `sudoedit`): where every one of those lines passes, the name stands
+ * where the plain one passes as well (`echo "x; d$y"`), and the line is read
+ * without that check. A name whose computed parts are not found as written,
+ * or more lines than {@link SPELLINGS_READ}, keep the line for a person.
+ */
+function namesFitted(command: string, place: Place): string | null {
+  let lines = [command];
+  const words = [...command.matchAll(/[^\s;&|()`]+/g)].reverse();
+  for (const { 0: word, index = 0 } of words) {
+    if (!mayElevate(word)) continue;
+    const name = nameOf(
+      word.replace(/\$(?=['"])/g, "").replace(/['"\\]/g, ""),
+    ).toLowerCase();
+    const shape = name.replace(COMPUTED, "*").replace(/\*+/g, "*");
+    const fits = new RegExp(`^${globOf(shape, "(.*)")}$`);
+    const computed = [...word.matchAll(COMPUTED)];
+    const spelled: string[] = [];
+    for (const elevator of ELEVATORS) {
+      const letters = fits.exec(elevator)?.slice(1);
+      if (letters === undefined) continue;
+      if (letters.length !== computed.length) return MAY_ELEVATE;
+      let out = word;
+      for (const [k, part] of [...computed.entries()].reverse()) {
+        const at = part.index ?? 0;
+        out = `${out.slice(0, at)}${letters[k]}${out.slice(at + part[0].length)}`;
+      }
+      spelled.push(out);
+    }
+    lines = lines.flatMap((line) =>
+      spelled.map(
+        (out) =>
+          `${line.slice(0, index)}${out}${line.slice(index + word.length)}`,
+      ),
+    );
+    if (lines.length > SPELLINGS_READ) return MAY_ELEVATE;
+  }
+  if (lines.length === 1 && lines[0] === command) return MAY_ELEVATE;
+  for (const line of lines) {
+    if (keptIn(line, place.root, [place.base], 0) !== null) return MAY_ELEVATE;
+  }
+  fitNames = false;
+  try {
+    return keptIn(command, place.root, [place.base], 0);
+  } finally {
+    fitNames = true;
+  }
 }
 
 /**
