@@ -100,11 +100,29 @@ describe("installationHostNames", () => {
     for (const [url, names] of [
       // No host in the URL: the parameter is the one host.
       ["postgresql://user@/sessions?host=postgres", ["postgres"]],
-      // Another host in the URL: the driver connects to the parameter's.
-      ["postgresql://user:pw@other:5432/sessions?host=DB.corp.", ["db.corp."]],
-      ["postgresql://user:pw@postgres/sessions?host=10.0.0.5", ["10.0.0.5"]],
+      // Another host in the URL: the driver connects to the parameter's,
+      // and the URL's own is held off as it was before the parameter was
+      // read.
+      [
+        "postgresql://user:pw@other:5432/sessions?host=DB.corp.",
+        ["db.corp.", "other"],
+      ],
+      [
+        "postgresql://user:pw@postgres/sessions?host=10.0.0.5",
+        ["10.0.0.5", "postgres"],
+      ],
+      // A connection string in the parameters is where the driver connects.
+      [
+        "postgresql://user@postgres/sessions?connectionString=" +
+          encodeURIComponent("postgresql://user@db.corp/sessions"),
+        ["db.corp", "postgres"],
+      ],
       // A socket directory in the parameter names no host.
-      ["postgresql://user@postgres/sessions?host=/var/run/postgresql", []],
+      [
+        "postgresql://user@postgres/sessions?host=/var/run/postgresql",
+        ["postgres"],
+      ],
+      ["postgresql://user@/sessions?host=/var/run/postgresql", []],
     ] as const) {
       expect([url, installationHostNames({ DATABASE_URL: url })]).toEqual([
         url,

@@ -3,7 +3,7 @@ import { Socket } from "node:net";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { lookupEveryTime } from "@werft-ai/system";
 import { Client, Pool, type PoolClient, type PoolConfig } from "pg";
-import { parseIntoClientConfig } from "pg-connection-string";
+import { parse, parseIntoClientConfig } from "pg-connection-string";
 import {
   currentDeadline,
   type RequestDeadline,
@@ -371,16 +371,20 @@ export function enforcedConfig(
 }
 
 /**
- * The host the driver connects to for `connectionString`, as written: a
- * `host` query parameter is read over the URL's own host, as pg reads it.
- * Null when it names none, names a socket directory, or the text has no
- * scheme (the driver's parser reads a made-up host into that).
+ * The host the driver connects to for `connectionString`, read as pg
+ * reads it: a `host` query parameter over the URL's own host, and a
+ * `connectionString` parameter parsed once more over both. Text that is
+ * no URL is read the same way, into whatever host the parser makes of it.
+ * Null when it names none (the driver's default is then the host) or names
+ * a socket directory.
  */
 export function connectionHost(connectionString: string): string | null {
-  if (!/^[A-Za-z][A-Za-z0-9+.-]*:/.test(connectionString)) return null;
-  let host: string | null | undefined;
+  let host: unknown;
   try {
-    host = parseIntoClientConfig(connectionString).host;
+    const config = parseIntoClientConfig(connectionString);
+    host = config.connectionString
+      ? parse(config.connectionString).host
+      : config.host;
   } catch {
     return null;
   }

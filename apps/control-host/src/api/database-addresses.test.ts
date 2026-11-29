@@ -64,16 +64,26 @@ describe("databaseComponent", () => {
         components,
       ),
     ).toBe("postgres");
+    // The URL's own host names the component where the parameter does
+    // not: an address there may be that component's.
+    for (const host of ["10.0.0.5", "db.corp", "/var/run/postgresql"]) {
+      expect(
+        databaseComponent(
+          `postgresql://user:pw@postgres:5432/sessions?host=${host}`,
+          components,
+        ),
+      ).toBe("postgres");
+    }
     expect(
       databaseComponent(
-        "postgresql://user:pw@postgres:5432/sessions?host=db.corp",
+        "postgresql://user@db.corp/sessions?connectionString=" +
+          encodeURIComponent("postgresql://user@postgres/sessions"),
         components,
       ),
-    ).toBeNull();
-    // A socket directory in the parameter is no component.
+    ).toBe("postgres");
     expect(
       databaseComponent(
-        "postgresql://user@postgres/sessions?host=/var/run/postgresql",
+        "postgresql://user:pw@db.corp/sessions?host=10.0.0.5",
         components,
       ),
     ).toBeNull();

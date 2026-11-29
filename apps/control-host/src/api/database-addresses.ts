@@ -12,8 +12,9 @@ const bare = (host: string) => host.replace(/^\[|\]$/g, "");
  * The component of this installation that `DATABASE_URL` names, or null
  * when it names none: an address, a socket path, or a host the deployment
  * does not list as its own (a managed database, one the operator runs).
- * The host is the one the driver connects to: a `host` query parameter
- * over the URL's own.
+ * The host is the one the driver connects to (a `host` query parameter
+ * over the URL's own), or else the URL's own: an address in the parameter
+ * may be the server a component in the URL names.
  * Told by the name as written, never by what a name resolves to. Only a
  * database the deployment itself runs is asked for its server's addresses;
  * another is held off by its name and what the name answers with.
@@ -22,14 +23,18 @@ export function databaseComponent(
   databaseUrl: string,
   components: readonly string[] | null,
 ): string | null {
-  // Where the driver connects: a `host` parameter over the URL's own.
-  const host = bare(connectionHost(databaseUrl) ?? "");
-  if (host === "" || isIP(host) !== 0) return null;
-  const key = hostKey(host);
-  if (key === null) return null;
-  for (const entry of components ?? []) {
-    const name = entry.replace(/\?$/, "");
-    if (isIP(bare(name)) === 0 && hostKey(name) === key) return name;
+  for (const written of [
+    connectionHost(databaseUrl),
+    URL.parse(databaseUrl)?.hostname,
+  ]) {
+    const host = bare(written ?? "");
+    if (host === "" || isIP(host) !== 0) continue;
+    const key = hostKey(host);
+    if (key === null) continue;
+    for (const entry of components ?? []) {
+      const name = entry.replace(/\?$/, "");
+      if (isIP(bare(name)) === 0 && hostKey(name) === key) return name;
+    }
   }
   return null;
 }

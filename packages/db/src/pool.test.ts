@@ -356,9 +356,35 @@ describe("the host the driver connects to", () => {
       ["postgresql://user@[fd00::5]:5432/sessions", "[fd00::5]"],
       // The last of two is the one read.
       ["postgresql://user@x/sessions?host=a&host=b", "b"],
+      // The parser reads text that is no URL against a base of its own.
+      ["?host=other", "other"],
+      ["not a url", "base"],
+      // A connection string in the parameters is parsed once more, over
+      // the rest.
+      [
+        "postgresql://user@postgres/sessions?connectionString=" +
+          encodeURIComponent("postgresql://user@other/sessions"),
+        "other",
+      ],
+      [
+        "postgresql://user@postgres/sessions?connectionString=" +
+          encodeURIComponent("postgresql://user@other/sessions?host=10.0.0.5"),
+        "10.0.0.5",
+      ],
+      [
+        "postgresql://user@postgres/sessions?host=a&connectionString=" +
+          encodeURIComponent("postgresql://user@other/sessions"),
+        "other",
+      ],
     ] as const) {
       expect([written, connectionHost(written)]).toEqual([written, host]);
-      expect(enforcedConfig(written, timeouts, "api").host).toBe(host);
+      // Where the client the pool makes connects.
+      const config = enforcedConfig(written, timeouts, "api");
+      // pg keeps what it read on the client, untyped.
+      const { connectionParameters } = new Client(config) as unknown as {
+        connectionParameters: { host: string };
+      };
+      expect([written, connectionParameters.host]).toEqual([written, host]);
     }
   });
 
@@ -368,7 +394,11 @@ describe("the host the driver connects to", () => {
       "postgresql://user@/sessions?host=/var/run/postgresql",
       "postgresql://user@/sessions?host=%2Fvar%2Frun%2Fpostgresql",
       "postgresql://user@other/sessions?host=/var/run/postgresql",
-      "not a url",
+      "postgres:5432",
+      "postgresql://user@postgres/sessions?connectionString=" +
+        encodeURIComponent(
+          "postgresql://user@/sessions?host=/var/run/postgresql",
+        ),
     ]) {
       expect([written, connectionHost(written)]).toEqual([written, null]);
     }

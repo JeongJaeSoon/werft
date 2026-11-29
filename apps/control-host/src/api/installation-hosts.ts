@@ -61,10 +61,12 @@ export function installationHostNames(
     const value = env[variable]?.trim();
     if (!value) continue;
     if (variable === "DATABASE_URL") {
-      // Where the driver connects, a `host` parameter over the URL's own;
-      // a database reached by a socket path names no host to hold off.
-      const host = connectionHost(value);
-      if (host !== null) add(variable, host);
+      // Where the driver connects (a `host` parameter over the URL's own)
+      // and the URL's own host besides: either may be the database. A
+      // socket path names no host to hold off.
+      for (const host of [connectionHost(value), URL.parse(value)?.hostname]) {
+        if (host) add(variable, host);
+      }
       continue;
     }
     add(variable, URL.parse(value)?.hostname ?? "");
