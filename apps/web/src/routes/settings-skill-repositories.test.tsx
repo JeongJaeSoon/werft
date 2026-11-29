@@ -2233,7 +2233,8 @@ describe("밀리거나 답이 없는 확인", () => {
           );
         },
       });
-      await settle(() => reads > 2, 3_000, 5);
+      await settle(() => reads > 2 || said(STOPPED), 3_000, 5);
+      expect(said(STOPPED)).toBe(false);
       await clockTo(settle, opened + WINDOW_MS - 6_000, () => !said(STOPPED));
       const near = reads;
       await clockTo(settle, opened + WINDOW_MS - 1_000, () => !said(STOPPED));
