@@ -2612,8 +2612,8 @@ function shellReading(
       out += c;
     }
   }
-  // A quote left open (`$'a\'b'`, whose escape this does not follow) may
-  // hold a here-string that is not text.
+  // A quote left open (an apostrophe in a heredoc body, which this reads as
+  // a quote) may hold a here-string that is not text.
   if (hereStrings && open.length > 0) return null;
   return out === line ? undefined : out;
 }
