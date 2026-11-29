@@ -203,7 +203,7 @@ export type AcceptSessionInput = {
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
   // Set for a task a conversation turn opens; needs parentConversationId,
-  // slackMessage and slackInput.
+  // and its origin (or slackMessage and slackInput).
   task?: AcceptSessionTask;
   message: string;
   limits: InputLimitsSource;

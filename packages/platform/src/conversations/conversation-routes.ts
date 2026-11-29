@@ -18,6 +18,7 @@ import {
   RETRYABLE_SESSION_CODES,
   reasonCodeOf,
 } from "./conversation-tasks.ts";
+import { messageOrigin } from "./message-origin.ts";
 import type { StoredSourceSet } from "./source-sets.ts";
 
 /** A mention turn whose route_to_task decision has had no effect yet. */
@@ -301,16 +302,20 @@ export async function routeConversationTurn(
         conversationTurnId: turnId,
         // Behind the task's running turn, if it has one.
         body: { message: requestText, mode: "enqueue" },
-        slackMessage: {
-          team_id: thread.teamId,
-          channel_id: thread.channelId,
-          ts: thread.messageTs,
-          thread_ts:
-            thread.threadTs === thread.messageTs ? null : thread.threadTs,
-          permalink: null,
-        },
-        slackInput: { topicId: route.topicId, engagement: "mention" },
-        carriedSources: route.sources,
+        origin: messageOrigin(
+          {
+            team_id: thread.teamId,
+            channel_id: thread.channelId,
+            ts: thread.messageTs,
+            thread_ts:
+              thread.threadTs === thread.messageTs ? null : thread.threadTs,
+            permalink: null,
+          },
+          {
+            topic: { topicId: route.topicId, engagement: "mention" },
+            sources: route.sources,
+          },
+        ),
       },
     );
   } catch (error) {

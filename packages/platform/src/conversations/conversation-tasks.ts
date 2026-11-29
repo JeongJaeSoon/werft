@@ -22,6 +22,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../sessions/ports/session-link-store.ts";
+import { messageOrigin } from "./message-origin.ts";
 import type { StoredSourceSet } from "./source-sets.ts";
 
 /**
@@ -329,15 +330,20 @@ export async function spawnConversationTask(
       },
       ...(task.shareScope === null ? {} : { shareScope: task.shareScope }),
       parentConversationId: task.conversationId,
-      slackMessage: {
-        team_id: thread.teamId,
-        channel_id: thread.channelId,
-        ts: thread.messageTs,
-        thread_ts:
-          thread.threadTs === thread.messageTs ? null : thread.threadTs,
-        permalink: null,
-      },
-      slackInput: { topicId: task.topicId, engagement: "mention" },
+      origin: messageOrigin(
+        {
+          team_id: thread.teamId,
+          channel_id: thread.channelId,
+          ts: thread.messageTs,
+          thread_ts:
+            thread.threadTs === thread.messageTs ? null : thread.threadTs,
+          permalink: null,
+        },
+        {
+          topic: { topicId: task.topicId, engagement: "mention" },
+          sources: task.sources,
+        },
+      ),
       task: {
         requestText,
         interpretation: {
@@ -346,7 +352,6 @@ export async function spawnConversationTask(
           limits: { ...TASK_LIMITS_DEFAULT },
         },
         closing: TASK_CLOSING_DEFAULT,
-        sources: task.sources,
         openLimits: {
           conversation: TASK_OPEN_LIMIT_PER_CONVERSATION,
           agent: TASK_OPEN_LIMIT_PER_AGENT,

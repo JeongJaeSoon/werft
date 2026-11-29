@@ -11,6 +11,8 @@ import {
   type SlackNoticeMessage,
   type SurfaceChannelKind,
   slackNoticeFor,
+  slackScopeSegmentSchema,
+  slackTsSchema,
   slackUserKindOf,
   type ThreadReplyRule,
   type UserLocale,
@@ -49,6 +51,7 @@ import {
   inboundHandling,
   isStopRequest,
   type LifecycleStop,
+  messageOrigin,
   placeSource,
   type SessionService,
   SessionServiceError,
@@ -83,17 +86,44 @@ import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
+// A message's place in the forms Slack gives it, which the session's origin
+// reads it in.
 const slackMessageSchema = z.object({
   type: z.enum(["app_mention", "message"]),
-  channel: z.string().min(1),
-  ts: z.string().min(1),
-  thread_ts: z.string().min(1).optional(),
+  channel: slackScopeSegmentSchema,
+  ts: slackTsSchema,
+  thread_ts: slackTsSchema.optional(),
   user: z.string().min(1),
   text: z.string().default(""),
   subtype: z.string().optional(),
   bot_id: z.string().optional(),
   channel_type: z.string().optional(),
 });
+
+/**
+ * The place fields of a channel message that are in no form Slack gives;
+ * empty for one in those forms and for what is not a channel message.
+ */
+function unreadablePlace(raw: unknown): ("channel" | "ts" | "thread_ts")[] {
+  const shape = slackMessageSchema
+    .extend({
+      channel: z.string().min(1),
+      ts: z.string().min(1),
+      thread_ts: z.string().min(1).optional(),
+    })
+    .safeParse(raw);
+  if (!shape.success) return [];
+  const { channel, ts, thread_ts } = shape.data;
+  return [
+    ...(slackScopeSegmentSchema.safeParse(channel).success
+      ? []
+      : ["channel" as const]),
+    ...(slackTsSchema.safeParse(ts).success ? [] : ["ts" as const]),
+    ...(thread_ts === undefined || slackTsSchema.safeParse(thread_ts).success
+      ? []
+      : ["thread_ts" as const]),
+  ];
+}
 
 const CHANNEL_KIND_OF: Partial<Record<string, SurfaceChannelKind>> = {
   channel: "public_channel",
@@ -489,7 +519,20 @@ export function createSlackSessionHandler(
     const parsed = slackMessageSchema.safeParse(raw);
     // Not a channel message: the member-joined handler acts on a bot's own
     // channel join.
-    if (!parsed.success) return;
+    if (!parsed.success) {
+      // Slack never sends one: a retry would only fail it again.
+      const unreadable = unreadablePlace(raw);
+      if (unreadable.length > 0) {
+        const { channel } = raw as { channel: string };
+        deps.logger.warn("Slack message's place is unreadable; dropped", {
+          id: claim.id,
+          event_id: claim.eventId,
+          ...(unreadable.includes("channel") ? {} : { channel }),
+          fields: unreadable,
+        });
+      }
+      return;
+    }
     const event = parsed.data;
     const ids = { id: claim.id, event_id: claim.eventId };
     // A person's file or /me line only starts the bots' count over (below);
@@ -2003,6 +2046,8 @@ export function createSlackSessionHandler(
       const written = replies.flatMap((post) => {
         if (
           own.has(post.ts) ||
+          // The turn's origin would not read it.
+          !slackTsSchema.safeParse(post.ts).success ||
           slackTsBefore(post.ts, from) ||
           !slackTsBefore(post.ts, event.ts) ||
           post.user === undefined ||
@@ -2837,38 +2882,39 @@ export function createSlackSessionHandler(
         await deps.sessions.appendMessage(caller, link.sessionId, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
           body: { message: sent.text, mode: "enqueue" },
-          slackMessage,
-          slackInput: {
-            topicId,
-            engagement: "bound",
-            ...(await replyJudgment()),
-            ...taken,
-            // Each reply a stop left unheard is the turn's input under its
-            // poster, as a carried post that is context.
-            ...(sent.kept === 0
+          origin: messageOrigin(slackMessage, {
+            topic: {
+              topicId,
+              engagement: "bound",
+              ...(await replyJudgment()),
+              ...taken,
+              // Each reply a stop left unheard is the turn's input under its
+              // poster, as a carried post that is context.
+              ...(sent.kept === 0
+                ? {}
+                : {
+                    carried: [
+                      ...(taken.carried ?? []),
+                      ...held.slice(0, sent.kept).map((post) => ({
+                        ts: post.ts,
+                        requester: {
+                          kind: "slack_user" as const,
+                          id: post.slackUserId,
+                        },
+                        inboundEventId: null,
+                      })),
+                    ],
+                  }),
+            },
+            ...(batch === undefined && attached.length === 0
               ? {}
               : {
-                  carried: [
-                    ...(taken.carried ?? []),
-                    ...held.slice(0, sent.kept).map((post) => ({
-                      ts: post.ts,
-                      requester: {
-                        kind: "slack_user" as const,
-                        id: post.slackUserId,
-                      },
-                      inboundEventId: null,
-                    })),
-                  ],
+                  sources: carriedSourcesOf(batch, attached, {
+                    teamId: claim.teamId,
+                    channelId: event.channel,
+                  }),
                 }),
-          },
-          ...(batch === undefined && attached.length === 0
-            ? {}
-            : {
-                carriedSources: carriedSourcesOf(batch, attached, {
-                  teamId: claim.teamId,
-                  channelId: event.channel,
-                }),
-              }),
+          }),
         });
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
@@ -3168,8 +3214,7 @@ export function createSlackSessionHandler(
       },
       ...(shareScope === undefined ? {} : { shareScope }),
       ...(parent === null ? {} : { parentConversationId: parent.id }),
-      slackMessage,
-      slackInput,
+      origin: messageOrigin(slackMessage, { topic: slackInput }),
     });
     onCreated();
     const attached = await deps.sessionLinks.attachSession(
