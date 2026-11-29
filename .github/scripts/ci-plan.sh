@@ -304,12 +304,13 @@ dropped=
 dropped_from() {
   local sha=$1 run n deadline=$((SECONDS + ${PLAN_DROPPED_SECONDS:-60}))
   # gh within what is left of the budget. GNU timeout bounds a stalled call on
-  # the runners; where it is missing (macOS) only the next call is refused.
+  # the runners, with a KILL 2 s after a TERM it ignores; where it is missing
+  # (macOS) only the next call is refused.
   budget_gh() {
     local left=$((deadline - SECONDS))
     [ "$left" -gt 0 ] || return 1
     if command -v timeout >/dev/null; then
-      timeout "$left" gh "$@"
+      timeout -k 2 "$left" gh "$@"
     else
       gh "$@"
     fi

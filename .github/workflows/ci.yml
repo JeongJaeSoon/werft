@@ -26,7 +26,7 @@ concurrency:
   # PR updates supersede their previous validation. Pushes to main take turns
   # in one group: one runs and only the last queued waits, so a burst of
   # merges does not queue a run per commit behind the runners. GitHub cancels
-  # a replaced waiting run before it has jobs. The next push run plans the jobs
+  # a replaced waiting run before it has jobs. A later push run plans the jobs
   # a main push selects by path for the changes since main's last passed push
   # run (ci-plan.sh), and check-agent-sdk-compat-job.sh reads a replaced run as
   # superseded. A running one is never cancelled by this group.

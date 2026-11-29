@@ -560,23 +560,36 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
 
   test("a lookup that stalls past the budget runs every job a main push plans by path", () => {
     const f = fixture(["README.md"], ["docs/a.md"]);
+    const calls = join(f.temporary, "gh-calls");
+    // A lookup that ignores TERM and answers late; a parent lookup would get
+    // a commit to walk on to.
+    const script = [
+      `echo "$*" >>${calls}`,
+      'case "$*" in',
+      "  *ci.yml/runs*) trap '' TERM; sleep 6; echo 'completed cancelled' ;;",
+      `  *commits/*) echo ${f.base} ;;`,
+      "esac",
+    ].join("\n");
     const started = Date.now();
-    const result = plan(
-      f,
-      "push",
-      f.base,
-      "main",
-      {
-        script:
-          "case \"$*\" in *ci.yml/runs*) sleep 3; echo 'completed cancelled' ;; esac",
-      },
-      "",
-      { ...dropping, PLAN_DROPPED_SECONDS: "1" },
-    );
+    const result = plan(f, "push", f.base, "main", { script }, "", {
+      ...dropping,
+      PLAN_DROPPED_SECONDS: "1",
+    });
     expect(result.exitCode).toBe(0);
     expect(result.dropped).toBe("unknown");
-    // Only where GNU timeout cuts the call itself (the runners).
-    if (Bun.which("timeout")) expect(Date.now() - started).toBeLessThan(2500);
+    expect(result.output).toEqual({
+      ...docsPush,
+      helm: "true",
+      k8s: "true",
+      demo: "true",
+      ui_pack: "true",
+    });
+    // No call starts once the budget is spent.
+    const made = readFileSync(calls, "utf8").trim().split("\n");
+    expect(made.filter((call) => call.includes("ci.yml/runs"))).toHaveLength(1);
+    expect(made.some((call) => call.includes("/commits/"))).toBe(false);
+    // Where GNU timeout cuts the call itself (the runners): TERM, then KILL.
+    if (Bun.which("timeout")) expect(Date.now() - started).toBeLessThan(5000);
   });
 
   test("Images' plan (no PLAN_DROPPED) stays on the push's own range", () => {
