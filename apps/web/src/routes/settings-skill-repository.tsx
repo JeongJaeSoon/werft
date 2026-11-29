@@ -50,7 +50,16 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -111,9 +120,31 @@ type Waiting = {
 type Said = {
   readonly outcome: Outcome;
   readonly removal: boolean;
-  /** When a removal was answered. */
-  readonly at?: number;
+  /** The answer that said a removal, by the page's count of answers. */
+  readonly answer?: number;
+  /** A call the removal refused, not the removal itself. */
+  readonly refused?: boolean;
+  /** Shown while the page read the repository removed. */
+  readonly shown?: boolean;
+  /** Its write has read the page again since. */
+  readonly settled?: boolean;
 };
+
+/**
+ * The page's count of write answers, and what each write does once it has
+ * read the page again: a removal it said is weighed against that read.
+ */
+const RepositoryWrites = createContext<{
+  readonly answered: () => number;
+  readonly reread: (answer: number) => void;
+}>({ answered: () => 0, reread: () => {} });
+
+/**
+ * What a removal said, once a later read finds the repository back: over,
+ * but a call it refused that the page never showed still says why.
+ */
+const removalOver = (now: Said): Said | null =>
+  now.refused && !now.shown ? { outcome: now.outcome, removal: false } : null;
 
 /** Reads on for the rows, keeping what was already left running. */
 const reading =
@@ -178,12 +209,15 @@ function Repository({
       ),
     [],
   );
+  const answers = useRef(0);
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
   const sayRemoved = useCallback(
     (outcome: Outcome) =>
       setSaid((now) =>
-        now?.removal ? now : { outcome, removal: true, at: Date.now() },
+        now?.removal
+          ? now
+          : { outcome, removal: true, answer: answers.current, refused: true },
       ),
     [],
   );
@@ -240,11 +274,41 @@ function Repository({
   const state = detail.data?.repository.state;
   // Read active after it was told, the removal this page told of is over:
   // what comes next speaks again.
+  // A read in flight when it was answered may be from before; only once its
+  // write has read again does an active read end it.
   const readAt = detail.dataUpdatedAt;
   useEffect(() => {
-    if (state === "active")
-      setSaid((now) => (now?.removal && (now.at ?? 0) < readAt ? null : now));
+    if (state === undefined || readAt === 0) return;
+    setSaid((now) => {
+      if (!now?.removal) return now;
+      if (state === "removed") return now.shown ? now : { ...now, shown: true };
+      return now.settled ? removalOver(now) : now;
+    });
   }, [state, readAt]);
+  const writes = useMemo(
+    () => ({
+      answered: () => ++answers.current,
+      reread: (answer: number) => {
+        const read = cache.getQueryState<SkillRepositoryDetail>(
+          skillRepositoryKey(client, repositoryId),
+        );
+        setSaid((now) => {
+          if (!now?.removal || now.answer !== answer) return now;
+          const settled = { ...now, settled: true };
+          // Not read: what the page shows is from before.
+          if (
+            read?.data === undefined ||
+            read.errorUpdatedAt > read.dataUpdatedAt
+          )
+            return settled;
+          return read.data.repository.state === "removed"
+            ? { ...settled, shown: true }
+            : removalOver(settled);
+        });
+      },
+    }),
+    [cache, client, repositoryId],
+  );
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;
   const syncResult = sync?.result ?? null;
@@ -345,77 +409,70 @@ function Repository({
   const { repository, skills } = detail.data;
   const removed = repository.state === "removed";
   return (
-    <Page
-      title={title}
-      titleRef={titleRef}
-      breadcrumb={breadcrumb}
-      actions={
-        <Badge variant={removed ? "gray" : "green"}>
-          {t(
-            removed
-              ? "skills.repos.state.removed"
-              : "skills.repos.state.active",
-          )}
-        </Badge>
-      }
-    >
-      <RepositoryInfo
-        repository={repository}
-        readAt={detail.dataUpdatedAt}
-        // Removed, only the removal still speaks: a check or a ref change
-        // that answers late says nothing over it.
-        outcome={
-          said && (removed ? said.removal : !said.removal) ? said.outcome : null
+    <RepositoryWrites.Provider value={writes}>
+      <Page
+        title={title}
+        titleRef={titleRef}
+        breadcrumb={breadcrumb}
+        actions={
+          <Badge variant={removed ? "gray" : "green"}>
+            {t(
+              removed
+                ? "skills.repos.state.removed"
+                : "skills.repos.state.active",
+            )}
+          </Badge>
         }
-        onOutcome={say}
-        onRemoved={sayRemoved}
-        onRead={() => setWaiting(reading(waitMs))}
-        onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
-        usage={usage}
-      />
-      <RepositorySkills
-        repository={repository}
-        skills={skills}
-        usage={usage}
-        onRemoved={sayRemoved}
-        onRead={() => setWaiting(reading(waitMs))}
-        onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
-      />
-      {removed ? null : (
-        <RepositoryNotices
+      >
+        <RepositoryInfo
+          repository={repository}
+          readAt={detail.dataUpdatedAt}
+          // Removed, only the removal still speaks: a check or a ref change
+          // that answers late says nothing over it.
+          outcome={
+            said && (removed ? said.removal : !said.removal)
+              ? said.outcome
+              : null
+          }
+          onOutcome={say}
+          onRemoved={sayRemoved}
+          onRead={() => setWaiting(reading(waitMs))}
+          onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
+          usage={usage}
+        />
+        <RepositorySkills
           repository={repository}
           skills={skills}
-          onRemoved={sayRemoved}
-        />
-      )}
-      {removed ? null : (
-        <RemoveRepository
-          repository={repository}
           usage={usage}
-          enabled={skills.filter((skill) => skill.enabled).length}
-          onOutcome={(outcome) =>
-            setSaid(
-              outcome && {
-                outcome,
-                removal: outcome.kind === "notice",
-                at: Date.now(),
-              },
-            )
-          }
-          onRead={() => {
-            // A removal answered late, after the repository came back: the
-            // read the removal made finds it active, and the removal is over.
-            const read = cache.getQueryState<SkillRepositoryDetail>(
-              skillRepositoryKey(client, repositoryId),
-            );
-            if (read?.data?.repository.state !== "active") return;
-            setSaid((now) =>
-              now?.removal && read.dataUpdatedAt >= (now.at ?? 0) ? null : now,
-            );
-          }}
+          onRemoved={sayRemoved}
+          onRead={() => setWaiting(reading(waitMs))}
+          onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
         />
-      )}
-    </Page>
+        {removed ? null : (
+          <RepositoryNotices
+            repository={repository}
+            skills={skills}
+            onRemoved={sayRemoved}
+          />
+        )}
+        {removed ? null : (
+          <RemoveRepository
+            repository={repository}
+            usage={usage}
+            enabled={skills.filter((skill) => skill.enabled).length}
+            onOutcome={(outcome) =>
+              setSaid(
+                outcome && {
+                  outcome,
+                  removal: outcome.kind === "notice",
+                  answer: answers.current,
+                },
+              )
+            }
+          />
+        )}
+      </Page>
+    </RepositoryWrites.Provider>
   );
 }
 
@@ -438,21 +495,40 @@ function useRepositoryWrite<V, A>(
   const { client } = useWerft();
   const cache = useQueryClient();
   const role = useRole();
-  return useMutation<A, ApiError, V>({
+  const writes = useContext(RepositoryWrites);
+  // Which answer this run was, counted before its handlers say anything.
+  return useMutation<A, ApiError, V, { answer: number }>({
     mutationFn: write,
-    onMutate: (variables) => handlers.onStart?.(variables),
-    onSuccess: (answer, variables) => handlers.onDone(answer, variables),
-    onError: (error, variables) =>
+    onMutate: (variables) => {
+      handlers.onStart?.(variables);
+      return { answer: 0 };
+    },
+    onSuccess: (answer, variables, run) => {
+      if (run) run.answer = writes.answered();
+      handlers.onDone(answer, variables);
+    },
+    onError: (error, variables, run) => {
+      if (run) run.answer = writes.answered();
       handlers.onRefused(
         repositoryRefusalText(t, error, role),
         error,
         variables,
-      ),
-    onSettled: async (_answer, _error, variables) => {
+      );
+    },
+    onSettled: async (_answer, _error, variables, run) => {
+      // A read already out, another write's, is waited on rather than cut
+      // short, which would end that write's wait early; it may predate this
+      // answer, so the page reads again after it.
+      const reread = async (queryKey: readonly unknown[]) => {
+        if (cache.isFetching({ queryKey }) > 0)
+          await cache.invalidateQueries({ queryKey }, { cancelRefetch: false });
+        await cache.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      };
       await Promise.all([
-        cache.invalidateQueries({ queryKey: skillRepositoriesKey(client) }),
-        cache.invalidateQueries({ queryKey: skillsKey(client) }),
+        reread(skillRepositoriesKey(client)),
+        reread(skillsKey(client)),
       ]);
+      if (run) writes.reread(run.answer);
       handlers.onEnd?.(variables);
     },
   });
@@ -811,13 +887,15 @@ function RepositorySkills({
         // to write: no row says that one is running.
         const row = answer.skills.find((item) => item.id === skill.id);
         if (unwritten(answer.check) && row && !isChecking(row)) onLeft(seen);
+        // Said with the removal: brought back, the repository is not
+        // still called removed here.
         const said = flipOutcome(t, answer, skill, enabled);
-        setOutcome(said);
         if (answer.repository.state === "removed") onRemoved(said);
+        else setOutcome(said);
       },
       onRefused: (text, error, { enabled, seen }) => {
-        setOutcome({ kind: "error", text });
         if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        else setOutcome({ kind: "error", text });
         if (enabled && unanswered(error)) onLeft(seen);
       },
       onEnd: ({ skill }) => {
@@ -946,6 +1024,7 @@ function RepositorySkills({
                 skill.name === null || (named.get(skill.name) ?? 0) > 1
               }
               libraryName={linkable(skill)}
+              onLockedFocus={() => document.getElementById(sectionId)?.focus()}
               onFlip={(enabled) => {
                 // Only a skill agents can have been given is confirmed: off,
                 // it leaves their new sessions; on, it comes back to the
@@ -1102,6 +1181,7 @@ function SkillRow({
   ambiguous,
   libraryName,
   onFlip,
+  onLockedFocus,
 }: {
   readonly skill: SkillRepositorySkillView;
   readonly removed: boolean;
@@ -1110,6 +1190,8 @@ function SkillRow({
   /** The library's name of its current version; undefined when not there. */
   readonly libraryName: string | undefined;
   readonly onFlip: (enabled: boolean) => void;
+  /** Where the keyboard goes when this switch locks under it. */
+  readonly onLockedFocus: () => void;
 }) {
   const { t, locale } = useI18n();
   const reasonsId = useId();
@@ -1129,6 +1211,23 @@ function SkillRow({
       (skill.status === "unavailable" ||
         skill.status === "conflict" ||
         !skill.present));
+  // Locked by what a read brought, the switch lets go of the keyboard; a
+  // removal hands it to the title instead.
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const lockedHere = locked && !removed;
+  const wasLocked = useRef(lockedHere);
+  useEffect(() => {
+    const before = wasLocked.current;
+    wasLocked.current = lockedHere;
+    if (before || !lockedHere) return;
+    const focused = document.activeElement;
+    if (
+      focused === switchRef.current ||
+      focused === null ||
+      focused === document.body
+    )
+      onLockedFocus();
+  }, [lockedHere, onLockedFocus]);
   return (
     <GridTableRow className="items-start">
       <GridTableCell>
@@ -1232,6 +1331,7 @@ function SkillRow({
       </GridTableCell>
       <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
         <Switch
+          ref={switchRef}
           aria-label={ambiguous ? `${name} (${path})` : name}
           aria-describedby={reasons.length > 0 ? reasonsId : undefined}
           aria-disabled={busy || undefined}
@@ -1436,14 +1536,11 @@ function RemoveRepository({
   usage,
   enabled,
   onOutcome,
-  onRead,
 }: {
   readonly repository: SkillRepositoryView;
   readonly usage: Usage;
   readonly enabled: number;
   readonly onOutcome: (outcome: Outcome | null) => void;
-  /** After the page has read again. */
-  readonly onRead: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -1467,10 +1564,7 @@ function RemoveRepository({
         }),
       onRefused: (text) => onOutcome({ kind: "error", text }),
       // Refused or done, the answer is on the page behind the dialog.
-      onEnd: () => {
-        setConfirming(false);
-        onRead();
-      },
+      onEnd: () => setConfirming(false),
     },
   );
   return (
