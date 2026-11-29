@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  baseOf,
   growLabel,
   grown,
   sizesOf,
@@ -51,6 +52,46 @@ describe("baseline ratchet", () => {
     expect(allowed.lines).toEqual([
       `::warning::a: 1 -> 2. Allowed by the ${growLabel} label on this pull request.`,
     ]);
+  });
+
+  test("takes a pull request's base from GitHub's merge of its head, and refuses any other checkout", () => {
+    const repo = mkdtempSync(join(tmpdir(), "ratchet-merge-"));
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        { cwd: repo },
+      );
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    try {
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "opened on");
+      const opened = git("rev-parse", "HEAD");
+      git("switch", "-q", "-c", "pr");
+      writeFileSync(join(repo, "pr.txt"), "pr");
+      git("add", ".");
+      git("commit", "-q", "-m", "head");
+      const head = git("rev-parse", "HEAD");
+      git("switch", "-q", "main");
+      writeFileSync(join(repo, "main.txt"), "main");
+      git("add", ".");
+      git("commit", "-q", "-m", "main moved");
+      const moved = git("rev-parse", "HEAD");
+      git("merge", "-q", "--no-ff", "-m", "merge", "pr");
+      // The event's base.sha would still be `opened`.
+      expect(baseOf(repo, { HEAD_SHA: head, BASE_SHA: opened })).toBe(moved);
+      expect(() => baseOf(repo, { HEAD_SHA: opened })).toThrow(
+        `the checkout is not GitHub's merge of ${opened}: HEAD^2 is ${head}`,
+      );
+      git("switch", "-q", "pr");
+      expect(() => baseOf(repo, { HEAD_SHA: head })).toThrow(
+        "HEAD^2 is missing",
+      );
+      expect(baseOf(repo, { BASE_SHA: opened })).toBe(opened);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   test("compares the checkout's baseline files with the base commit's", () => {

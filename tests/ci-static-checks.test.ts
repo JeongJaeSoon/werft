@@ -270,11 +270,14 @@ test("static checks write no bun cache and report independent failures", () => {
     "!cancelled() && steps.install.outcome == 'success' && github.event_name == 'pull_request'",
   );
   expect(ratchet?.[0]?.env).toEqual({
-    BASE_SHA: `\${{ github.event.pull_request.base.sha }}`,
+    HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
     PR_NUMBER: `\${{ github.event.pull_request.number }}`,
     GH_REPO: `\${{ github.repository }}`,
     GH_TOKEN: `\${{ github.token }}`,
   });
+  expect(ratchet?.[0]).not.toHaveProperty("continue-on-error");
+  // Two deep, the merge holds the first parent the ratchet compares with.
+  expect(String(job?.steps[0]?.with?.["fetch-depth"])).toBe("2");
   expect(job?.permissions).toEqual({
     contents: "read",
     "pull-requests": "read",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -1272,27 +1272,31 @@ export async function l1Problems(
 }
 
 /**
- * The contracts, platform and db tsconfigs, written from `repo`, that give
- * imports an alias through `paths` or `baseUrl`, with what they extend
- * applied. L1 resolves through the package exports and reads no tsconfig, so
+ * The contracts, platform and db tsconfigs (every tsconfig*.json at a
+ * package's top, a build one too), written from `repo`, that give imports an
+ * alias through `paths` or `baseUrl`, with what they extend applied. L1 resolves through the package exports and reads no tsconfig, so
  * a Kiel import through such an alias would pass it; bun and tsc both follow
  * one.
  */
 export function tsconfigAliases(repo: string): string[] {
   const found: string[] = [];
   for (const layer of ["contracts", "platform", "db"]) {
-    const config = join(repo, "packages", layer, "tsconfig.json");
-    if (!existsSync(config)) continue;
-    const parsed = ts.getParsedCommandLineOfConfigFile(config, undefined, {
-      ...ts.sys,
-      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-        throw new Error(
-          ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-        );
-      },
-    });
-    if (parsed?.options.paths || parsed?.options.baseUrl)
-      found.push(slashed(relative(repo, config)));
+    const dir = join(repo, "packages", layer);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).sort()) {
+      if (!/^tsconfig.*\.json$/.test(name)) continue;
+      const config = join(dir, name);
+      const parsed = ts.getParsedCommandLineOfConfigFile(config, undefined, {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+          throw new Error(
+            ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+          );
+        },
+      });
+      if (parsed?.options.paths || parsed?.options.baseUrl)
+        found.push(slashed(relative(repo, config)));
+    }
   }
   return found;
 }
@@ -4259,7 +4263,7 @@ describe("architecture", () => {
     expect(tsconfigAliases(root)).toEqual([]);
   });
 
-  test("the tsconfig alias check sees paths through extends and a baseUrl, and leaves a plain tsconfig alone", async () => {
+  test("the tsconfig alias check sees paths through extends, a baseUrl and a build tsconfig, and leaves a plain one alone", async () => {
     expect(
       await inFixture(
         {
@@ -4280,10 +4284,21 @@ describe("architecture", () => {
           "packages/contracts/tsconfig.json": JSON.stringify({
             compilerOptions: { strict: true },
           }),
+          "packages/contracts/tsconfig.build.json": JSON.stringify({
+            extends: "./tsconfig.json",
+            compilerOptions: { paths: { "@werft-ai/platform": ["../x.ts"] } },
+          }),
+          "packages/contracts/src/tsconfig.json": JSON.stringify({
+            compilerOptions: { paths: { "#nested/*": ["./*"] } },
+          }),
         },
         async (repo) => tsconfigAliases(repo),
       ),
-    ).toEqual(["packages/platform/tsconfig.json", "packages/db/tsconfig.json"]);
+    ).toEqual([
+      "packages/contracts/tsconfig.build.json",
+      "packages/platform/tsconfig.json",
+      "packages/db/tsconfig.json",
+    ]);
   });
 
   test("L1 refuses a map whose domain table it cannot read", async () => {

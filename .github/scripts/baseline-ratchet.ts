@@ -6,10 +6,8 @@
  * A PR that must grow one (it corrects what a rule now sees) carries the
  * `baseline-grows` label, and the run log says so.
  *
- * The base is BASE_SHA (a pull request's base, the first parent of the merge
- * CI tests) or, run by hand, the merge base of HEAD and origin/main. A shallow
- * checkout lacks that commit: the base files then come from the GitHub
- * contents API (GH_REPO, GH_TOKEN), so no history is fetched.
+ * The base is what baseOf picks: on a pull request, the main GitHub merged
+ * the head onto, and otherwise BASE_SHA or the merge base with origin/main.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,28 +84,38 @@ function run(command: string[], cwd: string) {
   };
 }
 
+/**
+ * The commit the baselines are compared with. With HEAD_SHA (a pull request
+ * run) the checkout must be GitHub's two-parent merge of that head, and the
+ * base is its first parent: the main this run tests against, which the
+ * event's base.sha is not once main moved after the PR was opened. Otherwise
+ * BASE_SHA, or the merge base of HEAD and origin/main.
+ */
+export function baseOf(
+  repo: string,
+  env: Record<string, string | undefined>,
+): string {
+  if (env.HEAD_SHA) {
+    const parent = (n: number) =>
+      run(["git", "rev-parse", "--verify", "-q", `HEAD^${n}`], repo).out.trim();
+    if (parent(2) !== env.HEAD_SHA || parent(3) !== "")
+      throw new Error(
+        `the checkout is not GitHub's merge of ${env.HEAD_SHA}: HEAD^2 is ${parent(2) || "missing"}`,
+      );
+    return parent(1);
+  }
+  return (
+    env.BASE_SHA ||
+    run(["git", "merge-base", "origin/main", "HEAD"], repo).out.trim()
+  );
+}
+
 /** A file's text at `base`; "" where the file did not exist there. */
 function baseText(repo: string, base: string, file: string): string {
-  if (run(["git", "cat-file", "-e", `${base}^{commit}`], repo).code === 0) {
-    const shown = run(["git", "show", `${base}:${file}`], repo);
-    return shown.code === 0 ? shown.out : "";
-  }
-  const repoName = Bun.env.GH_REPO;
-  if (!repoName)
-    throw new Error(`${base} is not in this clone and GH_REPO is unset`);
-  const fetched = run(
-    [
-      "gh",
-      "api",
-      "-H",
-      "Accept: application/vnd.github.raw",
-      `repos/${repoName}/contents/${file}?ref=${base}`,
-    ],
-    repo,
-  );
-  if (fetched.code === 0) return fetched.out;
-  if (`${fetched.out}${fetched.err}`.includes("HTTP 404")) return "";
-  throw new Error(`could not read ${file} at ${base}: ${fetched.err}`);
+  if (run(["git", "cat-file", "-e", `${base}^{commit}`], repo).code !== 0)
+    throw new Error(`${base} is not in this clone`);
+  const shown = run(["git", "show", `${base}:${file}`], repo);
+  return shown.code === 0 ? shown.out : "";
 }
 
 async function sizesIn(dir: string, file: string, names: readonly string[]) {
@@ -125,9 +133,7 @@ async function main() {
     ["git", "rev-parse", "--show-toplevel"],
     process.cwd(),
   ).out.trim();
-  const base =
-    Bun.env.BASE_SHA ||
-    run(["git", "merge-base", "origin/main", "HEAD"], repo).out.trim();
+  const base = baseOf(repo, Bun.env);
   if (!/^[0-9a-f]{40}$/.test(base))
     throw new Error(`no base commit: "${base}"`);
   console.log(`Comparing baseline sizes with ${base}.`);
@@ -158,6 +164,7 @@ async function main() {
           [
             "gh",
             "api",
+            "--paginate",
             `repos/${Bun.env.GH_REPO}/issues/${pr}/labels`,
             "--jq",
             ".[].name",
@@ -173,4 +180,8 @@ async function main() {
   process.exit(code);
 }
 
-if (import.meta.main) await main();
+if (import.meta.main)
+  await main().catch((error: unknown) => {
+    console.log(`::error::${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  });

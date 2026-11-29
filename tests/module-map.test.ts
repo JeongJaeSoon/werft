@@ -470,6 +470,12 @@ describe("module map", () => {
       for (const file of files)
         if (isDbProductFile(file)) sources[file] = read(file);
       expect(Object.keys(sources).length).toBeGreaterThan(100);
+      // M5 compares sets and the baseline ratchet counts lines, so a pair
+      // listed twice would let one line go while a new pair comes in.
+      for (const list of [tableTouchBaseline.writes, tableTouchBaseline.reads])
+        expect(list.filter((pair, at) => list.indexOf(pair) !== at)).toEqual(
+          [],
+        );
       expect(
         tableTouchProblems(
           nonOwnerTouches(sources, schema, owners),
