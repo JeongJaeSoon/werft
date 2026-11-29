@@ -2571,7 +2571,7 @@ function commandKept(
   place: Place,
   depth: number,
   line: string,
-  fed: readonly WCommand[] = [],
+  fed: Feed = noFeed(),
 ): string | null {
   const words = command.words.map((word) => word.text);
   const written = command.words.map((word) => word.written);
@@ -2660,42 +2660,30 @@ function commandKept(
   // A shell with no `-c` reads its script from its input. What the line
   // itself spells there (a here-string, what `echo` or `printf` pipes in) is
   // read as that script. A heredoc body is not read yet. Any command before
-  // it may write into the pipe (a group, a substitution in its words), so a
-  // piped one reads what every printer before it prints.
+  // it may write into its input (a group on either side of the pipe, a
+  // substitution in its words), so a shell that reads its input reads what
+  // every printer before it prints.
   if (
     shell &&
     nameOf(name) !== "eval" &&
     !words.slice(1).some((word) => /^-[A-Za-z]*c/.test(word))
   ) {
-    const printed: string[] = [];
-    for (const feeder of command.piped ? fed : []) {
-      const printer = toolOf(feeder.words[0]?.text ?? "");
-      const given = feeder.words.slice(1);
-      const plain = given.every(
-        (word) => !word.opaque && !word.loose && !word.text.includes("\\"),
-      );
-      if (printer === "echo") {
-        if (!plain || given.some((word) => word.text.startsWith("-"))) {
-          return "a script the line does not show";
-        }
-        printed.push(given.map((word) => word.text).join(" "));
-      } else if (printer === "printf") {
-        const format = given[0]?.written ?? "";
-        if (
-          !["'%s\\n'", '"%s\\n"', "%s", "'%s'"].includes(format) ||
-          !given.slice(1).every((word) => !word.opaque && !word.loose)
-        ) {
-          return "a script the line does not show";
-        }
-        printed.push(
-          given
-            .slice(1)
-            .map((word) => word.text)
-            .join("\n"),
-        );
-      }
+    if (readsInput(command.piped, words) && fed.unshown) {
+      return "a script the line does not show";
     }
-    for (const text of [...printed, ...command.strings.map((w) => w.text)]) {
+    for (const text of readsInput(command.piped, words) ? fed.texts : []) {
+      const key = `${place.base}\0${text}`;
+      let kept = fed.read.get(key);
+      if (kept === undefined) {
+        kept =
+          depth >= NESTED_SCRIPTS
+            ? "a script quoted too deep to read"
+            : keptIn(text, place.root, [place.base], depth + 1, "shell");
+        fed.read.set(key, kept);
+      }
+      if (kept !== null) return kept;
+    }
+    for (const text of command.strings.map((w) => w.text)) {
       const kept =
         depth >= NESTED_SCRIPTS
           ? "a script quoted too deep to read"
@@ -2779,6 +2767,15 @@ function commandKept(
         fed,
       );
     }
+    const again = read.words[0] ?? "";
+    if (
+      (fed.unshown || fed.texts.length > 0) &&
+      SHELLS.includes(nameOf(again).toLowerCase()) &&
+      !read.words.slice(1).some((word) => /^-[A-Za-z]*c/.test(word)) &&
+      readsInput(command.piped, read.words)
+    ) {
+      return "a script the line does not show";
+    }
     return partKept(
       { words: read.words, written: read.written ?? read.words },
       place,
@@ -2787,6 +2784,60 @@ function commandKept(
     );
   }
   return null;
+}
+
+/**
+ * What the commands before a shell may write into its input: the text each
+ * plain `echo` or `printf` prints, whether one prints what the line does not
+ * show, and the readings of those texts so far.
+ */
+type Feed = {
+  texts: string[];
+  unshown: boolean;
+  read: Map<string, string | null>;
+};
+
+function noFeed(): Feed {
+  return { texts: [], unshown: false, read: new Map() };
+}
+
+function feedOf(feed: Feed, command: WCommand): void {
+  const printer = toolOf(command.words[0]?.text ?? "");
+  const given = command.words.slice(1);
+  if (printer === "echo") {
+    const plain = given.every(
+      (word) => !word.opaque && !word.loose && !word.text.includes("\\"),
+    );
+    if (!plain || given.some((word) => word.text.startsWith("-"))) {
+      feed.unshown = true;
+    } else {
+      feed.texts.push(given.map((word) => word.text).join(" "));
+    }
+  } else if (printer === "printf") {
+    const format = given[0]?.written ?? "";
+    if (
+      !["'%s\\n'", '"%s\\n"', "%s", "'%s'"].includes(format) ||
+      !given.slice(1).every((word) => !word.opaque && !word.loose)
+    ) {
+      feed.unshown = true;
+    } else {
+      feed.texts.push(
+        given
+          .slice(1)
+          .map((word) => word.text)
+          .join("\n"),
+      );
+    }
+  }
+}
+
+/** A shell reads its script from its input: piped, or given no script file. */
+function readsInput(piped: boolean, words: readonly string[]): boolean {
+  return (
+    piped ||
+    words.includes("-s") ||
+    words.slice(1).every((word) => word.startsWith("-"))
+  );
 }
 
 /**
@@ -2802,7 +2853,7 @@ function commandsKept(
   line: string,
 ): string | string[] {
   let bases = [...from];
-  const fed: WCommand[] = [];
+  const fed = noFeed();
   for (const command of commands) {
     const moved = movedTo(
       command.words.map((word) => word.text),
@@ -2814,7 +2865,7 @@ function commandsKept(
       const kept = commandKept(command, { root, base }, depth, line, fed);
       if (kept !== null) return kept;
     }
-    fed.push(command);
+    feedOf(fed, command);
     if (moved !== undefined) {
       const next = placesAfter(bases, moved);
       if (typeof next === "string") return next;
