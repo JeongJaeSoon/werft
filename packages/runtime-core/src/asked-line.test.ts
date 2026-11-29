@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
   askedLineRefusal,
   keptForPerson,
+  lexerKeptForPerson,
   partsOf,
   writeKeptForPerson,
 } from "./asked-line.ts";
@@ -2656,6 +2657,24 @@ const WIDE: [string, string, string | null][] = [
     "a command sh runs after &>",
   ],
   ["a cd into the workspace after &>", "ls &>f cd sub; touch x", null],
+  // A brace list given to a tool spells words the line does not show.
+  [
+    "a word list given to grep behind a pipe",
+    "cat notes/sample.txt | egrep -r x {a,b}",
+    "a word list the line does not spell",
+  ],
+  // A quoted program that is no script is data: what it does not read with
+  // certainty passes unless it names what a person keeps.
+  [
+    "an awk program behind a pipe",
+    "awk 'f(x) { print x }' notes/sample.txt | cat",
+    null,
+  ],
+  [
+    "an awk program a split line gives",
+    "awk 'f(x) { print x }' notes/sample.txt",
+    null,
+  ],
   // Past the bound of tries, the targets of one command count as asked.
   [
     "a command with more targets than are tried",
@@ -2667,6 +2686,36 @@ const WIDE: [string, string, string | null][] = [
     `ls ${Array.from({ length: 31 }, (_, i) => `>notes/o${i}`).join(" ")} | cat`,
     null,
   ],
+];
+
+// What the lexer keeps on its own, where the text reading keeps the line as
+// well: the wide reading gives the text reading's reason there.
+const LEXER: [string, string, string | null][] = [
+  ["sudo after &>", "ls &>/dev/null sudo ls", "a command sh runs after &>"],
+  [
+    "sudo after &> in backticks",
+    "echo `ls &>/dev/null sudo ls`",
+    "a command sh runs after &>",
+  ],
+  ["a cd after &>", "ls &>f cd -; touch x", "a command sh runs after &>"],
+  [
+    "sudo escaped in $' '",
+    "$'s\\x75do' ls | cat",
+    "a command run as another user",
+  ],
+  [
+    "a substitution that names a secret",
+    "git show HEAD:$(printf .env) | cat",
+    "a part an ask rule names",
+  ],
+  [
+    "a redirect out of the workspace",
+    "ls >../out | cat",
+    "a path outside the workspace",
+  ],
+  ["a case statement", "case x in x) ls;; esac", "a case command"],
+  ["a quote left open", "echo 'a | cat", "an open quote"],
+  ["a plain pipe", "git status | cat", null],
 ];
 
 // The narrow reading (auto). Null when the line splits with certainty and
@@ -3586,6 +3635,14 @@ const NARROW: [string, string, string | null][] = [
   // Names are matched as written here: a file named GIT is no git.
   ["files named like git in capitals", "cat GIT clone", null],
 ];
+
+describe("the lexer's reading alone", () => {
+  test.each(LEXER)("%s", (_name, command, why) => {
+    const kept = lexerKeptForPerson(command, at());
+    if (why === null) expect(kept).toBeNull();
+    else expect(kept).toContain(why);
+  });
+});
 
 describe("the wide reading", () => {
   test.each(WIDE)("%s", (_name, command, why) => {

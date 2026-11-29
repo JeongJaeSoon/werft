@@ -3546,6 +3546,24 @@ export function keptForPerson(command: string, at: LinePlace): string | null {
 }
 
 /**
+ * The lexer's reading alone, which the wide reading adds to the text
+ * reading: for tests that pin what the lexer keeps where the text reading
+ * keeps the line as well.
+ */
+export function lexerKeptForPerson(
+  command: string,
+  at: LinePlace,
+): string | null {
+  const place = placeOf(at);
+  return typeof place === "string"
+    ? place
+    : readingsKept(command, place.root, [place.base], 0, {
+        lexer: true,
+        nested: undefined,
+      });
+}
+
+/**
  * The narrow reading: null when the line splits with certainty and every
  * part is a command the workspace policy allows, else why it is left to the
  * person the engine asked.
