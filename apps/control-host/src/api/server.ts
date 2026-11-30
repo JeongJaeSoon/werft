@@ -351,6 +351,7 @@ import {
 import {
   createInstallationHostsHealth,
   INSTALLATION_HOSTS_FIX,
+  installationHostsBeat,
 } from "./installation-hosts-health.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
 import {
@@ -1127,7 +1128,6 @@ const hostsHealth = createInstallationHostsHealth({
       for_ms: forMs,
     }),
 });
-setInterval(() => hostsHealth.tick(), 5_000).unref();
 const databaseAddresses =
   databaseHost === null
     ? null
@@ -1254,6 +1254,11 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
+// Untold, they are asked again on the watch's beat rather than half a
+// minute on: a component that reported just after the first ask is not
+// called stuck.
+const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
+setInterval(() => void hostsBeat(), 5_000).unref();
 // A refusal for hosts that cannot be told says why, where the database is
 // what could not tell.
 const connectionNetworkJudged = connectionNetworkCheck(

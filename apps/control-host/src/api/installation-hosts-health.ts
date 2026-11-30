@@ -22,7 +22,7 @@ export const INSTALLATION_HOSTS_FIX: Record<
   component_unresolved:
     "a name in INSTALLATION_COMPONENT_HOSTS or INSTALLATION_REPORTING_HOSTS does not resolve: start that component, or mark one the deployment may leave out with a trailing ?",
   too_many_hosts:
-    "the list passes 256 hosts: fewer entries in EGRESS_PRIVATE_DENY_HOSTS, or fewer workers beside one egress proxy",
+    "the list passes 256 hosts: fewer workers running beside one egress proxy at once; do not drop EGRESS_PRIVATE_DENY_HOSTS entries to fit, as what they hold off would open",
   egress_proxy_silent:
     "an egress proxy does not say its own addresses: an image from before this API is running; upgrade the egress proxy",
   address_unreported:
@@ -105,3 +105,30 @@ export function createInstallationHostsHealth(deps: {
 export type InstallationHostsHealth = ReturnType<
   typeof createInstallationHostsHealth
 >;
+
+/**
+ * One beat of the watch for a timer. While the hosts are untold they are
+ * asked again first: after a deploy that starts the API beside a component
+ * whose first report lands a moment after the first ask, the next ask tells
+ * them and `stuck` is never said. One that stays untold is still timed from
+ * its first untold ask, so `stuck` comes as before.
+ */
+export function installationHostsBeat(
+  health: InstallationHostsHealth,
+  ask: () => Promise<unknown>,
+): () => Promise<void> {
+  let asking = false;
+  return async () => {
+    if (!asking && health.state().state === "pending") {
+      asking = true;
+      try {
+        await ask();
+      } catch {
+        // An ask that throws is an untold list, told to the health by it.
+      } finally {
+        asking = false;
+      }
+    }
+    health.tick();
+  };
+}

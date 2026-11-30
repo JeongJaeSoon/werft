@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   createInstallationHostsHealth,
   INSTALLATION_HOSTS_FIX,
+  installationHostsBeat,
 } from "./installation-hosts-health.ts";
 
 function watched() {
@@ -101,5 +102,85 @@ describe("the installation's hosts, watched", () => {
     for (const fix of Object.values(INSTALLATION_HOSTS_FIX)) {
       expect(fix).not.toMatch(/:\/\/|password|secret|token/i);
     }
+  });
+});
+
+describe("the watch's beat", () => {
+  test("an API recreated beside its egress proxy, the report landing just after the first ask: the next beat tells the hosts and nothing is said", async () => {
+    const { health, told, pass } = watched();
+    let reported = false;
+    let asks = 0;
+    const ask = async () => {
+      asks += 1;
+      const list = reported ? ["api", "egress-proxy"] : null;
+      health.listed(list);
+      return list;
+    };
+    await ask();
+    pass(13);
+    reported = true;
+    const beat = installationHostsBeat(health, ask);
+    for (let i = 0; i < 12; i += 1) {
+      pass(5_000);
+      await beat();
+    }
+    expect(told).toEqual([]);
+    expect(health.state()).toEqual({ state: "known" });
+    // Once more while untold, then never while told.
+    expect(asks).toBe(2);
+  });
+
+  test("hosts that stay untold are said stuck once, timed from the first untold ask", async () => {
+    const { health, told, pass } = watched();
+    const ask = async () => {
+      health.listed(null);
+      throw new Error("untold");
+    };
+    await ask().catch(() => {});
+    const beat = installationHostsBeat(health, ask);
+    for (let i = 0; i < 4; i += 1) {
+      pass(5_000);
+      await beat();
+    }
+    expect(told).toEqual([["stuck", null, 20_000]]);
+    for (let i = 0; i < 4; i += 1) {
+      pass(5_000);
+      await beat();
+    }
+    expect(told).toEqual([["stuck", null, 20_000]]);
+    expect(health.state()).toMatchObject({ state: "pending" });
+  });
+
+  test("an ask still running is not asked over: beats only time it, and its late list is told once", async () => {
+    const { health, told, pass } = watched();
+    health.listed(null);
+    let asks = 0;
+    let answer: (list: readonly string[]) => void = () => {};
+    const ask = () => {
+      asks += 1;
+      return new Promise<void>((resolve) => {
+        answer = (list) => {
+          health.listed(list);
+          resolve();
+        };
+      });
+    };
+    const beat = installationHostsBeat(health, ask);
+    pass(5_000);
+    const first = beat();
+    for (let i = 0; i < 4; i += 1) {
+      pass(5_000);
+      const next = beat();
+      expect(asks).toBe(1);
+      await next;
+    }
+    expect(told).toEqual([["stuck", null, 20_000]]);
+    answer(["api"]);
+    await first;
+    expect(told).toEqual([
+      ["stuck", null, 20_000],
+      ["recovered", 25_000],
+    ]);
+    expect(health.state()).toEqual({ state: "known" });
   });
 });
