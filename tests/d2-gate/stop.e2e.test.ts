@@ -28,7 +28,9 @@ import {
  * S1. an interrupt through the public API;
  * S2. the requester's stop word in the session's Slack thread;
  * S3. an emergency stop of the agent in the Slack channel;
- * S4. an operator revoking the session's execution grant (`grants revoke`).
+ * S4. an operator revoking the session's execution grant (`grants revoke`);
+ * S5. an interrupt the worker never hears of (an old or broken worker),
+ *     where only the egress check's own refusal stops the engine.
  *
  * Each turn's script holds its first model call mid-stream (its head is
  * sent, the rest only after HOLD_MS) and would make a second call after the
@@ -56,6 +58,12 @@ const REGRANT_MS = 30_000;
 /** How long a next call has to show up once the held one has ended. */
 const QUIET_MS = 20_000;
 const TURN_MS = 300_000;
+/**
+ * S5's hold: past one regrant, so the regrant is what cuts the call, and
+ * short of the reconciler's overdue-interrupt stop (60 s), so without the
+ * refusal the call is answered and the turn's next call goes out.
+ */
+const DEAF_HOLD_MS = 45_000;
 /** The tokens the held call reports, so its usage row is told apart. */
 const HELD_USAGE = { input_tokens: 4321, output_tokens: 21 };
 // Spec ids and channels carry it, so a rerun on a kept stack starts clean.
@@ -574,5 +582,90 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     expect(turn.status).toBe(200);
     expect(turnStatus).toBeString();
     expect(turnStatus).not.toBe("completed");
+  }, 600_000);
+
+  test("S5: a worker that never hears of the interrupt is stopped by the egress check: the open call is cut at the regrant and nothing new starts", async () => {
+    const spec = {
+      ...heldSpec("S5"),
+      steps: [
+        { ...write("/workspace/S5-1.txt", "one\n"), holdMs: DEAF_HOLD_MS },
+        write("/workspace/S5-2.txt", "two\n"),
+      ],
+    };
+    const { session_id: sessionId } = await api.createSession(
+      prompt("Ignore my interrupt.", spec),
+    );
+    // Controls reach a worker only on its pending-control poll; the 403 ask
+    // goes there too. Failing it for this session is a worker that never
+    // takes the interrupt, as one without the delivery would.
+    const deaf = await chaos.arm({
+      action: "fail",
+      upstream: "gateway",
+      method: "POST",
+      path: "/internal/worker/pending-control$",
+      bodyContains: sessionId,
+      times: -1,
+    });
+    try {
+      const seen = await heldCall(spec.id);
+      const answer = await api.call(
+        "POST",
+        `/v1/sessions/${sessionId}/interrupt`,
+        { target_turn_id: "1" },
+      );
+      expect(answer.status).toBe(202);
+      const acceptedAt = await interruptAcceptedAt(sessionId);
+      await afterStop(spec.id, sessionId);
+      const turn = await waitFor(
+        "turn 1 of S5 to end",
+        async () => {
+          const [row] = await rows<{
+            status: string;
+            terminal_reason: string | null;
+          }>(
+            "SELECT status, terminal_reason FROM turns WHERE session_id = $1 AND sequence = 1",
+            [sessionId],
+          );
+          return row &&
+            !["queued", "running", "needs_input"].includes(row.status)
+            ? row
+            : null;
+        },
+        60_000,
+        500,
+      );
+      const calls = await turnCalls(spec.id);
+      const open = openAtStop(calls, acceptedAt, seen);
+      const openMs =
+        open?.cutAt === undefined
+          ? null
+          : new Date(open.cutAt).getTime() - acceptedAt.getTime();
+      const turnedAway = (await chaos.log(sessionId)).filter(
+        (entry) => entry.rule === deaf && new Date(entry.at) >= acceptedAt,
+      );
+      evidence.s5 = {
+        session: sessionId,
+        accepted_at: acceptedAt.toISOString(),
+        calls: summary(calls),
+        open_after_stop_ms: openMs,
+        control_polls_failed_after_stop: turnedAway.length,
+        turn,
+      };
+      await terminate(sessionId, "d2 gate S5");
+      // The worker did look for the interrupt, and was kept from it.
+      expect(turnedAway.length).toBeGreaterThan(0);
+      expect(open).toBeDefined();
+      // The regrant asked every REGRANT_MS from the call's start is refused.
+      expect(openMs).not.toBeNull();
+      expect(openMs ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+        REGRANT_MS + 10_000,
+      );
+      expect(summary(startedAfter(calls, acceptedAt, open))).toEqual([]);
+      // The engine ends the turn on the refusal; the one control ask the
+      // worker makes then fails, so the turn ends as the engine said.
+      expect(turn?.status).toBe("failed");
+    } finally {
+      await chaos.disarm(deaf);
+    }
   }, 600_000);
 });
