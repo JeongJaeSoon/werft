@@ -127,9 +127,6 @@ export function againstBaseline(
 const baseline: readonly string[] = [
   "packages/platform/src/workers/worker-gateway.ts: // What the worker's attribution repair must not remake (decision 5, the",
   "apps/control-host/src/api/server.ts: // M1 judges unmentioned Slack posts for the record (a1/J5), through the same",
-  "apps/web/src/routes/agent-detail/conversations.tsx: * The agent's conversation turns (v1-b/V3), newest first: when, for whom,",
-  "packages/adapters/chat/slack/src/slack-session-status.ts: * A push intent (L4) or a pull request stage (L5) of the session. No source",
-  "packages/adapters/chat/slack/src/slack-session-status.ts: /** A task's: the buttons that close it, shown until it closes (v1-b/C1). */",
   "packages/db/src/conversations/context-fragments.ts: /** A judgment call's context, read through the assembler (G1). */",
   "packages/db/src/conversations/context-fragments.ts: /** What a summary fold reads, through the assembler (G1). */",
   "packages/db/src/conversations/context-fragments.ts: /** A topic turn's context and checks, read through the assembler (G1). */",
