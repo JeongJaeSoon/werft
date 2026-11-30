@@ -310,7 +310,9 @@ function Repository({
   }, [state, readAt]);
   readRemoved.current = state === "removed";
   useEffect(() => {
-    if (state === "removed") setSaid((now) => (now?.removal ? now : null));
+    // A failed removal of this page's stays for a removal refusal to come.
+    if (state === "removed")
+      setSaid((now) => (now?.removal || now?.failedRemoval ? now : null));
   }, [state]);
   // Removed, the page shows it as soon as it is said.
   const unshown = state === "removed" && said?.removal && !said.shown;
@@ -951,7 +953,7 @@ function RepositorySkills({
         if (unwritten(answer.check) && row && !isChecking(row)) onLeft(seen);
         // Said with the removal: brought back, the repository is not
         // still called removed here.
-        const said = flipOutcome(t, answer, skill, enabled);
+        const said = flipOutcome(t, answer, skill, enabled, registeredName);
         if (answer.repository.state === "removed") onRemoved(said);
         else if (!removedNow.current) setOutcome(said);
       },
@@ -991,6 +993,14 @@ function RepositorySkills({
     for (const version of item.versions) libraryName.set(version.id, item.name);
   // Only a skill switched on is in the library; off or withdrawn, the row
   // says so before the library is read again.
+  // A directory renamed after its version keeps that version's name, which
+  // is what a switch withdraws.
+  const registeredName = (skill: SkillRepositorySkillView) =>
+    (skill.current_version_id === null
+      ? undefined
+      : libraryName.get(skill.current_version_id)) ??
+    skill.name ??
+    skill.path;
   const linkable = (skill: SkillRepositorySkillView) =>
     !removed && skill.enabled && skill.current_version_id !== null
       ? libraryName.get(skill.current_version_id)
@@ -1198,7 +1208,7 @@ function RepositorySkills({
             </>
           )
         }
-        target={asking?.skill.name ?? asking?.skill.path}
+        target={asking ? registeredName(asking.skill) : undefined}
         confirmLabel={t(
           asking?.enabled
             ? "skills.repos.onDialog.confirm"
@@ -1240,9 +1250,10 @@ function flipOutcome(
   answer: PutSkillRepositorySkillSwitchResponse,
   asked: SkillRepositorySkillView,
   enabled: boolean,
+  nameOf: (skill: SkillRepositorySkillView) => string,
 ): Outcome {
   const skill = answer.skills.find((item) => item.id === asked.id) ?? asked;
-  const name = skill.name ?? skill.path;
+  const name = nameOf(skill);
   const notice = (key: MessageKey): Outcome => ({
     kind: "notice",
     text: t(key, { name }),
@@ -1371,16 +1382,21 @@ function SkillRow({
     else onLockedFocus();
   }, [linked, removed, onLockedFocus]);
   const lockedHere = locked && !removed;
+  const switchHeld = useRef(false);
   const wasLocked = useRef(lockedHere);
   useEffect(() => {
     const before = wasLocked.current;
     wasLocked.current = lockedHere;
-    if (before || !lockedHere) return;
+    if (before || !lockedHere || !switchHeld.current) return;
+    switchHeld.current = false;
+    // Only the keyboard this switch held: focus another control took, or
+    // one another effect handed on, stays.
     const focused = document.activeElement;
     if (
       focused === switchRef.current ||
       focused === null ||
-      focused === document.body
+      focused === document.body ||
+      !focused.isConnected
     )
       onLockedFocus();
   }, [lockedHere, onLockedFocus]);
@@ -1500,6 +1516,13 @@ function SkillRow({
           aria-disabled={busy || undefined}
           checked={skill.enabled && !removed}
           disabled={locked}
+          onFocus={() => {
+            switchHeld.current = true;
+          }}
+          onBlur={(event) => {
+            // Disabled under the focus, a switch may blur with nowhere to go.
+            if (event.relatedTarget !== null) switchHeld.current = false;
+          }}
           onCheckedChange={(next) => {
             if (!busy) onFlip(next);
           }}
