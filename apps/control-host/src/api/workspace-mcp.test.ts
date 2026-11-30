@@ -21,6 +21,7 @@ import {
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
+  publicConnectionOutbound,
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
   workspaceMcpOutbound,
@@ -377,6 +378,51 @@ describe("a host on the operator's private list and the installation's own", () 
         await reasonOf(`http://${host}:${port}/v1/models`),
       ]).toEqual([answers, reason]);
       expect(sent).toHaveLength(reason === "sent" ? 1 : 0);
+    }
+  });
+
+  test("a model connection's public host is judged against the installation's own on every request, and waits while they cannot be told", async () => {
+    const PUBLIC_OWN = new Set(["93.184.216.34"]);
+    for (const under of [
+      connectionModelsOutbound,
+      (
+        _: unknown,
+        request: PinnedRequest,
+        own: () => Promise<ReadonlySet<string> | null>,
+      ) => publicConnectionOutbound(own, request),
+    ] as (typeof workspaceMcpOutbound)[]) {
+      const cases: [
+        Record<string, string[]>,
+        ReadonlySet<string> | null,
+        string,
+      ][] = [
+        [
+          { "auth.example": ["93.184.216.34"] },
+          PUBLIC_OWN,
+          "address_not_allowed",
+        ],
+        [
+          { "auth.example": ["93.184.216.35", "93.184.216.34"] },
+          PUBLIC_OWN,
+          "address_not_allowed",
+        ],
+        [
+          { "auth.example": ["93.184.216.35"] },
+          null,
+          "installation_hosts_pending",
+        ],
+        [{ "auth.example": ["10.0.0.5"] }, null, "address_not_allowed"],
+        [{ "auth.example": ["93.184.216.35"] }, PUBLIC_OWN, "sent"],
+      ];
+      for (const [answers, own, reason] of cases) {
+        const { sent, reasonOf } = sending(answers, own, under);
+        expect([
+          answers,
+          own,
+          await reasonOf("https://auth.example/v1/models"),
+        ]).toEqual([answers, own, reason]);
+        expect(sent).toHaveLength(reason === "sent" ? 1 : 0);
+      }
     }
   });
 

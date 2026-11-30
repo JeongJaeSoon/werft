@@ -70,9 +70,52 @@ function publicRemoteJudged(source: string): boolean {
 
 /** Whether a session's grant to a public server is judged first. */
 function grantJudged(source: string): boolean {
-  const gates = properties(source, "publicUpstream");
+  const tools = properties(source, "workspaceMcp").filter(
+    (one) => member(one, "publicUpstream") !== undefined,
+  );
+  if (tools.length !== 1) return false;
+  return judgedByConnection(member(tools[0], "publicUpstream"));
+}
+
+/**
+ * Whether a session's model call, a title, a judgment or a conversation call
+ * is judged first: the gateway's own gate, beside its private one.
+ */
+function modelGrantJudged(source: string): boolean {
+  const gates = properties(source, "publicUpstream").filter((gate) => {
+    const owner = gate.parent.parent;
+    return (
+      ts.isObjectLiteralExpression(owner) &&
+      member(owner, "privateUpstream") !== undefined
+    );
+  });
   if (gates.length !== 1) return false;
-  const judge = callOf(member(gates[0], "judge"), "publicUpstreamJudge");
+  return judgedByConnection(gates[0]);
+}
+
+/**
+ * Whether control-host's model list read of a public connection, and of one
+ * from before its network was written down, holds off the installation's
+ * own addresses.
+ */
+function modelListJudged(source: string): boolean {
+  const lists = properties(source, "publicHttp");
+  if (lists.length !== 1) return false;
+  const discovery = lists[0]?.parent.parent;
+  if (discovery === undefined || !ts.isObjectLiteralExpression(discovery)) {
+    return false;
+  }
+  const isOwn = (node: ts.Expression | undefined) =>
+    node !== undefined &&
+    ts.isIdentifier(node) &&
+    node.text === "installationOwn";
+  const pub = callOf(lists[0], "publicConnectionOutbound");
+  const legacy = callOf(member(discovery, "http"), "connectionModelsOutbound");
+  return isOwn(pub?.arguments[0]) && isOwn(legacy?.arguments[2]);
+}
+
+function judgedByConnection(gate: ts.Expression | undefined): boolean {
+  const judge = callOf(member(gate, "judge"), "publicUpstreamJudge");
   const network = judge?.arguments[0];
   return (
     network !== undefined &&
@@ -101,5 +144,33 @@ describe("a server registered as public, as server.ts wires it", () => {
     );
     expect(without).not.toBe(server);
     expect(grantJudged(without)).toBe(false);
+  });
+
+  test("a session's model call is wired to the same judge, beside the private gate", () => {
+    expect(modelGrantJudged(server)).toBe(true);
+    const without = server.replace(
+      /\n\s*publicUpstream: \{\n\s*judge: publicUpstreamJudge\(connectionNetwork\),/,
+      '\n  publicUpstream: {\n    judge: () => async () => "public" as const,',
+    );
+    expect(without).not.toBe(server);
+    expect(modelGrantJudged(without)).toBe(false);
+    expect(grantJudged(without)).toBe(true);
+  });
+
+  test("control-host's model list read of it is wired to the public-address judge, a row from before its network too", () => {
+    expect(modelListJudged(server)).toBe(true);
+    for (const without of [
+      server.replace(
+        "publicHttp: publicConnectionOutbound(installationOwn),",
+        "",
+      ),
+      server.replace(
+        /http: connectionModelsOutbound\(\n(\s*)workspaceMcpHosts,\n\s*undefined,\n\s*installationOwn,/,
+        "http: connectionModelsOutbound(\n$1workspaceMcpHosts,\n$1undefined,",
+      ),
+    ]) {
+      expect(without).not.toBe(server);
+      expect(modelListJudged(without)).toBe(false);
+    }
   });
 });

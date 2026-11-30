@@ -231,7 +231,7 @@
     "type": "레퍼런스",
     "audience": "DB 운영자",
     "outcome": "역할별 연결 예산과 timeout을 확인한다",
-    "codeBlocks": "none"
+    "codeBlocks": "some"
   },
   {
     "id": "P27",
