@@ -40213,7 +40213,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no `If-Match` was sent: the repository was restored or pointed at another ref while this call checked its ref (`reason_code` `repository_changed`). Read it again and send the change again. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent, and only a call without `If-Match` gets this (with one, a moved repository answers 412 first): the repository was restored or pointed at another ref while this call checked its ref (`reason_code` `repository_changed`). Read it again and send the change again. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40688,7 +40688,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. With or without `If-Match`: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent, and an `If-Match` that matches does not prevent it: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

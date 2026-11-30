@@ -6931,7 +6931,7 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       VERSION_MISMATCH: SKILL_REPOSITORY_MISMATCH,
       REVISION_CONFLICT:
-        "Here no `If-Match` was sent: the repository was restored or pointed at another ref while this call checked its ref (`reason_code` `repository_changed`). Read it again and send the change again.",
+        "Here no revision is sent, and only a call without `If-Match` gets this (with one, a moved repository answers 412 first): the repository was restored or pointed at another ref while this call checked its ref (`reason_code` `repository_changed`). Read it again and send the change again.",
       REQUEST_TIMEOUT:
         "Here no key is read; nothing was changed, so send the request again.",
       BACKEND_UNAVAILABLE:
@@ -7022,7 +7022,7 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       VERSION_MISMATCH: SKILL_REPOSITORY_MISMATCH,
       REVISION_CONFLICT:
-        "With or without `If-Match`: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows.",
+        "Here no revision is sent, and an `If-Match` that matches does not prevent it: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows.",
     },
     idempotent: false,
   },

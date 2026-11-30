@@ -1282,7 +1282,7 @@ describe("화면이 읽은 저장소 세대", () => {
     expect(before).toBeGreaterThan(0);
   });
 
-  test("ref 대화상자는 연 때의 세대를 보낸다. 그사이 화면이 새 세대를 읽어도 같다", async () => {
+  test("ref 대화상자는 연 때의 세대를 보낸다. 그사이 화면이 새 세대를 읽어도 같고, 거절되면 닫혀 다시 열 때의 세대로 보낸다", async () => {
     let generation = GENERATION;
     let reads = 0;
     const { api, services } = renderAt(PAGE, {
@@ -1291,11 +1291,17 @@ describe("화면이 읽은 저장소 세대", () => {
         reads += 1;
         return json(200, detail(ANTHROPIC, { generation }));
       },
-      [`PUT ${ONE}/ref`]: () =>
-        apiError(412, "VERSION_MISMATCH", "Changed", false, {
-          reason_code: "repository_changed",
-          current_generation: 4,
-        }),
+      [`PUT ${ONE}/ref`]: (request) =>
+        request.headers.get("If-Match") === String(generation)
+          ? json(200, {
+              ...detail(ANTHROPIC, { generation, ref: "v2" }),
+              receipt_id: RECEIPT_ID,
+              check: "checked",
+            })
+          : apiError(412, "VERSION_MISMATCH", "Changed", false, {
+              reason_code: "repository_changed",
+              current_generation: generation,
+            }),
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
@@ -1312,6 +1318,25 @@ describe("화면이 읽은 저장소 세대", () => {
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
     await waitFor(() => expect(writes(api.calls).length).toBe(1));
     expect(sentGenerations(api.calls)).toEqual(["3"]);
+    // Refused: the page says why, and the dialog does not send 3 again.
+    expect(
+      await screen.findByText(
+        "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    await user.click(screen.getByRole("button", { name: "ref 바꾸기" }));
+    const again = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const field = within(again).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(field);
+    await user.type(field, "v2");
+    await user.click(within(again).getByRole("button", { name: "바꾸기" }));
+    expect(
+      await screen.findByText("따라가는 ref를 바꿨습니다: v2"),
+    ).toBeDefined();
+    expect(sentGenerations(api.calls)).toEqual(["3", "4"]);
   });
 
   // A call held while offline is sent with the generation it was pressed at,

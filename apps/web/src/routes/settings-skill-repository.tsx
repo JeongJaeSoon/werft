@@ -747,6 +747,13 @@ function RepositoryInfo({
           onRemoved({ kind: "error", text });
           return;
         }
+        // Read before the repository moved on: said on the page, which reads
+        // it again; opened again, the dialog starts from that read.
+        if (error.code === "VERSION_MISMATCH") {
+          setChanging(false);
+          onOutcome({ kind: "error", text });
+          return;
+        }
         if (!unanswered(error)) {
           setRefError(text);
           return;
