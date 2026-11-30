@@ -314,14 +314,16 @@ export interface ExtensionBundleStore {
    * measure not written, when the rejected version is no longer rejected,
    * the next is no longer approved or is archived, the baseline is no longer
    * the approved version before it, or nothing is to be written; the
-   * rejected versions' steps and the end still move then.
+   * rejected versions' steps and the end still move then. A rejection that
+   * still stands whose next version or baseline changed answers the plan to
+   * measure again instead.
    */
   restepNotice(input: {
     workspaceId: string;
     remeasure: NoticeRemeasure;
     rules: readonly string[];
     findings: SkillGateFindingRecord[];
-  }): Promise<boolean>;
+  }): Promise<boolean | { remeasure: NoticeRemeasure }>;
   /**
    * Moves the skill's current version one step down: to the highest
    * approved, not archived version below it. Writes `revert_extension`.

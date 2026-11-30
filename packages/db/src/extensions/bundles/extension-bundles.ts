@@ -484,13 +484,22 @@ async function registerRepositoryVersion(
   // current version is back at or before where it started has nothing left
   // to tell.
   // With no current version left, an open notice has nothing to end at; the
-  // skill counts for its manager as having no version.
+  // skill counts for its manager as having no version. Its end folds back to
+  // its start: the steps wait there for approved content coming forward.
   const dropOpenNotice = async () => {
     const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
     if (open === null || open.acknowledgedAt !== null) return;
     await tx
       .update(skillRepositorySkills)
-      .set({ notice: null, updatedAt: DB_NOW })
+      .set({
+        notice: noticeEndingAt(
+          open.from,
+          noticeStepsOf(skill.notice, open),
+          open.from,
+          open.at,
+        ),
+        updatedAt: DB_NOW,
+      })
       .where(eq(skillRepositorySkills.id, skill.id));
   };
   const raiseNotice = async (to: Row, judged = true) => {
@@ -1396,7 +1405,24 @@ export function createPostgresExtensionBundleStore(
           ) {
             await write(restepped(kept, to));
           }
-          return false;
+          // The rejection standing, the version above it is measured again
+          // from what is next and the baseline now.
+          const again =
+            planned.find((row) => row.id === remeasure.rejected.id)?.review ===
+            "rejected"
+              ? (
+                  await remeasureAfter(tx, input.workspaceId, {
+                    id: remeasure.rejected.id,
+                    name: remeasure.name,
+                    version: remeasure.rejected.version,
+                  })
+                ).remeasure
+              : undefined;
+          return again === undefined ||
+            (again.next.id === remeasure.next.id &&
+              (again.baseline?.id ?? null) === (remeasure.baseline?.id ?? null))
+            ? false
+            : { remeasure: again };
         }
         // A notice this measure opens or opens again ends at the current
         // version.

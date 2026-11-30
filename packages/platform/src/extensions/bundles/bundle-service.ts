@@ -395,34 +395,37 @@ export function createExtensionBundleService(deps: {
       // own warnings need the repository's files and stay as they were. A
       // read that fails leaves the notice as it was; the same rejection sent
       // again measures again.
-      const remeasure =
+      let remeasure =
         result.outcome === "reviewed" || result.outcome === "unchanged"
           ? result.remeasure
           : undefined;
-      if (remeasure !== undefined) {
+      // A version or baseline that changed while it was read is measured
+      // again, a few times at most.
+      for (let round = 0; remeasure !== undefined && round < 3; round++) {
+        const plan = remeasure;
+        remeasure = undefined;
         const [before, after] = await Promise.all([
-          remeasure.baseline === null
+          plan.baseline === null
             ? null
-            : service.read(workspaceId, remeasure.baseline.digest),
-          service.read(workspaceId, remeasure.next.digest),
+            : service.read(workspaceId, plan.baseline.digest),
+          service.read(workspaceId, plan.next.digest),
         ]);
         // Either version gone from the object store: no measure to trust,
         // so the notice stays as it was.
-        if (
-          after !== null &&
-          (remeasure.baseline === null || before !== null)
-        ) {
-          await store.restepNotice({
-            workspaceId,
-            remeasure,
-            rules: [...UPDATE_RULES],
-            findings: updateNotices(
-              before?.files ?? null,
-              after.files,
-              deps.hosts,
-            ),
-          });
+        if (after === null || (plan.baseline !== null && before === null)) {
+          break;
         }
+        const written = await store.restepNotice({
+          workspaceId,
+          remeasure: plan,
+          rules: [...UPDATE_RULES],
+          findings: updateNotices(
+            before?.files ?? null,
+            after.files,
+            deps.hosts,
+          ),
+        });
+        if (typeof written === "object") remeasure = written.remeasure;
       }
       return result;
     },
