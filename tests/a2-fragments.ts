@@ -459,8 +459,8 @@ const notRead = (reading: Reading, at: ts.Node, what: string): Value[] => {
  * (consts, names taken apart from them with their defaults, loop variables,
  * functions), branches, members of object and array literals, `this` in an
  * object's method, calls of the file's functions and of SQL's methods that
- * give back its own text, and the arguments of a package's function (which
- * drizzle's helpers render). A parameter is a value of its own, whose type
+ * give back its own text, and the arguments of any other call (drizzle's
+ * helpers and builders render theirs). A parameter is a value of its own, whose type
  * is read; a name from the sessions domain, or a plain value, is no SQL.
  */
 function valuesOf(reading: Reading, node: ts.Expression): Value[] {
@@ -540,18 +540,20 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
               inner,
             ),
       );
-    // A package's function: what it renders is made of its arguments.
-    const from = calleeFrom(scope, callee);
-    if (from !== undefined && !from.startsWith("packages/"))
-      return [
-        null,
-        ...inner.arguments.flatMap((argument) =>
-          ts.isSpreadElement(argument)
-            ? notRead(reading, argument, spelled(reading, argument))
-            : valuesOf(reading, argument),
-        ),
-      ];
-    return calledOf(reading, valuesOf(reading, callee), inner);
+    // A call of what is not the file's own function (a package's or a
+    // builder's method, a global) may render its arguments: they are read.
+    const callees = valuesOf(reading, callee);
+    const called = calledOf(reading, callees, inner);
+    if (callees.some((value) => value !== null && isReturning(value)))
+      return called;
+    return [
+      ...called,
+      ...inner.arguments.flatMap((argument) =>
+        ts.isSpreadElement(argument)
+          ? notRead(reading, argument, spelled(reading, argument))
+          : valuesOf(reading, argument),
+      ),
+    ];
   }
   return [inner];
 }

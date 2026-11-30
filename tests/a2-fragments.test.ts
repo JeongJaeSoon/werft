@@ -75,6 +75,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/dirty.ts:14: sql.raw of text not written here",
       "packages/db/src/surface/dirty.ts:15: a cast to Condition; make it with its function",
       "packages/db/src/surface/dirty.ts:16: SQL given to turnSince locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/dirty.ts:17: sql.raw of text not written here",
       "packages/db/src/surface/dirty.ts:17: wache from packages/db/src/conversations/index.ts is SQL not written here",
       "packages/db/src/surface/dirty.ts:18: made is a parameter that can be SQL: take a kind the sessions domain makes",
     ]);
@@ -274,7 +275,7 @@ describe("A2 fragments", () => {
     ]);
   });
 
-  test("a helper that may return nothing, a query builder's lock and drizzle by namespace are read", () => {
+  test("a helper that may return nothing and a query builder's lock are read; drizzle by namespace fails", () => {
     expect(
       fragmentProblems({
         "packages/db/src/surface/ends.ts": fileOf(
@@ -285,6 +286,7 @@ describe("A2 fragments", () => {
           "  condition(sql`EXISTS (SELECT 1 FROM t ${prefix(flag)} FOR SHARE\\n)`),",
           '  condition(sql`${exists(db.select().from(t).for("share"))}`),',
           '  condition(sql`${exists(db.select().from(t).for("share").limit(1))}`),',
+          '  condition(sql`${exists(db.select().from(a).where(exists(db.select().from(b).for("share"))))}`),',
           "];",
         ),
       }),
@@ -293,6 +295,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/ends.ts:9: the condition fragment locks or writes (FOR SHARE)",
       "packages/db/src/surface/ends.ts:10: a query builder locks (.for)",
       "packages/db/src/surface/ends.ts:11: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:12: a query builder locks (.for)",
     ]);
   });
 
