@@ -229,6 +229,16 @@ describe("A2 fragments", () => {
           "export const overridden = () => condition(sql`${filters.guard}`);",
           "export const spreadOptions = (options: Labelled) => condition(sql`${{ guard: sql`true`, ...options }.guard}`);",
           "export const spreadPiece = () => condition(sql`${{ ...sql`FOR SHARE` }.guard}`);",
+          'const guardKey = "guard";',
+          "const lockOverrides = { [guardKey]: sql`EXISTS (SELECT 1 FROM t FOR SHARE)` };",
+          "const merged = { guard: sql`true`, ...lockOverrides };",
+          "const { guard } = merged;",
+          "export const keyed = () => condition(sql`${guard}`);",
+          "const dynamic = { guard: sql`true`, ...{ [String(1)]: sql`SELECT 1 FROM t FOR UPDATE` } };",
+          "export const dynamicKey = () => condition(sql`${dynamic.guard}`);",
+          'const labelKey = "label";',
+          "const labelledLock = { guard: sql`true`, ...{ [labelKey]: sql`SELECT 1 FROM t FOR UPDATE` } };",
+          "export const otherKey = () => condition(sql`${labelledLock.guard}`);",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
@@ -268,6 +278,8 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:53: the condition fragment locks or writes (FOR UPDATE)",
       "packages/db/src/surface/hidden.ts:54: options is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/hidden.ts:55: a spread object is SQL not read here",
+      "packages/db/src/surface/hidden.ts:60: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/hidden.ts:62: the condition fragment locks or writes (FOR UPDATE)",
     ]);
   });
 

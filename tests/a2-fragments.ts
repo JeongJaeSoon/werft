@@ -642,6 +642,24 @@ const keyOf = (name: ts.Node) =>
   ts.isNumericLiteral(name)
     ? name.text
     : undefined;
+/** A member's name, a computed one too when it is a literal or a const of
+ * one; null for a key known only at run time, which may be any. */
+function keyHere(name: ts.PropertyName): string | null {
+  if (!ts.isComputedPropertyName(name)) return keyOf(name) ?? null;
+  const expression = unwrap(name.expression);
+  const literal = literalKey(expression);
+  if (literal !== undefined) return literal;
+  if (!ts.isIdentifier(expression)) return null;
+  const value = declared(expression, expression.text);
+  const declaration = value?.parent;
+  return value !== undefined &&
+    declaration !== undefined &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer === value &&
+    ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const
+    ? (literalKey(unwrap(value as ts.Expression)) ?? null)
+    : null;
+}
 const literalKey = (key: ts.Expression) =>
   ts.isStringLiteralLike(key) || ts.isNumericLiteral(key)
     ? key.text
@@ -1113,7 +1131,8 @@ function memberOf(
           }
           if (
             key !== undefined &&
-            (property.name === undefined || keyOf(property.name) !== key)
+            (property.name === undefined ||
+              ![key, null].includes(keyHere(property.name)))
           )
             continue;
           named = true;
