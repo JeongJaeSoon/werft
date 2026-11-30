@@ -48,6 +48,7 @@ integration("login provider admin store", () => {
   let admin: LoginProviderAdminStore;
   const workspaceId = randomUUID();
   const ownerId = randomUUID();
+  const sessionId = randomUUID();
   let issuerCount = 0;
   const newIssuer = () => `https://idp-${++issuerCount}.example.test`;
 
@@ -66,6 +67,12 @@ integration("login provider admin store", () => {
     await db
       .insert(memberships)
       .values({ workspaceId, userId: ownerId, role: "owner" });
+    await db.insert(webSessions).values({
+      id: sessionId,
+      userId: ownerId,
+      tokenHash: createHash("sha256").update(sessionId).digest(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
     admin = createPostgresLoginProviderAdminStore(db, KEY);
   }, 60_000);
 
@@ -137,6 +144,7 @@ integration("login provider admin store", () => {
     const found = await admin.findForTest(id);
     if (!found?.clientSecret) throw new Error("nothing to test with");
     return admin.recordTest({
+      sessionId,
       id,
       configRevision: found.provider.configRevision,
       slot: found.slot,
@@ -472,6 +480,7 @@ integration("login provider admin store", () => {
     expect(
       (
         await admin.recordTest({
+          sessionId,
           id: provider.id,
           configRevision: started?.provider.configRevision ?? -1,
           slot: "next",
@@ -606,6 +615,7 @@ integration("login provider admin store", () => {
     if (changed.outcome !== "updated") throw new Error(changed.outcome);
     expect(
       await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: started.provider.configRevision,
         slot: started.slot,
@@ -619,6 +629,7 @@ integration("login provider admin store", () => {
     if (!again?.clientSecret) throw new Error("nothing to test with");
     expect(
       await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: again.provider.configRevision,
         slot: again.slot,
@@ -636,6 +647,7 @@ integration("login provider admin store", () => {
     expect(
       (
         await admin.recordTest({
+          sessionId,
           id: randomUUID(),
           configRevision: 1,
           slot: "current",
@@ -764,6 +776,7 @@ integration("login provider admin store", () => {
     // A test that passed with something else than the waiting secret.
     expect(
       await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: provider.configRevision,
         slot: "next",
@@ -819,6 +832,19 @@ integration("login provider admin store", () => {
           .where(eq(memberships.userId, ownerId)),
     ],
     [
+      "signed out",
+      () =>
+        db
+          .update(webSessions)
+          .set({ revokedAt: new Date() })
+          .where(eq(webSessions.id, sessionId)),
+      () =>
+        db
+          .update(webSessions)
+          .set({ revokedAt: null })
+          .where(eq(webSessions.id, sessionId)),
+    ],
+    [
       "disabled",
       () =>
         db
@@ -861,6 +887,7 @@ integration("login provider admin store", () => {
     const provider = await configured();
     expect(
       await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: provider.configRevision,
         slot: "next",

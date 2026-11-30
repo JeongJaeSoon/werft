@@ -497,13 +497,15 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
         configRevision: flow.configRevision,
         slot: flow.test.secretSlot,
         clientSecret: found.clientSecret,
+        sessionId: input.owner.sessionId,
         audit: {
           userId: input.owner.userId,
           workspaceId: input.owner.workspaceId,
           receiptId: input.receiptId,
         },
       });
-      // The owner was demoted or offboarded while the provider answered.
+      // The owner was demoted, offboarded or signed out while the provider
+      // answered.
       if (recorded.outcome === "refused") {
         throw new ProviderLoginError("rejected", "test_session");
       }

@@ -171,7 +171,8 @@ export interface LoginProviderAdminStore {
    * secret it ran with are still the ones stored: `stale` otherwise, and
    * nothing is written. A replacement secret that passed becomes the
    * provider's secret here. `refused`: `audit` names someone who is no
-   * longer a live owner of that workspace; nothing is written either.
+   * longer a live owner of that workspace, or `sessionId` is no longer a live
+   * session of theirs; nothing is written either.
    */
   recordTest(input: {
     id: string;
@@ -179,6 +180,8 @@ export interface LoginProviderAdminStore {
     slot: LoginProviderSecretSlot;
     /** The value the provider just accepted. */
     clientSecret: string;
+    /** The web session of `audit.userId` the test was started and finished in. */
+    sessionId: string;
     audit: LoginProviderAudit;
   }): Promise<{ outcome: "recorded" | "stale" | "not_found" | "refused" }>;
   /** `not_ready`: the settings as they are have not passed a test sign-in. */

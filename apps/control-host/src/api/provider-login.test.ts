@@ -661,6 +661,7 @@ describe("provider test sign-in", () => {
         configRevision: 4,
         slot: "current",
         clientSecret: CLIENT_SECRET,
+        sessionId: OWNER.sessionId,
         audit: {
           userId: OWNER.userId,
           workspaceId: OWNER.workspaceId,

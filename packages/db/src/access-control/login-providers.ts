@@ -10,7 +10,7 @@ import {
   type SecretSlot,
   secretOwnerRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { lockPeople } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -614,6 +614,20 @@ export function createPostgresLoginProviderAdminStore(
         if (tester?.role !== "owner" || !tester.live) {
           return { outcome: "refused" as const };
         }
+        // Signed out meanwhile: the session the test is bound to has ended.
+        const [session] = await tx
+          .select({ id: webSessions.id })
+          .from(webSessions)
+          .where(
+            and(
+              eq(webSessions.id, input.sessionId),
+              eq(webSessions.userId, input.audit.userId),
+              isNull(webSessions.revokedAt),
+              gt(webSessions.expiresAt, DB_NOW),
+            ),
+          )
+          .for("share");
+        if (!session) return { outcome: "refused" as const };
         const workspaceId = await secretOwnerWorkspace(tx);
         if (
           workspaceId === null ||
