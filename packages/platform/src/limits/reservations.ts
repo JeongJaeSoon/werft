@@ -1,7 +1,6 @@
 import type { SessionRefusedLimit } from "@werft-ai/contracts";
 import { budgetExceeded, type SessionBudget } from "./installation-limits.ts";
 import {
-  BEFORE_4_6_CONTEXT_TOKENS,
   type PriceSource,
   type ProviderUsage,
   priceProviderUsage,
@@ -16,10 +15,11 @@ import type { HeldSpend } from "./ports/provider-exchange-ledger.ts";
  * or a fee the request did not announce (a web search) settles above it.
  * `pricedBy` is what prices the model the request asked for; one nothing
  * prices reserves no amount. The proxy counts a request's bytes as its
- * prompt tokens, which overstates them, so an estimate past the context an
- * older card prices is priced at that context: the request is not refused
- * for its size, and its settlement, which reports the tokens used, is
- * marked if they were past the card too.
+ * prompt tokens, which overstates them, so an estimate past the longest
+ * prompt the model's rates cover (an older Claude card's 200,000 tokens, an
+ * OpenAI card's own limit) is priced at that longest prompt: the request is
+ * not refused for its size, and its settlement, which reports the tokens
+ * used, is marked if they were past the card too.
  */
 export function priceReservation(reserve: ProviderUsage): {
   costUsd: number;
@@ -34,11 +34,18 @@ export function priceReservation(reserve: ProviderUsage): {
     });
   const prompt = reserve.inputTokens + reserve.cacheCreationInputTokens;
   const priced = at(prompt);
-  const room = Math.max(
-    0,
-    BEFORE_4_6_CONTEXT_TOKENS - reserve.cacheReadInputTokens,
-  );
-  return priced.pricedBy === "unknown" && prompt > room ? at(room) : priced;
+  if (priced.pricedBy !== "unknown" || at(0).pricedBy === "unknown") {
+    return priced;
+  }
+  // Rates cover every prompt up to a length and none past it.
+  let covered = 0;
+  let past = prompt;
+  while (past - covered > 1) {
+    const mid = Math.floor((covered + past) / 2);
+    if (at(mid).pricedBy === "unknown") past = mid;
+    else covered = mid;
+  }
+  return at(covered);
 }
 
 export function reservationCostUsd(reserve: ProviderUsage): number {

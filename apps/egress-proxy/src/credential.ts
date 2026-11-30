@@ -1688,7 +1688,7 @@ export function startCredentialProxy(
   // refused. The turn's reason comes from the session's spend at finalize,
   // not from this text.
   function budgetExceededReply(path: string): Response {
-    const message = `${BUDGET_EXCEEDED}: the session has reached its cost or token limit`;
+    const message = `${BUDGET_EXCEEDED}: the call would pass a cost or token limit, or its cost cannot be counted`;
     return Response.json(
       path === RESPONSES_PATH
         ? {

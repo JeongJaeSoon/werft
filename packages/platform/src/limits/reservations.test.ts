@@ -48,7 +48,7 @@ describe("reservationCostUsd", () => {
 });
 
 describe("priceReservation", () => {
-  test("a request whose bytes overrun the context an older card prices is priced at that context, not refused for its size", () => {
+  test("a request whose bytes overrun the longest prompt its model's card prices is priced at that prompt, not refused for its size", () => {
     const big: ProviderUsage = {
       ...nothing,
       model: "claude-sonnet-4-5",
@@ -67,6 +67,18 @@ describe("priceReservation", () => {
         reserves: [big],
       }),
     ).toBe(true);
+    // An OpenAI card covers its own longer prompt, not an older Claude card's.
+    const openAi: ProviderUsage = {
+      ...big,
+      model: "gpt-5.4-mini",
+      inputTokens: 300_000,
+    };
+    const atOwnLimit = priceReservation({ ...openAi, inputTokens: 272_000 });
+    expect(atOwnLimit.pricedBy).toBe("table");
+    expect(priceReservation({ ...openAi, inputTokens: 272_001 })).toEqual(
+      atOwnLimit,
+    );
+    expect(priceReservation(openAi)).toEqual(atOwnLimit);
     // A model nothing prices stays unpriced, whatever its size.
     expect(
       priceReservation({ ...big, model: "werft-test-model-nothing-prices" })

@@ -2063,7 +2063,7 @@ describe("startCredentialProxy", () => {
           type: "permission_error",
           code: "BUDGET_EXCEEDED",
           message:
-            "BUDGET_EXCEEDED: the session has reached its cost or token limit",
+            "BUDGET_EXCEEDED: the call would pass a cost or token limit, or its cost cannot be counted",
         },
       });
       expect(up.seen).toEqual([]);
@@ -2151,7 +2151,7 @@ describe("startCredentialProxy", () => {
           type: "permission_error",
           code: "BUDGET_EXCEEDED",
           message:
-            "BUDGET_EXCEEDED: the session has reached its cost or token limit",
+            "BUDGET_EXCEEDED: the call would pass a cost or token limit, or its cost cannot be counted",
         },
       });
       await Bun.sleep(100);
