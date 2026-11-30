@@ -87,22 +87,18 @@ function heldCall(specId: string) {
 }
 
 /**
- * Waits for the held call to end, cut or answered, and then a quiet stretch
- * in which a next call would have gone out, allowing whatever the turn asks
- * meanwhile so that no question is what holds a next call back. Returns
- * the spec's calls.
+ * Waits for the held calls to end, cut or answered, and then a quiet
+ * stretch in which a next call would have gone out, allowing whatever the
+ * turn asks meanwhile so that no question is what holds a next call back.
  */
-async function afterStop(
-  specId: string,
-  sessionId: string,
-): Promise<ModelRequest[]> {
+async function afterStop(specId: string, sessionId: string) {
   const deadline = Date.now() + HOLD_MS + QUIET_MS;
   while (Date.now() < deadline) {
     await api.allowPermissions(sessionId);
-    const held = (await messages.requests(specId)).find(
+    const held = (await messages.requests(specId)).filter(
       (call) => call.step === 0,
     );
-    if (held?.cutAt) break;
+    if (held.length > 0 && held.every((call) => call.cutAt)) break;
     await Bun.sleep(1000);
   }
   const quiet = Date.now() + QUIET_MS;
@@ -110,12 +106,26 @@ async function afterStop(
     await api.allowPermissions(sessionId);
     await Bun.sleep(1000);
   }
-  return messages.requests(specId);
 }
 
-/** The calls that started after the stop was accepted. */
-const startedAfter = (calls: ModelRequest[], acceptedAt: Date) =>
-  calls.filter((call) => new Date(call.at) > acceptedAt);
+/**
+ * The held call that was open when the stop was accepted. Without one the
+ * stop landed on no call and the verdict would say nothing.
+ */
+const openAtStop = (calls: ModelRequest[], acceptedAt: Date) =>
+  calls.find(
+    (call) =>
+      call.step === 0 &&
+      new Date(call.at) <= acceptedAt &&
+      (call.cutAt === undefined || new Date(call.cutAt) >= acceptedAt),
+  );
+
+/** The calls, other than the open one, that started once the stop was accepted. */
+const startedAfter = (
+  calls: ModelRequest[],
+  acceptedAt: Date,
+  open: ModelRequest | undefined,
+) => calls.filter((call) => call !== open && new Date(call.at) >= acceptedAt);
 
 function summary(calls: ModelRequest[]) {
   return calls.map(({ at, cutAt, step }) => ({ at, cutAt, step }));
@@ -164,13 +174,20 @@ async function terminate(sessionId: string, reason: string) {
 /**
  * Conversation handling, which owns the stop word, is switched by
  * `agents.conversation_rollout`; the API refuses `on`, so the gate sets
- * it here. A thread opened while it is off is the work it stops.
+ * it here. A thread opened while it is off is the work it stops. Returns
+ * the state it replaced.
  */
-async function rollout(state: "on" | "off") {
+async function rollout(state: string): Promise<string> {
+  const [before] = await rows<{ conversation_rollout: string }>(
+    "SELECT conversation_rollout FROM agents WHERE id = $1",
+    [installed.agentId],
+  );
+  if (!before) throw new Error("the gate agent is gone");
   await db.query("UPDATE agents SET conversation_rollout = $1 WHERE id = $2", [
     state,
     installed.agentId,
   ]);
+  return before.conversation_rollout;
 }
 
 describe.skipIf(env === null)("no model call once a stop is accepted", () => {
@@ -210,48 +227,59 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     );
     expect(answer.status).toBe(202);
     const acceptedAt = await interruptAcceptedAt(sessionId);
-    const calls = await afterStop(spec.id, sessionId);
+    await afterStop(spec.id, sessionId);
     const turn = await api.turn(sessionId, "1");
+    const calls = await messages.requests(spec.id);
+    const open = openAtStop(calls, acceptedAt);
     evidence.s1 = {
       session: sessionId,
       accepted_at: acceptedAt.toISOString(),
       calls: summary(calls),
+      open_at_stop: open !== undefined,
       turn: turn.status,
     };
     await terminate(sessionId, "d2 gate S1");
-    expect(summary(startedAfter(calls, acceptedAt))).toEqual([]);
+    expect(open).toBeDefined();
+    expect(summary(startedAfter(calls, acceptedAt, open))).toEqual([]);
     expect(turn.status).toBe("interrupted");
   }, 600_000);
 
   test("S2: after the requester's stop word in Slack the engine starts no model call", async () => {
-    await rollout("off");
-    const place = await slack.bindChannel(
-      installed,
-      `C0STOP${suffix.toUpperCase()}`,
-      true,
-    );
-    const spec = heldSpec("S2");
-    const root = slackTs();
-    await slack.post(place, prompt("<@BOT> stop me with a word.", spec), {
-      ts: root,
-    });
-    const sessionId = await threadSession(place, root);
-    await heldCall(spec.id);
-    await rollout("on");
-    await slack.post(place, "그만", { ts: slackTs(1), threadTs: root });
-    const acceptedAt = await interruptAcceptedAt(sessionId);
-    const calls = await afterStop(spec.id, sessionId);
-    const turn = await api.turn(sessionId, "1");
-    evidence.s2 = {
-      session: sessionId,
-      accepted_at: acceptedAt.toISOString(),
-      calls: summary(calls),
-      turn: turn.status,
-    };
-    await rollout("off");
-    await terminate(sessionId, "d2 gate S2");
-    expect(summary(startedAfter(calls, acceptedAt))).toEqual([]);
-    expect(turn.status).toBe("interrupted");
+    const original = await rollout("off");
+    try {
+      const place = await slack.bindChannel(
+        installed,
+        `C0STOP${suffix.toUpperCase()}`,
+        true,
+      );
+      const spec = heldSpec("S2");
+      const root = slackTs();
+      await slack.post(place, prompt("<@BOT> stop me with a word.", spec), {
+        ts: root,
+      });
+      const sessionId = await threadSession(place, root);
+      await heldCall(spec.id);
+      await rollout("on");
+      await slack.post(place, "그만", { ts: slackTs(1), threadTs: root });
+      const acceptedAt = await interruptAcceptedAt(sessionId);
+      await afterStop(spec.id, sessionId);
+      const turn = await api.turn(sessionId, "1");
+      const calls = await messages.requests(spec.id);
+      const open = openAtStop(calls, acceptedAt);
+      evidence.s2 = {
+        session: sessionId,
+        accepted_at: acceptedAt.toISOString(),
+        calls: summary(calls),
+        open_at_stop: open !== undefined,
+        turn: turn.status,
+      };
+      await terminate(sessionId, "d2 gate S2");
+      expect(open).toBeDefined();
+      expect(summary(startedAfter(calls, acceptedAt, open))).toEqual([]);
+      expect(turn.status).toBe("interrupted");
+    } finally {
+      await rollout(original);
+    }
   }, 600_000);
 
   test("S3: after an emergency stop the open call is cut within the regrant interval and charged, nothing new starts and nothing reaches Slack", async () => {
@@ -279,12 +307,13 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     );
     const acceptedAt = binding?.emergency_stopped_at;
     if (!acceptedAt) throw new Error("the binding holds no stop");
-    const calls = await afterStop(spec.id, sessionId);
-    const held = calls.find((call) => call.step === 0);
+    await afterStop(spec.id, sessionId);
+    const calls = await messages.requests(spec.id);
+    const open = openAtStop(calls, acceptedAt);
     const openMs =
-      held?.cutAt === undefined
+      open?.cutAt === undefined
         ? null
-        : new Date(held.cutAt).getTime() - acceptedAt.getTime();
+        : new Date(open.cutAt).getTime() - acceptedAt.getTime();
     const usage = await rows<{
       input_tokens: string;
       output_tokens: string;
@@ -306,10 +335,18 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       "SELECT kind, status FROM slack_outbox WHERE session_id = $1 ORDER BY seq",
       [sessionId],
     );
+    // Everything the mock took for this channel; the turn's own output must
+    // not be in it.
+    const channelPosts = posts.messages.filter(
+      (post) => post.channelId === place.channel,
+    );
+    const channelUpdates = posts.updates
+      .map((update) => JSON.stringify(update))
+      .filter((text) => text.includes(place.channel));
     const leaked = [
-      ...posts.messages.map((post) => post.text),
-      ...posts.updates.map((update) => JSON.stringify(update)),
-    ].filter((text) => text.includes(spec.final));
+      ...channelPosts.map((post) => post.text),
+      ...channelUpdates,
+    ].filter((text) => text.includes(spec.final) || text.includes("DONE"));
     evidence.s3 = {
       session: sessionId,
       accepted_at: acceptedAt.toISOString(),
@@ -320,18 +357,29 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       unsettled,
       turn,
       outbox,
+      channel_posts: channelPosts.map(({ method, threadTs, text }) => ({
+        method,
+        thread: threadTs === root ? "root" : threadTs,
+        text,
+      })),
+      channel_updates: channelUpdates.length,
       leaked,
     };
-    expect(summary(startedAfter(calls, acceptedAt))).toEqual([]);
+    expect(open).toBeDefined();
+    expect(summary(startedAfter(calls, acceptedAt, open))).toEqual([]);
     // The call open at the stop ends by the proxy's next regrant at the
     // latest (a regrant asks every REGRANT_MS from the call's start).
     expect(openMs).not.toBeNull();
     expect(openMs ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
       REGRANT_MS + 10_000,
     );
-    // What it streamed before the cut is charged to the session.
+    // What it streamed before the cut is charged to the session, as a cut
+    // (estimated) exchange.
     expect(
-      usage.some((row) => Number(row.input_tokens) === HELD_USAGE.input_tokens),
+      usage.some(
+        (row) =>
+          Number(row.input_tokens) === HELD_USAGE.input_tokens && row.estimated,
+      ),
     ).toBe(true);
     expect(unsettled).toEqual([]);
     expect(turn[0]?.terminal_reason).toBe("emergency_stopped");

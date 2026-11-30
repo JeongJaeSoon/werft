@@ -494,4 +494,23 @@ describe("a held step", () => {
       server.stop();
     }
   });
+
+  test("outlives the server's idle timeout", async () => {
+    const recorded: GateRequest[] = [];
+    const server = startFakeAnthropicServer((req) => replyFor(req, recorded));
+    try {
+      const reader = await call(server.url, 11_000);
+      let text = "";
+      for (
+        let part = await reader.read();
+        !part.done;
+        part = await reader.read()
+      ) {
+        text += new TextDecoder().decode(part.value);
+      }
+      expect(text).toContain('"message_stop"');
+    } finally {
+      server.stop();
+    }
+  }, 20_000);
 });
