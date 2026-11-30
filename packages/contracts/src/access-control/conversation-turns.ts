@@ -8,7 +8,7 @@ import {
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
 } from "../domain/conversation.ts";
-import { costUsdSchema } from "../domain/digest.ts";
+import { costUsdSchema } from "../domain/cost.ts";
 import {
   pageSchema,
   paginationQuerySchema,
