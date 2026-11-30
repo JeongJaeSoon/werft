@@ -217,14 +217,17 @@ const RepositoryWrites = createContext<{
    * for a refusal that lands after a later one was sent.
    */
   readonly started: () => number;
-  /** A write was sent after the one counted `started`. */
-  readonly startedSince: (started: number) => boolean;
+  /** The generation a write's answer showed, kept by the write's count. */
+  readonly answeredFor: (started: number, generation: unknown) => void;
+  /** A write sent after the one counted `started` answered for `upTo` or later. */
+  readonly overtaken: (started: number, upTo: number | undefined) => boolean;
 }>({
   answered: () => 0,
   reread: () => {},
   generation: () => undefined,
   started: () => 0,
-  startedSince: () => false,
+  answeredFor: () => {},
+  overtaken: () => false,
 });
 
 /**
@@ -306,10 +309,9 @@ function Repository({
     return highest.current;
   };
   // An answer for a generation the page has read past says nothing, nor
-  // takes the place of what a later call said. A 412 does not take the place
-  // of one for a later generation. `overtaken`: sent before another write,
-  // it does not take the place of what was said for as late a one either,
-  // which that write may have said.
+  // takes the place of what a later call said, or of a 412 for a later
+  // generation. `overtaken`: a write sent after it has answered for as late
+  // a generation, and that answer speaks for the page.
   const say = useCallback(
     (
       outcome: Outcome | null,
@@ -317,17 +319,14 @@ function Repository({
       changed?: boolean,
       overtaken?: boolean,
     ) => {
-      if (outcome !== null && outgrown(highest.current, upTo)) return;
+      if (outcome !== null && (overtaken || outgrown(highest.current, upTo)))
+        return;
       setSaid((now) =>
         readRemoved.current ||
         // A removal stays said over what was sent before it, not over what
         // the repository registered again answered.
         (now?.removal && !outgrown(upTo, now.removedUpTo)) ||
-        (now !== null &&
-          ((changed === true &&
-            now.changed === true &&
-            outgrown(now.upTo, upTo)) ||
-            (overtaken === true && !outgrown(upTo, now.upTo))))
+        (outcome !== null && now?.changed === true && outgrown(now.upTo, upTo))
           ? now
           : outcome && {
               outcome,
@@ -346,6 +345,7 @@ function Repository({
   );
   const answers = useRef(0);
   const starts = useRef(0);
+  const spoken = useRef<{ started: number; generation: number }[]>([]);
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
   const sayRemoved = useCallback((outcome: Outcome, upTo?: number) => {
@@ -444,7 +444,7 @@ function Repository({
   // that failed said is about that removal, over once it is back.
   const sawRemoved = useRef(false);
   // Read back active after a removed read: a removal sent before that has
-  // no failure to say over the registration read since.
+  // nothing to say over the registration read since.
   const revivals = useRef(0);
   useEffect(() => {
     if (state !== "active" || readAt === 0) return;
@@ -483,7 +483,15 @@ function Repository({
         starts.current += 1;
         return starts.current;
       },
-      startedSince: (started: number) => starts.current > started,
+      answeredFor: (started: number, generation: unknown) => {
+        if (typeof generation === "number")
+          spoken.current.push({ started, generation });
+      },
+      overtaken: (started: number, upTo: number | undefined) =>
+        upTo !== undefined &&
+        spoken.current.some(
+          (answer) => answer.started > started && answer.generation >= upTo,
+        ),
       reread: (answer: number) => {
         const read = cache.getQueryState<SkillRepositoryDetail>(
           skillRepositoryKey(client, repositoryId),
@@ -692,7 +700,7 @@ function Repository({
             revived={() => revivals.current}
             onOutcome={(outcome, upTo, guessed, revived) => {
               if (
-                outcome?.kind === "error" &&
+                outcome !== null &&
                 revived !== undefined &&
                 revivals.current !== revived
               )
@@ -761,7 +769,7 @@ function useRepositoryWrite<V, A>(
   handlers: {
     readonly onStart?: (variables: V) => void;
     readonly onDone: (answer: A, variables: V) => void;
-    /** `overtaken`: another write was sent after this one. */
+    /** `overtaken`: a write sent after this one answered for as late a generation. */
     readonly onRefused: (
       text: string,
       error: ApiError,
@@ -786,16 +794,30 @@ function useRepositoryWrite<V, A>(
       return { answer: 0, started };
     },
     onSuccess: (answer, variables, run) => {
-      if (run) run.answer = writes.answered();
+      if (run) {
+        run.answer = writes.answered();
+        writes.answeredFor(
+          run.started,
+          (answer as { repository?: { generation?: unknown } }).repository
+            ?.generation,
+        );
+      }
       handlers.onDone(answer, variables);
     },
     onError: (error, variables, run) => {
-      if (run) run.answer = writes.answered();
+      // A refusal for a generation it showed; none for others.
+      const current = refusedUpTo(error, undefined);
+      const overtaken =
+        run !== undefined && writes.overtaken(run.started, current);
+      if (run) {
+        run.answer = writes.answered();
+        writes.answeredFor(run.started, current);
+      }
       handlers.onRefused(
         repositoryRefusalText(t, error, role),
         error,
         variables,
-        run !== undefined && writes.startedSince(run.started),
+        overtaken,
       );
     },
     onSettled: async (_answer, _error, variables, run) => {
@@ -1453,10 +1475,12 @@ function RepositorySkills({
   // A read the last render may not have shown yet can change the row under
   // a click or an open dialog: a SKILL.md renamed in the same directory
   // keeps the id, so the call would go to a skill the screen does not name.
+  // `named`: what the dialog that asked showed, which its result keeps.
   const rowAtClick = (
     shown: SkillRepositorySkillView,
     enabled: boolean,
     generation: SkillRepositoryView["generation"],
+    named?: string,
   ): Flip | null => {
     const read = cache.getQueryData<SkillRepositoryDetail>(
       skillRepositoryKey(client, repository.id),
@@ -1473,7 +1497,8 @@ function RepositorySkills({
         outcome: {
           kind: "error",
           text: t("skills.repos.switch.changed", {
-            name: registeredName(asStands(shown, read?.skills ?? skills)),
+            name:
+              named ?? registeredName(asStands(shown, read?.skills ?? skills)),
           }),
         },
         upTo: (read?.repository ?? repository).generation,
@@ -1482,7 +1507,7 @@ function RepositorySkills({
     }
     return {
       skill: now,
-      name: registeredName(now),
+      name: named ?? registeredName(now),
       enabled,
       seen: read ? lastSyncAt(read.repository) : seen,
       generation,
@@ -1499,6 +1524,9 @@ function RepositorySkills({
       ? read.data?.skills.find((item) => item.skill_id === skill.id)
       : undefined;
   };
+  const askedName = asking
+    ? registeredName(asStands(asking.skill, skills))
+    : undefined;
   // Rows that read one name, or none, are told apart by their directory.
   const named = new Map<string, number>();
   for (const { name } of skills)
@@ -1612,9 +1640,7 @@ function RepositorySkills({
             </>
           )
         }
-        target={
-          asking ? registeredName(asStands(asking.skill, skills)) : undefined
-        }
+        target={askedName}
         confirmLabel={t(
           asking?.enabled
             ? "skills.repos.onDialog.confirm"
@@ -1640,6 +1666,7 @@ function RepositorySkills({
             asking.skill,
             asking.enabled,
             asking.generation,
+            askedName,
           );
           if (flipping === null) setAsking({ ...asking, open: false });
           else flip.mutate(flipping);
@@ -2319,7 +2346,7 @@ function RemoveRepository({
       ) as Promise<RemoveSkillRepositoryResponse>,
     {
       onStart: () => onOutcome(null),
-      onDone: (answer, { generation }) =>
+      onDone: (answer, { generation, revived }) =>
         onOutcome(
           {
             kind: "notice",
@@ -2331,6 +2358,7 @@ function RemoveRepository({
           // by then.
           answer.repository.generation ?? removedUpTo(generation),
           answer.repository.generation === undefined,
+          revived,
         ),
       onRefused: (text, error, { generation, revived }) =>
         onOutcome(
