@@ -879,27 +879,35 @@ type Callable =
   | ts.MethodDeclaration;
 
 /** The functions a member of an object of this file holds: the last
- * property of its key. */
+ * property of its key, a spread of this file's object that names it too. */
 function memberFunctions(
   scope: Scope,
   holder: ts.Expression,
   key: string,
   depth: number,
 ): Callable[] {
-  const property = literalOf(scope, holder)
-    ?.properties.filter(
-      (each) =>
-        each.name !== undefined &&
-        (ts.isIdentifier(each.name) || ts.isStringLiteral(each.name)) &&
-        each.name.text === key,
+  const object = depth > 8 ? undefined : literalOf(scope, holder);
+  if (object === undefined) return [];
+  for (const each of [...object.properties].reverse()) {
+    if (ts.isSpreadAssignment(each)) {
+      const spread = literalOf(scope, each.expression);
+      if (spread && namesKey(scope, spread, key, depth + 1))
+        return memberFunctions(scope, spread, key, depth + 1);
+      continue;
+    }
+    if (
+      each.name === undefined ||
+      !(ts.isIdentifier(each.name) || ts.isStringLiteral(each.name)) ||
+      each.name.text !== key
     )
-    .at(-1);
-  if (property === undefined) return [];
-  if (ts.isMethodDeclaration(property)) return [property];
-  if (ts.isPropertyAssignment(property))
-    return functionsAt(scope, property.initializer, depth + 1);
-  if (ts.isShorthandPropertyAssignment(property))
-    return functionsAt(scope, property.name, depth + 1);
+      continue;
+    if (ts.isMethodDeclaration(each)) return [each];
+    if (ts.isPropertyAssignment(each))
+      return functionsAt(scope, each.initializer, depth + 1);
+    if (ts.isShorthandPropertyAssignment(each))
+      return functionsAt(scope, each.name, depth + 1);
+    return [];
+  }
   return [];
 }
 
@@ -1083,8 +1091,9 @@ function tablesOf(
 ): string | undefined {
   const named = new Set<string>();
   const walk = (child: ts.Node) => {
-    // A type (typeof a handle, say) reads no table.
-    if (ts.isTypeNode(child)) return;
+    // A type (typeof a handle, say) reads no table, nor does a function's
+    // body: what it reads is counted where it reads it.
+    if (ts.isTypeNode(child) || ts.isFunctionLike(child)) return;
     if (ts.isExpression(child)) {
       const table = tableIn(scope, child);
       if (table) {

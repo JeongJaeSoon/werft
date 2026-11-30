@@ -1606,6 +1606,20 @@ describe("module map", () => {
         "const { read: run = readDefault } = reader;",
         "await run(ofSession);",
       ].join("\n"),
+      // The member a spread brings in, and the default where it may be
+      // missing: each reads its own table.
+      "packages/db/src/limits/select-member-spread.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const readDefault = (_: typeof ofSession, h: typeof ofAgent) =>",
+        "  db.select({ v: h.id }).from(other);",
+        "const overrides = {",
+        "  read: (h: typeof ofSession, _: typeof ofAgent) =>",
+        "    db.select({ id: h.id }).from(other),",
+        "};",
+        "const reader = { ...overrides };",
+        "const { read: run = readDefault } = reader;",
+        "await run(ofSession, ofAgent);",
+      ].join("\n"),
       "packages/db/src/limits/select-key-renamed.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const read = (h: typeof ofSession) => db.select({ id: h.id }).from(other);",
@@ -1953,6 +1967,8 @@ describe("module map", () => {
         "packages/db/src/limits/select-member-default.ts -> sessions",
         "packages/db/src/limits/select-member-picked.ts -> sessions",
         "packages/db/src/limits/select-member-renamed.ts -> sessions",
+        "packages/db/src/limits/select-member-spread.ts -> agents",
+        "packages/db/src/limits/select-member-spread.ts -> sessions",
         "packages/db/src/limits/select-method-arrow.ts -> sessions",
         "packages/db/src/limits/select-method-const.ts -> sessions",
         "packages/db/src/limits/select-method-fallback.ts -> agents",
