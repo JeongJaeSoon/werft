@@ -867,16 +867,18 @@ integration("surface bindings on PostgreSQL", () => {
         .insert(schema.agentAdmins)
         .values({ workspaceId, agentId, userId: member.actor?.userId ?? "" });
       // A key its admin creator made decides nothing: only the person does.
-      const memberActor = member.actor;
-      if (!memberActor) throw new Error("no actor");
-      const memberKey: Caller = {
-        ...member,
-        actor: {
-          ...memberActor,
-          apiKeyId: randomUUID(),
-          apiKeyKind: "personal",
+      const memberKey = callerFor(
+        {
+          kind: "api_key",
+          id: randomUUID(),
+          owner_id: workspaceId,
+          workspace_id: workspaceId,
+          scopes: ["sessions:read", "sessions:write", "sessions:approve"],
         },
-      };
+        { kind: "api" },
+        randomUUID(),
+        { creatorId: member.actor?.userId ?? null, kind: "personal" },
+      );
       expect(await approve(memberKey, agentId, binding.id, 1)).toEqual({
         outcome: "outranked",
       });

@@ -228,7 +228,7 @@ export const surfaceBindingSchema = z
     memory_write_policy: memoryWritePolicySchema,
     status: surfaceBindingStatusSchema,
     /**
-     * When an owner or admin last approved the channel; null for a binding
+     * When one of the agent's admins last approved the channel; null for a binding
      * never held for approval. Input sent before it is not answered.
      */
     approved_at: timestampSchema.nullable().optional(),
