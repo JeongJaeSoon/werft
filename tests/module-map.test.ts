@@ -1330,6 +1330,24 @@ describe("module map", () => {
         "function read() { const { ofSession: h } = kiel; return db.select({ id: h.id }).from(other); }",
         "function count() { const { plain: h } = kiel; return h.n; }",
       ].join("\n"),
+      // A table taken apart from a module in a function is that binding's.
+      "packages/db/src/limits/taken-write.ts": [
+        'import * as schema from "../schema.ts";',
+        "function drop() { const { sessions: gone } = schema; return db.delete(gone); }",
+      ].join("\n"),
+      // A name taken apart in a function hides, and does not replace, the
+      // file's import of the same name.
+      "packages/db/src/limits/shadow-name.ts": [
+        'import { agents as t } from "../schema.ts";',
+        'import * as kiel from "../sessions/index.ts";',
+        "function count() { const { plain: t } = kiel; return t.n; }",
+      ].join("\n"),
+      "packages/db/src/limits/shadow-top.ts": [
+        'import { ofSession as h } from "../sessions/index.ts";',
+        'import * as kiel from "../sessions/index.ts";',
+        "function count() { const { plain: h } = kiel; return h.n; }",
+        "await db.select().from(h.table);",
+      ].join("\n"),
       // A handle passed on by a module that took it apart.
       "packages/db/src/limits/passed.ts": [
         'import * as kiel from "../sessions/index.ts";',
@@ -1389,6 +1407,7 @@ describe("module map", () => {
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
+        "packages/db/src/limits/taken-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
       ],
       reads: [
@@ -1406,10 +1425,12 @@ describe("module map", () => {
         "packages/db/src/limits/picked-read.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
+        "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/space-picked.ts -> sessions",
         "packages/db/src/limits/space-two.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
+        "packages/db/src/limits/taken-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
         "packages/db/src/sessions/handles.ts -> agents",
       ],
