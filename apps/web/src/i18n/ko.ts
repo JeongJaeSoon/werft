@@ -340,7 +340,7 @@ export const slackKo = {
   "slack.privateInvite": "/invite 필요",
   "slack.pendingApproval": "승인 대기",
   "slack.pendingApprovalHint":
-    "오너나 어드민이 승인하기 전에는 이 채널의 메시지에 답하지 않습니다.",
+    "에이전트 관리자가 승인하기 전에는 이 채널의 메시지에 답하지 않습니다.",
   "slack.approve": "승인",
   "slack.approveChannel": "채널 승인: {channel}",
   "slack.approved": "채널을 승인했습니다.",

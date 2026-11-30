@@ -15,21 +15,40 @@ export function useManagesAgent(): boolean {
   return useContext(ManagesAgent);
 }
 
+const AdministersAgent = createContext(false);
+
+export const AdministersAgentProvider = AdministersAgent.Provider;
+
+/**
+ * Whether the viewer is one of the agent's own admins. A workspace owner or
+ * admin manages every agent but is one only by the same rule as anyone, and
+ * only an agent's admins approve its private channels.
+ */
+export function useAdministersAgent(): boolean {
+  return useContext(AdministersAgent);
+}
+
+/** `useAgentAdmin` read as the access the agent's tabs give. */
+export function useAgentAccess(agent: Agent): AgentAccess {
+  const everywhere = useHasPermission("agent.manage");
+  const own = useAgentAdmin(agent, !everywhere);
+  if (everywhere) return "manage";
+  return own === "admin" ? "manage" : own;
+}
+
 /**
  * The server's agent-admin rule read from what the viewer may read: an admin
  * row naming them, an admin team they are in, or the lead role in the
  * managing team.
  */
-export function useAgentAccess(agent: Agent): AgentAccess {
+export function useAgentAdmin(
+  agent: Agent,
+  enabled = true,
+): "admin" | "read" | "pending" {
   const { client } = useWerft();
-  const everywhere = useHasPermission("agent.manage");
   const me = useMe()?.user?.id;
-  const admins = useQuery({
-    ...agentAdminsQuery(client, agent.id),
-    enabled: !everywhere,
-  });
-  const mine = useQuery({ ...myTeamsQuery(client), enabled: !everywhere });
-  if (everywhere) return "manage";
+  const admins = useQuery({ ...agentAdminsQuery(client, agent.id), enabled });
+  const mine = useQuery({ ...myTeamsQuery(client), enabled });
   if (me === undefined) return "pending";
   // Each ground stands alone, so one read failing does not hide another
   // that already shows the viewer manages.
@@ -41,7 +60,7 @@ export function useAgentAccess(agent: Agent): AgentAccess {
     (roles !== undefined &&
       admins.data?.teams.some((team) => roles.has(team.team_id))) ||
     roles?.get(agent.managing_team_id) === "lead";
-  if (manages) return "manage";
+  if (manages) return "admin";
   if (admins.isError || mine.isError) return "read";
   if (!admins.data || !mine.data) return "pending";
   return "read";
