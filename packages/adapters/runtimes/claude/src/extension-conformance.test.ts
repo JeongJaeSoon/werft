@@ -3,7 +3,7 @@ import type { RuntimeStart } from "@werft-ai/runtime-core";
 
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { claudeStartConfig } from "./contract.ts";
-import { buildSdkOptions } from "./runtime.ts";
+import { buildSdkOptions, PERMISSION_PROMPT_REFUSED } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
 // Structural conformance for a session that carries extension bundles: what
@@ -102,8 +102,15 @@ describe("the Skill tool is the profile's to name, never added for a bundle", ()
       deps,
     );
     expect(options.tools).toEqual(["Read", "Skill"]);
-    expect(await ask(options, "Skill")).toMatchObject({ behavior: "allow" });
-    expect(await ask(options, "Bash")).toMatchObject({ behavior: "deny" });
+    // Past the allowlist a permission prompt meets the one refusal there is.
+    expect(await ask(options, "Skill")).toMatchObject({
+      behavior: "deny",
+      message: PERMISSION_PROMPT_REFUSED,
+    });
+    expect(await ask(options, "Bash")).toMatchObject({
+      behavior: "deny",
+      message: "Tool is outside the server allowlist",
+    });
     expect(options).not.toHaveProperty("allowedTools");
   });
 

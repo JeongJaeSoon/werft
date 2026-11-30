@@ -181,15 +181,26 @@ describe("actual Claude SDK adapter with local Messages API", () => {
     await waitFor(() => exitedPids.length === 2, 5_000);
   }, 30_000);
 
-  test("forwards permission request correlation through the adapter", async () => {
+  test("forwards a question's request correlation through the adapter", async () => {
     isolated = await createIsolatedWorkspace({ prefix: "94s-18-" });
     const { home, workspace } = isolated;
+    // A permission prompt never reaches the host; a question does.
     server = startFakeAnthropicServer((_request, index) =>
       index === 0
         ? toolReply(
-            "Bash",
+            "AskUserQuestion",
             {
-              command: `printf denied > ${JSON.stringify(join(home, "permission-denied.txt"))}`,
+              questions: [
+                {
+                  question: "Which file should I write?",
+                  header: "File",
+                  options: [
+                    { label: "a.txt", description: "the first" },
+                    { label: "b.txt", description: "the second" },
+                  ],
+                  multiSelect: false,
+                },
+              ],
             },
             "toolu_permission",
           )
@@ -217,7 +228,7 @@ describe("actual Claude SDK adapter with local Messages API", () => {
           principal: { ownerScope: "owner-a" },
         },
         settingSources: ["project"],
-        tools: ["Bash"],
+        tools: ["AskUserQuestion"],
       },
       {
         onPermission: async (request) => {
@@ -245,17 +256,27 @@ describe("actual Claude SDK adapter with local Messages API", () => {
     ).toBe(true);
   }, 30_000);
 
-  test("a turn parked at its permission prompt ends without running the tool or asking the model again", async () => {
+  test("a turn parked at its question ends without asking the model again", async () => {
     isolated = await createIsolatedWorkspace({ prefix: "94s-858-" });
     const { home, workspace } = isolated;
-    // Outside the workspace: a write inside it is pre-approved by the platform's
-    // own rules and would never reach the prompt this test parks at.
-    const marker = join(home, "parked-tool-ran.txt");
+    // Only a question parks: a permission prompt is refused before the host.
     server = startFakeAnthropicServer((_request, index) =>
       index === 0
         ? toolReply(
-            "Bash",
-            { command: `printf ran > ${JSON.stringify(marker)}` },
+            "AskUserQuestion",
+            {
+              questions: [
+                {
+                  question: "Which file should I write?",
+                  header: "File",
+                  options: [
+                    { label: "a.txt", description: "the first" },
+                    { label: "b.txt", description: "the second" },
+                  ],
+                  multiSelect: false,
+                },
+              ],
+            },
             "toolu_parked",
           )
         : textReply("FOLLOW_UP_AFTER_PARK"),
@@ -281,7 +302,7 @@ describe("actual Claude SDK adapter with local Messages API", () => {
           principal: { ownerScope: "owner-a" },
         },
         settingSources: [],
-        tools: ["Bash"],
+        tools: ["AskUserQuestion"],
       },
       {
         // What the worker does on a park: the deny carries the interrupt,
@@ -322,7 +343,6 @@ describe("actual Claude SDK adapter with local Messages API", () => {
     expect(results[0]).toMatchObject({ terminal_reason: "aborted_tools" });
     expect(requestsByParkedResult).toBe(1);
     expect(readiness).toEqual({ ok: true, resume: expect.any(String) });
-    expect(await Bun.file(marker).exists()).toBe(false);
     expect(JSON.stringify(frames)).toContain("FOLLOW_UP_AFTER_PARK");
   }, 30_000);
 
@@ -1599,9 +1619,11 @@ describe("the engine's API key against its own tools", () => {
         ? toolReply("Bash", { command: "sh probe.sh" }, "toolu_probe")
         : textReply("probed"),
     );
+    // The engine prompts for `sh` outside auto mode, and that prompt is
+    // refused; auto mode's classifier (the fake's, which allows) lets it run.
     const run = new ClaudeSdkRuntime({
       endpoints: ["https://api.anthropic.com"],
-      models: ["claude-sonnet-4-5"],
+      models: ["claude-sonnet-5"],
     }).start(
       {
         claudeConfigDir: home,
@@ -1610,7 +1632,8 @@ describe("the engine's API key against its own tools", () => {
         cwd: workspace,
         home,
         maxTurns: 2,
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-5",
+        permissionMode: "auto",
         profile: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",

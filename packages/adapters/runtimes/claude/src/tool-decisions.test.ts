@@ -5,6 +5,10 @@ import { buildSdkOptions } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
 const PUSH = "mcp__github__request_push";
+const QUESTION = "AskUserQuestion";
+const ASKED = {
+  questions: [{ question: "Which?", options: [{ label: "a" }] }],
+};
 
 function configOf(
   extra: { permissionMode?: PermissionMode; trustedTools?: string[] } = {},
@@ -22,7 +26,7 @@ function configOf(
       auth: { kind: "api_key", value: "placeholder" },
       principal: { ownerScope: "owner-a" },
     },
-    tools: ["Read", "Bash", PUSH],
+    tools: ["Read", "Bash", PUSH, QUESTION],
     ...extra,
   };
 }
@@ -147,12 +151,21 @@ describe("tool decisions the adapter reports", () => {
     ]);
   });
 
-  test("a call a person is asked about is left to the approval report, not credited to the engine", async () => {
+  test("a question a person is asked is left to the approval report, not credited to the engine", async () => {
+    const { observed, hook, ask } = rig(configOf());
+    await hook("PreToolUse", QUESTION, ASKED, "toolu_1");
+    await ask(QUESTION, ASKED, "toolu_1");
+    await hook("PostToolUse", QUESTION, ASKED, "toolu_1");
+    expect(observed).toEqual([]);
+  });
+
+  test("a permission prompt the adapter refuses is a hook deny", async () => {
     const { observed, hook, ask } = rig(configOf());
     await hook("PreToolUse", "Bash", { command: "ls" }, "toolu_1");
     await ask("Bash", { command: "ls" }, "toolu_1");
-    await hook("PostToolUse", "Bash", { command: "ls" }, "toolu_1");
-    expect(observed).toEqual([]);
+    expect(summary(observed)).toEqual([
+      ["toolu_1", "Bash", "deny", "hook_deny"],
+    ]);
   });
 
   test("a call that never passed the gate is not credited by a stray result", async () => {
@@ -210,10 +223,10 @@ describe("an approver's note", () => {
 
   test("reaches the model with the approved call's result, once, framed as the approver's", async () => {
     const { hook, ask } = noted();
-    const decision = await ask("Bash", { command: "ls" }, "toolu_noted");
+    const decision = await ask(QUESTION, ASKED, "toolu_noted");
     expect(decision).not.toHaveProperty("note");
-    expect(await hook("PostToolUse", "Bash", {}, "toolu_other")).toEqual({});
-    const delivered = await hook("PostToolUse", "Bash", {}, "toolu_noted");
+    expect(await hook("PostToolUse", QUESTION, {}, "toolu_other")).toEqual({});
+    const delivered = await hook("PostToolUse", QUESTION, {}, "toolu_noted");
     expect(delivered).toEqual({
       hookSpecificOutput: {
         hookEventName: "PostToolUse",
@@ -221,13 +234,13 @@ describe("an approver's note", () => {
       },
     });
     expect(JSON.stringify(delivered)).toContain("approved");
-    expect(await hook("PostToolUse", "Bash", {}, "toolu_noted")).toEqual({});
+    expect(await hook("PostToolUse", QUESTION, {}, "toolu_noted")).toEqual({});
   });
 
   test("reaches the model when the approved call fails", async () => {
     const { hook, ask } = noted();
-    await ask("Bash", { command: "ls" }, "toolu_noted");
-    expect(await hook("PostToolUseFailure", "Bash", {}, "toolu_noted")).toEqual(
+    await ask(QUESTION, ASKED, "toolu_noted");
+    expect(await hook("PostToolUseFailure", QUESTION, {}, "toolu_noted")).toEqual(
       {
         hookSpecificOutput: {
           hookEventName: "PostToolUseFailure",
@@ -243,14 +256,14 @@ describe("an approver's note", () => {
       onPermission: async () => ({ behavior: "allow", note: NOTE }),
       noteSettled: (id, delivered) => settled.push([id, delivered]),
     });
-    await ask("Bash", { command: "ls" }, "toolu_ran");
-    await ask("Bash", { command: "ls" }, "toolu_refused");
-    await hook("PostToolUse", "Bash", {}, "toolu_ran");
-    expect(await hook("PermissionDenied", "Bash", {}, "toolu_refused")).toEqual(
+    await ask(QUESTION, ASKED, "toolu_ran");
+    await ask(QUESTION, ASKED, "toolu_refused");
+    await hook("PostToolUse", QUESTION, {}, "toolu_ran");
+    expect(await hook("PermissionDenied", QUESTION, {}, "toolu_refused")).toEqual(
       {},
     );
     expect(
-      await hook("PostToolUseFailure", "Bash", {}, "toolu_refused"),
+      await hook("PostToolUseFailure", QUESTION, {}, "toolu_refused"),
     ).toEqual({});
     expect(settled).toEqual([
       ["toolu_ran", true],

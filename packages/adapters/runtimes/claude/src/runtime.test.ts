@@ -19,6 +19,7 @@ import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
 import {
   buildSdkOptions,
   ClaudeSdkRuntime,
+  PERMISSION_PROMPT_REFUSED,
   resolvePinnedClaudeExecutable,
   settingsFileDenyRules,
 } from "./runtime.ts";
@@ -340,114 +341,60 @@ describe("Claude SDK adapter options", () => {
     ).toBe(0.000001);
   });
 
-  test("denies tools outside the server allowlist before the host callback", async () => {
-    let callbackCount = 0;
-    const options = buildSdkOptions(config, {
-      onPermission: async () => {
-        callbackCount += 1;
-        return { behavior: "allow" };
-      },
-    });
-    const canUseTool = options.canUseTool;
-    if (canUseTool === undefined) throw new Error("canUseTool is required");
-    const context = {
-      requestId: "request-1",
-      signal: new AbortController().signal,
-      toolUseID: "tool-1",
-    } as Parameters<typeof canUseTool>[2];
-    expect(await canUseTool("Bash", { command: "pwd" }, context)).toEqual({
-      behavior: "deny",
-      message: "Tool is outside the server allowlist",
-      toolUseID: "tool-1",
-    });
-    expect(callbackCount).toBe(0);
-    expect(
-      await canUseTool("Read", { file_path: "README.md" }, context),
-    ).toEqual({
-      behavior: "allow",
-      toolUseID: "tool-1",
-    });
-    expect(callbackCount).toBe(1);
-  });
-
-  test("canUseTool hands the host only the allow rules it may offer, and none when the engine proposed none", async () => {
-    const seen: (readonly unknown[] | undefined)[] = [];
-    const options = buildSdkOptions(config, {
-      onPermission: async (request) => {
-        seen.push(request.suggestedRules);
-        return { behavior: "allow" };
-      },
-    });
-    const canUseTool = options.canUseTool;
-    if (canUseTool === undefined) throw new Error("canUseTool is required");
-    const ask = (suggestions: unknown) =>
-      canUseTool("Read", { file_path: "a" }, {
-        requestId: "request-1",
-        signal: new AbortController().signal,
-        toolUseID: "tool-1",
-        suggestions,
-      } as Parameters<typeof canUseTool>[2]);
-
-    await ask([
-      {
-        type: "addRules",
-        behavior: "allow",
-        destination: "projectSettings",
-        rules: [{ toolName: "Read" }],
-      },
-      { type: "setMode", mode: "bypassPermissions", destination: "session" },
-      {
-        type: "replaceRules",
-        behavior: "allow",
-        destination: "session",
-        rules: [{ toolName: "Read" }],
-      },
-    ]);
-    await ask(undefined);
-    expect(seen).toEqual([[{ toolName: "Read" }], undefined]);
-  });
-
-  test("canUseTool offers no session rule that misses the call or that the engine marks too broad", async () => {
-    const seen: (readonly unknown[] | undefined)[] = [];
+  test("denies tools outside the server allowlist, refuses a permission prompt with a constant, and hands the host only a question", async () => {
+    const asked: string[] = [];
     const options = buildSdkOptions(
-      { ...config, tools: ["Bash"] },
+      { ...config, tools: ["Read", "AskUserQuestion"] },
       {
         onPermission: async (request) => {
-          seen.push(request.suggestedRules);
+          asked.push(request.tool);
           return { behavior: "allow" };
         },
       },
     );
     const canUseTool = options.canUseTool;
     if (canUseTool === undefined) throw new Error("canUseTool is required");
-    const ask = (
-      command: string,
-      ruleContent: string,
-      extra: Record<string, unknown> = {},
-    ) =>
-      canUseTool("Bash", { command }, {
-        requestId: "request-1",
-        signal: new AbortController().signal,
-        toolUseID: "tool-1",
-        suggestions: [
-          {
-            type: "addRules",
-            behavior: "allow",
-            destination: "localSettings",
-            rules: [{ toolName: "Bash", ruleContent }],
-          },
-        ],
-        ...extra,
-      } as Parameters<typeof canUseTool>[2]);
-
-    await ask("echo alpha > hello.txt", "echo alpha *");
-    await ask("touch a.txt", "touch a.txt");
-    await ask("touch a.txt", "touch a.txt", { suppressAlwaysAllowRule: true });
-    expect(seen).toEqual([
-      undefined,
-      [{ toolName: "Bash", ruleContent: "touch a.txt" }],
-      undefined,
-    ]);
+    const context = {
+      requestId: "request-1",
+      signal: new AbortController().signal,
+      toolUseID: "tool-1",
+      // A rule the engine proposes changes nothing: there is no prompt to
+      // offer it on.
+      suggestions: [
+        {
+          type: "addRules",
+          behavior: "allow",
+          destination: "session",
+          rules: [{ toolName: "Read" }],
+        },
+      ],
+    } as Parameters<typeof canUseTool>[2];
+    expect(await canUseTool("Bash", { command: "pwd" }, context)).toEqual({
+      behavior: "deny",
+      message: "Tool is outside the server allowlist",
+      toolUseID: "tool-1",
+    });
+    expect(
+      await canUseTool("Read", { file_path: "README.md" }, context),
+    ).toEqual({
+      behavior: "deny",
+      message: PERMISSION_PROMPT_REFUSED,
+      toolUseID: "tool-1",
+    });
+    expect(await canUseTool("AskUserQuestion", {}, context)).toEqual({
+      behavior: "deny",
+      message: PERMISSION_PROMPT_REFUSED,
+      toolUseID: "tool-1",
+    });
+    expect(asked).toEqual([]);
+    expect(
+      await canUseTool(
+        "AskUserQuestion",
+        { questions: [{ question: "Which?", options: [{ label: "a" }] }] },
+        context,
+      ),
+    ).toEqual({ behavior: "allow", toolUseID: "tool-1" });
+    expect(asked).toEqual(["AskUserQuestion"]);
   });
 
   test("the PreToolUse gate admits tools into the ledger and refuses them under a checkpoint lease", async () => {
@@ -761,10 +708,10 @@ describe("Claude SDK adapter options", () => {
   test("a tool the permission callback denies is settled, since no PostToolUse follows", async () => {
     const ledger = new TurnLedger("s1");
     const options = buildSdkOptions(
-      { ...config, tools: ["Read", "Bash"] },
+      { ...config, tools: ["Read", "AskUserQuestion"] },
       {
         onPermission: async (request) =>
-          request.tool === "Bash"
+          request.toolUseId === "denied"
             ? { behavior: "deny", message: "no" }
             : { behavior: "allow" },
       },
@@ -778,11 +725,17 @@ describe("Claude SDK adapter options", () => {
         signal: new AbortController().signal,
         toolUseID,
       }) as Parameters<typeof canUseTool>[2];
+    const question = {
+      questions: [{ question: "Which?", options: [{ label: "a" }] }],
+    };
 
-    for (const id of ["outside", "denied", "allowed"]) ledger.toolStarting(id);
+    for (const id of ["outside", "refused", "denied", "allowed"]) {
+      ledger.toolStarting(id);
+    }
     await canUseTool("Write", {}, context("outside"));
-    await canUseTool("Bash", {}, context("denied"));
-    await canUseTool("Read", {}, context("allowed"));
+    await canUseTool("Read", {}, context("refused"));
+    await canUseTool("AskUserQuestion", question, context("denied"));
+    await canUseTool("AskUserQuestion", question, context("allowed"));
     // Only the allowed one runs, and only its PostToolUse can settle it.
     expect(ledger.prepareCheckpoint()).toMatchObject({
       reason: "tool_in_flight",

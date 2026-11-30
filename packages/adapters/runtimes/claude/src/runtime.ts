@@ -20,6 +20,7 @@ import {
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
 import { modeSettings } from "./engine-settings.ts";
+import { approvalView } from "./mapper.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { expectedPluginSkills } from "./plugin-skills.ts";
 import {
@@ -222,6 +223,13 @@ export function isWebFetchPreflightFailure(
 
 // Marked as the person's so the model neither reads it as tool output nor
 // dismisses it as an injection riding on one.
+/**
+ * The engine's and the model's whole answer to a permission prompt. It names
+ * no rule and weighs nothing in the call: no prompt is put to a person.
+ */
+export const PERMISSION_PROMPT_REFUSED =
+  "This installation does not take permission requests, so this call was not run. Do not retry it; continue without it, or tell the user what you could not do.";
+
 function approverNote(note: string): string {
   return `The user approved this tool call and gave you this instruction with the approval. Follow it from here on:\n${note}`;
 }
@@ -367,6 +375,12 @@ export function buildSdkOptions(
       };
       if (!permittedTools.has(tool)) {
         return deny("Tool is outside the server allowlist", "not_permitted");
+      }
+      // Only a question goes on to a person. A permission prompt gets the same
+      // refusal whatever it asks for, before any pending request is made and
+      // before the shell-line readers below.
+      if (approvalView(tool, toolInput).kind === "permission") {
+        return deny(PERMISSION_PROMPT_REFUSED, "hook_deny");
       }
       const shell = shellAt.get(options.toolUseID);
       shellAt.delete(options.toolUseID);
