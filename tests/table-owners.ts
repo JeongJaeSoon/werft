@@ -994,6 +994,8 @@ function tablesOf(
 ): string | undefined {
   const named = new Set<string>();
   const walk = (child: ts.Node) => {
+    // A type (typeof a handle, say) reads no table.
+    if (ts.isTypeNode(child)) return;
     if (ts.isExpression(child)) {
       const table = tableIn(scope, child);
       if (table) {
