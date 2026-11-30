@@ -664,32 +664,21 @@ function handleAt(
       ? mixedTables(new Set([...tablesSpread(first), ...tablesSpread(second)]))
       : (first ?? second);
   }
-  // A call of a function of this file: the handles it returns.
+  // A call of a function of this file: the handles it returns, each
+  // function's a const or a condition may name.
   if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-    // A function declared where the call sees it, at the top or nearer.
-    const binding = bindingOf(node.expression);
-    const callee =
-      binding && ts.isFunctionDeclaration(binding.parent)
-        ? binding.parent
-        : constAt(scope, node.expression);
-    if (
-      !callee ||
-      !(
-        ts.isArrowFunction(callee) ||
-        ts.isFunctionExpression(callee) ||
-        ts.isFunctionDeclaration(callee)
-      ) ||
-      !callee.body
-    )
-      return undefined;
     const returned: ts.Expression[] = [];
     const find = (child: ts.Node) => {
       if (ts.isReturnStatement(child) && child.expression)
         returned.push(child.expression);
       else if (!ts.isFunctionLike(child)) ts.forEachChild(child, find);
     };
-    if (ts.isBlock(callee.body)) find(callee.body);
-    else returned.push(callee.body);
+    for (const callee of functionsAt(scope, node.expression)) {
+      if (!callee.body) continue;
+      if (ts.isBlock(callee.body)) find(callee.body);
+      else returned.push(callee.body);
+    }
+    if (returned.length === 0) return undefined;
     return handlesOf(
       returned.map((value) => handleAt(scope, value, depth + 1)),
     );
@@ -872,25 +861,34 @@ function heldTaken(
 const callsIn = new WeakMap<ts.SourceFile, Map<string, ts.CallExpression[]>>();
 const choicesIn = new WeakMap<ts.SourceFile, ts.VariableDeclaration[]>();
 
-/** Whether an expression names a function by its binding, through consts
- * of this file and either branch of a condition. */
-function namesFunction(
+type Callable =
+  | ts.ArrowFunction
+  | ts.FunctionExpression
+  | ts.FunctionDeclaration;
+
+/** The functions of this file an expression names: a function's own name,
+ * through consts and either branch of a condition. */
+function functionsAt(
   scope: Scope,
   expression: ts.Expression,
-  target: ts.Identifier,
-  depth: number,
-): boolean {
+  depth = 0,
+): Callable[] {
   const inner = unwrap(expression);
-  if (depth > 8) return false;
+  if (depth > 8) return [];
+  if (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner))
+    return [inner];
   if (ts.isConditionalExpression(inner))
-    return (
-      namesFunction(scope, inner.whenTrue, target, depth + 1) ||
-      namesFunction(scope, inner.whenFalse, target, depth + 1)
-    );
-  if (!ts.isIdentifier(inner)) return false;
-  if (bindingOf(inner) === target) return true;
+    return [
+      ...functionsAt(scope, inner.whenTrue, depth + 1),
+      ...functionsAt(scope, inner.whenFalse, depth + 1),
+    ];
+  if (!ts.isIdentifier(inner)) return [];
+  // A function declared where the name is used, at the top or nearer.
+  const binding = bindingOf(inner);
+  if (binding && ts.isFunctionDeclaration(binding.parent))
+    return [binding.parent];
   const value = constAt(scope, inner);
-  return value !== undefined && namesFunction(scope, value, target, depth + 1);
+  return value ? functionsAt(scope, value, depth + 1) : [];
 }
 const handedCache = new WeakMap<ts.ParameterDeclaration, ts.Expression[]>();
 
@@ -998,7 +996,7 @@ function handedTo(
         ...choices.flatMap((choice) =>
           ts.isIdentifier(choice.name) &&
           choice.initializer &&
-          namesFunction(scope, choice.initializer, name, 0)
+          functionsAt(scope, choice.initializer).some((each) => each === fn)
             ? [choice.name.text]
             : [],
         ),
@@ -1011,7 +1009,8 @@ function handedTo(
       ? ts.isPropertyAccessExpression(callee) &&
         ts.isIdentifier(callee.expression) &&
         bindingOf(callee.expression) === holder
-      : ts.isIdentifier(callee) && namesFunction(scope, callee, name, 0);
+      : ts.isIdentifier(callee) &&
+        functionsAt(scope, callee).some((each) => each === fn);
     if (!reaches) return [];
     const argument = call.arguments[index];
     return argument ? [argument] : [];

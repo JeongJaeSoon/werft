@@ -1521,6 +1521,12 @@ describe("module map", () => {
         "const fields = () => ({ session: ofSession });",
         "await db.select(fields()).from(other);",
       ].join("\n"),
+      "packages/db/src/limits/select-helper-aliased.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const fields = () => ({ session: ofSession });",
+        "const selectedFields = fields;",
+        "await db.select(selectedFields()).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/select-returned.ts": [
         'import { ofAgent, ofSession } from "../sessions/index.ts";',
         "function fields(all: boolean) {",
@@ -1849,6 +1855,7 @@ describe("module map", () => {
         "packages/db/src/limits/select-handed-two.ts -> sessions",
         "packages/db/src/limits/select-handed.ts -> sessions",
         "packages/db/src/limits/select-handle.ts -> sessions",
+        "packages/db/src/limits/select-helper-aliased.ts -> sessions",
         "packages/db/src/limits/select-helper.ts -> sessions",
         "packages/db/src/limits/select-inner.ts -> sessions",
         "packages/db/src/limits/select-method-arrow.ts -> sessions",
