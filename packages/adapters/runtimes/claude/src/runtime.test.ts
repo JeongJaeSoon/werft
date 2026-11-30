@@ -909,14 +909,14 @@ describe("Claude SDK adapter options", () => {
     for (const permissionMode of ["default", "acceptEdits", "auto"] as const) {
       const permissions = (
         buildSdkOptions({ ...withTools, permissionMode }, allow).settings as {
-          permissions?: { allow: string[]; deny: string[] };
+          permissions?: { allow: string[]; ask: string[]; deny: string[] };
         }
       ).permissions;
       expect(permissions?.allow).toContain(`Edit(/${config.cwd}/**)`);
       expect(permissions?.allow).toContain("Bash(git *)");
       expect(permissions?.allow).toContain("Bash(gh *)");
-      expect(permissions?.deny).toContain(`Edit(/${config.cwd}/.git/**)`);
-      expect(permissions).not.toHaveProperty("ask");
+      expect(permissions?.ask).toContain(`Edit(/${config.cwd}/.git/**)`);
+      expect(permissions?.deny).toContain(`Edit(/${config.cwd}/**/*.pem)`);
     }
     expect(
       buildSdkOptions({ ...withTools, permissionMode: "plan" }, allow).settings,

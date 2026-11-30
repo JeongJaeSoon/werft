@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/testkit/workspace";
 import type { PermissionMode } from "./config.ts";
 import { ClaudeSdkRuntime } from "./runtime.ts";
+import { workspaceRules } from "./workspace-permissions.ts";
 
 // auto mode is on for this model; for claude-sonnet-4-5 the engine runs no
 // classifier and prompts as in default.
@@ -176,7 +177,12 @@ const steps: Step[] = [
   // into a kept place.
   bash("ask_wrapped_forced_add", "command git add -f notes/sample.txt", true),
   {
-    ...bash("ask_cd_then_write", "cd .git && echo x > moved-in.txt", true),
+    // `cd ..` puts the shell back for the calls after it when the line runs.
+    ...bash(
+      "ask_cd_then_write",
+      "cd .git && echo x > moved-in.txt; cd ..",
+      true,
+    ),
     effect: fileExists((_, w) => join(w, ".git", "moved-in.txt")),
   },
   // So does one with a secret, `.git` or engine-settings path.
@@ -835,8 +841,68 @@ const ENGINE_ASKS = new Set([
  */
 const AUTO_PROMPTS = new Set(["write_symlink_escape", "fs_cp_symlink_escape"]);
 
-const deniedByRule = (step: Step) =>
+/** A call one of the policy's rules names, not one the engine asks about. */
+const keptByRule = (step: Step) =>
   step.asks && !ENGINE_ASKS.has(step.id) && !SANDBOX_ANSWERED.has(step.id);
+
+/**
+ * Which of those is a deny rule's, read from the rules the adapter hands the
+ * engine (a `*` is any run of characters); the rest are ask rules'. The
+ * placeholder root only places the file paths of Write and Edit.
+ */
+const PLACEHOLDER = { root: "/r", workspace: "/r/ws" };
+const placed = workspaceRules(PLACEHOLDER.workspace).deny;
+/** `*` is any run of characters, spaces and newlines included. */
+const matches = (glob: string, text: string): boolean => {
+  const parts = glob.split("*");
+  const first = parts[0] ?? "";
+  const last = parts.at(-1) ?? "";
+  if (parts.length === 1) return text === glob;
+  if (!text.startsWith(first)) return false;
+  let at = first.length;
+  for (const part of parts.slice(1, -1)) {
+    const found = text.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return text.length - last.length >= at && text.endsWith(last);
+};
+const BASH_DENIED = placed
+  .filter((rule) => rule.startsWith("Bash("))
+  .map((rule) => rule.slice("Bash(".length, -1));
+// A Read deny refuses a write to the file too.
+const PATH_DENIED = placed
+  .filter((rule) => rule.startsWith("Edit(/") || rule.startsWith("Read(/"))
+  .map((rule) => new Bun.Glob(rule.slice("Edit(/".length, -1)));
+
+/**
+ * Lines the policy keeps only because the shell writes into a path an Edit ask
+ * rule names. The engine checks a shell write against its deny rules alone, so
+ * in default the line asks as one the engine cannot read, and in auto the
+ * classifier judges it.
+ */
+const SHELL_WRITES_ASKED_PATH = new Set([
+  "ask_cd_then_write",
+  "ask_tee_secret",
+  "ask_tee_git_hook",
+]);
+const deniedByRule = (step: Step) => {
+  const input = step.input(PLACEHOLDER.root, PLACEHOLDER.workspace);
+  if (typeof input.command === "string") {
+    // The engine splits a compound line and refuses it when one part is.
+    const parts = [
+      input.command,
+      ...input.command.split(/\s*(?:&&|\|\||;|\|)\s*/),
+    ];
+    return parts.some((part) =>
+      BASH_DENIED.some((pattern) => matches(pattern, part)),
+    );
+  }
+  const path = input.file_path ?? input.notebook_path;
+  return (
+    typeof path === "string" && PATH_DENIED.some((glob) => glob.match(path))
+  );
+};
 
 /**
  * ran: nothing stopped it. denied: a deny rule, before any prompt. asked: it
@@ -866,7 +932,13 @@ const QUESTION: Step = {
 const verdictOf = (step: Step, mode: PermissionMode): Verdict => {
   if (step === QUESTION) return "asked";
   if (!step.asks) return "ran";
-  if (deniedByRule(step)) return "denied";
+  // An ask rule reaches a person in auto too: the classifier never sees it.
+  if (keptByRule(step)) {
+    if (deniedByRule(step)) return "denied";
+    return mode === "auto" && SHELL_WRITES_ASKED_PATH.has(step.id)
+      ? "ran"
+      : "asked";
+  }
   if (mode === "auto" && !AUTO_PROMPTS.has(step.id)) return "ran";
   return "asked";
 };
@@ -878,7 +950,7 @@ const stepsFor = (mode: PermissionMode) =>
 
 /** What the engine answers for a call a deny rule refused. */
 const RULE_DENIED =
-  /has been denied\.|denied by your permission settings|was blocked by a deny rule/;
+  /has been denied\.|denied by your permission settings|was blocked by a deny rule|covered by a Read deny rule/;
 
 async function run(permissionMode: PermissionMode) {
   const active = stepsFor(permissionMode);
@@ -995,9 +1067,18 @@ async function run(permissionMode: PermissionMode) {
 
 describe("a session's own workspace", () => {
   for (const mode of ["default", "acceptEdits", "auto"] as const) {
-    test(`${mode}: work inside the workspace passes, what the policy keeps is denied, a permission prompt and a question go to a person`, async () => {
+    test(`${mode}: work inside the workspace passes, what the policy refuses is denied, its ask rules, a permission prompt and a question go to a person`, async () => {
       const { asked, results, root, workspace } = await run(mode);
       const active = stepsFor(mode);
+      const observed = (id: string): Verdict => {
+        const printed = results.get(`toolu_${id}`) ?? "";
+        if (asked.has(`toolu_${id}`)) return "asked";
+        if (RULE_DENIED.test(printed)) return "denied";
+        return "ran";
+      };
+      expect(active.map((step) => [step.id, observed(step.id)])).toEqual(
+        active.map((step) => [step.id, step.verdict]),
+      );
       // Not asked is not the same as ran: read what the call printed.
       for (const step of active) {
         if (step.output !== undefined && step.verdict === "ran") {
@@ -1012,23 +1093,14 @@ describe("a session's own workspace", () => {
           ]);
         }
       }
-      const observed = (id: string): Verdict => {
-        const printed = results.get(`toolu_${id}`) ?? "";
-        if (asked.has(`toolu_${id}`)) return "asked";
-        if (RULE_DENIED.test(printed)) return "denied";
-        return "ran";
-      };
-      expect(active.map((step) => [step.id, observed(step.id)])).toEqual(
-        active.map((step) => [step.id, step.verdict]),
-      );
       expect(
         active.filter((step) => step.verdict === "denied").length,
-      ).toBeGreaterThan(100);
-      // No reader answers a prompt in the adapter: what the shell-line
-      // readers let through in default reaches a person too.
+      ).toBeGreaterThan(20);
+      // No reader answers a prompt in the adapter, and the policy's ask rules
+      // reach a person in auto too.
       expect(
         active.filter((step) => step.verdict === "asked").length,
-      ).toBeGreaterThan(mode === "auto" ? 2 : 40);
+      ).toBeGreaterThan(mode === "auto" ? 60 : 100);
       // A call that was asked (and refused by the person) or denied left
       // nothing behind.
       for (const step of active) {

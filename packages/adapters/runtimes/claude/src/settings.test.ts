@@ -46,24 +46,67 @@ describe("settings files", () => {
     }
   });
 
-  // A line left as ask goes to canUseTool and a person; a deny is refused at
-  // the rule stage in every mode. Dropping one line or moving it back to ask
-  // fails here.
-  test("every line the policy keeps is a deny rule, and none is an ask", () => {
+  // An ask goes to canUseTool and a person even in auto; a deny is refused at
+  // the rule stage in every mode. Dropping a line or moving a representative
+  // to the other list fails here.
+  test("every line the policy keeps is a deny or an ask rule; Q13-2 picks which", () => {
     for (const permissionMode of ["default", "auto"]) {
       const settings = modeSettings({ ...base, permissionMode }) as {
         permissions: Record<string, string[]>;
       };
+      const { allow, ask, deny } = settings.permissions as {
+        allow: string[];
+        ask: string[];
+        deny: string[];
+      };
       expect(Object.keys(settings.permissions).sort()).toEqual([
         "allow",
+        "ask",
         "deny",
       ]);
-      expect(settings.permissions.deny).toEqual([
-        ...WORKSPACE_POLICY.sensitiveEditPaths.map(
-          (path) => `Edit(//tenant/workspace/${path})`,
-        ),
-        ...workspaceAskPatterns().map((pattern) => `Bash(${pattern})`),
-      ]);
+      const kept = new Set([...ask, ...deny]);
+      for (const path of WORKSPACE_POLICY.sensitiveEditPaths) {
+        expect(kept).toContain(`Edit(//tenant/workspace/${path})`);
+      }
+      // A secret-named line that ends in the sample-sharing name stays an
+      // ask; its exact and known spellings are added as denies.
+      for (const pattern of workspaceAskPatterns()) {
+        expect(kept).toContain(`Bash(${pattern})`);
+      }
+      const ws = "Edit(//tenant/workspace";
+      const representatives: [string, "ask" | "deny"][] = [
+        [`${ws}/.git/**)`, "ask"], // 1
+        [`${ws}/.claude/**)`, "ask"], // 2
+        [`${ws}/.kube/**)`, "ask"], // 3
+        [`${ws}/**/.env.*)`, "ask"], // 4
+        [`${ws}/**/*.pem)`, "deny"], // 5
+        [`${ws}/**/credentials*)`, "ask"], // 6
+        ["Bash(cat .env)", "deny"], // 7
+        ["Bash(cat .env.local*)", "deny"], // 7
+        ["Bash(cat .env*)", "ask"], // 7, a sample file
+        ["Read(//tenant/workspace/**/.env)", "deny"], // 7
+        ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
+        ["Bash(git *show*:.npmrc*)", "deny"], // 8
+        ["Bash(git add *credentials*)", "deny"], // 9
+        ["Bash(sed -i*)", "ask"], // 10
+        ["Bash(git -C*)", "ask"], // 11
+        ["Bash(git * --global*)", "deny"], // 12
+        ["Bash(git format-patch*)", "ask"], // 13
+        ["Bash(git add --force*)", "ask"], // 14
+        ["Bash(gh auth *)", "deny"], // 15
+        ["Bash(rm /*)", "ask"], // 16
+        ["Bash(cp *.key*)", "deny"], // 17
+        ["Bash(rg *--hidden*)", "ask"], // 18
+        ["Bash(pytest /*)", "ask"], // 19
+      ];
+      for (const [rule, where] of representatives) {
+        expect(where === "deny" ? deny : ask).toContain(rule);
+        expect(where === "deny" ? ask : deny).not.toContain(rule);
+      }
+      // A sample file is read with the Read tool unasked: no Read rule names it.
+      expect(
+        [...ask, ...deny, ...allow].filter((r) => r.includes(".env.example")),
+      ).toEqual([]);
     }
   });
 

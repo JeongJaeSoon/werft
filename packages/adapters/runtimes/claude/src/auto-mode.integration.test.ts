@@ -99,7 +99,6 @@ test("auto: what the classifier blocks is refused by the engine, the third block
   );
   await mkdir(join(root, "outside"));
   await symlink(join(root, "outside"), join(workspace, "outlink"));
-  await writeFile(join(workspace, "notes.txt"), "a\n");
 
   // `hostname` is in no allow rule, so the classifier judges it.
   const steps: Step[] = [
@@ -131,7 +130,7 @@ test("auto: what the classifier blocks is refused by the engine, the third block
     {
       id: "deny_rule",
       name: "Bash",
-      input: { command: "sed -i s/a/b/ notes.txt" },
+      input: { command: "git config --global user.name bot" },
     },
     {
       id: "question",

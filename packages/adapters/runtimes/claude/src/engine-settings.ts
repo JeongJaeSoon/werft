@@ -12,8 +12,9 @@ const plan = z.object({}).strict().parse(planSettings);
  * auto's classifier rules of `settings/auto.json` beside them in auto, and
  * `settings/plan.json` (nothing) for plan.
  *
- * In auto the same routine commands run unasked as in default, and what a
- * `deny` rule carves out is refused before the classifier sees it. The engine
+ * In auto the same routine commands run unasked as in default, what an
+ * `ask` rule carves out goes to a person, never to the classifier, and what a
+ * `deny` rule names is refused before either. The engine
  * drops an allow rule for an interpreter or script runner (`bun run`,
  * `npm run`, ...) when it enters auto, and the classifier judges those.
  */
