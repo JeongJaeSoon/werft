@@ -1064,7 +1064,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 ### 지킬 성질
 
 - `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "on reaches nothing but through shadow: every way to on starts there".
-- 스위치는 에이전트 줄을 `FOR NO KEY UPDATE`로 잡는다. 스위치를 공유 잠금으로 읽는 발급(첫 시도, 다시 시도, 청하지 않은 턴)은 변경을 기다리고 변경은 그것을 기다린다. 에이전트를 가리키는 새 행(링크의 보고 outbox, 턴의 상태 행)의 FK 검사(`KEY SHARE`)는 막지 않는다. 변경이 그런 링크·턴을 기다리는 동안 그쪽이 에이전트를 기다려 교착하는 일이 없다. 그래서 채널 긴급 정지(에이전트 `KEY SHARE`)와 내림이 같이 들어올 수 있고, 둘은 큐 잠금 → permit → 턴 → 판단 버퍼의 같은 순서로 잡는다. `off`로 내릴 때 판단 버퍼를 턴을 끝낸 뒤에 지우는 까닭이다. 시험: `packages/db/src/surface/conversation-rollout-locks.integration.test.ts`.
+- 스위치는 에이전트 줄을 `FOR NO KEY UPDATE`로 잡는다. 스위치를 공유 잠금으로 읽는 발급(첫 시도, 다시 시도, 청하지 않은 턴)은 변경을 기다리고 변경은 그것을 기다린다. 발급은 에이전트 줄을 다른 무엇(binding, 토픽, 글 표시)보다 먼저 잡는다. 비공개 채널의 승인도 에이전트 줄(`FOR NO KEY UPDATE`)을 binding보다 먼저 잡으므로, binding을 쥔 발급이 에이전트를 기다리는 고리가 없다. 에이전트를 가리키는 새 행(링크의 보고 outbox, 턴의 상태 행)의 FK 검사(`KEY SHARE`)는 막지 않는다. 변경이 그런 링크·턴을 기다리는 동안 그쪽이 에이전트를 기다려 교착하는 일이 없다. 그래서 채널 긴급 정지(에이전트 `KEY SHARE`)와 내림이 같이 들어올 수 있고, 둘은 큐 잠금 → permit → 턴 → 판단 버퍼의 같은 순서로 잡는다. `off`로 내릴 때 판단 버퍼를 턴을 끝낸 뒤에 지우는 까닭이다. 시험: `packages/db/src/surface/conversation-rollout-locks.integration.test.ts`.
 - 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each change writes one receipt in its transaction; leaving on names rollout_lowered", "the value it holds changes nothing and writes no receipt".
 - 대화 gate(`conversationGate`)는 스위치만 본다. `off`면 닫히고(`rollout_off`) `shadow`·`on`이면 열린다. 시험: "it follows the switch alone".
 - 이 변경은 저장된 스위치 값을 바꾸지 않는다. `off`인 에이전트는 승인 줄이 있든 없든 배포 뒤에도 `off`로 남아 글을 쥐지 않고 채널 안내도 쓰지 않는다. 시험: "an agent at off, approved or not, stays off and does not listen".

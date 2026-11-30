@@ -480,6 +480,19 @@ function issueIn(
  * the topic in between. A first grant takes the call's limit keys' locks and
  * then the call's row, never an account.
  */
+/**
+ * The agent's row, shared, before anything else a turn's issue locks: a
+ * change of its rollout and an approval of its channel lock it before the
+ * binding, and each waits for the turn or the turn for it.
+ */
+async function shareAgentRow(tx: Database, agentId: string) {
+  await tx
+    .select({ id: agents.id })
+    .from(agents)
+    .where(eq(agents.id, agentId))
+    .for("share");
+}
+
 /** Thrown to take back a mention's turn whose message another turn engaged first. */
 class MentionEngaged extends Error {}
 
@@ -762,6 +775,7 @@ export function createPostgresConversationCalls(
       });
       return db
         .transaction(async (tx) => {
+          await shareAgentRow(tx, input.agentId);
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
           // A try again carries nothing: it answers what the try it follows
@@ -953,8 +967,8 @@ export function createPostgresConversationCalls(
       });
       return db
         .transaction(async (tx): Promise<ConversationUnsolicitedTurnIssue> => {
-          // Unlocked, before the scope: a record of `shadow` kept no topic
-          // for a turn. Read again under its lock below.
+          // Before the scope: a record of `shadow` kept no topic for a turn.
+          await shareAgentRow(tx, input.agentId);
           const [before] = await tx
             .select({ rollout: agents.conversationRollout })
             .from(agents)
@@ -974,8 +988,6 @@ export function createPostgresConversationCalls(
           });
           if (deleted !== null) return { outcome: "source_deleted" };
           // Only under the rollout on; `shadow` judges for the record alone.
-          // Locks in a mention's try again order: the scope's, the marks,
-          // the agent.
           const [agent] = await tx
             .select({
               rollout: agents.conversationRollout,

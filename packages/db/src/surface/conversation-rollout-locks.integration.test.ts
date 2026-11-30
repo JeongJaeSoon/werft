@@ -1,12 +1,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  conversationCallKeySchema,
+  conversationIdSchema,
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
+} from "@werft-ai/contracts";
+import { CarriedInboundChanged } from "@werft-ai/platform";
+import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
@@ -203,6 +211,78 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
         after: "off",
         bufferedDropped: 0,
       });
+    });
+  }, 30_000);
+
+  test("a mention's first try waits on its agent before the channel's binding, as an approval of the channel takes them: no deadlock", async () => {
+    const s = await stage();
+    await pool.query(
+      "UPDATE agents SET conversation_rollout = 'shadow' WHERE id = $1",
+      [s.agentId],
+    );
+    const conversationId = conversationIdSchema.parse(randomUUID());
+    const topicId = conversationTopicIdSchema.parse(randomUUID());
+    const client = await pool.connect();
+    try {
+      // The channel's context they name is not under test.
+      await client.query("SET session_replication_role = replica");
+      await client.query(
+        `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+           channel_id)
+         VALUES ($1, $2, $3, 'channel', 'T0LOCKS', 'C0LOCKS')`,
+        [conversationId, s.workspaceId, s.agentId],
+      );
+      await client.query(
+        `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+           conversation_id, conversation_kind, slack_team_id,
+           slack_channel_id, slack_thread_ts)
+         VALUES ($1, $2, $3, $4, 'channel', 'T0LOCKS', 'C0LOCKS', '3.000001')`,
+        [topicId, s.workspaceId, s.agentId, conversationId],
+      );
+    } finally {
+      await client.query("SET session_replication_role = DEFAULT");
+      client.release();
+    }
+    await elsewhere(async (approval, pid) => {
+      // As an approval of the channel checks its decider administers the
+      // agent, then takes the binding.
+      await approval.query(
+        "SELECT 1 FROM agents WHERE id = $1 FOR NO KEY UPDATE",
+        [s.agentId],
+      );
+      const turnId = conversationTurnIdSchema.parse(randomUUID());
+      let issued = false;
+      const issuing = createPostgresConversationCalls(db)
+        .issueMentionTurnAtomic({
+          turnId,
+          tokenHash: new Uint8Array(32),
+          workspaceId: s.workspaceId,
+          agentId: s.agentId,
+          conversationId,
+          topicId,
+          requesterUserId: randomUUID(),
+          slackInstallationId: randomUUID(),
+          message: { teamId: "T0LOCKS", channelId: "C0LOCKS", ts: "3.000001" },
+          releaseId: null,
+          connectionId: "conn-messages",
+          path: "/v1/messages",
+          model: "claude-sonnet-5",
+          maxTokens: 1024,
+          maxRequestBytes: 65_536,
+          callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+          ttlMs: 180_000,
+        })
+        .finally(() => {
+          issued = true;
+        });
+      expect(await waitsOn(db, pid, () => issued)).toBe(true);
+      await approval.query(
+        "SELECT 1 FROM surface_bindings WHERE agent_id = $1 FOR UPDATE",
+        [s.agentId],
+      );
+      await approval.query("COMMIT");
+      // At shadow the mention is looked at again, with nothing written.
+      await expect(issuing).rejects.toBeInstanceOf(CarriedInboundChanged);
     });
   }, 30_000);
 });
