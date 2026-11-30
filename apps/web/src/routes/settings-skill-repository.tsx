@@ -306,9 +306,10 @@ function Repository({
     return highest.current;
   };
   // An answer for a generation the page has read past says nothing, nor
-  // takes the place of what a later call said.
-  // `overtaken`: sent before another write, it does not take the place of
-  // what was said for as late a read, which that write may have said.
+  // takes the place of what a later call said. A 412 does not take the place
+  // of one for a later generation. `overtaken`: sent before another write,
+  // it does not take the place of what was said for as late a one either,
+  // which that write may have said.
   const say = useCallback(
     (
       outcome: Outcome | null,
@@ -322,7 +323,11 @@ function Repository({
         // A removal stays said over what was sent before it, not over what
         // the repository registered again answered.
         (now?.removal && !outgrown(upTo, now.removedUpTo)) ||
-        (overtaken && now !== null && !outgrown(upTo, now.upTo))
+        (now !== null &&
+          ((changed === true &&
+            now.changed === true &&
+            outgrown(now.upTo, upTo)) ||
+            (overtaken === true && !outgrown(upTo, now.upTo))))
           ? now
           : outcome && {
               outcome,
@@ -441,7 +446,6 @@ function Repository({
   // Read back active after a removed read: a removal sent before that has
   // no failure to say over the registration read since.
   const revivals = useRef(0);
-  const removalFrom = useRef(0);
   useEffect(() => {
     if (state !== "active" || readAt === 0) return;
     const back = sawRemoved.current;
@@ -685,11 +689,12 @@ function Repository({
             usage={usage}
             enabled={skills.filter((skill) => skill.enabled).length}
             read={generation}
-            onOutcome={(outcome, upTo, guessed) => {
-              if (outcome === null) removalFrom.current = revivals.current;
-              else if (
-                outcome.kind === "error" &&
-                revivals.current !== removalFrom.current
+            revived={() => revivals.current}
+            onOutcome={(outcome, upTo, guessed, revived) => {
+              if (
+                outcome?.kind === "error" &&
+                revived !== undefined &&
+                revivals.current !== revived
               )
                 return;
               // Read back registered again since, this removal is over; read
@@ -1225,6 +1230,17 @@ type Flip = {
   readonly generation: SkillRepositoryView["generation"];
 };
 
+/**
+ * A dialog's skill as it stands, which its result is named by; once its
+ * SKILL.md was renamed, as asked, which confirming refuses.
+ */
+const asStands = (
+  asked: SkillRepositorySkillView,
+  rows: readonly SkillRepositorySkillView[],
+) =>
+  rows.find((item) => item.id === asked.id && item.name === asked.name) ??
+  asked;
+
 function RepositorySkills({
   repository,
   skills,
@@ -1457,7 +1473,7 @@ function RepositorySkills({
         outcome: {
           kind: "error",
           text: t("skills.repos.switch.changed", {
-            name: registeredName(shown),
+            name: registeredName(asStands(shown, read?.skills ?? skills)),
           }),
         },
         upTo: (read?.repository ?? repository).generation,
@@ -1596,18 +1612,8 @@ function RepositorySkills({
             </>
           )
         }
-        // Named as its result will be: from the row as it stands, or as
-        // asked once its SKILL.md was renamed, which confirming refuses.
         target={
-          asking
-            ? registeredName(
-                skills.find(
-                  (item) =>
-                    item.id === asking.skill.id &&
-                    item.name === asking.skill.name,
-                ) ?? asking.skill,
-              )
-            : undefined
+          asking ? registeredName(asStands(asking.skill, skills)) : undefined
         }
         confirmLabel={t(
           asking?.enabled
@@ -2277,6 +2283,7 @@ function RemoveRepository({
   enabled,
   onOutcome,
   read,
+  revived,
 }: {
   readonly repository: SkillRepositoryView;
   readonly usage: Usage;
@@ -2289,16 +2296,22 @@ function RemoveRepository({
     outcome: Outcome | null,
     upTo?: number,
     guessed?: boolean,
+    revived?: number,
   ) => void;
   /** The latest generation the page has read. */
   readonly read: number | undefined;
+  /** How often the page has read the repository back after reading it removed. */
+  readonly revived: () => number;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const [confirming, setConfirming] = useState(false);
   const id: SkillRepositoryId = repository.id;
   const remove = useRepositoryWrite(
-    (_: { readonly generation: number | undefined }) =>
+    (_: {
+      readonly generation: number | undefined;
+      readonly revived: number;
+    }) =>
       unwrap(
         client.DELETE("/v1/workspace/skill-repositories/{id}", {
           params: { path: { id } },
@@ -2319,11 +2332,12 @@ function RemoveRepository({
           answer.repository.generation ?? removedUpTo(generation),
           answer.repository.generation === undefined,
         ),
-      onRefused: (text, error, { generation }) =>
+      onRefused: (text, error, { generation, revived }) =>
         onOutcome(
           { kind: "error", text },
           refusedUpTo(error, generation, true),
           unanswered(error),
+          revived,
         ),
       // Refused or done, the answer is on the page behind the dialog.
       onEnd: () => setConfirming(false),
@@ -2361,7 +2375,9 @@ function RemoveRepository({
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={remove.isPending}
-        onConfirm={() => remove.mutate({ generation: read })}
+        onConfirm={() =>
+          remove.mutate({ generation: read, revived: revived() })
+        }
       />
     </>
   );
