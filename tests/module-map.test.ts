@@ -1250,4 +1250,47 @@ describe("module map", () => {
       ],
     });
   });
+
+  test("M5 counts a use of any member of a handle another folder exports as its table, a write where one goes", () => {
+    const files: Record<string, string> = {
+      "packages/db/src/sessions/handles.ts": [
+        'import { agents, sessions } from "../schema.ts";',
+        "export const ofSession = { table: sql`${sessions}`, id: sql`${sessions.id}` };",
+        "export const mixed = { a: sql`${sessions}`, b: sql`${agents}` };",
+        "export const plain = { n: 1 };",
+        "await db.select().from(ofSession.table);",
+      ].join("\n"),
+      "packages/db/src/sessions/index.ts":
+        'export { mixed, ofSession, plain } from "./handles.ts";',
+      "packages/db/src/limits/reader.ts": [
+        'import { ofSession, plain } from "../sessions/index.ts";',
+        "await db.select({ id: ofSession.id, n: plain.n }).from(other).innerJoin(ofSession.table, on);",
+      ].join("\n"),
+      "packages/db/src/limits/builder-write.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "await db.update(ofSession.table).set({});",
+      ].join("\n"),
+      "packages/db/src/limits/text-write.ts": [
+        'import { ofSession as held } from "../sessions/index.ts";',
+        "await db.execute(sql`UPDATE ${held.table} SET title = ''`);",
+      ].join("\n"),
+      "packages/db/src/limits/mixed-use.ts": [
+        'import { mixed } from "../sessions/handles.ts";',
+        "await db.select().from(mixed.a);",
+      ].join("\n"),
+    };
+    expect(nonOwnerTouches(files, schema, owners)).toEqual({
+      writes: [
+        "packages/db/src/limits/builder-write.ts -> sessions",
+        "packages/db/src/limits/text-write.ts -> sessions",
+      ],
+      reads: [
+        "packages/db/src/limits/builder-write.ts -> sessions",
+        `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
+        "packages/db/src/limits/reader.ts -> sessions",
+        "packages/db/src/limits/text-write.ts -> sessions",
+        "packages/db/src/sessions/handles.ts -> agents",
+      ],
+    });
+  });
 });

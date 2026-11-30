@@ -1,0 +1,88 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fragmentProblems, isFragmentFile } from "./a2-fragments.ts";
+
+const root = join(import.meta.dir, "..");
+
+const header = [
+  'import { sql } from "drizzle-orm";',
+  'import { columns, condition, joinOn, orderBy, turnSince, type Condition } from "../sessions/index.ts";',
+  'import { handOffClosing } from "../conversations/standalone-tasks.ts";',
+].join("\n");
+const fileOf = (...body: string[]) => [header, ...body].join("\n");
+
+describe("A2 fragments", () => {
+  test("a fragment written in its call, of plain reads, values and same-file SQL, passes", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/clean.ts": fileOf(
+          "const one = sql`SELECT 1`;",
+          "const own = (id: string) => sql`s.id = ${id}::uuid`;",
+          "export const of = (route: { id: string; dm: boolean }) => ({",
+          "  join: joinOn(sql`JOIN session_links sl ON sl.session_id = s.id ${route.dm ? sql`AND sl.role = 'primary'` : sql``}`),",
+          '  columns: columns(sql`sl.channel_id, ${sql.raw("sl.thread_id")}`),',
+          "  order: orderBy(sql`ORDER BY sl.created_at DESC LIMIT 1`),",
+          "  guard: condition(sql`EXISTS (${one}) AND ${own(route.id)} AND ${turnSince(sql`sl.session_id`, sql`sl.created_at`)}`),",
+          "  // An updated_at column, a quoted 'update' and a comment are no write.",
+          "  quiet: condition(sql`sl.updated_at > now() AND sl.note <> 'update' -- delete`),",
+          "});",
+        ),
+        // Tests and files outside the fragment domains are not read.
+        "packages/db/src/surface/clean.test.ts": fileOf(
+          "condition(sql`true FOR UPDATE`);",
+        ),
+        "packages/db/src/sessions/kiel.ts": fileOf(
+          "condition(sql`true FOR UPDATE`);",
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  test("a fragment that locks or writes, of SQL from another file, or cast fails", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/dirty.ts": fileOf(
+          "const locking = () => sql`FOR SHARE`;",
+          "export const of = (text: string, made: ReturnType<typeof sql>) => [",
+          "  orderBy(sql`ORDER BY s.id FOR UPDATE OF s`),",
+          "  condition(sql`pg_try_advisory_xact_lock(1) AND true`),",
+          "  condition(sql`EXISTS (SELECT 1 FROM t ${locking()})`),",
+          "  condition(sql`${true ? sql`NOWAIT` : sql``}`),",
+          "  joinOn(sql`JOIN x ON true; DELETE FROM sessions`),",
+          "  condition(made),",
+          "  condition(sql`${handOffClosing()}`),",
+          "  condition(sql`${sql.raw(text)}`),",
+          "  sql`true` as Condition,",
+          "  turnSince(sql`sl.session_id FOR UPDATE`, sql`now()`),",
+          "];",
+        ),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/dirty.ts:6: the orderBy fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/dirty.ts:7: the condition fragment locks or writes (pg_try_advisory_xact_lock)",
+      "packages/db/src/surface/dirty.ts:8: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/dirty.ts:9: the condition fragment locks or writes (NOWAIT)",
+      "packages/db/src/surface/dirty.ts:10: the joinOn fragment locks or writes (DELETE)",
+      "packages/db/src/surface/dirty.ts:11: condition takes a sql template written in its call",
+      "packages/db/src/surface/dirty.ts:12: handOffClosing from packages/db/src/conversations/standalone-tasks.ts is SQL not written here",
+      "packages/db/src/surface/dirty.ts:13: sql.raw of text not written here",
+      "packages/db/src/surface/dirty.ts:14: a cast to Condition; make it with its function",
+      "packages/db/src/surface/dirty.ts:15: SQL given to turnSince locks or writes (FOR UPDATE)",
+    ]);
+  });
+
+  test("the fragment domains' files build every fragment of SQL written there, and none locks or writes", () => {
+    const files: Record<string, string> = {};
+    const listed = Bun.spawnSync(["git", "ls-files", "packages/db/src"], {
+      cwd: root,
+    })
+      .stdout.toString()
+      .split("\n")
+      .filter(isFragmentFile);
+    for (const file of listed)
+      files[file] = readFileSync(join(root, file), "utf8");
+    expect(listed.length).toBeGreaterThan(50);
+    expect(fragmentProblems(files)).toEqual([]);
+  }, 60_000);
+});

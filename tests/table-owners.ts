@@ -127,7 +127,11 @@ const unknownWord = "m5_unknown_table";
 // Past this many spellings of one SQL text M5 stops expanding it.
 const spellings = 64;
 
-type Exports = { get(name: string): string | undefined };
+type Exports = {
+  get(name: string): string | undefined;
+  /** The table a handle the module exports stands for (handleIn). */
+  handle?(name: string): string | undefined;
+};
 
 /** What one file's names stand for. */
 type Scope = {
@@ -136,6 +140,8 @@ type Scope = {
   bound: Map<string, () => string | undefined>;
   /** Local names of modules (namespace or dynamic import) with tables. */
   spaces: Map<string, Exports>;
+  /** Imported handles, each looked up (to its table's SQL name) when used. */
+  handles: Map<string, () => string | undefined>;
   consts: Map<string, ts.Expression>;
   /** for-of variables and the list they walk. */
   loops: Map<string, ts.Expression>;
@@ -209,12 +215,70 @@ function fileScopes(
   const found = new Map<string, string | undefined>();
   const asking = new Set<string>();
   let cuts = 0;
-  const moduleTables = (from: string, specifier: string) => {
+  const moduleTables = (
+    from: string,
+    specifier: string,
+  ): Exports | undefined => {
     const target = moduleFile(from, specifier, files);
     if (target === schemaFile || target === dbIndex) return tables;
     return target === undefined
       ? undefined
-      : { get: (name: string) => exportOf(target, name) };
+      : {
+          get: (name: string) => exportOf(target, name),
+          handle: (name: string) => handleOf(target, name),
+        };
+  };
+  const handlesFound = new Map<string, string | undefined>();
+  const handleOf = (file: string, name: string): string | undefined => {
+    const key = `${file}\0${name}`;
+    if (handlesFound.has(key)) return handlesFound.get(key);
+    // A cycle finds no handle; this is no table lookup, so nothing is cut.
+    handlesFound.set(key, undefined);
+    const table = handleIn(file, name);
+    handlesFound.set(key, table);
+    return table;
+  };
+  /**
+   * A handle: an exported const object whose values name a table of the
+   * schema, which a file reads (or writes) by using any of its members.
+   * One that names more than one table is an unknown one.
+   */
+  const handleIn = (file: string, name: string): string | undefined => {
+    const scope = scopeOf(file);
+    let starred: string | undefined;
+    for (const statement of scope.source.statements) {
+      if (ts.isExportDeclaration(statement)) {
+        const specifier = statement.moduleSpecifier;
+        const from =
+          specifier && ts.isStringLiteral(specifier)
+            ? moduleTables(file, specifier.text)
+            : undefined;
+        const clause = statement.exportClause;
+        if (!clause) starred ??= from?.handle?.(name);
+        else if (ts.isNamedExports(clause))
+          for (const element of clause.elements)
+            if (element.name.text === name) {
+              const local = (element.propertyName ?? element.name).text;
+              return specifier
+                ? from?.handle?.(local)
+                : (scope.handles.get(local)?.() ??
+                    handleTables(scope, scope.consts.get(local)));
+            }
+      } else if (
+        ts.isVariableStatement(statement) &&
+        statement.modifiers?.some(
+          (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+        )
+      ) {
+        for (const declaration of statement.declarationList.declarations)
+          if (
+            ts.isIdentifier(declaration.name) &&
+            declaration.name.text === name
+          )
+            return handleTables(scope, declaration.initializer);
+      }
+    }
+    return starred;
   };
   const exportOf = (file: string, name: string): string | undefined => {
     const key = `${file}\0${name}`;
@@ -300,6 +364,7 @@ function fileScopes(
       ),
       bound: new Map(),
       spaces: new Map(),
+      handles: new Map(),
       consts: new Map(),
       loops: new Map(),
       sqlTags: new Set(["sql"]),
@@ -342,6 +407,7 @@ function fileScopes(
         for (const element of bindings.elements) {
           const imported = (element.propertyName ?? element.name).text;
           scope.bound.set(element.name.text, () => from.get(imported));
+          scope.handles.set(element.name.text, () => from.handle?.(imported));
         }
     }
     const collect = (node: ts.Node) => {
@@ -382,6 +448,30 @@ function fileScopes(
   return scopeOf;
 }
 
+/** The table an object literal's values name, if it is a handle's. */
+function handleTables(
+  scope: Scope,
+  node: ts.Expression | undefined,
+): string | undefined {
+  const object = node && unwrap(node);
+  if (!object || !ts.isObjectLiteralExpression(object)) return undefined;
+  const named = new Set<string>();
+  const walk = (child: ts.Node) => {
+    if (ts.isExpression(child)) {
+      const table = tableIn(scope, child);
+      if (table) {
+        named.add(table);
+        return;
+      }
+    }
+    ts.forEachChild(child, walk);
+  };
+  for (const property of object.properties)
+    if (ts.isPropertyAssignment(property)) walk(property.initializer);
+  if (named.size === 0) return undefined;
+  return named.size === 1 ? [...named][0] : unknownTable;
+}
+
 /** The SQL name of the table an expression stands for, if one. */
 function tableIn(
   scope: Scope,
@@ -407,6 +497,9 @@ function tableIn(
       ? node.expression
       : undefined;
   if (member !== undefined && base && ts.isIdentifier(base)) {
+    // Any member of a handle is its table.
+    const handle = scope.handles.get(base.text)?.();
+    if (handle) return handle;
     const space = scope.spaces.get(base.text);
     if (space) return space.get(member);
     // A table kept in an object literal const.
@@ -971,7 +1064,8 @@ function fileTableTouches(
     ) {
       const base = node.expression;
       const table = ts.isIdentifier(base)
-        ? scope.spaces.get(base.text)?.get(member)
+        ? (scope.handles.get(base.text)?.() ??
+          scope.spaces.get(base.text)?.get(member))
         : memberName(base) === "query"
           ? tables.get(member)
           : undefined;
