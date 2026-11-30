@@ -212,9 +212,10 @@ const RepositoryWrites = createContext<{
  * What a removal said, once a later read finds the repository back: over,
  * but a call it refused that the page never showed still says why.
  */
-const removalOver = (now: Said): Said | null =>
+const removalOver = (now: Said, read: number | undefined): Said | null =>
   now.refused && !now.shown
-    ? { outcome: now.outcome, removal: false, refused: true }
+    ? // Said for the registration read back, not for whatever follows it.
+      { outcome: now.outcome, removal: false, refused: true, upTo: read }
     : null;
 
 /** Reads on for the rows, keeping what was already left running. */
@@ -399,7 +400,9 @@ function Repository({
   const readAt = detail.dataUpdatedAt;
   useEffect(() => {
     if (state !== "active" || readAt === 0) return;
-    setSaid((now) => (now?.removal && now.settled ? removalOver(now) : now));
+    setSaid((now) =>
+      now?.removal && now.settled ? removalOver(now, highest.current) : now,
+    );
   }, [state, readAt]);
   readRemoved.current = state === "removed";
   useEffect(() => {
@@ -434,7 +437,7 @@ function Repository({
             return settled;
           return read.data.repository.state === "removed"
             ? { ...settled, shown: true }
-            : removalOver(settled);
+            : removalOver(settled, read.data.repository.generation);
         });
       },
     }),
@@ -617,22 +620,29 @@ function Repository({
             repository={repository}
             usage={usage}
             enabled={skills.filter((skill) => skill.enabled).length}
-            onOutcome={(outcome) =>
+            onOutcome={(outcome, upTo) =>
               setSaid((now) => {
+                // A refusal for a registration the page has read past is
+                // not said beside this one.
+                const refused =
+                  now?.refused && !outgrown(highest.current, now.upTo);
                 // Starting, the removal keeps a refusal said for a removal
                 // already made: its answer says it beside.
-                if (outcome === null) return now?.refused ? now : null;
+                if (outcome === null) return refused ? now : null;
                 const removal = outcome.kind === "notice";
                 // Failed, the removal is said beside that refusal, which
                 // the page shows once it reads the repository gone.
-                if (!removal && now?.refused && now.removal)
+                if (!removal && refused && now.removal)
                   return { ...now, also: outcome };
                 // A refusal the removal answered after stays beside it.
-                const also = removal && now?.refused ? now.outcome : undefined;
+                const also = removal && refused ? now.outcome : undefined;
                 return {
                   outcome,
                   removal,
                   answer: answers.current,
+                  // What the repository registered again answers is not
+                  // held back by it.
+                  ...(removal ? { removedUpTo: upTo } : {}),
                   ...(also ? { also } : {}),
                   ...(removal ? {} : { failedRemoval: true }),
                 };
@@ -2081,7 +2091,7 @@ function RemoveRepository({
   readonly repository: SkillRepositoryView;
   readonly usage: Usage;
   readonly enabled: number;
-  readonly onOutcome: (outcome: Outcome | null) => void;
+  readonly onOutcome: (outcome: Outcome | null, upTo?: number) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -2097,12 +2107,15 @@ function RemoveRepository({
     {
       onStart: () => onOutcome(null),
       onDone: (answer) =>
-        onOutcome({
-          kind: "notice",
-          text: t("skills.repos.removed", {
-            repository: answer.repository.repository,
-          }),
-        }),
+        onOutcome(
+          {
+            kind: "notice",
+            text: t("skills.repos.removed", {
+              repository: answer.repository.repository,
+            }),
+          },
+          answer.repository.generation,
+        ),
       onRefused: (text) => onOutcome({ kind: "error", text }),
       // Refused or done, the answer is on the page behind the dialog.
       onEnd: () => setConfirming(false),
