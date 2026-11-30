@@ -799,6 +799,7 @@ function heldPath(
   if (!ts.isObjectLiteralExpression(object))
     return handleAt(scope, object, depth + 1);
   const [key, ...rest] = keys;
+  if (key === undefined) return undefined;
   // The last that names the key wins, a spread of this file's object too.
   let property: ts.ObjectLiteralElementLike | undefined;
   for (const each of [...object.properties].reverse()) {
