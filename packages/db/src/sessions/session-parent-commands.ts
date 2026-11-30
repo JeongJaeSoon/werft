@@ -215,10 +215,13 @@ export async function sessionOfRequestInput(
   conversationId: string,
   input: { join: (requestInputId: SQL) => SQL; matches: SQL },
 ): Promise<string | null> {
+  // Without the caller's join no session is read: the parent alone is no match.
+  const join = input?.join?.(sql`s.task_request->>'inputId'`);
+  if (join === undefined) return null;
   const [made] = rowsOf<{ id: string }>(
     await executor.execute(sql`
           SELECT s.id FROM sessions s
-          ${input.join(sql`s.task_request->>'inputId'`)}
+          ${join}
           WHERE s.parent_conversation_id = ${conversationId}::uuid
             AND ${held(input.matches)}
           LIMIT 1`),

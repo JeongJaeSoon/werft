@@ -19,6 +19,7 @@ import {
   openSessionOfConversation,
   releaseParent,
   sessionMatches,
+  sessionOfRequestInput,
   syncTaskClosing,
 } from "./session-parent-commands.ts";
 import { renameTurnSources } from "./turn-source-commands.ts";
@@ -98,7 +99,47 @@ describe("session parent commands", () => {
     });
     const linked = await session(conversationId);
     const of = { sessionId: linked, workspaceId: ws, conversationId };
-    expect(await openSessionOfConversation(db, of, missing, true)).toEqual([]);
+    // Each refusal below sends no SQL at all: no read, no lock.
+    let sent = 0;
+    const counting = drizzle(client, {
+      schema,
+      logger: {
+        logQuery() {
+          sent += 1;
+        },
+      },
+    }) as unknown as Database;
+    expect(
+      await openSessionOfConversation(counting, of, missing, true),
+    ).toEqual([]);
+    expect(
+      await openSessionOfConversation(
+        counting,
+        of,
+        { columns: sql`s.id`, join: missing, order: sql`` },
+        true,
+      ),
+    ).toEqual([]);
+    let renamed = 0;
+    await renameTurnSources(counting, linked, missing, () => {
+      renamed += 1;
+    });
+    await renameTurnSources(
+      counting,
+      linked,
+      () => missing,
+      () => {
+        renamed += 1;
+      },
+    );
+    expect(
+      await sessionOfRequestInput(counting, conversationId, {
+        join: () => missing,
+        matches: sql`true`,
+      }),
+    ).toBeNull();
+    expect({ sent, renamed }).toEqual({ sent: 0, renamed: 0 });
+    // With them, the same calls read the session.
     expect(
       await openSessionOfConversation<{ id: string }>(
         db,
@@ -107,19 +148,12 @@ describe("session parent commands", () => {
         true,
       ),
     ).toEqual([{ id: linked }]);
-    let renamed = 0;
-    await renameTurnSources(db, linked, missing, () => {
-      renamed += 1;
-    });
-    await renameTurnSources(
-      db,
-      linked,
-      () => missing,
-      () => {
-        renamed += 1;
-      },
-    );
-    expect(renamed).toBe(0);
+    expect(
+      await sessionOfRequestInput(db, conversationId, {
+        join: () => sql``,
+        matches: sql`true`,
+      }),
+    ).toBe(linked);
   });
 
   test("a parent release without the caller's condition keeps the parent", async () => {
