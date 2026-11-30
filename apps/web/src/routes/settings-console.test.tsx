@@ -1425,6 +1425,47 @@ describe("모델 연결", () => {
       expect(alert.textContent).not.toContain("server words");
     });
 
+    test("disabling an enabled Codex row leaves the focus on its id, not lost with its menu", async () => {
+      let off = false;
+      renderAt(CONNECTIONS_PAGE, {
+        ...routes(),
+        [`GET ${CONNECTIONS}`]: () =>
+          json(200, {
+            items: [
+              connection("codex", {
+                kind: "openai_responses",
+                endpoint: "https://api.openai.com",
+                ...(off ? { state: "disabled", disabled_at: AT } : {}),
+              }),
+            ],
+            credential_hosts: null,
+            endpoint_defaults: {},
+          }),
+        [`POST ${CONNECTIONS}/codex/disable`]: () => {
+          off = true;
+          return json(200, CHANGE("codex"));
+        },
+      });
+      const user = await setupUser();
+      const table = await screen.findByRole("table", { name: "모델 연결" });
+      await choose(user, table, "codex", "codex 사용 중지");
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "사용 중지",
+        }),
+      );
+      await screen.findByText("codex를 사용 중지했습니다.");
+      await waitFor(() =>
+        expect(
+          within(rowOf(table, "codex"))
+            .queryAllByRole("button")
+            .map((button) => button.getAttribute("aria-label")),
+        ).toEqual([]),
+      );
+      const id = within(rowOf(table, "codex")).getByText("codex");
+      await waitFor(() => expect(document.activeElement === id).toBe(true));
+    });
+
     test("a disabled Codex row offers no menu at all, while a disabled anthropic row still offers enabling", async () => {
       renderAt(CONNECTIONS_PAGE, {
         ...routes(),

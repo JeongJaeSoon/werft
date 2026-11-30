@@ -594,6 +594,7 @@ export function useRowActions(
     {
       onDone: (answer) => {
         setDisabling(null);
+        if (retired) setRefocus({ id: answer.id, row: true });
         onOutcome({
           kind: "notice",
           text: t("settings.done.disabled", { id: answer.id }),
@@ -608,13 +609,25 @@ export function useRowActions(
 
   // The "enable again" item opened the dialog from a menu that is gone, so
   // the focus goes back to the row's ⋯ button once the refetch brings it.
-  const [refocus, setRefocus] = useState<string | null>(null);
+  // A retired connection, once disabled, has no menu: the focus goes to its
+  // row's id after the refetch has taken the menu away.
+  const [refocus, setRefocus] = useState<{
+    readonly id: string;
+    readonly row: boolean;
+  } | null>(null);
   useEffect(() => {
     if (refocus === null) return;
-    const label = t("settings.connections.menuFor", { id: refocus });
-    const next = [...document.querySelectorAll<HTMLElement>("button")].find(
+    const label = t("settings.connections.menuFor", { id: refocus.id });
+    const menu = [...document.querySelectorAll<HTMLElement>("button")].find(
       (button) => button.getAttribute("aria-label") === label,
     );
+    const next = !refocus.row
+      ? menu
+      : menu === undefined
+        ? [...document.querySelectorAll<HTMLElement>("[data-row-focus]")].find(
+            (cell) => cell.dataset.rowFocus === refocus.id,
+          )
+        : undefined;
     if (next === undefined) return;
     // Keep trying until the focus lands, should a render steal it first.
     next.focus();
@@ -627,7 +640,7 @@ export function useRowActions(
     {
       onDone: (answer) => {
         setEnabling(null);
-        setRefocus(answer.id);
+        setRefocus({ id: answer.id, row: false });
         onOutcome({
           kind: "notice",
           text: t("settings.done.enabled", { id: answer.id }),

@@ -255,7 +255,12 @@ function ConnectionRow({
   return (
     <GridTableRow className={disabled ? INACTIVE_ROW_CLASS : undefined}>
       <GridTableCell>
-        <Code className="truncate" title={item.id}>
+        <Code
+          className="truncate"
+          title={item.id}
+          tabIndex={-1}
+          data-row-focus={item.id}
+        >
           {item.id}
         </Code>
         <NarrowState state={item.state} dot />
