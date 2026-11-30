@@ -19645,6 +19645,64 @@
           },
           "no_disk_quota": {
             "type": "boolean"
+          },
+          "installation_hosts": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "known"
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "const": "pending"
+                  },
+                  "reason_code": {
+                    "type": "string",
+                    "const": "installation_hosts_pending"
+                  },
+                  "cause": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "database_function_refused",
+                          "database_addresses_unreadable",
+                          "component_unresolved",
+                          "too_many_hosts",
+                          "egress_proxy_silent",
+                          "address_unreported"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "since": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "state",
+                  "reason_code",
+                  "cause",
+                  "since"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "required": [

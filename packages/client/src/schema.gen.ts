@@ -9810,6 +9810,17 @@ export interface components {
             /** @enum {string} */
             profile: "production" | "test";
             no_disk_quota: boolean;
+            installation_hosts?: {
+                /** @constant */
+                state: "known";
+            } | {
+                /** @constant */
+                state: "pending";
+                /** @constant */
+                reason_code: "installation_hosts_pending";
+                cause: ("database_function_refused" | "database_addresses_unreadable" | "component_unresolved" | "too_many_hosts" | "egress_proxy_silent" | "address_unreported") | null;
+                since: string;
+            };
         };
         GetGitHubAppResponse: {
             github_app: {

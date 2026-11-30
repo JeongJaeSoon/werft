@@ -70,9 +70,31 @@ function publicRemoteJudged(source: string): boolean {
 
 /** Whether a session's grant to a public server is judged first. */
 function grantJudged(source: string): boolean {
-  const gates = properties(source, "publicUpstream");
+  const tools = properties(source, "workspaceMcp").filter(
+    (one) => member(one, "publicUpstream") !== undefined,
+  );
+  if (tools.length !== 1) return false;
+  return judgedByConnection(member(tools[0], "publicUpstream"));
+}
+
+/**
+ * Whether a session's model call, a title, a judgment or a conversation call
+ * is judged first: the gateway's own gate, beside its private one.
+ */
+function modelGrantJudged(source: string): boolean {
+  const gates = properties(source, "publicUpstream").filter((gate) => {
+    const owner = gate.parent.parent;
+    return (
+      ts.isObjectLiteralExpression(owner) &&
+      member(owner, "privateUpstream") !== undefined
+    );
+  });
   if (gates.length !== 1) return false;
-  const judge = callOf(member(gates[0], "judge"), "publicUpstreamJudge");
+  return judgedByConnection(gates[0]);
+}
+
+function judgedByConnection(gate: ts.Expression | undefined): boolean {
+  const judge = callOf(member(gate, "judge"), "publicUpstreamJudge");
   const network = judge?.arguments[0];
   return (
     network !== undefined &&
@@ -101,5 +123,16 @@ describe("a server registered as public, as server.ts wires it", () => {
     );
     expect(without).not.toBe(server);
     expect(grantJudged(without)).toBe(false);
+  });
+
+  test("a session's model call is wired to the same judge, beside the private gate", () => {
+    expect(modelGrantJudged(server)).toBe(true);
+    const without = server.replace(
+      /\n\s*publicUpstream: \{\n\s*judge: publicUpstreamJudge\(connectionNetwork\),/,
+      '\n  publicUpstream: {\n    judge: () => async () => "public" as const,',
+    );
+    expect(without).not.toBe(server);
+    expect(modelGrantJudged(without)).toBe(false);
+    expect(grantJudged(without)).toBe(true);
   });
 });
