@@ -878,6 +878,31 @@ type Callable =
   | ts.FunctionDeclaration
   | ts.MethodDeclaration;
 
+/** The functions a member of an object of this file holds: the last
+ * property of its key. */
+function memberFunctions(
+  scope: Scope,
+  holder: ts.Expression,
+  key: string,
+  depth: number,
+): Callable[] {
+  const property = literalOf(scope, holder)
+    ?.properties.filter(
+      (each) =>
+        each.name !== undefined &&
+        (ts.isIdentifier(each.name) || ts.isStringLiteral(each.name)) &&
+        each.name.text === key,
+    )
+    .at(-1);
+  if (property === undefined) return [];
+  if (ts.isMethodDeclaration(property)) return [property];
+  if (ts.isPropertyAssignment(property))
+    return functionsAt(scope, property.initializer, depth + 1);
+  if (ts.isShorthandPropertyAssignment(property))
+    return functionsAt(scope, property.name, depth + 1);
+  return [];
+}
+
 /** The functions of this file an expression names: a function's own name,
  * through consts and either branch of a condition. */
 function functionsAt(
@@ -903,30 +928,21 @@ function functionsAt(
       ...functionsAt(scope, inner.left, depth + 1),
       ...functionsAt(scope, inner.right, depth + 1),
     ];
-  // A member of an object of this file: the last property of its name.
-  if (ts.isPropertyAccessExpression(inner)) {
-    const object = literalOf(scope, inner.expression);
-    const property = object?.properties
-      .filter(
-        (each) =>
-          each.name !== undefined &&
-          (ts.isIdentifier(each.name) || ts.isStringLiteral(each.name)) &&
-          each.name.text === inner.name.text,
-      )
-      .at(-1);
-    if (property === undefined) return [];
-    if (ts.isMethodDeclaration(property)) return [property];
-    if (ts.isPropertyAssignment(property))
-      return functionsAt(scope, property.initializer, depth + 1);
-    if (ts.isShorthandPropertyAssignment(property))
-      return functionsAt(scope, property.name, depth + 1);
-    return [];
-  }
+  if (ts.isPropertyAccessExpression(inner))
+    return memberFunctions(scope, inner.expression, inner.name.text, depth);
   if (!ts.isIdentifier(inner)) return [];
   // A function declared where the name is used, at the top or nearer.
   const binding = bindingOf(inner);
   if (binding && ts.isFunctionDeclaration(binding.parent))
     return [binding.parent];
+  // A member taken apart from an object of this file, by its key.
+  const from = binding && scope.picked.get(binding);
+  if (from && binding && ts.isBindingElement(binding.parent)) {
+    const key = binding.parent.propertyName ?? binding.parent.name;
+    return ts.isIdentifier(key) || ts.isStringLiteral(key)
+      ? memberFunctions(scope, from, key.text, depth)
+      : [];
+  }
   const value = constAt(scope, inner);
   return value ? functionsAt(scope, value, depth + 1) : [];
 }
