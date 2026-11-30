@@ -967,6 +967,44 @@ function memberLookup(
   return { found, always: false };
 }
 
+/** Each string a key can be where it is used: a literal, a const bound
+ * there, either branch of a condition; undefined when one is unknown. */
+function keysAt(
+  scope: Scope,
+  node: ts.Expression,
+  depth = 0,
+): string[] | undefined {
+  const inner = unwrap(node);
+  if (depth > 8) return undefined;
+  if (ts.isStringLiteralLike(inner)) return [inner.text];
+  if (ts.isConditionalExpression(inner)) {
+    const yes = keysAt(scope, inner.whenTrue, depth + 1);
+    const no = keysAt(scope, inner.whenFalse, depth + 1);
+    return yes && no ? [...yes, ...no] : undefined;
+  }
+  const value = ts.isIdentifier(inner) ? constAt(scope, inner) : undefined;
+  return value ? keysAt(scope, value, depth + 1) : undefined;
+}
+
+/** The keys an object of this file names, by its spreads too. */
+function keysOf(
+  scope: Scope,
+  object: ts.ObjectLiteralExpression,
+  depth: number,
+): string[] {
+  if (depth > 8) return [];
+  return object.properties.flatMap((property) => {
+    if (ts.isSpreadAssignment(property))
+      return literalsOf(scope, property.expression, depth + 1).flatMap(
+        (spread) => (spread ? keysOf(scope, spread, depth + 1) : []),
+      );
+    return property.name &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+      ? [property.name.text]
+      : [];
+  });
+}
+
 const memberFunctions = (
   scope: Scope,
   holder: ts.Expression,
@@ -1010,14 +1048,9 @@ function functionsAt(
   // member the objects name.
   if (ts.isElementAccessExpression(inner)) {
     const keys =
-      stringsIn(scope, inner.argumentExpression) ??
+      keysAt(scope, inner.argumentExpression) ??
       literalsOf(scope, inner.expression, depth).flatMap((object) =>
-        (object?.properties ?? []).flatMap((property) =>
-          property.name &&
-          (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
-            ? [property.name.text]
-            : [],
-        ),
+        object ? keysOf(scope, object, depth) : [],
       );
     return [...new Set(keys)].flatMap((key) =>
       memberFunctions(scope, inner.expression, key, depth),
@@ -1028,6 +1061,23 @@ function functionsAt(
   const binding = bindingOf(inner);
   if (binding && ts.isFunctionDeclaration(binding.parent))
     return [binding.parent];
+  // A parameter: each function its default or a call hands it.
+  if (
+    binding &&
+    ts.isParameter(binding.parent) &&
+    binding.parent.name === binding
+  ) {
+    const parameter = binding.parent;
+    if (resolvingParameters.has(parameter)) return [];
+    resolvingParameters.add(parameter);
+    try {
+      return parameterValues(scope, parameter).flatMap((value) =>
+        functionsAt(scope, value, depth + 1),
+      );
+    } finally {
+      resolvingParameters.delete(parameter);
+    }
+  }
   // A member taken apart from an object of this file, by its key, and the
   // default it is given where the member may be missing.
   const from = binding && scope.picked.get(binding);
@@ -1048,6 +1098,43 @@ function functionsAt(
 }
 const handedCache = new WeakMap<ts.ParameterDeclaration, ts.Expression[]>();
 
+/** Parameters whose functions are being read, so a cycle stops. */
+const resolvingParameters = new Set<ts.ParameterDeclaration>();
+
+/** The call index of a file while it is built: none in the first pass,
+ * which reads no parameter's functions; the first pass's in the second,
+ * which reads them through it. */
+const partialCalls = new WeakMap<
+  ts.SourceFile,
+  Map<ts.Node, ts.CallExpression[]> | null
+>();
+
+function callIndex(
+  scope: Scope,
+): Map<ts.Node, ts.CallExpression[]> | undefined {
+  const done = callsTo.get(scope.source);
+  if (done) return done;
+  if (partialCalls.has(scope.source))
+    return partialCalls.get(scope.source) ?? undefined;
+  const gather = () => {
+    const found = new Map<ts.Node, ts.CallExpression[]>();
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node))
+        for (const fn of functionsAt(scope, node.expression))
+          found.set(fn, [...(found.get(fn) ?? []), node]);
+      ts.forEachChild(node, visit);
+    };
+    visit(scope.source);
+    return found;
+  };
+  partialCalls.set(scope.source, null);
+  partialCalls.set(scope.source, gather());
+  const calls = gather();
+  callsTo.set(scope.source, calls);
+  partialCalls.delete(scope.source);
+  return calls;
+}
+
 /** What the calls of this file hand a parameter of a function of it: each
  * call is filed under every function its callee names (see functionsAt), by
  * whatever name, condition or member it is called. */
@@ -1057,25 +1144,15 @@ function handedTo(
 ): ts.Expression[] {
   const known = handedCache.get(parameter);
   if (known) return known;
-  let calls = callsTo.get(scope.source);
-  if (!calls) {
-    const found = new Map<ts.Node, ts.CallExpression[]>();
-    const gather = (node: ts.Node) => {
-      if (ts.isCallExpression(node))
-        for (const fn of functionsAt(scope, node.expression))
-          found.set(fn, [...(found.get(fn) ?? []), node]);
-      ts.forEachChild(node, gather);
-    };
-    gather(scope.source);
-    callsTo.set(scope.source, found);
-    calls = found;
-  }
+  const calls = callIndex(scope);
+  if (!calls) return [];
   const index = parameter.parent.parameters.indexOf(parameter);
   const handed = (calls.get(parameter.parent) ?? []).flatMap((call) => {
     const argument = call.arguments[index];
     return argument ? [argument] : [];
   });
-  handedCache.set(parameter, handed);
+  // Only the finished index is kept: a partial one may miss a call.
+  if (callsTo.has(scope.source)) handedCache.set(parameter, handed);
   return handed;
 }
 
