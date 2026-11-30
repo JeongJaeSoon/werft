@@ -42,7 +42,9 @@ describe("관리자 없는 에이전트: 목록", () => {
     expect(
       within(
         alert.closest("[role=alert], [data-slot=alert]") as HTMLElement,
-      ).getByText("실행은 막히지 않습니다. 에이전트마다 관리자를 지정하세요."),
+      ).getByText(
+        "관리자가 없어도 실행은 막히지 않습니다. 에이전트마다 관리자를 지정하세요.",
+      ),
     ).toBeDefined();
     expect(screen.queryByText(/막힙니다/)).toBeNull();
     const row = (

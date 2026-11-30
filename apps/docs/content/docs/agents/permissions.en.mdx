@@ -107,7 +107,7 @@ An agent has no administrator when no live person administers it: no enabled ind
 - Existing sessions whose requester was disabled stay waiting for a takeover after a new administrator is named. Take them over separately. A takeover and naming an administrator are independent, so either can come first.
 - For workspace owners and admins, the detail warning shows how many of this agent's sessions wait for a takeover and lists them, each row linking to that session's detail. If such sessions remain after a new administrator is named, the warning stays with that list. On the session detail, **Take over session** makes you the session's requester. A session not shared with you needs a reason. Through the API, read them with `GET /v1/takeovers?agent_id={id}` and take one over with `POST /v1/sessions/{id}/takeover`. Anyone who may not read the takeover list sees neither the count nor the list.
 
-An agent with no administrator keeps starting new sessions. The web, the API, Slack and agent keys are not refused, and sessions already running go on. Workspace owners and admins find such agents through the mark and the list above and name an administrator again. If needed, they pause the agent or revoke its keys.
+An active agent with no administrator keeps starting new sessions. The web, the API, Slack and agent keys are not refused because it has no administrator, and sessions already running go on. Workspace owners and admins find such agents through the mark and the list above and name an administrator again. If needed, they pause the agent or revoke its keys.
 
 ## Credential bindings
 

@@ -302,7 +302,9 @@ integration("starting an ownerless agent on PostgreSQL", () => {
   test("an agent whose last admin was disabled 15 days ago still starts", async () => {
     // Its admin rows stay; no one live administers it.
     const w = await world();
-    expect(await removeKeeper(w)).toMatchObject({ outcome: "removed" });
+    expect(await disable(w.owner, w.keeper)).toMatchObject({
+      outcome: "changed",
+    });
     await markedAgo(w.agentId, "15 days");
     expect(await create(w.owner, w.releaseId)).toMatchObject(ACCEPTED);
   });
