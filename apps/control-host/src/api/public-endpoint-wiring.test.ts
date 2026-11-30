@@ -114,6 +114,49 @@ function modelListJudged(source: string): boolean {
   return isOwn(pub?.arguments[0]) && isOwn(legacy?.arguments[2]);
 }
 
+/**
+ * Whether the hosts, while untold, are asked again on the watch's timer: a
+ * beat built on the health and the asking, and that beat on a timer.
+ */
+function hostsAskedOnBeat(source: string): boolean {
+  const file = ts.createSourceFile(
+    "server.ts",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const beats = new Set<string>();
+  const timed = new Set<string>();
+  const named = (node: ts.Expression | undefined, name: string) =>
+    node !== undefined && ts.isIdentifier(node) && node.text === name;
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const beat = callOf(node.initializer, "installationHostsBeat");
+      if (
+        named(beat?.arguments[0], "hostsHealth") &&
+        named(beat?.arguments[1], "installationHosts")
+      ) {
+        beats.add(node.name.text);
+      }
+    }
+    if (
+      ts.isCallExpression(node) &&
+      named(node.expression, "setInterval") &&
+      node.arguments[0] !== undefined &&
+      ts.isArrowFunction(node.arguments[0])
+    ) {
+      let body = node.arguments[0].body;
+      if (ts.isVoidExpression(body)) body = body.expression;
+      if (ts.isCallExpression(body) && ts.isIdentifier(body.expression)) {
+        timed.add(body.expression.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return [...beats].some((beat) => timed.has(beat));
+}
+
 function judgedByConnection(gate: ts.Expression | undefined): boolean {
   const judge = callOf(member(gate, "judge"), "publicUpstreamJudge");
   const network = judge?.arguments[0];
@@ -123,6 +166,18 @@ function judgedByConnection(gate: ts.Expression | undefined): boolean {
     network.text === "connectionNetwork"
   );
 }
+
+describe("the installation's hosts, as server.ts watches them", () => {
+  test("while untold they are asked again on the watch's beat", () => {
+    expect(hostsAskedOnBeat(server)).toBe(true);
+    const without = server.replace(
+      "setInterval(() => void hostsBeat(), 5_000)",
+      "setInterval(() => hostsHealth.tick(), 5_000)",
+    );
+    expect(without).not.toBe(server);
+    expect(hostsAskedOnBeat(without)).toBe(false);
+  });
+});
 
 describe("a server registered as public, as server.ts wires it", () => {
   test("control-host's own requests to it are wired to the public-address judge", () => {

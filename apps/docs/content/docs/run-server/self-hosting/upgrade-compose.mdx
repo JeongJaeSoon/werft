@@ -79,7 +79,7 @@ pending.json이 남으면 start와 이전 release로의 upgrade가 거부된다.
 
 지금 롤백 하한은 `v0.2.0`이다. 그 릴리스의 migration `0270`이 프로필 데이터를 지우므로 그보다 앞선 이미지로는 돌아가지 않는다([프로필 제거의 롤백 하한](#프로필-제거의-롤백-하한)). 그 뒤에 변경 기록이 되돌릴 수 없다고 적은 릴리스가 있으면 그 릴리스가 하한이다. 하한보다 앞선 버전으로 돌아가야 하면 업그레이드 전 백업으로 DB를 복원한다. rollback을 생각하기 전에 영향 세션을 읽기 SQL로 세고, 데이터 손실 없이 roll-forward할 수 있는지 먼저 판단한다.
 
-**다음 판 예고.** `v0.7.0`은 `v0.3.0` 이하에서 바로 올리는 업그레이드와, `v0.4.0` 이전에 만든 세션의 체크포인트 복원을 더 지원하지 않는다.
+**업그레이드 하한.** `v0.3.0` 이하에서 바로 올리는 업그레이드는 더 지원하지 않는다. `v0.4.0` 이전 이미지가 찍은 체크포인트 가운데 일부(대개 `v0.4.0` 이전에 만든 세션의 것)는 더 되살리지 않고, 그 세션은 `recovery_required`가 된다([변경 기록](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)). `v0.6.0`보다 앞선 release에서는 먼저 `v0.6.0`부터 `v0.6.2`까지의 release로 올리고 [시작 때 정리를 지운 릴리스](#시작-때-정리를-지운-릴리스)를 따른다. 그 전에 `v0.5.0`보다 앞선 설치는 [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)대로 먼저 `v0.5.0`까지 올린다.
 
 GitHub skill 출처에 `access` 열이 생긴 버전부터, `access = 'public'`인 출처(App이 설치되지 않은 공개 저장소에서 읽는 skill)가 있으면 그 버전보다 앞선 이미지로 되돌리기 전에 그 출처를 지운다. 앞선 이미지는 저장소가 아직 공개인지 확인하지 않고 읽는다.
 
@@ -112,7 +112,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 **깨지는 업그레이드 안내.** 이 릴리스부터 API는 저장된 공개 모델 연결을 쓸 때마다 다시 판정한다. 세션의 모델 호출(제목·성과 판정 호출 포함)과 control-host의 모델 목록 읽기가 그 대상이다. 이름이 설치 자신의 주소로 풀리면 거절되고(`address_not_allowed`), 설치 주소 목록을 받기 전과 egress proxy가 답하지 않는 동안에는 공개 모델 호출도 기다린다(503 `installation_hosts_pending`). migration `0410`이 DB 서버의 주소를 읽는 함수를 만든다. env 기본값은 바뀌지 않는다.
 
 1. **egress proxy를 API보다 먼저, 또는 함께 올린다.** 목록에는 API가 egress proxy에 물어 얻는 proxy 자신의 주소가 든다. `v0.6.2`까지의 릴리스의 proxy는 그 물음(`GET /own-addresses`)에 답하지 않는다. 그래서 그 proxy가 새 API와 함께 도는 동안에는 목록이 서지 않고, 공개 모델 호출이 모두 실패한다(원인 `egress_proxy_silent`. 주소를 알리지도 않는 `v0.6.1`까지의 proxy면 `address_unreported`일 수도 있다). 사설 표시를 읽는 proxy(`v0.6.2`가 그렇다)에서는 사설 모델 호출도 실패한다. proxy만 앞선 판으로 되돌려도 같다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 이 구간이 생기지 않는다.
-2. **migrate role이 superuser가 아니면 올리기 전에 확인한다.** [DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)의 읽기 전용 SQL로, migrate role이 `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 가졌는지 본다. 하나라도 없으면 함수가 거절되어 목록이 서지 않는다(원인 `database_function_refused`). 같은 절의 GRANT 두 줄(올리기 전)이나 함수 주인 바꾸기(migrate가 함수를 만든 뒤)로 푼다. 넓은 권한은 migrate role에만 주고 API role에는 주지 않는다. API가 함수 주인과 다른 role로 붙으면, 점검 결과와 관계없이 migrate 뒤 그 role에 함수 실행 권한만 준다.
+2. **API가 DB 서버의 주소를 읽는 설치는 올리기 전에 DB 권한을 확인한다.** API가 DB 서버의 주소를 읽는 설치(`DATABASE_URL`의 URL 자리 host나 드라이버가 붙는 host 가운데 하나가 Compose의 `postgres`처럼 설치의 구성요소 이름일 때)만 해당하고, 아래 점검·GRANT·주인 바꾸기·API role의 실행 권한도 모두 그때만 필요하다. [DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)의 읽기 전용 SQL로, migrate role이 superuser가 아니면 `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 가졌는지 본다. 하나라도 없으면 함수가 거절되어 목록이 서지 않는다(원인 `database_function_refused`). 같은 절의 GRANT 두 줄(올리기 전)이나 함수 주인 바꾸기(migrate가 함수를 만든 뒤)로 푼다. 넓은 권한은 migrate role에만 주고 API role에는 주지 않는다. API가 함수 주인과 다른 role로 붙으면, 점검 결과와 관계없이 migrate 뒤 그 role에 함수 실행 권한만 준다.
 
 **다시 띄운 직후.** API가 뜬 뒤 목록이 서기까지 보통 1초 남짓 걸린다. egress proxy는 그동안 세션의 모델 호출을 20초까지 붙들었다가 목록이 서면 보낸다. 그래서 올리거나 다시 띄운 직후의 세션 호출은 늦어질 뿐 실패하지 않는다. 다만 proxy가 한꺼번에 붙드는 호출 수에는 한도가 있어, 넘친 호출은 붙들리지 않고 503으로 실패한다. 다만 제목 호출은 토큰을 한 번만 쓰므로 이 창에 걸리면 실패하고(세션은 첫 메시지에서 자른 제목을 쓴다), 성과 판정 호출은 붙들리지 않고 큐에서 다시 시도된다.
 
@@ -123,7 +123,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 | `database_function_refused` | DB 서버의 주소를 읽는 함수가 거절된다 | 위 2의 권한을 준다 |
 | `database_addresses_unreadable` | 함수가 `public` schema 밖에 있거나, DB 서버가 주소 대역 전체에 답한다 | [DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)를 본다 |
 | `component_unresolved` | `INSTALLATION_COMPONENT_HOSTS`나 `INSTALLATION_REPORTING_HOSTS`의 이름이 풀리지 않는다 | 그 구성요소를 띄우거나, 없어도 되는 이름 끝에 `?`를 붙인다 |
-| `too_many_hosts` | 목록이 256 host를 넘는다 | `EGRESS_PRIVATE_DENY_HOSTS`를 줄이거나 egress proxy 하나에 붙는 worker를 줄인다 |
+| `too_many_hosts` | 목록이 256 host를 넘는다 | egress proxy 하나에 붙는 동시 worker를 줄인다. 한도를 맞추려고 `EGRESS_PRIVATE_DENY_HOSTS`의 항목을 빼지 않는다(앞단 VIP·NAT 주소 같은 항목의 차단이 풀린다) |
 | `egress_proxy_silent` | egress proxy가 자기 주소를 알리지 않는다 | egress proxy를 올린다 |
 | `address_unreported` | 어떤 구성요소가 어느 프로세스도 알리지 않은 주소로 답한다 | 그 이미지를 올리거나, DB에 닿지 못하는 프로세스를 다시 띄운다 |
 
