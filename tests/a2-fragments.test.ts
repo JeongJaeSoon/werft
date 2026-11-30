@@ -214,6 +214,10 @@ describe("A2 fragments", () => {
           "const base = { text: sql`true`, getSQL() { return this.text; } };",
           "const variant = { ...base, text: sql`SELECT 1 FROM t FOR UPDATE` };",
           "export const varied = () => condition(sql`EXISTS ${variant}`);",
+          "function getSQL(this: { text: unknown }) { return this.text; }",
+          "const shared = { text: sql`true`, getSQL };",
+          "const sharedVariant = { ...shared, text: sql`SELECT 1 FROM t FOR UPDATE` };",
+          "export const sharedVaried = () => condition(sql`EXISTS ${sharedVariant}`);",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
@@ -245,6 +249,28 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:35: a spread object is SQL not read here",
       "packages/db/src/surface/hidden.ts:37: labelled is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/hidden.ts:39: this in a copied getSQL is SQL not read here",
+      "packages/db/src/surface/hidden.ts:43: this in a copied getSQL is SQL not read here",
+    ]);
+  });
+
+  test("SQL a sessions command hands its callback is not appended to", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/handed.ts": fileOf(
+          'import { sessionOfRequestInput } from "../sessions/index.ts";',
+          "const extra = sql` AND EXISTS (SELECT 1 FROM t FOR UPDATE)`;",
+          "export const handed = (db: Database) =>",
+          '  sessionOfRequestInput(db, "c", {',
+          "    join: (id) => {",
+          "      id.append(extra);",
+          "      return joinOn(sql`JOIN t ON t.id = ${id}`);",
+          "    },",
+          "    matches: condition(sql`true`),",
+          "  });",
+        ),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/handed.ts:10: SQL is written whole, not appended to",
     ]);
   });
 

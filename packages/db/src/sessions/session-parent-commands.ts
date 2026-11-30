@@ -16,6 +16,7 @@ import {
   type Condition,
   condition,
   type Expression,
+  expression,
   held,
   type Join,
   missing,
@@ -225,10 +226,10 @@ export async function releaseParent(
 export async function sessionOfRequestInput(
   executor: Database,
   conversationId: string,
-  input: { join: (requestInputId: SQL) => Join; matches: Condition },
+  input: { join: (requestInputId: Expression) => Join; matches: Condition },
 ): Promise<string | null> {
   // Without the caller's join no session is read: the parent alone is no match.
-  const join = input?.join?.(sql`s.task_request->>'inputId'`);
+  const join = input?.join?.(expression(sql`s.task_request->>'inputId'`));
   if (missing(join)) return null;
   const [made] = rowsOf<{ id: string }>(
     await executor.execute(sql`

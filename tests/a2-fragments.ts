@@ -1236,12 +1236,12 @@ function gettersOf(
     (property) =>
       property.name !== undefined && keyOf(property.name) === "getSQL",
   );
-  // A copied getSQL is called on the copy, whose members are not read: one
-  // that reads `this` is refused.
-  if (fromSpread && getters.some(readsThis))
-    notRead(reading, use, "this in a copied getSQL");
   const own =
     getters.length > 0 ? memberOf(reading, [object], "getSQL", use) : [];
+  // A copied getSQL is called on the copy, whose members are not read: one
+  // that reads `this`, in the function it names too, is refused.
+  if (fromSpread && own.some((value) => value !== null && readsThis(value)))
+    notRead(reading, use, "this in a copied getSQL");
   const copied = object.properties.flatMap((property): Value[] => {
     if (!ts.isSpreadAssignment(property)) return [];
     return valuesOf(reading, property.expression).flatMap((spread) => {
@@ -1356,7 +1356,9 @@ function fragmentFileProblems(scope: Scope): string[] {
         isSqlValue(scope, value) ||
         (value !== null &&
           ts.isParameter(value) &&
-          sqlType(scope, value.type, value)),
+          (sqlType(scope, value.type, value) ||
+            // A sessions command's callback is handed SQL to read.
+            (value.type === undefined && givenToKiel(scope, value.parent)))),
     );
   const visit = (node: ts.Node) => {
     if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {

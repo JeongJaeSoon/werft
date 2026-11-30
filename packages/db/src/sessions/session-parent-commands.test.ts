@@ -241,6 +241,16 @@ describe("session parent commands", () => {
       });
     expect(await ofInput(inputId)).toBe(linked);
     expect(await ofInput(randomUUID())).toBeNull();
+    // What the join is given is made whole: adding to it throws.
+    await expect(
+      sessionOfRequestInput(db, conversationId, {
+        join: (requestInputId) => {
+          requestInputId.append(sql` FOR UPDATE`);
+          return joinOn(sql``);
+        },
+        matches: yes,
+      }),
+    ).rejects.toThrow(TypeError);
   });
 
   test("a parent release without the caller's condition keeps the parent", async () => {
