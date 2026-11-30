@@ -1454,6 +1454,11 @@ describe("module map", () => {
         'import * as kiel from "../sessions/index.ts";',
         "await db.select({ ...kiel.ofSession }).from(other);",
       ].join("\n"),
+      // A handle of several tables spread whole reads each of them.
+      "packages/db/src/limits/mixed-spread.ts": [
+        'import { mixed } from "../sessions/handles.ts";',
+        "await db.select({ ...mixed }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1541,6 +1546,8 @@ describe("module map", () => {
         "packages/db/src/limits/loaded-picked.ts -> sessions",
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
+        "packages/db/src/limits/mixed-spread.ts -> agents",
+        "packages/db/src/limits/mixed-spread.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/nested-picked.ts -> sessions",
         "packages/db/src/limits/optional-parent.ts -> sessions",

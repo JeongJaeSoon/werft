@@ -686,10 +686,20 @@ function handleAt(
     : undefined;
 }
 
-/** A handle's table when it names one; a mixed object's tables are counted
- * where it is written. */
-const oneTable = (table: string | undefined) =>
-  table === unknownTable ? undefined : table;
+/**
+ * A handle that names several tables: an unknown table where one member is
+ * used (it may be any of them), each of them where it is spread whole.
+ */
+const mixedTables = (tables: Set<string>) =>
+  [unknownTable, ...[...tables].sort()].join("\0");
+const tablesSpread = (table: string | undefined): string[] =>
+  table === undefined
+    ? []
+    : table.startsWith(`${unknownTable}\0`)
+      ? table.split("\0").slice(1)
+      : [table];
+const plainTable = (table: string) =>
+  table.startsWith(`${unknownTable}\0`) ? unknownTable : table;
 
 /** The object literals being read, so one whose values name it stops. */
 const handling = new Set<ts.Node>();
@@ -735,7 +745,7 @@ function tablesOf(
       else walk(property.expression);
     }
   if (named.size === 0) return undefined;
-  return named.size === 1 ? [...named][0] : unknownTable;
+  return named.size === 1 ? [...named][0] : mixedTables(named);
 }
 
 /** The SQL name of the table an expression stands for, if one. */
@@ -987,8 +997,10 @@ function fileTableTouches(
   const { source } = scope;
   const names = new Set(tables.values());
   const touched = new Map<string, boolean>();
-  const touch = (table: string, write: boolean) =>
+  const touch = (handle: string, write: boolean) => {
+    const table = plainTable(handle);
     touched.set(table, write || touched.get(table) === true);
+  };
   const tableOf = (node: ts.Expression | undefined) => tableIn(scope, node);
   const isSqlTag = (node: ts.Node): node is ts.TaggedTemplateExpression =>
     ts.isTaggedTemplateExpression(node) &&
@@ -1319,8 +1331,9 @@ function fileTableTouches(
       readSql(node.text);
     // A handle spread into an object (a select list, say) is read whole.
     if (ts.isSpreadAssignment(node)) {
-      const spread = oneTable(handleAt(scope, node.expression));
-      if (spread) touch(spread, false);
+      // A name M5 cannot read is counted where it is written, not here.
+      for (const table of tablesSpread(handleAt(scope, node.expression)))
+        if (table !== unknownTable) touch(table, false);
     }
     if (ts.isIdentifier(node)) {
       const taken = takenAt(scope, node);

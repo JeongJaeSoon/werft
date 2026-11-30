@@ -348,8 +348,15 @@ function typeNamed(scope: Scope, name: string): TypeFound | undefined {
 }
 
 /** Whether a value names the sql tag or anything of drizzle's, or calls
- * anything (a query builder, say): only plain values give a type by typeof. */
-function madeWithSql(scope: Scope, value: ts.Node): boolean {
+ * anything (a query builder, say), itself or through the names of this file
+ * it holds: only plain values give a type by typeof. */
+function madeWithSql(
+  scope: Scope,
+  value: ts.Node,
+  seen = new Set<ts.Node>(),
+): boolean {
+  if (seen.has(value)) return false;
+  seen.add(value);
   if (
     ts.isCallExpression(value) ||
     ts.isTaggedTemplateExpression(value) ||
@@ -358,7 +365,22 @@ function madeWithSql(scope: Scope, value: ts.Node): boolean {
         scope.imports.get(value.text)?.startsWith("drizzle-orm")))
   )
     return true;
-  return ts.forEachChild(value, (child) => madeWithSql(scope, child)) ?? false;
+  if (ts.isIdentifier(value)) {
+    const parent = value.parent;
+    if (
+      (ts.isPropertyAssignment(parent) ||
+        ts.isPropertyAccessExpression(parent)) &&
+      parent.name === value
+    )
+      return false;
+    const local = declared(value, value.text);
+    return (
+      local !== undefined && local !== value && madeWithSql(scope, local, seen)
+    );
+  }
+  return (
+    ts.forEachChild(value, (child) => madeWithSql(scope, child, seen)) ?? false
+  );
 }
 
 /** Whether a type, as the files spell it, can be SQL a caller wrote. */

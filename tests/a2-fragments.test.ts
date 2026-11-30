@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fragmentProblems, isFragmentFile } from "./a2-fragments.ts";
 
@@ -441,6 +441,12 @@ describe("A2 fragments", () => {
           "const wrapLabel = (label: (typeof labels)[number]) => sql`${label}`;",
           "export const labelled = condition(sql`s.kind = ${wrapLabel('a')}`);",
           "export const sequenced = condition(sql`s.version = nextval('version_seq')`);",
+          "export function defaultOptions() {",
+          '  const lockQuery = db.select().from(links).for("update");',
+          "  const defaults = { query: lockQuery };",
+          "  const existsIn = (query: typeof defaults.query = defaults.query) => sql`EXISTS ${query}`;",
+          "  return condition(sql`${existsIn()}`);",
+          "}",
           "export function defaultBuilder() {",
           '  const defaultQuery = db.select().from(links).for("update");',
           "  const existsOr = (query: typeof defaultQuery = defaultQuery) => sql`EXISTS ${query}`;",
@@ -475,8 +481,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:58: q is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:61: predicate is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:66: the condition fragment locks or writes (nextval)",
-      "packages/db/src/surface/helper.ts:69: query is a parameter that can be SQL: take a kind the sessions domain makes",
-      "packages/db/src/surface/helper.ts:72: the condition fragment locks or writes (setval)",
+      "packages/db/src/surface/helper.ts:70: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:75: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:78: the condition fragment locks or writes (setval)",
     ]);
   });
 
@@ -501,12 +508,24 @@ describe("A2 fragments", () => {
   test("the fragment domains' files build every fragment of SQL written there, and none locks or writes", () => {
     const files: Record<string, string> = {};
     // Every file, so a fragment file's imported types are read too.
-    const listed = Bun.spawnSync(["git", "ls-files", "packages/db/src"], {
-      cwd: root,
-    })
-      .stdout.toString()
-      .split("\n")
-      .filter((file) => file.endsWith(".ts"));
+    // New files not yet added too, as M5 lists them.
+    const git = Bun.spawnSync(
+      [
+        "git",
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "packages/db/src",
+      ],
+      { cwd: root },
+    );
+    if (git.exitCode !== 0) throw new Error(git.stderr.toString());
+    const listed = git.stdout
+      .toString()
+      .split("\0")
+      .filter((file) => file.endsWith(".ts") && existsSync(join(root, file)));
     for (const file of listed)
       files[file] = readFileSync(join(root, file), "utf8");
     expect(listed.filter(isFragmentFile).length).toBeGreaterThan(50);
