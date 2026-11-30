@@ -684,10 +684,23 @@ function handleAt(
     ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
       ? node.expression
       : undefined;
-  if (member === undefined || !base || !ts.isIdentifier(base)) return undefined;
+  if (member === undefined || !base) return undefined;
+  // A chain of members from a name of this file: the keys from its root.
+  const keys = [member];
+  let root: ts.Expression = unwrap(base);
+  while (
+    ts.isPropertyAccessExpression(root) ||
+    ts.isElementAccessExpression(root)
+  ) {
+    const key = memberName(root);
+    if (key === undefined) return undefined;
+    keys.unshift(key);
+    root = unwrap(root.expression);
+  }
+  if (!ts.isIdentifier(root)) return undefined;
   return (
-    heldPath(scope, constAt(scope, base), [member], depth) ??
-    spaceAt(scope, base)?.handle?.(member)
+    heldPath(scope, constAt(scope, root), keys, depth) ??
+    (keys.length === 1 ? spaceAt(scope, root)?.handle?.(member) : undefined)
   );
 }
 

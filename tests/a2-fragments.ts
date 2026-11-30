@@ -40,8 +40,9 @@ const sameText = new Set(["if", "inlineParams", "mapWith", "getSQL"]);
 // Past this many spellings of one fragment the check stops and says so.
 const spellings = 64;
 // A bound value: PostgreSQL reads a parameter, never its text, and drizzle
-// leaves out an undefined one, so it is read as no text at all.
-const bound = "";
+// leaves out an undefined one. A space stands for both: no word, and the
+// text either side stays apart (0-${n}-1 is no comment).
+const bound = " ";
 
 const lockOrWrite =
   /\b(?:for\s+(?:no\s+key\s+)?update|for\s+(?:key\s+)?share|nowait|skip\s+locked|pg_(?:try_)?advisory\w*|nextval|setval|insert|update|delete|merge|truncate|lock)\b/i;
@@ -854,10 +855,26 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
   const known = changed.get(source);
   if (known) return known;
   const found = new Set<ts.Node>();
-  // What a value is made with, nested objects and arrays too.
+  // What a value is made with, nested objects and arrays too, and the
+  // values of this file's names it holds.
+  const marked = new Set<ts.Node>();
   const markAll = (node: ts.Node) => {
+    if (marked.has(node)) return;
+    marked.add(node);
     if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node))
       found.add(node);
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent;
+      if (
+        (ts.isPropertyAssignment(parent) ||
+          ts.isPropertyAccessExpression(parent)) &&
+        parent.name === node
+      )
+        return;
+      const local = declared(node, node.text);
+      if (local && local !== node && ts.isExpression(local)) markAll(local);
+      return;
+    }
     if (!ts.isFunctionLike(node)) ts.forEachChild(node, markAll);
   };
   const mark = (target: ts.Expression) => {
@@ -1233,7 +1250,9 @@ function fragmentFileProblems(scope: Scope): string[] {
       steps: 0,
     };
     for (const spelling of textOf(reading, node)) {
-      const word = lockOrWrite.exec(sqlCode(spelling))?.[0];
+      const word = lockOrWrite
+        .exec(sqlCode(spelling))?.[0]
+        .replace(/\s+/g, " ");
       if (word !== undefined) {
         problems.push(
           `${file}:${lineOf(scope, node)}: ${what} locks or writes (${word})`,

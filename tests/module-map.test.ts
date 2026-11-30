@@ -1503,6 +1503,11 @@ describe("module map", () => {
         "const { inner: { parent } } = tables;",
         "await db.select({ id: parent.id }).from(other);",
       ].join("\n"),
+      "packages/db/src/limits/held-chain.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const tables = { inner: { parent: ofSession } };",
+        "await db.select({ id: tables.inner.parent.id }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1588,6 +1593,7 @@ describe("module map", () => {
         "packages/db/src/limits/fields-shadowed-use.ts -> sessions",
         "packages/db/src/limits/fields-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
+        "packages/db/src/limits/held-chain.ts -> sessions",
         "packages/db/src/limits/held-deep.ts -> sessions",
         "packages/db/src/limits/held-handles.ts -> sessions",
         "packages/db/src/limits/held-nested.ts -> sessions",

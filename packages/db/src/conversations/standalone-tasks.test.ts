@@ -479,28 +479,33 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     const mine = await session();
     const r = route(mine);
     expect(await routes().bindStandalone(r)).toBe("bound");
-    const second = (revokedAt: Date | null) => async () =>
-      await db.insert(sessionLinks).values({
-        id: randomUUID(),
-        workspaceId: ws,
-        ownerId: ws,
-        sessionId: mine,
-        installationId,
-        surfaceBindingId: dmBinding,
-        surfaceRef: `D0DM3:${randomUUID()}`,
-        channelId: "D0DM3",
-        threadId: "9.1",
-        openedByTs: "9.1",
-        agentId,
-        releaseId: release,
-        revokedAt,
-      });
-    // Refused by the one-open-link index, not by any other check.
+    const second =
+      (revokedAt: Date | null, role: "primary" | "mirror" = "primary") =>
+      async () =>
+        await db.insert(sessionLinks).values({
+          id: randomUUID(),
+          workspaceId: ws,
+          ownerId: ws,
+          sessionId: mine,
+          installationId,
+          surfaceBindingId: dmBinding,
+          surfaceRef: `D0DM3:${randomUUID()}`,
+          channelId: "D0DM3",
+          threadId: "9.1",
+          openedByTs: "9.1",
+          agentId,
+          releaseId: release,
+          revokedAt,
+          role,
+        });
+    // Refused by the one-open-link index, not by any other check, whatever
+    // the link's role.
     const unique = {
       cause: { code: "23505", constraint: "session_links_open_session_uniq" },
     };
     await expect(second(null)()).rejects.toMatchObject(unique);
     await expect(second(new Date())()).rejects.toMatchObject(unique);
+    await expect(second(null, "mirror")()).rejects.toMatchObject(unique);
     expect(await routes().openTask(r)).toEqual({
       kind: "linked",
       channelId: "D0DM3",
