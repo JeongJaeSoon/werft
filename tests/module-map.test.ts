@@ -1616,6 +1616,12 @@ describe("module map", () => {
         "} satisfies Record<string, unknown>;",
         "await reader.read(ofSession);",
       ].join("\n"),
+      // A handle named only in a type reads nothing.
+      "packages/db/src/limits/type-only.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const shapes = { check: (h: typeof ofSession) => h === undefined };",
+        "export const checked = shapes.check;",
+      ].join("\n"),
       "packages/db/src/limits/select-method.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const reader = {",
