@@ -197,7 +197,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  GITHUB_API_BASE,
   InstallationConfigError,
   installationLimitsFromEnv,
   messageOf,
@@ -327,6 +326,10 @@ import {
   routeEgressDenials,
 } from "./egress-denials.ts";
 import { extensionDepsFor } from "./extension-deps.ts";
+import {
+  githubApiEnvWarnings,
+  githubAppApiBaseFrom,
+} from "./github-api-config.ts";
 import { githubCallbackUrl } from "./github-link.ts";
 import {
   githubPackagesConfigFromEnv,
@@ -898,6 +901,9 @@ const linkedAccounts = createLinkedAccountService({
 });
 const slackIssuer = slackIssuerFrom(process.env);
 for (const warning of slackEnvWarnings(process.env)) logger.warn(warning, {});
+for (const warning of githubApiEnvWarnings(process.env)) {
+  logger.warn(warning, {});
+}
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
   apiUrl: slackApiUrlFrom(process.env),
   tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
@@ -1517,7 +1523,7 @@ const githubApps = createGitHubAppService({
   authorization,
   store: githubAppStore,
   directory: githubAppDirectory,
-  apiBase: GITHUB_API_BASE,
+  apiBase: githubAppApiBaseFrom(process.env),
   webhookUrl: githubWebhookUrl,
   repositories: () =>
     Object.entries(catalog.repositories)

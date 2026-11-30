@@ -27,6 +27,7 @@ import {
   type ExtensionBundleStore,
   type GitHubAppCredential,
   plainTextHostExtractor,
+  resolveSessionExtensions,
   type SecretFinding,
 } from "@werft-ai/platform";
 import {
@@ -774,6 +775,63 @@ integration("skill repositories against fake GitHub", () => {
     expect(await offered()).toEqual([["pdf", "ok"]]);
     // On again checked the same content: no second version.
     expect(await versions()).toHaveLength(1);
+  });
+
+  test("a skill switched on and required by an agent is in a new session; switched off, a new session starts without it, and the version a session pinned is still there to serve", async () => {
+    const { workspaceId, caller, turn } = await following();
+    const on = await turn(true);
+    const versionId = on.skills[0]?.current_version_id ?? "";
+    expect(versionId).not.toBe("");
+    await fixtureRelease(db, workspaceId);
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(eq(agents.workspaceId, workspaceId));
+    if (!agent) throw new Error("no fixture agent");
+    const attached = await bundleStore.recordAttachment({
+      receiptId: randomUUID(),
+      workspaceId,
+      bundleId: versionId,
+      scope: "agent",
+      agentId: agent.id,
+      mode: "required",
+      kind: "attach",
+      principal: caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(attached.outcome).toBe("recorded");
+    const newSession = () =>
+      resolveSessionExtensions(
+        {
+          store: bundleStore,
+          skillCalling: () => ({
+            tool: "Skill",
+            names: "bundle_qualified" as const,
+          }),
+        },
+        {
+          workspaceId,
+          agentId: agent.id,
+          runtimeKind: "claude_agent_sdk",
+          tools: ["Read", "Skill"],
+        },
+      );
+    const started = await newSession();
+    expect(started).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: versionId, name: "pdf", scope: "agent" }],
+    });
+    const pinned = started.ok ? started.extensions[0]?.digest : undefined;
+    if (pinned === undefined) throw new Error("no pinned digest");
+
+    await turn(false);
+    // Required, yet switched off: skipped, not refused.
+    expect(await newSession()).toEqual({ ok: true, extensions: [] });
+    // A running or resumed session asks for the digest it pinned.
+    expect(await bundleStore.findByDigest(workspaceId, pinned)).toMatchObject({
+      id: versionId,
+      review: "approved",
+    });
   });
 
   test("an update the gate or the scanner refuses leaves the version before it current; the next clean commit becomes current with no person behind it", async () => {
