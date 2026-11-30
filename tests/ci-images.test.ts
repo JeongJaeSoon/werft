@@ -571,15 +571,18 @@ describe("the D2 gate workflow", () => {
       read(".github/workflows/conformance-daily.yml"),
     ) as {
       on: { schedule?: { cron: string }[] };
-      jobs: { dispatch: { steps: Step[] } };
+      jobs: Record<string, { if?: string; needs?: string; steps: Step[] }>;
     };
     expect(daily.on.schedule).toEqual([
       { cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) },
     ]);
-    expect(daily.jobs.dispatch.steps[1]).toMatchObject({
-      if: "!cancelled()",
-      run: "gh workflow run d2-gate.yml --ref main",
-    });
+    // Nothing may keep the dispatch from running either.
+    const start = daily.jobs["d2-gate"];
+    expect(start?.if).toBeUndefined();
+    expect(start?.needs).toBeUndefined();
+    expect(start?.steps.map(({ if: when, run }) => [when, run])).toEqual([
+      [undefined, "gh workflow run d2-gate.yml --ref main"],
+    ]);
     // A dispatched run shares no group, so none is replaced.
     expect(concurrency).toEqual({
       group:

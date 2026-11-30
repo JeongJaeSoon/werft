@@ -1145,22 +1145,22 @@ describe("the daily conformance run", () => {
       group: "conformance-daily",
       "cancel-in-progress": false,
     });
-    expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report-failure"]);
+    expect(Object.keys(daily.jobs)).toEqual([
+      "dispatch",
+      "d2-gate",
+      "report-failure",
+    ]);
+    expect(daily.jobs["d2-gate"]?.permissions).toEqual({ actions: "write" });
     expect(dispatch?.permissions).toEqual({
       actions: "write",
       contents: "read",
     });
-    // After the checkout: the D2 gate's dispatch, which the pass lookup cannot
-    // starve of time, then conformance whatever that dispatch ended as.
-    expect(dispatch?.steps.map((s) => s.if)).toEqual([
-      undefined,
-      "!cancelled()",
-      "!cancelled()",
-    ]);
-    // A dispatch that failed leaves no CI run to report, so this job does.
+    // A dispatch that failed leaves no run to report, so this job does.
     const report = daily.jobs["report-failure"];
-    expect(report?.needs).toBe("dispatch");
-    expect(report?.if).toBe("always() && needs.dispatch.result != 'success'");
+    expect(report?.needs as unknown).toEqual(["dispatch", "d2-gate"]);
+    expect(report?.if).toBe(
+      "always() && (needs.dispatch.result != 'success' || needs.d2-gate.result != 'success')",
+    );
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).not.toContain("${{");
     expect(report?.steps.at(-1)?.run).toContain(
