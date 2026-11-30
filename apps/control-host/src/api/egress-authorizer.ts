@@ -651,7 +651,7 @@ export function createEgressAuthorizer(deps: {
             403,
             "BUDGET_EXCEEDED",
             called.by === "unknown_price_tokens"
-              ? "The call's model has no known price, or a model with none answered a call of the turn's budget account (its agent's, with no account) this month: no such conversation call opens on a connection that bills until the 1st of next month (UTC)"
+              ? "The call's model has no known price, which a connection that bills never calls; or a model with none answered a call of the turn's budget account (its agent's, with no account) this month, which refuses its calls on such a connection until the 1st of next month (UTC)"
               : "The turn's budget account cannot hold this call's reserve",
           )
         : new WorkerGatewayError(

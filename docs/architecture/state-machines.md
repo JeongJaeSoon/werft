@@ -377,7 +377,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/limits/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, 과금하는 세션이면 **단가 미상 모델인지**로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못한다. 그래서 과금하는 세션은 단가 미상 모델을 부르지 않는다. 이 판정을 끄거나 늦추는 설정은 없다. 과금 없음(`billing: none`) 세션은 이 판정을 받지 않는다.
 
-세션이 미상을 안다는 것은 다음 가운데 하나다. 정산된 호출 가운데 미상으로 표시된 것(`provider_usage.price_unknown`)의 토큰이 0보다 크다. 미상 모델로 열려 있는 예약이 있다(옛 API가 연 것). 지금 여는 호출이 미상 모델이다. 판정은 미상을 금액·토큰 한도보다 먼저 본다. 거절의 `limit`은 `unknown_price_tokens`이고(옛 상한 때의 이름을 그대로 쓴다), 금액·토큰 한도의 `spend`와 구별된다.
+세션이 미상을 안다는 것은 다음 가운데 하나다. 정산된 호출 가운데 미상으로 표시된 것(`provider_usage.price_unknown`)이 하나라도 있다(보고한 토큰이 0이어도 센다). 미상 모델로 열려 있는 예약이 있다(옛 API가 연 것). 지금 여는 호출이 미상 모델이다. 판정은 미상을 금액·토큰 한도보다 먼저 본다. 거절의 `limit`은 `unknown_price_tokens`이고(옛 상한 때의 이름을 그대로 쓴다), 금액·토큰 한도의 `spend`와 구별된다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
@@ -393,7 +393,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 | --- | --- | --- |
 | UR1 | 과금하는 세션이 미상 모델의 예약을 여는 것 | `packages/platform/src/limits/reservations.test.ts`의 `a metered session opens no call that names an unpriced model, however far under its limits`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a metered session's call to it is refused, however far under its limits, and nothing is held`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED, however far under the session's limits; a priced model's does not` |
 | UR2 | 미상을 모르는 세션이 이 판정으로 거절되는 것 | `a session that never named an unpriced model is never refused for one` |
-| UR3 | 요청은 단가를 아는 모델로 하고 답은 미상 모델로 받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `once an answer was marked as of unknown price, the session's next call is refused, priced or not`, `an answer that names an unpriced model is marked, never counted as $0 spend, and the session's next call is refused, priced or not`, `a call the proxy estimated is marked too, and refuses the next`, `a report is priced with the model its open reserved for, and the call is marked when either model is unpriced` |
+| UR3 | 요청은 단가를 아는 모델로 하고 답은 미상 모델로 받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `once an answer was marked as of unknown price, the session's next call is refused, priced or not`, `an answer that names an unpriced model is marked, never counted as $0 spend, and the session's next call is refused, priced or not`, `a call the proxy estimated is marked too, and refuses the next`, `a report is priced with the model its open reserved for, and the call is marked when either model is unpriced`, `an answer that names an unpriced model and reports no tokens still refuses the session's next call` |
 | UR4 | 과금 없음(`billing: none`) 세션의 호출이 거절되거나 미상으로 세어지는 것 | `an unmetered session (billing: none) calls an unpriced model as before`, `a session on a connection declared free (billing: none) calls it as before`, UR1의 셋째 시험 |
 | UR5 | 미상 거절이 금액·토큰 한도의 거절과 섞이는 것 | `the refusal is told apart from the cost limit, whatever the spend`, `a model nothing prices is refused for its price, whether or not the session's spend reached its cost limit` |
 | UR6 | 미상 호출이 금액을 얻는 것(다른 모델의 단가나 최고 단가가 대신 들어가는 것) | `packages/platform/src/limits/model-prices.test.ts`의 `a model nothing prices has no amount, whatever the call used`, `a settlement has no amount when nothing prices either model, whatever the other one costs`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `a call opened for a priced model and answered by one nothing prices settles with no amount and holds nothing after` |
@@ -947,16 +947,16 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 계정이 있는 호출은 그 계정(한 달의 행)에 잡힌 호출을 모두 센다. 만든 시각으로 자르지 않으므로, 자정 직전에 고른 지난달 계정으로 자정 뒤에 판정해도 그 계정의 한 달을 다 본다. 계정 없는 호출은 판정할 때 `clock_timestamp()`를 한 번 읽어 그 시각이 든 UTC 월에 만든 호출을 세고, 새 호출의 `created_at`도 그 시각으로 적는다. 그래서 자정이 잠금 대기, 합산, insert 사이 어디에 떨어져도 그 호출은 판정한 달에 든다(트랜잭션 시작 시각 `now()`로 적으면 자정을 넘겨 기다린 발급이 지난달에 적혀 다음 발급의 합에서 빠진다).
 
-세는 값(그 달의 미상 토큰 합)은 같은 계정(계정이 없으면 같은 에이전트의 계정 없는 호출)에서 위 규칙으로 미상인 호출의 토큰을 더한 것이다. 잡혀 있는 호출은 예약 토큰, 정산된 호출은 정산 토큰, 운영자가 닫은 호출은 늦은 보고의 토큰(없으면 닫을 때 잡은 토큰)이다. 풀린 호출은 0이다. 이 합이 0보다 크면 거절한다. 판정은 계정 행 잠금(계정이 없으면 에이전트의 호출 수 잠금) 아래에서 하므로, 같은 계정에 동시에 온 발급도 하나씩 센다.
+세는 값(그 달의 미상 호출 수)은 같은 계정(계정이 없으면 같은 에이전트의 계정 없는 호출)에서 위 규칙으로 미상인 호출 가운데 잡혀 있거나, 정산되었거나, 운영자가 닫은 호출의 수다. 보고한 토큰이 0이어도 센다. 풀린 호출은 세지 않는다. 이 수가 0보다 크면 거절한다. 판정은 계정 행 잠금(계정이 없으면 에이전트의 호출 수 잠금) 아래에서 하므로, 같은 계정에 동시에 온 발급도 하나씩 센다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| 발급 전 | 예약됨(`reserved`) | 금액·토큰 한도와 호출 수 제한이 받아들이고, 요청 모델의 단가를 알며, 그 달의 미상 토큰 합이 0이다 | M1 판정·요약 접기의 issue |
-| 발급 전 | 거절(`refused`, `by: unknown_price_tokens`), 아무것도 잡지 않음 | 요청 모델이 미상이거나 그 달의 미상 토큰 합이 0보다 크다. 단가를 아는 모델의 호출도 거절한다. 계정 한도도 함께 거절하면 `by`는 그 한도이고 `alsoBy: unknown_price_tokens`가 붙는다 | 같음 |
+| 발급 전 | 예약됨(`reserved`) | 금액·토큰 한도와 호출 수 제한이 받아들이고, 요청 모델의 단가를 알며, 그 달의 미상 호출 수가 0이다 | M1 판정·요약 접기의 issue |
+| 발급 전 | 거절(`refused`, `by: unknown_price_tokens`), 아무것도 잡지 않음 | 요청 모델이 미상이거나 그 달의 미상 호출 수가 0보다 크다. 단가를 아는 모델의 호출도 거절한다. 계정 한도도 함께 거절하면 `by`는 그 한도이고 `alsoBy: unknown_price_tokens`가 붙는다 | 같음 |
 | permit의 새 exchange | 진행 중(`in_flight`) | 발급과 같은 조건 | proxy의 grant |
 | permit의 새 exchange | 거절(403 `BUDGET_EXCEEDED`), permit의 `refusal`은 `budget`. 아직 판단을 내지 않은 턴은 `no_decision`으로 끝나고, 이미 판단한 턴의 추가 호출이면 판단은 그대로다 | 발급과 같은 거절 조건. 안내 문구는 "호출의 모델이 단가를 모르거나, 이번 달 이 턴의 예산 계정(계정이 없으면 에이전트)의 호출에 단가 미상 모델이 답했다. 과금하는 연결에서는 다음 달 1일(UTC)까지 이런 대화 호출이 열리지 않는다"이다. proxy는 엔진에 이 문구 대신 자기 일반 거절을 보낸다 | 같음 |
-| 예약됨·진행 중 | 정산됨 | usage 보고. 요청 모델과 답 모델이 둘 다 단가를 알면 비싼 쪽, 하나라도 미상이면 금액 없이 `unknown`으로 표시하고 정산 토큰이 합에 든다. 그 계정(또는 에이전트)의 그 달 다음 호출부터 거절된다 | proxy의 usage 보고 |
-| 예약됨 | 풀림 | 토큰이 쓰이지 않고 끝났다. 합에서 빠진다 | reconciler |
+| 예약됨·진행 중 | 정산됨 | usage 보고. 요청 모델과 답 모델이 둘 다 단가를 알면 비싼 쪽, 하나라도 미상이면 금액 없이 `unknown`으로 표시하고 그 달의 미상 호출 수에 든다(보고한 토큰이 0이어도). 그 계정(또는 에이전트)의 그 달 다음 호출부터 거절된다 | proxy의 usage 보고 |
+| 예약됨 | 풀림 | 토큰이 쓰이지 않고 끝났다. 미상 호출 수에서 빠진다 | reconciler |
 | 진행 중(끝 모름)·시간 초과(`timed_out`) | 닫힘(`resolved`) | 운영자가 닫았다. 늦은 보고가 오면 그 보고로 표시와 토큰을 고친다 | 운영자, 늦은 보고 |
 | 이번 달의 합 | 0 | UTC 월이 바뀌어 새 계정 행이 생긴다(계정 없는 호출은 그 달에 만든 호출만 센다) | 없음(시간) |
 
@@ -966,11 +966,11 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | --- | --- | --- |
 | CR1 | 요청 모델이 미상인 호출이 발급·승인되는 것 | `packages/db/src/conversation-calls-unknown-price.test.ts`의 `an account with only a cost limit: a call for a model nothing prices is refused, with nothing held`, `a turn's call for a model nothing prices is refused, nothing held, the permit keeping a budget refusal`, `packages/db/src/limits/conversation-calls.integration.test.ts`의 `four issues at once for a model nothing prices on an account with only a cost limit: each is refused, with nothing held` |
 | CR2 | 미상 호출이 없는 계정에서 단가를 아는 호출이 이 판정으로 거절되는 것 | `a priced model's calls are as before on an account whose month holds no call of unknown price`, `a priced turn on an account whose month holds no call of unknown price is granted as before` |
-| CR3 | 단가를 아는 모델로 요청하고 미상 모델 이름으로 답받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `a priced call answered by a model nothing prices is marked, never counted as a $0 call, and the account's next call is refused, priced or not; an unmetered one is not judged`, `once a priced turn's call is answered by a model nothing prices, the account's next call is refused, the next turn's too`, `answered by a model nothing prices, its tokens count, the row keeps the mark, and the next call is refused`, `apps/control-host/src/api/egress-authorizer-turn.test.ts`의 `a priced call answered by a model nothing prices is marked on the account's month, and the next turn's call is refused, saying why and when it lifts` |
+| CR3 | 단가를 아는 모델로 요청하고 미상 모델 이름으로 답받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `a priced call answered by a model nothing prices is marked, never counted as a $0 call, and the account's next call is refused, priced or not; an unmetered one is not judged`, `a call answered by a model nothing prices that reports no tokens still refuses the account's next call`, `once a priced turn's call is answered by a model nothing prices, the account's next call is refused, the next turn's too`, `answered by a model nothing prices, its tokens count, the row keeps the mark, and the next call is refused`, `apps/control-host/src/api/egress-authorizer-turn.test.ts`의 `a priced call answered by a model nothing prices is marked on the account's month, and the next turn's call is refused, saying why and when it lifts` |
 | CR4 | 과금 없음 호출이 세어지거나 막히는 것 | `an unmetered connection (billing: none) calls a model nothing prices as before, again and again`, CR3의 첫 시험 |
 | CR5 | 계정 없이 잡히는 호출이 상한 밖에 남는 것 | `a call held on no account counts against its agent alone, by month` |
 | CR6 | 옛 image가 발급한 행(두 표시 NULL)이 미상으로 세어지는 것, 옛 image가 미상 모델로 잡아 둔 호출이 빠지는 것 | `a reserve an older image held for a model nothing prices refuses the next call, and a row it wrote with no mark is read as priced` |
-| CR7 | 새 image가 발급하고 옛 image가 정산한 호출(답이 미상 모델)이 합에서 빠지는 것 | `a call an older image settled stores no label: issued for a priced model, it counts when the report came to no amount, and not when it came to one` |
+| CR7 | 새 image가 발급하고 옛 image가 정산한 호출(답이 미상 모델)이 세기에서 빠지는 것 | `a call an older image settled stores no label: issued for a priced model, it counts when the report came to no amount, and not when it came to one` |
 
 지킬 성질:
 
@@ -983,11 +983,10 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 알려진 한계:
 
 - 판정은 발급·승인 때 한다. 단가를 아는 모델로 열린 호출이 미상 모델의 답으로 정산되면, 그때 이미 열려 있던 호출은 끝까지 간다. 그다음 발급부터 거절된다.
-- 옛 image(API)가 발급한 호출은 표시가 없어(NULL) 합에 들지 않는다. 옛 image가 정산까지 했으면 옛 image가 내려간 뒤에도 그 달의 합에서 빠진 채로 남는다(새 image가 정산했으면 `unknown` 표시로 들어간다). 옛 image는 옛 상한(저장한 값, 없으면 5,000,000)으로 판정한다.
-- 단가를 아는 모델로 요청하고 미상 모델이 답한 호출의 보고가 끝내 오지 않으면, reconciler가 요청 때 예약(금액 있음)으로 닫는다. 그 토큰은 이 합에 들지 않지만 예약 금액이 금액 한도에 든다.
-- 세션의 미상 호출은 이 합에 들지 않는다. 세션 축 판정이 따로 막는다.
+- 옛 image(API)가 발급한 호출은 표시가 없어(NULL) 세지 않는다. 옛 image가 정산까지 했으면 옛 image가 내려간 뒤에도 그 달의 수에서 빠진 채로 남는다(새 image가 정산했으면 `unknown` 표시로 들어간다). 옛 image는 옛 상한(저장한 값, 없으면 5,000,000)으로 판정한다.
+- 단가를 아는 모델로 요청하고 미상 모델이 답한 호출의 보고가 끝내 오지 않으면, reconciler가 요청 때 예약(금액 있음)으로 닫는다. 그 호출은 이 수에 들지 않지만 예약 금액이 금액 한도에 든다.
+- 세션의 미상 호출은 이 수에 들지 않는다. 세션 축 판정이 따로 막는다.
 - 미상 호출 하나로 그 계정(또는 에이전트)의 대화 호출이 그 달 내내 멈춘다. 푸는 설정은 없고, 다음 달 1일(UTC)이 되거나 과금 없음 연결로 옮겨야 다시 부른다.
-- 토큰이 0인 미상 정산은 합을 늘리지 않아 거절을 일으키지 않는다. 세션 축도 같다.
 
 ### 턴 없는 대화 호출의 끝: 끊김과 제한 시간
 

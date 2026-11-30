@@ -21,7 +21,7 @@ import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import {
   createPostgresConversationCalls,
-  unknownPriceTokensIn,
+  unknownPriceCallsIn,
 } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -314,19 +314,19 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     // report: its amount is unknown, so in no sum.
     expect(before.cost).toBeGreaterThan(2_000);
     expect((await ledger()).cost).toBe(2_000);
-    // Marked unknown: the report's tokens, which refuse the account's next call.
+    // Marked unknown: one call, which refuses the account's next call.
     const [account] = await db
       .select({ id: budgetAccounts.id })
       .from(budgetAccounts)
       .where(eq(budgetAccounts.workspaceId, workspaceId));
     expect(
-      await unknownPriceTokensIn(
+      await unknownPriceCallsIn(
         db,
         account?.id ?? null,
         agent.agentId,
         new Date(),
       ),
-    ).toBe(310);
+    ).toBe(1);
   });
 
   test("the budget judges by the adjustment too: a refunded call's late report past the limit refuses the next call", async () => {

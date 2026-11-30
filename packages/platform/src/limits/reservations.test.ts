@@ -63,7 +63,7 @@ describe("admitsReservations", () => {
     const held = {
       costUsd: cost - 0.01,
       providerTokens: 0,
-      unknownPriceTokens: 0,
+      unknownPriceCalls: 0,
       unmetered: false,
     };
     expect(admits({ ...held, reserves: [reserve] })).toBe(true);
@@ -81,7 +81,7 @@ describe("admitsReservations", () => {
     const held = {
       costUsd: 0,
       providerTokens: 0,
-      unknownPriceTokens: 0,
+      unknownPriceCalls: 0,
       unmetered: true,
     };
     expect(admits({ ...held, reserves: [reserve, reserve] })).toBe(true);
@@ -120,7 +120,7 @@ describe("a model of unknown price", () => {
   const session = {
     costUsd: 0,
     providerTokens: 0,
-    unknownPriceTokens: 0,
+    unknownPriceCalls: 0,
     unmetered: false,
   };
 
@@ -144,7 +144,7 @@ describe("a model of unknown price", () => {
 
   test("once an answer was marked as of unknown price, the session's next call is refused, priced or not", () => {
     expect(
-      admits({ ...session, unknownPriceTokens: 1, reserves: [known] }),
+      admits({ ...session, unknownPriceCalls: 1, reserves: [known] }),
     ).toBe("unknown_price_tokens");
   });
 
@@ -167,7 +167,7 @@ describe("a model of unknown price", () => {
       admits({
         ...session,
         unmetered: true,
-        unknownPriceTokens: 1,
+        unknownPriceCalls: 1,
         reserves: [unknown],
       }),
     ).toBe(true);

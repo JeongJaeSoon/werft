@@ -238,14 +238,13 @@ const UNKNOWN_PRICED = sql<boolean>`CASE
   END`;
 
 /**
- * The tokens of the conversation calls of unknown price (UNKNOWN_PRICED)
- * held on the account, or with none (null) the agent's calls held on none
- * made in the month `at` falls in: a held call's reserve, a settled one's
- * tokens, a resolved one's late report or else what its resolve charged. A
- * released call holds nothing. An account is one month's, whenever its calls
- * were made.
+ * How many conversation calls of unknown price (UNKNOWN_PRICED) are held on
+ * the account, or with none (null) the agent's calls held on none made in
+ * the month `at` falls in: held, settled or resolved, whatever tokens they
+ * reported, so one that reported none counts too. A released call holds
+ * nothing. An account is one month's, whenever its calls were made.
  */
-export async function unknownPriceTokensIn(
+export async function unknownPriceCallsIn(
   tx: Database,
   accountId: BudgetAccountId | null,
   agentId: string,
@@ -256,11 +255,7 @@ export async function unknownPriceTokensIn(
   const a = budgetAdjustments;
   const [row] = await tx
     .select({
-      tokens: sql<string>`COALESCE(sum(CASE ${r.state}
-        WHEN 'reserved' THEN ${r.tokens}
-        WHEN 'settled' THEN ${r.settledTokens}
-        WHEN 'resolved' THEN COALESCE(${a.reportedTokens}, ${r.settledTokens})
-        ELSE 0 END), 0)::text`,
+      calls: sql<string>`count(*) FILTER (WHERE ${r.state} IN ('reserved', 'settled', 'resolved'))::text`,
     })
     .from(c)
     .innerJoin(r, eq(r.callId, sql`${c.id}::text`))
@@ -279,7 +274,7 @@ export async function unknownPriceTokensIn(
           : eq(r.accountId, accountId),
       ),
     );
-  return Number(row?.tokens ?? 0);
+  return Number(row?.calls ?? 0);
 }
 
 /**
@@ -315,9 +310,7 @@ function unknownPriceJudgeIn(
       const at = await dbNow(tx);
       judgedAt = at;
       if (call.pricedBy === "unknown") return false;
-      return (
-        (await unknownPriceTokensIn(tx, accountId, call.agentId, at)) === 0
-      );
+      return (await unknownPriceCallsIn(tx, accountId, call.agentId, at)) === 0;
     },
     createdAt,
   };

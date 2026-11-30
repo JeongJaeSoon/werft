@@ -66,7 +66,7 @@ export function admitsReservations(
   return (held) => {
     let costUsd = held.costUsd;
     let providerTokens = held.providerTokens;
-    let unknownPrice = held.unknownPriceTokens > 0;
+    let unknownPrice = held.unknownPriceCalls > 0;
     for (const reserve of held.reserves) {
       if (!held.unmetered) {
         const priced = priceReservation(reserve);

@@ -338,14 +338,14 @@ export function createProviderExchangeLedger(
             providerTokens: sessions.providerTokens,
             unmetered: sessions.unmetered,
             workspaceId: sessions.workspaceId,
-            // The tokens of the session's settled calls marked as of unknown
-            // price, summed as the provider_usage trigger sums a call's.
-            unknownPriceTokens: sql<number>`COALESCE((
-              SELECT sum(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
-                + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens})
+            // The session's settled calls marked as of unknown price, counted
+            // whatever tokens they reported: one that reported none refuses
+            // the next call too.
+            unknownPriceCalls: sql<number>`(
+              SELECT count(*)
               FROM ${providerUsage}
               WHERE ${providerUsage.sessionId} = ${sessions.id}
-                AND ${providerUsage.priceUnknown}), 0)`.mapWith(Number),
+                AND ${providerUsage.priceUnknown})`.mapWith(Number),
             reserves: sql<ProviderUsage[]>`COALESCE((
               SELECT json_agg(${providerExchanges.reserve})
               FROM ${providerExchanges}
@@ -359,7 +359,7 @@ export function createProviderExchangeLedger(
         const admitted = admission.admits({
           costUsd: held.costUsd,
           providerTokens: held.providerTokens,
-          unknownPriceTokens: held.unknownPriceTokens,
+          unknownPriceCalls: held.unknownPriceCalls,
           unmetered: held.unmetered,
           reserves: [...held.reserves, input.reserve],
         });

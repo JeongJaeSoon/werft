@@ -1209,7 +1209,6 @@ describe("a model nothing prices", () => {
     inputTokens: 600,
     outputTokens: 400,
   };
-  const TOKENS = reservationTokens(UNPRICED);
   const used = (model = UNPRICED.model): ProviderUsage => ({
     ...UNPRICED,
     model,
@@ -1353,6 +1352,28 @@ describe("a model nothing prices", () => {
     ).toEqual({ outcome: "created" });
   });
 
+  test("an answer that names an unpriced model and reports no tokens still refuses the session's next call", async () => {
+    const who = await owner();
+    const ledger = metered();
+    const exchangeId = crypto.randomUUID();
+    await ledger.open({ exchangeId, ...who, reserve: RESERVE });
+    await settle(who, exchangeId, {
+      ...used(),
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: 0,
+    });
+    expect(await settled(exchangeId)).toMatchObject([{ priceUnknown: true }]);
+    expect(
+      await ledger.open({
+        exchangeId: crypto.randomUUID(),
+        ...who,
+        reserve: RESERVE,
+      }),
+    ).toEqual(REFUSED);
+  });
+
   // What the proxy reports for an answer with `usage: {}`: estimated from
   // its request, never 0 measured.
   test("a call the proxy estimated is marked too, and refuses the next", async () => {
@@ -1454,13 +1475,13 @@ describe("a model nothing prices", () => {
         priceUnknown: false,
       },
     ]);
-    // The next open's judge is given the marked call's tokens, and no others.
+    // The next open's judge is given the marked call, and no others.
     let seen: HeldSpend | undefined;
     await ledgerOf((held) => {
       seen = held;
       return true;
     }).open({ exchangeId: crypto.randomUUID(), ...who, reserve: RESERVE });
-    expect(seen?.unknownPriceTokens).toBe(TOKENS);
+    expect(seen?.unknownPriceCalls).toBe(1);
   });
 
   test("a report after its call's release still finds the model the release named", async () => {

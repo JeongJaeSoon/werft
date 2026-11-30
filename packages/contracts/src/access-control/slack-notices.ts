@@ -120,13 +120,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // account (with none, the agent's) this month had none: its cost cannot
   // be counted, and no limit lifts that.
   unknownPriceTokens:
-    "단가를 모르는 모델이라 비용을 셀 수 없어 모델을 부르지 않았어요. 이번 달 이 예산의 호출에 단가를 모르는 모델이 답한 적이 있어도 그래요. 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요. 앞의 경우는 다음 달 1일(UTC)에 풀려요",
+    "단가를 모르는 모델이라 비용을 셀 수 없어 모델을 부르지 않았어요. 이번 달 이 예산의 호출에 단가를 모르는 모델이 답한 적이 있어도 그래요. 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요. 뒤의 경우는 다음 달 1일(UTC)에 풀려요",
   // The account's limit refused it too: raising the limit alone does not
   // lift it.
   budgetAccountUserAndUnknownPrice:
-    "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이라 비용을 셀 수도 없어 모델을 부르지 않았어요. 예산 한도는 다음 달 1일(UTC)에 풀리고, 그 뒤에는 단가를 아는 모델로 바꿔 주세요",
+    "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산의 호출에 단가를 모르는 모델이 답한 적이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀려요. 단가를 모르는 모델이면 단가를 아는 모델로 바꿔 주세요",
   budgetAccountTeamAndUnknownPrice:
-    "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이라 비용을 셀 수도 없어 모델을 부르지 않았어요. 예산 한도는 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 올릴 수 있어요. 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
+    "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산의 호출에 단가를 모르는 모델이 답한 적이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
   // A session calls no model of unknown price, and none after an answer
   // named one: no month ends it and no limit lifts it.
   sessionLimitUnknownPrice:
@@ -285,9 +285,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     unknownPriceTokens:
       "単価が分からないモデルのため費用を数えられず、モデルを呼び出しませんでした。今月この予算の呼び出しに単価が分からないモデルが応答したことがある場合も同じです。単価が分かるモデルに替えるか、ワークスペースのオーナーに問い合わせてください。後者は来月1日（UTC）に解除されます",
     budgetAccountUserAndUnknownPrice:
-      "依頼した人の今月の予算上限に達し、さらに単価が分からないモデルのため費用を数えられないので、モデルを呼び出しませんでした。予算上限は来月1日（UTC）に解除されます。その後は単価が分かるモデルに替えてください",
+      "依頼した人の今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算の呼び出しに単価が分からないモデルが応答したことがあるため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除されます。単価が分からないモデルなら、単価が分かるモデルに替えてください",
     budgetAccountTeamAndUnknownPrice:
-      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルのため費用を数えられないので、モデルを呼び出しませんでした。予算上限は来月1日（UTC）に解除され、それより前はワークスペースの管理者が上げられます。単価が分かるモデルに替えるか、ワークスペースのオーナーに問い合わせてください",
+      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算の呼び出しに単価が分からないモデルが応答したことがあるため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースのオーナーに問い合わせてください",
     sessionLimitUnknownPrice:
       "単価が分からないモデルのため費用を数えられず、このセッションではこれ以上モデルを呼び出しません。単価が分かるモデルで新しい作業を依頼するか、ワークスペースのオーナーに問い合わせてください",
     sessionLimitSpend:
@@ -419,9 +419,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     unknownPriceTokens:
       "The model has no known price, so its cost can't be counted and it was not called. The same holds once a model with no known price has answered a call of this budget this month. Switch to a model with a known price or ask a workspace owner. The second case lifts on the 1st of next month (UTC)",
     budgetAccountUserAndUnknownPrice:
-      "The requester's monthly budget limit was reached, and the model has no known price, so its cost can't be counted; it was not called. The budget limit lifts on the 1st of next month (UTC); after that, switch to a model with a known price",
+      "The requester's monthly budget limit was reached, and either the model has no known price or a model with no known price has answered a call of this budget this month, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC). If the model has no known price, switch to one with a known price",
     budgetAccountTeamAndUnknownPrice:
-      "The agent team's monthly budget limit was reached, and the model has no known price, so its cost can't be counted; it was not called. The budget limit lifts on the 1st of next month (UTC), or sooner when a workspace admin raises it. Switch to a model with a known price or ask a workspace owner",
+      "The agent team's monthly budget limit was reached, and either the model has no known price or a model with no known price has answered a call of this budget this month, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
     sessionLimitUnknownPrice:
       "The model has no known price, so its cost can't be counted, and this session calls no further model. Start a new task on a model with a known price or ask a workspace owner",
     sessionLimitSpend:

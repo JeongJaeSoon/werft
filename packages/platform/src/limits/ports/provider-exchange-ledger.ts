@@ -36,15 +36,15 @@ export type ProviderExchangeInput = {
 };
 
 /**
- * What one session holds when a call asks to open: its stored spend, the
- * tokens of its settled calls marked as of unknown price (any refuses a
- * metered session's next call), and the reserves of its unreleased rows
- * with the new call's among them.
+ * What one session holds when a call asks to open: its stored spend, how
+ * many of its settled calls are marked as of unknown price (any refuses a
+ * metered session's next call, whatever tokens it reported), and the
+ * reserves of its unreleased rows with the new call's among them.
  */
 export type HeldSpend = {
   costUsd: number;
   providerTokens: number;
-  unknownPriceTokens: number;
+  unknownPriceCalls: number;
   unmetered: boolean;
   reserves: readonly ProviderUsage[];
 };

@@ -258,6 +258,20 @@ describe("a conversation call and a model of unknown price, by account and month
     );
   });
 
+  test("a call answered by a model nothing prices that reports no tokens still refuses the account's next call", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    const first = await issued(agentId, person(userId), PRICED);
+    expect(
+      await used(first, { ...usageOf(UNPRICED, 0), outputTokens: 0 }),
+    ).toMatchObject({ outcome: "settled", pricedBy: "unknown" });
+    expect(await issue(agentId, person(userId), PRICED)).toMatchObject({
+      outcome: "refused",
+      by: "unknown_price_tokens",
+    });
+  });
+
   test("an unmetered connection (billing: none) calls a model nothing prices as before, again and again", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
