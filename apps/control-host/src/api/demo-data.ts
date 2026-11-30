@@ -105,7 +105,6 @@ function scripted(
 type Outcome =
   | "idle" // the script ends
   | "approve-then-idle" // every permission request is allowed
-  | "permission" // left waiting on a permission request
   | "question" // left waiting on a question
   | "running" // the fake's last answer is held back
   | "stopped"; // the script ends, then the session is terminated
@@ -175,21 +174,21 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
     repository: true,
     private: true,
     message: `의존성 업데이트가 테스트를 깨는지 확인해 주세요.\n\n${scripted(
-      "demo-permission",
+      "demo-refused",
       [
         {
           tool: "Bash",
-          // Outside the workspace, so the built-in policy's ask stops it on a
-          // permission card even in auto mode.
+          // Outside the workspace: the built-in policy's deny rules refuse it
+          // without asking anyone, and the session goes idle.
           input: {
             command: "mkdir /tmp/deps-check",
             description: "의존성 확인용 임시 폴더 만들기",
           },
         },
       ],
-      "테스트에 영향을 주는 변경은 없었습니다.",
+      "임시 폴더를 만들 수 없어 의존성 확인을 마치지 못했습니다.",
     )}`,
-    outcome: "permission",
+    outcome: "idle",
   },
   {
     creator: "owner",
@@ -601,7 +600,6 @@ async function drive(
         return null;
       });
       return;
-    case "permission":
     case "question": {
       const kind = session.outcome;
       await until(`${sessionId} to ask for a ${kind}`, async () => {

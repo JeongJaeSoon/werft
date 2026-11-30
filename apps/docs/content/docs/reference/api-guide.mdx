@@ -77,7 +77,7 @@ OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSes
 
 **목적.** 에이전트 release와 repository를 명시해 세션과 첫 turn을 내구적으로 접수한다.
 
-**순서.** 세션은 언제나 에이전트 release로 만든다([만들기](/agents/create)). `agent_release_id`, `repository_id`, 첫 `message`를 보내고, 응답의 `session_id`와 `turn_id`를 저장한다. 이 예시는 다음 절에서 승인 요청을 보여 주기 위해 파일 쓰기 도구를 호출하는 fake 대본을 쓴다. 실제 Claude 스택(`scripts/local.sh up`)에서는 실제 Anthropic 연결로 만든 release를 쓰고 `message`는 자유 문장이다. 선택 필드 `model`로 release의 연결이 제공하는 모델 중 하나를 고를 수 있다. 생략하면 release 카드의 모델로 돌고, 고른 모델은 `GET /v1/sessions/{id}`의 `runtime.model`에 나온다.
+**순서.** 세션은 언제나 에이전트 release로 만든다([만들기](/agents/create)). `agent_release_id`, `repository_id`, 첫 `message`를 보내고, 응답의 `session_id`와 `turn_id`를 저장한다. 이 예시의 fake 대본은 작업 공간 규칙이 금지하는 파일 쓰기(`sed`의 `w`)를 부른다. 이 호출은 아무에게도 묻지 않고 거절되고, turn은 대기 요청 없이 끝난다(다음 절). 실제 Claude 스택(`scripts/local.sh up`)에서는 실제 Anthropic 연결로 만든 release를 쓰고 `message`는 자유 문장이다. 선택 필드 `model`로 release의 연결이 제공하는 모델 중 하나를 고를 수 있다. 생략하면 release 카드의 모델로 돌고, 고른 모델은 `GET /v1/sessions/{id}`의 `runtime.model`에 나온다.
 
 
 `repository_id`는 선택이다. 보내면 워크스페이스 상한과 에이전트의 GitHub 설정 안이어야 한다. 시작 저장소가 없는 세션은 빈 작업 디렉터리에서 시작하고, 세션 조회의 `repository_id`가 `null`이다. 저장소가 없으므로 push 요청은 409 `PUSH_SOURCE_MISSING`이고, 저장소의 CLAUDE.md도 읽지 않는다. `repository_id`를 빼면 GitHub 설정이 있는 에이전트는 저장소 없이 시작하고 필요한 저장소만 붙인다(설정이 없는 옛 에이전트는 release의 저장소로 시작한다. [저장소 없는 세션](/sessions/without-repository)). 저장소 없이 만드는 생성 body는 다음과 같다.
@@ -118,23 +118,11 @@ OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendin
 
 **목적.** worker가 기다리는 도구 승인과 `AskUserQuestion`을 같은 pending-requests 흐름으로 처리한다.
 
-**순서.** 원하는 종류의 pending request가 목록에 나타날 때까지 기다리고 `request_id`를 읽는다. 권한 요청은 `action`(`allow`·`deny`), 질문 요청은 각 `question_id`의 `selected_option_ids` 또는 `free_text`로 답한다. 응답은 202 receipt이므로 receipt와 turn을 다시 조회한다.
+**순서.** 2절의 turn 1은 작업 공간 규칙이 금지하는 호출만 부르므로 요청 없이 끝나고, 이 예시는 turn 2의 질문으로 흐름을 보인다. 원하는 종류의 pending request가 목록에 나타날 때까지 기다리고 `request_id`를 읽는다. 권한 요청(엔진이 사람에게 묻는 호출)은 `action`(`allow`·`deny`), 질문 요청은 각 `question_id`의 `selected_option_ids` 또는 `free_text`로 답한다. 응답은 202 receipt이므로 receipt와 turn을 다시 조회한다.
 
 ```bash
-wait_for_pending permission
-echo "$pending" | jq -e '.items[0].kind == "permission"'
-PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
-
-permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
-    '{request_id:$request_id, kind:"permission", action:"allow"}')")
-echo "$permission_answer" | jq -e '.receipt_status == "accepted"'
-echo "$permission_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/1" .status completed
-wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded approver
-curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
-  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
+curl -sS "$API/v1/sessions/$SID/pending-requests" "${AUTH[@]}" | jq -e '.items == []'
 
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
@@ -151,8 +139,11 @@ question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
 echo "$question_answer" | jq -e '.receipt_status == "accepted"'
+echo "$question_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
 wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded approver
+curl -sS "$API/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" \
+  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 ```
 
 **기대 응답.** 목록의 `items`에는 `kind: "permission"` 또는 `kind: "question"`과 만료 시각이 있다. 답변 응답의 `approval`에는 답한 사람(`answered_by`: principal과 그 뒤의 사람), 표면(`surface`: `web`·`api`·`slack`), 답변을 허용한 `session.approve` 판정의 `decision_id`가 있다. 같은 값이 승인 행(`pending_requests`)에 남고, 같은 Idempotency-Key로 다시 보내면 같은 `approval`이 돌아온다. 거부(`action: "deny"`)의 `reason`은 선택이다. 비우면 worker가 모델에 사유 없는 거부를 전한다. 답변은 `receipt_status: "accepted"`로 접수되고, worker가 답을 소비하면 receipt가 `succeeded`, turn이 `completed`가 된다. worker는 답 소비를 다음 poll에 보고하므로 turn이 먼저 `completed`가 될 수 있다. receipt는 한 번 조회하지 말고 `succeeded`까지 기다린다.
