@@ -1645,6 +1645,15 @@ describe("module map", () => {
         "};",
         "await reader.read(ofSession, ofAgent);",
       ].join("\n"),
+      // A spread of an object without the key leaves the property before it.
+      "packages/db/src/limits/select-member-extras.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const readBase = (h: typeof ofSession) =>",
+        "  db.select({ id: h.id }).from(other);",
+        'const extras = { label: "x" };',
+        "const reader = { read: readBase, ...extras };",
+        "await reader.read(ofSession);",
+      ].join("\n"),
       "packages/db/src/limits/select-key-renamed.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const read = (h: typeof ofSession) => db.select({ id: h.id }).from(other);",
@@ -1992,6 +2001,7 @@ describe("module map", () => {
         "packages/db/src/limits/select-member-chosen.ts -> agents",
         "packages/db/src/limits/select-member-chosen.ts -> sessions",
         "packages/db/src/limits/select-member-default.ts -> sessions",
+        "packages/db/src/limits/select-member-extras.ts -> sessions",
         "packages/db/src/limits/select-member-partial.ts -> agents",
         "packages/db/src/limits/select-member-partial.ts -> sessions",
         "packages/db/src/limits/select-member-picked.ts -> sessions",
