@@ -131,7 +131,8 @@ async function bound() {
       teamId: "T0DM3U",
       channelId: "D0DM3U",
       threadTs,
-      messageTs: threadTs,
+      // A reply in the thread: its own ts.
+      messageTs: `${threadTs}1`,
     },
     requesterUserId: person,
     subject: null,
@@ -260,8 +261,9 @@ integration(
       expect(await liveLinksOf(route.sessionId)).toBe(1);
       expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
       // Still the task's thread.
-      expect(await routes.openTask(route)).toMatchObject({
+      expect(await routes.openTask(route)).toEqual({
         kind: "linked",
+        channelId: "D0DM3U",
         threadTs: route.thread.threadTs,
         openedByTs: route.thread.messageTs,
       });

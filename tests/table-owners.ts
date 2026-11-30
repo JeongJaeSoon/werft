@@ -666,13 +666,12 @@ function handleAt(
   }
   // A call of a function of this file: the handles it returns.
   if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-    const name = node.expression.text;
+    // A function declared where the call sees it, at the top or nearer.
+    const binding = bindingOf(node.expression);
     const callee =
-      constAt(scope, node.expression) ??
-      scope.source.statements.find(
-        (statement): statement is ts.FunctionDeclaration =>
-          ts.isFunctionDeclaration(statement) && statement.name?.text === name,
-      );
+      binding && ts.isFunctionDeclaration(binding.parent)
+        ? binding.parent
+        : constAt(scope, node.expression);
     if (
       !callee ||
       !(
