@@ -1742,13 +1742,20 @@ function flipOutcome(
   name: string,
 ): Outcome {
   const skill = answer.skills.find((item) => item.id === asked.id) ?? asked;
+  // Turning it on moved the skill here: the agents it was taken from need it
+  // given again, whatever the check said.
+  const detached = answer.detached_agents?.length ?? 0;
+  const moved =
+    enabled && detached > 0
+      ? ` ${t("skills.repos.switch.detached", { count: detached })}`
+      : "";
   const notice = (key: MessageKey): Outcome => ({
     kind: "notice",
-    text: t(key, { name }),
+    text: t(key, { name }) + moved,
   });
   const error = (key: MessageKey): Outcome => ({
     kind: "error",
-    text: t(key, { name }),
+    text: t(key, { name }) + moved,
   });
   // Switched on again by another call before the answer read the row.
   if (!enabled)

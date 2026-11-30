@@ -447,9 +447,10 @@ export const putSkillRepositorySkillSwitchResponseSchema =
             })
             .strict(),
         )
+        .optional()
         .meta({
           description:
-            "The agents the skill was taken from because turning this directory on moved it here from one gone from the repository; empty otherwise. Give it to them again to have them use it.",
+            "Present when turning this directory on moved the skill here from a directory gone from the repository: the agents it was taken from, required or optional. Give it to them again to have them use it.",
         }),
     })
     .strict();

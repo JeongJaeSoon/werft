@@ -361,7 +361,6 @@ describe("a skill's switch", () => {
         ],
         receipt_id: ID,
         check: enabled ? "checked" : null,
-        detached_agents: [],
       };
     };
     const on = await send({ setSwitch }, "PUT", path, { enabled: true });
