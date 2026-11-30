@@ -673,17 +673,7 @@ function handleAt(
     ts.isCallExpression(node) &&
     (called.length > 0 || ts.isIdentifier(node.expression))
   ) {
-    const returned: ts.Expression[] = [];
-    const find = (child: ts.Node) => {
-      if (ts.isReturnStatement(child) && child.expression)
-        returned.push(child.expression);
-      else if (!ts.isFunctionLike(child)) ts.forEachChild(child, find);
-    };
-    for (const callee of called) {
-      if (!callee.body) continue;
-      if (ts.isBlock(callee.body)) find(callee.body);
-      else returned.push(callee.body);
-    }
+    const returned = returnsOf(called);
     if (returned.length === 0) return undefined;
     return handlesOf(
       returned.map((value) => handleAt(scope, value, depth + 1)),
@@ -864,6 +854,22 @@ function heldTaken(
     : undefined;
 }
 
+/** What the functions return: each return of a body, or an expression body. */
+function returnsOf(callees: Callable[]): ts.Expression[] {
+  const returned: ts.Expression[] = [];
+  const find = (child: ts.Node) => {
+    if (ts.isReturnStatement(child) && child.expression)
+      returned.push(child.expression);
+    else if (!ts.isFunctionLike(child)) ts.forEachChild(child, find);
+  };
+  for (const callee of callees) {
+    if (!callee.body) continue;
+    if (ts.isBlock(callee.body)) find(callee.body);
+    else returned.push(callee.body);
+  }
+  return returned;
+}
+
 /** The calls of each file by the function of it each one reaches. */
 const callsTo = new WeakMap<ts.SourceFile, Map<ts.Node, ts.CallExpression[]>>();
 
@@ -880,8 +886,9 @@ type Callable =
 
 /** The object literals of this file an expression can be: through consts,
  * either branch of a condition, either side of a default and the right of
- * an `&&` (whose left, when falsy, is no object); undefined for a value that
- * is no such literal (undefined itself, say). */
+ * an `&&` (whose left, when falsy, is no object) and what a function of this
+ * file returns; undefined for a value that is no such literal (undefined
+ * itself, say). */
 function literalsOf(
   scope: Scope,
   node: ts.Expression,
@@ -908,6 +915,12 @@ function literalsOf(
     inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
   )
     return [undefined, ...literalsOf(scope, inner.right, depth + 1)];
+  if (ts.isCallExpression(inner)) {
+    const returned = returnsOf(functionsAt(scope, inner.expression, depth + 1));
+    return returned.length > 0
+      ? returned.flatMap((value) => literalsOf(scope, value, depth + 1))
+      : [undefined];
+  }
   const value = ts.isIdentifier(inner) ? constAt(scope, inner) : undefined;
   return value ? literalsOf(scope, value, depth + 1) : [undefined];
 }
@@ -961,7 +974,7 @@ const memberFunctions = (
   depth: number,
 ): Callable[] => {
   // Each object the holder may be (a condition may choose between them).
-  return literalsOf(scope, holder, 0).flatMap((object) =>
+  return literalsOf(scope, holder, depth).flatMap((object) =>
     object ? memberLookup(scope, object, key, depth).found : [],
   );
 };
@@ -993,6 +1006,23 @@ function functionsAt(
     ];
   if (ts.isPropertyAccessExpression(inner))
     return memberFunctions(scope, inner.expression, inner.name.text, depth);
+  // A member chosen by a key: each string the key can be, or else each
+  // member the objects name.
+  if (ts.isElementAccessExpression(inner)) {
+    const keys =
+      stringsIn(scope, inner.argumentExpression) ??
+      literalsOf(scope, inner.expression, depth).flatMap((object) =>
+        (object?.properties ?? []).flatMap((property) =>
+          property.name &&
+          (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+            ? [property.name.text]
+            : [],
+        ),
+      );
+    return [...new Set(keys)].flatMap((key) =>
+      memberFunctions(scope, inner.expression, key, depth),
+    );
+  }
   if (!ts.isIdentifier(inner)) return [];
   // A function declared where the name is used, at the top or nearer.
   const binding = bindingOf(inner);
