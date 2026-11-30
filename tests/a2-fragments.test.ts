@@ -274,6 +274,24 @@ describe("A2 fragments", () => {
     ]);
   });
 
+  test("SQL read through too many branches stops at a limit and says so", () => {
+    const levels = Array.from(
+      { length: 20 },
+      (_, level) => `const a${level + 1} = flag ? a${level} : a${level};`,
+    );
+    const problems = fragmentProblems({
+      "packages/db/src/surface/wide.ts": fileOf(
+        "declare const flag: boolean;",
+        "const a0 = sql`x`;",
+        ...levels,
+        "export const wide = condition(sql`${a20}`);",
+      ),
+    });
+    expect(
+      problems.some((problem) => problem.includes("more than 20000 steps")),
+    ).toBe(true);
+  });
+
   test("the fragment domains' files build every fragment of SQL written there, and none locks or writes", () => {
     const files: Record<string, string> = {};
     // Every file, so a fragment file's imported types are read too.
