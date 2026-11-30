@@ -613,13 +613,14 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
         `/v1/sessions/${sessionId}/interrupt`,
         { target_turn_id: "1" },
       );
+      // Committed by the time it is answered; `issued_at` is stamped before.
+      const committedBy = Date.now();
       expect(answer.status).toBe(202);
       const acceptedAt = await interruptAcceptedAt(sessionId);
-      // The first regrant's timer starts with the call; a stop accepted
-      // close to it may be read by the regrant after, past the hold.
-      const acceptedAfterMs =
-        acceptedAt.getTime() - new Date(seen.at).getTime();
-      expect(acceptedAfterMs).toBeLessThan(REGRANT_MS - 10_000);
+      // The first regrant's timer starts with the call; a stop committed
+      // close to it may be read only by the regrant after, past the hold.
+      const committedAfterMs = committedBy - new Date(seen.at).getTime();
+      expect(committedAfterMs).toBeLessThan(REGRANT_MS - 10_000);
       await afterStop(spec.id, sessionId);
       const turn = await waitFor(
         "turn 1 of S5 to end",
@@ -649,21 +650,28 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
         (entry) => entry.rule === deaf && new Date(entry.at) >= acceptedAt,
       );
       // What cut the call: the proxy's regrant, refused for the stopped turn.
-      const proxyLog = await run(
-        ["docker", "logs", `${env?.project}-egress-proxy-1`],
-        { allowFail: true },
-      );
+      const proxyLog = await run([
+        "docker",
+        "logs",
+        `${env?.project}-egress-proxy-1`,
+      ]);
       const cutForStop = `${proxyLog.stdout}\n${proxyLog.stderr}`
         .split("\n")
-        .filter(
-          (line) =>
-            line.includes("Credential exchange cut: its turn was stopped") &&
-            line.includes(sessionId),
-        );
+        .filter((line) => {
+          if (!line.includes("Credential exchange cut: its turn was stopped")) {
+            return false;
+          }
+          const { fields } = JSON.parse(line) as {
+            fields?: { purpose?: string; session_id?: string };
+          };
+          return (
+            fields?.purpose === "provider" && fields.session_id === sessionId
+          );
+        });
       evidence.s5 = {
         session: sessionId,
         accepted_at: acceptedAt.toISOString(),
-        accepted_after_call_ms: acceptedAfterMs,
+        committed_after_call_ms: committedAfterMs,
         calls: summary(calls),
         open_after_stop_ms: openMs,
         proxy_cut_for_stop: cutForStop.length,
@@ -682,8 +690,8 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       );
       expect(cutForStop.length).toBeGreaterThan(0);
       expect(summary(startedAfter(calls, acceptedAt, open))).toEqual([]);
-      // The engine ends the turn on the refusal; the one control ask the
-      // worker makes then fails too, so the turn ends as the engine said.
+      // The engine ends the turn on the refusal and the worker, never told
+      // of the interrupt, ends it as the engine said.
       expect(turn?.status).toBe("failed");
     } finally {
       await chaos.disarm(deaf);

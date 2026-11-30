@@ -30,6 +30,8 @@ services:
       EGRESS_PRIVATE_ALLOWLIST: "gate-gateway:3000"
       EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443"
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "gate-messages:4010,fake-git:3000,gate-s3:4566"
+      # The stop scenes read its info record of a cut for a stopped turn.
+      LOG_LEVEL: info
   migrate:
     environment:
       SETTINGS_DOCUMENT: /d2-gate/settings.json
