@@ -754,8 +754,12 @@ function heldPath(
   const object = holder && unwrap(holder);
   if (!object || depth > 8) return undefined;
   if (ts.isIdentifier(object)) {
+    // A const of this file is walked by its keys; past a handle (one
+    // imported, say) any member is its table.
     const value = constAt(scope, object);
-    return value ? heldPath(scope, value, keys, depth + 1) : undefined;
+    return value
+      ? heldPath(scope, value, keys, depth + 1)
+      : handleAt(scope, object, depth + 1);
   }
   if (!ts.isObjectLiteralExpression(object)) return undefined;
   const [key, ...rest] = keys;
@@ -794,8 +798,9 @@ function heldTaken(
     keys.unshift(key.text);
     node = node.parent.parent;
   }
+  // Taken apart where it is declared, or from a parameter's default.
   return node &&
-    ts.isVariableDeclaration(node) &&
+    (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
     node.initializer &&
     keys.length > 0
     ? heldPath(scope, node.initializer, keys, depth)

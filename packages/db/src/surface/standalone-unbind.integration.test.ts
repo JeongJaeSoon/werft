@@ -268,7 +268,7 @@ integration(
       await routes.settle(route, "failed", null, null);
       expect(await liveLinksOf(route.sessionId)).toBe(1);
       expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
-      // Still the task's thread, as a later turn with its own ts reads it.
+      // Still the task's thread, read with other timestamps in the same DM.
       const later = {
         ...route,
         turnId: randomUUID() as ConversationTurnId,

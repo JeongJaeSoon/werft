@@ -393,7 +393,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     await routes().settle(u, "failed", null, null);
     expect(await liveLinks(used)).toBe(1);
     expect(await parentOf(used)).toBe(dm);
-    // Read by a later turn of the thread: the bind's own thread.
+    // Read with other timestamps in the same DM: the bind's own thread.
     expect(await routes().openTask(route(used))).toEqual({
       kind: "linked",
       channelId: "D0DM3",
@@ -544,7 +544,8 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     await expect(second(new Date())()).rejects.toMatchObject(unique);
     await expect(second(null, "mirror")()).rejects.toMatchObject(unique);
     await expect(second(new Date(), "mirror")()).rejects.toMatchObject(unique);
-    expect(await routes().openTask(r)).toEqual({
+    // Read with other timestamps in the same DM: the link's own thread.
+    expect(await routes().openTask(route(mine))).toEqual({
       kind: "linked",
       channelId: "D0DM3",
       threadTs: r.thread.threadTs,
