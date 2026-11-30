@@ -116,7 +116,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 **다시 띄운 직후.** API가 뜬 뒤 목록이 서기까지 보통 1초 남짓 걸린다. egress proxy는 그동안 세션의 모델 호출을 20초까지 붙들었다가 목록이 서면 보낸다. 그래서 올리거나 다시 띄운 직후의 세션 호출은 늦어질 뿐 실패하지 않는다. 다만 제목 호출은 토큰을 한 번만 쓰므로 이 창에 걸리면 실패하고(세션은 첫 메시지에서 자른 제목을 쓴다), 성과 판정 호출은 붙들리지 않고 큐에서 다시 시도된다.
 
-**목록이 서지 않을 때.** 목록이 20초 넘게 서지 않으면 API가 오류 로그 `The installation's own addresses have not been told for longer than a restart takes`를 한 번 남긴다. 필드는 `reason_code`(`installation_hosts_pending`), `cause`, `for_ms`, `fix`다. 운영자 상태(`GET /v1/installation-status`의 `installation_hosts`)는 `state` `pending`과 읽은 때의 `cause`, 처음 서지 않은 시각 `since`를 보여 준다. 로그의 `cause`는 20초를 넘긴 뒤 처음 확인한 때의 원인이므로, 그 뒤 상태의 `cause`가 바뀌거나 `null`이 될 수 있다. 목록이 다시 서면 로그 `The installation's own addresses are told again`이 남고 상태는 `known`으로 돌아온다. 그 사이 모든 공개 모델 호출, 모델 목록 읽기, 워크스페이스 MCP 요청이 기다린다.
+**목록이 서지 않을 때.** 목록이 20초 넘게 서지 않으면 API가 오류 로그 `The installation's own addresses have not been told for longer than a restart takes`를 한 번 남긴다. 필드는 `reason_code`(`installation_hosts_pending`), `cause`, `for_ms`, `fix`다. 운영자 상태(`GET /v1/installation-status`의 `installation_hosts`)는 `state` `pending`과 읽은 때의 `cause`, 처음 서지 않은 시각 `since`를 보여 준다. 로그의 `cause`는 20초가 지난 뒤 처음 확인한 때의 원인이므로, 그 뒤 상태의 `cause`가 바뀌거나 `null`이 될 수 있다. 목록이 다시 서면 로그 `The installation's own addresses are told again`이 남고 상태는 `known`으로 돌아온다. 그 사이 모든 공개 모델 호출, 모델 목록 읽기, 워크스페이스 MCP 요청이 기다린다.
 
 | `cause` | 뜻 | 할 일 |
 |---|---|---|
