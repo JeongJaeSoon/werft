@@ -276,6 +276,12 @@ const SCENES: Record<string, Scene> = {
 };
 
 const WORKSPACE = "00000000-0000-4000-8000-0000000000a2";
+// When turn `sequence` of thread `thread` was asked, in ms after the
+// fixture's clock: threads interleave, so a thread's later turn can come
+// before another thread's first (thread 1's turn 2 before thread 3's turn 1),
+// and no two turns share a time.
+const askedAt = (thread: number, sequence: number) =>
+  7 * thread + 10 * sequence;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 describe("the ended turns a thread is owed, and the start_fresh they offer", () => {
@@ -310,6 +316,8 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
       VALUES (${installationId}::uuid, ${WORKSPACE}::uuid, 'A0A2ROWS', 'T0A2')`);
     let thread = 0;
+    // One clock for the fixture: a turn's time is this plus its offset.
+    const base = Date.now();
     for (const [name, scene] of Object.entries(SCENES)) {
       const sessionId = randomUUID();
       sessionOf.set(name, sessionId);
@@ -410,7 +418,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
               ${turn.terminalReason ?? null}, now(), ${attemptId},
               ${turn.byPerson ? personId : turn.byOther ? otherId : null}::uuid,
               ${turn.sources ? JSON.stringify(turn.sources) : null}::jsonb,
-              now() + ${sequence * 1000 + thread} * interval '1 millisecond')
+              ${new Date(base + askedAt(thread, sequence)).toISOString()}::timestamptz)
             RETURNING id::text AS id`),
         );
         let said = 0;
@@ -633,18 +641,17 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
   });
 
   test("the rows come oldest turn first, across threads and within one", () => {
-    // Every thread's first turn was asked before any second turn.
     expect(given.length).toBeGreaterThan(20);
     expect(given).toEqual(
       Object.entries(owed)
         .flatMap(([name, list], scene) =>
           (list as { turnId: number }[]).map((row) => ({
             name,
-            scene,
             turnId: row.turnId,
+            at: askedAt(scene + 1, row.turnId),
           })),
         )
-        .sort((a, b) => a.turnId - b.turnId || a.scene - b.scene)
+        .sort((a, b) => a.at - b.at)
         .map(({ name, turnId }) => [name, turnId]),
     );
   });
