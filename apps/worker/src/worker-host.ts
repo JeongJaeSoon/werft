@@ -23,6 +23,7 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   MAX_TURN_COST_USD,
   REPOSITORY_PINS_MAX,
+  EGRESS_TURN_STOPPED_REASON,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
@@ -300,6 +301,11 @@ type Turn = {
   interrupting: boolean;
   /** The intent that interrupted the turn, named by its engine_stopped event. */
   controlId?: string;
+  /**
+   * The engine ended the turn on a provider refusal and the turn's control is
+   * being asked for: an interrupt of it taken now is what ended it.
+   */
+  askingForStop?: boolean;
   /**
    * How the engine answered the interrupt sent for this turn, if one was.
    * The SDK ends every abort alike, so only an acknowledged interrupt makes
@@ -2723,6 +2729,8 @@ export class WorkerHost {
     // What the turn was waiting on is void: an answer landing now must not
     // let the engine carry the interrupted turn on.
     this.pending?.cancelAll("interrupt", "The turn was interrupted");
+    // Its engine already ended it: there is nothing left to stop or time.
+    if (turn.askingForStop === true) return;
     this.armInterruptGrace(turn);
     if (turn.sent) this.sendInterrupt(run, turn);
   }
@@ -3281,6 +3289,18 @@ export class WorkerHost {
         ...cost,
       })).then((settlement) => this.cutTurn(turn, settlement));
     }
+    if (
+      attributed.includes(turn.uuid) &&
+      !turn.closed &&
+      !turn.timedOut &&
+      !turn.interrupting &&
+      turn.limit === undefined &&
+      ended.isError &&
+      !ended.abortedByStop &&
+      ended.failure?.httpStatus === 403
+    ) {
+      return this.settleAskingForStop(turn, ended, cost);
+    }
     this.settleTurn({
       ...(attributed.includes(turn.uuid)
         ? turn.timedOut
@@ -3302,6 +3322,34 @@ export class WorkerHost {
             result: ended.engineResult,
             usage: ended.usage ?? null,
           }),
+      ...cost,
+    });
+  }
+
+  /**
+   * A provider refusal may be the egress check turning away a call of a turn
+   * whose stop was accepted before the stop reached this worker. The turn's
+   * control is asked for once: an interrupt of it ends the turn interrupted,
+   * as if it had come first. No interrupt, or no answer within the grace,
+   * leaves the engine's own terminal. Nothing is read from the refusal.
+   */
+  private async settleAskingForStop(
+    turn: Turn,
+    ended: TurnEnded,
+    cost: { costUsd?: number },
+  ): Promise<void> {
+    turn.askingForStop = true;
+    try {
+      await this.pending?.refresh(this.interruptGraceMs());
+    } finally {
+      turn.askingForStop = false;
+    }
+    if (this.turn !== turn || turn.closed) return;
+    const own = this.limitTerminal(turn, terminalOf(ended, false));
+    this.settleTurn({
+      ...(turn.interrupting
+        ? { ...own, status: "interrupted", reason: EGRESS_TURN_STOPPED_REASON }
+        : own),
       ...cost,
     });
   }

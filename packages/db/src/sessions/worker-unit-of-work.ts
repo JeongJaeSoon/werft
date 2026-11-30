@@ -204,6 +204,11 @@ import {
   type SessionRow,
 } from "./fence.ts";
 import {
+  egressTurnStopped,
+  type LastHandedTurn,
+  lastHandedTurn,
+} from "./egress-turn.ts";
+import {
   abandonUndeliveredParked,
   closeParkedGroup,
   settleContinuationInputs,
@@ -2262,6 +2267,21 @@ function egressGrant(
   };
 }
 
+// Fenced in, but the turn the attempt was handed last was stopped: the one
+// answer both egress checks give for it.
+function turnStoppedRefusal(
+  purpose: EgressPurpose,
+  turn: LastHandedTurn,
+  owner: { session: SessionRow; attempt: AttemptRow },
+): EgressAuthorization | null {
+  if (!egressTurnStopped(purpose, turn)) return null;
+  return {
+    outcome: "turn_stopped",
+    sessionId: owner.session.id,
+    attemptId: owner.attempt.id,
+  };
+}
+
 // The egress check under the session row lock, for the call that moves an
 // attempt out of `allocated`.
 function authorizeEgressLocked(
@@ -2285,7 +2305,16 @@ function authorizeEgressLocked(
     if (!token || token.binding === null) return { outcome: "invalid_token" };
     const fenced = await acquireFence(tx, attemptFence(token.attempt));
     if (fenced.outcome !== "ok") return fenced;
-    return egressGrant(token.binding, fenced.session, fenced.attempt);
+    const [handed] = await tx
+      .select({
+        lastTurn: lastHandedTurn(fenced.session.id, fenced.attempt.id),
+      })
+      .from(sessions)
+      .where(eq(sessions.id, fenced.session.id));
+    return (
+      turnStoppedRefusal(input.purpose, handed?.lastTurn ?? null, fenced) ??
+      egressGrant(token.binding, fenced.session, fenced.attempt)
+    );
   });
 }
 
@@ -2772,6 +2801,7 @@ export function createPostgresWorkerUnitOfWork(
           session: sessions,
           attempt: attempts,
           leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
+          lastTurn: lastHandedTurn(sessions.id, attempts.id),
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -2798,6 +2828,8 @@ export function createPostgresWorkerUnitOfWork(
         return authorizeEgressLocked(db, input);
       }
       if (rejected) return rejected;
+      const stopped = turnStoppedRefusal(input.purpose, row.lastTurn, row);
+      if (stopped) return stopped;
       // The first accepted call closes the claim replay, a write: that one
       // takes the row lock and judges again under it.
       if (attempt.state === "allocated")

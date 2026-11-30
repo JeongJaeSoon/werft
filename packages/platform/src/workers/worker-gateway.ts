@@ -58,6 +58,7 @@ import {
   authorizationSubjectSchema,
   conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
+  EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
   githubMcpToolNames,
@@ -784,6 +785,13 @@ export function createWorkerGateway(deps: {
     error: unknown,
     cut: { sessionId: string; attemptId: string },
   ) => void;
+  // A call refused because a person stopped the turn its attempt was running:
+  // the record of it, never a failure of the worker or the platform.
+  onTurnStopped?: (refused: {
+    sessionId: string;
+    attemptId: string;
+    purpose: EgressPurpose;
+  }) => void;
   onToolAudit?: (finding: {
     sessionId: string;
     attemptId: string;
@@ -1944,6 +1952,21 @@ export function createWorkerGateway(deps: {
         401,
         "UNAUTHORIZED",
         "Egress token is missing, expired, revoked or for another route",
+      );
+    }
+    if (result.outcome === "turn_stopped") {
+      deps.onTurnStopped?.({
+        sessionId: result.sessionId,
+        attemptId: result.attemptId,
+        purpose: request.purpose,
+      });
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The turn this token's attempt was running was stopped",
+        false,
+        undefined,
+        EGRESS_TURN_STOPPED_REASON,
       );
     }
     if (result.outcome !== "ok") {

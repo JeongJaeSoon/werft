@@ -1,0 +1,83 @@
+import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
+import type { EgressPurpose } from "@werft-ai/platform";
+import { type AnyColumn, type SQL, sql } from "drizzle-orm";
+import { controlIntents, turns } from "../schema.ts";
+
+/**
+ * What the egress check reads of the turn an attempt was handed last (its
+ * highest sequence): null before its first. `stopAccepted` is an interrupt
+ * of it accepted and not yet settled, which a turn still `running` carries
+ * until its worker finalizes it.
+ */
+export type LastHandedTurn = {
+  status: string;
+  terminalReason: string | null;
+  stopAccepted: boolean;
+} | null;
+
+/**
+ * The last turn `attemptId` was handed, as one scalar subquery: read in the
+ * statement that reads the attempt's fence, so both come from one snapshot.
+ * The session's sequence index is walked from the newest turn, and an
+ * attempt's turns are the session's newest.
+ */
+export function lastHandedTurn(
+  sessionId: AnyColumn | string,
+  attemptId: AnyColumn | string,
+): SQL<LastHandedTurn> {
+  // Aliased: drizzle leaves a column unqualified in a one-table statement,
+  // where `id` would then name the nearest table's.
+  return sql<LastHandedTurn>`(
+    SELECT json_build_object(
+      'status', last_turn.status,
+      'terminal_reason', last_turn.terminal_reason,
+      'stop_accepted', EXISTS (
+        SELECT 1 FROM ${controlIntents} stop
+        WHERE stop.target_turn_id = last_turn.id
+          AND stop.kind = 'interrupt'
+          AND stop.settled_at IS NULL))
+    FROM ${turns} last_turn
+    WHERE last_turn.session_id = ${sessionId}
+      AND last_turn.attempt_id = ${attemptId}
+    ORDER BY last_turn.sequence DESC
+    LIMIT 1)`.mapWith(parseLastHandedTurn);
+}
+
+function parseLastHandedTurn(value: unknown): LastHandedTurn {
+  const row = typeof value === "string" ? JSON.parse(value) : value;
+  if (typeof row !== "object" || row === null) return null;
+  const { status, terminal_reason, stop_accepted } = row as Record<
+    string,
+    unknown
+  >;
+  if (typeof status !== "string") return null;
+  return {
+    status,
+    terminalReason: typeof terminal_reason === "string" ? terminal_reason : null,
+    stopAccepted: stop_accepted === true,
+  };
+}
+
+/**
+ * Whether a call of the attempt is refused because a person stopped the
+ * turn it was handed last. The proxy's first ask and every regrant of an
+ * open exchange come here alike, so an open stream is cut at its next
+ * regrant. The object store route is left alone: the stopped turn's
+ * checkpoint and transcript go out on it, from the worker process only.
+ */
+export function egressTurnStopped(
+  purpose: EgressPurpose,
+  turn: LastHandedTurn,
+): boolean {
+  if (purpose === "object_store" || turn === null) return false;
+  if (turn.stopAccepted) return true;
+  switch (turn.status) {
+    case "interrupted":
+    case "cancelled":
+      return true;
+    case "failed":
+      return turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON;
+    default:
+      return false;
+  }
+}
