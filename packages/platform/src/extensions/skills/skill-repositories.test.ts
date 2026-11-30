@@ -1283,6 +1283,29 @@ describe("switching a skill on and off", () => {
     });
   });
 
+  test("on that took the skill from agents answers each, required or optional; with none taken the answer has no detached_agents", async () => {
+    const { store, on, off } = await listed();
+    expect(await on()).not.toHaveProperty("detached_agents");
+    await off();
+    const setSwitch = store.setSwitch.bind(store);
+    store.setSwitch = async (input) => {
+      const result = await setSwitch(input);
+      return result.outcome === "updated"
+        ? {
+            ...result,
+            detached: [
+              { agentId: "agent:a", mode: "required" },
+              { agentId: "agent:b", mode: "optional" },
+            ],
+          }
+        : result;
+    };
+    expect((await on()).detached_agents).toEqual([
+      { agent_id: "agent:a", mode: "required" },
+      { agent_id: "agent:b", mode: "optional" },
+    ]);
+  });
+
   test("only the one switched on is checked then; a check of the repository checks every skill switched on, each under a lease it extended", async () => {
     const { service, state, registered, extended, id, skills, on } =
       await listed({

@@ -323,11 +323,11 @@ export const skillRepositorySkillSchema = z
     }),
     name_owner: z.enum(["upload", "github"]).nullable().meta({
       description:
-        "The source of the workspace skill that holds this name; null when none does.",
+        "The source of the workspace skill that holds this name; null when none does, and on this directory when the one holding the name is gone from this repository, so switching this one on moves the skill here.",
     }),
     name_shared: z.boolean().meta({
       description:
-        "Another listed directory, in this or another registered repository, reads the same name.",
+        "This directory is in the repository and another listed directory, in this or another registered repository, reads the same name.",
     }),
     present: z.boolean().meta({
       description: "False once the directory is gone from the repository.",
@@ -450,7 +450,7 @@ export const putSkillRepositorySkillSwitchResponseSchema =
         .optional()
         .meta({
           description:
-            "Present when turning this directory on moved the skill here from a directory gone from the repository: the agents it was taken from, required or optional. Give it to them again to have them use it.",
+            "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it.",
         }),
     })
     .strict();
