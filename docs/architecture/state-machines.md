@@ -564,9 +564,13 @@ P4의 turn은 이벤트와 호출이 각각 control plane에 도착한 때로 �
 | 없음(attempt의 첫 turn 전) | - | 모두 | 허용 |
 | `interrupted`, `cancelled` | 상관없음 | `object_store` 밖 | 403 `turn_stopped` |
 | `failed`(`emergency_stopped`) | 상관없음 | `object_store` 밖 | 403 `turn_stopped` |
-| 그 밖의 상태(`running`, `failed`, `completed` 포함) | 있음(수락된 interrupt, 정리됐든 아니든) | `object_store` 밖 | 403 `turn_stopped` |
-| 그 밖의 상태 | 없음 | 모두 | 허용(T4 포함) |
+| `queued`, `running`, `needs_input`, `completed`, `failed`(그 밖의 사유), `outcome_unknown` | 있음(수락된 interrupt, 정리됐든 아니든) | `object_store` 밖 | 403 `turn_stopped` |
+| `queued`, `running`, `needs_input`, `completed`, `failed`(그 밖의 사유), `outcome_unknown` | 없음 | 모두 | 허용(T4 포함) |
+| 위에 없는 상태(모르는 값) | 상관없음 | `object_store` 밖 | 403 `turn_stopped` |
 | 상관없음 | 상관없음 | `object_store` | 허용 |
+
+- 허용은 멈춤이 아니라고 알려진 상태에만 준다. 위 표에 없는 status(나중에 더해진 값, 대소문자가 다른 값, 빈 값)는 닫힘이다(`turn_stopped`). 지금 `turns.status`에 쓰이는 여덟 값의 답은 이 규칙 전과 같다.
+- "turn 없음"이 허용인 것은 모르는 값이어서가 아니라 정해진 상태여서다. 그 attempt가 아직 turn을 받지 않았으니 사람이 멈춘 turn이 없다. claim 직후 첫 turn 전의 준비 호출(clone, 설치)이 이 칸이다. 판정을 읽지 못한 경우(SELECT 실패)는 이 칸이 아니라 503이다.
 
 - interrupt를 보는 것은, 수락은 `control_intents` 행(과 receipt)만 쓰고 turn이 `interrupted`가 되는 것은 worker의 finalize 때이기 때문이다. 수락부터 finalize까지가 이 판정이 막는 구간이다. 정리된 interrupt도 보는 것은, worker가 그 정지를 받지 못하고 turn을 `failed` 등으로 끝내도 finalize가 intent를 정리하기 때문이다. interrupt는 turn이 열려 있을 때만 intent를 쓴다(이미 끝난 turn에는 `no_op`). 그래서 intent가 있으면 사람이 그 turn을 멈추라고 한 것이다.
 - 실행이 있는 긴급 정지는 lease epoch를 먼저 올리므로, 그 worker의 호출은 보통 fence가 먼저 거절한다(`stale_epoch`, credential이 폐기됐으면 `invalid_token`). 그 호출은 `turn_stopped`의 응답 모양과 info 로그를 받지 않는다. `turn_stopped`는 fence가 없는 경우에도 같은 turn을 막는다.
@@ -584,10 +588,12 @@ P4의 turn은 이벤트와 호출이 각각 control plane에 도착한 때로 �
 | E3 | `object_store`는 turn 상태로 거절하지 않는다 | 같은 두 시험과 model check |
 | E4 | 첫 요청과 regrant는 같은 판정을 받고, 열린 stream은 정지를 본 첫 regrant의 거절에서 끊긴다 | `apps/egress-proxy/src/credential.test.ts`의 `a call of a stopped turn is named turn_stopped to the engine and sent nowhere`, `an open exchange whose turn is stopped is cut at the next regrant, recorded at info`, 잠금 아래 길은 `the check under the row lock judges the turn the same way` |
 | E5 | fence 거절이 `turn_stopped`보다 먼저다 | `a fence refusal comes first: a stopped turn of a lapsed lease is lease_expired` |
-| E6 | 스스로 끝난 turn(`completed`, `failed`(긴급 정지 아님), `outcome_unknown`) 뒤의 턴 사이 호출은 지금처럼 허용된다 | `E6: a turn that ended on its own leaves the calls between turns alone` |
+| E6 | 스스로 끝난 turn(`completed`, `failed`(긴급 정지 아님), `outcome_unknown`) 뒤의 턴 사이 호출은 지금처럼 허용된다 | `E6: a turn that ended on its own leaves the calls between turns alone`, PGlite의 `E6: after a turn that completed or whose outcome is unknown, the same attempt's calls between turns go out`, `an emergency stop's turn refuses, a turn that failed on its own does not`. fake 모델은 턴 사이 엔진 호출을 내지 못해 D2 장면은 없다 |
 | E7 | 서버 거절로 끝난 엔진의 turn은 그 turn에 사람의 interrupt가 있을 때만 `interrupted`다. 없으면 기다리지 않고 `failed`다. park, 시간 초과는 그 turn을 `interrupted`로 만들지 않는다 | `apps/worker/src/worker-host.test.ts`의 `ends the turn interrupted when its accepted interrupt comes only with the one ask`, `ends the turn interrupted when the interrupt was taken first and the engine ended on the refusal`, `leaves any other 403 failed at once, holding nothing for the grace`, `waits for a control ask that does not answer no longer than the interrupt grace`, `a turn deadline that falls while the ask is out leaves the turn the engine already ended`, `apps/worker/src/worker-host-park.test.ts`의 `a park whose engine ends on a provider refusal keeps the park's terms: no person stopped the turn` |
 
-D2 gate의 S1–S3(`tests/d2-gate/stop.e2e.test.ts`)은 수락 뒤 새 모델 호출이 0인지 본다. 이 판정이 들어올 때, worker의 interrupt 전달과 유예 끝의 엔진 종료를 함께 뺀 빌드와 긴급 정지의 실행 정지를 뺀 빌드로 같은 장면을 로컬에서 돌렸고, 둘 다 서버 거절과 regrant로 초록이었다. 체크인된 시험은 그 빌드를 돌리지 않는다.
+| E8 | 모르는 turn status는 `object_store` 밖 모든 호출을 `turn_stopped`로 거절한다(두 판정 길 모두) | `egressTurnStopped, every case`의 모르는 값 칸, `a status the check does not know refuses every route but the object store`, PGlite의 `a turn status the check does not know refuses, on both checks` |
+
+D2 gate의 S1–S3(`tests/d2-gate/stop.e2e.test.ts`)은 수락 뒤 새 모델 호출이 0인지 본다. S5는 interrupt를 받지 못하는 worker(옛 worker나 잘못 도는 worker)다. fault injector가 그 세션의 `pending-control`을 500으로 막아 worker가 interrupt도, 403 뒤의 control 질의 답도 받지 못하게 한다. 그래도 열린 호출은 수락 뒤 regrant 주기 + 10초 안에 끊기고, 새 모델 호출은 0이며, turn은 엔진이 말한 대로 `failed`로 끝난다. 서버의 `turn_stopped` 판정만 뺀 빌드에서 S5는 빨강이다(S1–S4는 worker의 전달이 먼저 엔진을 멈춰 초록으로 남는다). 이 판정이 들어올 때, worker의 interrupt 전달과 유예 끝의 엔진 종료를 함께 뺀 빌드와 긴급 정지의 실행 정지를 뺀 빌드로 같은 장면을 로컬에서 돌렸고, 둘 다 서버 거절과 regrant로 초록이었다. 체크인된 시험은 그 빌드를 돌리지 않는다.
 
 ### 알려진 한계
 
