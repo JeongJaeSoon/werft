@@ -347,12 +347,15 @@ function typeNamed(scope: Scope, name: string): TypeFound | undefined {
   return scope.typeIn(from, scope.imported.get(name) ?? name);
 }
 
-/** Whether a value names the sql tag or anything of drizzle's. */
+/** Whether a value names the sql tag or anything of drizzle's, or calls
+ * anything (a query builder, say): only plain values give a type by typeof. */
 function madeWithSql(scope: Scope, value: ts.Node): boolean {
   if (
-    ts.isIdentifier(value) &&
-    (scope.sqlTags.has(value.text) ||
-      scope.imports.get(value.text)?.startsWith("drizzle-orm"))
+    ts.isCallExpression(value) ||
+    ts.isTaggedTemplateExpression(value) ||
+    (ts.isIdentifier(value) &&
+      (scope.sqlTags.has(value.text) ||
+        scope.imports.get(value.text)?.startsWith("drizzle-orm")))
   )
     return true;
   return ts.forEachChild(value, (child) => madeWithSql(scope, child)) ?? false;

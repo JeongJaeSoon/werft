@@ -441,6 +441,11 @@ describe("A2 fragments", () => {
           "const wrapLabel = (label: (typeof labels)[number]) => sql`${label}`;",
           "export const labelled = condition(sql`s.kind = ${wrapLabel('a')}`);",
           "export const sequenced = condition(sql`s.version = nextval('version_seq')`);",
+          "export function defaultBuilder() {",
+          '  const defaultQuery = db.select().from(sql`links`).for("update");',
+          "  const existsOr = (query: typeof defaultQuery = defaultQuery) => sql`EXISTS ${query}`;",
+          "  return condition(sql`${existsOr()}`);",
+          "}",
           "export const quotedSequence = condition(sql`s.version = pg_catalog.\"setval\"('version_seq', 1)`);",
         ),
         "packages/db/src/surface/query-options.ts": [
@@ -470,7 +475,8 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:58: q is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:61: predicate is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:66: the condition fragment locks or writes (nextval)",
-      "packages/db/src/surface/helper.ts:67: the condition fragment locks or writes (setval)",
+      "packages/db/src/surface/helper.ts:69: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:72: the condition fragment locks or writes (setval)",
     ]);
   });
 
