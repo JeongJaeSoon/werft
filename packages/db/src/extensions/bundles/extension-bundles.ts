@@ -1324,7 +1324,11 @@ export function createPostgresExtensionBundleStore(
               ? noticeEndingAt(open.from, steps, to, open.at)
               : to === null || to.versionId === open.to.versionId
                 ? { ...(directory.notice as Record<string, unknown>), steps }
-                : noticeJson({ at: open.at, from: open.from, to, steps });
+                : {
+                    ...noticeJson({ at: open.at, from: open.from, to, steps }),
+                    findings: (directory.notice as Record<string, unknown>)
+                      .findings,
+                  };
         const planned = await tx
           .select()
           .from(extensionBundles)
@@ -1362,7 +1366,8 @@ export function createPostgresExtensionBundleStore(
           )
           .limit(1);
         // An end on a rejected version, or past the current one, moves to the
-        // current version; with none, the notice has no end.
+        // current version; with none, back to the start: its steps wait there
+        // for approved content coming forward again.
         const endFor = (to: ReturnType<typeof noticePoint> | null) =>
           to !== null &&
           current !== undefined &&
@@ -1371,7 +1376,7 @@ export function createPostgresExtensionBundleStore(
             ? to
             : current
               ? noticePoint(current)
-              : null;
+              : (open?.from ?? null);
         // As planned still: a later review, version or archive had its say
         // otherwise. A current version gone back below the one measured does
         // not void it: the end stays there, and the measured step waits past

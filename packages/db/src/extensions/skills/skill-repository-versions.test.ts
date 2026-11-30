@@ -2813,6 +2813,75 @@ describe("an update's notice", () => {
     });
   });
 
+  test("an acknowledged notice whose end moves keeps the findings the manager acknowledged", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error("not registered");
+    }
+    expect(await acknowledge(ws, two.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: expect.any(Date),
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
+  test("with no current version left, a notice's steps wait for approved content coming forward again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error("not registered");
+    }
+    expect((await ws.check("First.", { commit: COMMIT_C })).outcome).toBe(
+      "already_registered",
+    );
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: one.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [],
+      }),
+    ).toBe(false);
+    expect(
+      (await ws.check("First.\nSee https://a.example/x.", { commit: COMMIT_D }))
+        .outcome,
+    ).toBe("already_registered");
+    expect((await ws.skill()).currentVersionId).toBe(two.bundle.id);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: two.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
   test("an acknowledged notice whose end was rejected, measured again with nothing new, stays acknowledged through the next version", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
