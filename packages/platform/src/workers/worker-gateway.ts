@@ -213,8 +213,8 @@ import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
-  PUBLIC_UPSTREAM_UNDECIDED,
   type PrivateUpstreamGate,
+  PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
   registeredUpstream,
 } from "./private-upstream.ts";
@@ -831,6 +831,14 @@ export function createWorkerGateway(deps: {
   // installation's own addresses, which the proxy's public rules would let
   // through. Absent, such a grant goes as it is.
   publicUpstream?: PublicUpstreamGate;
+  // Told when a session's model call is held for the installation's own
+  // addresses while `publicUpstream.stuck` says they have been untold past
+  // a restart's window; its record is the session's. Not awaited.
+  onInstallationHostsHeld?: (held: {
+    sessionId: string;
+    attemptId: string;
+    cause: string | null;
+  }) => Promise<unknown>;
   // Resolves once `catalog` holds the installation settings at least at the
   // generation stored when it was called; rejects with the store's own error
   // when it cannot. The provider and judgment routes wait on it before they
@@ -1612,8 +1620,9 @@ export function createWorkerGateway(deps: {
     upstream: EgressUpstream,
     network: ConnectionNetwork | undefined,
     proxyReadsMark: boolean | undefined,
+    session?: { sessionId: string; attemptId: string },
   ): Promise<EgressUpstream> {
-    await judgedPublic(upstream.url, network);
+    await judgedPublic(upstream.url, network, session);
     const out = await registeredUpstream(
       upstream,
       network,
@@ -1637,6 +1646,7 @@ export function createWorkerGateway(deps: {
   async function judgedPublic(
     url: string,
     network: ConnectionNetwork | undefined,
+    session: { sessionId: string; attemptId: string } | undefined,
   ): Promise<void> {
     const gate = deps.publicUpstream;
     if (gate === undefined || network === "private") return;
@@ -1655,6 +1665,15 @@ export function createWorkerGateway(deps: {
         undefined,
         judged,
       );
+    }
+    const stuck =
+      judged === "installation_hosts_pending" ? gate.stuck?.() : null;
+    if (session !== undefined && stuck != null) {
+      void Promise.resolve()
+        .then(() =>
+          deps.onInstallationHostsHeld?.({ ...session, cause: stuck.cause }),
+        )
+        .catch(() => {});
     }
     throw new WorkerGatewayError(
       503,
@@ -2617,6 +2636,7 @@ export function createWorkerGateway(deps: {
             providerUpstreamOf(connection.provider),
             connection.network,
             request.registeredPrivateUpstream,
+            { sessionId: result.sessionId, attemptId: result.attemptId },
           ),
         );
       }

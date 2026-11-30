@@ -67,10 +67,13 @@ function harness(
     gate?: boolean;
     /** What a judgment at use answers, for each URL asked. */
     publicJudge?: (url: string) => "public" | PublicUpstreamRefusal;
+    /** What the gate says of the installation's hosts being untold. */
+    stuck?: { cause: string | null } | null;
   } = {},
 ) {
   const denyAsked: number[] = [];
   const judged: string[] = [];
+  const held: unknown[] = [];
   const catalog: SessionCatalog = {
     connections: {
       "conn-1": testConnection({
@@ -170,6 +173,10 @@ function harness(
               judged.push(url);
               return options.publicJudge?.(url) ?? "public";
             },
+            stuck: () => options.stuck ?? null,
+          },
+          onInstallationHostsHeld: async (call: unknown) => {
+            held.push(call);
           },
         }),
     options: {
@@ -177,7 +184,7 @@ function harness(
       leaseTtlMs: 30_000,
     },
   });
-  return { gateway, denyAsked, judged };
+  return { gateway, denyAsked, judged, held };
 }
 
 type Gateway = ReturnType<typeof harness>["gateway"];
@@ -336,6 +343,39 @@ describe("any other connection", () => {
 
 describe("a connection that is not private, judged again at every grant", () => {
   const every = [session, title, judgment, call, turnCall];
+
+  test("held past a restart's window, a session's call is told on its session with the cause; a title, a judgment or a conversation call is not", async () => {
+    const { gateway, held } = harness({
+      network: "public",
+      judgeNetwork: "public",
+      publicJudge: () => "installation_hosts_pending",
+      stuck: { cause: "egress_proxy_silent" },
+    });
+    for (const ask of every) {
+      await expect(ask(gateway, true)).rejects.toMatchObject({ status: 503 });
+    }
+    await Bun.sleep(0);
+    expect(held).toEqual([
+      { sessionId: SESSION, attemptId: "att_1", cause: "egress_proxy_silent" },
+    ]);
+  });
+
+  test("within the window, or refused for good, nothing is told on the session", async () => {
+    for (const [refusal, stuck] of [
+      ["installation_hosts_pending", null],
+      ["address_not_allowed", { cause: null }],
+      ["unreachable", { cause: null }],
+    ] as const) {
+      const { gateway, held } = harness({
+        network: "public",
+        publicJudge: () => refusal,
+        stuck,
+      });
+      await expect(session(gateway, true)).rejects.toBeDefined();
+      await Bun.sleep(0);
+      expect([refusal, held]).toEqual([refusal, []]);
+    }
+  });
 
   test("one that answers with an address of the installation's own is refused for good, on every route that calls it", async () => {
     for (const network of ["public", undefined] as const) {

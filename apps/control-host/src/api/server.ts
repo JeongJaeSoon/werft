@@ -109,6 +109,7 @@ import {
   readSettingsGeneration,
   recordBudgetAccountRefusal,
   recordEgressDenial,
+  recordInstallationHostsHeld,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -1985,7 +1986,23 @@ const workers = createWorkerGateway({
     operatorListed: (url) =>
       workspaceMcpListed(workspaceMcpHosts, url) === "private",
   },
-  publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
+  publicUpstream: {
+    judge: publicUpstreamJudge(connectionNetwork),
+    stuck: () => {
+      const state = hostsHealth.state();
+      return hostsHealth.isStuck() && state.state === "pending"
+        ? { cause: state.cause }
+        : null;
+    },
+  },
+  onInstallationHostsHeld: (held) =>
+    recordInstallationHostsHeld(db, held).catch((error: unknown) =>
+      logger.warn("A held model call was not recorded on its session", {
+        session_id: held.sessionId,
+        attempt_id: held.attemptId,
+        error: error instanceof Error ? error.name : "error",
+      }),
+    ),
   onMcpReceiptError: (error) =>
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",

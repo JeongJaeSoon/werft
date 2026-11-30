@@ -96,6 +96,7 @@ export * from "./limits/conversation-calls.ts";
 export {
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
+  recordInstallationHostsHeld,
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 export {
