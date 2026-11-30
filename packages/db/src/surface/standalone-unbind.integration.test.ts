@@ -229,7 +229,11 @@ integration(
     } finally {
       await release();
     }
-    expect(await linksOf(route.sessionId)).toBe(1);
+    expect(await liveLinksOf(route.sessionId)).toBe(1);
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: dm,
+      closing: TASK_CLOSING_DEFAULT,
+    });
     expect(await effectOf(route.turnId)).toBe("failed");
   },
 );
@@ -248,7 +252,11 @@ integration(
     } finally {
       await release();
     }
-    expect(await linksOf(route.sessionId)).toBe(1);
+    expect(await liveLinksOf(route.sessionId)).toBe(1);
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: dm,
+      closing: TASK_CLOSING_DEFAULT,
+    });
     expect(await effectOf(route.turnId)).toBe("failed");
   },
 );
