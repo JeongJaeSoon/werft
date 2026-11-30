@@ -913,6 +913,10 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
       ts.isElementAccessExpression(root)
     )
       root = unwrap(root.expression);
+    // An object or array written in place (a call's argument, say): it and
+    // the values of the names it holds.
+    if (ts.isObjectLiteralExpression(root) || ts.isArrayLiteralExpression(root))
+      markAll(root);
     for (let depth = 0; ts.isIdentifier(root) && depth < 8; depth++) {
       let local = declared(root, root.text);
       if (local === undefined || local === root) return;

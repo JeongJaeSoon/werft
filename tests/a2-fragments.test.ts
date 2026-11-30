@@ -523,6 +523,11 @@ describe("A2 fragments", () => {
           "  if (hold) replaceHeld(parts);",
           "  return condition(sql`EXISTS (${parts.queries[0]})`);",
           "}",
+          "export function replacedInline(hold: boolean) {",
+          "  const queries = [sql`SELECT 1 FROM links`];",
+          "  if (hold) replaceHeld({ queries });",
+          "  return condition(sql`EXISTS (${queries[0]})`);",
+          "}",
           "export function defaultBuilder() {",
           '  const defaultQuery = db.select().from(links).for("update");',
           "  const existsOr = (query: typeof defaultQuery = defaultQuery) => sql`EXISTS ${query}`;",
@@ -575,8 +580,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:131: what is read here is changed after it is made (a member written, push and the like): build it once",
       "packages/db/src/surface/helper.ts:139: what is read here is changed after it is made (a member written, push and the like): build it once",
       "packages/db/src/surface/helper.ts:147: what is read here is changed after it is made (a member written, push and the like): build it once",
-      "packages/db/src/surface/helper.ts:151: query is a parameter that can be SQL: take a kind the sessions domain makes",
-      "packages/db/src/surface/helper.ts:154: the condition fragment locks or writes (setval)",
+      "packages/db/src/surface/helper.ts:152: what is read here is changed after it is made (a member written, push and the like): build it once",
+      "packages/db/src/surface/helper.ts:156: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:159: the condition fragment locks or writes (setval)",
     ]);
   });
 

@@ -241,7 +241,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         WHERE session_id = ${id}::uuid AND closed_at IS NULL`),
     );
 
-  // Links open and not revoked: the ones a task's thread is read by.
+  // Links open and not revoked.
   const liveLinks = async (id: string) =>
     rowsOf<{ n: number }>(
       await db.execute(sql`
@@ -393,6 +393,12 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     await routes().settle(u, "failed", null, null);
     expect(await liveLinks(used)).toBe(1);
     expect(await parentOf(used)).toBe(dm);
+    expect(await routes().openTask(u)).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: u.thread.threadTs,
+      openedByTs: u.thread.messageTs,
+    });
 
     // A turn that already ran by it keeps it too, whatever its status.
     const ran = await session();
@@ -406,6 +412,12 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     });
     await routes().settle(n, "failed", null, null);
     expect(await liveLinks(ran)).toBe(1);
+    expect(await routes().openTask(n)).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: n.thread.threadTs,
+      openedByTs: n.thread.messageTs,
+    });
     expect(await parentOf(ran)).toBe(dm);
 
     const handed = await session();

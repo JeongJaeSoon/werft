@@ -150,7 +150,7 @@ const linksOf = async (sessionId: string) =>
       WHERE session_id = ${sessionId}::uuid`),
   )[0]?.n;
 
-// Links open and not revoked: the ones a task's thread is read by.
+// Links open and not revoked.
 const liveLinksOf = async (sessionId: string) =>
   rowsOf<{ n: number }>(
     await db.execute(sql`
@@ -259,6 +259,12 @@ integration(
       await routes.settle(route, "failed", null, null);
       expect(await liveLinksOf(route.sessionId)).toBe(1);
       expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
+      // Still the task's thread.
+      expect(await routes.openTask(route)).toMatchObject({
+        kind: "linked",
+        threadTs: route.thread.threadTs,
+        openedByTs: route.thread.messageTs,
+      });
     }
   },
 );

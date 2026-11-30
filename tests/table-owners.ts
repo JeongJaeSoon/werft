@@ -664,6 +664,42 @@ function handleAt(
       ? mixedTables(new Set([...tablesSpread(first), ...tablesSpread(second)]))
       : (first ?? second);
   }
+  // A call of a function of this file: the handles it returns.
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+    const name = node.expression.text;
+    const callee =
+      constAt(scope, node.expression) ??
+      scope.source.statements.find(
+        (statement): statement is ts.FunctionDeclaration =>
+          ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+      );
+    if (
+      !callee ||
+      !(
+        ts.isArrowFunction(callee) ||
+        ts.isFunctionExpression(callee) ||
+        ts.isFunctionDeclaration(callee)
+      ) ||
+      !callee.body
+    )
+      return undefined;
+    const returned: ts.Expression[] = [];
+    const find = (child: ts.Node) => {
+      if (ts.isReturnStatement(child) && child.expression)
+        returned.push(child.expression);
+      else if (!ts.isFunctionLike(child)) ts.forEachChild(child, find);
+    };
+    if (ts.isBlock(callee.body)) find(callee.body);
+    else returned.push(callee.body);
+    const tables = new Set<string>();
+    for (const value of returned) {
+      const handle = handleAt(scope, value, depth + 1);
+      if (handle) for (const table of tablesSpread(handle)) tables.add(table);
+    }
+    if (tables.size <= 1) return [...tables][0];
+    tables.delete(unknownTable);
+    return mixedTables(tables);
+  }
   if (ts.isIdentifier(node)) {
     const taken = takenAt(scope, node);
     if (taken) return taken.handle();
