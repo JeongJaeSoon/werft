@@ -500,6 +500,69 @@ async function stopConversationTurns(
 }
 
 /**
+ * The agent's Slack turns not started yet end with no decision for
+ * `reason`: one queued, and one written but not queued yet (the
+ * queue then finds it ended and never queues it). A turn a runtime leased
+ * goes on to its answer, as a task session does. The queue's lock first, as
+ * every queue change takes it, then each turn's permit before the turn, as a
+ * turn's end takes them.
+ */
+export async function endUnstartedAgentTurns(
+  tx: Database,
+  agentId: string,
+  reason: string,
+): Promise<number> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
+  );
+  const unstarted = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT ct.id::text AS id FROM conversation_turns ct
+      LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
+      WHERE ct.agent_id = ${agentId}::uuid
+        AND ct.origin = 'm2'
+        -- A Slack turn's, not an operator's, which the rollout does not gate.
+        AND ct.slack_installation_id IS NOT NULL
+        AND ct.state = 'running'
+        AND (q.turn_id IS NULL OR q.state = 'queued')
+      ORDER BY ct.id`),
+  ).map((row) => row.id);
+  if (unstarted.length === 0) return 0;
+  const ids = sql.join(
+    unstarted.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turn_permits
+    WHERE turn_id IN (${ids}) ORDER BY turn_id FOR UPDATE`);
+  const ended = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE conversation_turns SET state = 'no_decision',
+        ended_at = clock_timestamp()
+      WHERE id IN (${ids}) AND state = 'running'
+      RETURNING id::text AS id`),
+  ).map((row) => row.id);
+  if (ended.length === 0) return 0;
+  const endedIds = sql.join(
+    ended.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id IN (${endedIds})`);
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue
+    SET state = 'ended',
+      outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
+      ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL,
+      input_kept_until = NULL
+    WHERE turn_id IN (${endedIds}) AND state = 'queued'
+    RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
+  return ended.length;
+}
+
+/**
  * A mention's try in the channel that ended with no decision and is not
  * done with is ended by the stop: one it ended just above whose runtime
  * reported first, and one that keeps its input for a try again (waiting
