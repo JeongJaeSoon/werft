@@ -4,7 +4,7 @@ import type {
   SessionRefusedLimit,
 } from "@werft-ai/contracts";
 import type { BudgetChoice } from "../budget-accounts.ts";
-import type { ProviderUsage, UnknownPriceUsage } from "../index.ts";
+import type { ProviderUsage } from "../index.ts";
 
 /**
  * The ledger of provider calls the egress proxy opened before calling
@@ -37,14 +37,13 @@ export type ProviderExchangeInput = {
 
 /**
  * What one session holds when a call asks to open: its stored spend, the
- * usage of its settled calls marked as of unknown price (which the stored
- * cost holds nothing of), and the reserves of its unreleased rows with the
- * new call's among them.
+ * tokens of its settled calls marked as of unknown price, and the reserves
+ * of its unreleased rows with the new call's among them.
  */
 export type HeldSpend = {
   costUsd: number;
   providerTokens: number;
-  unknownPriceUsage: UnknownPriceUsage;
+  unknownPriceTokens: number;
   unmetered: boolean;
   reserves: readonly ProviderUsage[];
 };
@@ -56,13 +55,13 @@ export type ProviderExchangeOpenResult =
   | { outcome: "settled" }
   // Released before this open arrived: nothing counts it.
   | { outcome: "released" }
-  // The session's spend, or the account's, with this call's reserve reaches
-  // a limit: nothing is held on either. `by` names which, for the log.
+  // The session's spend or its tokens of unknown price, or the account's
+  // spend, with this call's reserve reaches a limit: nothing is held on
+  // either. `by` names which, for the log.
   | {
       outcome: "budget_exceeded";
       by: "session" | "account";
-      // Why the session's limits refused it; by the account, set only when
-      // the call's own estimate at the dearest rates carried it past.
+      // Which of the session's limits refused it; by the account, absent.
       limit?: SessionRefusedLimit;
       // The account that refused; null for the session, or for the agent's
       // own work with no team to charge.

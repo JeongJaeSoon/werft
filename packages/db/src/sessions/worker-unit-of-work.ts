@@ -76,7 +76,6 @@ import {
   type RestoreBaseInput,
   type RestoreBaseResult,
   reservationTokens,
-  budgetCostOf,
   runnableOfEngine,
   runtimeConfigOfSpec,
   runtimeShipped,
@@ -2983,12 +2982,7 @@ export function createPostgresWorkerUnitOfWork(
           }
           const ledger = await settleProviderExchange(tx, {
             ...input,
-            // The account counts a call nothing prices at the dearest
-            // rates; its row keeps no amount.
-            actual: {
-              costUsd: budgetCostOf({ costUsd, pricedBy }, input.usage).costUsd,
-              tokens: reservationTokens(input.usage),
-            },
+            actual: { costUsd, tokens: reservationTokens(input.usage) },
           });
           return {
             outcome: "replayed",
@@ -3006,7 +3000,7 @@ export function createPostgresWorkerUnitOfWork(
         const ledger = await settleProviderExchange(tx, {
           ...input,
           actual: {
-            costUsd: budgetCostOf(inserted, input.usage).costUsd,
+            costUsd: inserted.costUsd,
             tokens: reservationTokens(input.usage),
           },
         });

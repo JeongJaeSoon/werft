@@ -208,12 +208,6 @@ export async function recordBudgetAccountRefusal(
     attemptId: string;
     turnId: string | null;
     owner: BudgetOwnerKind | null;
-    /**
-     * The call's model has no known price, and its estimate at the price
-     * table's dearest rates is what refused it: kept as `refused_by` for the
-     * notices to tell it apart.
-     */
-    unknownPrice?: true;
   },
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   const owner = input.owner ?? "team";
@@ -223,9 +217,6 @@ export async function recordBudgetAccountRefusal(
         owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
       ],
     budget_owner: owner,
-    ...(input.unknownPrice === true
-      ? { refused_by: "unknown_price_tokens" }
-      : {}),
   });
 }
 
@@ -233,7 +224,7 @@ const SESSION_LIMIT_REFUSED_MESSAGES: Record<SessionRefusedLimit, string> = {
   spend:
     "With this call's expected usage the session would pass its cost or token limit, so the model was not called",
   unknown_price_tokens:
-    "The model's price is unknown, so its usage was counted at the price table's dearest rates, and with this call the session would pass its cost limit, so the model was not called",
+    "The session's tokens of unknown price reached their limit, so the model was not called",
 };
 
 /**

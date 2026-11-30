@@ -68,6 +68,7 @@ import {
   MCP_TOOL_PREFIX,
   type RuntimeKind,
   sanitizeToolDecision,
+  UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
@@ -145,7 +146,6 @@ import {
   type PricedBy,
   type ProviderUsage,
   priceJudgmentUsage,
-  budgetRates,
   priceSettledUsage,
   readSetting,
   type SessionBudget,
@@ -315,6 +315,12 @@ export type WorkerGatewayOptions = {
    * one; one that cannot read it is a retryable 503.
    */
   sessionBudget: Setting<SessionBudget>;
+  /**
+   * unknown_price_session_token_limit, as a conversation turn's call is held
+   * to it on its account (with none, its agent) for the month. Read at each
+   * new call of a turn; one that cannot read it is a retryable 503.
+   */
+  unknownPriceTokenLimit?: Setting<number>;
   /** Lifetime of the session token handed out by bootstrapClaim. */
   sessionTokenTtlMs?: number;
   /**
@@ -1848,17 +1854,20 @@ export function createWorkerGateway(deps: {
     exchangeId: string,
     proxyReadsMark: boolean | undefined,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
+    let unknownPriceTokenLimit: number;
     try {
-      // Read before anything is held: with no rate to budget a call of
-      // unknown price at, the call is refused, never counted as free.
-      budgetRates();
+      unknownPriceTokenLimit = await readSetting(
+        deps.options.unknownPriceTokenLimit ??
+          UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
+      );
     } catch (error) {
-      throw unreadable("The price table", error);
+      throw unreadable("The limit on tokens of unknown price", error);
     }
     const result = await store.authorizeTurnCallAtomic({
       tokenHash: hashConversationCallToken(token),
       exchangeId,
       callId: conversationCallIdSchema.parse(randomUUID()),
+      unknownPriceTokenLimit,
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
         // The permit outlives the turn's start: the model may since be gone.

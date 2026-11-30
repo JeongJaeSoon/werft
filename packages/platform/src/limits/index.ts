@@ -28,7 +28,6 @@ export {
   sessionBudgetOf,
 } from "./installation-limits.ts";
 export {
-  budgetRates,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
