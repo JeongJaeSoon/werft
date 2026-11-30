@@ -1095,6 +1095,45 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
     expect(await rowsNaming(releaseFks(), [codex])).toEqual({});
   });
 
+  test("Codex sessions still arriving after the agent went back once count as failed; the next run purges them", async () => {
+    const workspaceId = randomUUID();
+    const codex = await codexRelease(workspaceId);
+    let transactions = 0;
+    const late: string[] = [];
+    const run = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key !== "transaction") return Reflect.get(target, key, receiver);
+        return async (...args: Parameters<typeof db.transaction>) => {
+          transactions += 1;
+          // The agents found, its (empty) session batch, a release chunk,
+          // the session batch again, the release chunk again: an older
+          // image starts a session just before each release chunk.
+          if (transactions === 3 || transactions === 5) {
+            late.push(await startSession(workspaceId, codex, CODEX_MODEL));
+          }
+          return target.transaction(...args);
+        };
+      },
+    });
+    expect(await purgeStoredCodex(run)).toMatchObject({
+      agents: 1,
+      sessions: 1,
+      releases: 0,
+      failed: 1,
+      failures: { CodexSessionsArriving: 1 },
+    });
+    expect(late).toHaveLength(2);
+    expect(await rowsNaming(sessionFks(), [late[0] ?? ""])).toEqual({});
+
+    expect(await purgeStoredCodex(db)).toMatchObject({
+      sessions: 1,
+      releases: 1,
+      failed: 0,
+    });
+    expect(await rowsNaming(sessionFks(), late)).toEqual({});
+    expect(await rowsNaming(releaseFks(), [codex])).toEqual({});
+  });
+
   test("a timeout after the agent lock and some deletes rolls the whole batch back; each try locks again", async () => {
     const workspaceId = randomUUID();
     const codex = await codexRelease(workspaceId);
@@ -1130,23 +1169,28 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
     });
   });
 
-  test("finding the agents runs under the pass's timeout, and a timeout there ends the run", async () => {
+  test("finding the agents runs under the pass's timeout; a timeout there leaves the agents and still deletes the connections", async () => {
     const w = await world();
     const run = hooked((statement) => {
       if (statement.includes('SELECT DISTINCT r."agent_id"')) throw timeout();
     });
-    expect(await purgeStoredCodex(run.db)).toEqual({
+    expect(await purgeStoredCodex(run.db)).toMatchObject({
       agents: 0,
       releases: 0,
       sessions: 0,
       activationEvents: 0,
-      connections: 0,
-      credentials: 0,
-      drafts: 0,
+      connections: 1,
+      drafts: 1,
       childRows: 0,
       failed: 1,
       failures: { "57014": 1 },
     });
+    expect(
+      await db
+        .select({ id: providerConnections.id })
+        .from(providerConnections)
+        .where(eq(providerConnections.id, CODEX_CONNECTION)),
+    ).toEqual([]);
     const timeoutAt = run.statements.findIndex((statement) =>
       statement.startsWith("SET LOCAL statement_timeout"),
     );

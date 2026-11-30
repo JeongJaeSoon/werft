@@ -444,6 +444,11 @@ function codexSessionsOfAgent(
   );
 }
 
+/** An older image kept starting Codex sessions on the agent; its releases wait for the next run. */
+class CodexSessionsArriving extends Error {
+  override name = "CodexSessionsArriving";
+}
+
 /**
  * One agent: its Codex sessions a batch per transaction, then its Codex
  * releases (with their activation events and the agent's pointer to one) a
@@ -517,7 +522,7 @@ async function purgeAgent(
     await sessionBatches();
     if (await releaseChunks()) {
       await sessionBatches();
-      await releaseChunks();
+      if (await releaseChunks()) throw new CodexSessionsArriving();
     }
   } finally {
     if (found) totals.agents += 1;
@@ -635,21 +640,18 @@ export async function purgeStoredCodex(
     failures,
   });
   let agentIds: string[] = [];
-  // Its own transaction, for the pass's statement timeout; without the
-  // agents there is nothing to go on, so a failure ends the run.
-  if (
-    !(await attempt(async () => {
-      agentIds = await db.transaction(async (tx) => {
-        await enterPass(tx);
-        return agentsTouchedByCodex(tx, {
-          sessionReleases: sql`SELECT s."agent_release_id" FROM "sessions" s
-            WHERE s."agent_release_id" IS NOT NULL AND ${codexSession("s")}`,
-        });
+  // Its own transaction, for the pass's statement timeout. Should it fail,
+  // the agents wait for the next run; the release-less sessions and the
+  // connections, found by queries of their own, still go.
+  await attempt(async () => {
+    agentIds = await db.transaction(async (tx) => {
+      await enterPass(tx);
+      return agentsTouchedByCodex(tx, {
+        sessionReleases: sql`SELECT s."agent_release_id" FROM "sessions" s
+          WHERE s."agent_release_id" IS NOT NULL AND ${codexSession("s")}`,
       });
-    }))
-  ) {
-    return result();
-  }
+    });
+  });
   for (const agentId of agentIds) {
     await attempt(() => purgeAgent(db, agentId, batchSize, totals));
   }
