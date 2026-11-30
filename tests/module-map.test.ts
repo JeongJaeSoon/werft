@@ -1576,6 +1576,24 @@ describe("module map", () => {
         "const reader = { read };",
         "await reader.read(ofSession);",
       ].join("\n"),
+      // A member taken out under another name, and a function held under
+      // another key.
+      "packages/db/src/limits/select-member-renamed.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const reader = {",
+        "  read(h: typeof ofSession) {",
+        "    return db.select({ id: h.id }).from(other);",
+        "  },",
+        "};",
+        "const run = reader.read;",
+        "await run(ofSession);",
+      ].join("\n"),
+      "packages/db/src/limits/select-key-renamed.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const read = (h: typeof ofSession) => db.select({ id: h.id }).from(other);",
+        "const reader = { run: read };",
+        "await reader.run(ofSession);",
+      ].join("\n"),
       "packages/db/src/limits/select-returned.ts": [
         'import { ofAgent, ofSession } from "../sessions/index.ts";',
         "function fields(all: boolean) {",
@@ -1913,6 +1931,8 @@ describe("module map", () => {
         "packages/db/src/limits/select-helper-aliased.ts -> sessions",
         "packages/db/src/limits/select-helper.ts -> sessions",
         "packages/db/src/limits/select-inner.ts -> sessions",
+        "packages/db/src/limits/select-key-renamed.ts -> sessions",
+        "packages/db/src/limits/select-member-renamed.ts -> sessions",
         "packages/db/src/limits/select-method-arrow.ts -> sessions",
         "packages/db/src/limits/select-method-const.ts -> sessions",
         "packages/db/src/limits/select-method-fallback.ts -> agents",

@@ -864,8 +864,8 @@ function heldTaken(
     : undefined;
 }
 
-const callsIn = new WeakMap<ts.SourceFile, Map<string, ts.CallExpression[]>>();
-const choicesIn = new WeakMap<ts.SourceFile, ts.VariableDeclaration[]>();
+/** The calls of each file by the function of it each one reaches. */
+const callsTo = new WeakMap<ts.SourceFile, Map<ts.Node, ts.CallExpression[]>>();
 
 const fallbackTokens = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.QuestionQuestionToken,
@@ -932,124 +932,30 @@ function functionsAt(
 }
 const handedCache = new WeakMap<ts.ParameterDeclaration, ts.Expression[]>();
 
-/** What the calls of this file hand a parameter of a function of it. */
+/** What the calls of this file hand a parameter of a function of it: each
+ * call is filed under every function its callee names (see functionsAt), by
+ * whatever name, condition or member it is called. */
 function handedTo(
   scope: Scope,
   parameter: ts.ParameterDeclaration,
 ): ts.Expression[] {
-  const fn = parameter.parent;
-  const index = fn.parameters.indexOf(parameter);
-  // Where the function stands, through `satisfies` and the like.
-  let up: ts.Node = fn.parent;
-  while (
-    ts.isAsExpression(up) ||
-    ts.isSatisfiesExpression(up) ||
-    ts.isParenthesizedExpression(up)
-  )
-    up = up.parent;
-  // The name a call reaches it by: a function's own, or a method's key on
-  // an object const of this file (called holder.key(…)).
-  const member = ts.isMethodDeclaration(fn)
-    ? fn
-    : ts.isPropertyAssignment(up) && unwrap(up.initializer) === fn
-      ? up
-      : undefined;
-  const object = member?.parent;
-  // The const it is declared by, through `as const` and the like.
-  let declaration: ts.Node | undefined = object?.parent;
-  while (
-    declaration &&
-    (ts.isAsExpression(declaration) ||
-      ts.isSatisfiesExpression(declaration) ||
-      ts.isParenthesizedExpression(declaration))
-  )
-    declaration = declaration.parent;
-  const holder =
-    member &&
-    object &&
-    ts.isObjectLiteralExpression(object) &&
-    declaration &&
-    ts.isVariableDeclaration(declaration) &&
-    declaration.initializer &&
-    unwrap(declaration.initializer) === object &&
-    ts.isIdentifier(declaration.name)
-      ? declaration.name
-      : undefined;
-  const name = ts.isFunctionDeclaration(fn)
-    ? fn.name
-    : ts.isVariableDeclaration(up) &&
-        up.initializer &&
-        unwrap(up.initializer) === fn &&
-        ts.isIdentifier(up.name)
-      ? up.name
-      : holder && member && ts.isIdentifier(member.name)
-        ? member.name
-        : undefined;
-  if (!name) return [];
   const known = handedCache.get(parameter);
   if (known) return known;
-  // The calls of this file by the name they call.
-  let calls = callsIn.get(scope.source);
+  let calls = callsTo.get(scope.source);
   if (!calls) {
-    const found = new Map<string, ts.CallExpression[]>();
+    const found = new Map<ts.Node, ts.CallExpression[]>();
     const gather = (node: ts.Node) => {
-      if (ts.isCallExpression(node)) {
-        const callee = unwrap(node.expression);
-        // A call of anything else (a condition, say) is filed under "".
-        const called = ts.isIdentifier(callee)
-          ? callee.text
-          : ts.isPropertyAccessExpression(callee)
-            ? callee.name.text
-            : "";
-        found.set(called, [...(found.get(called) ?? []), node]);
-      }
+      if (ts.isCallExpression(node))
+        for (const fn of functionsAt(scope, node.expression))
+          found.set(fn, [...(found.get(fn) ?? []), node]);
       ts.forEachChild(node, gather);
     };
     gather(scope.source);
-    callsIn.set(scope.source, found);
+    callsTo.set(scope.source, found);
     calls = found;
   }
-  // Consts of this file that name a function by another name or choose
-  // one by a condition or a default: a call by such a name reaches it too.
-  let choices = choicesIn.get(scope.source);
-  if (!choices) {
-    const found: ts.VariableDeclaration[] = [];
-    const gather = (node: ts.Node) => {
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.initializer &&
-        (ts.isIdentifier(unwrap(node.initializer)) ||
-          ts.isConditionalExpression(unwrap(node.initializer)) ||
-          (ts.isBinaryExpression(unwrap(node.initializer)) &&
-            fallbackTokens.has(
-              (unwrap(node.initializer) as ts.BinaryExpression).operatorToken
-                .kind,
-            )))
-      )
-        found.push(node);
-      ts.forEachChild(node, gather);
-    };
-    gather(scope.source);
-    choicesIn.set(scope.source, found);
-    choices = found;
-  }
-  const names = [
-    name.text,
-    "",
-    ...choices.flatMap((choice) =>
-      ts.isIdentifier(choice.name) &&
-      choice.initializer &&
-      functionsAt(scope, choice.initializer).some((each) => each === fn)
-        ? [choice.name.text]
-        : [],
-    ),
-  ];
-  const handed = [
-    ...new Set(names.flatMap((called) => calls.get(called) ?? [])),
-  ].flatMap((call) => {
-    const callee = unwrap(call.expression);
-    if (!functionsAt(scope, callee).some((each) => each === fn)) return [];
+  const index = parameter.parent.parameters.indexOf(parameter);
+  const handed = (calls.get(parameter.parent) ?? []).flatMap((call) => {
     const argument = call.arguments[index];
     return argument ? [argument] : [];
   });
