@@ -442,7 +442,7 @@ describe("A2 fragments", () => {
           "export const labelled = condition(sql`s.kind = ${wrapLabel('a')}`);",
           "export const sequenced = condition(sql`s.version = nextval('version_seq')`);",
           "export function defaultBuilder() {",
-          '  const defaultQuery = db.select().from(sql`links`).for("update");',
+          '  const defaultQuery = db.select().from(links).for("update");',
           "  const existsOr = (query: typeof defaultQuery = defaultQuery) => sql`EXISTS ${query}`;",
           "  return condition(sql`${existsOr()}`);",
           "}",
