@@ -321,7 +321,7 @@ describe("a conversation turn's provider calls", () => {
     });
   });
 
-  test("a priced call answered by a model nothing prices counts on the account's month of tokens of unknown price; at the limit the next turn's call is refused, saying why and when it lifts", async () => {
+  test("a priced call answered by a model nothing prices is marked on the account's month, and the next turn's call is refused, saying why and when it lifts", async () => {
     // A cost limit and no token limit: the amount of such a call is none.
     await saveBudgetLimit(
       db as never,
@@ -338,7 +338,6 @@ describe("a conversation turn's provider calls", () => {
         options: {
           sessionBudget: { costUsd: 1_000, tokens: null },
           leaseTtlMs: 60_000,
-          unknownPriceTokenLimit: async () => 500,
         },
       }),
       logger: createLogger({ sinks: [logs] }),

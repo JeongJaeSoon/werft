@@ -690,7 +690,6 @@ describe("the operator's resolve of reservations of unknown end", () => {
         unmetered: false,
         pricedBy: "table",
       }),
-      unknownPriceTokenLimit: 5_000_000,
     });
     expect(granted.outcome).toBe("ok");
     await pool.query(

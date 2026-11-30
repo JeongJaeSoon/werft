@@ -155,9 +155,8 @@ export async function settleProviderExchange(
  * never take it: an open reads its sums in one statement, so it counts each
  * call as held or as settled, never as both or neither. What a report
  * settles is not held to its reserve. In particular one whose answer names
- * an unpriced model adds to the tokens of unknown price for a call opened as
- * a priced one, so calls already open can carry a session past that limit by
- * their own tokens before the next open is refused. The id
+ * an unpriced model marks the session for a call opened as a priced one:
+ * calls already open settle, and the next open is refused. The id
  * is hashed as PostgreSQL spells a uuid, so every spelling of one session
  * takes one lock.
  */

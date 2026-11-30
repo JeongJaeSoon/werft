@@ -224,7 +224,7 @@ const SESSION_LIMIT_REFUSED_MESSAGES: Record<SessionRefusedLimit, string> = {
   spend:
     "With this call's expected usage the session would pass its cost or token limit, so the model was not called",
   unknown_price_tokens:
-    "The session's tokens of unknown price reached their limit, so the model was not called",
+    "The model has no known price, or an earlier answer of this session named one, so its cost cannot be counted and the model was not called",
 };
 
 /**

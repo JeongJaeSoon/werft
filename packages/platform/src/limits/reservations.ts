@@ -44,47 +44,38 @@ export function reservationTokens(reserve: ProviderUsage): number {
 }
 
 /**
- * What an open is judged against: the session's budget, and how many tokens
- * of unknown price it may use. The second is judged at an open alone; no
- * dispatch gate reads it.
- */
-export type ExchangeBudget = SessionBudget & { unknownPriceTokens: number };
-
-/**
  * Whether a session may open one more provider call: its stored spend with
  * every unreleased reserve added, the new one's included, is still under
  * both limits. An unmetered session's reserves cost nothing but still count
  * their tokens.
  *
- * A call on a model nothing prices has no amount, so the cost limit never
- * counts it and its tokens are held to a limit no price enters: the tokens
- * of the session's settled calls marked unknown, with every held reserve
- * for such a model, stay under `unknownPriceTokens`. A session with
- * none of either is never refused by it. An unmetered session's calls are
- * not of unknown price: its connection declared them free.
+ * A metered session never calls a model nothing prices: such a call would
+ * have no amount for the cost limit to count. It is refused when a held
+ * reserve, the new one's included, names such a model, and from the first
+ * settled call marked as of unknown price (an answer that named one) on,
+ * whatever the next call names. An unmetered session's calls are not of
+ * unknown price: its connection declared them free.
  *
- * A refusal names the limit: `spend` when the cost or token limit is
- * passed, whatever the unknown tokens are.
+ * A refusal names why: `unknown_price_tokens` (the name older rows keep)
+ * for a model of unknown price, whatever the spend is, as raising a limit
+ * would not let it through; else `spend`.
  */
 export function admitsReservations(
-  budget: ExchangeBudget,
+  budget: SessionBudget,
 ): (held: HeldSpend) => true | SessionRefusedLimit {
   return (held) => {
     let costUsd = held.costUsd;
     let providerTokens = held.providerTokens;
-    let unknownPriceTokens = held.unknownPriceTokens;
+    let unknownPrice = held.unknownPriceTokens > 0;
     for (const reserve of held.reserves) {
-      const tokens = reservationTokens(reserve);
       if (!held.unmetered) {
         const priced = priceReservation(reserve);
         costUsd += priced.costUsd;
-        if (priced.pricedBy === "unknown") unknownPriceTokens += tokens;
+        if (priced.pricedBy === "unknown") unknownPrice = true;
       }
-      providerTokens += tokens;
+      providerTokens += reservationTokens(reserve);
     }
-    if (budgetExceeded({ costUsd, providerTokens }, budget)) return "spend";
-    return unknownPriceTokens < budget.unknownPriceTokens
-      ? true
-      : "unknown_price_tokens";
+    if (unknownPrice && !held.unmetered) return "unknown_price_tokens";
+    return budgetExceeded({ costUsd, providerTokens }, budget) ? "spend" : true;
   };
 }

@@ -3753,8 +3753,8 @@ export const providerUsage = pgTable(
     // The price data that settled the call (PRICE_VERSION); null before.
     priceVersion: text("price_version"),
     // Nothing prices the model asked for or the one that answered (the row
-    // says `unknown`): the call's tokens count toward the session's limit
-    // on tokens of unknown price. False in every row from before.
+    // says `unknown`): a metered session calls no model after it. False in
+    // every row from before.
     priceUnknown: boolean("price_unknown").notNull().default(false),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()
@@ -4107,9 +4107,9 @@ export const conversationCalls = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // What priced the model the call was issued for, written when it is held,
     // and what settled it, written by the report: an older image writes
-    // neither, and one that settles leaves priced_by null. The calls marked
-    // unknown are what the limit on tokens of unknown price counts for their
-    // account (or, with none, their agent) and month.
+    // neither, and one that settles leaves priced_by null. A call marked
+    // unknown refuses every further metered call of its account (or, with
+    // none, its agent) for the month.
     reservePricedBy:
       text("reserve_priced_by").$type<Exclude<PricedBy, "fallback">>(),
     pricedBy: text("priced_by").$type<Exclude<PricedBy, "fallback">>(),

@@ -108,10 +108,11 @@ export type ConversationTurnCallRefusal =
   (typeof CONVERSATION_TURN_CALL_REFUSAL_VALUES)[number];
 
 /**
- * What refused a call's reserve: its account's limit, or the month's tokens
- * of unknown price of its account (with none, its agent's). A turn's permit
- * keeps it beside a `budget` refusal; null there is an older image's, read
- * as `budget`.
+ * What refused a call's reserve: its account's limit, or a model of unknown
+ * price (the call's own, or one that answered a call of its account, with
+ * none of its agent, that month), kept under the name older rows have. A
+ * turn's permit keeps it beside a `budget` refusal; null there is an older
+ * image's, read as `budget`.
  */
 export const CONVERSATION_CALL_REFUSED_BY_VALUES = [
   "budget",
@@ -121,8 +122,9 @@ export type ConversationCallRefusedBy =
   (typeof CONVERSATION_CALL_REFUSED_BY_VALUES)[number];
 
 /**
- * Which of a session's own limits refused a provider call's reserve: its
- * cost or token limit (`spend`), or its limit on tokens of unknown price.
+ * Why a session refused a provider call's reserve: its cost or token limit
+ * (`spend`), or a model of unknown price, the call's or an earlier answer's,
+ * kept under the name older rows have (`unknown_price_tokens`).
  */
 export const SESSION_REFUSED_LIMIT_VALUES = [
   "spend",

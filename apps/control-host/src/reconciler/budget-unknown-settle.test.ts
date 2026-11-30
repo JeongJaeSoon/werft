@@ -456,7 +456,6 @@ describe("reservations of unknown end of an ended turn", () => {
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
       expect(granted.outcome).toBe("ok");
       await pool.query(

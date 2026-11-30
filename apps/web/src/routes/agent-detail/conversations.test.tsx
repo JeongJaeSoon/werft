@@ -169,10 +169,10 @@ describe("에이전트 상세의 대화 목록", () => {
     // the turn and the refusal behind it both show.
     expect(both.textContent).toContain("시간 한도에 닿음 (서버)");
     expect(both.textContent).toContain(
-      "단가 미상 모델 사용량이 이번 달 상한에 닿아 모델을 부르지 못함",
+      "단가 미상 모델이라(또는 이번 달 이 예산의 호출에 단가 미상 모델이 답해서) 비용을 셀 수 없어 모델을 부르지 않음",
     );
     expect(unknown.textContent).toContain(
-      "단가 미상 모델 사용량이 이번 달 상한에 닿아 모델을 부르지 못함",
+      "단가 미상 모델이라(또는 이번 달 이 예산의 호출에 단가 미상 모델이 답해서) 비용을 셀 수 없어 모델을 부르지 않음",
     );
     expect(budget.textContent).toContain(
       "이번 달 예산 한도에 닿아 모델을 부르지 못함",

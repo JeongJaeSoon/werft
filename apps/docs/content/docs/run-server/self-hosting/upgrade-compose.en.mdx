@@ -122,6 +122,15 @@ An SDK upgrade release changes the runtime version the image ships. A release pi
 Steps for particular releases that the changelog points to. Follow only the sections for releases between the deployed version and the target.
 
 <a id="공개-모델-연결을-쓸-때마다-다시-판정하는-릴리스" />
+### Release that calls no model of unknown price
+
+From this release, a model of unknown price is not called on a connection that bills (any connection not declared `billing: none`) ([configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). The execution limit on tokens of unknown price (`unknown_price_session_token_limit`) is removed. There is no migration: a saved value stays but is not read.
+
+1. **Before upgrading, find the connections that made calls of unknown price.** A connection used by a session whose usage (`GET /v1/sessions/{id}/usage`) shows `unknown_price.call_count` above 0 has its calls to that model refused after the upgrade. For a self-hosted model that bills nothing, add a connection that does not track cost (`billing: none`) in [Model connections](/run-server/self-hosting/model-connections) and have the agent use it.
+2. **Upgrade all API replicas together.** An old API replica still opens calls to a model of unknown price up to the old limit, so while both run, a call a new replica refused can open on an old one.
+
+**Rolling back.** An API rolled back judges by the old limit again (the saved value if there is one, the default 5000000 if not). No data changes.
+
 ### Release that re-judges public model connections on every use
 
 **Breaking upgrade notice.** From this release, the API judges a stored public model connection again every time it is used: a session's model calls (title and achievement judgment calls included) and the control-host's model list reads. A name that resolves to one of the installation's own addresses is refused (`address_not_allowed`), and before the installation's address list is first known, and while the egress proxy does not answer, public model calls wait too (503 `installation_hosts_pending`). Migration `0410` creates the function that reads the database server's addresses. No env default changes.

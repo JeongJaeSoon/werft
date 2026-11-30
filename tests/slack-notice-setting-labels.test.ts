@@ -20,10 +20,16 @@ const quoted: Record<UserLocale, (label: string) => string> = {
   ja: (label) => `「${label}」`,
 };
 const NAMED = {
-  budgetAccountTeamAndUnknownPrice: ["limits.unknownTokens.label"],
-  sessionLimitUnknownPrice: ["limits.unknownTokens.label"],
   sessionLimitSpend: ["limits.cost.label", "limits.tokens.label"],
 } as const;
+// No setting lets a metered call through to a model of unknown price, so
+// these notices point to no limit to raise.
+const NAMES_NO_LIMIT = [
+  "unknownPriceTokens",
+  "budgetAccountUserAndUnknownPrice",
+  "budgetAccountTeamAndUnknownPrice",
+  "sessionLimitUnknownPrice",
+] as const;
 
 const ROLES: Record<UserLocale, Record<string, string>> = {
   ko: commonKo,
@@ -48,6 +54,15 @@ for (const locale of ["ko", "en", "ja"] as const) {
         if (label === undefined) throw new Error(`no label ${key}`);
         expect(text).toContain(quoted[locale](label));
       }
+    }
+  });
+
+  test(`a notice about a model of unknown price names no limit (${locale})`, () => {
+    const screen = SCREEN[locale];
+    const title = screen["limits.title"];
+    if (title === undefined) throw new Error("no screen title");
+    for (const message of NAMES_NO_LIMIT) {
+      expect(SLACK_NOTICE_MESSAGES[locale][message]).not.toContain(title);
     }
   });
 }

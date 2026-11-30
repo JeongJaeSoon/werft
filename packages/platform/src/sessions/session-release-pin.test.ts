@@ -788,7 +788,7 @@ describe("a session pinned to an agent release", () => {
     ).toEqual({
       code: "BUDGET_EXCEEDED",
       reason:
-        "The session's tokens of unknown price reached their limit, so a model call was refused",
+        "The call's model has no known price, or an earlier answer of the session named one, so a model call was refused",
       session_limit: "unknown_price_tokens",
     });
     expect(await attentionOf({ session_limit_refused: "spend" })).toEqual({
