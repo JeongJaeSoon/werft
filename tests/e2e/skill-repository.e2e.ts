@@ -129,11 +129,16 @@ async function extensionsOf(sessionId: string): Promise<Extension[] | null> {
 }
 
 let agentId: string | undefined;
+let repositoryPath: string | undefined;
 
 afterAll(async () => {
-  // The stack's agent is every later suite's: it leaves without the skill.
+  // The stack's agent is every later suite's: it leaves without the skill,
+  // and the workspace without the repository, which a rerun adds again.
   if (agentId !== undefined) {
     await web(200, "DELETE", `/v1/agents/${agentId}/skills/${SKILL}`);
+  }
+  if (repositoryPath !== undefined) {
+    await web(200, "DELETE", repositoryPath);
   }
 });
 
@@ -154,7 +159,7 @@ describe("a skill repository over public HTTP", () => {
         repository: "anthropics/skills",
         access: "public",
       });
-      const repositoryPath = `/v1/workspace/skill-repositories/${added.repository.id}`;
+      repositoryPath = `/v1/workspace/skill-repositories/${added.repository.id}`;
       const listed = added.skills.find((skill) => skill.name === SKILL);
       expect(listed).toMatchObject({ enabled: false });
       if (listed === undefined) throw new Error(`${SKILL} is not listed`);
