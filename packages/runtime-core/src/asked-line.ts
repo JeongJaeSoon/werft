@@ -301,6 +301,42 @@ const toolOf = (word: string) => {
   return TOOLS.includes(lower) ? lower : name;
 };
 
+/**
+ * The text one wide reading reads at most, as times the line's own length
+ * and a little more: a line whose quoted scripts would be read more often
+ * than this (scripts in scripts, each read from every place) is not read.
+ */
+const READ_TIMES = 16;
+const READ_MORE = 20_000;
+
+/**
+ * What one wide reading has answered so far (lines and paths, which rest on
+ * their place and the files alone), and how much more text it reads.
+ */
+type Reading = {
+  answers: Map<string, string | null>;
+  located: Map<string, Located | undefined>;
+  asked: Map<string, boolean>;
+  left: number;
+};
+let reading: Reading | undefined;
+
+/** `read` as one wide reading of `command`. */
+function readWhole(command: string, read: () => string | null): string | null {
+  const outer = reading;
+  reading = {
+    answers: new Map(),
+    located: new Map(),
+    asked: new Map(),
+    left: READ_TIMES * command.length + READ_MORE,
+  };
+  try {
+    return read();
+  } finally {
+    reading = outer;
+  }
+}
+
 /** A text longer than this, or more tries than this, is not matched but kept. */
 const ASKED_TEXT_READ = 4_000;
 const ASKED_TRIES = 32;
@@ -321,6 +357,19 @@ function namesAsked(
   words: readonly string[],
   tail = "",
   anyCase = true,
+): boolean {
+  const key = JSON.stringify([words, tail, anyCase]);
+  const known = reading?.asked.get(key);
+  if (known !== undefined) return known;
+  const asked = rulesName(words, tail, anyCase);
+  reading?.asked.set(key, asked);
+  return asked;
+}
+
+function rulesName(
+  words: readonly string[],
+  tail: string,
+  anyCase: boolean,
 ): boolean {
   const starts = PRINTERS.includes(nameOf(words[0] ?? "")) ? 1 : words.length;
   let tries = 0;
@@ -399,6 +448,14 @@ type Located = { spelled: string; real: string };
  * leads, not from where it is written.
  */
 function locate(place: Place, path: string): Located | undefined {
+  const key = `${place.root}\0${place.base}\0${path}`;
+  if (reading?.located.has(key)) return reading.located.get(key);
+  const located = locatedOnDisk(place, path);
+  reading?.located.set(key, located);
+  return located;
+}
+
+function locatedOnDisk(place: Place, path: string): Located | undefined {
   if (path.startsWith("~") || path.split("/").includes("..")) return undefined;
   const full = resolve(place.base, path);
   if (!inside(place.root, full)) return undefined;
@@ -3526,9 +3583,20 @@ function keptIn(
   nested?: "shell" | "data",
   textOnly = false,
 ): string | null {
-  const text = readingsKept(command, root, from, depth, { lexer: false });
-  if (text !== null || textOnly) return text;
-  return readingsKept(command, root, from, depth, { lexer: true, nested });
+  // The answer rests on these and the files alone, so a script read again
+  // (from another place, or in another reading of the line) is answered once.
+  const key = JSON.stringify([command, root, from, depth, nested, textOnly]);
+  if (reading?.answers.has(key)) return reading.answers.get(key) ?? null;
+  if (reading !== undefined) reading.left -= command.length;
+  let kept: string | null = "a script quoted too deep to read";
+  if (reading === undefined || reading.left >= 0) {
+    kept = readingsKept(command, root, from, depth, { lexer: false });
+    if (kept === null && !textOnly) {
+      kept = readingsKept(command, root, from, depth, { lexer: true, nested });
+    }
+  }
+  reading?.answers.set(key, kept);
+  return kept;
 }
 
 function readingsKept(
@@ -3646,7 +3714,7 @@ export function keptForPerson(command: string, at: LinePlace): string | null {
   const place = placeOf(at);
   return typeof place === "string"
     ? place
-    : keptIn(command, place.root, [place.base], 0);
+    : readWhole(command, () => keptIn(command, place.root, [place.base], 0));
 }
 
 /**
@@ -3661,10 +3729,12 @@ export function lexerKeptForPerson(
   const place = placeOf(at);
   return typeof place === "string"
     ? place
-    : readingsKept(command, place.root, [place.base], 0, {
-        lexer: true,
-        nested: undefined,
-      });
+    : readWhole(command, () =>
+        readingsKept(command, place.root, [place.base], 0, {
+          lexer: true,
+          nested: undefined,
+        }),
+      );
 }
 
 /**

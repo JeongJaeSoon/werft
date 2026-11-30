@@ -3968,6 +3968,24 @@ describe("the wide reading", () => {
       expect(performance.now() - started).toBeLessThan(4000);
     }
   });
+
+  test("scripts quoted in scripts and read from two places are read in time", () => {
+    const quoted = (script: string) => `'${script.replaceAll("'", "'\\''")}'`;
+    const nested = (before: string, script: string) =>
+      [1, 2, 3].reduce((inner) => `${before}sh -c ${quoted(inner)}`, script);
+    const both = "cd notes || cd sub; ls &>/dev/null; ";
+    for (const [line, why] of [
+      [nested(both, "ls notes; ".repeat(50)), null],
+      [nested(both, "ls notes; ".repeat(100)), "too deep"],
+      [nested("cd notes || cd sub; ", "ls notes; ".repeat(400)), "too deep"],
+    ] as const) {
+      const started = performance.now();
+      const kept = keptForPerson(line, at());
+      expect(performance.now() - started).toBeLessThan(1500);
+      if (why === null) expect(kept).toBeNull();
+      else expect(kept).toContain(why);
+    }
+  });
 });
 
 describe("the narrow reading", () => {
