@@ -327,7 +327,7 @@ test("auto: a classifier block reaches the PermissionDenied hook with its input 
     tool_input: { command: "hostname" },
     tool_use_id: "toolu_blocked",
   });
-  expect(denials[0]?.reason).not.toBe("");
+  expect(denials[0]?.reason).toMatch(/\S/);
   expect(errored.has("toolu_blocked")).toBe(true);
   // The hook's ask skipped the classifier that flags it: the call came to
   // canUseTool, a person allowed it, and it ran.

@@ -63,13 +63,16 @@ for (const [list, within, name] of [
   }
 }
 
-/** A secret read or copied by a name: `.env` exactly, and the known ones. */
+/**
+ * A secret read or copied by a name: `.env` and the known names, each exactly,
+ * so that `.env.local.example` stays a sample. A name ends the line or is
+ * followed by a blank: the engine unquotes words and reads a tab as a blank.
+ */
 const ENV_NAME = `${refused.envFile}*`;
-const ENV_REFUSED = [
-  refused.envFile,
-  ...policy.secretRead.extensionEnds.map((end) => `${refused.envFile}${end}*`),
-  ...refused.envSecretNames.map((name) => `${name}*`),
-];
+const NAME_ENDS = [" "];
+const ENV_REFUSED = [refused.envFile, ...refused.envSecretNames].flatMap(
+  (name) => [name, ...NAME_ENDS.map((end) => `${name}${end}*`)],
+);
 
 /**
  * A pattern on a secret's name: refused, except that a name that only starts
@@ -105,7 +108,7 @@ function secretReadPaths(root: string): string[] {
   ].map((name) => `${name}*`);
   return [
     refused.envFile,
-    ...refused.envSecretNames.map((name) => `${name}*`),
+    ...refused.envSecretNames,
     ...names,
     ...read.extensions.map((extension) => `*${extension}`),
   ].map((name) => `Read(/${root}/**/${name})`);

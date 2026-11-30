@@ -143,8 +143,8 @@ export type WorkspacePolicy = {
     /**
      * The one secret name part whose sample files (`.env.example`) share
      * its spelling. The rule syntax has no "but not", so only the exact name
-     * and `envSecretNames` are refused; any other name that starts with it
-     * still asks.
+     * and the exact `envSecretNames` are refused; any other name that starts
+     * with it (`.env.local.example`, `.env.testing`) still asks.
      */
     envFile: string;
     envSecretNames: string[];

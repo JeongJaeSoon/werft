@@ -82,7 +82,8 @@ describe("settings files", () => {
         [`${ws}/**/*.pem)`, "deny"], // 5
         [`${ws}/**/credentials*)`, "ask"], // 6
         ["Bash(cat .env)", "deny"], // 7
-        ["Bash(cat .env.local*)", "deny"], // 7
+        ["Bash(cat .env.local)", "deny"], // 7
+        ["Bash(cat .env.local *)", "deny"], // 7
         ["Bash(cat .env*)", "ask"], // 7, a sample file
         ["Read(//tenant/workspace/**/.env)", "deny"], // 7
         ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
@@ -107,6 +108,24 @@ describe("settings files", () => {
       expect(
         [...ask, ...deny, ...allow].filter((r) => r.includes(".env.example")),
       ).toEqual([]);
+      // Nor does a refusal cover one by a wider pattern.
+      const covers = (rule: string, text: string) =>
+        new RegExp(
+          `^${rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
+        ).test(text);
+      for (const sample of [
+        ".env.example",
+        ".env.local.example",
+        ".env.testing",
+      ]) {
+        expect(
+          deny.filter(
+            (rule) =>
+              covers(rule, `Read(//tenant/workspace/app/${sample})`) ||
+              covers(rule, `Bash(cat ${sample})`),
+          ),
+        ).toEqual([]);
+      }
     }
   });
 

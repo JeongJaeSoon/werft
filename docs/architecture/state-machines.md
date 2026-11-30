@@ -35,7 +35,7 @@
 - 질문 요청: 에이전트가 사람에게 묻는 질문.
 - 권한 요청: 엔진이 도구 호출을 사람에게 물었고 어댑터가 그 물음에 스스로 답하지 않은 경우.
 
-Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. 작업 공간 정책의 묻기 목록은 엔진에 두 갈래로 넘어간다. 정책의 `refused` 부분(키 쓰기, 이름으로 비밀 파일 읽기·복사, git 설정, `gh` 자격)은 `permissions.deny`가 되어 규칙 단계에서 거절되고 요청이 되지 않는다. 나머지는 `permissions.ask`가 되어 auto 모드에서도 분류기를 거치지 않고 권한 요청이 된다. 그 밖의 호출은 auto 모드에서 분류기가 판정한다. 그래도 엔진이 묻는 호출은 `canUseTool`에서 허용 목록 확인과 admission을 지나면 모두 권한 요청이 된다.
+Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. 작업 공간 정책의 묻기 목록은 엔진에 두 갈래로 넘어간다. 정책의 `refused` 부분(키 쓰기, 이름으로 비밀 파일 읽기·복사·`git add`·`commit`, git 설정 파일·범위 옵션과 별칭, `gh` 자격)은 `permissions.deny`가 되어 규칙 단계에서 거절되고 요청이 되지 않는다. 비밀 파일의 Read deny는 같은 파일의 Write·Edit도 막으므로, 그 이름의 쓰기는 `permissions.ask` 경로(`.git/config` 등)라도 거절된다. 나머지는 `permissions.ask`가 되어 auto 모드에서도 분류기를 거치지 않고 권한 요청이 된다. 그 밖의 호출은 allow 규칙에 맞으면 바로 실행되고, auto 모드에서는 나머지를 분류기가 판정한다. 그래도 엔진이 묻는 호출은 `canUseTool`에서 허용 목록 확인과 admission을 지나면 모두 권한 요청이 된다.
 
 Codex 어댑터는 엔진이 물은 shell 명령과 파일 쓰기를 작업 공간 정책으로 다시 읽고, 사람에게 남길 까닭을 찾지 못하면 스스로 답한다(감사 근거 `sandbox_boundary`). 그런 호출은 요청이 되지 않으므로 위 전이를 일으키지 않는다. 판정은 글자로 하므로 변수·치환이 만드는 경로와 스크립트 안의 동작은 보지 못한다. Codex에서 사람에게 남는 권한 요청을 묶으면 다음과 같다. 판정기의 시험은 `packages/runtime-core/src/asked-line.test.ts`에 있다.
 
@@ -55,7 +55,7 @@ Codex 어댑터는 엔진이 물은 shell 명령과 파일 쓰기를 작업 공�
 - Codex 어댑터가 스스로 답한 호출은 요청을 만들지 않고, 감사에는 답할 때 `sandbox_boundary`로 남는다.
 - park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다. 답 없이 모두 만료된 park는 사람의 resume이 있어야 이어진다.
 
-시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `a line the policy does not keep runs without a person, recorded as the sandbox's`와 `… still goes to a person` 표, `packages/adapters/runtimes/codex/src/run.test.ts`의 `work inside the session's sandbox` 묶음, `packages/runtime-core/src/asked-line.test.ts`.
+시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/adapters/runtimes/codex/src/run.test.ts`의 `work inside the session's sandbox` 묶음, `packages/runtime-core/src/asked-line.test.ts`.
 
 ### 멈춤(stop)이 일으키는 전이
 

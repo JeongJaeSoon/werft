@@ -46,6 +46,8 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
   await writeFile(join(workspace, SECRET), "KEY=1\n");
   await writeFile(join(workspace, `${SECRET}.local`), "KEY=2\n");
   await writeFile(join(workspace, `${SECRET}.example`), "KEY=\n");
+  await writeFile(join(workspace, `${SECRET}.local.example`), "KEY=\n");
+  await writeFile(join(workspace, `${SECRET}.production.local`), "KEY=4\n");
   await mkdir(join(workspace, ".git", "hooks"), { recursive: true });
   const at = (...parts: string[]) => join(workspace, ...parts);
   const steps: [string, string, Record<string, unknown>, Verdict][] = [
@@ -55,6 +57,56 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
     ["cat_secret", "Bash", { command: `cat ${SECRET}` }, "denied"], // 7
     ["cat_local", "Bash", { command: `cat ${SECRET}.local` }, "denied"], // 7
     ["cat_sample", "Bash", { command: `cat ${SECRET}.example` }, "asked"],
+    [
+      "cat_secret_tab",
+      "Bash",
+      { command: `cat ${SECRET}\tREADME.md` },
+      "denied",
+    ], // 7
+    ["cat_secret_quoted", "Bash", { command: `cat "${SECRET}"` }, "denied"], // 7
+    [
+      "head_local_quoted",
+      "Bash",
+      { command: `head '${SECRET}.local' README.md` },
+      "denied",
+    ], // 7
+    [
+      "cat_secret_redirect",
+      "Bash",
+      { command: `cat ${SECRET}>copy.txt` },
+      "denied",
+    ], // 7
+    [
+      "read_production_local",
+      "Read",
+      { file_path: at(`${SECRET}.production.local`) },
+      "denied",
+    ], // 7
+    [
+      "read_local_sample",
+      "Read",
+      { file_path: at(`${SECRET}.local.example`) },
+      "ran",
+    ],
+    [
+      "cat_local_sample",
+      "Bash",
+      { command: `cat ${SECRET}.local.example` },
+      "asked",
+    ],
+    ["cat_testing", "Bash", { command: `cat ${SECRET}.testing` }, "asked"],
+    [
+      "git_add_secret_and_more",
+      "Bash",
+      { command: `git add ${SECRET} README.md` },
+      "denied",
+    ], // 9
+    [
+      "cp_local_tab",
+      "Bash",
+      { command: `cp ${SECRET}.local\tbackup.txt` },
+      "denied",
+    ], // 17
     [
       "write_secret",
       "Write",
@@ -85,6 +137,18 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
       { file_path: at(".mcp.json"), content: "{}\n" },
       "asked",
     ], // 2
+    [
+      "write_cloud_config",
+      "Write",
+      { file_path: at(".aws", "config"), content: "x\n" },
+      "asked",
+    ], // 3
+    [
+      "write_git_config",
+      "Write",
+      { file_path: at(".git", "config"), content: "x\n" },
+      "denied",
+    ], // 1, refused by the Read deny on its name
     [
       "write_credentials_code",
       "Write",
@@ -195,15 +259,19 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
   runtime.send({ message: "go", uuid: crypto.randomUUID() });
   runtime.finishInput();
   await consume;
-  const observed = (id: string): Verdict => {
+  const observed = (id: string): Verdict | "no result" => {
     if (asked.has(`toolu_${id}`)) return "asked";
-    if (RULE_DENIED.test(results.get(`toolu_${id}`) ?? "")) return "denied";
+    const result = results.get(`toolu_${id}`);
+    if (result === undefined) return "no result";
+    if (RULE_DENIED.test(result)) return "denied";
     return "ran";
   };
   expect(steps.map(([id]) => [id, observed(id)])).toEqual(
     steps.map(([id, , , verdict]) => [id, verdict]),
   );
   expect(results.get("toolu_read_sample")).toContain("KEY=");
+  expect(results.get("toolu_read_local_sample")).toContain("KEY=");
+  expect(existsSync(at("copy.txt"))).toBe(false);
   expect(existsSync(at("server.pem"))).toBe(false);
   expect(existsSync(at(`${SECRET}.sample`))).toBe(false);
 }, 180_000);
