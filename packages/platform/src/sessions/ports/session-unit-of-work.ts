@@ -3,11 +3,10 @@ import type {
   AuthorizationSubject,
   BudgetOwnerKind,
   ConversationId,
-  ConversationTopicId,
+  ConversationTurnId,
   CountSessionsQuery,
   CountSessionsResponse,
   CreateSessionResponse,
-  EngagementKind,
   EnvRefusal,
   GitHubPolicySource,
   InputOrigin,
@@ -20,13 +19,11 @@ import type {
   SessionExtension,
   SessionRefusedLimit,
   SessionSummary,
-  SlackMessageRef,
   SpecSource,
   SseEvent,
   SurfaceKind,
   TaskClosing,
   TaskInterpretation,
-  ThreadReplyRule,
   TurnDetail,
   TurnSummary,
 } from "@werft-ai/contracts";
@@ -34,7 +31,6 @@ import type {
   CallerLimitDimension,
   Principal,
 } from "../../access-control/index.ts";
-import type { StoredSourceSet } from "../../conversations/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 import type { SessionTitleSource } from "./session-title-store.ts";
 
@@ -61,66 +57,24 @@ export function inputLimitsOf(source: InputLimitsSource): InputLimits {
 export type InputLimitRefusal = { outcome: "queue_full" | "storage_exhausted" };
 
 /**
- * The topic a Slack turn's message is taken into and how the agent took it:
- * the transaction that inserts the turn takes the message as the topic's
- * next input, so the turn and its input exist together or not at all.
- */
-export type TurnInputTopic = {
-  topicId: ConversationTopicId;
-  engagement: EngagementKind;
-  /** An unmentioned reply M1 judges too, with what the current path's rule said. */
-  judgment?: { rule: ThreadReplyRule };
-  /**
-   * The other posts of a bound thread's replies taken together as this one
-   * turn, oldest first: each its topic's input beside the turn's own, under
-   * its own poster.
-   */
-  carried?: CarriedPost[];
-  /**
-   * The inbox row of the turn's own post when another event's claim made
-   * the turn: it ends with the turn, as a carried post's does.
-   */
-  ownInboundEventId?: string;
-};
-
-/** A post a batched turn takes beside its own. */
-export type CarriedPost = {
-  ts: string;
-  /**
-   * `user`: a request, by a person the session lets submit; `slack_user`
-   * (the Slack user id): context, read but not asked of.
-   */
-  requester: { kind: "user" | "slack_user"; id: string };
-  /** Its inbox row, ended with the turn; null for the claim's own row. */
-  inboundEventId: string | null;
-};
-
-/**
  * A task session's server part (v1-b/E3), written with the session: the
  * requester's message (its input is the one turn 1 takes), the agent's
- * reading of it, the closing rules in force, and turn 1's sources as the
- * conversation turn that decided it holds them (decision 37). Refused,
- * with no session, when the conversation or the agent already has its most
- * open tasks.
+ * reading of it and the closing rules in force. What turn 1 carries of what
+ * was read before it comes with the input's origin. Refused, with no
+ * session, when the conversation or the agent already has its most open
+ * tasks.
  */
 export type AcceptSessionTask = {
   requestText: string;
   interpretation: TaskInterpretation;
   closing: TaskClosing;
-  /**
-   * What the conversation turn read; null, nothing. Left out when the
-   * input's `origin` brings it; left out of both, turn 1's sources are its
-   * own message's, as a session's that opens no task.
-   */
-  sources?: StoredSourceSet | null;
   openLimits: { conversation: number; agent: number };
 };
 
 /**
- * Where an input came from, given in place of the Slack fields beside it,
- * never with them. `intake` is what the surface's part in the acceptance
- * takes of it; the acceptance hands it to that part and does not keep the
- * object itself.
+ * Where an input came from. `intake` is what the surface's part in the
+ * acceptance takes of it; the acceptance hands it to that part and does not
+ * keep the object itself.
  */
 export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 
@@ -133,10 +87,6 @@ export type AcceptSessionInput = {
   // The surface the creating request came from, kept as the session's
   // channel; left out, the session records none.
   channel?: SurfaceKind;
-  // The Slack message the first input came from, kept on turn 1.
-  slackMessage?: SlackMessageRef;
-  // Set with slackMessage alone.
-  slackInput?: TurnInputTopic;
   // The request span's traceparent for turn 1; see AppendMessageInput.
   traceContext?: string;
   // As given, or derived from the message; null when neither has text.
@@ -187,11 +137,12 @@ export type AcceptSessionInput = {
   // with the session. Left out or empty, the session takes none and nothing
   // about its acceptance changes.
   envNames?: readonly string[];
-  // A Slack DM's session starts seen by its creator alone (design 4.6);
+  // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
-  // The main conversation a Slack session belongs to; left out, none (a
-  // standalone session).
+  // The conversation the session belongs to, kept with it; a task's open
+  // tasks are counted per conversation. Left out, none (a standalone
+  // session).
   parentConversationId?: ConversationId;
   // A preview: the write refuses it unless the requester, a person, still
   // manages the release's agent over the locked rows.
@@ -200,7 +151,7 @@ export type AcceptSessionInput = {
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
   // Set for a task a conversation turn opens; needs parentConversationId,
-  // and its origin (or slackMessage and slackInput).
+  // and its origin.
   task?: AcceptSessionTask;
   message: string;
   limits: InputLimitsSource;
@@ -228,9 +179,9 @@ export type AcceptSessionResult =
   | { outcome: "credential_unbound"; receiptId: string }
   /** A declared name has no value for this agent; no session was created. */
   | { outcome: "variables_refused"; reason: EnvRefusal; receiptId: string }
-  /** The Slack message it came from was deleted; no session was created. */
+  /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
-  /** An admin emergency-stopped the agent in the message's channel. */
+  /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
   /** A task over the open tasks its conversation or its agent may have. */
   | { outcome: "task_limit"; scope: "conversation" | "agent" }
@@ -247,9 +198,6 @@ export type AppendMessageInput = {
   origin?: SessionInputOrigin;
   // Where the input came from; left out, the turn records none.
   channel?: SurfaceKind;
-  slackMessage?: SlackMessageRef;
-  // Set with slackMessage alone.
-  slackInput?: TurnInputTopic;
   // The request span's W3C traceparent, stored with the turn as opaque text;
   // platform never parses it.
   traceContext?: string;
@@ -257,16 +205,11 @@ export type AppendMessageInput = {
   agentPrivate?: true;
   callerSubject?: AuthorizationSubject;
   /**
-   * The sources of the conversation turn that hands this message to the
-   * session (v1-b/E4), carried into the new turn's with its own.
-   */
-  carriedSources?: StoredSourceSet | null;
-  /**
    * The conversation turn that hands this message to the session (v1-b/E4):
    * the turn is the request's key, in a scope of its own that no key a
    * caller sends for a message can name, so `idempotencyKey` is not used.
    */
-  conversationTurnId?: string;
+  conversationTurnId?: ConversationTurnId;
   /**
    * The platform queues this input as the agent's own turn after a push
    * decision: nothing about a person is judged or recorded, everything about
@@ -304,7 +247,7 @@ export type AppendMessageResult =
   // `reason` is the stored text, which may be one a newer build recorded.
   | { outcome: "checkpoint_unavailable"; reason: string }
   | { outcome: "awaiting_takeover" }
-  // An admin emergency-stopped the agent in the session's Slack channel.
+  // An admin emergency-stopped the agent where the session came from.
   | { outcome: "emergency_stopped" }
   | { outcome: "actor_inactive" }
   | { outcome: "credential_unbound"; agentId: string; receiptId: string }
@@ -312,7 +255,7 @@ export type AppendMessageResult =
   // model, which an authoritative pin refuses; nothing is recorded.
   | { outcome: "pin_required" }
   /**
-   * The turn would carry a Slack message that was deleted: the input's own,
+   * The turn would carry a source that was deleted: the input's own,
    * or one an earlier turn of the session came from. sessionStopped when
    * the session is stopped for it (source_deleted_at) and takes no input at
    * all. Nothing is recorded.

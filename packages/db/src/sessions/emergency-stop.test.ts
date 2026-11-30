@@ -17,6 +17,7 @@ import {
   type Caller,
   callerFor,
   hashConversationCallToken,
+  messageOrigin,
   SecretKey,
   type SessionCatalog,
   type WorkerGateway,
@@ -1005,12 +1006,15 @@ describe("a session that meets an emergency stop as it is made", () => {
         model: "claude-sonnet-5",
         message: "from Slack",
         limits: LIMITS,
-        slackMessage: {
+        channel: "slack",
+        origin: messageOrigin({
           team_id: "T0STOP",
           channel_id: channelId,
           ts: "300.000100",
-        },
-      } as never);
+          thread_ts: null,
+          permalink: null,
+        }),
+      });
     expect((await accept(CHANNEL)).outcome).toBe("emergency_stopped");
     expect((await accept("C0ELSE")).outcome).toBe("accepted");
   });

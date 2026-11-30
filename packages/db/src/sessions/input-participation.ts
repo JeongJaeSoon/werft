@@ -1,8 +1,5 @@
-import type {
-  AcceptSessionInput,
-  AppendMessageInput,
-  SessionInputOrigin,
-} from "@werft-ai/platform";
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { SessionInputOrigin } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
 
@@ -12,37 +9,33 @@ import type { turns } from "../schema.ts";
  */
 export type TurnSources = (typeof turns.$inferSelect)["sources"];
 
+/** What a turn keeps of the place its input came from, as its surface gave it. */
+export type TurnPlace = NonNullable<
+  (typeof turns.$inferInsert)["slackMessage"]
+>;
+
 /**
- * What the input of a new session brought from its surface, as the caller
- * handed it. The acceptance takes none of it apart: it reads each field
- * once, when it begins, and everything it does for that input is done with
- * those values. Changing the input object while its acceptance runs is
- * outside the contract.
+ * An input's origin as its surface's part read it, once, when the
+ * acceptance begins: everything the acceptance does for that input is done
+ * with these values. `part` is the surface's own; the acceptance hands it
+ * back to that part and looks into none of it.
  */
-export type StartFrom = {
-  slackMessage: AcceptSessionInput["slackMessage"];
-  slackInput: AcceptSessionInput["slackInput"];
-  /** What a task's conversation turn read. */
-  taskSources: NonNullable<AcceptSessionInput["task"]>["sources"] | undefined;
+export type OriginRead<Part = unknown> = {
+  /** Kept on the input's turn. */
+  place: TurnPlace;
+  /** Whether it carries what was read before it, into the turn's sources. */
+  carriesSources: boolean;
+  part: Part;
 };
+
+/** What the input of a new session brought from its surface: none, or its origin. */
+export type StartFrom<Part = unknown> = OriginRead<Part> | undefined;
 
 /** The same of an input to a session there is. */
-export type InputFrom = {
-  slackMessage: AppendMessageInput["slackMessage"];
-  slackInput: AppendMessageInput["slackInput"];
-  carriedSources: AppendMessageInput["carriedSources"];
-  conversationTurnId: AppendMessageInput["conversationTurnId"];
-};
-
-/**
- * An input's origin as its surface reads it, in the fields of the form the
- * origin replaces: `sources` is what the input carries of what was read
- * before it (a task's `sources`, an append's `carriedSources`).
- */
-export type OriginRead = {
-  slackMessage: NonNullable<AcceptSessionInput["slackMessage"]>;
-  slackInput: AcceptSessionInput["slackInput"];
-  sources: AppendMessageInput["carriedSources"];
+export type InputFrom<Part = unknown> = {
+  origin: OriginRead<Part> | undefined;
+  /** As `AppendMessageInput.conversationTurnId`. */
+  conversationTurnId: ConversationTurnId | undefined;
 };
 
 /**
@@ -52,7 +45,7 @@ export type OriginRead = {
  * which is where its work was when the acceptance did it itself; the order
  * of the refusals and of the locks is that order of calls.
  */
-export type SessionInputParticipation = {
+export type SessionInputParticipation<Part = unknown> = {
   /**
    * The input's origin read once, ahead of every other part, for a request
    * not answered as one sent before and whose origin passed the
@@ -60,7 +53,7 @@ export type SessionInputParticipation = {
    * cannot be read: the input is refused, and the transaction commits
    * nothing.
    */
-  readOrigin(origin: SessionInputOrigin): OriginRead | null;
+  readOrigin(origin: SessionInputOrigin): OriginRead<Part> | null;
   /**
    * A new session: what its surface refuses the input for. Called after the
    * agent's own refusals and before the input is counted against a limit.
@@ -72,23 +65,23 @@ export type SessionInputParticipation = {
     input: {
       workspaceId: string | null | undefined;
       releaseId: string | undefined;
-      from: StartFrom;
+      from: StartFrom<Part>;
     },
   ): Promise<"source_deleted" | "emergency_stopped" | null>;
   /** A new session: what its first turn is stored with. */
   startSources(
     tx: Database,
-    input: { sessionId: string; from: StartFrom },
+    input: { sessionId: string; from: StartFrom<Part> },
   ): Promise<TurnSources>;
   /**
    * An input to a session: whether what handed it on has ended otherwise
    * since. Right after a request sent again is answered.
    */
-  handedOnEnded(tx: Database, from: InputFrom): Promise<boolean>;
+  handedOnEnded(tx: Database, from: InputFrom<Part>): Promise<boolean>;
   /** The locks the surface takes before the session's row is taken. */
   lockBeforeSession(
     tx: Database,
-    input: { sessionId: string; from: InputFrom },
+    input: { sessionId: string; from: InputFrom<Part> },
   ): Promise<void>;
   /** Whether the surface holds the session stopped, with its row held. */
   sessionHeld(tx: Database, sessionId: string): Promise<boolean>;
@@ -101,7 +94,7 @@ export type SessionInputParticipation = {
     input: {
       workspaceId: string | null;
       sessionId: string;
-      from: InputFrom | null;
+      from: InputFrom<Part> | null;
     },
   ): Promise<{ deleted: true } | { deleted: false; sources: TurnSources }>;
   /**
@@ -115,13 +108,13 @@ export type SessionInputParticipation = {
       agentOf: () => Promise<string | null>;
       sessionId: string;
       sequence: number;
-      from: Pick<StartFrom, "slackMessage" | "slackInput">;
+      from: StartFrom<Part>;
     },
   ): Promise<void>;
   /** The input a task's first turn took, by its id, for the task's request. */
   taskInput(
     tx: Database,
-    input: { releaseId: string; from: StartFrom },
+    input: { releaseId: string; from: StartFrom<Part> },
   ): Promise<string | undefined>;
 };
 
@@ -138,25 +131,14 @@ export const withoutSurface: SessionInputParticipation = {
     return null;
   },
   async startRefused(_tx, { from }) {
-    if (
-      from.slackMessage !== undefined ||
-      from.slackInput !== undefined ||
-      from.taskSources !== undefined
-    ) {
-      throw new Error(NEEDS_SURFACE);
-    }
+    if (from !== undefined) throw new Error(NEEDS_SURFACE);
     return null;
   },
   async startSources() {
     return null;
   },
   async handedOnEnded(_tx, from) {
-    if (
-      from.slackMessage !== undefined ||
-      from.slackInput !== undefined ||
-      from.carriedSources !== undefined ||
-      from.conversationTurnId !== undefined
-    ) {
+    if (from.origin !== undefined || from.conversationTurnId !== undefined) {
       throw new Error(NEEDS_SURFACE);
     }
     return false;

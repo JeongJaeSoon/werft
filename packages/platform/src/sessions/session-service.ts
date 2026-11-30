@@ -8,6 +8,7 @@ import type {
   CloseSessionRequest,
   ControlAcceptedResponse,
   ConversationId,
+  ConversationTurnId,
   CountSessionsQuery,
   CountSessionsResponse,
   CreateSessionRequest,
@@ -27,7 +28,6 @@ import type {
   SessionDetail,
   SessionExtension,
   SessionRuntimeView,
-  SlackMessageRef,
   SpecSource,
   TerminateSessionRequest,
   TerminateSessionResponse,
@@ -67,7 +67,6 @@ import {
   runtimeVersionAccepted,
   type SessionCatalogView,
 } from "../catalog/index.ts";
-import type { StoredSourceSet } from "../conversations/index.ts";
 import {
   type ExtensionRefusal,
   resolveSessionExtensions,
@@ -102,7 +101,6 @@ import type {
   SessionDetailRecord,
   SessionInputOrigin,
   SessionReader,
-  TurnInputTopic,
 } from "./ports/session-unit-of-work.ts";
 import {
   agentRefsOf,
@@ -945,8 +943,6 @@ export function createSessionService(deps: {
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
         origin?: SessionInputOrigin;
-        slackMessage?: SlackMessageRef;
-        slackInput?: TurnInputTopic;
         traceContext?: string;
         task?: AcceptSessionTask;
       },
@@ -959,8 +955,7 @@ export function createSessionService(deps: {
       }
       if (
         input.task !== undefined &&
-        (input.parentConversationId === undefined ||
-          (input.slackInput === undefined && input.origin === undefined))
+        (input.parentConversationId === undefined || input.origin === undefined)
       ) {
         throw new Error("a task session needs its conversation and its input");
       }
@@ -1225,14 +1220,6 @@ export function createSessionService(deps: {
           ? {}
           : { parentConversationId: input.parentConversationId }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
-        ...(input.slackMessage === undefined
-          ? {}
-          : {
-              slackMessage: input.slackMessage,
-              ...(input.slackInput === undefined
-                ? {}
-                : { slackInput: input.slackInput }),
-            }),
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),
@@ -1314,13 +1301,9 @@ export function createSessionService(deps: {
         idempotencyKey: string;
         body: PostSessionMessageRequest;
         origin?: SessionInputOrigin;
-        slackMessage?: SlackMessageRef;
-        slackInput?: TurnInputTopic;
         traceContext?: string;
-        /** A conversation turn's sources, handed on with its message (v1-b/E4). */
-        carriedSources?: StoredSourceSet | null;
         /** As `AppendMessageInput.conversationTurnId`. */
-        conversationTurnId?: string;
+        conversationTurnId?: ConversationTurnId;
       },
     ): Promise<PostSessionMessageResponse> {
       // A private agent's refusal is kept for the write: a retry of an input
@@ -1347,20 +1330,9 @@ export function createSessionService(deps: {
         callerSubject: actor.subject,
         channel: actor.subject.surface.kind,
         ...(input.origin === undefined ? {} : { origin: input.origin }),
-        ...(input.slackMessage === undefined
-          ? {}
-          : {
-              slackMessage: input.slackMessage,
-              ...(input.slackInput === undefined
-                ? {}
-                : { slackInput: input.slackInput }),
-            }),
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),
-        ...(input.carriedSources == null
-          ? {}
-          : { carriedSources: input.carriedSources }),
         ...(input.conversationTurnId === undefined
           ? {}
           : { conversationTurnId: input.conversationTurnId }),
