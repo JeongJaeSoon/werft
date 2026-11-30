@@ -60,6 +60,18 @@ SELECT (jsonb_populate_record(NULL::agents, to_jsonb(a) || jsonb_build_object(
 FROM agents a, scale_ctx c, generate_series(1, :agents) g
 WHERE c.fresh AND a.id = c.agent_id;
 
+-- An agent is made with an admin, checked at commit: each takes the
+-- template agent's.
+INSERT INTO agent_admins (workspace_id, agent_id, user_id)
+SELECT a.workspace_id, a.id, t.user_id
+FROM agents a, agent_admins t, scale_ctx c
+WHERE c.fresh AND a.slug LIKE 'scale-agent-%' AND t.agent_id = c.agent_id;
+
+INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id)
+SELECT a.workspace_id, a.id, t.team_id
+FROM agents a, agent_admin_teams t, scale_ctx c
+WHERE c.fresh AND a.slug LIKE 'scale-agent-%' AND t.agent_id = c.agent_id;
+
 -- Sessions of the template's agent release and owner; every tenth started
 -- by a seeded member, so a member's list is a slice of the whole.
 INSERT INTO sessions
