@@ -1307,10 +1307,16 @@ export function createPostgresSkillRepositoryStore(
             ...(moved
               ? {
                   moved_from: { skill_id: moved.id, path: moved.path },
-                  detached: detached.map((one) => ({
-                    agent_id: one.agentId,
-                    mode: one.mode,
-                  })),
+                  // By mode, as lists of ids: a reader who may not use an
+                  // agent has its id masked (RECEIPT_AGENT_REFS).
+                  detached: {
+                    required: detached
+                      .filter((one) => one.mode === "required")
+                      .map((one) => one.agentId),
+                    optional: detached
+                      .filter((one) => one.mode === "optional")
+                      .map((one) => one.agentId),
+                  },
                 }
               : {}),
           },

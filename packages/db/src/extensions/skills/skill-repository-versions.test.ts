@@ -1463,7 +1463,7 @@ describe("a skill moved to another directory of its repository", () => {
         path: "skills/pdf-moved",
         name: "pdf",
         moved_from: { skill_id: ws.skillId, path: "skills/pdf" },
-        detached: [{ agent_id: ws.agentId, mode: "required" }],
+        detached: { required: [ws.agentId], optional: [] },
       },
     });
 
