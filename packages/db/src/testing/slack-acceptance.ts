@@ -15,10 +15,14 @@ import {
   TASK_OPEN_LIMIT_PER_AGENT,
   TASK_OPEN_LIMIT_PER_CONVERSATION,
 } from "@werft-ai/contracts";
-import type {
-  AcceptSessionInput,
-  AppendMessageInput,
-  Caller,
+import {
+  type AcceptSessionInput,
+  type AppendMessageInput,
+  type Caller,
+  type MessageIntake,
+  messageOrigin,
+  type SessionInputOrigin,
+  type StoredSourceSet,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -163,9 +167,36 @@ export const slackPlaceAt = (ts: string) => ({
   ts,
 });
 
+/** The origin of an input from the message at `ts`, as the Slack handler gives it. */
+export const slackOriginAt = (
+  ts: string,
+  intake: MessageIntake = {},
+  message: Partial<SlackMessageRef> = {},
+): SessionInputOrigin =>
+  messageOrigin({ ...slackMessageAt(ts), ...message }, intake);
+
+/** What the conversation turn that opens a task from FIRST_TS read. */
+export const slackTaskSources: StoredSourceSet = {
+  direct: [slackPlaceAt(FIRST_TS)],
+  inherited: [],
+};
+
+/** The origin of a task's first input: the mention, with what its turn read. */
+export const slackTaskOrigin = (
+  stage: SlackAcceptanceStage,
+  sources: StoredSourceSet | null = slackTaskSources,
+): SessionInputOrigin =>
+  slackOriginAt(FIRST_TS, {
+    topic: { topicId: stage.topicId, engagement: "mention" },
+    sources,
+  });
+
 type Task = NonNullable<AcceptSessionInput["task"]>;
 
-/** The task a conversation turn opens from the mention at FIRST_TS. */
+/**
+ * The task a conversation turn opens from the mention at FIRST_TS; its input
+ * comes with slackTaskOrigin.
+ */
 export const slackTask = (overrides: Partial<Task> = {}): Task => ({
   requestText: "write the notes",
   interpretation: {
@@ -174,7 +205,6 @@ export const slackTask = (overrides: Partial<Task> = {}): Task => ({
     limits: { ...TASK_LIMITS_DEFAULT },
   },
   closing: TASK_CLOSING_DEFAULT,
-  sources: { direct: [slackPlaceAt(FIRST_TS)], inherited: [] },
   openLimits: {
     conversation: TASK_OPEN_LIMIT_PER_CONVERSATION,
     agent: TASK_OPEN_LIMIT_PER_AGENT,
@@ -198,8 +228,13 @@ export const slackStart = (
   agentReleaseId: stage.releaseId,
   model: TEST_MODEL,
   parentConversationId: stage.conversationId,
-  slackMessage: slackMessageAt(FIRST_TS),
-  slackInput: { topicId: stage.topicId, engagement: "mention" },
+  // A task's mention carries what the turn that opened it read.
+  origin:
+    overrides.task === undefined
+      ? slackOriginAt(FIRST_TS, {
+          topic: { topicId: stage.topicId, engagement: "mention" },
+        })
+      : slackTaskOrigin(stage),
   message: "write the notes",
   limits: ROOMY,
   ...overrides,
@@ -217,8 +252,9 @@ export const slackReply = (
   payloadHash: "append",
   callerSubject: stage.caller.subject,
   channel: "slack",
-  slackMessage: slackMessageAt(SECOND_TS),
-  slackInput: { topicId: stage.topicId, engagement: "bound" },
+  origin: slackOriginAt(SECOND_TS, {
+    topic: { topicId: stage.topicId, engagement: "bound" },
+  }),
   message: "and the summary",
   limits: ROOMY,
   ...overrides,

@@ -16,7 +16,7 @@ import {
   SECOND_TS,
   type SlackAcceptanceStage,
   slackAcceptanceStage,
-  slackMessageAt,
+  slackOriginAt,
   slackPlaceAt,
   slackReply,
   slackStart,
@@ -132,13 +132,13 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
   }
 
   const judged = (s: SlackAcceptanceStage) => ({
-    slackInput: {
-      topicId: s.topicId,
-      engagement: "bound" as const,
-      judgment: {
-        rule: { decision: "reply" as const, reason: "default_reply" as const },
+    origin: slackOriginAt(SECOND_TS, {
+      topic: {
+        topicId: s.topicId,
+        engagement: "bound",
+        judgment: { rule: { decision: "reply", reason: "default_reply" } },
       },
-    },
+    }),
   });
 
   async function session(s: SlackAcceptanceStage) {
@@ -179,11 +179,11 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
         begun(
           uow().acceptInputAtomic(
             slackStart(s, {
-              slackMessage: slackMessageAt(ts),
-              task: slackTask({
+              origin: slackOriginAt(ts, {
+                topic: { topicId: s.topicId, engagement: "mention" },
                 sources: { direct: [slackPlaceAt(ts)], inherited: [] },
-                openLimits: { conversation: 3, agent: 1 },
               }),
+              task: slackTask({ openLimits: { conversation: 3, agent: 1 } }),
             }),
           ),
         ),

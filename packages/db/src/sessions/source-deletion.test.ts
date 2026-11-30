@@ -5,6 +5,7 @@ import {
   type AdmissionState,
   type SlackMessageRef,
 } from "@werft-ai/contracts";
+import { messageOrigin } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
@@ -152,7 +153,9 @@ async function create(slack: SlackMessageRef | null): Promise<string> {
     model: TEST_MODEL,
     message: "start",
     limits: LIMITS,
-    ...(slack === null ? {} : { channel: "slack", slackMessage: slack }),
+    ...(slack === null
+      ? {}
+      : { channel: "slack", origin: messageOrigin(slack) }),
   });
   if (created.outcome !== "accepted") throw new Error(created.outcome);
   return created.response.session_id;
@@ -182,7 +185,7 @@ function append(sessionId: string, slack: SlackMessageRef | null) {
     limits: LIMITS,
     ...(slack === null
       ? { channel: "web" }
-      : { channel: "slack", slackMessage: slack }),
+      : { channel: "slack", origin: messageOrigin(slack) }),
   });
 }
 
