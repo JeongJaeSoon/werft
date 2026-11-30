@@ -161,7 +161,8 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
   umask 077
   BASE='http://localhost:3000'
   BASE="${BASE%/}"
-  [[ $BASE != http://localhost* ]] || export no_proxy=localhost NO_PROXY=localhost
+  export no_proxy="localhost,${no_proxy:-${NO_PROXY:-}}"
+  export NO_PROXY="$no_proxy"
   AGENT_ID='<agent_id>'
   VERSION_ID='<version_id>'
   JAR="$(mktemp)"
