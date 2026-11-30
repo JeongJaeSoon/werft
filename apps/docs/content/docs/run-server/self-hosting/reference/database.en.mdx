@@ -68,9 +68,9 @@ GRANT pg_read_server_files TO werft_migrate;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
 ```
 
-The other: have a DBA change the function's owner, once, to a superuser (`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). The migrate role then needs no broad right.
+The other: have a DBA change the function's owner, once, to a superuser (`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). The migrate role then needs no broad right. Migration `0410` creates the function, so change it once the migration has run. If the new API is already up, the list does not form until then, and forms at the next ask after the change.
 
-If the API connects as a role other than the function's owner, grant that role the right to execute it (`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). With the same role there is nothing to do.
+If the API connects as a role other than the function's owner, grant that role the right to execute it (`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). With the same role there is nothing to do. Grant this too once the migration has created the function. The check SQL below does not look at it, so see to it whatever the check says. Without it the list does not form (cause `database_function_refused`).
 
 `werft_migrate`, `werft_api` and `postgres` are example names. Use your installation's role names.
 
@@ -86,9 +86,9 @@ SELECT rolname, rolsuper,
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-When `rolsuper` is `t`, or `reads_server_files` and `runs_pg_read_file` are both `t`, there is nothing to do. `reads_server_files` counts only a membership whose rights are inherited (one granted `INHERIT FALSE` is `f`). Otherwise fix it in one of the two ways above, then upgrade. On PostgreSQL 16 the results (`rolsuper | reads_server_files | runs_pg_read_file`), and the error the function gets when upgraded without the fix, are:
+When `rolsuper` is `t`, or `reads_server_files` and `runs_pg_read_file` are both `t`, there is nothing to do for the migrate role. `reads_server_files` counts only a membership whose rights are inherited (one granted `INHERIT FALSE` is `f`). Otherwise fix it in one of the two ways above, then upgrade. On PostgreSQL 16 the results (`rolsuper | reads_server_files | runs_pg_read_file`), and the error the function gets when upgraded without the fix, are:
 
-- `t | t | t` (a superuser) or `f | t | t` (a role given the two lines above): nothing to do.
+- `t | t | t` (a superuser) or `f | t | t` (a role given the two lines above): nothing to do for the migrate role.
 - `f | t | f`: only `pg_read_server_files`. The function is refused with `ERROR:  permission denied for function pg_read_file`.
 - `f | f | t`: only the right to execute. The function is refused with `ERROR:  absolute path not allowed`.
 - `f | f | f`: neither. The function is refused with `ERROR:  permission denied for function pg_read_file`.

@@ -63,9 +63,9 @@ GRANT pg_read_server_files TO werft_migrate;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
 ```
 
-둘째, DBA가 한 번, 함수의 주인을 superuser로 바꾼다(`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). migrate role에는 넓은 권한을 주지 않아도 된다.
+둘째, DBA가 한 번, 함수의 주인을 superuser로 바꾼다(`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). migrate role에는 넓은 권한을 주지 않아도 된다. 함수는 migration `0410`이 만들므로 migrate가 끝난 뒤에 바꾼다. 새 API가 먼저 떴다면 그동안 목록이 서지 않고, 바꾸면 다음 물음에서 선다.
 
-API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권한을 준다(`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). 같은 role이면 할 일이 없다.
+API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권한을 준다(`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). 같은 role이면 할 일이 없다. 이 권한도 migrate가 함수를 만든 뒤에 준다. 아래 점검 SQL은 이 권한을 보지 않으므로 점검 결과와 관계없이 따로 챙긴다. 없으면 원인 `database_function_refused`로 목록이 서지 않는다.
 
 `werft_migrate`, `werft_api`, `postgres`는 예시 이름이다. 자기 설치의 role 이름으로 바꾼다.
 
@@ -81,9 +81,9 @@ SELECT rolname, rolsuper,
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-`rolsuper`가 `t`이거나 `reads_server_files`와 `runs_pg_read_file`이 둘 다 `t`이면 할 일이 없다. `reads_server_files`는 상속해 쓸 수 있는 membership만 센다(`INHERIT FALSE`로 받았으면 `f`다). 그 밖이면 위 둘 중 하나로 푼 뒤 올린다. PostgreSQL 16에서 본 결과(`rolsuper | reads_server_files | runs_pg_read_file`)와, 풀지 않고 올렸을 때 함수가 받는 오류는 다음과 같다.
+`rolsuper`가 `t`이거나 `reads_server_files`와 `runs_pg_read_file`이 둘 다 `t`이면 migrate role에는 할 일이 없다. `reads_server_files`는 상속해 쓸 수 있는 membership만 센다(`INHERIT FALSE`로 받았으면 `f`다). 그 밖이면 위 둘 중 하나로 푼 뒤 올린다. PostgreSQL 16에서 본 결과(`rolsuper | reads_server_files | runs_pg_read_file`)와, 풀지 않고 올렸을 때 함수가 받는 오류는 다음과 같다.
 
-- `t | t | t`(superuser)나 `f | t | t`(위 두 줄을 준 role): 할 일이 없다.
+- `t | t | t`(superuser)나 `f | t | t`(위 두 줄을 준 role): migrate role에는 할 일이 없다.
 - `f | t | f`: `pg_read_server_files`만 있다. 함수가 `ERROR:  permission denied for function pg_read_file`로 거절된다.
 - `f | f | t`: 실행 권한만 있다. 함수가 `ERROR:  absolute path not allowed`로 거절된다.
 - `f | f | f`: 둘 다 없다. 함수가 `ERROR:  permission denied for function pg_read_file`로 거절된다.

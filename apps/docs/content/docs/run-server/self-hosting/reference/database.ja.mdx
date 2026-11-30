@@ -68,9 +68,9 @@ GRANT pg_read_server_files TO werft_migrate;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
 ```
 
-二つ目: DBAが一度だけ、関数の所有者をsuperuserに変えます（`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`）。migrate roleに広い権限を与える必要はありません。
+二つ目: DBAが一度だけ、関数の所有者をsuperuserに変えます（`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`）。migrate roleに広い権限を与える必要はありません。関数はmigration `0410` が作るので、migrateが終わった後に変えます。新しいAPIが先に起動していれば、その間は一覧ができず、変えた後の次の問い合わせでできます。
 
-APIが関数の所有者と別のroleでDBに接続するなら、そのroleに実行権限を与えます（`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`）。同じroleならすることはありません。
+APIが関数の所有者と別のroleでDBに接続するなら、そのroleに実行権限を与えます（`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`）。同じroleならすることはありません。この権限もmigrateが関数を作った後に与えます。下の確認SQLはこの権限を見ないので、確認の結果にかかわらず別に確かめます。なければ原因 `database_function_refused` で一覧ができません。
 
 `werft_migrate`、`werft_api`、`postgres` は例の名前です。自分のインストールのrole名に置き換えてください。
 
@@ -86,9 +86,9 @@ SELECT rolname, rolsuper,
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-`rolsuper` が `t` であるか、`reads_server_files` と `runs_pg_read_file` が両方 `t` なら、することはありません。`reads_server_files` は権限を継承して使えるmembershipだけを数えます（`INHERIT FALSE` で与えたものは `f` です）。それ以外なら上の二つのどちらかで解消してから上げてください。PostgreSQL 16で見た結果（`rolsuper | reads_server_files | runs_pg_read_file`）と、解消せずに上げたときに関数が受けるエラーは次のとおりです。
+`rolsuper` が `t` であるか、`reads_server_files` と `runs_pg_read_file` が両方 `t` なら、migrate roleについてすることはありません。`reads_server_files` は権限を継承して使えるmembershipだけを数えます（`INHERIT FALSE` で与えたものは `f` です）。それ以外なら上の二つのどちらかで解消してから上げてください。PostgreSQL 16で見た結果（`rolsuper | reads_server_files | runs_pg_read_file`）と、解消せずに上げたときに関数が受けるエラーは次のとおりです。
 
-- `t | t | t`（superuser）または `f | t | t`（上の二行を与えたrole）: することはありません。
+- `t | t | t`（superuser）または `f | t | t`（上の二行を与えたrole）: migrate roleについてすることはありません。
 - `f | t | f`: `pg_read_server_files` だけがあります。関数は `ERROR:  permission denied for function pg_read_file` で拒否されます。
 - `f | f | t`: 実行権限だけがあります。関数は `ERROR:  absolute path not allowed` で拒否されます。
 - `f | f | f`: どちらもありません。関数は `ERROR:  permission denied for function pg_read_file` で拒否されます。
