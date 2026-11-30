@@ -146,7 +146,7 @@ When `cause` is `untold` (`null` in the status), the warnings before that error 
 
 **What users see.**
 
-- A model call that fails after the hold leaves an `error` event `INSTALLATION_HOSTS_PENDING` on its session (`reason_code` `installation_hosts_pending`, `cause`). It is kept apart from provider failures (`provider_unreachable`, `server_error`): with this code, look at the installation, not the provider. If the list forms within 20 seconds, no event is left.
+- A model call that fails after the hold leaves an `error` event `INSTALLATION_HOSTS_PENDING` on its session. Its `reason_code` is `installation_hosts_pending` for a public connection and `installation_hosts_unavailable` for a private one, and `cause` names the cause. The turn then also ends with the engine's `server_error` event, but no provider failure (`provider_unreachable`, `server_error`) is preceded by this event. With this event, look at the installation, not the provider. If the list forms within 20 seconds, no event is left.
 - When the title call after the first turn fails this way, the session keeps the title cut from its first message. An achievement judgment is tried again, and ends `failed` once its tries run out.
 - For a stored connection whose name resolves to one of the installation's own addresses, the model list read is 400 `address_not_allowed`, and a session's call has its grant refused, so the turn ends with `authentication_failed`. Check what that connection's endpoint name resolves to.
 

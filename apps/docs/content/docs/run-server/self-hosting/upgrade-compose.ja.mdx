@@ -146,7 +146,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 **利用者に見えるもの。**
 
-- 保留の時間を超えて失敗したモデル呼び出しは、セッションに `error` イベント `INSTALLATION_HOSTS_PENDING` を残す(`reason_code` `installation_hosts_pending`、`cause`)。provider の失敗(`provider_unreachable`、`server_error`)とは別に記録されるため、この code なら provider ではなくインストールの側を見る。20 秒以内に一覧ができればイベントは残らない。
+- 保留の時間を超えて失敗したモデル呼び出しは、セッションに `error` イベント `INSTALLATION_HOSTS_PENDING` を残す。`reason_code` は公開接続なら `installation_hosts_pending`、プライベート接続なら `installation_hosts_unavailable` で、`cause` が原因である。ターンはその後エンジンの `server_error` イベントでも終わるが、provider の失敗(`provider_unreachable`、`server_error`)の前にこのイベントが来ることはない。このイベントがあれば provider ではなくインストールの側を見る。20 秒以内に一覧ができればイベントは残らない。
 - 最初のターンの後のタイトル呼び出しがこうして失敗すると、セッションは最初のメッセージから切り出したタイトルをそのまま使う。成果判定はもう一度試み、試行を使い切ると `failed` で終わる。
 - 名前がインストール自身のアドレスに解決される保存済みの接続は、モデル一覧の読み取りが 400 `address_not_allowed` になり、セッションの呼び出しは grant が拒否されてターンが `authentication_failed` で終わる。その接続の endpoint の名前が何に解決されるかを確かめる。
 
