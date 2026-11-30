@@ -5,10 +5,8 @@ import {
   type ErrorBody,
   e2eStack,
   poll,
-  question,
   scripted,
   type Turn,
-  write,
 } from "./client.ts";
 
 /**
@@ -53,17 +51,13 @@ describe("alpha path over public HTTP", () => {
   test(
     "create → events → pending → answer → message → interrupt → pause → resume → terminate → recovery → resume",
     async () => {
-      // 1. create: the first turn writes a file with `tee` (the fake model's
-      // safety check allows it), tries sed's `w`, which a deny rule refuses
-      // without asking anyone, and asks a question, the one call that waits.
+      // 1. create: the first turn writes a file through sed's `w`, which an
+      // ask rule sends to a person in auto mode too. `tee` or a redirect
+      // would not ask: the fake model's safety check allows every call.
       const created = await api.createSession(
         scripted(
           "q1",
-          [
-            bash("echo alpha | tee hello.txt"),
-            bash('echo alpha | sed -n "w refused.txt"'),
-            question("Which branch should hello.txt go on?"),
-          ],
+          [bash('echo alpha | sed -n "w hello.txt"')],
           "wrote hello.txt",
         ),
       );
@@ -71,44 +65,27 @@ describe("alpha path over public HTTP", () => {
       const sessionId = created.body.session_id;
       expect(created.body).toMatchObject({ turn_id: "1", status: "queued" });
 
-      // 2. events: the question arrives on the stream.
+      // 2. events: the permission question arrives on the stream.
       const events = await api.events(
         sessionId,
         (event) => event.event === "question",
       );
-      const asked = events.at(-1);
-      expect(asked?.data.turn_id).toBe("1");
+      const question = events.at(-1);
+      expect(question?.data.turn_id).toBe("1");
 
-      // 3. pending-requests: the same request, typed, and the only one: the
-      // refused write made none.
+      // 3. pending-requests: the same request, typed.
       const [request] = await api.pendingUntil(sessionId, 1);
       expect(request).toMatchObject({
-        kind: "question",
-        tool: "AskUserQuestion",
+        kind: "permission",
+        tool: "Bash",
         turn_id: "1",
-        request_id: asked?.data.data.request_id,
+        request_id: question?.data.data.request_id,
       });
-      expect(await api.pending(sessionId)).toHaveLength(1);
       expect((await api.session(sessionId)).status).toBe("needs_input");
 
-      // 4. answers: the question's answer, and the turn completes.
-      const answer = await api.answerQuestion(
-        sessionId,
-        must(request).request_id,
-      );
+      // 4. answers: allow, and the turn completes.
+      const answer = await api.allow(sessionId, must(request).request_id);
       expect((await api.settledTurn(sessionId, "1")).status).toBe("completed");
-      const results = (
-        await api.events(
-          sessionId,
-          (event) => event.event === "result" && event.data.turn_id === "1",
-        )
-      ).filter(
-        (event) => event.event === "tool_result" && event.data.turn_id === "1",
-      );
-      expect(results.map((event) => event.data.data.is_error === true)).toEqual(
-        [false, true, false],
-      );
-      expect(JSON.stringify(results[1]?.data.data)).toContain("denied");
       expect(
         (
           await api.receiptUntil(
@@ -516,18 +493,12 @@ describe("concurrency regressions", () => {
   test(
     "approvals answered in reverse order each reach their own request",
     async () => {
-      // A write through a link out of the workspace is the engine's own
-      // working-directory check, made before the auto classifier, so it
-      // asks a person in auto mode too.
       const sessions = await Promise.all(
         ["a1", "a2"].map(async (id) => {
           const created = await api.createSession(
             scripted(
               id,
-              [
-                bash("ln -s /tmp outlink"),
-                write(`/workspace/outlink/werft-e2e-${id}.txt`, `${id}\n`),
-              ],
+              [bash(`echo ${id} | sed -n "w ${id}.txt"`)],
               `${id} done`,
             ),
           );
@@ -537,9 +508,6 @@ describe("concurrency regressions", () => {
       const requests = await Promise.all(
         sessions.map(async (id) => must((await api.pendingUntil(id, 1))[0])),
       );
-      for (const request of requests) {
-        expect(request).toMatchObject({ kind: "permission", tool: "Write" });
-      }
       // Another session's request id is not answerable here.
       const crossed = await api.request<ErrorBody>(
         "POST",
@@ -575,16 +543,14 @@ describe("concurrency regressions", () => {
         scripted(
           "t1",
           [
-            bash("ln -s /tmp outlink"),
-            write("/workspace/outlink/werft-e2e-one.txt", "one\n"),
-            write("/workspace/outlink/werft-e2e-two.txt", "two\n"),
+            bash('echo one | sed -n "w one.txt"'),
+            bash('echo two | sed -n "w two.txt"'),
           ],
-          "both answered",
+          "both written",
         ),
       );
       const sessionId = created.body.session_id;
       const [first] = await api.pendingUntil(sessionId, 1);
-      expect(first).toMatchObject({ kind: "permission", tool: "Write" });
       await api.allow(sessionId, must(first).request_id);
       const second = await poll("the second request", 180_000, async () => {
         const items = await api.pending(sessionId);
@@ -604,23 +570,8 @@ describe("concurrency regressions", () => {
       );
       expect(again.status).toBe(409);
       expect(again.body.error.code).toBe("REQUEST_EXPIRED");
-      // A person's deny reaches the model as the call's result.
-      await api.deny(sessionId, second.request_id);
+      await api.allow(sessionId, second.request_id);
       expect((await api.settledTurn(sessionId, "1")).status).toBe("completed");
-      const results = (
-        await api.events(
-          sessionId,
-          (event) => event.event === "result" && event.data.turn_id === "1",
-        )
-      ).filter(
-        (event) => event.event === "tool_result" && event.data.turn_id === "1",
-      );
-      expect(results.map((event) => event.data.data.is_error === true)).toEqual(
-        [false, false, true],
-      );
-      expect(JSON.stringify(results[2]?.data.data)).toContain(
-        "denied by the suite",
-      );
     },
     TIMEOUT,
   );

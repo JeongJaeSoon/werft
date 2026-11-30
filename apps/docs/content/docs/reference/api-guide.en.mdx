@@ -77,7 +77,7 @@ OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSes
 
 **Goal.** Durably accept a session and its first turn, naming the agent release and the repository.
 
-**Steps.** A session is always created from an agent release ([Create](/agents/create)). Send `agent_release_id`, `repository_id` and the first `message`, and keep the response's `session_id` and `turn_id`. This example's fake script calls a file write the workspace rules forbid (`sed`'s `w`): it is refused without asking anyone, and the turn ends with no pending request (next section). On a real Claude stack (`scripts/local.sh up`), use a release made on a real Anthropic connection, and `message` is free text. The optional `model` field picks one of the models the release's connection offers. Left out, the session runs the release card's model, and the chosen model appears in `runtime.model` of `GET /v1/sessions/{id}`.
+**Steps.** A session is always created from an agent release ([Create](/agents/create)). Send `agent_release_id`, `repository_id` and the first `message`, and keep the response's `session_id` and `turn_id`. To show a permission request in the next section, this example uses a fake script that calls a file-writing tool. On a real Claude stack (`scripts/local.sh up`), use a release made on a real Anthropic connection, and `message` is free text. The optional `model` field picks one of the models the release's connection offers. Left out, the session runs the release card's model, and the chosen model appears in `runtime.model` of `GET /v1/sessions/{id}`.
 
 
 `repository_id` is optional. When sent, it must be within the workspace ceiling and the agent's GitHub settings. A session with no starting repository starts in an empty working directory, and `repository_id` in the session read is `null`. With no repository, a push request is 409 `PUSH_SOURCE_MISSING`, and no repository CLAUDE.md is read. Leaving out `repository_id`, an agent with GitHub settings starts without a repository and attaches only the ones it needs (an older agent with no settings starts on its release's repository; see [Sessions without a repository](/sessions/without-repository)). The create body without a repository is:
@@ -87,7 +87,7 @@ OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSes
 ```
 
 ```bash
-CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Bash","input":{"command":"echo guide | sed -n \"w api-guide.txt\"","description":"write api-guide.txt"}}],"final":"api-guide.txt was not written"}' \
+CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Bash","input":{"command":"echo guide | sed -n \"w api-guide.txt\"","description":"write api-guide.txt"}}],"final":"wrote api-guide.txt"}' \
   '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')
 CREATE_KEY=$(uuidgen)
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
@@ -118,11 +118,23 @@ OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendin
 
 **Goal.** Handle the tool approvals the worker waits for and `AskUserQuestion` in the same pending-requests flow.
 
-**Steps.** Turn 1 of section 2 only calls what the workspace rules forbid, so it ends with no request, and this example shows the flow with turn 2's question. Wait until a pending request of the kind you want appears in the list, and read its `request_id`. Answer a permission request (a call the engine puts to a person) with `action` (`allow` or `deny`), and a question request with `selected_option_ids` or `free_text` for each `question_id`. The response is a 202 receipt, so read the receipt and the turn again.
+**Steps.** Wait until a pending request of the kind you want appears in the list, and read its `request_id`. Answer a permission request with `action` (`allow` or `deny`), and a question request with `selected_option_ids` or `free_text` for each `question_id`. The response is a 202 receipt, so read the receipt and the turn again.
 
 ```bash
+wait_for_pending permission
+echo "$pending" | jq -e '.items[0].kind == "permission"'
+PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
+
+permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
+    '{request_id:$request_id, kind:"permission", action:"allow"}')")
+echo "$permission_answer" | jq -e '.receipt_status == "accepted"'
+echo "$permission_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/1" .status completed
-curl -sS "$API/v1/sessions/$SID/pending-requests" "${AUTH[@]}" | jq -e '.items == []'
+wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded approver
+curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
+  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
@@ -139,11 +151,8 @@ question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
 echo "$question_answer" | jq -e '.receipt_status == "accepted"'
-echo "$question_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
 wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded approver
-curl -sS "$API/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" \
-  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 ```
 
 **Expected response.** The `items` of the list carry `kind: "permission"` or `kind: "question"` and an expiry time. The `approval` of an answer response has who answered (`answered_by`: the principal and the person behind it), the surface (`surface`: `web`, `api` or `slack`), and the `decision_id` of the `session.approve` decision that allowed the answer. The same values stay on the approval row (`pending_requests`), and sending again with the same Idempotency-Key returns the same `approval`. The `reason` of a denial (`action: "deny"`) is optional; if empty, the worker tells the model about a denial without a reason. The answer is accepted with `receipt_status: "accepted"`, and when the worker consumes it the receipt becomes `succeeded` and the turn `completed`. The worker reports consuming the answer on its next poll, so the turn can become `completed` first. Do not read the receipt once; wait for `succeeded`.

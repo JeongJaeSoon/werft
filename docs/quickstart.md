@@ -7,7 +7,7 @@ not run as-is is ```sh or ```text.
 
 # Quickstart — 로컬 스택과 curl로 세션 한 바퀴
 
-저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 질문 응답 → 후속 메시지 → interrupt → pause → resume(복원) → terminate → 복구 결정 → resume.
+저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 권한 요청 응답 → 후속 메시지 → interrupt → pause → resume(복원) → terminate → 복구 결정 → resume.
 
 로컬 스택의 기본은 실제 Claude다. 옵션 없는 `scripts/local.sh up`은 실제 Messages API를 부르는 스택을 띄운다. key는 DB에 암호화해 저장하는 값뿐이다. 콘솔의 설정 > 에이전트 연결 > 모델 연결에서 `anthropic` 연결의 **API 키 설정**으로 넣거나, 셸의 `ANTHROPIC_API_KEY`를 주면 `up`이 데모 owner로 API를 불러 저장한다. key 없이 뜬 스택은 fake로 바뀌지 않고 모델 연결에 key가 없는 채로 남는다. 이 문서는 결과가 매번 같아야 하고 CI가 key 없이 돌려야 하므로 `--fake-model`로 띄운다. 그러면 migrate가 `tests/fixtures/settings/fake-model.json`을 가져오고 compose의 `fake-messages` 서비스를 Messages API로 쓴다. 모델 계정은 필요 없다. 각 워커 안에서는 **진짜 Claude Code**(Agent SDK 0.3.270에 번들된 실행 파일)가 돌고, fake는 프롬프트에 적힌 대본대로 답한다(§ [스크립트된 프롬프트](#스크립트된-프롬프트)). 실제 Claude로 같은 스택을 쓰는 방법은 [5장](#5-실제-claude로-확인하기-선택-유료)에 있다.
 
@@ -93,7 +93,7 @@ scripts/local.sh status
 - Helm 설치는 미리보기 설치만 예외다. 게시 이미지에는 두 CLI가 없으므로, 미리보기는 `deploy/kind/up.sh`가 `local` target으로 빌드한 control-host 이미지로 설치한 것이어야 한다. chart의 `preview.enabled: true`(기본 false)가 api Pod에 자기 namespace를 담은 `PREVIEW_NAMESPACE`를 넣고, `DATABASE_URL`의 host가 그 namespace의 `postgres` Service(`postgres`·`postgres.<ns>`·`postgres.<ns>.svc`·`postgres.<ns>.svc.cluster.local`)이고 그 host가 실제로 `postgres.<ns>.svc.cluster.local`과 같은 주소로 풀릴 때만 두 CLI가 돈다(Service가 없으면 짧은 이름이 Pod의 search domain을 따라 다른 host로 풀릴 수 있어서다). 하나라도 아니면 위와 같이 exit 2다. `api.extraEnv`로 `PREVIEW_NAMESPACE`를 넣으면 chart 렌더가 실패한다. 미리보기 설치에서는 `kubectl -n <ns> exec deploy/werft-api -- env DEMO_ACCOUNTS=local bun run apps/control-host/src/api/demo-accounts.ts`, 이어서 같은 방식으로 `demo-data.ts`를 부른다(`demo-data.ts`는 fake model catalog가 필요하다).
 - 사용자는 있는데 살아 있는 owner가 없는 설치도 거부한다. 그 상태의 bootstrap은 복구여서 모든 세션을 끝낸다.
 
-`--fake-model`로 띄운 스택에서는 계정 다음에 화면을 채울 데모 데이터를 공개 API로 더한다(`apps/control-host/src/api/demo-data.ts`). 데모 owner가 에이전트 셋(`release-notes`·`code-review`는 저장소 `sample-app`, `support-triage`는 저장소 없음)을 만들어 활성화하고, owner와 member가 세션 일곱 개를 연다. owner의 세션은 쉬는 중(성과물 `out/release-notes.md` 하나), 작업 중, 명령 하나가 거절된 쉬는 중, 종료가 하나씩이고, member의 세션은 질문 대기, 쉬는 중, 제목 없는 쉬는 중이다. owner의 작업 중·거절 세션은 owner에게만 공유돼 있어 member 목록에는 다섯 개, owner 목록에는 일곱 개가 보인다. 모델은 fake가 대본대로 답하므로 세션 상세의 첫 메시지에 `GATE-SPEC` 대본이 그대로 보이고, 사용량은 fake 호출이 남긴 아주 작은 값이다. 시드는 세션을 하나씩 열고 원하는 상태가 될 때까지 기다리므로 몇 분 걸린다. 상태는 시드 직후의 모습이다. 작업 중 세션은 fake가 단계마다 답을 늦게 돌려줘서 약 1시간(worker의 turn 상한) 작업 중으로 남고, 질문은 답하지 않으면 30분 뒤 만료된다. 그 뒤 화면을 다시 채우려면 `scripts/local.sh reset --fake-model`로 새로 띄운다(데이터를 모두 지운다). 에이전트는 slug로, 세션은 제목으로(제목 없는 세션은 첫 메시지로) 찾아 이미 있으면 건너뛴다. 그래서 다시 돌려도 중복이 없고 기존 데이터를 지우거나 바꾸지 않는다. 시드는 끝날 때 자기가 연 로그인 세션을 로그아웃해서, 다시 돌려도 브라우저의 데모 로그인이 밀려나지 않는다. 앞선 시드가 세션을 만든 뒤 마무리 전에 실패했으면(owner만 공유, 성과물, 종료 중 하나가 빠짐) 다시 돌릴 때 `incomplete`를 출력하고 실패한다. 쉬는 중·답변 대기·작업 중은 시드 뒤에 저절로 바뀌므로 보지 않는다. 그 세션은 고치지 않으므로 `reset`으로 다시 띄운다. 연동 계정(Slack·GitHub)과 PR은 실제 provider가 필요해 만들지 않는다. 사용하는 연결(`fake-messages`)이 fake Messages API(`http://fake-messages:4010`)를 부르지 않으면 CLI가 exit 2로 거부하고 `local.sh`는 `local.sh: demo data not added`를 출력한 뒤 `up`을 마친다. 옵션 없는 `up`(실제 Claude)이 이 경우다. `LOCAL_DEMO_DATA=0`이면 계정만 만든다.
+`--fake-model`로 띄운 스택에서는 계정 다음에 화면을 채울 데모 데이터를 공개 API로 더한다(`apps/control-host/src/api/demo-data.ts`). 데모 owner가 에이전트 셋(`release-notes`·`code-review`는 저장소 `sample-app`, `support-triage`는 저장소 없음)을 만들어 활성화하고, owner와 member가 세션 일곱 개를 연다. owner의 세션은 쉬는 중(성과물 `out/release-notes.md` 하나), 작업 중, 권한 요청 대기, 종료가 하나씩이고, member의 세션은 질문 대기, 쉬는 중, 제목 없는 쉬는 중이다. owner의 작업 중·권한 요청 세션은 owner에게만 공유돼 있어 member 목록에는 다섯 개, owner 목록에는 일곱 개가 보인다. 모델은 fake가 대본대로 답하므로 세션 상세의 첫 메시지에 `GATE-SPEC` 대본이 그대로 보이고, 사용량은 fake 호출이 남긴 아주 작은 값이다. 시드는 세션을 하나씩 열고 원하는 상태가 될 때까지 기다리므로 몇 분 걸린다. 상태는 시드 직후의 모습이다. 작업 중 세션은 fake가 단계마다 답을 늦게 돌려줘서 약 1시간(worker의 turn 상한) 작업 중으로 남고, 질문·권한 요청은 답하지 않으면 30분 뒤 만료된다. 그 뒤 화면을 다시 채우려면 `scripts/local.sh reset --fake-model`로 새로 띄운다(데이터를 모두 지운다). 에이전트는 slug로, 세션은 제목으로(제목 없는 세션은 첫 메시지로) 찾아 이미 있으면 건너뛴다. 그래서 다시 돌려도 중복이 없고 기존 데이터를 지우거나 바꾸지 않는다. 시드는 끝날 때 자기가 연 로그인 세션을 로그아웃해서, 다시 돌려도 브라우저의 데모 로그인이 밀려나지 않는다. 앞선 시드가 세션을 만든 뒤 마무리 전에 실패했으면(owner만 공유, 성과물, 종료 중 하나가 빠짐) 다시 돌릴 때 `incomplete`를 출력하고 실패한다. 쉬는 중·답변 대기·작업 중은 시드 뒤에 저절로 바뀌므로 보지 않는다. 그 세션은 고치지 않으므로 `reset`으로 다시 띄운다. 연동 계정(Slack·GitHub)과 PR은 실제 provider가 필요해 만들지 않는다. 사용하는 연결(`fake-messages`)이 fake Messages API(`http://fake-messages:4010`)를 부르지 않으면 CLI가 exit 2로 거부하고 `local.sh`는 `local.sh: demo data not added`를 출력한 뒤 `up`을 마친다. 옵션 없는 `up`(실제 Claude)이 이 경우다. `LOCAL_DEMO_DATA=0`이면 계정만 만든다.
 
 로컬 스택은 머신마다 하나로 쓴다. project 이름 `werft`, 0장의 포트, worker label `werft.installation=local`이 기본값이다. `local.sh`는 이 값을 스스로 정하지 않고 `COMPOSE_PROJECT_NAME`·`COMPOSE_FILE`·`EXECUTION_INSTALLATION_ID`를 compose가 해석한 그대로의 스택(`docker compose config`)을 따른다. `up`은 그 스택이 여는 포트를 점검하고 `docker compose port api 3000`이 알려 주는 주소의 `/readyz`를 기다린다. `down`은 떠 있는 스택의 egress proxy가 가진 installation id(컨테이너가 하나도 없으면 compose가 해석한 `EXECUTION_INSTALLATION_ID`)의 label이 붙은 worker 자원을 지운다. `up`과 `reset`은 환경 변수 `COMPOSE_FILE`의 파일들(없으면 `compose.yaml`) 위에 overlay를 얹는다. 옵션이 없으면 `infra/compose.real-model.yml`(세션 비용 상한), `--fake-model`이면 `infra/compose.fake-model.yml`이다. 이 문서의 명령(`API=http://127.0.0.1:3000`, 3장의 `installation=local` label)은 기본값 기준이다. compose의 포트는 `infra/`에 고정돼 있어서, project만 바꾼 두 번째 스택은 `up`의 포트 점검에서 멈춘다. 다른 스택 옆에서 돌려야 하면 자기 project와 임시 포트로 뜨는 `tests/e2e/run.sh`를 쓴다(4장).
 
@@ -142,7 +142,7 @@ get /v1 | jq .
 ### ① 생성
 
 ```bash
-created=$(post /v1/sessions "$(body 'GATE-SPEC {"id":"q1","steps":[{"tool":"Bash","input":{"command":"echo alpha | tee hello.txt","description":"write hello.txt"}},{"tool":"Bash","input":{"command":"echo alpha | sed -n \"w refused.txt\"","description":"write refused.txt"}},{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which branch should hello.txt go on?","header":"Branch","options":[{"label":"main","description":"the default branch"},{"label":"notes","description":"a branch of its own"}],"multiSelect":false}]}}],"final":"wrote hello.txt"}')")
+created=$(post /v1/sessions "$(body 'GATE-SPEC {"id":"q1","steps":[{"tool":"Bash","input":{"command":"echo alpha | sed -n \"w hello.txt\"","description":"write hello.txt"}}],"final":"wrote hello.txt"}')")
 echo "$created" | jq .
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
 SID=$(echo "$created" | jq -r .session_id)
@@ -156,7 +156,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ### ② 이벤트 관찰
 
-turn 1은 `echo alpha | tee hello.txt`로 파일을 쓰고, `echo alpha | sed -n "w refused.txt"`가 거절된 뒤, 모델이 질문(`AskUserQuestion`)을 하고 멈춘다. worker가 뜨고 저장소를 clone하는 데 몇 초에서 수십 초가 걸리므로, 세션이 그 상태(`needs_input`)가 될 때까지 기다린 뒤 스트림을 처음부터 읽는다.
+turn 1은 `echo alpha | sed -n "w hello.txt"`를 실행하려다 권한을 묻고 멈춘다. worker가 뜨고 저장소를 clone하는 데 몇 초에서 수십 초가 걸리므로, 세션이 그 상태(`needs_input`)가 될 때까지 기다린 뒤 스트림을 처음부터 읽는다.
 
 ```bash
 wait_for "/v1/sessions/$SID" .status needs_input
@@ -173,19 +173,15 @@ SSE 스트림이다(`id`·`event`·`data` 한 묶음씩, 15초마다 comment kee
 
 ### ③ 대기 중인 요청
 
-예시 release는 `auto` 권한 모드로 돈다. `fake-messages`는 자동 모드의 안전 검사에 언제나 허용으로 답하므로 `echo alpha | tee hello.txt`는 묻지 않고 실행된다. 작업 공간 규칙의 금지 목록에 있는 `sed`의 `w`(파일 쓰기)는 사람에게 묻지 않고 바로 거절된다. 엔진이 사람에게 권한을 묻는 호출(안전 검사가 정하지 못한 호출, 작업 공간 밖으로 나가는 쓰기 등)은 `kind: "permission"` 요청이 되지만 이 대본에는 없다. 그래서 목록에는 모델의 질문 하나만 있다.
+예시 release는 `auto` 권한 모드로 돈다. `fake-messages`는 자동 모드의 안전 검사에 언제나 허용으로 답하므로, 사람에게 권한을 묻는 것은 작업 공간 규칙의 묻기 목록에 걸린 호출뿐이다. 그래서 권한 흐름은 묻기 목록에 있는 `sed`의 `w`(파일 쓰기) 명령으로 보여 준다. `echo alpha | tee hello.txt`나 `echo alpha > hello.txt`는 묻지 않고 실행된다.
 
 ```bash
-pending=$(get "/v1/sessions/$SID/pending-requests")
-echo "$pending" | jq .
-echo "$pending" | jq -e '(.items | length) == 1 and .items[0].kind == "question"'
-REQ=$(echo "$pending" | jq -r '.items[0].request_id')
-QID=$(echo "$pending" | jq -r '.items[0].questions[0].question_id')
-OPT=$(echo "$pending" | jq -r '.items[0].questions[0].options[0].option_id')
+get "/v1/sessions/$SID/pending-requests" | jq .
+REQ=$(get "/v1/sessions/$SID/pending-requests" | jq -r '.items[0].request_id')
 ```
 
 ```text
-{ "items": [ { "request_id": "req_…", "turn_id": "1", "kind": "question", "tool": "AskUserQuestion", "questions": [ { "question_id": "q0", "prompt": "Which branch should hello.txt go on?", "options": [ { "option_id": "q0o0", "label": "main", … }, … ] } ], "expires_at": "…" } ] }
+{ "items": [ { "request_id": "req_…", "turn_id": "1", "kind": "permission", "tool": "Bash", "input": { "command": "echo alpha | sed -n \"w hello.txt\"", … }, "expires_at": "…" } ] }
 ```
 
 요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 owner가 웹 콘솔의 설정 > 워크스페이스 > 실행 한도("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 같은 화면의 turn 시간 상한을 넘길 수는 없다.
@@ -193,19 +189,14 @@ OPT=$(echo "$pending" | jq -r '.items[0].questions[0].options[0].option_id')
 ### ④ 응답
 
 ```bash
-answer=$(answer_as "/v1/sessions/$SID/answers" "$(jq -nc --arg r "$REQ" --arg q "$QID" --arg o "$OPT" \
-  '{request_id:$r, kind:"question", answers:[{question_id:$q, selected_option_ids:[$o]}]}')")
+answer=$(answer_as "/v1/sessions/$SID/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')")
 echo "$answer" | jq .
 wait_for "/v1/sessions/$SID/turns/1" .status completed
 get "/v1/sessions/$SID/turns/1" | jq -e '.status == "completed"'
 get_as "/v1/receipts/$(echo "$answer" | jq -r .receipt_id)" | jq '{operation, status}'
-curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY" \
-  >/tmp/quickstart-events.txt || true
-sed -n 's/^data: *//p' /tmp/quickstart-events.txt |
-  jq -se 'any(.[]; .turn_id == "1" and .data.is_error == true and (tojson | contains("refused.txt")))'
 ```
 
-답은 세션을 연 key(`KEY`)가 아닌 다른 key(`APPROVER_KEY`)로 보낸다. workspace key는 자기가 연 세션의 요청에 답하지 못한다(403 `self_approval`). 질문은 `answers: [{question_id, selected_option_ids}]`로 답한다. 마지막 줄은 turn 1의 `sed` 호출이 오류 결과(거절)로 끝났는지 본다. `kind: "permission"` 요청은 `{"action":"allow"}` 또는 `{"action":"deny","reason":"…"}`로 답한다(reason은 선택). 승인에도 `reason`을 실을 수 있다. 그 글은 승인한 사람의 지시로 표시되어, 승인한 도구가 실행된 뒤 모델에 전해진다. 세션의 워커가 그 글을 전하지 못하면 API는 글을 버리지 않고 `400`으로 거절한다.
+답은 세션을 연 key(`KEY`)가 아닌 다른 key(`APPROVER_KEY`)로 보낸다. workspace key는 자기가 연 세션의 요청에 답하지 못한다(403 `self_approval`). 거절은 `{"action":"deny","reason":"…"}`이다(reason은 선택). 승인에도 `reason`을 실을 수 있다. 그 글은 승인한 사람의 지시로 표시되어, 승인한 도구가 실행된 뒤 모델에 전해진다. 세션의 워커가 그 글을 전하지 못하면 API는 글을 버리지 않고 `400`으로 거절한다. `AskUserQuestion`에서 오는 `kind: "question"` 요청은 `answers: [{question_id, selected_option_ids}]`로 답한다.
 
 ### ⑤ 후속 메시지
 
@@ -293,7 +284,7 @@ wait_for "/v1/sessions/$SID/turns/6" .status completed
 get "/v1/sessions/$SID/turns/6" | jq -e '.status == "completed"'
 ```
 
-- terminate는 대기 중인 입력을 취소하고 열린 권한·질문 요청을 닫는다. 실행 중이던 turn은 `outcome_unknown`이 되고 세션은 `status: stopped`, `admission_state: recovery_required`다. 멈추라는 요청 없이 실행이 사라져(worker 종료, lease 만료) turn이 `outcome_unknown`이 된 세션은 `status: failed`다. 이미 `recovery_required`인 세션을 terminate하면 복구 결정 `close`처럼 바로 `admission_state: closed`가 된다. 도구가 이미 바깥에 한 일은 되돌리지 않는다(`external_effects_reverted: false`).
+- terminate는 대기 중인 입력을 취소하고 열린 권한 요청을 닫는다. 실행 중이던 turn은 `outcome_unknown`이 되고 세션은 `status: stopped`, `admission_state: recovery_required`다. 멈추라는 요청 없이 실행이 사라져(worker 종료, lease 만료) turn이 `outcome_unknown`이 된 세션은 `status: failed`다. 이미 `recovery_required`인 세션을 terminate하면 복구 결정 `close`처럼 바로 `admission_state: closed`가 된다. 도구가 이미 바깥에 한 일은 되돌리지 않는다(`external_effects_reverted: false`).
 - 복구 결정은 `abandon`(turn을 `cancelled`로), `confirm_completed`(checkpoint가 그 turn까지 덮을 때, `evidence_ref` 필수), `close`(세션을 끝냄, 되돌릴 수 없음), `start_fresh`(이전 engine 문맥을 모두 버리고 현재 pointer까지의 checkpoint를 retire하여 아무것도 복원하지 않는 새 Claude Code 세션에서 대기 중인 입력을 실행함), `retry_restore`(checkpoint 복원 실패의 원인을 고친 뒤 실패 횟수를 초기화하고 pointer를 유지해 다음 claim에서 같은 checkpoint를 다시 복원함) 중 하나다. 전체 절차는 [api-guide 7절](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/#7-outcome_unknownrecovery_required-복구-결정)을 본다. receipt `result.resumable`이 `true`면 resume할 수 있다.
 - idle 상태에서 terminate하면 복구 결정 없이 바로 `stopped`이고, 그대로 resume할 수 있다.
 
@@ -406,7 +397,7 @@ scripts/local.sh up --fake-model           # 실제 Claude 스택이면 옵션 �
 | 세션이 `queued`에서 움직이지 않는다 | `docker compose logs scheduler`와 worker 로그(3장 끝의 루프)를 본다. `EXECUTION_SLOT_LIMIT`(기본 10)만큼 세션이 이미 실행 중일 수도 있다 |
 | POST가 401이다 | `Authorization` 헤더가 빠졌거나, key가 다른 스택의 DB에서 발급됐다. `reset`이나 `down` 뒤라면 key도 지워졌다. 1장의 `KEY=…`와 2장의 함수를 다시 설정한다 |
 | POST가 403이다 | key에 그 scope가 없다. `--scopes`를 1장과 같게 발급한다 |
-| ④의 답이 409 `REQUEST_EXPIRED`다 | 질문이 30분 안에 답을 받지 못해 만료됐고 turn 1도 이미 끝났다. ①부터 새 세션으로 다시 하고 ②–④를 30분 안에 진행한다 |
+| ④의 allow가 409 `REQUEST_EXPIRED`다 | 권한 요청이 30분 안에 답을 받지 못해 거절로 끝났고 turn 1도 이미 끝났다. `hello.txt`가 만들어지지 않았으니 ⑧에서 `alpha`가 나오지 않는다. ①부터 새 세션으로 다시 하고 ②–④를 30분 안에 진행한다 |
 | 409 `REVISION_CONFLICT` | 그 사이 세션이 바뀌었다. `$(revision)`으로 다시 읽어 보낸다 |
 | pause가 오래 `pausing`이고 `attention.code`가 `PAUSE_BLOCKED`다 | worker가 60초 안에 drain하지 못했다. 진행 중인 turn을 interrupt하거나 기다린다 |
 | pull한 코드가 반영되지 않은 것 같다 | `scripts/local.sh up --fake-model`(실제 Claude 스택이면 옵션 없이)을 다시 실행한다. 이미지를 이 checkout에서 다시 빌드한다 |

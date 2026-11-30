@@ -384,10 +384,9 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
       server = startFakeAnthropicServer(async (request, index) => {
         if (moment === "tool" && index === 0) {
           return toolReply("Bash", {
-            // A redirect out of the workspace is the engine's own ask, so
-            // the call waits for a person (the workspace policy's lines are
-            // refused unasked).
-            command: "echo x > ../interrupted.txt",
+            // sed's `w` is on the workspace ask list, so the call waits for
+            // a person.
+            command: 'echo x | sed -n "w interrupted.txt"',
             description: "Create a file",
           });
         }
@@ -464,7 +463,7 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
         expect(summary.outcome).toBe("drained");
       }
       // The tool never ran: its permission was voided by the interrupt.
-      expect(await Bun.file(`${workspace}/../interrupted.txt`).exists()).toBe(
+      expect(await Bun.file(`${workspace}/interrupted.txt`).exists()).toBe(
         false,
       );
     },
