@@ -2165,7 +2165,7 @@ describe("WorkerHost cost and provider failures", () => {
       ]);
     });
 
-    test("leaves any other 403 failed at once: the control is asked once and holds nothing", async () => {
+    test("leaves any other 403 failed at once, holding nothing for the grace", async () => {
       const { gateway, host } = harness(refusalSteps(0), {
         timeouts: { interruptGraceMs: 5_000 },
       });

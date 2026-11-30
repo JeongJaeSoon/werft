@@ -118,7 +118,7 @@ When an admin presses "Emergency stop" on a channel row of the agent's Slack tab
 
 ## interrupt
 
-This stops only the one running turn. The worker stays and accepts the next message. The script below delays its reply by 5 minutes, so the turn stays `running` in the meantime. The delay works only with the development server's fake model; with a real model, try it on a turn given long-running work.
+This stops only the one running turn. The worker stays and accepts the next message. Once the interrupt is accepted, the server refuses the turn's model calls and its other outbound calls (package installs, repository fetches, MCP). An install or fetch the turn left running in the background can fail too; rerun it in the next turn if you need it. The turn the next message starts goes out again. The script below delays its reply by 5 minutes, so the turn stays `running` in the meantime. The delay works only with the development server's fake model; with a real model, try it on a turn given long-running work.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
