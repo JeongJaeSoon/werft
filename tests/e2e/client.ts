@@ -308,10 +308,7 @@ export const write = (path: string, content: string): Step => ({
   input: { file_path: path, content },
 });
 
-/**
- * A question the model asks: the one call that waits for a person, since a
- * permission prompt is refused before any request is made.
- */
+/** A question the model asks, which waits for a person on a question card. */
 export const question = (prompt: string): Step => ({
   tool: "AskUserQuestion",
   input: {

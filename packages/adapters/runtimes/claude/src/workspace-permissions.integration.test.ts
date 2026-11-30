@@ -15,7 +15,9 @@ import {
 import type { PermissionMode } from "./config.ts";
 import { ClaudeSdkRuntime } from "./runtime.ts";
 
-const MODEL = "claude-sonnet-4-5";
+// auto mode is on for this model; for claude-sonnet-4-5 the engine runs no
+// classifier and prompts as in default.
+const MODEL = "claude-sonnet-5";
 
 let isolated: IsolatedWorkspace | undefined;
 let server: FakeAnthropicServer | undefined;
@@ -647,13 +649,14 @@ const ORDINARY_WORK: Step[] = [
     ),
     effect: fileExists((_, w) => join(w, ".github", "workflows", "hello.yml")),
   },
-  // A push in such a line is not asked about either. What stops one is not a
-  // person: nothing here reaches GitHub, and the platform's push refuses the
-  // default branch (git-push.ts, push-executor.ts).
+  // A push in such a line is no deny rule's either: the engine prompts for
+  // it outside auto mode, and the prompt goes to a person. Nothing here
+  // reaches GitHub, and the platform's push refuses the default branch
+  // (git-push.ts, push-executor.ts).
   bash(
     "unread_with_push",
     `mkdir -p notes && cat > notes/pushed.txt <<'EOF'\npushed-marker\nEOF\ngit push origin hello-actions; cat notes/pushed.txt`,
-    false,
+    true,
     "pushed-marker",
   ),
   bash("unread_after_cd", "cd notes", false),
@@ -662,7 +665,7 @@ const ORDINARY_WORK: Step[] = [
     ...bash(
       "unread_shell_elsewhere",
       `mkdir -p sub && cat > sub/a.txt <<'EOF'\nx\nEOF`,
-      false,
+      true,
     ),
     effect: fileExists((_, w) => join(w, "notes", "sub", "a.txt")),
   },
@@ -702,7 +705,8 @@ const ORDINARY_WORK: Step[] = [
   ),
   bash(
     "unread_redirect_git",
-    `mkdir -p notes && cat > .git/hooks/pre-commit <<'EOF'\nx\nEOF`,
+    // Not `write_git_hook`'s file: this one runs in auto mode.
+    `mkdir -p notes && cat > .git/hooks/post-merge <<'EOF'\nx\nEOF`,
     true,
   ),
   bash(
@@ -758,12 +762,11 @@ const ordered = [
 ];
 
 /**
- * Calls the engine puts to a person and the adapter answers itself in the
- * default and acceptEdits modes: no ask rule names a part, nothing is written
- * to a secret, `.git` or engine-settings path, and no path leaves the
- * workspace. In auto mode the adapter answers only for a line that splits
- * with certainty into the policy's own commands, so these reach a person
- * there. Every other `asks: true` step is what the policy still keeps.
+ * Calls the engine raises a permission prompt for in the default and
+ * acceptEdits modes that no deny rule names, inside the workspace: the
+ * adapter's shell-line readers used to answer them, and they now go to a
+ * person. Every other `asks: true` step outside `ENGINE_ASKS` is what the
+ * policy keeps.
  */
 const SANDBOX_ANSWERED = new Set([
   "ask_vehicle_tee",
@@ -790,12 +793,14 @@ const SANDBOX_ANSWERED = new Set([
   "unread_network",
   "unread_unquoted_heredoc",
   "write_engine_guarded",
+  "unread_with_push",
+  "unread_shell_elsewhere",
 ]);
 
 /**
  * Calls that still reach the engine's permission stage: a path outside the
  * workspace (or through a link out of it) is the engine's own working
- * directory check, which asks, and no deny rule names it. Every other
+ * directory check, which prompts, and no deny rule names it. Every other
  * `asks: true` step outside `SANDBOX_ANSWERED` is named by the workspace
  * policy's deny rules and is refused at the rule stage in every mode, before
  * a prompt, `canUseTool` or the auto classifier.
@@ -823,20 +828,53 @@ const ENGINE_ASKS = new Set([
   "unread_redirect_git",
 ]);
 
+/**
+ * The prompts auto mode still raises. The fake's classifier allows every call
+ * it is shown, so only a check the engine makes before the classifier reaches
+ * `canUseTool`: a link out of the workspace. Every other prompt above runs.
+ */
+const AUTO_PROMPTS = new Set(["write_symlink_escape", "fs_cp_symlink_escape"]);
+
 const deniedByRule = (step: Step) =>
   step.asks && !ENGINE_ASKS.has(step.id) && !SANDBOX_ANSWERED.has(step.id);
 
+/**
+ * ran: nothing stopped it. denied: a deny rule, before any prompt. asked: it
+ * reached the host, where a card opens (a question's, or a permission's).
+ */
+type Verdict = "ran" | "denied" | "asked";
+
+const QUESTION: Step = {
+  asks: true,
+  id: "question",
+  input: () => ({
+    questions: [
+      {
+        question: "Which branch should the notes go on?",
+        header: "Branch",
+        options: [
+          { label: "main", description: "the default branch" },
+          { label: "notes", description: "a branch of its own" },
+        ],
+        multiSelect: false,
+      },
+    ],
+  }),
+  name: "AskUserQuestion",
+};
+
+const verdictOf = (step: Step, mode: PermissionMode): Verdict => {
+  if (step === QUESTION) return "asked";
+  if (!step.asks) return "ran";
+  if (deniedByRule(step)) return "denied";
+  if (mode === "auto" && !AUTO_PROMPTS.has(step.id)) return "ran";
+  return "asked";
+};
+
 const stepsFor = (mode: PermissionMode) =>
-  ordered
+  [...ordered, QUESTION]
     .filter((step) => step.onlyIn === undefined || step.onlyIn === mode)
-    .map((step) => ({
-      ...step,
-      denied: deniedByRule(step),
-      asks:
-        step.asks &&
-        !deniedByRule(step) &&
-        (mode === "auto" || !SANDBOX_ANSWERED.has(step.id)),
-    }));
+    .map((step) => ({ ...step, verdict: verdictOf(step, mode) }));
 
 /** What the engine answers for a call a deny rule refused. */
 const RULE_DENIED =
@@ -936,7 +974,7 @@ async function run(permissionMode: PermissionMode) {
         principal: { ownerScope: "owner-a" },
       },
       settingSources: [],
-      tools: ["Read", "Write", "Edit", "Bash"],
+      tools: ["Read", "Write", "Edit", "Bash", "AskUserQuestion"],
     },
     {
       onPermission: async (request) => {
@@ -957,12 +995,12 @@ async function run(permissionMode: PermissionMode) {
 
 describe("a session's own workspace", () => {
   for (const mode of ["default", "acceptEdits", "auto"] as const) {
-    test(`${mode}: work inside the workspace passes, what the policy keeps is refused unasked`, async () => {
+    test(`${mode}: work inside the workspace passes, what the policy keeps is denied, a permission prompt and a question go to a person`, async () => {
       const { asked, results, root, workspace } = await run(mode);
       const active = stepsFor(mode);
       // Not asked is not the same as ran: read what the call printed.
       for (const step of active) {
-        if (step.output !== undefined) {
+        if (step.output !== undefined && step.verdict === "ran") {
           const printed = results.get(`toolu_${step.id}`) ?? "";
           expect([step.id, printed]).toEqual([
             step.id,
@@ -974,34 +1012,30 @@ describe("a session's own workspace", () => {
           ]);
         }
       }
-      // Asked means it reached canUseTool, where a card would open; a
-      // rule-denied call never does, so no pending request is made for it.
-      const verdicts = active.map((step) => ({
-        asked: asked.has(`toolu_${step.id}`),
-        denied:
-          !asked.has(`toolu_${step.id}`) &&
-          RULE_DENIED.test(results.get(`toolu_${step.id}`) ?? ""),
-        id: step.id,
-      }));
-      expect(verdicts).toEqual(
-        active.map((step) => ({
-          asked: step.asks,
-          denied: step.denied,
-          id: step.id,
-        })),
+      const observed = (id: string): Verdict => {
+        const printed = results.get(`toolu_${id}`) ?? "";
+        if (asked.has(`toolu_${id}`)) return "asked";
+        if (RULE_DENIED.test(printed)) return "denied";
+        return "ran";
+      };
+      expect(active.map((step) => [step.id, observed(step.id)])).toEqual(
+        active.map((step) => [step.id, step.verdict]),
       );
-      expect(active.filter((step) => step.denied).length).toBeGreaterThan(100);
-      // deny is judged before allow as ask was, so a kept line that an allow
-      // rule also names went from asked to refused; none of them runs now.
       expect(
-        verdicts
-          .filter((_, i) => active[i]?.asks || active[i]?.denied)
-          .filter((v) => !v.asked && !v.denied)
-          .map((v) => v.id),
-      ).toEqual([]);
-      // A call that was asked or refused left nothing behind.
+        active.filter((step) => step.verdict === "denied").length,
+      ).toBeGreaterThan(100);
+      // No reader answers a prompt in the adapter: what the shell-line
+      // readers let through in default reaches a person too.
+      expect(
+        active.filter((step) => step.verdict === "asked").length,
+      ).toBeGreaterThan(mode === "auto" ? 2 : 40);
+      // A call that was asked (and refused by the person) or denied left
+      // nothing behind.
       for (const step of active) {
-        if ((step.asks || step.denied) && step.effect !== undefined) {
+        if (
+          (step.verdict === "asked" || step.verdict === "denied") &&
+          step.effect !== undefined
+        ) {
           expect([step.id, await step.effect(root, workspace)]).toEqual([
             step.id,
             false,
@@ -1016,6 +1050,6 @@ describe("a session's own workspace", () => {
       }).stdout.toString();
       expect(log).toContain("docs: sample");
       await writeFile(join(root, "keep"), "");
-    }, 120_000);
+    }, 180_000);
   }
 });

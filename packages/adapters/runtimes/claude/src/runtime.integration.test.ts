@@ -1599,9 +1599,10 @@ describe("the engine's API key against its own tools", () => {
         ? toolReply("Bash", { command: "sh probe.sh" }, "toolu_probe")
         : textReply("probed"),
     );
+    // auto mode's classifier (the fake's, which allows) lets `sh` run.
     const run = new ClaudeSdkRuntime({
       endpoints: ["https://api.anthropic.com"],
-      models: ["claude-sonnet-4-5"],
+      models: ["claude-sonnet-5"],
     }).start(
       {
         claudeConfigDir: home,
@@ -1610,7 +1611,8 @@ describe("the engine's API key against its own tools", () => {
         cwd: workspace,
         home,
         maxTurns: 2,
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-5",
+        permissionMode: "auto",
         profile: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",
