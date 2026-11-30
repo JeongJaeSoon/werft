@@ -6322,7 +6322,8 @@ export const conversationTurnQueue = pgTable(
     turnCiphertext: bytea("turn_ciphertext"),
     // A turn that decided a task with no effect yet, or a mention's try with
     // no decision that may be tried again, keeps its sealed input, and only
-    // that, until the effect settles or the next try takes it, or this passes.
+    // that, until the effect settles, the next try takes it or its retries are
+    // given up, or this passes.
     inputKeptUntil: timestamp("input_kept_until", { withTimezone: true }),
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
@@ -6868,9 +6869,10 @@ export const conversationEngagements = pgTable(
 // One channel's summary, shared by every agent in the channel. `version`
 // goes one up on every change: a line added, folded or reverted, or one
 // removed because its source message was deleted or edited. Version 0 is
-// the empty summary a channel starts at. A fold claims the summary and
-// releases it when done, so one runs at a time; `fold_claimed_until` lets the
-// next one in if a fold never releases it. `fold_tried_at` is when
+// the empty summary a channel starts at. A fold claims the summary until
+// `fold_claimed_until` and releases it when done; while a claim stands no
+// other fold takes it, and a fold that never releases lets the next one in
+// once that time passes. `fold_tried_at` is when
 // the last one started, spacing them out whatever became of it.
 export const channelSummaries = pgTable(
   "channel_summaries",
@@ -6997,8 +6999,8 @@ export const channelSummaryLines = pgTable(
 // server read them off the input rows, else as an earlier line of the
 // channel kept them, else with an unknown speaker. No foreign key to the
 // input: an
-// input row may go before the line does. A delete or edit mark of the
-// message removes the line.
+// input row may go before the line does. A delete mark of the message
+// removes the line, and so does an edit mark newer than the text it read.
 export const channelSummaryLineSources = pgTable(
   "channel_summary_line_sources",
   {
