@@ -35,7 +35,7 @@ export type WorkspaceMcpClient = {
 };
 
 /**
- * What discovery found, pinned at registration (decision 3): the server's
+ * What discovery found, pinned at registration: the server's
  * metadata is not followed again, so a server that later turns hostile
  * cannot move the token endpoint.
  */
@@ -91,7 +91,7 @@ export type WorkspaceMcpServerRecord = {
   hasClientSecret: boolean;
 };
 
-/** Tokens as received, already checked (decision 3). */
+/** Tokens as received, already checked. */
 export type WorkspaceMcpTokens = {
   accessToken: string;
   /** Null: the server sent none; on a refresh the old one stays. */
@@ -242,7 +242,7 @@ export interface WorkspaceMcpStore {
   /**
    * Stores the tokens only if, under the connection's lock, the flow is
    * still this one and unexpired and its starter still manages the
-   * workspace (decision 3).
+   * workspace.
    */
   completeFlow(
     input: ManagerCheck & {

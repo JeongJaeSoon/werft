@@ -61,19 +61,19 @@ const conversationColumns = (alias: string) => {
     ${c}.channel_id, ${c}.person_user_id`;
 };
 
-/** A judgment call's context, read through the assembler (G1). */
+/** A judgment call's context, read through the assembler. */
 export function createPostgresJudgmentContexts(db: Database): JudgmentContexts {
   return judgmentContexts(createPostgresContextFragmentSource(db));
 }
 
-/** What a summary fold reads, through the assembler (G1). */
+/** What a summary fold reads, through the assembler. */
 export function createPostgresSummaryFoldContexts(
   db: Database,
 ): SummaryFoldContexts {
   return summaryFoldContexts(createPostgresContextFragmentSource(db));
 }
 
-/** A topic turn's context and checks, read through the assembler (G1). */
+/** A topic turn's context and checks, read through the assembler. */
 export function createPostgresTopicTurnContexts(
   db: Database,
 ): TopicTurnContexts {

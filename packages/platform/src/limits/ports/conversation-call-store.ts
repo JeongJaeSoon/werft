@@ -60,7 +60,7 @@ export interface ConversationCallStore {
     input: ConversationMentionTurnInput,
   ): Promise<ConversationMentionTurnIssue>;
   /**
-   * The agent's unasked turn of a judgment that spoke (v1-b/U1): writes the
+   * The agent's unasked turn of a judgment that spoke: writes the
    * turn `running`, the agent its requester and root none, its sources
    * the posts whose text it holds, its permit, and the turn on the
    * judgment, together or not at all, and only while the agent's rollout is
@@ -292,7 +292,7 @@ export type ConversationMentionTurnInput = Omit<
   /** The Slack subject the mention was judged on, for a task it asks for. */
   slackSubject?: ConversationTurnSurfaceSubject | null;
   /**
-   * The mention's earlier try, tried again as this turn (v1-b/F1): the
+   * The mention's earlier try, tried again as this turn: the
    * mention's engagement moves to this turn and that one's thread status is
    * marked set back, held by this one; `duplicate` once it moved already.
    */

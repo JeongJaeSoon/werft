@@ -46,7 +46,7 @@ export function readableScopes(conversation: ConversationKey): ScopeKey[] {
 }
 
 /**
- * The context assembler (G1): the fragments a conversation may read, each
+ * The context assembler: the fragments a conversation may read, each
  * with its scope and sources. A fragment whose scope is not one the
  * conversation reads is dropped here even if the source returned it.
  * Calls no model. The order and the size cut are fitContext's.
