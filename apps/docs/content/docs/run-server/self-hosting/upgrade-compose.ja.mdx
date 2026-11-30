@@ -138,7 +138,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 | `database_function_refused` | DB サーバーのアドレスを読む関数が拒否される | 上の 2 の権限を与える |
 | `database_addresses_unreadable` | 関数が `public` schema の外にある、または DB サーバーがアドレス帯全体に応答する | [DB サーバーのアドレスを読む関数](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)を見る |
 | `component_unresolved` | `INSTALLATION_COMPONENT_HOSTS` か `INSTALLATION_REPORTING_HOSTS` の名前が解決されない | その構成要素を起動するか、なくてもよい名前の末尾に `?` を付ける |
-| `too_many_hosts` | 一覧が 256 host を超える | `EGRESS_PRIVATE_DENY_HOSTS` を減らすか、一つの egress proxy に付く worker を減らす |
+| `too_many_hosts` | 一覧が 256 host を超える | 一つの egress proxy に付く worker を減らすか、`EGRESS_PRIVATE_DENY_HOSTS` から API が自分で集める host と重なる項目だけを外す(前段の VIP や NAT アドレスのように自動で集まらない項目は外さない) |
 | `egress_proxy_silent` | egress proxy が自身のアドレスを知らせない | egress proxy を上げる |
 | `address_unreported` | ある構成要素が、どのプロセスも知らせていないアドレスで応答する | そのイメージを上げるか、DB に届かないプロセスを起動し直す |
 

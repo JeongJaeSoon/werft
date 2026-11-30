@@ -150,4 +150,36 @@ describe("the watch's beat", () => {
     expect(told).toEqual([["stuck", null, 20_000]]);
     expect(health.state()).toMatchObject({ state: "pending" });
   });
+
+  test("an ask still running is not asked over: beats only time it, and its late list is told once", async () => {
+    const { health, told, pass } = watched();
+    health.listed(null);
+    let asks = 0;
+    let answer: (list: readonly string[]) => void = () => {};
+    const ask = () => {
+      asks += 1;
+      return new Promise<void>((resolve) => {
+        answer = (list) => {
+          health.listed(list);
+          resolve();
+        };
+      });
+    };
+    const beat = installationHostsBeat(health, ask);
+    pass(5_000);
+    const first = beat();
+    for (let i = 0; i < 4; i += 1) {
+      pass(5_000);
+      await beat();
+    }
+    expect(asks).toBe(1);
+    expect(told).toEqual([["stuck", null, 20_000]]);
+    answer(["api"]);
+    await first;
+    expect(told).toEqual([
+      ["stuck", null, 20_000],
+      ["recovered", 25_000],
+    ]);
+    expect(health.state()).toEqual({ state: "known" });
+  });
 });

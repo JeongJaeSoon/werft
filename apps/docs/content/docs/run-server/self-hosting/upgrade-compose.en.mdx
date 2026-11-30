@@ -138,7 +138,7 @@ Steps for particular releases that the changelog points to. Follow only the sect
 | `database_function_refused` | The function that reads the database server's addresses is refused | Grant the rights in step 2 |
 | `database_addresses_unreadable` | The function is outside the `public` schema, or the database server answers for a whole address range | See [The function that reads the database server's addresses](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수) |
 | `component_unresolved` | A name in `INSTALLATION_COMPONENT_HOSTS` or `INSTALLATION_REPORTING_HOSTS` does not resolve | Start that component, or end a name the deployment may leave out with `?` |
-| `too_many_hosts` | The list passes 256 hosts | Fewer entries in `EGRESS_PRIVATE_DENY_HOSTS`, or fewer workers beside one egress proxy |
+| `too_many_hosts` | The list passes 256 hosts | Fewer workers beside one egress proxy, or drop only the `EGRESS_PRIVATE_DENY_HOSTS` entries the API already gathers itself (never one it does not gather, such as a front VIP or NAT address) |
 | `egress_proxy_silent` | An egress proxy does not report its own addresses | Upgrade the egress proxy |
 | `address_unreported` | A component answers with an address no process reported | Upgrade that image, or restart a process that cannot reach the database |
 

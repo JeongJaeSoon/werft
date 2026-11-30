@@ -123,7 +123,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 | `database_function_refused` | DB 서버의 주소를 읽는 함수가 거절된다 | 위 2의 권한을 준다 |
 | `database_addresses_unreadable` | 함수가 `public` schema 밖에 있거나, DB 서버가 주소 대역 전체에 답한다 | [DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)를 본다 |
 | `component_unresolved` | `INSTALLATION_COMPONENT_HOSTS`나 `INSTALLATION_REPORTING_HOSTS`의 이름이 풀리지 않는다 | 그 구성요소를 띄우거나, 없어도 되는 이름 끝에 `?`를 붙인다 |
-| `too_many_hosts` | 목록이 256 host를 넘는다 | `EGRESS_PRIVATE_DENY_HOSTS`를 줄이거나 egress proxy 하나에 붙는 worker를 줄인다 |
+| `too_many_hosts` | 목록이 256 host를 넘는다 | egress proxy 하나에 붙는 worker를 줄이거나, `EGRESS_PRIVATE_DENY_HOSTS`에서 API가 스스로 모으는 host와 겹치는 항목만 뺀다(앞단 VIP·NAT 주소처럼 스스로 모으지 않는 항목은 빼지 않는다) |
 | `egress_proxy_silent` | egress proxy가 자기 주소를 알리지 않는다 | egress proxy를 올린다 |
 | `address_unreported` | 어떤 구성요소가 어느 프로세스도 알리지 않은 주소로 답한다 | 그 이미지를 올리거나, DB에 닿지 못하는 프로세스를 다시 띄운다 |
 
