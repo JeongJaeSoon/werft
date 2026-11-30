@@ -1,7 +1,7 @@
 {
   "no checkpoint": [
     {
-      "sessionLinkId": "<id 1>",
+      "sessionLinkId": "<link: no checkpoint>",
       "sessionId": "<session: no checkpoint>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -24,7 +24,7 @@
   ],
   "a committed checkpoint": [
     {
-      "sessionLinkId": "<id 2>",
+      "sessionLinkId": "<link: a committed checkpoint>",
       "sessionId": "<session: a committed checkpoint>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -47,7 +47,7 @@
   ],
   "checkpoint retired by start_fresh, nothing ran since": [
     {
-      "sessionLinkId": "<id 3>",
+      "sessionLinkId": "<link: checkpoint retired by start_fresh, nothing ran since>",
       "sessionId": "<session: checkpoint retired by start_fresh, nothing ran since>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -70,7 +70,7 @@
   ],
   "checkpoint retired, a turn ran since": [
     {
-      "sessionLinkId": "<id 4>",
+      "sessionLinkId": "<link: checkpoint retired, a turn ran since>",
       "sessionId": "<session: checkpoint retired, a turn ran since>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -91,7 +91,7 @@
       "events": []
     },
     {
-      "sessionLinkId": "<id 4>",
+      "sessionLinkId": "<link: checkpoint retired, a turn ran since>",
       "sessionId": "<session: checkpoint retired, a turn ran since>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -114,7 +114,7 @@
   ],
   "checkpoint retired, a turn since lost its worker": [
     {
-      "sessionLinkId": "<id 5>",
+      "sessionLinkId": "<link: checkpoint retired, a turn since lost its worker>",
       "sessionId": "<session: checkpoint retired, a turn since lost its worker>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -135,7 +135,7 @@
       "events": []
     },
     {
-      "sessionLinkId": "<id 5>",
+      "sessionLinkId": "<link: checkpoint retired, a turn since lost its worker>",
       "sessionId": "<session: checkpoint retired, a turn since lost its worker>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -158,7 +158,7 @@
   ],
   "checkpoint retired, it covers a turn after the reset": [
     {
-      "sessionLinkId": "<id 6>",
+      "sessionLinkId": "<link: checkpoint retired, it covers a turn after the reset>",
       "sessionId": "<session: checkpoint retired, it covers a turn after the reset>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -181,7 +181,7 @@
   ],
   "execution revoked": [
     {
-      "sessionLinkId": "<id 7>",
+      "sessionLinkId": "<link: execution revoked>",
       "sessionId": "<session: execution revoked>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -204,7 +204,7 @@
   ],
   "source deleted": [
     {
-      "sessionLinkId": "<id 8>",
+      "sessionLinkId": "<link: source deleted>",
       "sessionId": "<session: source deleted>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -227,7 +227,7 @@
   ],
   "closed session": [
     {
-      "sessionLinkId": "<id 9>",
+      "sessionLinkId": "<link: closed session>",
       "sessionId": "<session: closed session>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -250,7 +250,7 @@
   ],
   "a failed turn": [
     {
-      "sessionLinkId": "<id 10>",
+      "sessionLinkId": "<link: a failed turn>",
       "sessionId": "<session: a failed turn>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -273,7 +273,7 @@
   ],
   "a workspace being reclaimed": [
     {
-      "sessionLinkId": "<id 11>",
+      "sessionLinkId": "<link: a workspace being reclaimed>",
       "sessionId": "<session: a workspace being reclaimed>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -296,7 +296,7 @@
   ],
   "an active session's unknown turn": [
     {
-      "sessionLinkId": "<id 12>",
+      "sessionLinkId": "<link: an active session's unknown turn>",
       "sessionId": "<session: an active session's unknown turn>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -319,7 +319,7 @@
   ],
   "a paused session's unknown turn": [
     {
-      "sessionLinkId": "<id 13>",
+      "sessionLinkId": "<link: a paused session's unknown turn>",
       "sessionId": "<session: a paused session's unknown turn>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -342,7 +342,7 @@
   ],
   "a closing session's unknown turn": [
     {
-      "sessionLinkId": "<id 14>",
+      "sessionLinkId": "<link: a closing session's unknown turn>",
       "sessionId": "<session: a closing session's unknown turn>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -365,7 +365,7 @@
   ],
   "a stopped session's unknown turn": [
     {
-      "sessionLinkId": "<id 15>",
+      "sessionLinkId": "<link: a stopped session's unknown turn>",
       "sessionId": "<session: a stopped session's unknown turn>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -388,7 +388,7 @@
   ],
   "an execution not yet confirmed": [
     {
-      "sessionLinkId": "<id 16>",
+      "sessionLinkId": "<link: an execution not yet confirmed>",
       "sessionId": "<session: an execution not yet confirmed>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -411,7 +411,7 @@
   ],
   "a pod with no execution": [
     {
-      "sessionLinkId": "<id 17>",
+      "sessionLinkId": "<link: a pod with no execution>",
       "sessionId": "<session: a pod with no execution>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -434,7 +434,7 @@
   ],
   "pins the release no longer runs": [
     {
-      "sessionLinkId": "<id 18>",
+      "sessionLinkId": "<link: pins the release no longer runs>",
       "sessionId": "<session: pins the release no longer runs>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -457,7 +457,7 @@
   ],
   "a completed turn": [
     {
-      "sessionLinkId": "<id 19>",
+      "sessionLinkId": "<link: a completed turn>",
       "sessionId": "<session: a completed turn>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -481,7 +481,7 @@
   "a cancelled turn": [],
   "an unknown turn, then a failed one": [
     {
-      "sessionLinkId": "<id 20>",
+      "sessionLinkId": "<link: an unknown turn, then a failed one>",
       "sessionId": "<session: an unknown turn, then a failed one>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -502,7 +502,7 @@
       "events": []
     },
     {
-      "sessionLinkId": "<id 20>",
+      "sessionLinkId": "<link: an unknown turn, then a failed one>",
       "sessionId": "<session: an unknown turn, then a failed one>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -525,7 +525,7 @@
   ],
   "a person's completed turn, its sources and what it said": [
     {
-      "sessionLinkId": "<id 21>",
+      "sessionLinkId": "<link: a person's completed turn, its sources and what it said>",
       "sessionId": "<session: a person's completed turn, its sources and what it said>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -576,7 +576,7 @@
   ],
   "a release that fixes its language": [
     {
-      "sessionLinkId": "<id 22>",
+      "sessionLinkId": "<link: a release that fixes its language>",
       "sessionId": "<session: a release that fixes its language>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -599,7 +599,7 @@
   ],
   "a budget refused twice": [
     {
-      "sessionLinkId": "<id 23>",
+      "sessionLinkId": "<link: a budget refused twice>",
       "sessionId": "<session: a budget refused twice>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -623,7 +623,7 @@
       "events": []
     },
     {
-      "sessionLinkId": "<id 23>",
+      "sessionLinkId": "<link: a budget refused twice>",
       "sessionId": "<session: a budget refused twice>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -649,7 +649,7 @@
   ],
   "the session's own limit": [
     {
-      "sessionLinkId": "<id 24>",
+      "sessionLinkId": "<link: the session's own limit>",
       "sessionId": "<session: the session's own limit>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -672,7 +672,7 @@
   ],
   "a later turn by another person keeps the starter's language": [
     {
-      "sessionLinkId": "<id 25>",
+      "sessionLinkId": "<link: a later turn by another person keeps the starter's language>",
       "sessionId": "<session: a later turn by another person keeps the starter's language>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
@@ -693,7 +693,7 @@
       "events": []
     },
     {
-      "sessionLinkId": "<id 25>",
+      "sessionLinkId": "<link: a later turn by another person keeps the starter's language>",
       "sessionId": "<session: a later turn by another person keeps the starter's language>",
       "workspaceId": "<workspace>",
       "agentId": "<agent>",

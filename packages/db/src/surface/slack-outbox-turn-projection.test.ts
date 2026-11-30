@@ -282,10 +282,12 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
   let client: PGlite;
   let db: Database;
   const sessionOf = new Map<string, string>();
-  // The ids every scene shares, by name: an order-of-first-sight label would
+  // The ids the fixture made, by name: an order-of-first-sight label would
   // let two of them swap columns unseen.
   const shared = new Map<string, string>([[WORKSPACE, "<workspace>"]]);
   let owed: Record<string, unknown[]>;
+  // Each row's scene and turn, in the order the store gave them.
+  let given: unknown[];
 
   beforeAll(async () => {
     client = await migratedPGlite();
@@ -308,6 +310,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
       VALUES (${installationId}::uuid, ${WORKSPACE}::uuid, 'A0A2ROWS', 'T0A2')`);
     let thread = 0;
+    let asked = 0;
     for (const [name, scene] of Object.entries(SCENES)) {
       const sessionId = randomUUID();
       sessionOf.set(name, sessionId);
@@ -383,29 +386,33 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       }
       thread += 1;
       const ts = `700.${String(thread).padStart(6, "0")}`;
+      const linkId = randomUUID();
+      shared.set(linkId, `<link: ${name}>`);
       // The thread first: a turn before the link is not its thread's.
       await db.execute(sql`
         INSERT INTO session_links (id, workspace_id, owner_id, session_id,
           installation_id, surface_binding_id, surface_ref, channel_id,
           thread_id, opened_by_ts, agent_id, release_id, created_at)
-        VALUES (gen_random_uuid(), ${WORKSPACE}::uuid, ${WORKSPACE},
+        VALUES (${linkId}::uuid, ${WORKSPACE}::uuid, ${WORKSPACE},
           ${sessionId}::uuid, ${installationId}::uuid, gen_random_uuid(),
           ${`C0A2:${ts}`}, 'C0A2', ${ts}, ${ts}, ${agentId}::uuid,
           ${`rel-${agentId}`}, now() - interval '1 hour')`);
       let sequence = 0;
       for (const turn of scene.turns) {
         sequence += 1;
+        asked += 1;
         const attemptId = turn.events ? `attempt-${sequence}` : null;
         const [row] = rowsOf<{ id: string }>(
           await db.execute(sql`
             INSERT INTO turns (session_id, sequence, message, status,
               delivery_started_at, terminal_reason, ended_at, attempt_id,
-              actor_id, sources)
+              actor_id, sources, created_at)
             VALUES (${sessionId}::uuid, ${sequence}, ${`turn ${sequence}`},
               ${turn.status}, ${turn.ran ? new Date() : null},
               ${turn.terminalReason ?? null}, now(), ${attemptId},
               ${turn.byPerson ? personId : turn.byOther ? otherId : null}::uuid,
-              ${turn.sources ? JSON.stringify(turn.sources) : null}::jsonb)
+              ${turn.sources ? JSON.stringify(turn.sources) : null}::jsonb,
+              now() + ${asked} * interval '1 millisecond')
             RETURNING id::text AS id`),
         );
         let said = 0;
@@ -445,6 +452,10 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
     for (const [name, sessionId] of sessionOf) {
       owed[name] = rows.filter((row) => row.sessionId === sessionId);
     }
+    given = rows.map((row) => [
+      [...sessionOf].find(([, id]) => id === row.sessionId)?.[0],
+      row.turnId,
+    ]);
   }, 60_000);
 
   afterAll(() => client.close());
@@ -621,6 +632,15 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       },
       "the session's own limit": { offered: [[1, false]], plan: false },
     });
+  });
+
+  test("the rows come oldest turn first, across threads and within one", () => {
+    expect(given.length).toBeGreaterThan(20);
+    expect(given).toEqual(
+      Object.entries(owed).flatMap(([name, list]) =>
+        (list as { turnId: number }[]).map((row) => [name, row.turnId]),
+      ),
+    );
   });
 
   test("the rows main owed, column by column (golden)", async () => {
