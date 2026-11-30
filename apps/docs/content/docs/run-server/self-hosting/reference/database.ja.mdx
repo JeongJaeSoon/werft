@@ -86,13 +86,13 @@ SELECT rolname, rolsuper,
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-`rolsuper` が `t` であるか、`reads_server_files` と `runs_pg_read_file` が両方 `t` なら、migrate roleについてすることはありません。`reads_server_files` は権限を継承して使えるmembershipだけを数えます（`INHERIT FALSE` で与えたものは `f` です）。それ以外なら上の二つのどちらかで解消してから上げてください。PostgreSQL 16で見た結果（`rolsuper | reads_server_files | runs_pg_read_file`）と、解消せずに上げたときに関数が受けるエラーは次のとおりです。
+`rolsuper` が `t` であるか、`reads_server_files` と `runs_pg_read_file` が両方 `t` なら、migrate roleについてすることはありません。`reads_server_files` は権限を継承して使えるmembershipだけを数えます（`INHERIT FALSE` で与えたものは `f` です）。それ以外なら上の二つのどちらかで解消してください。GRANT 二行は上げる前に、関数の所有者の変更はmigration `0410` が関数を作った後に行います。PostgreSQL 16で見た結果（`rolsuper | reads_server_files | runs_pg_read_file`）と、解消せずに上げたときに関数が受けるエラーは次のとおりです。
 
 - `t | t | t`（superuser）または `f | t | t`（上の二行を与えたrole）: migrate roleについてすることはありません。
 - `f | t | f`: `pg_read_server_files` だけがあります。関数は `ERROR:  permission denied for function pg_read_file` で拒否されます。
 - `f | f | t`: 実行権限だけがあります。関数は `ERROR:  absolute path not allowed` で拒否されます。
 - `f | f | f`: どちらもありません。関数は `ERROR:  permission denied for function pg_read_file` で拒否されます。
 
-解消せずに上げると、APIのログに原因 `database_function_refused` を書いたエラーが一行残り、運用者向けの状態（`GET /v1/installation-status` の `installation_hosts`）がその原因で `pending` のままになります。その間、公開モデル呼び出しと内部ネットワークの宛先はすべて待ってから失敗します（[アップグレード](/run-server/self-hosting/upgrade-compose#공개-모델-연결을-쓸-때마다-다시-판정하는-릴리스)）。
+解消せずに上げると、APIのログに原因 `database_function_refused` を書いたエラーが一行残り、運用者向けの状態（`GET /v1/installation-status` の `installation_hosts`）がその原因で `pending` のままになります。その間、公開モデル呼び出しはegress proxyが保留する間待ってから失敗し、内部ネットワークの宛先の登録とdiscoverは503 `installation_hosts_unavailable` ですぐに失敗します（[アップグレード](/run-server/self-hosting/upgrade-compose#공개-모델-연결을-쓸-때마다-다시-판정하는-릴리스)）。
 
 関数が拒否されるか答えを読めない間は、閉じるのは内部ネットワークのMCPサーバーとモデル接続、インストール自身のものと分かっているhost、そして下に書く公開の宛先です。新しい登録とdiscoverでは、インストール自身のものと分かっているhostとアドレスは `address_not_allowed` で、それ以外の内部ネットワークの宛先は503 `installation_hosts_unavailable` で拒否され、応答の文言が理由（関数が拒否された、またはDBサーバーのアドレスを読めなかった）を示します。登録済みの内部ネットワークのサーバーと接続には要求を送りません。control-hostが直接送る要求は到達できなかったものとして答え、セッションの私設の印が付いたgrantは発行されません。私設の印を読まない以前のegress proxyには、これまでどおり運用者のprivate一覧にあるhostだけが、そのproxyの一覧どおりに渡されます。読み取りが失敗し始めると、APIのログに警告が残ります。その間は公開の宛先も新しい登録とdiscoverが503 `installation_hosts_pending` になり、登録済みの公開MCPサーバーへcontrol-hostが送る要求とセッションのtool呼び出しも送られません。登録済みの公開モデル接続のモデル一覧の読み取りと、セッション・title・判定の呼び出しも503 `installation_hosts_pending` になります。egress proxyが最大20秒保持して尋ね直しますが、読み取りがそれより長く失敗するとモデル呼び出しは失敗します。DBサーバーがloopback以外のIPv4アドレス範囲全体に応答するよう設定されている場合（範囲単位のlocal route）は、アドレスを一つずつ数えられないため、読み取り失敗として扱います。IPv6のそのような範囲は読み取るファイルに現れません。`EGRESS_PRIVATE_DENY_HOSTS` は個々のアドレスだけを受け付け、範囲（CIDR）は受け付けないので、そのような範囲はファイアウォールやネットワークポリシーで閉じてください。この関数を作るmigrationを適用する前のDBに新しいAPIが接続している間も同じで、migrateが終われば解消します。APIは起動時に、DBサーバーのアドレスを読むかどうかとその理由をログ1行で示します。
