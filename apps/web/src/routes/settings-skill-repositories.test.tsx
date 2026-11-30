@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { environmentManager } from "@tanstack/react-query";
+import { environmentManager, onlineManager } from "@tanstack/react-query";
 import type {
   Skill,
   SkillRepositoryDetail,
@@ -1310,6 +1310,77 @@ describe("화면이 읽은 저장소 세대", () => {
     await waitFor(() => expect(reads).toBeGreaterThan(before));
     await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+  });
+
+  // A call held while offline is sent with the generation it was pressed at,
+  // even when the page has read a newer one by the time it goes.
+  const pressedThenMovedOn = async (
+    services: { queryClient: import("@tanstack/react-query").QueryClient },
+    calls: readonly Recorded[],
+    press: () => Promise<void>,
+  ) => {
+    onlineManager.setOnline(false);
+    try {
+      await press();
+      // Held, not sent.
+      expect(writes(calls)).toEqual([]);
+      const read = services.queryClient
+        .getQueryCache()
+        .findAll()
+        .find(
+          (query) =>
+            (query.state.data as SkillRepositoryDetail | undefined)?.repository
+              ?.id === REPOSITORY_ID,
+        );
+      if (!read) throw new Error("the repository was not read");
+      const data = read.state.data as SkillRepositoryDetail;
+      act(() => {
+        services.queryClient.setQueryData(read.queryKey, {
+          ...data,
+          repository: {
+            ...data.repository,
+            generation: skillRepositoryGenerationSchema.parse(4),
+          },
+        });
+      });
+      // The page renders what it read before the held call goes.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  };
+
+  test("지금 확인은 누른 때의 세대를 보낸다. 보내기 전에 화면이 새 세대를 읽어도 같다", async () => {
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail()),
+      [`POST ${ONE}/check`]: () =>
+        json(200, { ...detail(), outcome: "checked" }),
+    });
+    const user = await setupUser();
+    const button = await screen.findByRole("button", { name: "지금 확인" });
+    await pressedThenMovedOn(services, api.calls, () => user.click(button));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+  });
+
+  test("알림 확인은 누른 때의 세대를 보낸다. 보내기 전에 화면이 새 세대를 읽어도 같다", async () => {
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([noticed(1, "pdf")])),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+        json(200, {
+          ...detail([acknowledged(noticed(1, "pdf"))]),
+          receipt_id: RECEIPT_ID,
+        }),
+    });
+    const user = await setupUser();
+    const button = await screen.findByRole("button", {
+      name: "pdf 알림 확인함",
+    });
+    await pressedThenMovedOn(services, api.calls, () => user.click(button));
     await waitFor(() => expect(writes(api.calls).length).toBe(1));
     expect(sentGenerations(api.calls)).toEqual(["3"]);
   });

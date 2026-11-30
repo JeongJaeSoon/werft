@@ -673,15 +673,20 @@ function RepositoryInfo({
   // Each call carries the `last_sync` the page showed when it was made:
   // what a check it leaves running writes is newer than that.
   const check = useRepositoryWrite(
-    (_seen: string | null) =>
+    ({
+      generation,
+    }: {
+      readonly seen: string | null;
+      readonly generation: SkillRepositoryView["generation"];
+    }) =>
       unwrap(
         client.POST("/v1/workspace/skill-repositories/{id}/check", {
-          params: { path, header: sentGeneration(repository) },
+          params: { path, header: sentGeneration({ generation }) },
         }),
       ) as Promise<CheckSkillRepositoryResponse>,
     {
       onStart: () => onOutcome(null),
-      onDone: (answer, seen) => {
+      onDone: (answer, { seen }) => {
         const sync = answer.repository.last_sync;
         if (unwritten(answer.outcome)) onLeft(seen);
         else onRead();
@@ -699,7 +704,7 @@ function RepositoryInfo({
                 ),
         });
       },
-      onRefused: (text, error, seen) => {
+      onRefused: (text, error, { seen }) => {
         if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
         else onOutcome({ kind: "error", text });
         if (unanswered(error)) onLeft(seen);
@@ -841,7 +846,11 @@ function RepositoryInfo({
                   // keyboard press gave it, and nothing hands it back.
                   aria-disabled={busy || undefined}
                   onClick={() => {
-                    if (!busy) check.mutate(lastSyncAt(repository));
+                    if (!busy)
+                      check.mutate({
+                        seen: lastSyncAt(repository),
+                        generation: repository.generation,
+                      });
                   }}
                 >
                   {check.isPending
@@ -1586,6 +1595,8 @@ type Acknowledging = {
   readonly name: string;
   /** Where it stood when pressed; by the end the list has moved on. */
   readonly index: number;
+  /** The one the notice was shown at, whatever is read before it is sent. */
+  readonly generation: SkillRepositoryView["generation"];
 };
 
 // GitHub's own address only; a link that runs script never reaches the page.
@@ -1658,14 +1669,14 @@ function RepositoryNotices({
       : row,
   );
   const acknowledge = useRepositoryWrite(
-    ({ skill, notice }: Acknowledging) =>
+    ({ skill, notice, generation }: Acknowledging) =>
       unwrap(
         client.POST(
           "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
           {
             params: {
               path: { id: repository.id, skill_id: skill.id },
-              header: sentGeneration(repository),
+              header: sentGeneration({ generation }),
             },
             body: { version_id: notice.to.version_id },
           },
@@ -1811,7 +1822,13 @@ function RepositoryNotices({
                     aria-disabled={acknowledge.isPending || undefined}
                     onClick={() => {
                       if (!acknowledge.isPending)
-                        acknowledge.mutate({ skill, notice, name, index });
+                        acknowledge.mutate({
+                          skill,
+                          notice,
+                          name,
+                          index,
+                          generation: repository.generation,
+                        });
                     }}
                   >
                     {pending

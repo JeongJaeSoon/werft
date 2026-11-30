@@ -7022,7 +7022,7 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       VERSION_MISMATCH: SKILL_REPOSITORY_MISMATCH,
       REVISION_CONFLICT:
-        "Here no `If-Match` was sent: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`). Read the repository again and acknowledge what it shows.",
+        "With or without `If-Match`: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows.",
     },
     idempotent: false,
   },
