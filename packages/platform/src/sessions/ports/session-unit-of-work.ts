@@ -314,7 +314,7 @@ export class InvalidCursorError extends Error {
 }
 
 export interface SessionReader {
-  // Only the sessions shared with `viewer`.
+  // Only the sessions visible to `viewer`.
   listSessions(
     ownerId: string,
     query: ListSessionsQuery,

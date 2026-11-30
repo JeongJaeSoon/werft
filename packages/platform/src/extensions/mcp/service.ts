@@ -57,7 +57,7 @@ import {
 // reads them. No message or detail below carries a credential or an
 // upstream body.
 
-/** Refresh when the access token has less than this left. */
+/** Refresh when the access token has at most this left. */
 const REFRESH_AHEAD_MS = 60_000;
 /** A failed refresh is not tried again for this long. */
 const REFRESH_BACKOFF_MS = 30_000;

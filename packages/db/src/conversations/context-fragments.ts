@@ -73,7 +73,7 @@ export function createPostgresSummaryFoldContexts(
   return summaryFoldContexts(createPostgresContextFragmentSource(db));
 }
 
-/** A topic turn's context and checks, read through the assembler. */
+/** A topic turn's context, through the assembler, and its delete checks. */
 export function createPostgresTopicTurnContexts(
   db: Database,
 ): TopicTurnContexts {
