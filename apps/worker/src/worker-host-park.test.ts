@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { ControlIntent } from "@werft-ai/contracts";
+import type { AgentRun } from "@werft-ai/runtime-core";
 import {
   approvalInputHash,
   type WorkerCheckpointState,
 } from "@werft-ai/runtime-core";
 import type { ScriptedStep } from "@werft-ai/runtime-core/testing";
-
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
@@ -77,6 +77,7 @@ function harness(
     gateway?: FakeWorkerGateway;
     parkBlocked?: string;
     timeouts?: Partial<WorkerTimeouts>;
+    wrap?: (run: AgentRun) => AgentRun;
   } = {},
 ) {
   const gateway = overrides.gateway ?? new FakeWorkerGateway();
@@ -89,7 +90,10 @@ function harness(
   };
   const runtimes: RuntimeRegistry = {
     launcherFor: () => ({
-      start: (launch) => startScripted(runtime, launch),
+      start: (launch) => {
+        const run = startScripted(runtime, launch);
+        return overrides.wrap?.(run) ?? run;
+      },
     }),
   };
   const captured: Array<WorkerCheckpointState | undefined> = [];
@@ -239,21 +243,31 @@ describe("WorkerHost park", () => {
   });
 
   test("a park whose engine ends on a provider refusal keeps the park's terms: no person stopped the turn", async () => {
-    const { gateway, host } = harness([
-      { type: "await-input" },
-      { type: "permissions", requests: [BASH_LS] },
-      {
-        type: "emit",
-        message: {
-          ...resultMessage(SESSION_ID, 1),
-          is_error: true,
-          terminal_reason: "api_error",
-          api_error_status: 403,
-          result: "API Error: 403",
+    // An engine that ends the turn on the refusal, not on the park's cut.
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "permissions", requests: [BASH_LS] },
+        { type: "delay", delayMs: 30 },
+        {
+          type: "emit",
+          message: {
+            ...resultMessage(SESSION_ID, 1),
+            is_error: true,
+            terminal_reason: "api_error",
+            api_error_status: 403,
+            result: "API Error: 403",
+          },
         },
+        { type: "await-input" },
+      ],
+      {
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => ({ stillQueued: [] }),
+          }),
       },
-      { type: "await-input" },
-    ]);
+    );
     gateway.enqueue("run ls");
     const loop = host.runLoop();
     await waitFor(() => registered(gateway), "the request to register");
@@ -261,9 +275,10 @@ describe("WorkerHost park", () => {
     gateway.control = PARK;
     const summary = await loop;
 
-    expect(summary.turns).toHaveLength(1);
-    expect(summary.turns[0]?.reason).not.toBe("turn_stopped");
-    expect(gateway.calls.filter((call) => call === "pendingControl").length).toBeGreaterThan(0);
+    // As before the refusal had a meaning: the engine's own terminal, unparked.
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: "api_error" },
+    ]);
   });
 
   test("a park that comes with an answer is declined before the turn is touched, and the turn goes on", async () => {
