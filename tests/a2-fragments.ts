@@ -328,11 +328,13 @@ function sqlType(
     const name = ts.isIdentifier(type.typeName)
       ? type.typeName.text
       : type.typeName.right.text;
-    // SQL, also under a name it was imported by.
-    const original = scope.imports.get(name)?.startsWith("drizzle-orm")
-      ? scope.imported.get(name)
-      : undefined;
-    if (sqlTypes.has(name) || sqlTypes.has(original ?? "")) return true;
+    // SQL, also under a name it was imported by; any type of drizzle's (a
+    // query builder's, a column's) renders as SQL a caller chose.
+    if (
+      sqlTypes.has(name) ||
+      scope.imports.get(name)?.startsWith("drizzle-orm")
+    )
+      return true;
     const named = typeNamed(scope, name);
     if (named) return sqlType(named.scope, named.node, named.node, seen);
     for (let node: ts.Node | undefined = at; node; node = node.parent)
@@ -545,12 +547,21 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
     // builder's method, a global) may render its arguments: they are read.
     const callees = valuesOf(reading, callee);
     const called = calledOf(reading, callees);
-    if (callees.some((value) => value !== null && isReturning(value)))
+    if (callees.some((value) => value !== null && isReturning(value))) {
+      // What it gives back may hold its arguments, under its parameters'
+      // names: they are read for what they hold.
+      for (const argument of inner.arguments)
+        if (!ts.isSpreadElement(argument)) valuesOf(reading, argument);
       return called;
-    // A method of anything else is a query builder's: drizzle renders it as
-    // the builder stands when the statement is built, after any change made
-    // to it in place (a `.for` anywhere), so it is no SQL written here.
-    if (ts.isPropertyAccessExpression(callee))
+    }
+    // A method of anything else is refused: it may be a query builder's,
+    // which drizzle renders as the builder stands when the statement is
+    // built, after any change made to it in place (a `.for` anywhere), and
+    // what it gives back cannot be told here.
+    if (
+      ts.isPropertyAccessExpression(callee) ||
+      ts.isElementAccessExpression(callee)
+    )
       reading.problems.push(
         `${scope.file}:${lineOf(scope, inner)}: a method call is no SQL written here (a query builder's, say)`,
       );

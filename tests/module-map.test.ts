@@ -1394,6 +1394,15 @@ describe("module map", () => {
         'import { deepTable } from "../sessions/deep-export.ts";',
         "await db.select().from(deepTable);",
       ].join("\n"),
+      // A handle passed on under another name.
+      "packages/db/src/sessions/renamed.ts": [
+        'import { ofSession } from "./handles.ts";',
+        "export const linkedSession = ofSession;",
+      ].join("\n"),
+      "packages/db/src/limits/renamed-use.ts": [
+        'import { linkedSession } from "../sessions/renamed.ts";',
+        "await db.select({ id: linkedSession.id }).from(other);",
+      ].join("\n"),
       // A handle passed on by a module that took it apart.
       "packages/db/src/limits/passed.ts": [
         'import * as kiel from "../sessions/index.ts";',
@@ -1480,6 +1489,7 @@ describe("module map", () => {
         "packages/db/src/limits/re-named-use.ts -> sessions",
         "packages/db/src/limits/re-picked-use.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
+        "packages/db/src/limits/renamed-use.ts -> sessions",
         "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/space-picked.ts -> sessions",

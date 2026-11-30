@@ -374,6 +374,29 @@ describe("A2 fragments", () => {
     ]);
   });
 
+  test("a query builder handed to a helper of this file, or taken as a parameter, fails", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/helper.ts": fileOf(
+          'import { exists } from "drizzle-orm";',
+          'import type { PgSelect } from "drizzle-orm/pg-core";',
+          "const hasRows = (q: unknown) => exists(q);",
+          "export function viaHelper() {",
+          '  const q = db.select().from(sql`links`).for("update").$dynamic();',
+          "  return condition(sql`${hasRows(q)}`);",
+          "}",
+          "export const taking = (q: PgSelect) => condition(sql`${exists(q)}`);",
+          'export const bracketed = () => condition(sql`${exists(db["select"]()["from"](sql`links`))}`);',
+        ),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/helper.ts:9: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/helper.ts:9: a query builder locks (.for)",
+      "packages/db/src/surface/helper.ts:12: q is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:13: a method call is no SQL written here (a query builder's, say)",
+    ]);
+  });
+
   test("SQL read through too many branches stops at a limit and says so", () => {
     const levels = Array.from(
       { length: 20 },

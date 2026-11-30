@@ -294,7 +294,10 @@ function fileScopes(
         for (const declaration of statement.declarationList.declarations) {
           if (ts.isIdentifier(declaration.name)) {
             if (declaration.name.text === name)
-              return handleTables(scope, declaration.initializer);
+              return (
+                handleTables(scope, declaration.initializer) ??
+                handleAt(scope, declaration.initializer)
+              );
             continue;
           }
           // One taken apart from a module or from a handle.
