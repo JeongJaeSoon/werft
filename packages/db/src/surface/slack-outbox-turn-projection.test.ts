@@ -329,6 +329,19 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
             external_tenant, external_user_id, verified_via, verified_at)
           VALUES (gen_random_uuid(), ${WORKSPACE}::uuid, ${personId}::uuid,
             'slack', 'T0A2', ${scene.person.slackUserId}, 'slack_oidc', now())`);
+        // Their account in another Slack team, and one revoked in this one:
+        // neither is the requester here.
+        await db.execute(sql`
+          INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+            external_tenant, external_user_id, verified_via, verified_at,
+            status, revoked_reason, revoked_at)
+          VALUES
+            (gen_random_uuid(), ${WORKSPACE}::uuid, ${personId}::uuid,
+              'slack', 'T0A2OTHER', ${`${scene.person.slackUserId}ELSEWHERE`},
+              'slack_oidc', now(), 'active', NULL, NULL),
+            (gen_random_uuid(), ${WORKSPACE}::uuid, ${personId}::uuid,
+              'slack', 'T0A2', ${`${scene.person.slackUserId}REVOKED`},
+              'slack_oidc', now(), 'revoked', 'unlinked', now())`);
       }
       thread += 1;
       const ts = `700.${String(thread).padStart(6, "0")}`;
