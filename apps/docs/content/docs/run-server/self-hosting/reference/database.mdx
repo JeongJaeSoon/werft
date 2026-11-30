@@ -63,7 +63,7 @@ GRANT pg_read_server_files TO werft_migrate;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
 ```
 
-둘째, DBA가 한 번, 함수의 주인을 superuser로 바꾼다(`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). migrate role에는 넓은 권한을 주지 않아도 된다. 함수는 migration `0410`이 만들므로 migrate가 끝난 뒤에 바꾼다. 새 API가 먼저 떴다면 그동안 목록이 서지 않고, 바꾸면 다음 물음에서 선다.
+둘째, DBA가 한 번, 함수의 주인을 superuser로 바꾼다(`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). migrate role에는 넓은 권한을 주지 않아도 된다. 함수는 migration `0410`이 만들므로 migrate가 끝난 뒤에 바꾼다. 새 API가 먼저 떴다면 그동안 목록이 서지 않고, 바꾸면 다음 물음에서 선다. 주인을 바꾸면 원래 주인의 실행 권한이 새 주인에게 넘어가므로, API가 원래 주인(migrate role)과 같은 role로 붙어도 아래 실행 권한을 준다.
 
 API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권한을 준다(`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). 같은 role이면 할 일이 없다. 이 권한도 migrate가 함수를 만든 뒤에 준다. 아래 점검 SQL은 이 권한을 보지 않으므로 점검 결과와 관계없이 따로 챙긴다. 없으면 원인 `database_function_refused`로 목록이 서지 않는다.
 

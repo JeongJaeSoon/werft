@@ -68,7 +68,7 @@ GRANT pg_read_server_files TO werft_migrate;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
 ```
 
-The other: have a DBA change the function's owner, once, to a superuser (`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). The migrate role then needs no broad right. Migration `0410` creates the function, so change it once the migration has run. If the new API is already up, the list does not form until then, and forms at the next ask after the change.
+The other: have a DBA change the function's owner, once, to a superuser (`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). The migrate role then needs no broad right. Migration `0410` creates the function, so change it once the migration has run. If the new API is already up, the list does not form until then, and forms at the next ask after the change. Changing the owner moves the old owner's right to execute it to the new owner, so grant the right below even when the API connects as the old owner (the migrate role).
 
 If the API connects as a role other than the function's owner, grant that role the right to execute it (`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). With the same role there is nothing to do. Grant this too once the migration has created the function. The check SQL below does not look at it, so see to it whatever the check says. Without it the list does not form (cause `database_function_refused`).
 

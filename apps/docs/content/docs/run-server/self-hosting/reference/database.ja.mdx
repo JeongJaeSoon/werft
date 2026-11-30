@@ -68,7 +68,7 @@ GRANT pg_read_server_files TO werft_migrate;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
 ```
 
-二つ目: DBAが一度だけ、関数の所有者をsuperuserに変えます（`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`）。migrate roleに広い権限を与える必要はありません。関数はmigration `0410` が作るので、migrateが終わった後に変えます。新しいAPIが先に起動していれば、その間は一覧ができず、変えた後の次の問い合わせでできます。
+二つ目: DBAが一度だけ、関数の所有者をsuperuserに変えます（`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`）。migrate roleに広い権限を与える必要はありません。関数はmigration `0410` が作るので、migrateが終わった後に変えます。新しいAPIが先に起動していれば、その間は一覧ができず、変えた後の次の問い合わせでできます。所有者を変えると元の所有者の実行権限は新しい所有者に移るので、APIが元の所有者（migrate role）と同じroleで接続していても、下の実行権限を与えます。
 
 APIが関数の所有者と別のroleでDBに接続するなら、そのroleに実行権限を与えます（`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`）。同じroleならすることはありません。この権限もmigrateが関数を作った後に与えます。下の確認SQLはこの権限を見ないので、確認の結果にかかわらず別に確かめます。なければ原因 `database_function_refused` で一覧ができません。
 
