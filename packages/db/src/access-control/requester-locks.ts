@@ -1,6 +1,11 @@
 import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
 import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
-import type { Principal, UsageDecision } from "@werft-ai/platform";
+import {
+  type ApprovalPlace,
+  approverRule,
+  type Principal,
+  type UsageDecision,
+} from "@werft-ai/platform";
 import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { lockActorAccount } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -478,6 +483,16 @@ export async function lockPreviewManager(
   if (requester.role !== null && MANAGERS.includes(requester.role)) {
     return true;
   }
+  return lockAdministers(tx, workspaceId, agentId, userId);
+}
+
+// `administers` over the admin rows, share-locked in the documented order.
+async function lockAdministers(
+  tx: Database,
+  workspaceId: string,
+  agentId: string,
+  userId: string,
+): Promise<boolean> {
   const [agent] = await tx
     .select({ managingTeamId: agents.managingTeamId })
     .from(agents)
@@ -548,35 +563,69 @@ const same = (a: string | null, b: string | null) =>
   a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
 
 /**
+ * After the session row, for an answer to a tool permission or question:
+ * whether the requester still answers it by the approver table, where its
+ * turn was asked. Whether they are in a private channel is the policy's
+ * call, made just before for this person: Slack cannot be asked under the
+ * lock. Seeing the session is not asked: an agent's admin answers without.
+ */
+export async function lockApprover(
+  tx: Database,
+  principal: Principal,
+  requester: Requester,
+  at: {
+    workspaceId: string | null;
+    place: ApprovalPlace;
+    agentId: string | null;
+    requesterUserId: string | null;
+  },
+): Promise<"ok" | "role"> {
+  // A caller from before workspaces, as the policy has it.
+  if (!principal.actor?.workspaceId || at.workspaceId === null) return "ok";
+  const { userId } = requester;
+  if (
+    userId === null ||
+    requester.apiKeyId !== null ||
+    requester.keyAgentId !== null ||
+    requester.slackBotUserId !== null
+  ) {
+    return "role";
+  }
+  const rule = approverRule(at.place);
+  if (rule.requester && same(at.requesterUserId, userId)) return "ok";
+  if (
+    rule.managers &&
+    requester.role !== null &&
+    MANAGERS.includes(requester.role)
+  ) {
+    return "ok";
+  }
+  if (
+    rule.agentAdmins &&
+    at.agentId !== null &&
+    (await lockAdministers(tx, at.workspaceId, at.agentId, userId))
+  ) {
+    return "ok";
+  }
+  return "role";
+}
+
+/**
  * After the session row: whether the requester still sees the session
- * (`sessionVisibleTo`), and with `answer`, still answers for it (the
- * policy's `mayAnswer`), over the rows those rest on.
+ * (`sessionVisibleTo`), over the rows that rests on.
  */
 export async function lockSessionReach(
   tx: Database,
   requester: Requester,
   session: LockedSession,
-  options: {
-    answer?: boolean;
-    /**
-     * The policy, just before, found the request's requester gone from the
-     * session's private channel; only behind that door does it count.
-     */
-    requesterLeft?: true;
-  } = {},
-): Promise<"ok" | "not_found" | "role"> {
+): Promise<"ok" | "not_found"> {
   const { userId, apiKeyId } = requester;
   const workspaceId = session.workspaceId;
   // A session from before workspaces has no share and nobody beside its
   // owner to answer for it.
   if (workspaceId === null) return "ok";
 
-  const creator =
-    session.createdByUserId !== null
-      ? same(session.createdByUserId, userId)
-      : same(session.createdByApiKeyId, apiKeyId);
   const manager = requester.role !== null && MANAGERS.includes(requester.role);
-  let answerer = !options.answer || manager || creator;
 
   // Read under the session row, which a share change now takes first.
   const [share] = await tx
@@ -590,9 +639,6 @@ export async function lockSessionReach(
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
-  // A current member answers for a requester who left; the door below still
-  // asks that they see the session.
-  if (options.requesterLeft === true && door?.behind === true) answerer = true;
   const targets =
     scope === "people" || scope === "team"
       ? await tx
@@ -627,10 +673,7 @@ export async function lockSessionReach(
   let published = true;
   let directAdmin = false;
   let adminTeams: string[] = [];
-  if (
-    ((!answerer && userId !== null) || gated) &&
-    session.agentReleaseId !== null
-  ) {
+  if (gated && session.agentReleaseId !== null) {
     // The share lock queues this behind a change of the managing team.
     const [agent] = await tx
       .select({
@@ -741,9 +784,5 @@ export async function lockSessionReach(
         requester.slackBotUserId === null &&
         (scope === "private_channel" || byScope)
       : byScope;
-  if (!sees) return "not_found";
-  if (answerer || directAdmin) return "ok";
-  // The managing team's lead administers the agent, as administers() says.
-  if (leadTeams.some((id) => memberOf.get(id) === "lead")) return "ok";
-  return [...lending].some((id) => memberOf.has(id)) ? "ok" : "role";
+  return sees ? "ok" : "not_found";
 }

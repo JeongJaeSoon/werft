@@ -212,6 +212,7 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "turn_interrupted" };
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
+        if (input.noApprover === true) return { outcome: "no_approver" };
         const ttlMs = input.ttlMs();
         const expiresAt = new Date(at.getTime() + ttlMs);
         // Read before the insert: whether the stream already says this

@@ -22,6 +22,9 @@ export const API_ERROR_CODE_VALUES = [
   "IDEMPOTENCY_CONFLICT",
   "REQUEST_EXPIRED",
   "REQUEST_STALE",
+  // A tool permission or question that no one may answer where its session
+  // was asked: refused at registration rather than left to expire.
+  "NO_APPROVER",
   "SESSION_PAUSED",
   "SESSION_RESUMING",
   "SESSION_CLOSED",

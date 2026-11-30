@@ -207,6 +207,7 @@ import {
   SessionServiceError,
   SKILL_DAILY_CHECK_PASS_MS,
   settingsJudgeConnections,
+  turnHasApprover,
   werftMcpToolNames,
   werftVersionOf,
   withConsoleRepositories,
@@ -2006,6 +2007,11 @@ const workers = createWorkerGateway({
     ? {}
     : { checkpointProtocol: checkpoints.protocol }),
   pending: createPostgresWorkerPendingStore(db),
+  hasApprover: (turn) =>
+    turnHasApprover(
+      { sessions: sessionShares, channelMembers: slackChannelMembers },
+      turn,
+    ),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,

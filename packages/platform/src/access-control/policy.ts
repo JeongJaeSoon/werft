@@ -30,6 +30,7 @@ import type {
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
+import { approves } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
@@ -277,7 +278,7 @@ export type SessionAccess = Pick<SessionShareStore, "visibleTo" | "originOf"> &
   Partial<
     Pick<
       SessionShareStore,
-      "privateChannels" | "pushRequesterOf" | "pendingRequesterOf"
+      "privateChannels" | "pushRequesterOf" | "requestPlace"
     >
   >;
 
@@ -297,17 +298,11 @@ export const workspaceWideSessions: SessionAccess = {
 };
 
 /**
- * The request a card waits on: a push, or a tool permission or a question.
- */
-export type CardRequestRef =
-  | { pushRequestId: string }
-  | { pendingRequestId: string };
-
-/**
- * Whether a request's requester has left the private channel its session
+ * Whether a push's requester has left the private channel its session
  * belongs to, so the channel's members decide it. Only a confirmed absence
  * counts; a check that cannot tell, or a session that is no private channel's,
- * keeps the usual rule.
+ * keeps the usual rule. A tool permission or question has no such way out:
+ * the approver table names who answers it.
  */
 export async function requesterLeft(
   deps: {
@@ -329,33 +324,22 @@ export async function requesterLeft(
     sessionId: string;
     /** The session's private channels, when the caller read them already. */
     places?: readonly PrivateChannelPlace[];
-  } & CardRequestRef,
+    pushRequestId: string;
+  },
 ): Promise<boolean> {
   const { sessions, channelMembers } = deps;
   const membership = channelMembers?.membership.bind(channelMembers);
   const { workspaceId, sessionId } = input;
-  const push = "pushRequestId" in input;
-  const requestId = push ? input.pushRequestId : input.pendingRequestId;
-  const requesterOf = push
-    ? sessions.pushRequesterOf
-    : sessions.pendingRequesterOf;
-  const unconfirmed = push
-    ? {
-        message: "Push requester's channel membership unconfirmed",
-        fields: {
-          event: "push.requester_left.unconfirmed",
-          session_id: sessionId,
-          push_request_id: requestId,
-        },
-      }
-    : {
-        message: "Pending request's requester channel membership unconfirmed",
-        fields: {
-          event: "pending.requester_left.unconfirmed",
-          session_id: sessionId,
-          pending_request_id: requestId,
-        },
-      };
+  const requestId = input.pushRequestId;
+  const requesterOf = sessions.pushRequesterOf;
+  const unconfirmed = {
+    message: "Push requester's channel membership unconfirmed",
+    fields: {
+      event: "push.requester_left.unconfirmed",
+      session_id: sessionId,
+      push_request_id: requestId,
+    },
+  };
   if (membership === undefined || requesterOf === undefined) return false;
   try {
     const places =
@@ -772,6 +756,48 @@ export function createAuthorizationPolicy(
       ? "ok"
       : "role";
   }
+  // A tool permission or question card, by the approver table. Only a
+  // signed-in person answers one: a key, personal or an agent's, never does,
+  // and the key that made the session is told so with its own reason. A
+  // caller from before workspaces (an operator's key CLI key, a legacy key,
+  // AUTH_MODE=none) is the installation's operator rather than a person of
+  // the workspace, and answers as before.
+  async function mayApprove(
+    reading: Extract<IdentityReading, { status: "ok" }>,
+    workspaceId: string,
+    sessionId: string,
+    requestId: string,
+  ): Promise<"ok" | "role" | "self_approval"> {
+    const { principal } = reading;
+    if (principal.workspace_id === null) return "ok";
+    if (principal.kind !== "user") {
+      if (principal.kind === "api_key") {
+        const origin = await sessions.originOf(workspaceId, sessionId);
+        if (
+          origin?.creatorApiKeyId != null &&
+          origin.creatorApiKeyId.toLowerCase() === principal.id.toLowerCase()
+        ) {
+          return "self_approval";
+        }
+      }
+      return "role";
+    }
+    const at = await sessions.requestPlace?.(workspaceId, sessionId, requestId);
+    if (at == null) return "role";
+    const allowed = await approves(
+      at,
+      {
+        userId: principal.id,
+        role: principal.role,
+        isAgentAdmin: () =>
+          at.agentId === null
+            ? Promise.resolve(false)
+            : agents.isAdmin(workspaceId, at.agentId, principal.id),
+      },
+      deps.channelMembers,
+    );
+    return allowed ? "ok" : "role";
+  }
   // A person starts as themselves, a personal key as its creator; an agent
   // key is inside its own agent, the only one its ceiling lets it reach.
   async function startsInside(
@@ -1079,7 +1105,12 @@ export function createAuthorizationPolicy(
       return [reason, reason === "error" ? [] : scopes];
     }
     // The share comes next: a session outside it does not exist for this
-    // subject, save for what a manager does with a reason.
+    // subject, save for what a manager does with a reason. A tool permission
+    // or question card is the approver table's instead: an agent's admin
+    // answers it without the session being shared with them.
+    const approvalCard =
+      action === "session.approve" && resource.pending_request_id !== undefined;
+    let unseen: AuthorizationReason | null = null;
     let places: PrivateChannelPlace[] = [];
     if (resource.kind === "session" && resource.id !== null) {
       places =
@@ -1131,7 +1162,8 @@ export function createAuthorizationPolicy(
           return [hidden, []];
         }
       } else if (!visible) {
-        return [hidden, []];
+        if (!approvalCard) return [hidden, []];
+        unseen = hidden;
       }
     }
 
@@ -1214,7 +1246,19 @@ export function createAuthorizationPolicy(
         action === "session.read" && surface.ceiling?.disclosure === "summary";
     }
     let requesterGone: true | undefined;
-    if (action === "session.approve" || action === "session.rename") {
+    if (approvalCard && resource.id !== null) {
+      const answer = await mayApprove(
+        reading,
+        resource.owner_scope,
+        resource.id,
+        resource.pending_request_id as string,
+      );
+      // Someone the table does not name learns nothing of a session they
+      // cannot see.
+      if (answer !== "ok") {
+        return [answer === "role" && unseen !== null ? unseen : answer, scopes];
+      }
+    } else if (action === "session.approve" || action === "session.rename") {
       const answer =
         resource.id === null
           ? "role"
@@ -1224,26 +1268,15 @@ export function createAuthorizationPolicy(
               resource.id,
               action === "session.approve",
             );
-      // A private channel's member, who sees the session, decides a push, a
-      // tool permission or a question whose requester left the channel; the
-      // requester no longer sees it. Only the role refusal is lifted: every
-      // check below still runs. A tool permission or question answered by
-      // anyone after its requester left is marked too; a session allow given
-      // there is bound to its giver and judged again before each later call.
-      const request: CardRequestRef | null =
-        resource.push_request_id !== undefined
-          ? { pushRequestId: resource.push_request_id }
-          : resource.pending_request_id !== undefined
-            ? { pendingRequestId: resource.pending_request_id }
-            : null;
+      // A private channel's member, who sees the session, decides a push
+      // whose requester left the channel; the requester no longer sees it.
+      // Only the role refusal is lifted: every check below still runs.
+      const pushRequestId = resource.push_request_id;
       const left =
-        (answer === "role" ||
-          (answer === "ok" &&
-            request !== null &&
-            "pendingRequestId" in request)) &&
+        answer === "role" &&
         action === "session.approve" &&
         resource.id !== null &&
-        request !== null &&
+        pushRequestId !== undefined &&
         (await requesterLeft(
           {
             sessions,
@@ -1255,7 +1288,7 @@ export function createAuthorizationPolicy(
             workspaceId: resource.owner_scope,
             sessionId: resource.id,
             places,
-            ...request,
+            pushRequestId,
           },
         ));
       if (answer !== "ok" && !left) return [answer, scopes];

@@ -1,0 +1,260 @@
+import {
+  WORKSPACE_MANAGER_ROLES,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+import type {
+  ApprovalPlace,
+  ApproverCandidate,
+  PrivateChannelPlace,
+  RequestPlace,
+} from "@werft-ai/platform";
+import { and, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { parseTurnSequence, UUID } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import {
+  agentReleases,
+  apiKeys,
+  conversations,
+  memberships,
+  pendingRequests,
+  sessions,
+  turns,
+  users,
+} from "../schema.ts";
+import { administers } from "./administers.ts";
+import { behindPrivateChannel } from "./private-channel-door.ts";
+
+// More than any workspace's owners, admins and one agent's admins together;
+// past it a request is never refused for want of someone to answer.
+const APPROVER_CANDIDATES_MAX = 500;
+
+const objectOf = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+type PlaceRow = {
+  ownerId: string;
+  sessionId: string;
+  workspaceId: string | null;
+  channel: string | null;
+  creatorUserId: string | null;
+  creatorApiKeyId: string | null;
+  creatorKeyCreator: string | null;
+  conversationKind: string | null;
+  behind: boolean;
+  agentId: string | null;
+  turnKind: string | null;
+  turnRequester: string | null;
+  turnKeyCreator: string | null;
+  turnAuth: unknown;
+};
+
+/**
+ * The place a session's requests are asked in. A DM is its person's alone;
+ * a channel no binding calls public is private. A Slack session with no
+ * conversation is held to its requester, like a DM.
+ */
+export function approvalPlaceOf(row: {
+  conversationKind: string | null;
+  behind: boolean;
+  channel: string | null;
+  creatorApiKeyId: string | null;
+}): ApprovalPlace {
+  if (row.conversationKind === "dm") return "dm";
+  if (row.behind) return "private_channel";
+  if (row.conversationKind === "channel") return "public_channel";
+  switch (row.channel) {
+    case "web":
+      return "console";
+    case "api":
+      return "api";
+    case "slack":
+      return "dm";
+    default:
+      return row.creatorApiKeyId === null ? "console" : "api";
+  }
+}
+
+/**
+ * The person of the turn that asked: its requester (that turn's root for a
+ * push follow-up), the creator of the key that asked, else whoever started
+ * the session or made the key that did.
+ */
+export function requesterOfPlace(row: {
+  turnKind: string | null;
+  turnRequester: string | null;
+  turnKeyCreator: string | null;
+  turnAuth: unknown;
+  creatorUserId: string | null;
+  creatorKeyCreator: string | null;
+}): string | null {
+  const auth = objectOf(row.turnAuth);
+  const root = auth?.method === "push_decision" ? objectOf(auth.root) : null;
+  const [kind, id] =
+    root !== null
+      ? [root.requester_kind, root.requester_id]
+      : [row.turnKind, row.turnRequester];
+  if (kind === "user" && typeof id === "string") return id;
+  if (kind === "api_key" && root === null && row.turnKeyCreator !== null) {
+    return row.turnKeyCreator;
+  }
+  return row.creatorUserId ?? row.creatorKeyCreator;
+}
+
+const sessionKey = alias(apiKeys, "session_key");
+const turnKey = alias(apiKeys, "turn_key");
+
+function placeRows(db: Database, where: SQL) {
+  return db
+    .select({
+      ownerId: sessions.ownerId,
+      sessionId: sessions.id,
+      workspaceId: sessions.workspaceId,
+      channel: sessions.channel,
+      creatorUserId: sessions.createdByUserId,
+      creatorApiKeyId: sessions.createdByApiKeyId,
+      creatorKeyCreator: sessionKey.createdByUserId,
+      conversationKind: conversations.kind,
+      behind: sql<boolean>`${behindPrivateChannel}`,
+      agentId: agentReleases.agentId,
+      turnKind: turns.requesterKind,
+      turnRequester: turns.requesterId,
+      turnKeyCreator: turnKey.createdByUserId,
+      turnAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .leftJoin(sessionKey, eq(sessionKey.id, sessions.createdByApiKeyId))
+    .leftJoin(
+      turnKey,
+      and(
+        eq(turns.requesterKind, "api_key"),
+        eq(sql`${turnKey.id}::text`, turns.requesterId),
+      ),
+    )
+    .leftJoin(
+      conversations,
+      eq(conversations.id, sessions.parentConversationId),
+    )
+    .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(where)
+    .limit(1);
+}
+
+async function placeOf(
+  row: PlaceRow | undefined,
+  channels: (
+    ownerId: string,
+    sessionId: string,
+  ) => Promise<PrivateChannelPlace[]>,
+): Promise<RequestPlace | null> {
+  if (row === undefined) return null;
+  const place = approvalPlaceOf(row);
+  return {
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    place,
+    requesterUserId: requesterOfPlace(row),
+    channels:
+      place === "private_channel"
+        ? await channels(row.ownerId, row.sessionId)
+        : [],
+  };
+}
+
+/** SessionShareStore.requestPlace. */
+export async function requestPlace(
+  db: Database,
+  channels: (
+    ownerId: string,
+    sessionId: string,
+  ) => Promise<PrivateChannelPlace[]>,
+  ownerId: string,
+  sessionId: string,
+  requestId: string,
+): Promise<RequestPlace | null> {
+  if (!UUID.test(sessionId)) return null;
+  const [row] = await placeRows(
+    db,
+    and(
+      eq(sessions.ownerId, ownerId),
+      eq(sessions.id, sessionId.toLowerCase()),
+      sql`${turns.id} = (SELECT ${pendingRequests.turnId} FROM ${pendingRequests} WHERE ${pendingRequests.requestId} = ${requestId} AND ${pendingRequests.sessionId} = ${sessionId.toLowerCase()})`,
+    ) as SQL,
+  );
+  return placeOf(row, channels);
+}
+
+/** SessionShareStore.turnPlace. */
+export async function turnPlace(
+  db: Database,
+  channels: (
+    ownerId: string,
+    sessionId: string,
+  ) => Promise<PrivateChannelPlace[]>,
+  sessionId: string,
+  attemptId: string,
+  turnId: string,
+): Promise<RequestPlace | null> {
+  const sequence = parseTurnSequence(turnId);
+  if (!UUID.test(sessionId) || sequence === null) return null;
+  const [row] = await placeRows(
+    db,
+    and(
+      eq(turns.sessionId, sessionId.toLowerCase()),
+      eq(turns.sequence, sequence),
+      eq(turns.attemptId, attemptId),
+    ) as SQL,
+  );
+  return placeOf(row, channels);
+}
+
+/** SessionShareStore.approverCandidates. */
+export async function approverCandidates(
+  db: Database,
+  workspaceId: string,
+  agentId: string | null,
+  requesterUserId: string | null,
+): Promise<ApproverCandidate[]> {
+  if (!UUID.test(workspaceId)) return [];
+  const agent =
+    agentId !== null && UUID.test(agentId) ? agentId.toLowerCase() : null;
+  const requester =
+    requesterUserId !== null && UUID.test(requesterUserId)
+      ? requesterUserId.toLowerCase()
+      : null;
+  const admin =
+    agent === null
+      ? sql<boolean>`false`
+      : administers(db, workspaceId, memberships.userId, agent);
+  const rows = await db
+    .select({
+      userId: memberships.userId,
+      role: memberships.role,
+      agentAdmin: sql<boolean>`(${admin})`,
+    })
+    .from(memberships)
+    .innerJoin(
+      users,
+      and(eq(users.id, memberships.userId), isNull(users.disabledAt)),
+    )
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        isNull(memberships.disabledAt),
+        or(
+          inArray(memberships.role, [...WORKSPACE_MANAGER_ROLES]),
+          requester === null ? undefined : eq(memberships.userId, requester),
+          agent === null ? undefined : admin,
+        ),
+      ),
+    )
+    .limit(APPROVER_CANDIDATES_MAX);
+  return rows.map((row) => ({
+    userId: row.userId,
+    role: row.role as WorkspaceRole,
+    agentAdmin: row.agentAdmin === true,
+  }));
+}

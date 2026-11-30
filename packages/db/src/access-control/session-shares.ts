@@ -25,19 +25,22 @@ import {
   agents,
   conversations,
   memberTeams,
-  pendingRequests,
   pushIntents,
   pushRequests,
   receipts,
   sessionShares,
   sessionShareTargets,
   sessions,
-  slackInstallations,
-  surfaceBindings,
   turns,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
+import { behindPrivateChannel, channelKindOf } from "./private-channel-door.ts";
+import {
+  approverCandidates,
+  requestPlace,
+  turnPlace,
+} from "./request-places.ts";
 
 // Session share scopes. Lock order: the people involved (users, then
 // memberships), the session, the named teams, then the share row; the whole
@@ -119,24 +122,7 @@ function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
   ];
 }
 
-// The kind the channel of conversation `conversation` (a conversations row
-// or alias) has now, read from every binding of that channel in the
-// workspace, whichever agent or install holds it: of those that know a kind
-// (a partial or failed one may not), a live one before a revoked one, and a
-// private one first, so one binding that says private holds the channel
-// private; null with no binding that knows it.
-// Qualified by hand: the outer query may read these tables.
-/** The kind a channel conversation's bindings record: private first, unknown is null. */
-export const channelKindOf = (conversation: SQL) =>
-  sql`(SELECT pb.surface_kind FROM ${surfaceBindings} pb JOIN ${slackInstallations} pi ON pi.id = pb.installation_id WHERE pb.workspace_id = ${conversation}.workspace_id AND pi.team_id = ${conversation}.team_id AND pb.external_surface_id = ${conversation}.channel_id ORDER BY (pb.surface_kind IS NULL), (pb.revoked_at IS NULL) DESC, (pb.surface_kind = 'private_channel') DESC, pb.updated_at DESC, pb.id DESC LIMIT 1)`;
-
-/**
- * The session the enclosing query reads from `sessions` sits behind a private
- * channel's door: its share says so, or its parent conversation is a channel no
- * binding calls public. A kind not known counts as private, so it hides rather
- * than leaks. The one test of it, for every read and act.
- */
-export const behindPrivateChannel = sql`(coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace') = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+export { behindPrivateChannel, channelKindOf };
 
 /**
  * Whether `viewer` sees the session row the enclosing query reads from
@@ -451,43 +437,6 @@ export async function pushRequesterOf(
   return row.starter;
 }
 
-/** SessionShareStore.pendingRequesterOf, by the rule pushRequesterOf has. */
-export async function pendingRequesterOf(
-  db: Database,
-  ownerId: string,
-  sessionId: string,
-  requestId: string,
-): Promise<string | null> {
-  if (!UUID.test(sessionId)) return null;
-  const [row] = await db
-    .select({
-      starter: sessions.createdByUserId,
-      turnKind: turns.requesterKind,
-      turnRequester: turns.requesterId,
-      turnAuth: turns.requesterAuth,
-    })
-    .from(pendingRequests)
-    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .where(
-      and(
-        eq(pendingRequests.requestId, requestId),
-        eq(pendingRequests.sessionId, sessionId.toLowerCase()),
-        eq(sessions.ownerId, ownerId),
-      ),
-    )
-    .limit(1);
-  if (row === undefined) return null;
-  const auth = objectOf(row.turnAuth);
-  const root = auth?.method === "push_decision" ? objectOf(auth.root) : null;
-  const [kind, id] =
-    root !== null
-      ? [root.requester_kind, root.requester_id]
-      : [row.turnKind, row.turnRequester];
-  if (kind === "user" && typeof id === "string") return id;
-  return row.starter;
-}
-
 /**
  * privateChannels(ownerId, null): the conversations of every channel the
  * owner's sessions sit behind the door of, as behindPrivateChannel reads it.
@@ -593,8 +542,28 @@ export function createPostgresSessionShareStore(
     pushRequesterOf: (ownerId, sessionId, pushRequestId) =>
       pushRequesterOf(db, ownerId, sessionId, pushRequestId),
 
-    pendingRequesterOf: (ownerId, sessionId, requestId) =>
-      pendingRequesterOf(db, ownerId, sessionId, requestId),
+    requestPlace(ownerId, sessionId, requestId) {
+      return requestPlace(
+        db,
+        (owner, session) => this.privateChannels(owner, session),
+        ownerId,
+        sessionId,
+        requestId,
+      );
+    },
+
+    turnPlace(sessionId, attemptId, turnId) {
+      return turnPlace(
+        db,
+        (owner, session) => this.privateChannels(owner, session),
+        sessionId,
+        attemptId,
+        turnId,
+      );
+    },
+
+    approverCandidates: (workspaceId, agentId, requesterUserId) =>
+      approverCandidates(db, workspaceId, agentId, requesterUserId),
 
     async originOf(ownerId, sessionId) {
       if (!UUID.test(sessionId)) return null;

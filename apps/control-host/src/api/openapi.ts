@@ -164,6 +164,7 @@ import {
   listAgentIdentitiesResponseSchema,
   listAgentsQuerySchema,
   listAgentsResponseSchema,
+  listAnswerablePendingRequestsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
   listAuditEventsQuerySchema,
@@ -605,6 +606,8 @@ const responseComponents = {
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
   ListPendingRequestsResponse: listPendingRequestsResponseSchema,
+  ListAnswerablePendingRequestsResponse:
+    listAnswerablePendingRequestsResponseSchema,
   ListTakeoversResponse: listTakeoversResponseSchema,
   SessionShare: sessionShareSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
@@ -4765,6 +4768,45 @@ export const API_ROUTE_DECLARATIONS = [
       RATE_LIMITED:
         "This owner already has 8 open streams, or the process 256; `Retry-After` is 15.",
     },
+  },
+  {
+    method: "get",
+    path: "/v1/pending-requests",
+    operationId: "listAnswerablePendingRequests",
+    tag: "Pending requests",
+    summary: "Open requests you may answer",
+    description:
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListAnswerablePendingRequestsResponse",
+      description: "The requests you may answer now; empty when none.",
+      example: {
+        items: [
+          {
+            session_id: "019a0000-0000-7000-8000-00000000e0a1",
+            session_title: "Release notes for 2.4",
+            request: {
+              request_id: "req_7f3a",
+              turn_id: "2",
+              attempt_id: "att_01",
+              created_at: "2026-10-11T08:14:30Z",
+              expires_at: "2026-10-12T08:14:30Z",
+              state: "waiting",
+              park_at: "2026-10-11T08:44:30Z",
+              group: "2",
+              answerable: true,
+              kind: "permission",
+              tool: "Bash",
+              input: { command: "npm test", description: "Run the tests" },
+            },
+          },
+        ],
+        more: false,
+      },
+    },
+    errors: [401, 503],
   },
   {
     method: "get",

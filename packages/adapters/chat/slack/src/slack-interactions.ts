@@ -1019,8 +1019,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         ? SLACK_INTERACTION_ACTIONS.questionOption
         : actionId;
       if (!CARD_ACTIONS.has(kind)) return ok("ignored");
-      // A press names its request, which the policy reads for a requester
-      // who left a private channel.
+      // A press names its request: the policy reads where a tool permission
+      // or question was asked, and a push's requester who left a private
+      // channel.
       const push =
         kind === SLACK_INTERACTION_ACTIONS.pushApprove ||
         kind === SLACK_INTERACTION_ACTIONS.pushReject;

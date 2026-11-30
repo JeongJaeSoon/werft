@@ -27,6 +27,7 @@ function app(overrides: Partial<PendingRequestStore> = {}) {
     authorization: createAuthorizationPolicy(),
     store: {
       listOpen: async () => null,
+      listOpenAcross: async () => [],
       answerAtomic: async () => {
         throw new Error("not reached");
       },
@@ -279,6 +280,7 @@ describe("pending-request routes", () => {
       } as unknown as AuthorizationPolicy,
       store: {
         listOpen: async () => null,
+        listOpenAcross: async () => [],
         answerAtomic: async () => {
           reached += 1;
           return { outcome: "not_found" };

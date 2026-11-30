@@ -3,6 +3,7 @@ import {
   attemptIdSchema,
   requestIdSchema,
   requiredUnknownSchema,
+  sessionIdSchema,
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
@@ -43,7 +44,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request: as the list's `answerable`, and also a private channel's member with sessions:approve once the requester left the channel. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
 };
 // presentPendingRequest's result: message keys, not text; each surface words them.
@@ -77,11 +78,35 @@ export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller may answer the session's requests: its creator, its agent's admins and the workspace's owners and admins may; someone who only sees it through its share may not (POST /answers is then 403). Each item's `answerable` can say yes where this says no. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's owners and admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+  }),
+});
+
+/** How many open requests one read of GET /v1/pending-requests looks through. */
+export const ANSWERABLE_PENDING_REQUESTS_MAX = 100;
+
+export const answerablePendingRequestSchema = z.object({
+  session_id: sessionIdSchema,
+  session_title: z.string().nullable().meta({
+    description:
+      "The session's title, the only thing of the session the list shows: answering a request does not need the session shared with you.",
+  }),
+  request: pendingRequestSchema,
+});
+export const listAnswerablePendingRequestsResponseSchema = z.object({
+  items: z.array(answerablePendingRequestSchema),
+  more: z.boolean().meta({
+    description: `True when the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests: only the oldest of them were looked through.`,
   }),
 });
 
 export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;
+export type AnswerablePendingRequest = z.infer<
+  typeof answerablePendingRequestSchema
+>;
+export type ListAnswerablePendingRequestsResponse = z.infer<
+  typeof listAnswerablePendingRequestsResponseSchema
+>;
 export type PendingRequest = z.infer<typeof pendingRequestSchema>;
 export type ListPendingRequestsResponse = z.infer<
   typeof listPendingRequestsResponseSchema

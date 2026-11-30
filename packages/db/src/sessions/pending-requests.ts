@@ -30,14 +30,15 @@ import {
   isNull,
   max,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import {
-  keyReaches,
+  lockApprover,
   lockPreviewFeed,
   lockRequester,
-  lockSessionReach,
 } from "../access-control/index.ts";
+import { requestPlace } from "../access-control/request-places.ts";
 import { toolSummaryContext } from "../action/push-requests.ts";
 import {
   type ControlStageMeasure,
@@ -483,6 +484,57 @@ const openNow = (db: Database, sessionId: string, requestId: string) =>
     sql`${sessionId}::uuid`,
   )})`;
 
+// The requests a client can still answer under `where`, oldest first.
+function openRows(db: Database, where: SQL | undefined, limit?: number) {
+  const query = db
+    .select({
+      sessionId: pendingRequests.sessionId,
+      sessionTitle: sessions.title,
+      requestId: pendingRequests.requestId,
+      turnSequence: turns.sequence,
+      attemptId: pendingRequests.attemptId,
+      payload: pendingRequests.payload,
+      createdAt: pendingRequests.createdAt,
+      expiresAt: pendingRequests.expiresAt,
+      parkAt: pendingRequests.parkAt,
+      parkedAt: pendingRequests.parkedAt,
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .where(
+      and(
+        where,
+        // A request of a turn whose instruction Slack deleted shows its
+        // input to no one, so it is not listed.
+        sql`${directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
+      ),
+    )
+    .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
+  return limit === undefined ? query : query.limit(limit);
+}
+
+// The same line a Slack card shows; a GitHub tool's input holds only ids, so
+// the repository and branch come from the platform's rows.
+async function listedRequest(
+  db: Database,
+  row: Awaited<ReturnType<typeof openRows>>[number],
+): Promise<PendingRequest> {
+  const item = publicPendingRequest(row);
+  if (item.kind !== "permission") return item;
+  const context = await toolSummaryContext(
+    db,
+    row.sessionId,
+    item.tool,
+    item.input,
+  );
+  return {
+    ...item,
+    summary: presentPendingRequest(item.tool, item.input, context),
+  };
+}
+
 // The owner's request, over pending_requests joined to its session.
 const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
   and(
@@ -637,50 +689,22 @@ export function createPostgresPendingRequests(
         .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
         .limit(1);
       if (!session) return null;
-      const rows = await db
-        .select({
-          requestId: pendingRequests.requestId,
-          turnSequence: turns.sequence,
-          attemptId: pendingRequests.attemptId,
-          payload: pendingRequests.payload,
-          createdAt: pendingRequests.createdAt,
-          expiresAt: pendingRequests.expiresAt,
-          parkAt: pendingRequests.parkAt,
-          parkedAt: pendingRequests.parkedAt,
-        })
-        .from(pendingRequests)
-        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-        .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
-        .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-        .where(
-          and(
-            actionablePendingWhere(sessionId),
-            // A request of a turn whose instruction Slack deleted shows its
-            // input to no one, so it is not listed.
-            sql`${directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
-          ),
-        )
-        .orderBy(
-          asc(pendingRequests.createdAt),
-          asc(pendingRequests.requestId),
-        );
-      // The same line a Slack card shows; a GitHub tool's input holds only
-      // ids, so the repository and branch come from the platform's rows.
+      const rows = await openRows(db, actionablePendingWhere(sessionId));
+      return Promise.all(rows.map((row) => listedRequest(db, row)));
+    },
+
+    async listOpenAcross(ownerId, limit) {
+      const rows = await openRows(
+        db,
+        and(eq(sessions.ownerId, ownerId), actionable(DB_NOW)),
+        limit,
+      );
       return Promise.all(
-        rows.map(async (row) => {
-          const item = publicPendingRequest(row);
-          if (item.kind !== "permission") return item;
-          const context = await toolSummaryContext(
-            db,
-            sessionId,
-            item.tool,
-            item.input,
-          );
-          return {
-            ...item,
-            summary: presentPendingRequest(item.tool, item.input, context),
-          };
-        }),
+        rows.map(async (row) => ({
+          sessionId: row.sessionId,
+          sessionTitle: row.sessionTitle,
+          request: await listedRequest(db, row),
+        })),
       );
     },
 
@@ -742,18 +766,20 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
-        const agentKey = requester.keyAgentId !== null;
+        // The place and the person of the turn that asked do not change.
+        const asked = await requestPlace(
+          tx,
+          async () => [],
+          scope.principal,
+          sessionId,
+          input.answer.request_id,
+        );
+        if (asked === null) return { outcome: "not_found" };
         if (
-          agentKey &&
-          !(await keyReaches(tx, requester, session.agentReleaseId))
+          (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
           return { outcome: "role" };
         }
-        const reach = await lockSessionReach(tx, requester, session, {
-          answer: !agentKey,
-          ...(input.requesterLeft === true ? { requesterLeft: true } : {}),
-        });
-        if (reach !== "ok") return { outcome: reach };
         if (
           session.sourceDeletedAt !== null &&
           session.admissionState !== "pausing"

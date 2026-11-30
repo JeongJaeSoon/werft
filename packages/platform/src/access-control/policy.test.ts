@@ -1326,13 +1326,13 @@ describe("callers that turned a failed check into less, when the store cannot be
       privateChannels: async () => {
         throw down;
       },
-      pendingRequesterOf: async () => null,
+      pushRequesterOf: async () => null,
     } as never;
     const channelMembers = { membership: async () => "member" } as never;
     const input = {
       workspaceId: WORKSPACE_A,
       sessionId: SESSION,
-      pendingRequestId: "req-1",
+      pushRequestId: "req-1",
     };
     expect(await requesterLeft({ sessions, channelMembers }, input)).toBe(
       false,

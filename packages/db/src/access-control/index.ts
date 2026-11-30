@@ -19,6 +19,7 @@ export {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
+  lockApprover,
   lockPreviewFeed,
   lockPreviewManager,
   lockRequester,

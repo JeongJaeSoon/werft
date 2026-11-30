@@ -4,10 +4,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  pendingRequesterOf,
-  pushRequesterOf,
-} from "./access-control/session-shares.ts";
+import { requestPlace } from "./access-control/request-places.ts";
+import { pushRequesterOf } from "./access-control/session-shares.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -240,10 +238,10 @@ describe("pushRequesterOf", () => {
   });
 });
 
-// Q5 (94S-2175): whose tool permission or question request is, by the same
-// rule: the person of the turn that asked (its root for a push follow-up),
-// else whoever started the session.
-describe("pendingRequesterOf", () => {
+// Whose tool permission or question request is, by the same rule: the
+// person of the turn that asked (its root for a push follow-up), else
+// whoever started the session. The approver table answers by them.
+describe("the requester of a request's place", () => {
   let client: PGlite;
   let db: Database;
   const ws = randomUUID();
@@ -308,8 +306,9 @@ describe("pendingRequesterOf", () => {
     return requestId;
   }
 
-  const of = (id: string, session: string = sessionId) =>
-    pendingRequesterOf(db, ws, session, id);
+  const of = async (id: string, session: string = sessionId) =>
+    (await requestPlace(db, async () => [], ws, session, id))
+      ?.requesterUserId ?? null;
 
   test("the person of the turn that asked", async () => {
     expect(

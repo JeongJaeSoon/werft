@@ -759,6 +759,13 @@ export function createWorkerGateway(deps: {
   // Absent, the pending routes answer 404 and the worker denies what it
   // cannot put to anyone; heartbeat then never reports an answer waiting.
   pending?: WorkerPendingStore;
+  // Whether anyone may answer a request the turn is about to register.
+  // Absent, every request waits for an answer or its expiry.
+  hasApprover?: (turn: {
+    sessionId: string;
+    attemptId: string;
+    turnId: string;
+  }) => Promise<boolean>;
   // Issues the credential of a GitHub repository. Absent, a repository
   // whose credential GitHub issues (`github_app`) is refused.
   github?: GitHubGate;
@@ -3171,6 +3178,15 @@ export function createWorkerGateway(deps: {
         (ms) => ({ ms }),
         (error: unknown) => ({ error }),
       );
+      // Read before the transaction too: it may ask Slack who is in a
+      // private channel. A replay keeps its row whatever this says now.
+      const answerable =
+        deps.hasApprover === undefined ||
+        (await deps.hasApprover({
+          sessionId: fence.sessionId,
+          attemptId: fence.attemptId,
+          turnId: request.turn_id,
+        }));
       const result = await requirePending().registerAtomic({
         fence,
         turnId: request.turn_id,
@@ -3188,7 +3204,17 @@ export function createWorkerGateway(deps: {
         ...(request.checkpoint_failure === undefined
           ? {}
           : { checkpointFailure: request.checkpoint_failure }),
+        ...(answerable ? {} : { noApprover: true }),
       });
+      if (result.outcome === "no_approver") {
+        // Not retryable: the worker denies the call at once rather than
+        // hold the engine for an answer no one may give.
+        throw new WorkerGatewayError(
+          409,
+          "NO_APPROVER",
+          "No one may answer this request where its session was asked, so it is refused without waiting",
+        );
+      }
       if (result.outcome === "turn_not_found") {
         throw new WorkerGatewayError(
           404,
