@@ -310,7 +310,6 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
       VALUES (${installationId}::uuid, ${WORKSPACE}::uuid, 'A0A2ROWS', 'T0A2')`);
     let thread = 0;
-    let asked = 0;
     for (const [name, scene] of Object.entries(SCENES)) {
       const sessionId = randomUUID();
       sessionOf.set(name, sessionId);
@@ -400,7 +399,6 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       let sequence = 0;
       for (const turn of scene.turns) {
         sequence += 1;
-        asked += 1;
         const attemptId = turn.events ? `attempt-${sequence}` : null;
         const [row] = rowsOf<{ id: string }>(
           await db.execute(sql`
@@ -412,7 +410,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
               ${turn.terminalReason ?? null}, now(), ${attemptId},
               ${turn.byPerson ? personId : turn.byOther ? otherId : null}::uuid,
               ${turn.sources ? JSON.stringify(turn.sources) : null}::jsonb,
-              now() + ${asked} * interval '1 millisecond')
+              now() + ${sequence * 1000 + thread} * interval '1 millisecond')
             RETURNING id::text AS id`),
         );
         let said = 0;
@@ -635,11 +633,19 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
   });
 
   test("the rows come oldest turn first, across threads and within one", () => {
+    // Every thread's first turn was asked before any second turn.
     expect(given.length).toBeGreaterThan(20);
     expect(given).toEqual(
-      Object.entries(owed).flatMap(([name, list]) =>
-        (list as { turnId: number }[]).map((row) => [name, row.turnId]),
-      ),
+      Object.entries(owed)
+        .flatMap(([name, list], scene) =>
+          (list as { turnId: number }[]).map((row) => ({
+            name,
+            scene,
+            turnId: row.turnId,
+          })),
+        )
+        .sort((a, b) => a.turnId - b.turnId || a.scene - b.scene)
+        .map(({ name, turnId }) => [name, turnId]),
     );
   });
 
