@@ -2729,6 +2729,44 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toHaveLength(1);
     });
 
+    test("held for the installation's address list, its 503 says so past the hold, never a provider's failure", async () => {
+      const up = upstream(() => new Response("ok"));
+      const listPending = () =>
+        Response.json(
+          {
+            code: "BACKEND_UNAVAILABLE",
+            message: "The installation's own addresses could not be told",
+            retryable: true,
+            details: { reason_code: "installation_hosts_pending" },
+          },
+          { status: 503, headers: { "retry-after": "1" } },
+        );
+      const lines: string[] = [];
+      const auth = authorizer(listPending);
+      const server = proxy(auth.url, up.port, {
+        undecidedHold: { ms: 60, backoffMs: [10] },
+        logger: createProxyLogger("warn", (line) => lines.push(line)),
+      });
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      const said = await response.text();
+      expect(said).toStartWith("installation_hosts_pending: ");
+      expect(said).not.toContain("provider");
+      expect(said).not.toContain("egress authorization unavailable");
+      expect(up.seen).toEqual([]);
+      expect(lines.join("\n")).toContain(
+        '"reason_code":"installation_hosts_pending"',
+      );
+      // Another reason, or none, keeps the plain wording.
+      const other = proxy(authorizer(undecided).url, up.port, {
+        undecidedHold: { ms: 60, backoffMs: [10] },
+      });
+      expect(await (await messages(other.port)).text()).toBe(
+        "egress authorization unavailable; retry in a few seconds\n",
+      );
+    });
+
     test("a held call is judged afresh at each ask: refused then, it is refused at once and never sent", async () => {
       const up = upstream(() => new Response("ok"));
       // The attempt lost its session while the call was held.
