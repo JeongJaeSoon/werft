@@ -86,6 +86,7 @@ describe("settings files", () => {
         ["Bash(cat .env.local *)", "deny"], // 7
         ["Bash(cat .env*)", "ask"], // 7, a sample file
         ["Read(//tenant/workspace/**/.env)", "deny"], // 7
+        ["Read(//tenant/workspace/**/.env.staging.local)", "deny"], // 7
         ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
         ["Bash(git *show*:.npmrc*)", "deny"], // 8
         ["Bash(git add *credentials*)", "deny"], // 9
