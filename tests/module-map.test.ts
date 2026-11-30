@@ -1577,6 +1577,22 @@ describe("module map", () => {
         "}",
         "await drop();",
       ].join("\n"),
+      "packages/db/src/limits/drop-nested.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "async function drop(options: { target: typeof ofSession }) {",
+        "  await db.delete(options.target.table);",
+        "}",
+        "await drop({ target: ofSession });",
+      ].join("\n"),
+      "packages/db/src/limits/select-method.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const reader = {",
+        "  read(h: typeof ofSession) {",
+        "    return db.select({ id: h.id }).from(other);",
+        "  },",
+        "};",
+        "await reader.read(ofSession);",
+      ].join("\n"),
       "packages/db/src/limits/select-inner.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "export async function read() {",
@@ -1654,6 +1670,7 @@ describe("module map", () => {
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
         "packages/db/src/limits/builder-write.ts -> sessions",
+        "packages/db/src/limits/drop-nested.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/late-module.ts -> sessions",
         "packages/db/src/limits/loaded-picked.ts -> sessions",
@@ -1678,6 +1695,7 @@ describe("module map", () => {
         "packages/db/src/limits/branch-two.ts -> agents",
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/deep-use.ts -> sessions",
+        "packages/db/src/limits/drop-nested.ts -> sessions",
         "packages/db/src/limits/fields-shadowed-use.ts -> sessions",
         "packages/db/src/limits/fields-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
@@ -1717,6 +1735,7 @@ describe("module map", () => {
         "packages/db/src/limits/select-handle.ts -> sessions",
         "packages/db/src/limits/select-helper.ts -> sessions",
         "packages/db/src/limits/select-inner.ts -> sessions",
+        "packages/db/src/limits/select-method.ts -> sessions",
         "packages/db/src/limits/select-nested.ts -> sessions",
         "packages/db/src/limits/select-on.ts -> sessions",
         "packages/db/src/limits/select-picked.ts -> sessions",

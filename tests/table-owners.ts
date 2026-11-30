@@ -734,6 +734,12 @@ function handleAt(
     root = unwrap(root.expression);
   }
   if (!ts.isIdentifier(root)) return undefined;
+  // A parameter's members: by the keys, in each value it holds.
+  const rootBinding = bindingOf(root);
+  if (rootBinding && ts.isParameter(rootBinding.parent))
+    return throughParameter(scope, rootBinding.parent, (value) =>
+      heldPath(scope, value, keys, depth),
+    );
   return (
     heldPath(scope, constAt(scope, root), keys, depth) ??
     (keys.length === 1 ? spaceAt(scope, root)?.handle?.(member) : undefined)
@@ -817,11 +823,29 @@ function handedTo(
 ): ts.Expression[] {
   const fn = parameter.parent;
   const index = fn.parameters.indexOf(parameter);
+  // The name a call reaches it by: a function's own, or a method's key on
+  // an object const of this file (called holder.key(…)).
+  const member = ts.isMethodDeclaration(fn)
+    ? fn
+    : ts.isPropertyAssignment(fn.parent)
+      ? fn.parent
+      : undefined;
+  const object = member?.parent;
+  const holder =
+    member &&
+    object &&
+    ts.isObjectLiteralExpression(object) &&
+    ts.isVariableDeclaration(object.parent) &&
+    ts.isIdentifier(object.parent.name)
+      ? object.parent.name
+      : undefined;
   const name = ts.isFunctionDeclaration(fn)
     ? fn.name
     : ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name)
       ? fn.parent.name
-      : undefined;
+      : holder && member && ts.isIdentifier(member.name)
+        ? member.name
+        : undefined;
   if (!name) return [];
   const known = handedCache.get(parameter);
   if (known) return known;
@@ -832,8 +856,13 @@ function handedTo(
     const gather = (node: ts.Node) => {
       if (ts.isCallExpression(node)) {
         const callee = unwrap(node.expression);
-        if (ts.isIdentifier(callee))
-          found.set(callee.text, [...(found.get(callee.text) ?? []), node]);
+        const called = ts.isIdentifier(callee)
+          ? callee.text
+          : ts.isPropertyAccessExpression(callee)
+            ? callee.name.text
+            : undefined;
+        if (called !== undefined)
+          found.set(called, [...(found.get(called) ?? []), node]);
       }
       ts.forEachChild(node, gather);
     };
@@ -843,7 +872,12 @@ function handedTo(
   }
   const handed = (calls.get(name.text) ?? []).flatMap((call) => {
     const callee = unwrap(call.expression);
-    if (!ts.isIdentifier(callee) || bindingOf(callee) !== name) return [];
+    const reaches = holder
+      ? ts.isPropertyAccessExpression(callee) &&
+        ts.isIdentifier(callee.expression) &&
+        bindingOf(callee.expression) === holder
+      : ts.isIdentifier(callee) && bindingOf(callee) === name;
+    if (!reaches) return [];
     const argument = call.arguments[index];
     return argument ? [argument] : [];
   });
