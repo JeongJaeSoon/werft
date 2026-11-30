@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationInputId,
   type ConversationTopicId,
+  type ConversationTurnId,
   JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
 } from "@werft-ai/contracts";
+import { type QueuedConversationTurn, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -25,6 +29,8 @@ let client: PGlite;
 let db: Database;
 let ws: { id: string; owner: string; admin: string; member: string };
 let agentId: string;
+let installationId: string;
+let conversationId: string;
 let topicId: ConversationTopicId;
 let tsSeq = 0;
 
@@ -60,7 +66,7 @@ beforeEach(async () => {
     "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'listener', 'listener', 'active')",
     [agentId, id, await fixtureTeamSql(client, id)],
   );
-  const installationId = randomUUID();
+  installationId = randomUUID();
   await client.query(
     "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0ROLLOUT', $3)",
     [installationId, id, TEAM],
@@ -93,6 +99,7 @@ beforeEach(async () => {
     threadTs: "100.000000",
   });
   topicId = topic.id as ConversationTopicId;
+  conversationId = conversation.id;
 });
 
 afterEach(async () => {
@@ -106,7 +113,7 @@ const set = (
   by: "operator_cli" | { userId: string } = { userId: ws.admin },
 ) => setConversationRollout(db, { ...place(), rollout, by });
 
-/** Puts the switch where only SQL can, today: `on` is not settable yet. */
+/** Puts the switch as SQL does: no order, no receipt. */
 async function forceRollout(rollout: "off" | "shadow" | "on") {
   await client.query(
     "UPDATE agents SET conversation_rollout = $2 WHERE id = $1",
@@ -183,6 +190,8 @@ describe("the conversation switch", () => {
       before: "off",
       after: "shadow",
       bufferedDropped: 0,
+      cancelledTurns: 0,
+      reportModesKept: 0,
     });
     expect(await rolloutReceipts()).toHaveLength(1);
     await set("off");
@@ -210,44 +219,70 @@ describe("the conversation switch", () => {
       before: "shadow",
       after: "off",
       bufferedDropped: 2,
+      cancelledTurns: 0,
+      reportModesKept: 0,
     });
     expect(await buffered()).toBe(0);
     expect(await post()).toBe("not_held");
   });
 
   test("off → on is refused, from the web and the operator CLI, and changes nothing", async () => {
-    expect(await set("on")).toEqual({ outcome: "on_unavailable" });
+    expect(await set("on")).toEqual({ outcome: "on_requires_shadow" });
     expect(await set("on", "operator_cli")).toEqual({
-      outcome: "on_unavailable",
+      outcome: "on_requires_shadow",
+    });
+    expect(await set("on", { userId: ws.owner })).toEqual({
+      outcome: "on_requires_shadow",
     });
     expect(await rolloutNow()).toBe("off");
     expect(await rolloutReceipts()).toEqual([]);
   });
 
-  test("shadow → on is refused until W1 opens it", async () => {
+  test("shadow → on is taken, from the web and the operator CLI, and keeps the buffer", async () => {
     await set("shadow");
-    expect(await set("on")).toEqual({ outcome: "on_unavailable" });
-    expect(await rolloutNow()).toBe("shadow");
-    expect(await rolloutReceipts()).toHaveLength(1);
-    // Asking a switch SQL left on for on again is refused the same way.
-    await forceRollout("on");
-    expect(await set("on")).toEqual({ outcome: "on_unavailable" });
-    expect(await rolloutReceipts()).toHaveLength(1);
+    expect(await post()).toBe("held");
+    expect(await set("on")).toEqual({
+      outcome: "changed",
+      before: "shadow",
+      after: "on",
+      bufferedDropped: 0,
+      cancelledTurns: 0,
+      reportModesKept: 0,
+    });
+    expect(await buffered()).toBe(1);
+    await set("shadow");
+    expect((await set("on", "operator_cli")).outcome).toBe("changed");
+    expect(await rolloutNow()).toBe("on");
+    expect(await rolloutReceipts()).toHaveLength(4);
   });
 
-  test("on → shadow and on → off are taken, for a switch SQL left on", async () => {
-    await forceRollout("on");
-    expect(await set("shadow")).toMatchObject({
+  test("on → shadow and on → off are taken, by owners, admins and the operator CLI", async () => {
+    await set("shadow");
+    await set("on");
+    expect(await set("shadow", { userId: ws.owner })).toMatchObject({
       outcome: "changed",
       before: "on",
       after: "shadow",
     });
-    await forceRollout("on");
+    await set("on");
     expect(await set("off", "operator_cli")).toMatchObject({
       outcome: "changed",
       before: "on",
       after: "off",
     });
+  });
+
+  test("on reaches nothing but through shadow: every way to on starts there", async () => {
+    // From off, the only way up is shadow; from on, back to on means shadow first.
+    expect((await set("on")).outcome).toBe("on_requires_shadow");
+    await set("shadow");
+    await set("on");
+    await set("off");
+    expect((await set("on")).outcome).toBe("on_requires_shadow");
+    const ons = (await rolloutReceipts()).filter(
+      (receipt) => receipt.result.after === "on",
+    );
+    expect(ons.map((receipt) => receipt.result.before)).toEqual(["shadow"]);
   });
 
   test("the value it holds changes nothing and writes no receipt", async () => {
@@ -256,15 +291,29 @@ describe("the conversation switch", () => {
       before: "off",
       after: "off",
       bufferedDropped: 0,
+      cancelledTurns: 0,
+      reportModesKept: 0,
     });
     await set("shadow");
     expect((await set("shadow")).outcome).toBe("unchanged");
-    expect(await rolloutReceipts()).toHaveLength(1);
+    await set("on");
+    expect(await set("on")).toEqual({
+      outcome: "unchanged",
+      before: "on",
+      after: "on",
+      bufferedDropped: 0,
+      cancelledTurns: 0,
+      reportModesKept: 0,
+    });
+    expect(await rolloutReceipts()).toHaveLength(2);
   });
 
   test("owners and admins change it; a member is not an admin; another workspace's agent is not found", async () => {
     expect((await set("shadow", { userId: ws.owner })).outcome).toBe("changed");
     expect(await set("off", { userId: ws.member })).toEqual({
+      outcome: "not_admin",
+    });
+    expect(await set("on", { userId: ws.member })).toEqual({
       outcome: "not_admin",
     });
     expect(
@@ -278,11 +327,15 @@ describe("the conversation switch", () => {
     expect(await rolloutNow()).toBe("shadow");
   });
 
-  test("each change writes one receipt in its transaction, reason always null", async () => {
+  test("each change writes one receipt in its transaction; leaving on names rollout_lowered", async () => {
     await set("shadow");
     expect(await post()).toBe("held");
     await set("off", "operator_cli");
-    expect(await rolloutReceipts()).toEqual([
+    await set("shadow", "operator_cli");
+    await set("on", "operator_cli");
+    await set("shadow", "operator_cli");
+    const receipts = await rolloutReceipts();
+    expect(receipts.slice(0, 2)).toEqual([
       {
         result: {
           agent_id: agentId,
@@ -291,6 +344,8 @@ describe("the conversation switch", () => {
           by: "web",
           reason: null,
           buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
         },
         actor: {
           principal: { kind: "user", id: ws.admin },
@@ -306,9 +361,350 @@ describe("the conversation switch", () => {
           by: "operator_cli",
           reason: null,
           buffered_dropped: 1,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
         },
         actor: null,
       },
+    ]);
+    expect(
+      receipts
+        .slice(2)
+        .map(({ result }) => [result.before, result.after, result.reason]),
+    ).toEqual([
+      ["off", "shadow", null],
+      ["shadow", "on", null],
+      ["on", "shadow", "rollout_lowered"],
+    ]);
+  });
+});
+
+/**
+ * A Slack turn as the receive path leaves it, running: `queued` waits for a
+ * runtime, `leased` is one's, `none` is written and not queued yet. An
+ * operator's turn has no Slack installation.
+ */
+async function slackTurn(
+  queue: "queued" | "leased" | "none",
+  from: "slack" | "operator" = "slack",
+): Promise<string> {
+  const id = randomUUID();
+  await client.query(
+    `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
+       topic_id, origin, state, requester_kind, requester_id, slack_installation_id)
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $6, 'U0PERSON', $7)`,
+    [
+      id,
+      ws.id,
+      agentId,
+      conversationId,
+      topicId,
+      from === "slack" ? "slack_user" : "operator",
+      from === "slack" ? installationId : null,
+    ],
+  );
+  await client.query(
+    `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+       connection_id, path, model, max_tokens, max_request_bytes, call_key,
+       expires_at)
+     VALUES ($1, $2, 'user', 'conn', '/v1/messages', 'model', 256, 4096, $3,
+       now() + interval '1 hour')`,
+    [id, Buffer.from(randomUUID()), `turn-${id}:m2`],
+  );
+  if (queue === "queued") {
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+         state, take_by, take_ms, turn_nonce, turn_ciphertext)
+       VALUES ($1, $2, 1, $3, 'queued', now() + interval '1 minute', 60000,
+         '\\x01', '\\x02')`,
+      [id, randomUUID(), topicId],
+    );
+  } else if (queue === "leased") {
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+         state, take_by, take_ms, lease_id, runtime_id, lease_expires_at)
+       VALUES ($1, $2, 1, $3, 'leased', now(), 0, $4, $5,
+         now() + interval '1 minute')`,
+      [id, randomUUID(), topicId, randomUUID(), randomUUID()],
+    );
+  }
+  return id;
+}
+
+async function turnNow(id: string) {
+  const { rows } = await client.query<{
+    state: string;
+    ended: boolean;
+    queue: string | null;
+    outcome: unknown;
+    sealed: boolean | null;
+    permit_open: boolean;
+  }>(
+    `SELECT t.state, t.ended_at IS NOT NULL AS ended, q.state AS queue,
+       q.outcome, q.turn_ciphertext IS NOT NULL AS sealed,
+       p.expires_at > now() AS permit_open
+     FROM conversation_turns t
+     JOIN conversation_turn_permits p ON p.turn_id = t.id
+     LEFT JOIN conversation_turn_queue q ON q.turn_id = t.id
+     WHERE t.id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+// docs/architecture/state-machines.md, 4. rollout 스위치: what leaving on cancels.
+describe("lowering from on", () => {
+  for (const to of ["shadow", "off"] as const) {
+    test(`on → ${to} cancels the Slack turns not started yet; a leased one and an operator's go on`, async () => {
+      await set("shadow");
+      await set("on");
+      const queued = await slackTurn("queued");
+      const unqueued = await slackTurn("none");
+      const leased = await slackTurn("leased");
+      const operator = await slackTurn("queued", "operator");
+      expect(await set(to)).toMatchObject({
+        outcome: "changed",
+        before: "on",
+        after: to,
+        cancelledTurns: 2,
+      });
+      const cancelled = {
+        state: "no_decision",
+        ended: true,
+        permit_open: false,
+      };
+      expect(await turnNow(queued)).toEqual({
+        ...cancelled,
+        queue: "ended",
+        outcome: { outcome: "failed", reason: "rollout_lowered" },
+        sealed: false,
+      });
+      expect(await turnNow(unqueued)).toEqual({
+        ...cancelled,
+        queue: null,
+        outcome: null,
+        sealed: false,
+      });
+      expect(await turnNow(leased)).toMatchObject({
+        state: "running",
+        ended: false,
+        queue: "leased",
+        permit_open: true,
+      });
+      expect(await turnNow(operator)).toMatchObject({
+        state: "running",
+        queue: "queued",
+        permit_open: true,
+      });
+      const last = (await rolloutReceipts()).at(-1);
+      expect(last?.result).toMatchObject({
+        before: "on",
+        after: to,
+        reason: "rollout_lowered",
+        cancelled_turns: 2,
+      });
+    });
+  }
+
+  test("a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", async () => {
+    await set("shadow");
+    await set("on");
+    const unqueued = await slackTurn("none");
+    const queued = await slackTurn("queued");
+    await set("shadow");
+    const queue = createPostgresConversationTurnQueue(
+      db,
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    );
+    const at = new Date();
+    expect(
+      await queue.enqueue(
+        {
+          turn_id: unqueued,
+          scope: { topic_id: topicId },
+        } as unknown as QueuedConversationTurn,
+        {
+          inputId: randomUUID() as ConversationInputId,
+          attempt: 1,
+          takeBy: new Date(at.getTime() + 60_000),
+          now: at,
+        },
+      ),
+    ).toBe("ended");
+    expect(await queue.outcome(queued as ConversationTurnId, at)).toEqual({
+      outcome: "failed",
+      reason: "rollout_lowered",
+    });
+  });
+
+  test("shadow → off and a change to on cancel nothing", async () => {
+    await set("shadow");
+    const queued = await slackTurn("queued");
+    expect(await set("off")).toMatchObject({ cancelledTurns: 0 });
+    await set("shadow");
+    expect(await set("on")).toMatchObject({ cancelledTurns: 0 });
+    expect(await turnNow(queued)).toMatchObject({
+      state: "running",
+      queue: "queued",
+    });
+  });
+
+  test("a turn ended before the change is left as it ended", async () => {
+    await set("shadow");
+    await set("on");
+    const id = await slackTurn("queued");
+    await client.query(
+      `UPDATE conversation_turn_queue SET state = 'ended',
+         outcome = '{"outcome":"failed","reason":"not_taken"}', ended_at = now(),
+         turn_nonce = NULL, turn_ciphertext = NULL WHERE turn_id = $1`,
+      [id],
+    );
+    await client.query(
+      "UPDATE conversation_turns SET state = 'no_decision', ended_at = now() WHERE id = $1",
+      [id],
+    );
+    expect(await set("shadow")).toMatchObject({ cancelledTurns: 0 });
+    expect((await turnNow(id))?.outcome).toEqual({
+      outcome: "failed",
+      reason: "not_taken",
+    });
+  });
+});
+
+/** A binding of the agent in the same install, for links to name. */
+async function binding(
+  kind: "public_channel" | "dm",
+  reportMode: string | null,
+): Promise<string> {
+  const id = randomUUID();
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+      installation_id, external_surface_id, surface_kind, mode, listen,
+      ceiling_actions, ceiling_disclosure, status, report_mode)
+     VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', 'mention',
+      '{}', 'full', 'ready', $7)`,
+    [
+      id,
+      ws.id,
+      agentId,
+      installationId,
+      kind === "dm" ? null : `C${id.slice(0, 8).toUpperCase()}`,
+      kind,
+      reportMode,
+    ],
+  );
+  return id;
+}
+
+/** A link of the agent's; the session and release it names are not under test. */
+async function link(
+  bindingId: string,
+  over: { reportMode?: string; closed?: boolean; summary?: boolean } = {},
+): Promise<string> {
+  const id = randomUUID();
+  await client.query("SET session_replication_role = replica");
+  try {
+    await client.query(
+      `INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
+         surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
+         agent_id, release_id, visibility, report_mode, closed_at, closed_reason)
+       VALUES ($1, $2, 'owner', $3, $4, $5, 'C1', $6, $6, $7, 'r1', $8, $9,
+         CASE WHEN $10 THEN now() END, CASE WHEN $10 THEN 'completed' END)`,
+      [
+        id,
+        ws.id,
+        installationId,
+        bindingId,
+        `ref-${id}`,
+        `${++tsSeq}.000001`,
+        agentId,
+        over.summary ? "summary" : "full",
+        over.reportMode ?? null,
+        over.closed ?? false,
+      ],
+    );
+  } finally {
+    await client.query("SET session_replication_role = DEFAULT");
+  }
+  return id;
+}
+
+async function reportModes(ids: Record<string, string>) {
+  const { rows } = await client.query<{
+    id: string;
+    report_mode: string | null;
+  }>("SELECT id, report_mode FROM session_links WHERE id = ANY($1::uuid[])", [
+    Object.values(ids),
+  ]);
+  const byId = new Map(rows.map((row) => [row.id, row.report_mode]));
+  return Object.fromEntries(
+    Object.entries(ids).map(([name, id]) => [name, byId.get(id)]),
+  );
+}
+
+// docs/architecture/state-machines.md, 4. rollout 스위치: an open thread keeps
+// the report mode it began with as the rollout crosses on.
+describe("report modes across on", () => {
+  async function links() {
+    const channel = await binding("public_channel", null);
+    const picked = await binding("public_channel", "progress");
+    // A DM's binding value is never read: it follows the rollout.
+    const dm = await binding("dm", "notify_only");
+    return {
+      channel: await link(channel),
+      dm: await link(dm),
+      own: await link(channel, { reportMode: "notify_only" }),
+      picked: await link(picked),
+      closed: await link(channel, { closed: true }),
+      summary: await link(channel, { summary: true }),
+    };
+  }
+
+  test("off·shadow → on gives the open threads that follow the rollout per_step", async () => {
+    const ids = await links();
+    expect(await set("shadow")).toMatchObject({ reportModesKept: 0 });
+    expect(await set("on")).toMatchObject({ reportModesKept: 2 });
+    expect(await reportModes(ids)).toEqual({
+      channel: "per_step",
+      dm: "per_step",
+      own: "notify_only",
+      picked: null,
+      closed: null,
+      summary: null,
+    });
+    expect((await rolloutReceipts()).at(-1)?.result).toMatchObject({
+      report_modes_kept: 2,
+    });
+  });
+
+  for (const to of ["shadow", "off"] as const) {
+    test(`on → ${to} gives the open threads that follow the rollout progress`, async () => {
+      await set("shadow");
+      await set("on");
+      const ids = await links();
+      expect(await set(to)).toMatchObject({ reportModesKept: 2 });
+      expect(await reportModes(ids)).toEqual({
+        channel: "progress",
+        dm: "progress",
+        own: "notify_only",
+        picked: null,
+        closed: null,
+        summary: null,
+      });
+    });
+  }
+
+  test("shadow ↔ off moves no report mode", async () => {
+    const ids = await links();
+    expect(await set("shadow")).toMatchObject({ reportModesKept: 0 });
+    expect(await set("off")).toMatchObject({ reportModesKept: 0 });
+    expect(Object.values(await reportModes(ids))).toEqual([
+      null,
+      null,
+      "notify_only",
+      null,
+      null,
+      null,
     ]);
   });
 });

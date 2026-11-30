@@ -22,6 +22,7 @@ export type AgentAdmins = {
 /**
  * `subject_not_found`: no live member or live team by that id in the agent's
  * workspace. `unchanged`: already an admin (add) or already not (remove).
+ * `last_admin`: the removal would leave the agent with no admin row.
  */
 export type AgentAdminChangeResult =
   | { outcome: "added" | "removed" | "unchanged"; admins: AgentAdmins }
@@ -31,7 +32,8 @@ export type AgentAdminChangeResult =
         | "subject_not_found"
         | "actor_inactive"
         /** A team to add by an actor whose role, read in the transaction, is not in `managerRoles`. */
-        | "team_not_allowed";
+        | "team_not_allowed"
+        | "last_admin";
     };
 
 /**

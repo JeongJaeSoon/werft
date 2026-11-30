@@ -3501,7 +3501,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: binding?.revision ?? -1,
-      approverRoles: ["owner", "admin"],
     });
     expect(rejected.outcome).toBe("resolved");
     expect((await rows())[0]).toMatchObject({
@@ -3526,7 +3525,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: binding?.revision ?? -1,
-      approverRoles: ["owner", "admin"],
     });
     expect(rejected.outcome).toBe("resolved");
     const store = createPostgresSurfaceBindingStore(db);
@@ -3563,7 +3561,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: binding?.revision ?? -1,
-      approverRoles: ["owner", "admin"],
     });
     expect(await store.wasRejected(installationId, CHANNEL)).toBe(true);
 
@@ -3588,7 +3585,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: rebound.binding.id,
       revision: rebound.binding.revision,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     await db
