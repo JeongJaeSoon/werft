@@ -268,8 +268,17 @@ integration(
       await routes.settle(route, "failed", null, null);
       expect(await liveLinksOf(route.sessionId)).toBe(1);
       expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
-      // Still the task's thread.
-      expect(await routes.openTask(route)).toEqual({
+      // Still the task's thread, as a later turn with its own ts reads it.
+      const later = {
+        ...route,
+        turnId: randomUUID() as ConversationTurnId,
+        thread: {
+          ...route.thread,
+          threadTs: "700.000001",
+          messageTs: "700.000002",
+        },
+      };
+      expect(await routes.openTask(later)).toEqual({
         kind: "linked",
         channelId: "D0DM3U",
         threadTs: route.thread.threadTs,

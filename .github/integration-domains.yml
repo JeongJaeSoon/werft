@@ -163,6 +163,7 @@ domains:
       - tests/baseline-ratchet.
       - tests/comment-tags.
       - tests/a0-deferred-paths.
+      - tests/a2-fragments.
       - tests/module-load.
       - tests/module-map.
       - tests/server-file-read.

@@ -1536,6 +1536,13 @@ describe("module map", () => {
         "}",
         "await db.select({ picked: fields() }).from(other);",
       ].join("\n"),
+      "packages/db/src/limits/select-default.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "function fields(session = ofSession) {",
+        "  return { session };",
+        "}",
+        "await db.select({ picked: fields() }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/select-inner.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "export async function read() {",
@@ -1669,6 +1676,7 @@ describe("module map", () => {
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/renamed-list-use.ts -> sessions",
         "packages/db/src/limits/renamed-use.ts -> sessions",
+        "packages/db/src/limits/select-default.ts -> sessions",
         "packages/db/src/limits/select-handle.ts -> sessions",
         "packages/db/src/limits/select-helper.ts -> sessions",
         "packages/db/src/limits/select-inner.ts -> sessions",

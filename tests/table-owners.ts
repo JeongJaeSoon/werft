@@ -709,6 +709,10 @@ function handleAt(
     if (held) return held;
     const picked = handleAt(scope, pickedAt(scope, node), depth + 1);
     if (picked) return picked;
+    // A parameter's default: what a call that leaves it out reads.
+    const binding = bindingOf(node);
+    if (binding && ts.isParameter(binding.parent) && binding.parent.initializer)
+      return handleAt(scope, binding.parent.initializer, depth + 1);
     return (
       scope.handles.get(node.text)?.() ??
       handleAt(scope, constAt(scope, node), depth + 1)
