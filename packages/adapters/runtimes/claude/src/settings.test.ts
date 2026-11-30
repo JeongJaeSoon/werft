@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { WORKSPACE_POLICY, workspaceAskPatterns } from "@werft-ai/runtime-core";
 import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import { modeSettings } from "./engine-settings.ts";
 
@@ -42,6 +43,27 @@ describe("settings files", () => {
     ]) {
       // Every allow entry grants something before it carves anything out.
       expect(entry).not.toMatch(/^[^:]+: Not covered:/);
+    }
+  });
+
+  // A line left as ask goes to canUseTool and a person; a deny is refused at
+  // the rule stage in every mode. Dropping one line or moving it back to ask
+  // fails here.
+  test("every line the policy keeps is a deny rule, and none is an ask", () => {
+    for (const permissionMode of ["default", "auto"]) {
+      const settings = modeSettings({ ...base, permissionMode }) as {
+        permissions: Record<string, string[]>;
+      };
+      expect(Object.keys(settings.permissions).sort()).toEqual([
+        "allow",
+        "deny",
+      ]);
+      expect(settings.permissions.deny).toEqual([
+        ...WORKSPACE_POLICY.sensitiveEditPaths.map(
+          (path) => `Edit(//tenant/workspace/${path})`,
+        ),
+        ...workspaceAskPatterns().map((pattern) => `Bash(${pattern})`),
+      ]);
     }
   });
 

@@ -642,10 +642,11 @@ describe("the worker's checkpoints against the control plane's service", () => {
       index === 0
         ? toolReply(
             "Bash",
-            // sed's `w` is on the workspace ask list: a redirect or `tee`
-            // into the workspace runs unasked, and this test needs the
-            // approval wait that the capture before it hangs on.
-            { command: "printf 'edited\\n' | sed -n 'w README.md'" },
+            // A redirect out of the workspace is the engine's own ask: one
+            // into the workspace runs unasked, and the workspace policy's
+            // lines are refused unasked, but this test needs the approval
+            // wait that the capture before it hangs on.
+            { command: "printf 'edited\\n' > ../outside.txt" },
             "toolu_edit",
           )
         : textReply("done"),

@@ -7,10 +7,12 @@ import { WORKSPACE_POLICY, workspaceAskPatterns } from "@werft-ai/runtime-core";
  * repository's `.claude/settings.json` cannot widen or drop.
  *
  * The engine judges deny, then ask, then allow, and the first match wins, so
- * the `ask` list carves the paths and flags that must still reach a person out
- * of the broad `allow`. A compound command (`a && b`, `a; b`, `a | b`, `$(b)`)
- * is split by the engine and every part has to match an allow rule; one part
- * outside asks for the whole. The engine resolves symlinks before it matches a
+ * the `deny` list carves the paths and flags the policy keeps out of the broad
+ * `allow`. They are refused at the rule stage in every mode, before any
+ * prompt, `canUseTool` or auto classifier, so none of them waits on a
+ * person. A compound command (`a && b`, `a; b`, `a | b`, `$(b)`) is split
+ * by the engine and every part has to match an allow rule; one part outside
+ * asks for the whole, and one part a deny rule names refuses the whole. The engine resolves symlinks before it matches a
  * path rule, so a link inside the workspace that points out is judged by where
  * it leads, and it checks a redirect target the same way.
  *
@@ -22,7 +24,7 @@ import { WORKSPACE_POLICY, workspaceAskPatterns } from "@werft-ai/runtime-core";
 
 const policy = WORKSPACE_POLICY;
 
-export type WorkspaceRules = { allow: string[]; ask: string[] };
+export type WorkspaceRules = { allow: string[]; deny: string[] };
 
 /**
  * A path the rule syntax cannot carry literally is left out, so the file
@@ -55,19 +57,19 @@ function workspaceRoots(cwd: string): string[] {
  */
 export function workspaceRules(cwd: string): WorkspaceRules {
   const allow: string[] = [];
-  const ask: string[] = [];
+  const deny: string[] = [];
   // The engine applies an Edit rule to every file-writing tool.
   for (const root of workspaceRoots(cwd)) {
     allow.push(`Edit(/${root}/**)`);
     for (const path of policy.sensitiveEditPaths) {
-      ask.push(`Edit(/${root}/${path})`);
+      deny.push(`Edit(/${root}/${path})`);
     }
   }
-  addBashRules(allow, ask);
-  return { allow, ask };
+  addBashRules(allow, deny);
+  return { allow, deny };
 }
 
-function addBashRules(allow: string[], ask: string[]): void {
+function addBashRules(allow: string[], deny: string[]): void {
   for (const command of [
     ...policy.git.allow,
     ...policy.read.allow,
@@ -76,5 +78,5 @@ function addBashRules(allow: string[], ask: string[]): void {
   ]) {
     allow.push(`Bash(${command})`, `Bash(${command} *)`);
   }
-  ask.push(...workspaceAskPatterns().map((pattern) => `Bash(${pattern})`));
+  deny.push(...workspaceAskPatterns().map((pattern) => `Bash(${pattern})`));
 }
