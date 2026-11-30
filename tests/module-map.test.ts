@@ -1550,6 +1550,13 @@ describe("module map", () => {
         "}",
         "await read();",
       ].join("\n"),
+      "packages/db/src/limits/select-taken-space.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "function read({ table, id } = kiel.ofSession) {",
+        "  return db.select({ id }).from(table);",
+        "}",
+        "await read();",
+      ].join("\n"),
       "packages/db/src/limits/select-inner.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "export async function read() {",
@@ -1693,6 +1700,7 @@ describe("module map", () => {
         "packages/db/src/limits/select-returned.ts -> agents",
         "packages/db/src/limits/select-returned.ts -> sessions",
         "packages/db/src/limits/select-space.ts -> sessions",
+        "packages/db/src/limits/select-taken-space.ts -> sessions",
         "packages/db/src/limits/select-taken.ts -> sessions",
         "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",

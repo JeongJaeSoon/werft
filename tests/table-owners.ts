@@ -761,7 +761,8 @@ function heldPath(
       ? heldPath(scope, value, keys, depth + 1)
       : handleAt(scope, object, depth + 1);
   }
-  if (!ts.isObjectLiteralExpression(object)) return undefined;
+  if (!ts.isObjectLiteralExpression(object))
+    return handleAt(scope, object, depth + 1);
   const [key, ...rest] = keys;
   const property = object.properties.find(
     (property) =>
