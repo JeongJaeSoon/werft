@@ -443,7 +443,6 @@ function fileScopes(
               if (!ts.isIdentifier(inner.name)) continue;
               const table = () => from.handle?.(key.text);
               scope.taken.set(inner.name, { table, handle: () => undefined });
-              if (top) scope.bound.set(inner.name.text, table);
             }
         }
     };

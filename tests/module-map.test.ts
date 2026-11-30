@@ -1383,8 +1383,7 @@ describe("module map", () => {
       // A member taken apart from a handle taken apart from a module.
       "packages/db/src/limits/nested-picked.ts": [
         'import * as kiel from "../sessions/index.ts";',
-        "const { ofSession: { table } } = kiel;",
-        "await db.select().from(table);",
+        "function read() { const { ofSession: { table } } = kiel; return db.select().from(table); }",
       ].join("\n"),
       // A handle passed on by a module that took it apart.
       "packages/db/src/limits/passed.ts": [
