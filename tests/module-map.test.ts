@@ -1442,6 +1442,10 @@ describe("module map", () => {
         'import { agents } from "../schema.ts";',
         "function read(fromSession: boolean) { const row = fromSession ? { id: agents.id } : ofSession; return db.select({ id: row.id }).from(other); }",
       ].join("\n"),
+      "packages/db/src/limits/optional-spread.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "function read(withParent: boolean) { const parent = withParent ? { ...ofSession } : undefined; if (parent) return db.select({ id: parent.id }).from(other); }",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1532,6 +1536,7 @@ describe("module map", () => {
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/nested-picked.ts -> sessions",
         "packages/db/src/limits/optional-parent.ts -> sessions",
+        "packages/db/src/limits/optional-spread.ts -> sessions",
         "packages/db/src/limits/passed-use.ts -> sessions",
         "packages/db/src/limits/picked-near.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> agents",

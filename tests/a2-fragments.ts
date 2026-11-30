@@ -304,6 +304,37 @@ const isBrand = (node: ts.Node) =>
       ),
   );
 
+/** The name a type reference or an extends clause spells, with the
+ * namespace import it is read through, if any. */
+function typeRef(type: ts.Node): { space?: string; name: string } | undefined {
+  const spelled = ts.isTypeReferenceNode(type)
+    ? type.typeName
+    : ts.isExpressionWithTypeArguments(type)
+      ? type.expression
+      : undefined;
+  if (spelled === undefined) return undefined;
+  if (ts.isIdentifier(spelled)) return { name: spelled.text };
+  if (ts.isQualifiedName(spelled) && ts.isIdentifier(spelled.left))
+    return { space: spelled.left.text, name: spelled.right.text };
+  if (
+    ts.isPropertyAccessExpression(spelled) &&
+    ts.isIdentifier(spelled.expression)
+  )
+    return { space: spelled.expression.text, name: spelled.name.text };
+  return undefined;
+}
+
+/** The type a reference names, through a namespace import too. */
+function typeOfRef(
+  scope: Scope,
+  ref: { space?: string; name: string },
+): TypeFound | undefined {
+  if (ref.space === undefined) return typeNamed(scope, ref.name);
+  const from = scope.imports.get(ref.space);
+  if (from === undefined || from.startsWith(kielFolder)) return undefined;
+  return scope.typeIn(from, ref.name);
+}
+
 /** A type name as the file sees it: its own, or one another file declares. */
 function typeNamed(scope: Scope, name: string): TypeFound | undefined {
   const own = scope.types.get(name);
@@ -324,42 +355,28 @@ function sqlType(
   if (type === undefined || seen.has(type)) return false;
   seen.add(type);
   if (isBrand(type)) return false;
-  if (ts.isTypeReferenceNode(type)) {
-    const name = ts.isIdentifier(type.typeName)
-      ? type.typeName.text
-      : type.typeName.right.text;
+  // A name it uses, an interface it extends included.
+  const ref = typeRef(type);
+  if (ref) {
     // SQL, also under a name it was imported by; any type of drizzle's (a
     // query builder's, a column's) renders as SQL a caller chose.
     if (
-      sqlTypes.has(name) ||
-      scope.imports.get(name)?.startsWith("drizzle-orm")
+      sqlTypes.has(ref.name) ||
+      scope.imports.get(ref.space ?? ref.name)?.startsWith("drizzle-orm")
     )
       return true;
-    const named = typeNamed(scope, name);
-    if (named) return sqlType(named.scope, named.node, named.node, seen);
-    for (let node: ts.Node | undefined = at; node; node = node.parent)
-      if (ts.isFunctionLike(node))
-        for (const parameter of node.typeParameters ?? [])
-          if (parameter.name.text === name)
-            return (
-              sqlType(scope, parameter.constraint, at, seen) ||
-              sqlType(scope, parameter.default, at, seen)
-            );
-  }
-  // An interface it extends.
-  if (
-    ts.isExpressionWithTypeArguments(type) &&
-    ts.isIdentifier(type.expression)
-  ) {
-    const name = type.expression.text;
-    if (
-      sqlTypes.has(name) ||
-      scope.imports.get(name)?.startsWith("drizzle-orm")
-    )
-      return true;
-    const named = typeNamed(scope, name);
-    if (named && sqlType(named.scope, named.node, named.node, seen))
-      return true;
+    const named = typeOfRef(scope, ref);
+    if (named) {
+      if (sqlType(named.scope, named.node, named.node, seen)) return true;
+    } else if (ref.space === undefined)
+      for (let node: ts.Node | undefined = at; node; node = node.parent)
+        if (ts.isFunctionLike(node))
+          for (const parameter of node.typeParameters ?? [])
+            if (parameter.name.text === ref.name)
+              return (
+                sqlType(scope, parameter.constraint, at, seen) ||
+                sqlType(scope, parameter.default, at, seen)
+              );
   }
   let found = false;
   ts.forEachChild(type, (child) => {
@@ -941,17 +958,9 @@ function loose(
   )
     return true;
   // A name it uses, an interface it extends included.
-  const name =
-    ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)
-      ? type.typeName
-      : ts.isExpressionWithTypeArguments(type) &&
-          ts.isIdentifier(type.expression)
-        ? type.expression
-        : undefined;
-  if (name) {
-    const named = typeNamed(scope, name.text);
-    if (named && loose(named.scope, named.node, seen)) return true;
-  }
+  const ref = typeRef(type);
+  const named = ref && typeOfRef(scope, ref);
+  if (named && loose(named.scope, named.node, seen)) return true;
   let found = false;
   ts.forEachChild(type, (child) => {
     found ||= loose(scope, child, seen);

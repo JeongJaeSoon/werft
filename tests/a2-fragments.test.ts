@@ -422,7 +422,22 @@ describe("A2 fragments", () => {
           "  if (hold) q = sql`SELECT 1 FROM links FOR UPDATE`;",
           "  return condition(sql`EXISTS (${q})`);",
           "}",
+          // Base types read through a namespace import.
+          "interface SharedLoose extends shared.LooseBase { label: string }",
+          "const wrapSharedLoose = (o: SharedLoose) => sql`EXISTS (${o.query})`;",
+          "export const sharedLoose = condition(sql`${wrapSharedLoose({ query: sql`SELECT 1`, label: 'x' })}`);",
+          "interface SharedSql extends shared.SqlBase { label: string }",
+          "const wrapSharedSql = (o: SharedSql) => sql`EXISTS (${o.query})`;",
+          "export const sharedSql = condition(sql`${wrapSharedSql({ query: sql`SELECT 1`, label: 'x' })}`);",
+          "const wrapQualified = (o: shared.LooseBase) => sql`EXISTS (${o.query})`;",
+          "export const qualified = condition(sql`${wrapQualified({ query: sql`SELECT 1` })}`);",
+          'import type * as shared from "./query-options.ts";',
         ),
+        "packages/db/src/surface/query-options.ts": [
+          'import type { SQL } from "drizzle-orm";',
+          "export interface LooseBase { query: unknown }",
+          "export interface SqlBase { query: SQL }",
+        ].join("\n"),
       }),
     ).toEqual([
       "packages/db/src/surface/helper.ts:7: q is a parameter that can be anything (unknown, any): give it a type that is not SQL",
@@ -439,6 +454,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:33: o is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:42: the condition fragment locks or writes (FOR UPDATE)",
       "packages/db/src/surface/helper.ts:47: q is not a const: write it once, with const",
+      "packages/db/src/surface/helper.ts:50: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
+      "packages/db/src/surface/helper.ts:53: o is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:55: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
     ]);
   });
 

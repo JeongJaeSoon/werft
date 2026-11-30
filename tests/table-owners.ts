@@ -723,6 +723,12 @@ function tablesOf(
   for (const property of object.properties)
     if (ts.isPropertyAssignment(property)) walk(property.initializer);
     else if (ts.isShorthandPropertyAssignment(property)) walk(property.name);
+    else if (ts.isSpreadAssignment(property)) {
+      // The members a handle spreads in are still its table's.
+      const spread = handleAt(scope, property.expression);
+      if (spread) named.add(spread);
+      else walk(property.expression);
+    }
   if (named.size === 0) return undefined;
   return named.size === 1 ? [...named][0] : unknownTable;
 }
