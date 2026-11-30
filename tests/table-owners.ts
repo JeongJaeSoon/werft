@@ -746,6 +746,38 @@ function handleAt(
   );
 }
 
+/** The object literal an expression is, by itself or by a const of this file. */
+function literalOf(
+  scope: Scope,
+  node: ts.Expression,
+): ts.ObjectLiteralExpression | undefined {
+  const inner = unwrap(node);
+  const value = ts.isIdentifier(inner) ? constAt(scope, inner) : inner;
+  const object = value && unwrap(value);
+  return object && ts.isObjectLiteralExpression(object) ? object : undefined;
+}
+
+/** Whether an object of this file names a key, by a spread of one too. */
+function namesKey(
+  scope: Scope,
+  object: ts.ObjectLiteralExpression,
+  key: string,
+  depth: number,
+): boolean {
+  if (depth > 8) return false;
+  return object.properties.some((property) => {
+    if (ts.isSpreadAssignment(property)) {
+      const spread = literalOf(scope, property.expression);
+      return spread !== undefined && namesKey(scope, spread, key, depth + 1);
+    }
+    return (
+      property.name !== undefined &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      property.name.text === key
+    );
+  });
+}
+
 /** The handle a member of an object of this file holds, by the keys that
  * reach it; past a handle, any member is its table. */
 function heldPath(
@@ -771,8 +803,16 @@ function heldPath(
   let property: ts.ObjectLiteralElementLike | undefined;
   for (const each of [...object.properties].reverse()) {
     if (ts.isSpreadAssignment(each)) {
-      const spread = heldPath(scope, each.expression, keys, depth + 1);
-      if (spread) return spread;
+      // An object of this file spread here decides the key if it names
+      // it, a handle or not; anything else may be a handle of its own.
+      const spread = literalOf(scope, each.expression);
+      if (spread) {
+        if (namesKey(scope, spread, key, depth + 1))
+          return heldPath(scope, spread, keys, depth + 1);
+        continue;
+      }
+      const held = heldPath(scope, each.expression, keys, depth + 1);
+      if (held) return held;
       continue;
     }
     if (
@@ -834,12 +874,20 @@ function handedTo(
 ): ts.Expression[] {
   const fn = parameter.parent;
   const index = fn.parameters.indexOf(parameter);
+  // Where the function stands, through `satisfies` and the like.
+  let up: ts.Node = fn.parent;
+  while (
+    ts.isAsExpression(up) ||
+    ts.isSatisfiesExpression(up) ||
+    ts.isParenthesizedExpression(up)
+  )
+    up = up.parent;
   // The name a call reaches it by: a function's own, or a method's key on
   // an object const of this file (called holder.key(…)).
   const member = ts.isMethodDeclaration(fn)
     ? fn
-    : ts.isPropertyAssignment(fn.parent)
-      ? fn.parent
+    : ts.isPropertyAssignment(up) && unwrap(up.initializer) === fn
+      ? up
       : undefined;
   const object = member?.parent;
   // The const it is declared by, through `as const` and the like.
@@ -864,8 +912,11 @@ function handedTo(
       : undefined;
   const name = ts.isFunctionDeclaration(fn)
     ? fn.name
-    : ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name)
-      ? fn.parent.name
+    : ts.isVariableDeclaration(up) &&
+        up.initializer &&
+        unwrap(up.initializer) === fn &&
+        ts.isIdentifier(up.name)
+      ? up.name
       : holder && member && ts.isIdentifier(member.name)
         ? member.name
         : undefined;
@@ -920,11 +971,22 @@ function throughParameter(
   if (readingParameters.has(parameter)) return undefined;
   readingParameters.add(parameter);
   try {
-    // One value per call: a member of each is that value's table.
+    // One value is kept as it is (a mixed handle too); several, one per
+    // call, are any one of their tables, a mixed one's unknown member too.
+    const handles = [
+      ...new Set(
+        parameterValues(scope, parameter)
+          .map(read)
+          .filter((handle) => handle !== undefined),
+      ),
+    ];
+    if (handles.length <= 1) return handles[0];
     const tables = new Set<string>();
-    for (const handle of parameterValues(scope, parameter).map(read))
-      if (handle !== undefined) tables.add(plainTable(handle));
-    return tables.size <= 1 ? [...tables][0] : anyTables(tables);
+    for (const handle of handles) {
+      for (const table of tablesSpread(handle)) tables.add(table);
+      if (handle.startsWith(`${unknownTable}\0`)) tables.add(unknownTable);
+    }
+    return anyTables(tables);
   } finally {
     readingParameters.delete(parameter);
   }
