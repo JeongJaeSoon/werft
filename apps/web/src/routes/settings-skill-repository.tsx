@@ -1389,6 +1389,21 @@ function RepositorySkills({
           );
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: said, upTo });
+        // The agents it was taken from lost it whatever the repository came
+        // to since: that is said without the generation's words.
+        else if (
+          !removedNow.current &&
+          enabled &&
+          answer.detached_agents?.length
+        )
+          setOutcome({
+            outcome: {
+              kind: "notice",
+              text: t("skills.repos.switch.detached", {
+                count: answer.detached_agents.length,
+              }),
+            },
+          });
       },
       onRefused: (text, error, { enabled, seen, generation }, overtaken) => {
         const upTo = refusedUpTo(error, generation);

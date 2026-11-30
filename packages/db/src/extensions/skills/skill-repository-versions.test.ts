@@ -2970,6 +2970,113 @@ describe("an update's notice", () => {
     });
   });
 
+  test("a measure whose current version is rejected while it reads still writes, its end at its start until the content comes forward again", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSecond.", { commit: COMMIT_B });
+    const three = await ws.check(`First.\nSecond.\n${lines("a")}`, {
+      commit: COMMIT_C,
+    });
+    const fourBody = `First.\nSecond.\n${lines("a")}\n${lines("b")}`;
+    const four = await ws.check(fourBody, { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Upstream goes back to the first version.
+    expect((await ws.check("First.", { commit: "e".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    // The current version is rejected while the rejection of version 3 reads.
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      ws.objects.get = get;
+      await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId: one.bundle.id,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    expect((await ws.check(fourBody, { commit: "f".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
+  test("a baseline archived on every read still leaves the warning when the rounds run out", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const small = ["First.", "Second.", "Third.", "Fourth.", "Fifth."];
+
+    const bodies = [
+      ...small.map((_, i) => small.slice(0, i + 1).join("\n")),
+      `${small.join("\n")}\n${lines("a")}`,
+      `${small.join("\n")}\n${lines("a")}\n${lines("b")}`,
+    ];
+    const checked = [];
+    for (const [i, body] of bodies.entries()) {
+      const result = await ws.check(body, { commit: `${i + 1}`.repeat(40) });
+      if (result.outcome !== "registered") throw new Error("not registered");
+      checked.push(result.bundle);
+    }
+    const [, two, three, four, five, six, seven] = checked;
+    if (!two || !three || !four || !five || !six || !seven) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Each read of version 7 sees the baseline of its round archived.
+    const archives = [five, four, three, two];
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      const next = String(args[0]).includes(seven.digest)
+        ? archives.shift()
+        : undefined;
+      if (next) {
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: next.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        });
+      }
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: six.id,
+      review: "rejected",
+    });
+    expect(archives).toEqual([]);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: seven.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
   test("an acknowledged notice whose end was rejected, measured again with nothing new, stays acknowledged through the next version", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

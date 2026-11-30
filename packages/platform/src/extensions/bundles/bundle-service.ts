@@ -400,8 +400,8 @@ export function createExtensionBundleService(deps: {
           ? result.remeasure
           : undefined;
       // A version or baseline that changed while it was read is measured
-      // again, a few times at most.
-      for (let round = 0; remeasure !== undefined && round < 3; round++) {
+      // again, a few times at most; the last round writes what it measured.
+      for (let round = 0; remeasure !== undefined && round <= 3; round++) {
         const plan = remeasure;
         remeasure = undefined;
         const [before, after] = await Promise.all([
@@ -419,6 +419,7 @@ export function createExtensionBundleService(deps: {
           workspaceId,
           remeasure: plan,
           rules: [...UPDATE_RULES],
+          keep: round === 3,
           findings: updateNotices(
             before?.files ?? null,
             after.files,

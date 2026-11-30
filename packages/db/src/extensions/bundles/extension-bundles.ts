@@ -1390,13 +1390,23 @@ export function createPostgresExtensionBundleStore(
         // otherwise. A current version gone back below the one measured does
         // not void it: the end stays there, and the measured step waits past
         // it for the content coming forward again.
+        // With no current version left the measure still writes, its end at
+        // its start. A last round keeps what it measured, versions changed or
+        // not: a warning shown more is better than one lost.
+        const stands =
+          planned.find((row) => row.id === remeasure.rejected.id)?.review ===
+          "rejected";
         if (
-          planned.find((row) => row.id === remeasure.rejected.id)?.review !==
-            "rejected" ||
-          nextRow?.review !== "approved" ||
-          nextRow.archivedAt !== null ||
-          (before?.id ?? null) !== (remeasure.baseline?.id ?? null) ||
-          current === undefined
+          !stands ||
+          nextRow === undefined ||
+          nextRow.review === "rejected" ||
+          // Measured from no version, with none current to hold it to, the
+          // measure says nothing: the steps stay.
+          (current === undefined && remeasure.baseline === null) ||
+          (input.keep !== true &&
+            (nextRow.review !== "approved" ||
+              nextRow.archivedAt !== null ||
+              (before?.id ?? null) !== (remeasure.baseline?.id ?? null)))
         ) {
           const to = open === null ? null : endFor(open.to);
           if (
@@ -1407,17 +1417,15 @@ export function createPostgresExtensionBundleStore(
           }
           // The rejection standing, the version above it is measured again
           // from what is next and the baseline now.
-          const again =
-            planned.find((row) => row.id === remeasure.rejected.id)?.review ===
-            "rejected"
-              ? (
-                  await remeasureAfter(tx, input.workspaceId, {
-                    id: remeasure.rejected.id,
-                    name: remeasure.name,
-                    version: remeasure.rejected.version,
-                  })
-                ).remeasure
-              : undefined;
+          const again = stands
+            ? (
+                await remeasureAfter(tx, input.workspaceId, {
+                  id: remeasure.rejected.id,
+                  name: remeasure.name,
+                  version: remeasure.rejected.version,
+                })
+              ).remeasure
+            : undefined;
           return again === undefined ||
             (again.next.id === remeasure.next.id &&
               (again.baseline?.id ?? null) === (remeasure.baseline?.id ?? null))
@@ -1426,7 +1434,7 @@ export function createPostgresExtensionBundleStore(
         }
         // A notice this measure opens or opens again ends at the current
         // version.
-        const end = noticePoint(current);
+        const end = current ? noticePoint(current) : null;
         const version = remeasure.next.version;
         if (open === null) {
           // Measured from further back, the version tells what no step did.
@@ -1435,17 +1443,26 @@ export function createPostgresExtensionBundleStore(
             noticeEndingAt(
               noticePoint(before),
               [{ version, findings: input.findings }],
-              end,
+              end ?? noticePoint(before),
               nextRow.registeredAt,
             ),
           );
           return true;
         }
+        const prior =
+          kept.find((step) => step.version === version)?.findings ?? [];
         const findings = [
-          ...(
-            kept.find((step) => step.version === version)?.findings ?? []
-          ).filter((finding) => !input.rules.includes(finding.rule)),
-          ...input.findings,
+          ...prior.filter(
+            (finding) =>
+              input.keep === true || !input.rules.includes(finding.rule),
+          ),
+          ...input.findings.filter(
+            (finding) =>
+              input.keep !== true ||
+              !prior.some(
+                (held) => JSON.stringify(held) === JSON.stringify(finding),
+              ),
+          ),
         ];
         const next = [
           ...kept.filter((step) => step.version !== version),
@@ -1465,7 +1482,7 @@ export function createPostgresExtensionBundleStore(
         // A rule the acknowledged notice did not tell opens it again: what
         // the manager closed did not say it.
         const told = new Set(open.findings.map((finding) => finding.rule));
-        const reopened = noticeEndingAt(from, next, end, open.at);
+        const reopened = noticeEndingAt(from, next, end ?? from, open.at);
         const shown = reopened === null ? null : noticeOf(reopened, null, null);
         if (shown?.findings.some((finding) => !told.has(finding.rule))) {
           await write(reopened, true);

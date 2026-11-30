@@ -316,13 +316,17 @@ export interface ExtensionBundleStore {
    * the approved version before it, or nothing is to be written; the
    * rejected versions' steps and the end still move then. A rejection that
    * still stands whose next version or baseline changed answers the plan to
-   * measure again instead.
+   * measure again instead. With no current version the measure still
+   * writes, the notice's end at its start. `keep`, for a last round, writes
+   * the measure whatever versions changed, adding to the step's findings
+   * rather than replacing any.
    */
   restepNotice(input: {
     workspaceId: string;
     remeasure: NoticeRemeasure;
     rules: readonly string[];
     findings: SkillGateFindingRecord[];
+    keep?: boolean;
   }): Promise<boolean | { remeasure: NoticeRemeasure }>;
   /**
    * Moves the skill's current version one step down: to the highest
