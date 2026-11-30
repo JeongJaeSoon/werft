@@ -6,6 +6,7 @@ import {
   codexSpec,
   deleteCodexReleases,
   lockAgentForCodexPurge,
+  releasesOfAgent,
 } from "../agents/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { deleteExchangesOfSessions } from "../limits/index.ts";
@@ -204,13 +205,20 @@ export type CodexPurged = {
   failures: Record<string, number>;
 };
 
-/** At most this many sessions, each a bind parameter, go in one transaction. */
-export const CODEX_PURGE_BATCH = 500;
+/**
+ * At most this many sessions go in one transaction, each a bind parameter:
+ * small enough that one table's delete for a batch stays well inside the
+ * statement timeout.
+ */
+export const CODEX_PURGE_BATCH = 100;
 
-// Six times the API pool's 10 s: deleting a batch's turns checks
-// events.turn_id and queue_messages.turn_id, neither of which leads an index.
-// Bounded still, so a pass stuck behind a lock gives its locks back.
-const PASS_STATEMENT_TIMEOUT = "60s";
+// Under the API pool's 20 s driver query timeout, so the database cancels a
+// slow statement (SQLSTATE 57014, the connection kept) before the driver
+// drops the connection; above its usual 10 s, since deleting a batch's turns
+// checks events.turn_id and queue_messages.turn_id, neither of which leads
+// an index.
+const PASS_STATEMENT_TIMEOUT = "15s";
+const STATEMENT_TIMEOUT = "57014";
 
 const ident = (name: string) => sql.identifier(name);
 const columnList = (columns: readonly string[]) =>
@@ -237,18 +245,31 @@ function codexSession(alias: string): SQL {
 
 const stepOf = new Map(CODEX_PURGE_STEPS.map((step) => [step.table, step]));
 
-type Purged = { sessions: readonly string[]; releases: readonly string[] };
+/**
+ * A batch's sessions, at most the batch size, and its releases as a query
+ * the database evaluates (null: none), so no statement binds more than the
+ * batch's ids however many releases an agent has.
+ */
+type Purged = { sessions: readonly string[]; releases: SQL | null };
 
-function rootIds(table: string, purged: Purged): readonly string[] | undefined {
-  if (table === "sessions") return purged.sessions;
-  if (table === "agent_releases") return purged.releases;
+/** How a column naming a purged root's id is matched; undefined for a table that is no root. */
+function rootMatch(
+  table: string,
+  purged: Purged,
+): ((column: SQL) => SQL) | undefined {
+  if (table === "sessions") return (column) => inList(column, purged.sessions);
+  if (table === "agent_releases") {
+    const { releases } = purged;
+    return (column) =>
+      releases === null ? sql`false` : sql`${column} IN (${releases})`;
+  }
   return undefined;
 }
 
 /** Which rows of `table` hang off the purged ones. */
 function hanging(table: string, purged: Purged): SQL {
-  const root = rootIds(table, purged);
-  if (root !== undefined) return idIn(root);
+  const root = rootMatch(table, purged);
+  if (root !== undefined) return root(sql`"id"`);
   const step = stepOf.get(table);
   if (step === undefined) throw new Error(`${table} is not a purge step`);
   return sql.join(
@@ -258,12 +279,12 @@ function hanging(table: string, purged: Purged): SQL {
 }
 
 function through(via: Via, purged: Purged): SQL {
-  const root = rootIds(via.parent, purged);
+  const root = rootMatch(via.parent, purged);
   if (root !== undefined) {
     // A purged root's id is its key: the column naming it settles the match.
     const column = via.columns[via.parentColumns.indexOf("id")];
     if (column === undefined) throw new Error(`${via.parent} via has no id`);
-    return inList(sql`${ident(column)}`, root);
+    return root(sql`${ident(column)}`);
   }
   return sql`(${columnList(via.columns)}) IN (SELECT ${columnList(via.parentColumns)} FROM ${ident(via.parent)} WHERE ${hanging(via.parent, purged)})`;
 }
@@ -389,6 +410,24 @@ async function inBatches(
 }
 
 /**
+ * Runs `work` at `batchSize`, and after a statement timeout again at half
+ * the size, down to one session: what committed before stays, and a batch
+ * too slow at one size goes through at a smaller one.
+ */
+async function shrinkingOnTimeout(
+  batchSize: number,
+  work: (size: number) => Promise<void>,
+): Promise<void> {
+  for (let size = batchSize; ; size = Math.ceil(size / 2)) {
+    try {
+      return await work(size);
+    } catch (error) {
+      if (size <= 1 || failureOf(error) !== STATEMENT_TIMEOUT) throw error;
+    }
+  }
+}
+
+/**
  * One agent, a batch of its Codex sessions per transaction under its row
  * lock. Its pointers, activation events and releases go in the last one,
  * once none of its Codex sessions is left.
@@ -401,31 +440,38 @@ async function purgeAgent(
 ): Promise<void> {
   let found = false;
   try {
-    await inBatches(totals, () =>
-      transactionWithBindingRetry(db, async (tx): Promise<Batch> => {
-        const agent = await lockAgentForCodexPurge(tx, agentId);
-        if (agent === null) return { totals: noTotals(), done: true };
-        found = true;
-        await enterPass(tx);
-        const candidates = await idsOf(
-          tx,
-          sql`SELECT s."id" FROM "sessions" s
-            WHERE ${inList(sql`s."agent_release_id"`, agent.releases)}
-              AND (${inList(sql`s."agent_release_id"`, agent.codexReleases)}
-                OR ${codexSession("s")})
-            ORDER BY s."id" LIMIT ${batchSize + 1}`,
-        );
-        const sessions = candidates.slice(0, batchSize);
-        const done = candidates.length <= batchSize;
-        const releases = done ? agent.codexReleases : [];
-        await lockSessions(tx, sessions);
-        return {
-          totals: await deleteSteps(tx, { sessions, releases }, () =>
-            deleteCodexReleases(tx, agentId, releases),
-          ),
-          done,
-        };
-      }),
+    await shrinkingOnTimeout(batchSize, (size) =>
+      inBatches(totals, () =>
+        transactionWithBindingRetry(db, async (tx): Promise<Batch> => {
+          await enterPass(tx);
+          if (!(await lockAgentForCodexPurge(tx, agentId))) {
+            return { totals: noTotals(), done: true };
+          }
+          found = true;
+          const candidates = await idsOf(
+            tx,
+            sql`SELECT s."id" FROM "sessions" s
+              WHERE s."agent_release_id" IN (${releasesOfAgent(agentId, "all")})
+                AND (s."agent_release_id" IN (${releasesOfAgent(agentId, "codex")})
+                  OR ${codexSession("s")})
+              ORDER BY s."id" LIMIT ${size + 1}`,
+          );
+          const sessions = candidates.slice(0, size);
+          const done = candidates.length <= size;
+          await lockSessions(tx, sessions);
+          return {
+            totals: await deleteSteps(
+              tx,
+              {
+                sessions,
+                releases: done ? releasesOfAgent(agentId, "codex") : null,
+              },
+              async () => (done ? deleteCodexReleases(tx, agentId) : 0),
+            ),
+            done,
+          };
+        }),
+      ),
     );
   } finally {
     if (found) totals.agents += 1;
@@ -438,28 +484,33 @@ function purgeReleaseless(
   batchSize: number,
   totals: Totals,
 ): Promise<void> {
-  return inBatches(totals, () =>
-    transactionWithBindingRetry(db, async (tx): Promise<Batch> => {
-      await enterPass(tx);
-      const candidates = await idsOf(
-        tx,
-        sql`SELECT s."id" FROM "sessions" s
-          WHERE s."agent_release_id" IS NULL AND ${codexSession("s")}
-          ORDER BY s."id" LIMIT ${batchSize + 1}`,
-      );
-      const sessions = candidates.slice(0, batchSize);
-      await lockSessions(tx, sessions);
-      return {
-        totals: await deleteSteps(
+  return shrinkingOnTimeout(batchSize, (size) =>
+    inBatches(totals, () =>
+      transactionWithBindingRetry(db, async (tx): Promise<Batch> => {
+        await enterPass(tx);
+        const candidates = await idsOf(
           tx,
-          { sessions, releases: [] },
-          async () => 0,
-        ),
-        done: candidates.length <= batchSize,
-      };
-    }),
+          sql`SELECT s."id" FROM "sessions" s
+            WHERE s."agent_release_id" IS NULL AND ${codexSession("s")}
+            ORDER BY s."id" LIMIT ${size + 1}`,
+        );
+        const sessions = candidates.slice(0, size);
+        await lockSessions(tx, sessions);
+        return {
+          totals: await deleteSteps(
+            tx,
+            { sessions, releases: null },
+            async () => 0,
+          ),
+          done: candidates.length <= size,
+        };
+      }),
+    ),
   );
 }
+
+const CODEX_CONNECTIONS = sql`SELECT "id" FROM "provider_connections"
+  WHERE "definition"->>'kind' = ${CODEX_CONNECTION_KIND}`;
 
 /**
  * Settings generation, then the Codex connections, then the agents whose
@@ -474,20 +525,22 @@ function purgeConnections(
     await lockSettingsGeneration(tx);
     const ids = await idsOf(
       tx,
-      sql`SELECT "id" FROM "provider_connections"
-        WHERE "definition"->>'kind' = ${CODEX_CONNECTION_KIND}
-        ORDER BY "id" FOR UPDATE`,
+      sql`${CODEX_CONNECTIONS} ORDER BY "id" FOR UPDATE`,
     );
     if (ids.length === 0) return { connections: 0, credentials: 0, drafts: 0 };
-    const drafts = await clearDraftsOnConnections(tx, ids);
-    const credentials = await deleteOwnersSecretsInTx(
-      tx,
-      ids.map((id) => ({ kind: "connection" as const, id })),
-      "settings_credential",
-    );
+    const drafts = await clearDraftsOnConnections(tx, CODEX_CONNECTIONS);
+    let credentials = 0;
+    for (const id of ids) {
+      credentials += await deleteOwnersSecretsInTx(
+        tx,
+        [{ kind: "connection", id }],
+        "settings_credential",
+      );
+    }
+    // The rows locked above: no settings writer adds one meanwhile.
     const connections = await deleted(
       tx,
-      sql`DELETE FROM "provider_connections" WHERE ${idIn(ids)}`,
+      sql`DELETE FROM "provider_connections" WHERE "id" IN (${CODEX_CONNECTIONS})`,
     );
     return { connections, credentials, drafts };
   });
@@ -527,13 +580,9 @@ export async function purgeStoredCodex(
     }
   };
   await attempt(async () => {
-    const sessionReleases = await idsOf(
-      db,
-      sql`SELECT DISTINCT s."agent_release_id" AS "id" FROM "sessions" s
-        WHERE s."agent_release_id" IS NOT NULL AND ${codexSession("s")}`,
-    );
     const agentIds = await agentsTouchedByCodex(db, {
-      releaseIds: sessionReleases,
+      sessionReleases: sql`SELECT s."agent_release_id" FROM "sessions" s
+        WHERE s."agent_release_id" IS NOT NULL AND ${codexSession("s")}`,
     });
     for (const agentId of agentIds) {
       await attempt(() => purgeAgent(db, agentId, batchSize, totals));

@@ -808,6 +808,29 @@ describe("purgeStoredCodex", () => {
   });
 });
 
+/** The database, with the transactions `times` picks (counted from 1) cancelled as a statement timeout. */
+function timingOut(times: (n: number) => boolean) {
+  let transactions = 0;
+  const counted = new Proxy(db, {
+    get(target, key, receiver) {
+      if (key !== "transaction") return Reflect.get(target, key, receiver);
+      return (...args: Parameters<typeof db.transaction>) => {
+        transactions += 1;
+        if (times(transactions)) {
+          return Promise.reject(
+            Object.assign(
+              new Error("canceling statement due to statement timeout"),
+              { code: "57014" },
+            ),
+          );
+        }
+        return target.transaction(...args);
+      };
+    },
+  });
+  return { db: counted, transactions: () => transactions };
+}
+
 describe("purgeStoredCodex, by stored markers and in batches", () => {
   test("a connection id a deleted Codex connection had names no Codex row since", async () => {
     const workspaceId = randomUUID();
@@ -899,6 +922,59 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
     expect(transactions).toBe(4);
     expect(await db.select().from(sessions)).toEqual([]);
     expect(await rowsNaming(releaseFks(), [codex])).toEqual({});
+  });
+
+  test("a batch that times out goes again at half the size", async () => {
+    const workspaceId = randomUUID();
+    const codex = await codexRelease(workspaceId);
+    for (let n = 0; n < 3; n++) {
+      await startSession(workspaceId, codex, CODEX_MODEL);
+    }
+    const run = timingOut((n) => n === 1);
+    expect(await purgeStoredCodex(run.db, { batchSize: 4 })).toMatchObject({
+      agents: 1,
+      sessions: 3,
+      releases: 1,
+      failed: 0,
+    });
+    // The timed-out batch of four, two at a time after it, the releaseless
+    // pass, the connections.
+    expect(run.transactions()).toBe(5);
+    expect(await db.select().from(sessions)).toEqual([]);
+  });
+
+  test("an agent whose batch times out even at one session fails alone; the next agent goes", async () => {
+    const workspaceId = randomUUID();
+    const releases = [
+      await codexRelease(workspaceId),
+      await codexRelease(workspaceId),
+    ];
+    for (const release of releases) {
+      await startSession(workspaceId, release, CODEX_MODEL);
+    }
+    const [slow, other] = (
+      await Promise.all(
+        releases.map(async (release) => ({
+          release,
+          agentId: await agentOf(release),
+        })),
+      )
+    ).sort((a, b) => a.agentId.localeCompare(b.agentId));
+    // The first agent's batches of four, two and one all time out.
+    const run = timingOut((n) => n <= 3);
+    expect(await purgeStoredCodex(run.db, { batchSize: 4 })).toMatchObject({
+      agents: 1,
+      sessions: 1,
+      releases: 1,
+      failed: 1,
+      failures: { "57014": 1 },
+    });
+    expect(
+      (await db.select({ id: agentReleases.id }).from(agentReleases)).map(
+        ({ id }) => id,
+      ),
+    ).toContain(slow?.release ?? "");
+    expect(await rowsNaming(releaseFks(), [other?.release ?? ""])).toEqual({});
   });
 
   test("tool descriptions go; an exchange still holding budget stays until the reconciler and an operator end it", async () => {
