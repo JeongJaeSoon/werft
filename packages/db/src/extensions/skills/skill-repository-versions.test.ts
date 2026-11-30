@@ -3077,6 +3077,59 @@ describe("an update's notice", () => {
     });
   });
 
+  test("a last round whose every baseline was archived while it read still opens the warning, from the baseline it measured", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const small = ["First.", "Second.", "Third.", "Fourth.", "Fifth."];
+    const bodies = [
+      ...small.map((_, i) => small.slice(0, i + 1).join("\n")),
+      `${small.join("\n")}\n${lines("a")}`,
+      `${small.join("\n")}\n${lines("a")}\n${lines("b")}`,
+    ];
+    const checked = [];
+    for (const [i, body] of bodies.entries()) {
+      const result = await ws.check(body, { commit: `${i + 1}`.repeat(40) });
+      if (result.outcome !== "registered") throw new Error("not registered");
+      checked.push(result.bundle);
+    }
+    const [one, two, three, four, five, six, seven] = checked;
+    if (!one || !two || !three || !four || !five || !six || !seven) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Five archives: each read of version 7 sees its round's baseline go,
+    // the last one every approved version before it.
+    const archives = [[five], [four], [three], [two, one]];
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      const round = String(args[0]).includes(seven.digest)
+        ? archives.shift()
+        : undefined;
+      for (const bundle of round ?? []) {
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: bundle.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        });
+      }
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: six.id,
+      review: "rejected",
+    });
+    expect(archives).toEqual([]);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.id },
+      to: { versionId: seven.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
   test("an acknowledged notice whose end was rejected, measured again with nothing new, stays acknowledged through the next version", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

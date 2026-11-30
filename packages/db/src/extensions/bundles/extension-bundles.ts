@@ -1438,12 +1438,29 @@ export function createPostgresExtensionBundleStore(
         const version = remeasure.next.version;
         if (open === null) {
           // Measured from further back, the version tells what no step did.
-          if (input.findings.length === 0 || !before) return false;
+          // A last round whose baselines all went meanwhile starts at the
+          // one it measured from.
+          const [start] =
+            before !== undefined
+              ? [before]
+              : input.keep === true && remeasure.baseline !== null
+                ? await tx
+                    .select()
+                    .from(extensionBundles)
+                    .where(
+                      and(
+                        ofSkill(input.workspaceId, remeasure.name),
+                        eq(extensionBundles.id, remeasure.baseline.id),
+                      ),
+                    )
+                    .limit(1)
+                : [];
+          if (input.findings.length === 0 || !start) return false;
           await write(
             noticeEndingAt(
-              noticePoint(before),
+              noticePoint(start),
               [{ version, findings: input.findings }],
-              end ?? noticePoint(before),
+              end ?? noticePoint(start),
               nextRow.registeredAt,
             ),
           );
