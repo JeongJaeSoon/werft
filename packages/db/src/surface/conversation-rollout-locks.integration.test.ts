@@ -53,8 +53,9 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
     );
     const installationId = randomUUID();
     await pool.query(
-      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0LOCKS', 'T0LOCKS')",
-      [installationId, workspaceId],
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, 'T0LOCKS')",
+      // An app and team are installed once across workspaces.
+      [installationId, workspaceId, `A0${installationId.slice(0, 8)}`],
     );
     const bindingId = randomUUID();
     await pool.query(
