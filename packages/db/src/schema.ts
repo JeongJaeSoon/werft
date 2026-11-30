@@ -1458,7 +1458,7 @@ export const slackInboundEvents = pgTable(
     index("slack_inbound_events_conversation_idx")
       .on(table.conversationKey, table.eventTime, table.receivedAt)
       .where(sql`${table.status} = 'received'`),
-    // A thread's posts by people, newest last: a task's clock (v1-b/C2).
+    // A thread's posts by people, newest last: a task's clock.
     index("slack_inbound_events_thread_received_idx")
       .on(table.conversationKey, table.receivedAt)
       .where(
@@ -1970,7 +1970,7 @@ export const sessions = pgTable(
     // session and on rows from before them. The request and the closing
     // rules are the server's, written once when the task opens; the
     // interpretation is the model's. The closed reason is set when the task
-    // closes, which is only ever a closing or closed session (decision 35).
+    // closes, which is only ever a closing or closed session.
     taskRequest: jsonb("task_request").$type<TaskRequest>(),
     taskInterpretation: jsonb(
       "task_interpretation",
@@ -6048,10 +6048,10 @@ export const conversationTurns = pgTable(
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
     // A spawn_task decision's goal, end and repository: the model's reading
-    // of the request, never the request (G6); set with that decision alone.
+    // of the request, never the request; set with that decision alone.
     taskDraft: jsonb("task_draft").$type<ConversationTaskDraft>(),
     // A mention turn's Slack decision subject as its message was judged,
-    // which its new task is judged on again (v1-b/E3).
+    // which its new task is judged on again.
     slackSubject:
       jsonb("slack_subject").$type<ConversationTurnSurfaceSubject>(),
     // What became of a spawn_task decision's task, or of a route_to_task
@@ -6060,7 +6060,7 @@ export const conversationTurns = pgTable(
       ConversationTaskEffect | ConversationRouteEffect
     >(),
     // The open task a route_to_task decision named, as its tool checked it;
-    // set with that decision alone, and checked again by its effect (v1-b/E4).
+    // set with that decision alone, and checked again by its effect.
     routedSessionId: uuid("routed_session_id"),
     releaseId: text("release_id"),
     // The Slack installation the turn's messages came from, for the delete
@@ -6319,7 +6319,7 @@ export const conversationTurnQueue = pgTable(
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),
     // A turn that ended on spawn_task keeps its sealed input, and only that,
-    // until its task's effect takes it or this passes (v1-b/E3).
+    // until its task's effect takes it or this passes.
     inputKeptUntil: timestamp("input_kept_until", { withTimezone: true }),
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
@@ -6599,7 +6599,7 @@ export const judgmentBatches = pgTable(
 );
 
 /**
- * One M1 judgment (a1/J5): a batch's, or one unmentioned reply's with what
+ * One M1 judgment: a batch's, or one unmentioned reply's with what
  * the current path did with it beside. Slack ts, codes and ids only, never
  * a message's text, a reason in words or the model's answer, so a deleted
  * message's mark never waits for it. A reply's row is written with its
@@ -6636,7 +6636,7 @@ export const conversationJudgments = pgTable(
     ruleReason: text("rule_reason").$type<JudgmentRuleReason>(),
     // What became of the summary line a batch's judgment gave; null: none.
     summary: text().$type<M1SummaryOutcome>(),
-    // The one message a `speak` answers, of refs (v1-b/U1); null otherwise,
+    // The one message a `speak` answers, of refs; null otherwise,
     // and on records written before it.
     targetTs: text("target_ts"),
     // The agent's unasked turn made of it once the rollout was on: at most one.
@@ -6697,7 +6697,7 @@ export const conversationJudgments = pgTable(
     ),
     // Judged all at once, and a reason of the outcome's own set: the model's
     // six for a judged one, which alone may speak. A voided one keeps no
-    // decision (a1/J6) and, above, no place of what it read.
+    // decision and, above, no place of what it read.
     check(
       "conversation_judgments_verdict_check",
       sql`CASE ${table.outcome}
@@ -6864,7 +6864,7 @@ export const conversationEngagements = pgTable(
 // One channel's summary, shared by every agent in the channel. `version`
 // goes one up on every change: a line added, folded or reverted, or one
 // removed because its source message was deleted or edited. Version 0 is
-// the empty summary a channel starts at. A fold (a1/J10) holds the summary
+// the empty summary a channel starts at. A fold holds the summary
 // until `fold_claimed_until`, so one runs at a time; `fold_tried_at` is when
 // the last one started, spacing them out whatever became of it.
 export const channelSummaries = pgTable(
@@ -6989,7 +6989,7 @@ export const channelSummaryLines = pgTable(
 );
 
 // The Slack messages a summary line came from, and who said each, as the
-// server read them off the input rows (G8). No foreign key to the input: an
+// server read them off the input rows. No foreign key to the input: an
 // input row may go before the line does. A delete or edit mark of the
 // message removes the line.
 export const channelSummaryLineSources = pgTable(
@@ -7499,7 +7499,7 @@ export const slackThreadStatus = pgTable(
 );
 
 // A Slack thread a conversation turn handed a message from to an open task
-// in another thread (v1-b/E4): one row a thread, naming the task the thread
+// in another thread: one row a thread, naming the task the thread
 // last handed to. The task's reports go to its own thread alone; this row
 // keeps the pointer line in the mirror thread to one per change of task,
 // which `rev` counts. Slack ids only, never text.

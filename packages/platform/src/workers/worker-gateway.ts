@@ -1728,7 +1728,7 @@ export function createWorkerGateway(deps: {
   }
 
   // Another repository is reached only with the gate's own token: the gate
-  // decides whether the session's release still lets it (decision 5), so a
+  // decides whether the session's release still lets it, so a
   // deployment without one has no route to it.
   async function additionalRepositoryUpstream(
     sessionId: string,
@@ -3626,8 +3626,8 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    // What the worker's attribution repair must not remake (decision 5, the
-    // repair tool). Fenced like a checkpoint request: a worker that no longer
+    // What the worker's attribution repair tool must not remake. Fenced like a
+    // checkpoint request: a worker that no longer
     // owns the session learns that, not the commits.
     async protectedCommits(
       principal: WorkerPrincipal,

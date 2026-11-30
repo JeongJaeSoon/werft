@@ -1755,7 +1755,7 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
-// M1 judges unmentioned Slack posts for the record (a1/J5), through the same
+// M1 judges unmentioned Slack posts for the record, through the same
 // listener; without it no judgment is made and the buffer's posts expire.
 const m1Judgments =
   judgeEgressUrl === null
