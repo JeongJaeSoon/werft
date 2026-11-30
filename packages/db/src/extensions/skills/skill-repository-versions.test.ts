@@ -1424,6 +1424,11 @@ describe("a skill moved to another directory of its repository", () => {
     });
 
     const on = await ws.turn(true, "skills/pdf-moved");
+    // The attachment named the skill: left, it would have followed the name
+    // to the new directory.
+    expect(
+      (await ws.attachments()).map((row) => [row.name, row.availability]),
+    ).toEqual([]);
     expect(on).toMatchObject({
       outcome: "updated",
       detached: [{ agentId: ws.agentId, mode: "required" }],
@@ -1438,8 +1443,6 @@ describe("a skill moved to another directory of its repository", () => {
       skillName: "pdf",
       currentVersionId: ws.first.id,
     });
-    // The attachment named the skill: left, it would have followed the name.
-    expect(await ws.attachments()).toEqual([]);
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
       new Map([["pdf", "ok"]]),
     );
