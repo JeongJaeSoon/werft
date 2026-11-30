@@ -130,7 +130,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A session calls no model of unknown price, and none after an answer
   // named one: no month ends it and no limit lifts it.
   sessionLimitUnknownPrice:
-    "단가를 모르는 모델이라 비용을 셀 수 없어 이 세션에서는 모델을 더 부르지 않아요. 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 오너에게 문의해 주세요",
+    "단가를 모르는 모델을 불렀거나 이 작업의 앞선 답에 단가를 모르는 모델이 나와 비용을 셀 수 없어, 이 세션에서는 모델을 더 부르지 않아요. 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 오너에게 문의해 주세요",
   sessionLimitSpend:
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
@@ -289,7 +289,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     budgetAccountTeamAndUnknownPrice:
       "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算の呼び出しに単価が分からないモデルが応答したことがあるため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースのオーナーに問い合わせてください",
     sessionLimitUnknownPrice:
-      "単価が分からないモデルのため費用を数えられず、このセッションではこれ以上モデルを呼び出しません。単価が分かるモデルで新しい作業を依頼するか、ワークスペースのオーナーに問い合わせてください",
+      "単価が分からないモデルを呼び出したか、この作業の前の応答に単価が分からないモデルが含まれていたため費用を数えられず、このセッションではこれ以上モデルを呼び出しません。単価が分かるモデルで新しい作業を依頼するか、ワークスペースのオーナーに問い合わせてください",
     sessionLimitSpend:
       "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのオーナーが「実行の上限」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
@@ -423,7 +423,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     budgetAccountTeamAndUnknownPrice:
       "The agent team's monthly budget limit was reached, and either the model has no known price or a model with no known price has answered a call of this budget this month, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
     sessionLimitUnknownPrice:
-      "The model has no known price, so its cost can't be counted, and this session calls no further model. Start a new task on a model with a known price or ask a workspace owner",
+      "The model called has no known price, or an earlier answer in this task named one, so its cost can't be counted and this session calls no further model. Start a new task on a model with a known price or ask a workspace owner",
     sessionLimitSpend:
       "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution limits",
     taskConnect: "To start a task, link your Slack account in the web console.",
