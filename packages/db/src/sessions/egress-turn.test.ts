@@ -21,7 +21,11 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { egressTurnStopped, type LastHandedTurn } from "./egress-turn.ts";
+import {
+  egressTurnStopped,
+  type LastHandedTurn,
+  parseLastHandedTurn,
+} from "./egress-turn.ts";
 import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
@@ -76,7 +80,7 @@ describe("egressTurnStopped, every case", () => {
         purpose !== "object_store" &&
         // Before its first turn an attempt has stopped nothing.
         turn !== null &&
-        // E1: a stop accepted and not yet settled, or the turn it left.
+        // E1: a stop accepted, settled or not, or the turn it left.
         (turn.stopAccepted ||
           stoppedStatuses.has(turn.status) ||
           // A status the check does not know is not known to be no stop.
@@ -98,6 +102,25 @@ describe("egressTurnStopped, every case", () => {
         }
       }
     }
+  });
+
+  test("a turn row read but not understood is refused, unlike no turn at all", () => {
+    expect(parseLastHandedTurn(null)).toBeNull();
+    for (const value of [{}, { status: 7 }, 42, "[]", JSON.stringify({})]) {
+      const turn = parseLastHandedTurn(value);
+      expect(turn).not.toBeNull();
+      expect(egressTurnStopped("provider", turn)).toBe(true);
+      expect(egressTurnStopped("object_store", turn)).toBe(false);
+    }
+    expect(
+      parseLastHandedTurn(
+        JSON.stringify({
+          status: "running",
+          terminal_reason: null,
+          stop_accepted: false,
+        }),
+      ),
+    ).toEqual({ status: "running", terminalReason: null, stopAccepted: false });
   });
 
   test("E6: a turn that ended on its own leaves the calls between turns alone", () => {

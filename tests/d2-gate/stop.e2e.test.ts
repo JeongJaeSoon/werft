@@ -30,7 +30,7 @@ import {
  * S3. an emergency stop of the agent in the Slack channel;
  * S4. an operator revoking the session's execution grant (`grants revoke`);
  * S5. an interrupt the worker never hears of (an old or broken worker),
- *     where only the egress check's own refusal stops the engine.
+ *     where the egress check's own refusal is what holds the engine back.
  *
  * Each turn's script holds its first model call mid-stream (its head is
  * sent, the rest only after HOLD_MS) and would make a second call after the
@@ -584,7 +584,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     expect(turnStatus).not.toBe("completed");
   }, 600_000);
 
-  test("S5: a worker that never hears of the interrupt is stopped by the egress check: the open call is cut at the regrant and nothing new starts", async () => {
+  test("S5: with a worker that never hears of the interrupt, the egress check cuts the open call at its regrant, no model call starts and the turn ends failed", async () => {
     const spec = {
       ...heldSpec("S5"),
       steps: [
@@ -603,7 +603,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       upstream: "gateway",
       method: "POST",
       path: "/internal/worker/pending-control$",
-      bodyContains: sessionId,
+      bodyContains: `"session_id":"${sessionId}"`,
       times: -1,
     });
     try {
@@ -615,6 +615,11 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       );
       expect(answer.status).toBe(202);
       const acceptedAt = await interruptAcceptedAt(sessionId);
+      // The first regrant's timer starts with the call; a stop accepted
+      // close to it may be read by the regrant after, past the hold.
+      const acceptedAfterMs =
+        acceptedAt.getTime() - new Date(seen.at).getTime();
+      expect(acceptedAfterMs).toBeLessThan(REGRANT_MS - 10_000);
       await afterStop(spec.id, sessionId);
       const turn = await waitFor(
         "turn 1 of S5 to end",
@@ -643,11 +648,25 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       const turnedAway = (await chaos.log(sessionId)).filter(
         (entry) => entry.rule === deaf && new Date(entry.at) >= acceptedAt,
       );
+      // What cut the call: the proxy's regrant, refused for the stopped turn.
+      const proxyLog = await run(
+        ["docker", "logs", `${env?.project}-egress-proxy-1`],
+        { allowFail: true },
+      );
+      const cutForStop = `${proxyLog.stdout}\n${proxyLog.stderr}`
+        .split("\n")
+        .filter(
+          (line) =>
+            line.includes("Credential exchange cut: its turn was stopped") &&
+            line.includes(sessionId),
+        );
       evidence.s5 = {
         session: sessionId,
         accepted_at: acceptedAt.toISOString(),
+        accepted_after_call_ms: acceptedAfterMs,
         calls: summary(calls),
         open_after_stop_ms: openMs,
+        proxy_cut_for_stop: cutForStop.length,
         control_polls_failed_after_stop: turnedAway.length,
         turn,
       };
@@ -655,14 +674,16 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       // The worker did look for the interrupt, and was kept from it.
       expect(turnedAway.length).toBeGreaterThan(0);
       expect(open).toBeDefined();
-      // The regrant asked every REGRANT_MS from the call's start is refused.
+      // Each regrant timer starts once the previous answer is in, so the
+      // first refused one ends the call about REGRANT_MS after its start.
       expect(openMs).not.toBeNull();
       expect(openMs ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
         REGRANT_MS + 10_000,
       );
+      expect(cutForStop.length).toBeGreaterThan(0);
       expect(summary(startedAfter(calls, acceptedAt, open))).toEqual([]);
       // The engine ends the turn on the refusal; the one control ask the
-      // worker makes then fails, so the turn ends as the engine said.
+      // worker makes then fails too, so the turn ends as the engine said.
       expect(turn?.status).toBe("failed");
     } finally {
       await chaos.disarm(deaf);

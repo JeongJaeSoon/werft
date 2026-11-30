@@ -43,16 +43,19 @@ export function lastHandedTurn(
     LIMIT 1)`.mapWith(parseLastHandedTurn);
 }
 
-function parseLastHandedTurn(value: unknown): LastHandedTurn {
+/**
+ * Null only for no turn at all. A row read but not understood is no turn
+ * known to be unstopped: it comes back with an empty status, which the
+ * check refuses.
+ */
+export function parseLastHandedTurn(value: unknown): LastHandedTurn {
+  if (value === null || value === undefined) return null;
   const row = typeof value === "string" ? JSON.parse(value) : value;
-  if (typeof row !== "object" || row === null) return null;
-  const { status, terminal_reason, stop_accepted } = row as Record<
-    string,
-    unknown
-  >;
-  if (typeof status !== "string") return null;
+  const { status, terminal_reason, stop_accepted } = (
+    typeof row === "object" && row !== null ? row : {}
+  ) as Record<string, unknown>;
   return {
-    status,
+    status: typeof status === "string" ? status : "",
     terminalReason:
       typeof terminal_reason === "string" ? terminal_reason : null,
     stopAccepted: stop_accepted === true,

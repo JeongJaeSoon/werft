@@ -290,7 +290,7 @@ domains:
       - file: tests/d2-gate/stop.e2e.test.ts
         test: "S4: after a grant revocation the engine starts no model call, no gateway call is answered and nothing launches again"
       - file: tests/d2-gate/stop.e2e.test.ts
-        test: "S5: a worker that never hears of the interrupt is stopped by the egress check: the open call is cut at the regrant and nothing new starts"
+        test: "S5: with a worker that never hears of the interrupt, the egress check cuts the open call at its regrant, no model call starts and the turn ends failed"
       # control host roles, on the same kept stack.
       - file: tests/d2-gate/control-host-roles.e2e.test.ts
         test: "(unnamed)"
