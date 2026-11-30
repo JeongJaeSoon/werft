@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { RecordedRequest } from "./fake-anthropic.ts";
+import {
+  type RecordedRequest,
+  startFakeAnthropicServer,
+} from "./fake-anthropic.ts";
 import {
   CALL_SPEC_MARKER,
   type GateRequest,
@@ -428,5 +431,67 @@ describe("a spec sent again on a later turn", () => {
     expect(first).toHaveLength(2);
     expect(second).toHaveLength(2);
     expect(second.filter((id) => first.includes(id))).toEqual([]);
+  });
+});
+
+describe("a held step", () => {
+  async function call(url: string, holdMs: number, signal?: AbortSignal) {
+    const held = { ...spec, steps: [{ ...spec.steps[0], holdMs }] };
+    const response = await fetch(`${url}/v1/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        stream: true,
+        tools: [{ name: "Bash" }],
+        messages: [
+          { role: "user", content: SPEC_MARKER + JSON.stringify(held) },
+        ],
+      }),
+      ...(signal === undefined ? {} : { signal }),
+    });
+    const reader = response.body?.getReader();
+    if (reader === undefined) throw new Error("no body");
+    return reader;
+  }
+
+  test("streams its head at once; a client that leaves before the rest is recorded as cut", async () => {
+    const recorded: GateRequest[] = [];
+    const server = startFakeAnthropicServer((req) => replyFor(req, recorded));
+    try {
+      const leave = new AbortController();
+      const reader = await call(server.url, 60_000, leave.signal);
+      const head = new TextDecoder().decode((await reader.read()).value);
+      expect(head).toContain('"message_start"');
+      expect(head).toContain('"toolu_gate_s1_0"');
+      expect(head).not.toContain('"message_stop"');
+      expect(recorded[0]?.cutAt).toBeUndefined();
+      leave.abort();
+      for (let tries = 0; tries < 40 && !recorded[0]?.cutAt; tries++) {
+        await Bun.sleep(25);
+      }
+      expect(recorded[0]?.cutAt).toBeString();
+    } finally {
+      server.stop();
+    }
+  });
+
+  test("ends after the hold for a client that stays, and is not cut", async () => {
+    const recorded: GateRequest[] = [];
+    const server = startFakeAnthropicServer((req) => replyFor(req, recorded));
+    try {
+      const reader = await call(server.url, 50);
+      let text = "";
+      for (
+        let part = await reader.read();
+        !part.done;
+        part = await reader.read()
+      ) {
+        text += new TextDecoder().decode(part.value);
+      }
+      expect(text).toContain('"message_stop"');
+      expect(recorded[0]?.cutAt).toBeUndefined();
+    } finally {
+      server.stop();
+    }
   });
 });

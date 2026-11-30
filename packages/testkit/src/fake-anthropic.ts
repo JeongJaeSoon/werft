@@ -31,6 +31,12 @@ export type FakeReply = {
   usage?: Partial<{ input_tokens: number; output_tokens: number }>;
   /** The auto mode safety check flags this reply's tool calls. */
   flagged?: boolean;
+  /**
+   * A streamed answer sends its head (`message_start` and the first block's
+   * start and delta) at once and the rest this much later, so a test can cut
+   * a call that is mid-stream. A client that leaves meanwhile gets no more.
+   */
+  holdMs?: number;
 };
 
 export type RecordedRequest = {
@@ -409,18 +415,34 @@ function anthropicResponse(
     },
     { type: "message_stop" },
   );
-  return new Response(
-    events
+  const sse = (part: Array<Record<string, unknown>>) =>
+    part
       .map(
         (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
       )
-      .join(""),
-    {
-      headers: {
-        "cache-control": "no-cache",
-        "content-type": "text/event-stream",
-        "request-id": requestId,
-      },
+      .join("");
+  const headers = {
+    "cache-control": "no-cache",
+    "content-type": "text/event-stream",
+    "request-id": requestId,
+  };
+  if (reply.holdMs === undefined) {
+    return new Response(sse(events), { headers });
+  }
+  const holdMs = reply.holdMs;
+  const encoder = new TextEncoder();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(sse(events.slice(0, 3))));
+      timer = setTimeout(() => {
+        controller.enqueue(encoder.encode(sse(events.slice(3))));
+        controller.close();
+      }, holdMs);
     },
-  );
+    cancel() {
+      clearTimeout(timer);
+    },
+  });
+  return new Response(body, { headers });
 }

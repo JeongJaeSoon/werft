@@ -50,7 +50,8 @@ export EGRESS_PROXY_IMAGE="werft-egress-proxy:${project}"
 # The seed of the first owner's password (tests/e2e/client.ts): the gate's
 # agent is released as that owner.
 export E2E_OWNER_SECRET="$(openssl rand -hex 24)"
-compose_files=(-f infra/compose.yml -f scripts/d2-gate/compose.yml)
+# Mock Slack (infra/compose.mock-slack.yml) for the stop scenes' Slack paths.
+compose_files=(-f infra/compose.yml -f infra/compose.mock-slack.yml -f scripts/d2-gate/compose.yml)
 overrides="${D2_GATE_COMPOSE_OVERRIDE:-}"
 for file in ${overrides//:/ }; do
   compose_files+=(-f "$file")
@@ -115,7 +116,7 @@ release_id="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_RELEASE_ID=//p'
 [ -n "$api_key" ] && [ -n "$approve_key" ] && [ -n "$release_id" ] || { echo "the gate's agent was not released" >&2; exit 1; }
 
 # The reconciler runs as the product runs it, on its own loop.
-dc up -d --wait scheduler reconciler >>"$out/up.log" 2>&1
+dc up -d --wait scheduler reconciler slack >>"$out/up.log" 2>&1
 
 echo "== gate" >&2
 export D2_GATE=1
@@ -130,6 +131,9 @@ export D2_GATE_DATABASE_URL="postgres://postgres:dev@127.0.0.1:$(port postgres 5
 export D2_GATE_S3_URL="http://127.0.0.1:$(port localstack 4566)"
 export D2_GATE_CHAOS_URL="http://127.0.0.1:$(port gate-chaos 8099)"
 export D2_GATE_MESSAGES_URL="http://127.0.0.1:$(port gate-messages 4011)"
+export D2_GATE_SLACK_URL="http://127.0.0.1:$(port mock-slack 4020)"
+# The stop scenes set Slack up as the first owner, who signs in with it.
+export D2_GATE_OWNER_SECRET="$E2E_OWNER_SECRET"
 export D2_GATE_NETWORK="${project}_default"
 # A fresh file, so a reused D2_GATE_OUT cannot hand the key an older mode.
 rm -f "$out/vars.sh"
