@@ -1241,16 +1241,16 @@ a0_mock /fake/channels "$(jq -nc --arg app "$APP" '{app_id:$app, channels:[
 ```sh
 # Actor: owner, then stack operator.
 ap_as owner
-ap_web GET "/v1/agents/$AID/slack/notice" | head -1 | jq -c '{notice, state, rollout, can_approve, approvals}'
+ap_web GET "/v1/agents/$AID/slack/notice" | head -1 | jq -c .
 ap_web POST "/v1/agents/$AID/slack/notice/approve" '{"notice_version":1,"locale":"ko"}' | tail -2
 a1_notice set-rollout --agent "$AID" --rollout on
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1 | jq -c '{state, rollout}'
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1 | jq -c .
 a0_sql "select conversation_rollout from agents where id='$AID'"
 a0_sql "select count(*) as approvals from slack_notice_approvals"
 a0_sql "select operation, actor->'principal'->>'kind' as actor, result from receipts where operation in ('approve_slack_notice','set_conversation_rollout') order by created_at"
 ```
 
-기대: GET은 `{"notice":null,"state":"no_notice","rollout":"off","can_approve":true,"approvals":[]}`. approve는 404 `NOT_FOUND`(route가 없다). `on`은 `rollout_on_unavailable` exit=4이고 스위치는 `off` 그대로다. 승인 없이 웹으로 올리면 `{"state":"no_notice","rollout":"shadow"}`이고 스위치는 `shadow`다. 승인 행은 0. receipt는 `set_conversation_rollout` 하나이고 actor는 `user`다(`by:"web"`, `before:"off"`, `after:"shadow"`, `reason:null`). `approve_slack_notice` receipt는 없다. 화면의 스위치, 에이전트 관리자의 403, 명령으로 올리고 내리기는 P-A0-ROLLOUT이 본다.
+기대: GET은 `{"rollout":"off","can_approve":true}` 그대로다(다른 칸이 없다). approve는 404 `NOT_FOUND`(route가 없다). `on`은 `rollout_on_unavailable` exit=4이고 스위치는 `off` 그대로다. 승인 없이 웹으로 올리면 `{"rollout":"shadow","can_approve":true}`이고 스위치는 `shadow`다. 승인 행은 0. receipt는 `set_conversation_rollout` 하나이고 actor는 `user`다(`by:"web"`, `before:"off"`, `after:"shadow"`, `reason:null`). `approve_slack_notice` receipt는 없다. 화면의 스위치, 에이전트 관리자의 403, 명령으로 올리고 내리기는 P-A0-ROLLOUT이 본다.
 
 ## P-A1-JUDGE — 멘션 없는 글의 판단 한 번(조건 2·3)
 

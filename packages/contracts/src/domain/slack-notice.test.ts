@@ -90,7 +90,12 @@ describe("SLACK_NOTICE_VERSIONS", () => {
       for (const locale of SLACK_NOTICE_LOCALE_VALUES) {
         const text = published.text[locale];
         expect(text.body.length).toBeGreaterThan(0);
-        for (const paragraph of text.body) expect(paragraph).not.toBe("");
+        for (const paragraph of text.body) {
+          expect(typeof paragraph).toBe("string");
+          expect(paragraph).not.toBe("");
+        }
+        expect(Object.keys(text.policyLink).sort()).toEqual(["href", "label"]);
+        expect(typeof text.policyLink.label).toBe("string");
         expect(text.policyLink.label).not.toBe("");
         expect(new URL(text.policyLink.href).protocol).toBe("https:");
       }
