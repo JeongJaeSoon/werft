@@ -223,11 +223,16 @@ export function noticeFindingText(
     : t("skills.repos.finding", { rule, paths });
 }
 
-/** A notice the skill's manager has still to see; acknowledged, it is gone. */
+/**
+ * A notice the skill's manager has still to see; acknowledged, it is gone.
+ * Switched off, the skill is in no new session and asks for no attention.
+ */
 export const openNotice = (
   skill: SkillRepositorySkillView,
 ): SkillRepositoryNoticeView | null =>
-  skill.notice !== null && skill.notice.acknowledged_at === null
+  skill.enabled &&
+  skill.notice !== null &&
+  skill.notice.acknowledged_at === null
     ? skill.notice
     : null;
 

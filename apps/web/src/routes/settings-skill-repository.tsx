@@ -587,7 +587,7 @@ function Repository({
           outcome={
             said &&
             !outgrown(generation, said.upTo) &&
-            (removed ? said.removal : !said.removal)
+            (removed ? said.removal || said.failedRemoval : !said.removal)
               ? said.outcome
               : null
           }
@@ -605,6 +605,7 @@ function Repository({
           usage={usage}
           titleRef={titleRef}
           onRemoved={sayRemoved}
+          onChanged={say}
           onRead={() => setWaiting(reading(waitMs))}
           onLeft={leave}
           read={generation}
@@ -616,6 +617,7 @@ function Repository({
             skills={skills}
             titleRef={titleRef}
             onRemoved={sayRemoved}
+            onChanged={say}
           />
         )}
         {removed ? null : (
@@ -880,8 +882,9 @@ function RepositoryInfo({
           generation,
           true,
         );
-        if (outgrown(writes.generation(), upTo)) return;
+        // The dialog that sent it closes, whatever the page has read since.
         if (refFromNow.current === generation) setChanging(false);
+        if (outgrown(writes.generation(), upTo)) return;
         if (unwritten(answer.check)) onLeft(seen, upTo);
         else onRead();
         onOutcome(
@@ -1104,8 +1107,36 @@ function RepositoryInfo({
   );
 }
 
+/** Not read yet, or its last read failed: no name it gives can be told. */
+const libraryUnread = (read: UseQueryResult<unknown>) =>
+  read.data === undefined || read.isError;
+
+/**
+ * What a version is called: the name the library registered it by. Without
+ * the library, a directory whose SKILL.md was renamed would go by its new
+ * name, so the directory says which skill it is.
+ */
+function versionName(
+  t: Translate,
+  skill: SkillRepositorySkillView,
+  versionId: string | null,
+  names: ReadonlyMap<string, string>,
+  unread: boolean,
+): string {
+  const path = skill.path === "" ? t("skills.repos.skills.root") : skill.path;
+  if (versionId === null) return skill.name ?? path;
+  return (
+    names.get(versionId) ??
+    (unread
+      ? t("skills.repos.skills.unreadName", { path })
+      : (skill.name ?? path))
+  );
+}
+
 type Flip = {
   readonly skill: SkillRepositorySkillView;
+  /** The name the switch was decided under, which what it says keeps. */
+  readonly name: string;
   readonly enabled: boolean;
   readonly seen: string | null;
   /** The one the person decided on, kept while a dialog asks. */
@@ -1118,6 +1149,7 @@ function RepositorySkills({
   usage,
   titleRef,
   onRemoved,
+  onChanged,
   onRead,
   onLeft,
   read,
@@ -1128,6 +1160,8 @@ function RepositorySkills({
   readonly titleRef: RefObject<HTMLHeadingElement | null>;
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
+  /** The repository moved on: said once for the page, whichever call saw it. */
+  readonly onChanged: (outcome: Outcome, upTo?: number) => void;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null, upTo: number | undefined) => void;
   /** The latest generation the page has read. */
@@ -1169,7 +1203,7 @@ function RepositorySkills({
         setBusy((ids) => new Map(ids).set(skill.id, generation));
         onRead();
       },
-      onDone: (answer, { skill, enabled, seen, generation }) => {
+      onDone: (answer, { skill, name, enabled, seen, generation }) => {
         const upTo = answeredUpTo(answer.repository.generation, generation);
         // A skill with a version shows `on` while its new check is still
         // to write: no row says that one is running.
@@ -1178,7 +1212,7 @@ function RepositorySkills({
           onLeft(seen, upTo);
         // Said with the removal: brought back, the repository is not
         // still called removed here.
-        const said = flipOutcome(t, answer, skill, enabled, registeredName);
+        const said = flipOutcome(t, answer, skill, enabled, name);
         if (answer.repository.state === "removed")
           onRemoved(
             said,
@@ -1191,6 +1225,8 @@ function RepositorySkills({
         const upTo = refusedUpTo(error, generation);
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
+        else if (error.code === "VERSION_MISMATCH")
+          onChanged({ kind: "error", text }, upTo);
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: { kind: "error", text }, upTo });
         if (enabled && unanswered(error)) onLeft(seen, upTo);
@@ -1235,16 +1271,16 @@ function RepositorySkills({
   const libraryName = new Map<string, string>();
   for (const item of library?.items ?? [])
     for (const version of item.versions) libraryName.set(version.id, item.name);
-  // Only a skill switched on is in the library; off or withdrawn, the row
-  // says so before the library is read again.
   // A directory renamed after its version keeps that version's name, which
   // is what a switch withdraws.
   const registeredName = (skill: SkillRepositorySkillView) =>
-    (skill.current_version_id === null
-      ? undefined
-      : libraryName.get(skill.current_version_id)) ??
-    skill.name ??
-    skill.path;
+    versionName(
+      t,
+      skill,
+      skill.current_version_id,
+      libraryName,
+      libraryUnread(libraryRead),
+    );
   const linkable = (skill: SkillRepositorySkillView) =>
     !removed && skill.enabled && skill.current_version_id !== null
       ? libraryName.get(skill.current_version_id)
@@ -1344,6 +1380,7 @@ function RepositorySkills({
     }
     return {
       skill: now,
+      name: registeredName(now),
       enabled,
       seen: read ? lastSyncAt(read.repository) : seen,
       generation,
@@ -1482,9 +1519,17 @@ function RepositorySkills({
         cancelLabel={t("common.cancel")}
         // A switch its write locked cannot take the keyboard back; a removal
         // that closed the dialog hands it to the title, as the page does.
-        fallbackFocus={() =>
-          removed ? titleRef.current : document.getElementById(sectionId)
-        }
+        fallbackFocus={() => {
+          if (removed) return titleRef.current;
+          const own = asking
+            ? document.querySelector<HTMLButtonElement>(
+                `[data-skill-switch="${asking.skill.id}"]`,
+              )
+            : null;
+          return own && !own.disabled
+            ? own
+            : document.getElementById(sectionId);
+        }}
         // Its own call out, the dialog that sent it does not send again,
         // whatever the page has read since.
         busy={
@@ -1526,10 +1571,9 @@ function flipOutcome(
   answer: PutSkillRepositorySkillSwitchResponse,
   asked: SkillRepositorySkillView,
   enabled: boolean,
-  nameOf: (skill: SkillRepositorySkillView) => string,
+  name: string,
 ): Outcome {
   const skill = answer.skills.find((item) => item.id === asked.id) ?? asked;
-  const name = nameOf(skill);
   const notice = (key: MessageKey): Outcome => ({
     kind: "notice",
     text: t(key, { name }),
@@ -1693,12 +1737,17 @@ function SkillRow({
                   if (event.relatedTarget !== null) linkFocused.current = false;
                 }}
               >
-                {name}
+                {libraryName}
               </Link>
             </TextLink>
           ) : (
             <Text as="span" weight="medium" className="wrap-anywhere">
               {name}
+            </Text>
+          )}
+          {libraryName === undefined || libraryName === name ? null : (
+            <Text as="span" variant="meta" className="wrap-anywhere">
+              {t("skills.repos.skills.listedAs", { name })}
             </Text>
           )}
           <Code className="wrap-anywhere">{path}</Code>
@@ -1787,6 +1836,7 @@ function SkillRow({
       <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
         <Switch
           ref={switchRef}
+          data-skill-switch={skill.id}
           aria-label={ambiguous ? `${name} (${path})` : name}
           aria-describedby={reasons.length > 0 ? reasonsId : undefined}
           aria-disabled={busy || undefined}
@@ -1796,8 +1846,10 @@ function SkillRow({
             switchHeld.current = true;
           }}
           onBlur={(event) => {
-            // Disabled under the focus, a switch may blur with nowhere to go.
-            if (event.relatedTarget !== null) switchHeld.current = false;
+            // Disabled under the focus, a switch may blur with nowhere to go;
+            // one still enabled was left for the page.
+            if (event.relatedTarget !== null || !event.currentTarget.disabled)
+              switchHeld.current = false;
           }}
           onCheckedChange={(next) => {
             if (!busy) onFlip(next);
@@ -1813,11 +1865,21 @@ type Acknowledging = {
   readonly notice: SkillRepositoryNoticeView;
   /** The name the notice was shown under. */
   readonly name: string;
-  /** Where it stood when pressed; by the end the list has moved on. */
-  readonly index: number;
   /** The one the notice was shown at, whatever is read before it is sent. */
   readonly generation: SkillRepositoryView["generation"];
 };
+
+/**
+ * Where the focus goes once a notice leaves the list: the first that stood
+ * after it in the list last shown and is still there, else the last one left.
+ */
+const nextNotice = (
+  ids: readonly string[],
+  before: readonly string[],
+  gone: string,
+) =>
+  before.slice(before.indexOf(gone) + 1).find((id) => ids.includes(id)) ??
+  ids.at(-1);
 
 // GitHub's own address only; a link that runs script never reaches the page.
 const compareUrl = (notice: SkillRepositoryNoticeView) =>
@@ -1835,6 +1897,7 @@ function RepositoryNotices({
   skills,
   titleRef,
   onRemoved,
+  onChanged,
 }: {
   readonly repository: SkillRepositoryView;
   /** The latest generation the page has read. */
@@ -1843,6 +1906,8 @@ function RepositoryNotices({
   readonly titleRef: RefObject<HTMLHeadingElement | null>;
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
+  /** The repository moved on: said once for the page, whichever call saw it. */
+  readonly onChanged: (outcome: Outcome, upTo?: number) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -1859,16 +1924,16 @@ function RepositoryNotices({
   // go, whatever the answer: acknowledged, or gone meanwhile. One that is
   // still there keeps its button, and the focus with it.
   const [handOff, setHandOff] = useState<{
-    readonly index: number;
     readonly skillId: string;
   } | null>(null);
   // A directory whose SKILL.md was renamed keeps its notice; the library
   // names the notice's version by the name it was registered by, and two
   // notices under one name tell their directories apart.
-  const library = useQuery(skillsQuery(client)).data;
-  const versionName = new Map<string, string>();
-  for (const item of library?.items ?? [])
-    for (const version of item.versions) versionName.set(version.id, item.name);
+  const libraryRead = useQuery(skillsQuery(client));
+  const versionNames = new Map<string, string>();
+  for (const item of libraryRead.data?.items ?? [])
+    for (const version of item.versions)
+      versionNames.set(version.id, item.name);
   const pathOf = (skill: SkillRepositorySkillView) =>
     skill.path === "" ? t("skills.repos.skills.root") : skill.path;
   const named = skills.flatMap((skill) => {
@@ -1878,13 +1943,13 @@ function RepositoryNotices({
           {
             skill,
             notice,
-            // The library leaves out a skill switched off: its row's name
-            // may not be the version's, and the directory says which.
-            name:
-              versionName.get(notice.to.version_id) ??
-              (skill.enabled && skill.name !== null
-                ? skill.name
-                : pathOf(skill)),
+            name: versionName(
+              t,
+              skill,
+              notice.to.version_id,
+              versionNames,
+              libraryUnread(libraryRead),
+            ),
           },
         ]
       : [];
@@ -1912,9 +1977,9 @@ function RepositoryNotices({
         ),
       ) as Promise<AcknowledgeSkillRepositoryNoticeResponse>,
     {
-      onStart: ({ skill, index }) => {
+      onStart: ({ skill }) => {
         setOutcome(null);
-        setHandOff({ index, skillId: skill.id });
+        setHandOff({ skillId: skill.id });
       },
       onDone: (answer, { name, generation }) =>
         tell({
@@ -1933,6 +1998,8 @@ function RepositoryNotices({
         // This section goes with the repository; the page says it, once.
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
+        else if (error.code === "VERSION_MISMATCH")
+          onChanged({ kind: "error", text }, refusedUpTo(error, generation));
         else
           tell({
             outcome: { kind: "error", text },
@@ -1951,36 +2018,46 @@ function RepositoryNotices({
   // The notice holding the focus, to hand it on when a read takes it away,
   // as when another manager acknowledged it.
   const holding = useRef<{
-    readonly index: number;
     readonly skillId: string;
   } | null>(null);
   const openIds = open.map(({ skill }) => skill.id).join(",");
+  // The list as last shown, read by the effects below before the last one
+  // moves it on: a notice that left is placed by where it last stood.
+  const shownBefore = useRef(openIds);
+  const handOn = useCallback(
+    (gone: string) => {
+      const focused = document.activeElement;
+      if (focused !== null && focused !== document.body && focused.isConnected)
+        return;
+      const ids = (list: string) => (list === "" ? [] : list.split(","));
+      const id = nextNotice(ids(openIds), ids(shownBefore.current), gone);
+      const next =
+        id === undefined
+          ? null
+          : listRef.current?.querySelector<HTMLElement>(
+              `[data-acknowledge="${id}"]`,
+            );
+      (next ?? document.getElementById(sectionId))?.focus();
+    },
+    [openIds, sectionId],
+  );
   useEffect(() => {
     const held = holding.current;
     if (held === null || openIds.split(",").includes(held.skillId)) return;
     holding.current = null;
-    const focused = document.activeElement;
-    if (focused !== null && focused !== document.body && focused.isConnected)
-      return;
-    const buttons =
-      listRef.current?.querySelectorAll<HTMLElement>("[data-acknowledge]");
-    const next = buttons?.[Math.min(held.index, (buttons?.length ?? 0) - 1)];
-    (next ?? document.getElementById(sectionId))?.focus();
-  }, [openIds, sectionId]);
+    handOn(held.skillId);
+  }, [openIds, handOn]);
   const gone =
     handOff !== null && !open.some(({ skill }) => skill.id === handOff.skillId);
   useEffect(() => {
     if (handOff === null || !gone) return;
     setHandOff(null);
-    const focused = document.activeElement;
     // A notice that changed meanwhile is still there, and so is its button.
-    if (focused !== null && focused !== document.body && focused.isConnected)
-      return;
-    const buttons =
-      listRef.current?.querySelectorAll<HTMLElement>("[data-acknowledge]");
-    const next = buttons?.[Math.min(handOff.index, (buttons?.length ?? 0) - 1)];
-    (next ?? document.getElementById(sectionId))?.focus();
-  }, [handOff, gone, sectionId]);
+    handOn(handOff.skillId);
+  }, [handOff, gone, handOn]);
+  useEffect(() => {
+    shownBefore.current = openIds;
+  }, [openIds]);
   // What was said stays when the last notice goes, and the focus with it;
   // so does the section while one is sent, whichever lands first.
   const visible = shown > 0 || told !== null || handOff !== null || sending;
@@ -2010,7 +2087,7 @@ function RepositoryNotices({
           className="m-0 flex list-none flex-col gap-3 p-0"
           aria-label={t("skills.repos.notices.title")}
         >
-          {open.map(({ skill, notice, name }, index) => {
+          {open.map(({ skill, notice, name }) => {
             const compare = compareUrl(notice);
             const pending =
               sending && acknowledge.variables?.skill.id === skill.id;
@@ -2019,7 +2096,7 @@ function RepositoryNotices({
                 key={skill.id}
                 className="flex flex-col items-start gap-2 rounded-card border bg-card p-4"
                 onFocus={() => {
-                  holding.current = { index, skillId: skill.id };
+                  holding.current = { skillId: skill.id };
                 }}
                 onBlur={(event) => {
                   // Gone from the page, a row may blur with nowhere to go;
@@ -2055,7 +2132,7 @@ function RepositoryNotices({
                   <Button
                     type="button"
                     variant="outline"
-                    data-acknowledge=""
+                    data-acknowledge={skill.id}
                     aria-label={t("skills.repos.notice.acknowledgeFor", {
                       name,
                     })}
@@ -2067,7 +2144,6 @@ function RepositoryNotices({
                           skill,
                           notice,
                           name,
-                          index,
                           generation: repository.generation,
                         });
                     }}
