@@ -969,4 +969,21 @@ integration("account recovery on PostgreSQL", () => {
     const [link] = await db.select().from(passwordResets);
     expect(link?.revokedAt).not.toBeNull();
   });
+
+  test("a link for a member made an owner of the same workspace since still works", async () => {
+    const { db, first, memberId, workspace } = await install();
+    const ownerCookie = cookieOf(await first.login("owner@example.com"));
+    const { token } = issuePasswordResetResponseSchema.parse(
+      await (await first.issue(ownerCookie, workspace.id, memberId)).json(),
+    );
+    await db
+      .update(memberships)
+      .set({ role: "owner" })
+      .where(eq(memberships.userId, memberId));
+    const reset = await first.json("/v1/auth/password-reset", {
+      token,
+      password: NEW_PASSWORD,
+    });
+    expect(reset.status).toBe(200);
+  });
 });

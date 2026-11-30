@@ -748,13 +748,13 @@ export async function consumePasswordReset(
 function resetVerdictOn(
   roles: readonly { userId: string; workspaceId: string; role: string }[],
   issuerId: string,
-  target: { userId: string; workspaceId: string; role: string },
+  target: { userId: string; workspaceId: string },
 ) {
   const issuer = roles.find(
     (row) => row.userId === issuerId && row.workspaceId === target.workspaceId,
   );
+  // The memberships CHECK holds role to the workspace roles.
   return passwordResetVerdict((issuer?.role as WorkspaceRole) ?? null, {
-    role: target.role as WorkspaceRole,
     ownsElsewhere: roles.some(
       (row) =>
         row.userId === target.userId &&

@@ -20,27 +20,22 @@ describe("password reset issue policy truth table", () => {
 });
 
 // Asked when a link is issued and again when it is used, on the rows as they
-// are then: the issuer's live role in the link's workspace, the target's role
-// there, and whether the target owns another workspace.
+// are then: the issuer's live role in the link's workspace, and whether the
+// target owns another workspace. The target's role in the link's workspace
+// is not asked: a member made an owner since is still an owner's to reset.
 describe("password reset link verdict truth table", () => {
   test.each([
-    ["owner", "member", false, null],
-    ["owner", "admin", false, null],
-    // A member made an owner since: owners reset owners, so the link stands.
-    ["owner", "owner", false, null],
-    ["owner", "member", true, "target"],
-    ["owner", "owner", true, "target"],
+    ["owner", false, null],
+    ["owner", true, "target"],
     // The issuer demoted, or no longer a live member of the workspace.
-    ["admin", "member", false, "issuer"],
-    ["member", "member", false, "issuer"],
-    [null, "member", false, "issuer"],
-    [null, "member", true, "issuer"],
+    ["admin", false, "issuer"],
+    ["member", false, "issuer"],
+    [null, false, "issuer"],
+    [null, true, "issuer"],
   ] as const)(
-    "issuer %s, target %s, owns elsewhere %s → %s",
-    (issuer, role, ownsElsewhere, expected) => {
-      expect(passwordResetVerdict(issuer, { role, ownsElsewhere })).toBe(
-        expected,
-      );
+    "issuer %p, target owns elsewhere %p → %p",
+    (issuer, ownsElsewhere, expected) => {
+      expect(passwordResetVerdict(issuer, { ownsElsewhere })).toBe(expected);
     },
   );
 });
