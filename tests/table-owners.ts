@@ -690,14 +690,9 @@ function handleAt(
     };
     if (ts.isBlock(callee.body)) find(callee.body);
     else returned.push(callee.body);
-    const tables = new Set<string>();
-    for (const value of returned) {
-      const handle = handleAt(scope, value, depth + 1);
-      if (handle) for (const table of tablesSpread(handle)) tables.add(table);
-    }
-    if (tables.size <= 1) return [...tables][0];
-    tables.delete(unknownTable);
-    return mixedTables(tables);
+    return handlesOf(
+      returned.map((value) => handleAt(scope, value, depth + 1)),
+    );
   }
   if (ts.isIdentifier(node)) {
     const taken = takenAt(scope, node);
@@ -709,10 +704,12 @@ function handleAt(
     if (held) return held;
     const picked = handleAt(scope, pickedAt(scope, node), depth + 1);
     if (picked) return picked;
-    // A parameter's default: what a call that leaves it out reads.
+    // A parameter: its default and what the calls of this file hand it.
     const binding = bindingOf(node);
-    if (binding && ts.isParameter(binding.parent) && binding.parent.initializer)
-      return handleAt(scope, binding.parent.initializer, depth + 1);
+    if (binding && ts.isParameter(binding.parent))
+      return throughParameter(scope, binding.parent, (value) =>
+        handleAt(scope, value, depth + 1),
+      );
     return (
       scope.handles.get(node.text)?.() ??
       handleAt(scope, constAt(scope, node), depth + 1)
@@ -737,8 +734,16 @@ function handleAt(
     root = unwrap(root.expression);
   }
   if (!ts.isIdentifier(root)) return undefined;
+  const rootBinding = bindingOf(root);
   return (
-    heldPath(scope, constAt(scope, root), keys, depth) ??
+    heldPath(
+      scope,
+      rootBinding && ts.isParameter(rootBinding.parent)
+        ? root
+        : constAt(scope, root),
+      keys,
+      depth,
+    ) ??
     (keys.length === 1 ? spaceAt(scope, root)?.handle?.(member) : undefined)
   );
 }
@@ -799,13 +804,93 @@ function heldTaken(
     keys.unshift(key.text);
     node = node.parent.parent;
   }
-  // Taken apart where it is declared, or from a parameter's default.
-  return node &&
-    (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
-    node.initializer &&
-    keys.length > 0
+  if (!node || keys.length === 0) return undefined;
+  // Taken apart from a parameter: its default and what the calls hand it.
+  if (ts.isParameter(node))
+    return throughParameter(scope, node, (value) =>
+      heldPath(scope, value, keys, depth),
+    );
+  return ts.isVariableDeclaration(node) && node.initializer
     ? heldPath(scope, node.initializer, keys, depth)
     : undefined;
+}
+
+const callsIn = new WeakMap<ts.SourceFile, Map<string, ts.CallExpression[]>>();
+const handedCache = new WeakMap<ts.ParameterDeclaration, ts.Expression[]>();
+
+/** What the calls of this file hand a parameter of a function of it. */
+function handedTo(
+  scope: Scope,
+  parameter: ts.ParameterDeclaration,
+): ts.Expression[] {
+  const fn = parameter.parent;
+  const index = fn.parameters.indexOf(parameter);
+  const name = ts.isFunctionDeclaration(fn)
+    ? fn.name
+    : ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name)
+      ? fn.parent.name
+      : undefined;
+  if (!name) return [];
+  const known = handedCache.get(parameter);
+  if (known) return known;
+  // The calls of this file by the name they call.
+  let calls = callsIn.get(scope.source);
+  if (!calls) {
+    const found = new Map<string, ts.CallExpression[]>();
+    const gather = (node: ts.Node) => {
+      if (ts.isCallExpression(node)) {
+        const callee = unwrap(node.expression);
+        if (ts.isIdentifier(callee))
+          found.set(callee.text, [...(found.get(callee.text) ?? []), node]);
+      }
+      ts.forEachChild(node, gather);
+    };
+    gather(scope.source);
+    callsIn.set(scope.source, found);
+    calls = found;
+  }
+  const handed = (calls.get(name.text) ?? []).flatMap((call) => {
+    const callee = unwrap(call.expression);
+    if (!ts.isIdentifier(callee) || bindingOf(callee) !== name) return [];
+    const argument = call.arguments[index];
+    return argument ? [argument] : [];
+  });
+  handedCache.set(parameter, handed);
+  return handed;
+}
+
+/** Parameters being read, so a function that hands one on to itself stops. */
+const readingParameters = new Set<ts.ParameterDeclaration>();
+
+/** What `read` gives for each value a parameter holds, as one handle. */
+function throughParameter(
+  scope: Scope,
+  parameter: ts.ParameterDeclaration,
+  read: (value: ts.Expression) => string | undefined,
+): string | undefined {
+  if (readingParameters.has(parameter)) return undefined;
+  readingParameters.add(parameter);
+  try {
+    return handlesOf(parameterValues(scope, parameter).map(read));
+  } finally {
+    readingParameters.delete(parameter);
+  }
+}
+
+/** What a parameter holds: its default and what the calls hand it. */
+const parameterValues = (scope: Scope, parameter: ts.ParameterDeclaration) => [
+  ...(parameter.initializer ? [parameter.initializer] : []),
+  ...handedTo(scope, parameter),
+];
+
+/** The tables of several handles, as one. */
+function handlesOf(handles: (string | undefined)[]): string | undefined {
+  const tables = new Set<string>();
+  for (const handle of handles)
+    for (const table of tablesSpread(handle)) tables.add(table);
+  if (tables.size <= 1) return [...tables][0];
+  tables.delete(unknownTable);
+  return mixedTables(tables);
 }
 
 /**
@@ -913,6 +998,8 @@ function tableFound(
     // A member taken apart from a handle, bound nearest, comes first.
     const picked = handleAt(scope, pickedAt(scope, node));
     if (picked) return picked;
+    const held = heldTaken(scope, node, depth);
+    if (held) return held;
     return (
       scope.bound.get(node.text)?.() ??
       tableIn(scope, constAt(scope, node), depth + 1)
