@@ -37,7 +37,7 @@ const retryNoticeKey = (inputId: ConversationInputId) =>
   `${MENTION_RETRY_NOTICE_KEY_PREFIX}${inputId}`;
 
 /**
- * A mention turn's tries (v1-b/F1): where each stands, the lines its thread
+ * A mention turn's tries: where each stands, the lines its thread
  * is told, and the input a next try is written from. Every line goes in the
  * turn's topic thread, with the turn's sources, so a delete stops it.
  */

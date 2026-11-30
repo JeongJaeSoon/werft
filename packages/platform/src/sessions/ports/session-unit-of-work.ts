@@ -57,7 +57,7 @@ export function inputLimitsOf(source: InputLimitsSource): InputLimits {
 export type InputLimitRefusal = { outcome: "queue_full" | "storage_exhausted" };
 
 /**
- * A task session's server part (v1-b/E3), written with the session: the
+ * A task session's server part, written with the session: the
  * requester's message (its input is the one turn 1 takes), the agent's
  * reading of it and the closing rules in force. What turn 1 carries of what
  * was read before it comes with the input's origin. Refused, with no
@@ -205,7 +205,7 @@ export type AppendMessageInput = {
   agentPrivate?: true;
   callerSubject?: AuthorizationSubject;
   /**
-   * The conversation turn that hands this message to the session (v1-b/E4):
+   * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a
    * caller sends for a message can name, so `idempotencyKey` is not used.
    */
@@ -314,7 +314,7 @@ export class InvalidCursorError extends Error {
 }
 
 export interface SessionReader {
-  // Only the sessions shared with `viewer` (design 4.6).
+  // Only the sessions visible to `viewer`.
   listSessions(
     ownerId: string,
     query: ListSessionsQuery,

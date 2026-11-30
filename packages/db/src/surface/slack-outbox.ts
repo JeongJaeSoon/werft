@@ -172,7 +172,7 @@ const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
 const ENDED_WITH_POST = ["completed", "failed", "outcome_unknown"];
 const ENDED_WITH_POST_TURNS = sqlLiterals(ENDED_WITH_POST);
 
-// A completed turn of a link that hears only of its work's ends (v1-b/P2)
+// A completed turn of a link that hears only of its work's ends
 // whose reply waits: a later turn not stopped is still to end, or ended.
 // The reply goes once nothing is left to run and it is the last to end.
 // A later outcome_unknown does not hold it: recovery may yet cancel that
@@ -522,7 +522,7 @@ const afterTurnSays = (e: SQL) => {
               AND ${isToolCall(z)}))))`;
 };
 
-// The AI line of row `row` (v1-b/G2): null unless its agent's conversation
+// The AI line of row `row`: null unless its agent's conversation
 // rollout is `on`. Its name is that of whoever sent the turn the row's key
 // names: a turn's answer, failure or follow-up, a card, a push's result. A push a turn's
 // intent made is that turn's sender's: its `requested_by` is the session's
