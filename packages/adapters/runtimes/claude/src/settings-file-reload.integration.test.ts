@@ -178,7 +178,7 @@ describe("the engine's --settings file during a session", () => {
       },
       turns: (file) => [
         { id: "first", command: "mkdir first-dir" },
-        // The engine sees a plain copy onto the file and denies it...
+        // The engine refuses a plain copy onto the file...
         { id: "copy", command: `cp '${file}.patched' '${file}'` },
         // ...but not a write it cannot read the target of.
         {
@@ -188,9 +188,9 @@ describe("the engine's --settings file during a session", () => {
         { id: "later", command: "mkdir later-dir" },
       ],
     });
-    // `cp` is an allowed command, so the engine reads its target and names
-    // the deny rule that holds it.
-    expect(results.get("toolu_copy")).toContain("blocked by a deny rule");
+    // The workspace policy's `cp *.claude/*` deny names the line before
+    // the engine reads the copy's target.
+    expect(results.get("toolu_copy")).toContain("has been denied");
     expect(results.get("toolu_rewrite")).not.toContain("denied");
     expect(readFileSync(path, "utf8")).toContain(DENY_LATER);
     expect(made("first-dir")).toBe(true);
