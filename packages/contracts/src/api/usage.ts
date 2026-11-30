@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { costUsdSchema } from "../domain/digest.ts";
+import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,
