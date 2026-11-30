@@ -1265,7 +1265,11 @@ describe("module map", () => {
         'export { mixed, ofSession, plain, short } from "./handles.ts";',
       "packages/db/src/limits/reader.ts": [
         'import { ofSession, plain } from "../sessions/index.ts";',
-        "await db.select({ id: ofSession.id, n: plain.n }).from(other).innerJoin(ofSession.table, on);",
+        "await db.select({ id: ofSession.id, n: plain.n }).from(other);",
+      ].join("\n"),
+      "packages/db/src/limits/joiner.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "await db.select().from(other).innerJoin(ofSession.table, on);",
       ].join("\n"),
       "packages/db/src/limits/builder-write.ts": [
         'import { ofSession } from "../sessions/index.ts";',
@@ -1363,6 +1367,7 @@ describe("module map", () => {
       reads: [
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
+        "packages/db/src/limits/joiner.ts -> sessions",
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,

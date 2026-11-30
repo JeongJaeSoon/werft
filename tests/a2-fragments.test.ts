@@ -287,6 +287,8 @@ describe("A2 fragments", () => {
           '  condition(sql`${exists(db.select().from(t).for("share"))}`),',
           '  condition(sql`${exists(db.select().from(t).for("share").limit(1))}`),',
           '  condition(sql`${exists(db.select().from(a).where(exists(db.select().from(b).for("share"))))}`),',
+          '  condition(sql`${exists(db.select().from(a).where(() => exists(db.select().from(b).for("share"))))}`),',
+          "  condition(sql`${exists(db.select({ value: sql`(SELECT id FROM b LIMIT 1 FOR SHARE)` }).from(a))}`),",
           "];",
         ),
       }),
@@ -296,6 +298,8 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/ends.ts:10: a query builder locks (.for)",
       "packages/db/src/surface/ends.ts:11: a query builder locks (.for)",
       "packages/db/src/surface/ends.ts:12: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:13: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:14: the condition fragment locks or writes (FOR SHARE)",
     ]);
   });
 

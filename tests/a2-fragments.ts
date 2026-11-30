@@ -537,13 +537,12 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
           : calledOf(
               reading,
               memberOf(reading, [value], callee.name.text, inner),
-              inner,
             ),
       );
     // A call of what is not the file's own function (a package's or a
     // builder's method, a global) may render its arguments: they are read.
     const callees = valuesOf(reading, callee);
-    const called = calledOf(reading, callees, inner);
+    const called = calledOf(reading, callees);
     if (callees.some((value) => value !== null && isReturning(value)))
       return called;
     return [
@@ -551,11 +550,41 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
       ...inner.arguments.flatMap((argument) =>
         ts.isSpreadElement(argument)
           ? notRead(reading, argument, spelled(reading, argument))
-          : valuesOf(reading, argument),
+          : handedOn(reading, valuesOf(reading, argument), inner),
       ),
     ];
   }
   return [inner];
+}
+
+/**
+ * The values an argument hands a call that may render it: a function's by
+ * what it gives back (drizzle calls a `where` callback), an object's by its
+ * members (a `select` field list).
+ */
+function handedOn(reading: Reading, values: Value[], at: ts.Node): Value[] {
+  const seen = new Set<Value>();
+  const found: Value[] = [];
+  const open = (next: Value[]) => {
+    for (const value of next) {
+      if (seen.has(value)) continue;
+      seen.add(value);
+      if (value !== null && isReturning(value))
+        open(calledOf(reading, [value]));
+      else if (
+        value !== null &&
+        ts.isObjectLiteralExpression(value) &&
+        !value.properties.some(
+          (property) =>
+            property.name !== undefined && keyOf(property.name) === "getSQL",
+        )
+      )
+        open(memberOf(reading, [value], undefined, at));
+      else found.push(value);
+    }
+  };
+  open(values);
+  return found;
 }
 
 /** The object `this` is in a method of an object literal, if it is one. */
@@ -678,8 +707,10 @@ function memberOf(
             : valuesOf(reading, element),
       );
     }
-    if (isReturning(value) || isSqlValue(scope, value))
-      return notRead(reading, at, spelled(reading, at));
+    if (isReturning(value)) return notRead(reading, at, spelled(reading, at));
+    // What a method of SQL (or of a builder that holds it) gives may render
+    // it: the same text is read.
+    if (isSqlValue(scope, value)) return [value];
     return [null];
   });
 }
@@ -702,7 +733,7 @@ function fallsThrough(block: ts.Block): boolean {
 }
 
 /** The values a call of each value gives back. */
-function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
+function calledOf(reading: Reading, callees: Value[]): Value[] {
   return callees.flatMap((value): Value[] => {
     if (value === null) return [null];
     if (ts.isParameter(value)) return [value];
@@ -717,12 +748,7 @@ function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
         ...returned(value).flatMap((part) => valuesOf(reading, part)),
       ];
     }
-    if (isSqlValue(reading.scope, value))
-      return notRead(
-        reading,
-        at,
-        `${spelled(reading, ts.isCallExpression(at) ? at.expression : at)}, called,`,
-      );
+    if (isSqlValue(reading.scope, value)) return [value];
     return [null];
   });
 }
@@ -849,7 +875,7 @@ function valueText(reading: Reading, value: ts.Node): string[] {
   )
     return textOfValues(
       reading,
-      calledOf(reading, memberOf(reading, [value], "getSQL", value), value),
+      calledOf(reading, memberOf(reading, [value], "getSQL", value)),
       value,
     );
   return [bound];
