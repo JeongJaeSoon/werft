@@ -472,6 +472,102 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         ${r.thread.messageTs}, 'mention', ${r.turnId}::uuid)`);
   }
 
+  /** A Slack row queued for the session's open link, as its work's report is. */
+  async function queuedForLink(sessionId: string) {
+    const app = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+        client_id, redirect_url)
+      VALUES (${app}::uuid, ${ws}::uuid, 'agent', ${agentId}::uuid, 'created',
+        ${`A${app.slice(0, 8).toUpperCase()}`}, ${`1.${app.slice(0, 8)}`},
+        'https://example.invalid/slack/callback')`);
+    const queued = await db.execute(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, thread_ts, session_id,
+        session_link_id, body, dedupe_key)
+      SELECT gen_random_uuid(), ${ws}::uuid, ${agentId}::uuid, ${app}::uuid,
+        l.installation_id, 'reply', l.channel_id, l.thread_id,
+        l.session_id, l.id, '{"text":"done"}'::jsonb, 'reply:' || l.id || ':1'
+      FROM session_links l
+      WHERE l.session_id = ${sessionId}::uuid AND l.closed_at IS NULL
+      RETURNING id`);
+    expect(rowsOf(queued)).toHaveLength(1);
+  }
+
+  test("an unhanded end keeps a bind a Slack row was queued for", async () => {
+    const mine = await session();
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    await queuedForLink(mine);
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(mine)).toHaveLength(1);
+    expect(await parentOf(mine)).toBe(dm);
+    expect(await closingOf(mine)).toEqual(TASK_CLOSING_DEFAULT);
+  });
+
+  test("an unhanded end takes the bind back past turns the session ran before it", async () => {
+    const mine = await session();
+    await db.insert(turns).values({
+      sessionId: mine,
+      sequence: 1,
+      message: "asked on the web before the DM",
+      status: "completed",
+      createdAt: new Date(Date.now() - 60_000),
+    });
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await parentOf(mine)).toBe(null);
+    expect(await closingOf(mine)).toBe(null);
+  });
+
+  test("a task opened as one keeps its closing rules when a hand-off bind is taken back", async () => {
+    const own: TaskClosing = {
+      eventRules: false,
+      idleDays: 9,
+      quietAfterLimitDays: 9,
+    };
+    const opened = await session();
+    await db
+      .update(sessions)
+      .set({
+        taskClosing: own,
+        taskInterpretation: {
+          goal: "g",
+          doneWhen: "d",
+          limits: { ...TASK_LIMITS_DEFAULT },
+        },
+      })
+      .where(eq(sessions.id, opened));
+    const r = route(opened);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(opened)).toEqual([]);
+    expect(await parentOf(opened)).toBe(null);
+    expect(await closingOf(opened)).toEqual(own);
+  });
+
+  test("a bind that would adopt a conversation other than its turn's is refused, and nothing of it stays", async () => {
+    const mine = await session();
+    // The turn names the other person's DM; the bind adopts this person's.
+    const r = { ...route(mine), conversationId: otherDm };
+    expect(await routes().bindStandalone(r)).toBe("other_parent");
+    expect(await parentOf(mine)).toBe(null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await closingOf(mine)).toBe(null);
+  });
+
+  test("a bind for a turn that has already ended binds nothing", async () => {
+    const mine = await session();
+    const r = route(mine);
+    await routedTurn(r, "voided");
+    expect(await routes().bindStandalone(r)).toBe("gone");
+    expect(await parentOf(mine)).toBe(null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await closingOf(mine)).toBe(null);
+  });
+
   test("a bind gives the session the closing rules of the DM's tasks, and keeps rules already there", async () => {
     const mine = await session();
     expect(await closingOf(mine)).toBe(null);
