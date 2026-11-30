@@ -117,9 +117,35 @@ export function SlackRolloutSection({
                 </Text>
               )
             }
+            // Below the text, not beside it: three labels leave a phone's text
+            // column a few letters wide.
             meta={
               <>
-                {data.can_approve ? null : (
+                {data.can_approve ? (
+                  <SegmentedControl
+                    className="mt-2 self-start"
+                    aria-label={t("slack.rollout")}
+                    aria-busy={change.isPending || undefined}
+                    value={data.rollout}
+                    onValueChange={pick}
+                  >
+                    <SegmentedControlItem value="off">
+                      {t(LABEL.off)}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="shadow">
+                      {t(LABEL.shadow)}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem
+                      value="on"
+                      disabled={data.rollout === "off"}
+                      aria-describedby={
+                        data.rollout === "off" ? needsShadowId : undefined
+                      }
+                    >
+                      {t(LABEL.on)}
+                    </SegmentedControlItem>
+                  </SegmentedControl>
+                ) : (
                   <Text as="span" variant="sub">
                     {t("slack.rollout.adminOnly")}
                   </Text>
@@ -134,35 +160,11 @@ export function SlackRolloutSection({
                 ) : null}
               </>
             }
-            control={
-              data.can_approve ? (
-                <SegmentedControl
-                  aria-label={t("slack.rollout")}
-                  aria-busy={change.isPending || undefined}
-                  value={data.rollout}
-                  onValueChange={pick}
-                >
-                  <SegmentedControlItem value="off">
-                    {t(LABEL.off)}
-                  </SegmentedControlItem>
-                  <SegmentedControlItem value="shadow">
-                    {t(LABEL.shadow)}
-                  </SegmentedControlItem>
-                  <SegmentedControlItem
-                    value="on"
-                    disabled={data.rollout === "off"}
-                    aria-describedby={
-                      data.rollout === "off" ? needsShadowId : undefined
-                    }
-                  >
-                    {t(LABEL.on)}
-                  </SegmentedControlItem>
-                </SegmentedControl>
-              ) : null
-            }
           />
           <ConfirmDialog
-            open={confirming}
+            // Shut once a read shows the switch no longer at shadow, or the
+            // reader no longer one who may change it.
+            open={confirming && data.rollout === "shadow" && data.can_approve}
             onOpenChange={(open) => {
               if (!change.isPending) setConfirming(open);
             }}

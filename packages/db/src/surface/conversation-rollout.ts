@@ -31,7 +31,9 @@ async function lockAdminAndAgent(
   if (role === null || !WORKSPACE_MANAGER_ROLES.some((r) => r === role)) {
     return "not_admin";
   }
-  return (await rolloutOf(tx, place, "update")) === null ? "not_found" : null;
+  return (await rolloutOf(tx, place, "no key update")) === null
+    ? "not_found"
+    : null;
 }
 
 const actorOf = (userId: string) => ({
@@ -103,7 +105,7 @@ export async function setConversationRollout(
 ): Promise<ConversationRolloutChange> {
   return db.transaction(async (tx) => {
     if (typeof input.by === "string") {
-      if ((await rolloutOf(tx, input, "update")) === null) {
+      if ((await rolloutOf(tx, input, "no key update")) === null) {
         return { outcome: "not_found" };
       }
     } else {
@@ -285,11 +287,16 @@ async function cancelUnstartedTurns(
   return ended.length;
 }
 
-/** The live agent's switch, or null for none; `lock` locks its row so. */
+/**
+ * The live agent's switch, or null for none; `lock` locks its row so. A change
+ * takes `no key update`: it waits for and holds off those reading the switch
+ * under a share, yet lets a row naming the agent (a link's post, a turn's
+ * status) take its key share, as the change itself waits on such rows.
+ */
 export async function rolloutOf(
   db: Database,
   place: Place,
-  lock?: "update" | "share",
+  lock?: "no key update" | "share",
 ): Promise<ConversationRollout | null> {
   const query = db
     .select({ rollout: agents.conversationRollout })

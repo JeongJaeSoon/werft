@@ -797,6 +797,21 @@ export function createPostgresConversationCalls(
           // A first try is taken only under the agent's rollout on; a try
           // again is written only while it still is. Shared, as a change of
           // the rollout writes the agent's row: one waits for the other.
+          if (input.retryOf === undefined) {
+            const [agent] = await tx
+              .select({ rollout: agents.conversationRollout })
+              .from(agents)
+              .where(eq(agents.id, input.agentId))
+              .for("share");
+            // The receive path read it on without a lock. Lowered since, the
+            // mention is looked at again and takes the way the rollout now
+            // gives it, never a turn that started after the lowering.
+            if (agent?.rollout !== "on") {
+              throw new CarriedInboundChanged(
+                "The agent's rollout went down before its mention's turn",
+              );
+            }
+          }
           if (input.retryOf !== undefined) {
             const [agent] = await tx
               .select({ rollout: agents.conversationRollout })

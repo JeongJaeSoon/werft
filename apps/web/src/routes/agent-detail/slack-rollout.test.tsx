@@ -304,8 +304,9 @@ describe("Slack conversation switch", () => {
     });
     await user.click(within(dialog).getByRole("button", { name: "켜기" }));
     await waitFor(() => expect(pressed(box)).toEqual(["끔"]));
+    // The refusal's own line, and the help the switch at off shows.
     await waitFor(() =>
-      expect(within(box).getAllByText(NEEDS_SHADOW).length).toBeGreaterThan(0),
+      expect(within(box).getAllByText(NEEDS_SHADOW)).toHaveLength(2),
     );
   });
 });
