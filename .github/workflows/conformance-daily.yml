@@ -7,6 +7,9 @@ name: conformance daily
 # suite on every engine (release-auto.sh conformance, the check a release
 # makes). It is no required check and holds no merge or queue: main-failure.yml
 # reports a red run in an issue.
+#
+# The same clock starts the D2 gate (d2-gate.yml) on main's head, every day:
+# the gate reports its own failures.
 on:
   schedule:
     - cron: '53 21 * * *'
@@ -23,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      # Reads ci.yml's runs and starts one; nothing else.
+      # Reads ci.yml's runs, and starts it and the D2 gate; nothing else.
       actions: write
       contents: read
     env:
@@ -48,10 +51,15 @@ jobs:
           # cancelled by it.
           gh workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true
           echo "started ci.yml only=conformance on main (${sha} or newer)"
+      - name: Run the D2 gate on main's head
+        # Also when the step above ended early or failed: the two share only
+        # the clock.
+        if: '!cancelled()'
+        run: gh workflow run d2-gate.yml --ref main
 
-  # A dispatch job that did not succeed (main's head not read, the dispatch
+  # A dispatch job that did not succeed (main's head not read, a dispatch
   # refused, or the job cut short) may have left no CI run for main-failure.yml
-  # to see, so it lands in the same issue from here.
+  # to see, or no D2 gate run, so it lands in the same issue from here.
   report-failure:
     needs: dispatch
     if: always() && needs.dispatch.result != 'success'
@@ -73,7 +81,7 @@ jobs:
         run: |
           {
             echo "<!-- ci-conformance-daily-failure -->"
-            echo "The daily conformance dispatch job ended \`${RESULT}\` ([run ${GITHUB_RUN_ID}](${RUN_URL})), so the suite may not have run on main today. Check that run, or start it by hand with \`gh workflow run ci.yml --ref main -f only=conformance\`."
+            echo "The daily conformance dispatch job ended \`${RESULT}\` ([run ${GITHUB_RUN_ID}](${RUN_URL})), so the conformance suite or the D2 gate may not have run on main today. Check that run, or start what is missing by hand: \`gh workflow run ci.yml --ref main -f only=conformance\`, \`gh workflow run d2-gate.yml --ref main\`."
           } >body.md
           .github/scripts/upsert-ci-issue.sh ci-conformance-daily-failure \
             "CI: daily conformance failed on main" body.md

@@ -1133,7 +1133,7 @@ describe("the daily conformance run", () => {
     jobs: Record<string, Job>;
   };
   const dispatch = daily.jobs.dispatch;
-  const step = dispatch?.steps.at(-1);
+  const step = dispatch?.steps.find((s) => s.run?.includes("conformance"));
 
   test("runs once a day and by hand, with only the permission it uses", () => {
     expect(daily.on).toEqual({

@@ -514,7 +514,7 @@ describe("the D2 gate workflow", () => {
   // d2-gate.yml runs scripts/d2-gate/run.sh on the product stack
   // with the e2e overlay, and the gate's own services with one of its own.
   const OVERLAY = "scripts/d2-gate/compose.ci-mirror.yml";
-  type Step = { env?: Record<string, string>; run?: string };
+  type Step = { env?: Record<string, string>; if?: string; run?: string };
   const text = read(".github/workflows/d2-gate.yml");
   const steps = (
     Bun.YAML.parse(text) as { jobs: Record<string, { steps: Step[] }> }
@@ -547,17 +547,14 @@ describe("the D2 gate workflow", () => {
     }
   });
 
-  test("runs on ready for review, once a day and by hand, never on a push to main or a pull request's push", () => {
+  test("runs on ready for review and by dispatch, which conformance-daily.yml does once a day, never on a push to main or a pull request's push", () => {
     const { on, concurrency, jobs } = Bun.YAML.parse(text) as {
-      on: Record<string, Record<string, unknown> | null> & {
-        schedule?: { cron: string }[];
-      };
+      on: Record<string, Record<string, unknown> | null>;
       concurrency: Record<string, string>;
       jobs: Record<string, { if?: string; needs?: string }>;
     };
     expect(Object.keys(on).sort()).toEqual([
       "pull_request",
-      "schedule",
       "workflow_dispatch",
     ]);
     expect(on.pull_request?.types).toEqual(["ready_for_review"]);
@@ -570,10 +567,21 @@ describe("the D2 gate workflow", () => {
     expect(jobs["d2-gate"]?.needs).toBeUndefined();
     // The daily run is what covers the paths a pull request skips: once a day,
     // never on a push (each one cost a full stack run with nothing reused).
-    expect(on.schedule).toEqual([
+    const daily = Bun.YAML.parse(
+      read(".github/workflows/conformance-daily.yml"),
+    ) as {
+      on: { schedule?: { cron: string }[] };
+      jobs: { dispatch: { steps: Step[] } };
+    };
+    expect(daily.on.schedule).toEqual([
       { cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) },
     ]);
-    // Neither a scheduled nor a manual run shares a group, so none is replaced.
+    expect(
+      daily.jobs.dispatch.steps.filter(
+        (step) => step.run === "gh workflow run d2-gate.yml --ref main",
+      ),
+    ).toEqual([expect.objectContaining({ if: "!cancelled()" })]);
+    // A dispatched run shares no group, so none is replaced.
     expect(concurrency).toEqual({
       group:
         "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
