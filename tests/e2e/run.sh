@@ -409,12 +409,12 @@ else
   # The MCP suites first: the other suites leave their sessions holding
   # every execution slot.
   case "$shard" in
-    "") suites=(./tests/e2e/workspace-mcp.e2e.ts ./tests/e2e/alpha-path.e2e.ts ./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts ./tests/e2e/workspace-loss.e2e.ts) ;;
+    "") suites=(./tests/e2e/workspace-mcp.e2e.ts ./tests/e2e/alpha-path.e2e.ts ./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts ./tests/e2e/workspace-loss.e2e.ts ./tests/e2e/skill-repository.e2e.ts) ;;
     # Each file in exactly one shard (tests/e2e/real-model.test.ts), split by
     # run time.
     1) suites=(./tests/e2e/alpha-path.e2e.ts) ;;
     2) suites=(./tests/e2e/workspace-mcp.e2e.ts ./tests/e2e/workspace-loss.e2e.ts) ;;
-    3) suites=(./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts) ;;
+    3) suites=(./tests/e2e/db-outage.e2e.ts ./tests/e2e/pause-coverage.e2e.ts ./tests/e2e/skill-repository.e2e.ts) ;;
   esac
 fi
 # A path that names no file would make bun test match nothing for it and
