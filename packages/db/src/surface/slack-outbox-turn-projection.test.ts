@@ -282,6 +282,9 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
   let client: PGlite;
   let db: Database;
   const sessionOf = new Map<string, string>();
+  // The ids every scene shares, by name: an order-of-first-sight label would
+  // let two of them swap columns unseen.
+  const shared = new Map<string, string>([[WORKSPACE, "<workspace>"]]);
   let owed: Record<string, unknown[]>;
 
   beforeAll(async () => {
@@ -292,6 +295,9 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
     const agentId = randomUUID();
     const appRow = randomUUID();
     const installationId = randomUUID();
+    shared.set(agentId, "<agent>");
+    shared.set(appRow, "<slack app>");
+    shared.set(installationId, "<installation>");
     await db.execute(sql`
       INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
         client_id, redirect_url)
@@ -618,7 +624,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
   });
 
   test("the rows main owed, column by column (golden)", async () => {
-    const names: Record<string, string> = {};
+    const names: Record<string, string> = Object.fromEntries(shared);
     for (const [name, id] of sessionOf) names[id] = `<session: ${name}>`;
     let made = 0;
     const text = JSON.stringify(owed).replace(UUID, (found) => {
