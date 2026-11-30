@@ -1257,9 +1257,7 @@ esac
   const started =
     "workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true";
   const run = { id: 5, head_sha: "a".repeat(40), event: "workflow_dispatch" };
-  const all = ["claude_agent_sdk", "codex_app_server", "two_engines"].map(
-    (e) => `conformance (${e})`,
-  );
+  const all = ["claude_agent_sdk"].map((e) => `conformance (${e})`);
 
   test("starts ci.yml only=conformance on main when the head has not passed it", () => {
     const r = dispatchWith({ workflow_runs: [] }, []);
@@ -1277,7 +1275,7 @@ esac
 
   test("an engine missing, or a lookup that fails, runs it", () => {
     expect(
-      dispatchWith({ workflow_runs: [run] }, all.slice(0, 2)).calls,
+      dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
     ).toContain(started);
     expect(dispatchWith({ workflow_runs: [run] }, all, true).calls).toContain(
       started,

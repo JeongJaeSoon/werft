@@ -24,6 +24,7 @@ import {
   type CatalogConnection,
   CatalogCredentialError,
   type CatalogProviderConfig,
+  CODEX_PROVIDER_KIND,
   CONNECTION_ENDPOINT_DEFAULTS,
   type ConnectionNetwork,
   isRegisteredGitHubApp,
@@ -319,6 +320,27 @@ export function createSettingsConsoleService(deps: {
     }
   }
 
+  const codexRefused = (
+    status: "BAD_REQUEST" | "REVISION_CONFLICT",
+    id: string,
+  ) =>
+    new SessionServiceError(
+      status,
+      `${id}: an ${CODEX_PROVIDER_KIND} connection is no longer accepted`,
+      undefined,
+      { reason_code: "kind_unsupported" },
+    );
+
+  /** Through the console and API, a stored Codex connection takes no write but its disabling. */
+  async function refuseCodexRow(id: string): Promise<void> {
+    const row = (await store.listRows("connection")).find(
+      (listed) => listed.id === id,
+    );
+    if ((row?.entry as Provider | undefined)?.kind === CODEX_PROVIDER_KIND) {
+      throw codexRefused("REVISION_CONFLICT", id);
+    }
+  }
+
   async function create(
     caller: Caller,
     kind: SettingsKind,
@@ -600,6 +622,9 @@ export function createSettingsConsoleService(deps: {
         caller,
         "connection",
         () => {
+          if (request.kind === CODEX_PROVIDER_KIND) {
+            throw codexRefused("BAD_REQUEST", request.id);
+          }
           const add = parsedConnection(request.id, {
             kind: request.kind,
             ...(request.endpoint === undefined
@@ -654,6 +679,7 @@ export function createSettingsConsoleService(deps: {
         });
       }
       return onRow(caller, kind, id, async (actor) => {
+        if (kind === "connection") await refuseCodexRow(id);
         if (kind !== "repository") {
           return store.setValue(
             { kind, id },
@@ -704,8 +730,9 @@ export function createSettingsConsoleService(deps: {
           ),
         );
       }
-      return onRow(caller, "connection", id, (actor) =>
-        store.setConnectionModels(
+      return onRow(caller, "connection", id, async (actor) => {
+        await refuseCodexRow(id);
+        return store.setConnectionModels(
           id,
           {
             models,
@@ -714,8 +741,8 @@ export function createSettingsConsoleService(deps: {
               : { model_families: families === null ? null : families.data }),
           },
           actor,
-        ),
-      );
+        );
+      });
     },
 
     disable(caller: Caller, kind: SettingsKind, id: string) {
@@ -725,9 +752,10 @@ export function createSettingsConsoleService(deps: {
     },
 
     enableConnection(caller: Caller, id: string) {
-      return onRow(caller, "connection", id, (actor) =>
-        store.enableConnection(id, actor),
-      );
+      return onRow(caller, "connection", id, async (actor) => {
+        await refuseCodexRow(id);
+        return store.enableConnection(id, actor);
+      });
     },
   };
 }

@@ -658,13 +658,17 @@ function ModelChoice({
 type ConnectionKind = SettingsConnection["kind"];
 
 // The kinds in the order the form lists them. The record stops compiling when
-// the contract gains a kind this form does not offer.
-const CONNECTION_KINDS = Object.keys({
+// the contract gains a kind this form does not decide on; false is a kind the
+// API takes no new connection of, though a stored one is still listed.
+const OFFERED = {
   anthropic: true,
   litellm: true,
-  openai_responses: true,
+  openai_responses: false,
   openai_decisions: true,
-} satisfies Record<ConnectionKind, true>) as ConnectionKind[];
+} satisfies Record<ConnectionKind, boolean>;
+const CONNECTION_KINDS = (Object.keys(OFFERED) as ConnectionKind[]).filter(
+  (kind) => OFFERED[kind],
+);
 
 /** The achievement judge's kind, managed from the achievement rules screen. */
 export const DECISION_KIND = "openai_decisions" satisfies ConnectionKind;
@@ -828,11 +832,6 @@ export function AddConnection({
               </NativeSelectOption>
             ))}
           </NativeSelect>
-          {kind === "openai_responses" ? (
-            <FieldDescription>
-              {t("settings.connections.kindHint.openai_responses")}
-            </FieldDescription>
-          ) : null}
         </Field>
       )}
       <Field>

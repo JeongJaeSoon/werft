@@ -76,8 +76,6 @@ export const settingsKo = {
   "settings.connections.empty":
     "모델 연결이 없습니다. 연결을 추가하고 모델 목록을 정하면 에이전트가 고를 수 있습니다.",
   "settings.connections.kind": "종류",
-  "settings.connections.kindHint.openai_responses":
-    "OpenAI Responses API로 부르는 연결입니다. 이 연결을 쓰는 에이전트는 Codex 엔진으로 실행됩니다.",
   "settings.connections.kindHint.openai_decisions":
     "성과 판정기 Luna(OpenAI Decisions API)가 부르는 연결입니다. 모델은 gpt-6-luna로 정해져 있고, 에이전트는 이 연결로 실행되지 않습니다.",
   "settings.connections.endpoint": "엔드포인트",
@@ -233,8 +231,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.empty":
     "No model connections. Add one and list its models, and agents can pick it.",
   "settings.connections.kind": "Kind",
-  "settings.connections.kindHint.openai_responses":
-    "Calls the OpenAI Responses API. Agents on this connection run on the Codex engine.",
   "settings.connections.kindHint.openai_decisions":
     "The connection the achievement judge Luna (OpenAI Decisions API) calls. Its model is fixed to gpt-6-luna, and no agent runs on it.",
   "settings.connections.endpoint": "Endpoint",
@@ -390,8 +386,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.empty":
     "モデル接続がありません。接続を追加してモデル一覧を決めると、エージェントが選べます。",
   "settings.connections.kind": "種類",
-  "settings.connections.kindHint.openai_responses":
-    "OpenAI Responses API を呼び出す接続です。この接続を使うエージェントは Codex エンジンで実行されます。",
   "settings.connections.kindHint.openai_decisions":
     "成果判定器 Luna(OpenAI Decisions API)が呼び出す接続です。モデルは gpt-6-luna に固定で、エージェントはこの接続では実行されません。",
   "settings.connections.endpoint": "エンドポイント",

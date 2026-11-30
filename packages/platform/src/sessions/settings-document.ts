@@ -10,6 +10,7 @@ import {
   billingFitsEndpoint,
   type CatalogProviderConfig,
   type CatalogRepositoryConfig,
+  CODEX_PROVIDER_KIND,
   CONNECTION_ENDPOINT_DEFAULTS,
   catalogConnectionsSchema,
   describeConfigError,
@@ -252,6 +253,15 @@ export function parseSettingsDocument(input: unknown): SettingsEntries {
     throw new SettingsDocumentError(
       `The settings document is invalid: connections.${describeConfigError(connections.error)}`,
     );
+  }
+  // Every connection a document brings in goes through here: an import by API
+  // or CLI, and the first install's seed.
+  for (const [id, entry] of Object.entries(connections.data)) {
+    if (entry.kind === CODEX_PROVIDER_KIND) {
+      throw new SettingsDocumentError(
+        `The settings document is invalid: connections.${id}: an ${CODEX_PROVIDER_KIND} connection is no longer accepted`,
+      );
+    }
   }
   refuseCatalogMcp(Object.keys(document.mcp_servers));
   const catalog = sessionCatalogConfigSchema.safeParse({
