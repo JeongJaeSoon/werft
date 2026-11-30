@@ -505,21 +505,61 @@ function kindOf(scope: Scope, name: string): string | undefined {
   return undefined;
 }
 
-/** Whether a function is an argument (or in one) of a sessions command. */
+/** Whether a function is an argument (or in one) of a sessions command,
+ * written there or passed by the name of its const or declaration. */
 function givenToKiel(scope: Scope, fn: ts.Node): boolean {
-  let node = fn;
+  const passed = (start: ts.Node) => {
+    let node = start;
+    while (
+      ts.isPropertyAssignment(node.parent) ||
+      ts.isShorthandPropertyAssignment(node.parent) ||
+      ts.isObjectLiteralExpression(node.parent) ||
+      ts.isArrayLiteralExpression(node.parent)
+    )
+      node = node.parent;
+    const call = node.parent;
+    return (
+      call !== undefined &&
+      ts.isCallExpression(call) &&
+      call.arguments.includes(node as ts.Expression) &&
+      (calleeFrom(scope, call.expression)?.startsWith(kielFolder) ?? false)
+    );
+  };
+  if (passed(fn)) return true;
+  let up = fn.parent;
   while (
-    ts.isPropertyAssignment(node.parent) ||
-    ts.isObjectLiteralExpression(node.parent) ||
-    ts.isArrayLiteralExpression(node.parent)
+    ts.isAsExpression(up) ||
+    ts.isSatisfiesExpression(up) ||
+    ts.isParenthesizedExpression(up)
   )
-    node = node.parent;
-  const call = node.parent;
-  return (
-    ts.isCallExpression(call) &&
-    call.arguments.includes(node as ts.Expression) &&
-    (calleeFrom(scope, call.expression)?.startsWith(kielFolder) ?? false)
-  );
+    up = up.parent;
+  const name = ts.isFunctionDeclaration(fn)
+    ? fn.name
+    : ts.isVariableDeclaration(up) && ts.isIdentifier(up.name)
+      ? up.name
+      : undefined;
+  if (name === undefined) return false;
+  const target = declared(name, name.text);
+  if (target === undefined) return false;
+  let found = false;
+  const walk = (node: ts.Node) => {
+    if (found) return;
+    if (
+      ts.isIdentifier(node) &&
+      node !== name &&
+      node.text === name.text &&
+      !(
+        ts.isPropertyAccessExpression(node.parent) && node.parent.name === node
+      ) &&
+      !(ts.isPropertyAssignment(node.parent) && node.parent.name === node) &&
+      declared(node, node.text) === target &&
+      passed(node)
+    )
+      found = true;
+    ts.forEachChild(node, walk);
+  };
+  walk(scope.source);
+  return found;
 }
 
 type Reading = {
@@ -1259,7 +1299,8 @@ function gettersOf(
   return [...own, ...copied];
 }
 
-/** Whether a type is, or holds, unknown or any, through the names it uses. */
+/** Whether a type is, or holds, unknown, any, object or {}, through the
+ * names it uses. */
 function loose(
   scope: Scope,
   type: ts.Node,
@@ -1267,9 +1308,12 @@ function loose(
 ): boolean {
   if (seen.has(type)) return false;
   seen.add(type);
+  // object and {} take SQL too.
   if (
     type.kind === ts.SyntaxKind.UnknownKeyword ||
-    type.kind === ts.SyntaxKind.AnyKeyword
+    type.kind === ts.SyntaxKind.AnyKeyword ||
+    type.kind === ts.SyntaxKind.ObjectKeyword ||
+    (ts.isTypeLiteralNode(type) && type.members.length === 0)
   )
     return true;
   // typeof a value of this file: its declared type.
@@ -1291,7 +1335,7 @@ function loose(
 }
 
 /** In a fragment, a parameter read at `use` may not be SQL, untyped, nor
- * of a type that holds unknown or any. */
+ * of a type that holds unknown, any, object or {}. */
 function parameterRead(
   reading: Reading,
   parameter: ts.ParameterDeclaration,
@@ -1314,7 +1358,7 @@ function parameterRead(
     );
   else if (parameter.type !== undefined && loose(scope, parameter.type))
     problems.push(
-      `${at}: ${name} is a parameter that can be anything (unknown, any): give it a type that is not SQL`,
+      `${at}: ${name} is a parameter that can be anything (unknown, any, object): give it a type that is not SQL`,
     );
 }
 
