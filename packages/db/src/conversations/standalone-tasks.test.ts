@@ -199,6 +199,8 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
   ): PendingConversationRoute => {
     thread += 1;
     const threadTs = `500.${String(thread).padStart(6, "0")}`;
+    // A reply in the thread: its own ts, so nothing keys on one for the other.
+    const messageTs = `501.${String(thread).padStart(6, "0")}`;
     return {
       turnId: randomUUID() as ConversationTurnId,
       workspaceId: ws,
@@ -212,7 +214,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         teamId: TEAM,
         channelId: options.dm === false ? "C0DM3" : "D0DM3",
         threadTs,
-        messageTs: threadTs,
+        messageTs,
       },
       requesterUserId: options.requester ?? person,
       subject: null,
@@ -471,6 +473,36 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     const key = `session_links:${installationId.toLowerCase()}:${r.thread.channelId}:${r.thread.threadTs}`;
     expect(bound[0]).toEqual([key]);
     expect(keys).toEqual([[key]]);
+  });
+
+  test("a session has one open link, revoked or not, so its task's thread is that link's", async () => {
+    const mine = await session();
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    const second = (revokedAt: Date | null) => async () =>
+      await db.insert(sessionLinks).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        ownerId: ws,
+        sessionId: mine,
+        installationId,
+        surfaceBindingId: dmBinding,
+        surfaceRef: `D0DM3:${randomUUID()}`,
+        channelId: "D0DM3",
+        threadId: "9.1",
+        openedByTs: "9.1",
+        agentId,
+        releaseId: release,
+        revokedAt,
+      });
+    await expect(second(null)()).rejects.toThrow();
+    await expect(second(new Date())()).rejects.toThrow();
+    expect(await routes().openTask(r)).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: r.thread.threadTs,
+      openedByTs: r.thread.messageTs,
+    });
   });
 
   test("a parent is adopted once: the same one is kept, another is never overwritten", async () => {

@@ -23,6 +23,7 @@ import {
   sessions,
   slackInstallations,
   surfaceBindings,
+  turns,
   users,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -148,6 +149,17 @@ const linksOf = async (sessionId: string) =>
       WHERE session_id = ${sessionId}::uuid`),
   )[0]?.n;
 
+const sessionOf = async (sessionId: string) =>
+  (
+    await db
+      .select({
+        parent: sessions.parentConversationId,
+        closing: sessions.taskClosing,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+  )[0];
+
 /** Holds `statement`'s row lock in a transaction of its own until released. */
 async function holding(statement: string, id: string) {
   const client: PoolClient = await pool.connect();
@@ -210,10 +222,51 @@ integration(
     const { route, routes } = await bound();
     await routes.settle(route, "failed", null, null);
     expect(await linksOf(route.sessionId)).toBe(0);
-    const [session] = await db
-      .select({ parent: sessions.parentConversationId })
-      .from(sessions)
+    // The closing rules the bind wrote go with the parent.
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: null,
+      closing: null,
+    });
+  },
+);
+
+integration(
+  "an unhanded end keeps a bind the session ran a turn by",
+  async () => {
+    const { route, routes } = await bound();
+    await db.insert(turns).values({
+      sessionId: route.sessionId,
+      sequence: 1,
+      message: "a reply in the DM thread",
+      status: "queued",
+    });
+    await routes.settle(route, "failed", null, null);
+    expect(await linksOf(route.sessionId)).toBe(1);
+    expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
+  },
+);
+
+integration(
+  "an unhanded end leaves a parent that is another conversation, and its closing rules",
+  async () => {
+    const { route, routes } = await bound();
+    const other = (
+      await createPostgresConversationStore(db).findOrCreateConversation({
+        kind: "channel",
+        workspaceId: ws,
+        agentId,
+        teamId: "T0DM3U",
+        channelId: "C0DM3U",
+      })
+    ).id;
+    await db
+      .update(sessions)
+      .set({ parentConversationId: other })
       .where(eq(sessions.id, route.sessionId));
-    expect(session?.parent).toBe(null);
+    await routes.settle(route, "failed", null, null);
+    expect(await linksOf(route.sessionId)).toBe(0);
+    const session = await sessionOf(route.sessionId);
+    expect(session?.parent).toBe(other);
+    expect(session?.closing).not.toBeNull();
   },
 );

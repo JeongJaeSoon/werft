@@ -7,7 +7,7 @@ import {
   TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import type { Database } from "../queries.ts";
@@ -139,6 +139,9 @@ describe("session parent commands", () => {
       }),
     ).toBeNull();
     expect({ sent, renamed }).toEqual({ sent: 0, renamed: 0 });
+    // The count is live: a call with its condition is one statement.
+    expect(await sessionMatches(counting, id, sql`true`)).toBe(true);
+    expect(sent).toBe(1);
     // With them, the same calls read the session.
     expect(
       await openSessionOfConversation<{ id: string }>(
@@ -163,6 +166,60 @@ describe("session parent commands", () => {
     expect(await parentOf(id)).toBe(conversationId);
     await releaseParent(db, of, sql`true`);
     expect(await parentOf(id)).toBeNull();
+  });
+
+  test("a parent release keeps a parent that is another conversation, and its closing rules", async () => {
+    const id = await session(conversationId);
+    await db
+      .update(sessions)
+      .set({ taskClosing: TASK_CLOSING_DEFAULT })
+      .where(eq(sessions.id, id));
+    await releaseParent(
+      db,
+      { sessionId: id, conversationId: randomUUID() },
+      sql`true`,
+    );
+    expect(await parentOf(id)).toBe(conversationId);
+    const [row] = await db
+      .select({ closing: sessions.taskClosing })
+      .from(sessions)
+      .where(eq(sessions.id, id));
+    expect(row?.closing).toEqual(TASK_CLOSING_DEFAULT);
+  });
+
+  test("a closing sync fills no session that is closing or closed", async () => {
+    const closing = sql`${JSON.stringify(TASK_CLOSING_DEFAULT)}::jsonb`;
+    const ids = [];
+    for (const state of ["closing", "closed", "active"] as const) {
+      const id = await session(conversationId);
+      await db
+        .update(sessions)
+        .set({ admissionState: state })
+        .where(eq(sessions.id, id));
+      ids.push(id);
+    }
+    const handed = sql`s.id IN (${sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})`;
+    expect(
+      await syncTaskClosing(
+        db,
+        { dryRun: false, limit: 10 },
+        { handed, unlinked: sql`false`, closing },
+      ),
+    ).toEqual({ filled: 1, cleared: 0 });
+    const rows = await db
+      .select({ id: sessions.id, closing: sessions.taskClosing })
+      .from(sessions)
+      .where(inArray(sessions.id, ids));
+    expect(
+      Object.fromEntries(rows.map((row) => [row.id, row.closing])),
+    ).toEqual({
+      [ids[0] as string]: null,
+      [ids[1] as string]: null,
+      [ids[2] as string]: TASK_CLOSING_DEFAULT,
+    });
   });
 
   test("a closing sync without the caller's conditions changes no session", async () => {
