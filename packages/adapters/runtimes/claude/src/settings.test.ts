@@ -117,6 +117,7 @@ describe("settings files", () => {
       for (const sample of [
         ".env.example",
         ".env.local.example",
+        ".env.staging.local.example",
         ".env.testing",
       ]) {
         expect(
