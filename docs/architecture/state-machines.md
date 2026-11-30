@@ -557,35 +557,37 @@ P4의 turn은 이벤트와 호출이 각각 control plane에 도착한 때로 �
 
 ### 멈춘 turn의 egress
 
-사람이 turn을 멈추면(interrupt, 요청자의 '그만', 취소, 긴급 정지) 그 turn을 돌리던 attempt의 바깥 호출을 egress 판정이 거절한다. 거절은 403이고 `details.reason_code`는 `turn_stopped`다. 판정은 `authorizeEgressAtomic`이 token, attempt, lease를 읽는 같은 문장에서 그 attempt가 마지막으로 받은 turn(그 attempt의 turn 가운데 sequence가 가장 큰 것)을 읽고 `packages/db/src/sessions/egress-turn.ts`의 `egressTurnStopped` 하나로 정한다. proxy의 첫 요청과 열린 호출의 regrant(30초마다)가 같은 판정을 받으므로, 이미 열린 stream은 다음 regrant에서 끊긴다. 상태 전이는 없다. 판정은 아무 행도 쓰지 않는 읽기다.
+사람이 turn을 멈추면(interrupt, 요청자의 '그만', 취소, 긴급 정지) 그 turn을 돌리던 attempt의 바깥 호출을 egress 판정이 거절한다. 거절은 403이고 `details.reason_code`는 `turn_stopped`다. 판정은 `authorizeEgressAtomic`이 token, attempt, lease를 읽는 같은 문장에서 그 attempt가 마지막으로 받은 turn(그 attempt의 turn 가운데 sequence가 가장 큰 것)을 읽고 `packages/db/src/sessions/egress-turn.ts`의 `egressTurnStopped` 하나로 정한다. proxy의 첫 요청과 열린 호출의 regrant가 같은 판정을 받으므로, 이미 열린 stream은 다음 regrant에서 끊긴다. regrant 타이머는 30초이고 다음 타이머는 직전 답이 온 뒤에 걸리므로, 수락부터 끊김까지는 30초에 authorizer의 답 시간을 더한 만큼까지 걸린다. 읽는 인덱스는 `turns_attempt_sequence_idx`와 `control_intents_interrupt_turn_idx`다. 상태 전이는 없다. 판정은 아무 행도 쓰지 않는 읽기다.
 
 | 마지막으로 받은 turn | 열린 interrupt | purpose | 답 |
 | --- | --- | --- | --- |
 | 없음(attempt의 첫 turn 전) | - | 모두 | 허용 |
 | `interrupted`, `cancelled` | 상관없음 | `object_store` 밖 | 403 `turn_stopped` |
 | `failed`(`emergency_stopped`) | 상관없음 | `object_store` 밖 | 403 `turn_stopped` |
-| 그 밖의 상태(`running` 포함) | 있음(수락되고 아직 정리되지 않은 interrupt) | `object_store` 밖 | 403 `turn_stopped` |
+| 그 밖의 상태(`running`, `failed`, `completed` 포함) | 있음(수락된 interrupt, 정리됐든 아니든) | `object_store` 밖 | 403 `turn_stopped` |
 | 그 밖의 상태 | 없음 | 모두 | 허용(T4 포함) |
 | 상관없음 | 상관없음 | `object_store` | 허용 |
 
-- 열린 interrupt를 보는 것은, 수락은 `control_intents` 행만 쓰고 turn이 `interrupted`가 되는 것은 worker의 finalize 때이기 때문이다. 수락부터 finalize까지가 이 판정이 막는 구간이다.
+- interrupt를 보는 것은, 수락은 `control_intents` 행(과 receipt)만 쓰고 turn이 `interrupted`가 되는 것은 worker의 finalize 때이기 때문이다. 수락부터 finalize까지가 이 판정이 막는 구간이다. 정리된 interrupt도 보는 것은, worker가 그 정지를 받지 못하고 turn을 `failed` 등으로 끝내도 finalize가 intent를 정리하기 때문이다. interrupt는 turn이 열려 있을 때만 intent를 쓴다(이미 끝난 turn에는 `no_op`). 그래서 intent가 있으면 사람이 그 turn을 멈추라고 한 것이다.
+- 실행이 있는 긴급 정지는 lease epoch를 먼저 올리므로 보통 fence(`stale_epoch`)가 먼저 거절한다. `turn_stopped`는 fence가 없는 경우에도 같은 turn을 막는다.
 - fence 거절이 먼저다: `invalid_token`, `stale_epoch`, `lease_expired`, `turn_stopped` 순이다. lease가 끝나 잠금 아래에서 다시 보는 길도 같은 함수로 판정한다.
 - `object_store`는 판정 밖이다. 멈춘 turn의 checkpoint 캡처·업로드와 transcript 쓰기가 finalize 전에 이 route로 나가고, 그 token은 worker 프로세스(같은 사용자도 읽을 수 없게 막은 프로세스)만 쥔다. worker gateway 길(checkpoint, 결과 보고, finalize)도 판정 밖이다.
 - 거절은 info 로그(`Egress refused: turn stopped`, session·attempt·purpose)로 남고, worker 실패나 장애로 세지 않는다. proxy는 provider 첫 요청을 API 오류 모양(`permission_error`, 메시지 앞에 `turn_stopped`)으로 답하고, regrant로 끊을 때 info(`Credential exchange cut: its turn was stopped`)를 남긴다.
-- worker는 엔진이 403 오류로 turn을 끝내면 control을 한 번 묻는다. 그 turn에 수락된 interrupt가 있거나 이미 받은 interrupt가 있으면 turn을 `interrupted`(`turn_stopped`)로 끝낸다. 없으면 바로 엔진이 말한 대로(`failed`) 끝낸다. 묻는 길이 실패하거나 늦으면 interrupt 유예(5초)까지만 기다린다. 오류 본문은 읽지 않는다.
+- worker는 엔진이 403 오류로 turn을 끝내면 control을 한 번 묻는다. 그 turn에 사람의 interrupt가 있으면(이미 받았든 이번에 받았든. park, 시간 초과, 한도는 아님) turn을 `interrupted`(`turn_stopped`)로 끝낸다. checkpoint를 남기지 못하면 다른 interrupt처럼 `outcome_unknown`이다. 없으면 바로 엔진이 말한 대로(`failed`) 끝낸다. 묻는 길이 실패하거나 늦으면 interrupt 유예(5초)까지만 기다리고, 그동안 turn 시간 초과, park, workspace 한도는 이미 끝난 그 turn을 건드리지 않는다. 오류 본문은 읽지 않는다.
 - 같은 attempt가 다음 turn을 받으면 다시 허용된다.
+- 알려진 한계: interrupt는 그 turn이 남긴 배경 프로세스를 멈추지 않는다. 같은 attempt가 다음 turn을 받은 뒤에는 그 프로세스의 새 요청도, 다음 regrant 전에 다음 turn이 시작된 경우의 열린 연결도 다시 허용된다. 엔진 자신의 호출은 해당하지 않는다(엔진이 앞 turn을 끝내야 다음 turn이 배정된다).
 
 | # | 지킬 성질 | 시험 |
 | --- | --- | --- |
-| E1 | 멈춘 turn 뒤, 같은 attempt가 다음 turn을 받기 전까지 provider·repository·mcp·packages 호출은 `turn_stopped`다(턴 사이 호출 T4와 멈춘 turn이 남긴 배경 프로세스의 요청 포함) | `packages/db/src/sessions/egress-turn.test.ts`의 `egressTurnStopped, every case`(purpose 5 × turn 없음과 모든 상태 × 사유 3 × 열린 interrupt 2), `refuses after an accepted interrupt until the attempt is handed its next turn`, `an emergency stop's turn refuses, a turn that failed on its own does not`, `packages/platform/src/workers/worker-gateway.test.ts`의 `a call of a stopped turn is refused as turn_stopped on every route and recorded once each` |
+| E1 | 멈춘 turn 뒤, 같은 attempt가 다음 turn을 받기 전까지 provider·repository·mcp·packages 호출은 `turn_stopped`다(턴 사이 호출 T4와 멈춘 turn이 남긴 배경 프로세스의 요청 포함). worker가 그 turn을 `failed`로 끝내도 같다 | `packages/db/src/sessions/egress-turn.test.ts`의 `egressTurnStopped, every case`(purpose 5 × turn 없음과 모든 상태 × 사유 3 × interrupt 2), `refuses after an accepted interrupt until the attempt is handed its next turn`, `an accepted interrupt still refuses once the turn's worker finalized it failed, until the next turn`, `an emergency stop's turn refuses, a turn that failed on its own does not`, `packages/platform/src/workers/worker-gateway.test.ts`의 `a call of a stopped turn is refused as turn_stopped on every route and recorded once each` |
 | E2 | 같은 attempt가 다음 turn을 받으면 다시 허용된다 | `refuses after an accepted interrupt until the attempt is handed its next turn` |
 | E3 | `object_store`는 turn 상태로 거절하지 않는다 | 같은 두 시험과 model check |
 | E4 | 첫 요청과 regrant는 같은 판정을 받고, 열린 stream은 다음 regrant에서 끊긴다 | `apps/egress-proxy/src/credential.test.ts`의 `a call of a stopped turn is named turn_stopped to the engine and sent nowhere`, `an open exchange whose turn is stopped is cut at the next regrant, recorded at info`, 잠금 아래 길은 `the check under the row lock judges the turn the same way` |
 | E5 | fence 거절이 `turn_stopped`보다 먼저다 | `a fence refusal comes first: a stopped turn of a lapsed lease is lease_expired` |
 | E6 | 스스로 끝난 turn(`completed`, `failed`(긴급 정지 아님), `outcome_unknown`) 뒤의 턴 사이 호출은 지금처럼 허용된다 | `E6: a turn that ended on its own leaves the calls between turns alone` |
-| E7 | 서버 거절로 끝난 엔진의 turn은 그 turn에 수락된 interrupt가 있을 때만 `interrupted`다. 없으면 기다리지 않고 `failed`다 | `apps/worker/src/worker-host.test.ts`의 `ends the turn interrupted when its accepted interrupt comes only with the one ask`, `ends the turn interrupted when the interrupt was taken first and the engine ended on the refusal`, `leaves any other 403 failed at once, holding nothing for the grace`, `waits for a control ask that does not answer no longer than the interrupt grace` |
+| E7 | 서버 거절로 끝난 엔진의 turn은 그 turn에 사람의 interrupt가 있을 때만 `interrupted`다. 없으면 기다리지 않고 `failed`다. park, 시간 초과는 그 turn을 `interrupted`로 만들지 않는다 | `apps/worker/src/worker-host.test.ts`의 `ends the turn interrupted when its accepted interrupt comes only with the one ask`, `ends the turn interrupted when the interrupt was taken first and the engine ended on the refusal`, `leaves any other 403 failed at once, holding nothing for the grace`, `waits for a control ask that does not answer no longer than the interrupt grace`, `a turn deadline that falls while the ask is out leaves the turn the engine already ended`, `apps/worker/src/worker-host-park.test.ts`의 `a park whose engine ends on a provider refusal keeps the park's terms: no person stopped the turn` |
 
-D2 gate의 S1–S3(`tests/d2-gate/stop.e2e.test.ts`)은 수락 뒤 새 모델 호출이 0인지 본다. worker가 interrupt를 전하지 않아도(전달과 유예 끝의 엔진 종료를 함께 뺀 경우) 서버 거절로 0이고, 긴급 정지가 실행을 멈추지 않아도 열린 stream은 regrant에서 40초 안에 끊긴다.
+D2 gate의 S1–S3(`tests/d2-gate/stop.e2e.test.ts`)은 수락 뒤 새 모델 호출이 0인지 본다. 이 판정이 들어올 때, worker의 interrupt 전달과 유예 끝의 엔진 종료를 함께 뺀 빌드와 긴급 정지의 실행 정지를 뺀 빌드로 같은 장면을 로컬에서 돌렸고, 둘 다 서버 거절과 regrant로 초록이었다. 체크인된 시험은 그 빌드를 돌리지 않는다.
 
 ### 알려진 한계
 
