@@ -28,7 +28,13 @@ import {
   Skeleton,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -45,6 +51,7 @@ import {
   REVIEW_LABEL,
   skillFilesKey,
   skillFilesQuery,
+  skillsQuery,
   versionLabel,
 } from "./skills-data.ts";
 
@@ -97,6 +104,7 @@ export function SkillVersionScreen() {
   const name = files.data?.version.name ?? asked;
   const label = files.data ? versionLabel(t, files.data.version) : versionId;
   const title = t("skills.reviewPage.title", { name, version: label });
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const breadcrumb = (
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
@@ -131,6 +139,7 @@ export function SkillVersionScreen() {
   return (
     <Page
       title={title}
+      titleRef={titleRef}
       breadcrumb={breadcrumb}
       actions={
         <Badge variant={REVIEW_BADGE[files.data.version.review]}>
@@ -138,7 +147,7 @@ export function SkillVersionScreen() {
         </Badge>
       }
     >
-      <ReviewBody name={name} data={files.data} />
+      <ReviewBody name={name} data={files.data} titleRef={titleRef} />
     </Page>
   );
 }
@@ -146,9 +155,11 @@ export function SkillVersionScreen() {
 function ReviewBody({
   name,
   data,
+  titleRef,
 }: {
   readonly name: string;
   readonly data: SkillVersionFiles;
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useI18n();
   const { version, previous_approved: previous } = data;
@@ -172,9 +183,11 @@ function ReviewBody({
           </Text>
         ) : null}
         <ReviewActions
+          name={name}
           versionId={version.id}
           label={versionLabel(t, version)}
           review={version.archived_at === null ? version.review : null}
+          titleRef={titleRef}
         />
       </div>
       <ChecksSection name={name} checks={data.checks} />
@@ -400,24 +413,39 @@ function FileDiff({
 }
 
 function ReviewActions({
+  name,
   versionId,
   label,
   review: state,
+  titleRef,
 }: {
+  readonly name: string;
   readonly versionId: string;
   readonly label: string;
   /** Null for an archived version, which is not reviewed. */
   readonly review: SkillVersion["review"] | null;
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
   const manages = useHasPermission("workspace.manage");
+  const skills = useQuery(skillsQuery(client));
+  // No person approves a repository's skill; rejecting it is the recall.
+  // Approving is offered once the list says the skill is not a repository's:
+  // the list leaves out a repository skill switched off or withdrawn, and a
+  // list not read, or whose last read failed, says nothing.
+  const listed = skills.data?.items.find((item) => item.name === name);
+  const repositoryId = listed?.git?.skill_repository_id ?? null;
+  const fromRepository = repositoryId !== null;
+  const approvable =
+    skills.isSuccess && listed !== undefined && !fromRepository;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The button just used goes once the re-read shows the decision; focus
   // moves to the one that stays, so a keyboard keeps its place.
   const actions = useRef<HTMLDivElement>(null);
+  const source = useRef<HTMLDivElement>(null);
   const [refocusOn, setRefocusOn] = useState<SkillVersion["review"] | null>(
     null,
   );
@@ -457,16 +485,51 @@ function ReviewActions({
   const writing = review.isPending;
   useEffect(() => {
     if (refocusOn === null || state !== refocusOn || writing) return;
-    actions.current?.querySelector("button")?.focus();
     setRefocusOn(null);
-  }, [refocusOn, state, writing]);
+    // Focus the user moved elsewhere during the re-read stays there.
+    const held = document.activeElement;
+    if (
+      held?.isConnected &&
+      held !== document.body &&
+      !actions.current?.contains(held)
+    )
+      return;
+    // Rejected, a repository skill has no button left: its repository link
+    // takes the keyboard, or the title when the library hides the skill.
+    (
+      actions.current?.querySelector("button") ??
+      source.current?.querySelector("a") ??
+      titleRef.current
+    )?.focus();
+  }, [refocusOn, state, writing, titleRef]);
   return (
     <>
       <OutcomeLine outcome={outcome} live />
+      {repositoryId === null ? null : (
+        <div ref={source} className="flex flex-wrap items-center gap-3">
+          <Text variant="sub">{t("skills.reviewPage.repositorySkill")}</Text>
+          {manages ? (
+            <Button asChild variant="outline">
+              <Link
+                to="/settings/workspace/skills/repositories/$repositoryId"
+                params={{ repositoryId }}
+              >
+                {t("skills.repoSkill.open")}
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {skills.isError ? (
+        <LoadFailure
+          error={skills.error}
+          onRetry={() => void skills.refetch()}
+        />
+      ) : null}
       {/* Rejecting an approved version stays allowed: it is the recall. */}
       {manages && state !== null ? (
         <div ref={actions} className="flex flex-wrap gap-2">
-          {state === "approved" ? null : (
+          {state === "approved" || !approvable ? null : (
             <Button
               type="button"
               disabled={review.isPending}

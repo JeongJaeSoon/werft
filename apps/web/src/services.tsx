@@ -14,6 +14,8 @@ export interface Services {
   readonly queryClient: QueryClient;
   /** Reconnect timing of session event streams; tests shorten it. */
   readonly eventRetry?: RetryTiming;
+  /** How the skill repository page reads on during a check; tests shorten it. */
+  readonly repositoryWait?: RepositoryWait;
   /** Set by the app once its router exists; a 401 anywhere calls it. */
   onUnauthorized: () => void;
   /**
@@ -23,6 +25,11 @@ export interface Services {
   readonly leave: (url: string) => unknown;
   /** Whether a flow at a login provider is being started; see `useLeave`. */
   readonly leaving: Flag;
+}
+
+interface RepositoryWait {
+  readonly pollMs: number;
+  readonly waitMs: number;
 }
 
 interface Flag {
@@ -40,6 +47,7 @@ export function createServices(
   options: WebClientOptions & {
     readonly leave?: (url: string) => unknown;
     readonly eventRetry?: RetryTiming;
+    readonly repositoryWait?: RepositoryWait;
   } = {},
 ): Services {
   const leaving = flag();
@@ -57,6 +65,9 @@ export function createServices(
       ...options,
     }),
     ...(options.eventRetry ? { eventRetry: options.eventRetry } : {}),
+    ...(options.repositoryWait
+      ? { repositoryWait: options.repositoryWait }
+      : {}),
     queryClient: new QueryClient({
       // The client already asks again for a read a gateway failed; a query
       // retrying on top would multiply that, and a mutation is never resent.

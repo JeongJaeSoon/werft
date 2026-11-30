@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   RegisterSkillResponse,
@@ -34,13 +34,17 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { Plus, Upload } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { SkillSourceIcon } from "../components/skill-source.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+import {
+  SkillRepositoriesScreen,
+  SkillsTabs,
+} from "./settings-skill-repositories.tsx";
 import {
   MODE_LABEL,
   skillRefusalKey,
@@ -78,6 +82,25 @@ const COLUMNS = [
 ] as const;
 
 export function SkillsScreen() {
+  const { tab } = useSearch({ from: "/authed/settings/workspace/skills" });
+  const shown = tab ?? "library";
+  const before = useRef(shown);
+  useEffect(() => {
+    if (before.current === shown) return;
+    before.current = shown;
+    // Each view draws its own tabs, so the tab pressed went with the view it
+    // left; the path is the same, so the page does not move the focus.
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    document
+      .querySelector<HTMLElement>(`[data-skills-tab="${shown}"]`)
+      ?.focus();
+  }, [shown]);
+  return shown === "repositories" ? <SkillRepositoriesScreen /> : <Library />;
+}
+
+function Library() {
   const { t } = useI18n();
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
@@ -121,6 +144,8 @@ export function SkillsScreen() {
         ) : undefined
       }
     >
+      {/* The repositories are the managers' alone; a member has one view. */}
+      {manages ? <SkillsTabs current="library" /> : null}
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <OutcomeLine outcome={outcome} live />
         {manages ? null : <Text variant="sub">{t("skills.readOnly")}</Text>}
