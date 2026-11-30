@@ -96,8 +96,6 @@ export interface ConversationCallStore {
       unmetered: boolean;
       pricedBy: ConversationCallPricedBy;
     } | null;
-    /** The limit on tokens of unknown price, as for an issue. */
-    unknownPriceTokenLimit: number;
   }): Promise<ConversationTurnCallAuthorization>;
   /**
    * Ends a turn's permit, and a running turn without a decision, and
@@ -213,15 +211,11 @@ export type ConversationCallIssueInput = {
   /** The most the one call may use, priced as the proxy's open prices it. */
   reserve: BudgetAmount;
   unmetered: boolean;
-  /** What prices the call's model: `unknown` holds its reserve's tokens on the limit below. */
-  pricedBy: ConversationCallPricedBy;
   /**
-   * The most tokens of unknown price the account the call is held on (with
-   * none, its agent) may use in a month (UTC), this call's included. Once
-   * reached, every call there is refused, a priced one too: a priced model
-   * can be answered by one nothing prices.
+   * What prices the call's model: `unknown` means `reserve.costUsd` is all
+   * an estimate at the dearest rates.
    */
-  unknownPriceTokenLimit: number;
+  pricedBy: ConversationCallPricedBy;
   ttlMs: number;
 };
 

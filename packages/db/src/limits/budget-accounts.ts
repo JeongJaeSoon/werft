@@ -219,15 +219,14 @@ async function replayOf(
  * the account row: a caller may hold advisory locks of its own before it,
  * but no row lock an account's holder could be waiting on.
  *
- * `admitsUnknownPrice` is asked whatever the limit says, with the account's
- * row (null: none) locked, so two reserves of one account are judged by it
- * one after the other too; false refuses it with nothing held. Asked past a
- * refusal of the limit, it decides nothing but the refusal's `alsoBy`.
+ * A refusal says `by: "unknown_price_tokens"` when the reserve would have
+ * fit without its estimate at the dearest rates (`estimatedCostUsd`). What
+ * the account already spent is one sum, so an estimate already settled on
+ * it is not told apart.
  */
 export async function reserveBudgetIn(
   tx: Database,
   input: BudgetReserveInput,
-  admitsUnknownPrice?: (accountId: BudgetAccountId | null) => Promise<boolean>,
 ): Promise<BudgetReserveResult> {
   const costUsd = input.unmetered ? 0 : toStoredCost(input.reserve.costUsd);
   const tokens = input.reserve.tokens;
@@ -245,28 +244,25 @@ export async function reserveBudgetIn(
       : await lockCurrentAccount(tx, input.workspaceId, owner);
   const limit =
     owner === null ? null : await budgetLimitOf(tx, input.workspaceId, owner);
-  const admitted = admitsBudgetReserve({
-    rootKind: input.choice.rootKind,
-    limit,
-    held: account && {
-      spent: { costUsd: account.spentCostUsd, tokens: account.spentTokens },
-      reserved: {
-        costUsd: account.reservedCostUsd,
-        tokens: account.reservedTokens,
+  const admits = (reserveCostUsd: number) =>
+    admitsBudgetReserve({
+      rootKind: input.choice.rootKind,
+      limit,
+      held: account && {
+        spent: { costUsd: account.spentCostUsd, tokens: account.spentTokens },
+        reserved: {
+          costUsd: account.reservedCostUsd,
+          tokens: account.reservedTokens,
+        },
       },
-    },
-    reserve: { costUsd, tokens },
-  });
+      reserve: { costUsd: reserveCostUsd, tokens },
+    });
   const accountId = account?.id ?? null;
-  const unknownPriceAdmits =
-    admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
-  if (!admitted) {
-    return unknownPriceAdmits
-      ? { outcome: "refused", accountId }
-      : { outcome: "refused", accountId, alsoBy: "unknown_price_tokens" };
-  }
-  if (!unknownPriceAdmits) {
-    return { outcome: "refused", accountId, by: "unknown_price_tokens" };
+  if (!admits(costUsd)) {
+    const estimated = input.unmetered ? 0 : (input.estimatedCostUsd ?? 0);
+    return estimated > 0 && admits(toStoredCost(Math.max(0, costUsd - estimated)))
+      ? { outcome: "refused", accountId, by: "unknown_price_tokens" }
+      : { outcome: "refused", accountId };
   }
   const inserted = await tx
     .insert(budgetReservations)

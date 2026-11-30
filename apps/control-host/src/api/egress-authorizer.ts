@@ -387,6 +387,8 @@ export function createEgressAuthorizer(deps: {
     /** The public id of the turn the call was chosen for, as logged. */
     turnId: string | null;
     owner: BudgetOwnerKind | null;
+    /** The call's estimate at the dearest rates is what refused it. */
+    unknownPrice?: true;
   }) => Promise<string>;
   /**
    * Keeps an open one of the session's own limits refused on the session,
@@ -651,7 +653,7 @@ export function createEgressAuthorizer(deps: {
             403,
             "BUDGET_EXCEEDED",
             called.by === "unknown_price_tokens"
-              ? "This month's tokens on models with no known price have reached, or with this call would pass, their limit for the turn's budget account (its agent's, with no account): once reached, no conversation call opens, priced or not, until the 1st of next month (UTC) or until held calls are released or settle for fewer tokens than they held"
+              ? "The call's model has no known price, and counted at the price table's dearest rates its reserve does not fit the turn's budget account"
               : "The turn's budget account cannot hold this call's reserve",
           )
         : new WorkerGatewayError(
@@ -882,7 +884,9 @@ export function createEgressAuthorizer(deps: {
           throw new WorkerGatewayError(
             403,
             "BUDGET_EXCEEDED",
-            "The session's spend with this call's reserve reaches its cost or token limit, or its limit on tokens of unknown price",
+            opened.limit === "unknown_price_tokens"
+              ? "The session's spend with this call's reserve reaches its cost limit once its calls on models with no known price are counted at the price table's dearest rates"
+              : "The session's spend with this call's reserve reaches its cost or token limit",
           );
         }
         // The refusal stands whether or not its record lands.
@@ -892,6 +896,9 @@ export function createEgressAuthorizer(deps: {
             attemptId: body.attempt_id,
             turnId: chosen?.turnId ?? null,
             owner: opened.owner,
+            ...(opened.limit === "unknown_price_tokens"
+              ? { unknownPrice: true }
+              : {}),
           })
           .then((result) =>
             deps.logger.info("Budget account refusal kept", {
@@ -910,7 +917,9 @@ export function createEgressAuthorizer(deps: {
         throw new WorkerGatewayError(
           403,
           "BUDGET_EXCEEDED",
-          "The budget account this call is charged to cannot hold its reserve",
+          opened.limit === "unknown_price_tokens"
+            ? "The call's model has no known price, and counted at the price table's dearest rates its reserve does not fit the budget account it is charged to"
+            : "The budget account this call is charged to cannot hold its reserve",
         );
       case "unknown_attempt":
         throw unknownAttempt();

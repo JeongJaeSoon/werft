@@ -12,7 +12,7 @@ import type {
 import {
   PRICE_VERSION,
   priceReservation,
-  reservationCostUsd,
+  reservationBudget,
   reservationTokens,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -155,9 +155,9 @@ export async function settleProviderExchange(
  * never take it: an open reads its sums in one statement, so it counts each
  * call as held or as settled, never as both or neither. What a report
  * settles is not held to its reserve. In particular one whose answer names
- * an unpriced model adds to the tokens of unknown price for a call opened as
- * a priced one, so calls already open can carry a session past that limit by
- * their own tokens before the next open is refused. The id
+ * an unpriced model is counted at the dearest rates for a call opened as a
+ * priced one, so calls already open can carry a session past its limit
+ * before the next open is refused. The id
  * is hashed as PostgreSQL spells a uuid, so every spelling of one session
  * takes one lock.
  */
@@ -243,14 +243,16 @@ function budgetReserveOf(
       `provider exchange ${input.exchangeId}: a budget account named for a session with no workspace`,
     );
   }
+  const priced = reservationBudget(input.reserve);
   return {
     callId: input.exchangeId,
     workspaceId: session.workspaceId,
     choice,
     reserve: {
-      costUsd: reservationCostUsd(input.reserve),
+      costUsd: priced.costUsd,
       tokens: reservationTokens(input.reserve),
     },
+    estimatedCostUsd: priced.estimatedUsd,
     unmetered: session.unmetered,
   };
 }
@@ -339,14 +341,20 @@ export function createProviderExchangeLedger(
             providerTokens: sessions.providerTokens,
             unmetered: sessions.unmetered,
             workspaceId: sessions.workspaceId,
-            // The tokens of the session's settled calls marked as of unknown
-            // price, summed as the provider_usage trigger sums a call's.
-            unknownPriceTokens: sql<number>`COALESCE((
-              SELECT sum(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
-                + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens})
+            // The usage of the session's settled calls marked as of unknown
+            // price, part by part, for the judge to price at the dearest
+            // rates it reads now.
+            unknownPriceUsage: sql<Record<string, string | number>>`(
+              SELECT json_build_object(
+                'inputTokens', COALESCE(sum(${providerUsage.inputTokens}), 0),
+                'outputTokens', COALESCE(sum(${providerUsage.outputTokens}), 0),
+                'cacheCreationInputTokens', COALESCE(sum(${providerUsage.cacheCreationInputTokens}), 0),
+                'cacheCreation1hInputTokens', COALESCE(sum(${providerUsage.cacheCreation1hInputTokens}), 0),
+                'cacheReadInputTokens', COALESCE(sum(${providerUsage.cacheReadInputTokens}), 0),
+                'webSearchRequests', COALESCE(sum(${providerUsage.webSearchRequests}), 0))
               FROM ${providerUsage}
               WHERE ${providerUsage.sessionId} = ${sessions.id}
-                AND ${providerUsage.priceUnknown}), 0)`.mapWith(Number),
+                AND ${providerUsage.priceUnknown})`,
             reserves: sql<ProviderUsage[]>`COALESCE((
               SELECT json_agg(${providerExchanges.reserve})
               FROM ${providerExchanges}
@@ -357,10 +365,20 @@ export function createProviderExchangeLedger(
           .where(eq(sessions.id, input.sessionId));
         if (!held) return { outcome: "unknown_attempt" };
         if ("error" in admission) throw admission.error;
+        const unknown = held.unknownPriceUsage;
         const admitted = admission.admits({
           costUsd: held.costUsd,
           providerTokens: held.providerTokens,
-          unknownPriceTokens: held.unknownPriceTokens,
+          unknownPriceUsage: {
+            inputTokens: Number(unknown.inputTokens),
+            outputTokens: Number(unknown.outputTokens),
+            cacheCreationInputTokens: Number(unknown.cacheCreationInputTokens),
+            cacheCreation1hInputTokens: Number(
+              unknown.cacheCreation1hInputTokens,
+            ),
+            cacheReadInputTokens: Number(unknown.cacheReadInputTokens),
+            webSearchRequests: Number(unknown.webSearchRequests),
+          },
           unmetered: held.unmetered,
           reserves: [...held.reserves, input.reserve],
         });
@@ -389,6 +407,7 @@ export function createProviderExchangeLedger(
               return {
                 outcome: "budget_exceeded",
                 by: "account",
+                ...(reserved.by === undefined ? {} : { limit: reserved.by }),
                 accountId: reserved.accountId,
                 owner: input.budget.owner?.kind ?? null,
               };

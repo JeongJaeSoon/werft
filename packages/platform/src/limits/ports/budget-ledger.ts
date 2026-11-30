@@ -27,6 +27,11 @@ export type BudgetReserveInput = {
   workspaceId: string;
   choice: BudgetChoice;
   reserve: BudgetAmount;
+  /**
+   * The part of `reserve.costUsd` that is the call's usage at the dearest
+   * rates, its model being one nothing prices; 0 or absent for a priced one.
+   */
+  estimatedCostUsd?: number;
   /** The connection bills nothing: the call holds and spends tokens only. */
   unmetered: boolean;
 };
@@ -39,14 +44,12 @@ export type BudgetReserveResult =
       rootKind: BudgetRootKind;
     }
   // The reserve does not fit, or the agent's own work has no limit: no row.
-  // `by`: the caller's own judgment (reserveBudgetIn's admitsUnknownPrice)
-  // refused it, not the limit. `alsoBy`: the limit refused it, and that
-  // judgment did too.
+  // `by`: it would have fit without its estimate at the dearest rates
+  // (estimatedCostUsd), so that estimate is what refused it.
   | {
       outcome: "refused";
       accountId: BudgetAccountId | null;
       by?: "unknown_price_tokens";
-      alsoBy?: "unknown_price_tokens";
     }
   // The same reservation again: what became of it.
   | { outcome: "replayed"; state: BudgetReservationState }
