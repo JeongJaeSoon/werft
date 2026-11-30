@@ -13,6 +13,9 @@ export type WorkspaceMcpRefusalReason =
   | "oauth_needs_reauth"
   // The server holds no credential to send, or it could not be refreshed.
   | "credential_unavailable"
+  // A server registered as public now resolves to one of the installation's
+  // own addresses, or to one it may not reach.
+  | "address_not_allowed"
   // The egress proxy is from before the `allow` mark, so it would hold the
   // server's host to its allowlists, and the host is on neither.
   | "egress_proxy_outdated";

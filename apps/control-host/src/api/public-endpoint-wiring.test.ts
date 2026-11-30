@@ -1,0 +1,105 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+
+/**
+ * The API's composition hands both ways out to a server registered as public
+ * the judge that tells it again at use: control-host's own requests (the
+ * pinned client asks for the installation's own addresses after each name is
+ * answered) and a session's tool grant (judged before the credential is
+ * read). Without either, a stored public server whose name now answers with
+ * one of the installation's own addresses is sent to.
+ */
+const server = readFileSync(join(import.meta.dir, "server.ts"), "utf8");
+
+function properties(source: string, name: string): ts.Expression[] {
+  const file = ts.createSourceFile(
+    "server.ts",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const found: ts.Expression[] = [];
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === name
+    ) {
+      found.push(node.initializer);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+function member(node: ts.Expression | undefined, name: string) {
+  if (node === undefined || !ts.isObjectLiteralExpression(node)) return;
+  for (const one of node.properties) {
+    if (
+      ts.isPropertyAssignment(one) &&
+      ts.isIdentifier(one.name) &&
+      one.name.text === name
+    ) {
+      return one.initializer;
+    }
+  }
+}
+
+function callOf(node: ts.Expression | undefined, callee: string) {
+  return node !== undefined &&
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === callee
+    ? node
+    : undefined;
+}
+
+/** Whether control-host's client for public servers judges at each request. */
+function publicRemoteJudged(source: string): boolean {
+  const remotes = properties(source, "publicRemote");
+  if (remotes.length !== 1) return false;
+  const http = callOf(member(remotes[0], "http"), "outboundUnder");
+  const own = member(member(http?.arguments[0], "registeredPublic"), "own");
+  return (
+    own !== undefined && ts.isIdentifier(own) && own.text === "installationOwn"
+  );
+}
+
+/** Whether a session's grant to a public server is judged first. */
+function grantJudged(source: string): boolean {
+  const gates = properties(source, "publicUpstream");
+  if (gates.length !== 1) return false;
+  const judge = callOf(member(gates[0], "judge"), "publicUpstreamJudge");
+  const network = judge?.arguments[0];
+  return (
+    network !== undefined &&
+    ts.isIdentifier(network) &&
+    network.text === "connectionNetwork"
+  );
+}
+
+describe("a server registered as public, as server.ts wires it", () => {
+  test("control-host's own requests to it are wired to the public-address judge", () => {
+    expect(publicRemoteJudged(server)).toBe(true);
+    // The control: the same composition without the judge is told apart.
+    const without = server.replace(
+      /\n\s*registeredPublic: \{ own: installationOwn \},/,
+      "",
+    );
+    expect(without).not.toBe(server);
+    expect(publicRemoteJudged(without)).toBe(false);
+  });
+
+  test("a session's tool grant to it is wired to the public-upstream judge", () => {
+    expect(grantJudged(server)).toBe(true);
+    const without = server.replace(
+      /\n\s*publicUpstream: \{ judge: publicUpstreamJudge\(connectionNetwork\) \},/,
+      "",
+    );
+    expect(without).not.toBe(server);
+    expect(grantJudged(without)).toBe(false);
+  });
+});

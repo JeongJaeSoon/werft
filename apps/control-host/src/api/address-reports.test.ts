@@ -74,7 +74,26 @@ describe("startAddressReports", () => {
     await until(() => reports.length === 3);
   });
 
-  test("a report that fails is told once and tried again: soon while none has landed, after the pause once one has", async () => {
+  test("a failed report is tried again when its wait is over, not at the next watch", async () => {
+    const tried: number[] = [];
+    const started = startAddressReports({
+      report: async () => {
+        tried.push(performance.now());
+        if (tried.length === 1) throw new Error("database away");
+      },
+      failed: () => undefined,
+      interfaces: () => ["172.30.0.9"],
+      watchMs: 60_000,
+      random: () => 0.5,
+    });
+    cleanups.push(started.stop);
+    await until(() => tried.length === 2);
+    const waited = (tried[1] as number) - (tried[0] as number);
+    expect(waited).toBeGreaterThanOrEqual(240);
+    expect(waited).toBeLessThan(1_000);
+  });
+
+  test("a report that fails is told once and tried again soon, before one has landed and after", async () => {
     const failures: unknown[] = [];
     const tried: number[] = [];
     let clock = 0;
@@ -95,6 +114,7 @@ describe("startAddressReports", () => {
       watchMs: 5,
       retryMs: 5_000,
       now: () => clock,
+      random: () => 0.5,
     });
     cleanups.push(started.stop);
     // Sent at `at` and not a moment before, as the n-th report. The clock
@@ -115,9 +135,10 @@ describe("startAddressReports", () => {
     await sentAt(750, 3);
     await sentAt(1_750, 4);
     await sentAt(2_750, 5);
-    // Written; the repeat fails, and the row stands meanwhile.
+    // Written; the repeat fails as the database restarts, and the next is
+    // soon again from the first wait, not after the pause.
     await sentAt(12_750, 6);
-    await sentAt(17_750, 7);
+    await sentAt(13_000, 7);
     expect(failures).toHaveLength(2);
   });
 

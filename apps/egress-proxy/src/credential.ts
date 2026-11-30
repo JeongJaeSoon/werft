@@ -1948,6 +1948,41 @@ export function startCredentialProxy(
     return reply(403, PRIVATE_UPSTREAM_REFUSED, purpose);
   }
 
+  /** Why one of `addresses` may not be dialled as this proxy's own, or null. */
+  function ownVerdict(
+    addresses: readonly string[],
+  ): { status: 403 | 503; reason: string } | null {
+    let mine: readonly string[];
+    try {
+      mine = addressKeys(selfAddresses());
+    } catch {
+      return {
+        status: 503,
+        reason: "this proxy's own addresses could not be read",
+      };
+    }
+    const self = addresses.find((address) =>
+      addressKeys([address]).some((key) => mine.includes(key)),
+    );
+    return self === undefined
+      ? null
+      : { status: 403, reason: `${self} is this proxy's own` };
+  }
+
+  function refusedOwn(
+    verdict: { status: 403 | 503; reason: string },
+    fields: Readonly<Record<string, unknown>>,
+    purpose: EgressPurpose,
+  ): Response {
+    logger.warn("Credential route denied", {
+      ...fields,
+      reason: verdict.reason,
+    });
+    return verdict.status === 503
+      ? reply(503, verdict.reason, purpose)
+      : reply(403, "egress denied: the destination is this proxy", purpose);
+  }
+
   /** Where `upstream` may be dialled under `policy`, or the refusal to send. */
   async function dialable(
     upstream: URL,
@@ -2013,6 +2048,16 @@ export function startCredentialProxy(
         purpose,
       );
     }
+    // Under the public rules this proxy is never its own upstream: a public
+    // name may answer with one of its interfaces (one on a public network),
+    // which no public rule holds off and the API may not have judged
+    // against. The forward listener refuses the same. A host on a private
+    // list is held by that list (and a marked one by its deny list).
+    const publicRules = policy !== null && decision.scope === "public";
+    if (publicRules) {
+      const self = ownVerdict(decision.addresses);
+      if (self !== null) return refusedOwn(self, fields, purpose);
+    }
     // Read afresh now that the lookup has been waited for: another exchange
     // may have learnt a new address of the authorizer meanwhile.
     const late =
@@ -2034,7 +2079,13 @@ export function startCredentialProxy(
     // The address that was judged, and only it. A POST is never retried
     // against a second address: its body may already have reached the first.
     const address = decision.addresses[0] ?? "";
-    if (denied === null) return { address, host, port };
+    if (denied === null) {
+      // Read again where the connection starts: an interface may have taken
+      // one of the addresses while the body was waited for.
+      return publicRules
+        ? { address, host, port, own: () => ownVerdict(decision.addresses) }
+        : { address, host, port };
+    }
     // And read once more where the connection starts, on top of this.
     const known = [...own, ...(authorizerNow() ?? [])];
     return {
@@ -2127,6 +2178,21 @@ export function startCredentialProxy(
           ),
         };
       }
+      const self = judged.own?.();
+      if (self != null) {
+        await refusedOwn(
+          self,
+          { ...who, redirect: true },
+          "packages",
+        ).body?.cancel();
+        return {
+          refused: reply(
+            502,
+            "upstream redirected to a host the packages route does not follow",
+            "packages",
+          ),
+        };
+      }
       logger.info("Credential route redirect followed", {
         ...who,
         status: response.status,
@@ -2184,6 +2250,20 @@ export function startCredentialProxy(
     );
     if (judged instanceof Response) {
       await judged.body?.cancel();
+      return {
+        refused: reply(
+          502,
+          "the LFS object is on a host this route does not reach",
+        ),
+      };
+    }
+    const self = judged.own?.();
+    if (self != null) {
+      await refusedOwn(
+        self,
+        { ...who, lfs_object: true },
+        "repository",
+      ).body?.cancel();
       return {
         refused: reply(
           502,
@@ -2377,7 +2457,15 @@ export function startCredentialProxy(
           ledger?.release();
           return refusedPrivate(late, fields, route.purpose);
         }
-        if (at.refusal !== undefined && since?.unsure()) {
+        const self = at.own?.();
+        if (self != null) {
+          ledger?.release();
+          return refusedOwn(self, fields, route.purpose);
+        }
+        if (
+          (at.refusal !== undefined || at.own !== undefined) &&
+          since?.unsure()
+        ) {
           ledger?.release();
           logger.warn("Credential route held: its grant could not be renewed", {
             ...fields,
@@ -3141,6 +3229,8 @@ type Dialable = {
   port: number;
   /** A registered private upstream's: why it is not dialled after all. */
   refusal?: () => PrivateVerdict | null;
+  /** Under the public rules: why it is this proxy's own after all. */
+  own?: () => { status: 403 | 503; reason: string } | null;
 };
 
 /** To the worker; which rule and which address stay in the proxy's log. */

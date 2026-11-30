@@ -27,10 +27,14 @@ const LOOKUP_TIMEOUT_MS = 10_000;
  * installation holds then (its `known`: the wired names, what they
  * answered, a front VIP on the operator's deny list) is refused however
  * public it is: not knowing the whole list is no reason to open what is on
- * it. What `own` could not ask for this call it tells `failed`, and
+ * it. Nor is any other endpoint judged while they cannot be told: a public
+ * answer may be one of them too (a component's interface on a public
+ * network that nothing has said yet), so it waits as a private one does,
+ * under `installation_hosts_pending` rather than
+ * `installation_hosts_unavailable`, for the operator to tell the two
+ * apart. What `own` could not ask for this call it tells `failed`, and
  * `causeOf` words that as the refusal's cause where it can; a failure of
- * another call is none of this one's. Any other public endpoint is judged
- * without them.
+ * another call is none of this one's.
  */
 export function connectionNetworkCheck(
   own: (watch?: InstallationHostsWatch) => Promise<readonly string[] | null>,
@@ -83,16 +87,51 @@ export function connectionNetworkCheck(
       hosts === null ? known : new Set(hosts),
     );
     if (network === null) return { problem: "address_not_allowed" };
-    if (network === "private" && hosts === null) {
+    if (hosts === null) {
+      const problem =
+        network === "private"
+          ? "installation_hosts_unavailable"
+          : "installation_hosts_pending";
       for (const error of thrown) {
         const cause = causeOf(error);
-        if (cause !== null) {
-          return { problem: "installation_hosts_unavailable", cause };
-        }
+        if (cause !== null) return { problem, cause };
       }
-      return { problem: "installation_hosts_unavailable" };
+      return { problem };
     }
     return { network };
+  };
+}
+
+/**
+ * A registered public upstream judged at use, as at registration: `public`
+ * only while its name answers public addresses none of the installation's
+ * own; while those cannot be told a public answer waits
+ * (`installation_hosts_pending`) and an internal-network one is refused, and
+ * a name that no longer resolves is `unreachable`. For the grants a session's calls go out under.
+ */
+export function publicUpstreamJudge(
+  network: (endpoint: string) => Promise<EndpointNetwork>,
+): (
+  url: string,
+) => Promise<
+  | "public"
+  | "address_not_allowed"
+  | "installation_hosts_pending"
+  | "unreachable"
+> {
+  return async (url) => {
+    const judged = await network(url);
+    if ("network" in judged) {
+      return judged.network === "public" ? "public" : "address_not_allowed";
+    }
+    if (judged.problem === "address_not_allowed") return judged.problem;
+    if (judged.problem === "unreachable") return judged.problem;
+    // An internal-network answer fails the public rules whatever the
+    // installation's own addresses turn out to be.
+    if (judged.problem === "installation_hosts_unavailable") {
+      return "address_not_allowed";
+    }
+    return "installation_hosts_pending";
   };
 }
 

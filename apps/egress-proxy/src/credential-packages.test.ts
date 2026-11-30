@@ -143,6 +143,12 @@ describe("the packages route", () => {
     registryPort: number,
     redirect: EgressDestination[] = [],
     cdnAddresses: string[] = ["127.0.0.1"],
+    more: Partial<
+      Pick<
+        Parameters<typeof startCredentialProxy>[0],
+        "resolve" | "selfAddresses"
+      >
+    > & { publicRedirect?: EgressDestination[] } = {},
   ): { server: CredentialProxyServer; logged: string[] } {
     const logged: string[] = [];
     const server = startCredentialProxy({
@@ -153,14 +159,22 @@ describe("the packages route", () => {
         allow: [],
         allowPrivate: [{ host: "registry.test", port: registryPort }],
       },
-      packagesRedirect: { allow: [], allowPrivate: redirect },
+      packagesRedirect: {
+        allow: more.publicRedirect ?? [],
+        allowPrivate: redirect,
+      },
       port: 0,
-      resolve: async (host) =>
-        host === "registry.test"
-          ? ["127.0.0.1"]
-          : host === "cdn.test"
-            ? cdnAddresses
-            : [],
+      resolve:
+        more.resolve ??
+        (async (host) =>
+          host === "registry.test"
+            ? ["127.0.0.1"]
+            : host === "cdn.test"
+              ? cdnAddresses
+              : []),
+      ...(more.selfAddresses === undefined
+        ? {}
+        : { selfAddresses: more.selfAddresses }),
     });
     servers.push(server);
     return { server, logged };
@@ -366,6 +380,47 @@ describe("the packages route", () => {
       ).toBe(`${address} is metadata`);
     }
     expect(cdn.seen).toHaveLength(0);
+  });
+
+  test("a redirect to a public host that is this proxy's own address by the time it connects is refused there, not dialled", async () => {
+    const registry = upstream(
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://cdn.test:8443/blobs/x.tgz" },
+        }),
+    );
+    const auth = authorizer(`http://registry.test:${registry.port}`);
+    let resolved = false;
+    let readsAfter = 0;
+    const { server, logged } = proxy(auth.url, registry.port, [], [], {
+      publicRedirect: [{ host: "cdn.test", port: 8443 }],
+      resolve: async (host) => {
+        if (host !== "cdn.test")
+          return host === "registry.test" ? ["127.0.0.1"] : [];
+        resolved = true;
+        return ["93.184.215.22"];
+      },
+      // Not its own when the hop is judged; its own by the dial.
+      selfAddresses: () => {
+        if (resolved) readsAfter += 1;
+        return readsAfter > 1 ? ["127.0.0.1", "93.184.215.22"] : ["127.0.0.1"];
+      },
+    });
+    const response = await fetch(
+      `http://127.0.0.1:${server.port}/packages/npm/left-pad/-/left-pad-1.3.0.tgz`,
+      { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
+    );
+    expect(response.status).toBe(502);
+    expect(
+      logged
+        .map((entry) => JSON.parse(entry))
+        .find(
+          (entry) =>
+            entry.message === "Credential route denied" &&
+            entry.fields?.redirect === true,
+        )?.fields?.reason,
+    ).toBe("93.184.215.22 is this proxy's own");
   });
 
   test("a redirect to an unlisted host is refused and not dialled", async () => {

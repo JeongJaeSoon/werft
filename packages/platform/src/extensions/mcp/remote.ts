@@ -23,6 +23,7 @@ import {
 export type RemoteReason =
   | "address_not_allowed"
   | "unreachable"
+  | "installation_hosts_pending"
   | "discovery_failed"
   | "resource_mismatch"
   | "issuer_mismatch"
@@ -73,6 +74,12 @@ async function send(
     return await deps.http(request);
   } catch (error) {
     if (error instanceof OutboundRefusedError) {
+      if (error.reason === "installation_hosts_pending") {
+        throw fail(
+          "installation_hosts_pending",
+          "This installation's own addresses could not be told just now, and until they can a public server is not sent to, as it may be one of them; try again",
+        );
+      }
       throw fail(
         error.reason === "address_not_allowed"
           ? "address_not_allowed"

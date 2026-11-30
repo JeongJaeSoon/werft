@@ -4,7 +4,12 @@
  * decided; the caller may retry or an operator has to look.
  */
 export class OidcUnavailableError extends Error {
-  readonly kind: "unreachable" | "answered" | "address_not_allowed";
+  readonly kind:
+    | "unreachable"
+    | "answered"
+    | "address_not_allowed"
+    /** The installation's own hosts cannot be told, and a public one waits. */
+    | "installation_hosts_pending";
   readonly detail: { status?: number; timedOut?: boolean };
 
   constructor(

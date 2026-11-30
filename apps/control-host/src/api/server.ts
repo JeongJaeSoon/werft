@@ -298,6 +298,7 @@ import {
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
+  publicUpstreamJudge,
 } from "./connection-network.ts";
 import {
   assertConversationTurnDispatch,
@@ -1168,7 +1169,7 @@ const installationHosts = createInstallationHosts({
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 // A refusal for hosts that cannot be told says why, where the database is
 // what could not tell.
-const connectionNetwork = connectionNetworkCheck(
+const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
   undefined,
   (error) => {
@@ -1178,6 +1179,25 @@ const connectionNetwork = connectionNetworkCheck(
       : "database_addresses_unreadable";
   },
 );
+// Each endpoint held for hosts that cannot be told is logged under its own
+// word: a public one held too says a component (most often the egress
+// proxy) has not said its addresses, not that the endpoint is private.
+const connectionNetwork = async (endpoint: string) => {
+  const judged = await connectionNetworkJudged(endpoint);
+  if (
+    "problem" in judged &&
+    (judged.problem === "installation_hosts_unavailable" ||
+      judged.problem === "installation_hosts_pending")
+  ) {
+    logger.warn(
+      judged.problem === "installation_hosts_pending"
+        ? "A public endpoint was held: the installation's own addresses cannot be told, as an egress proxy or component has not said them, and a public address may be one of them"
+        : "An internal-network endpoint was held: the installation's own addresses cannot be told",
+      { reason_code: judged.problem, cause: judged.cause ?? "none" },
+    );
+  }
+  return judged;
+};
 /** The installation's own hosts as keys; null while they cannot be told. */
 const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   const own = await installationHosts();
@@ -1200,7 +1220,13 @@ const workspaceMcp = createWorkspaceMcpService({
   // The one judgment a model connection's endpoint has too.
   serverNetwork: connectionNetwork,
   publicRemote: {
-    http: outboundUnder({ plainHttp: "refuse", privateHosts: [] }),
+    // Judged again on every request: a name registered as public may since
+    // answer with one of the installation's own addresses.
+    http: outboundUnder({
+      plainHttp: "refuse",
+      privateHosts: [],
+      registeredPublic: { own: installationOwn },
+    }),
     allowsUrl: (url) =>
       endpointProblem(url, { plainHttp: "refuse", privateHosts: [] }) === null,
   },
@@ -1283,7 +1309,8 @@ void carryOperatorPrivateConnections({
   rows: () => settingsDocumentStore.listRows("connection"),
   carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
   privateHosts: workspaceMcpHosts?.private ?? [],
-  network: connectionNetwork,
+  // Unlogged: the pass asks again until the hosts can be told.
+  network: connectionNetworkJudged,
   stop: carryStop.signal,
 })
   .then(async ({ carried, left }) => {
@@ -1313,7 +1340,8 @@ void carryOperatorPrivateMcpServers({
   carry: (workspaceId, serverId) =>
     workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
   privateHosts: workspaceMcpHosts?.private ?? [],
-  network: connectionNetwork,
+  // Unlogged: the pass asks again until the hosts can be told.
+  network: connectionNetworkJudged,
   stop: carryStop.signal,
 })
   .then(({ carried, left }) => {
@@ -1894,6 +1922,7 @@ const workers = createWorkerGateway({
     store: createPostgresWorkspaceMcpEgressStore(db),
     credentialFor: workspaceMcp.credentialFor,
     operatorListed: (url) => workspaceMcpListed(workspaceMcpHosts, url),
+    publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
   },
   privateUpstream: {
     deny: installationHosts,

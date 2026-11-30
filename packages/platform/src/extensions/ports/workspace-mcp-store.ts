@@ -11,7 +11,9 @@ export type WorkspaceMcpServerNetwork =
         | "address_not_allowed"
         | "unreachable"
         /** A private URL, and the installation's own hosts are not known. */
-        | "installation_hosts_unavailable";
+        | "installation_hosts_unavailable"
+        /** A public URL, and the installation's own hosts are not known. */
+        | "installation_hosts_pending";
       /** Why they are not known, where something says. */
       cause?: InstallationHostsCause;
     };

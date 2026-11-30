@@ -22,7 +22,12 @@ export type OutboundHttp = (
 
 export class OutboundRefusedError extends Error {
   constructor(
-    readonly reason: "address_not_allowed" | "unreachable" | "answered",
+    readonly reason:
+      | "address_not_allowed"
+      | "unreachable"
+      | "answered"
+      /** The installation's own hosts cannot be told, and a public one waits. */
+      | "installation_hosts_pending",
     message: string,
     /** `status`: what an `answered` server answered; `timedOut`: an `unreachable` request ran out of time. */
     readonly detail: { status?: number; timedOut?: boolean } = {},

@@ -12,6 +12,33 @@ export type PrivateUpstreamGate = {
   operatorListed: (url: string) => boolean;
 };
 
+/**
+ * What judging a registered public upstream at use takes from the host: its
+ * name resolved now and every address weighed against the installation's
+ * own hosts. `public` when it may be reached; `address_not_allowed` when an
+ * answer is one of them (or not public now); `installation_hosts_pending`
+ * while they cannot be told, as a public answer may be one of them;
+ * `unreachable` when the name does not resolve.
+ */
+export type PublicUpstreamGate = {
+  judge: (url: string) => Promise<"public" | PublicUpstreamRefusal>;
+};
+
+export type PublicUpstreamRefusal =
+  | "address_not_allowed"
+  | "installation_hosts_pending"
+  | "unreachable";
+
+/** Said for a public upstream not decided this once; asked again. */
+export const PUBLIC_UPSTREAM_UNDECIDED: Record<
+  Exclude<PublicUpstreamRefusal, "address_not_allowed">,
+  string
+> = {
+  installation_hosts_pending:
+    "The installation's own addresses could not be told, and until they can a public endpoint waits too, as it may be one of them; try again",
+  unreachable: "The endpoint's name did not resolve; try again",
+};
+
 export type PrivateUpstreamRefusal =
   | "egress_proxy_outdated"
   | "private_deny_unavailable";

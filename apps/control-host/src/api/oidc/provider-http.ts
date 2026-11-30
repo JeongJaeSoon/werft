@@ -49,6 +49,15 @@ export type NetworkPolicy = {
    * policy is read then.
    */
   registeredPrivate?: { own: () => Promise<ReadonlySet<string> | null> };
+  /**
+   * Set: the URL is an upstream registered as public. Its answers must be
+   * public as `registeredNetwork` judges them against the installation's
+   * `own` hosts (keys), asked after the name resolves: one of them, or an
+   * answer that is not public, is not sent to. Null, nothing is sent, as a
+   * public answer may be one of them no one has said yet. The rest of the
+   * policy is kept besides.
+   */
+  registeredPublic?: { own: () => Promise<ReadonlySet<string> | null> };
 };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -219,6 +228,39 @@ export async function judgedAddresses(
     }
     return [first, ...rest];
   }
+  if (policy.registeredPublic !== undefined) {
+    const addresses = answers.map(({ address }) => address);
+    // An internal-network answer fails the public rules whatever the
+    // installation's own addresses turn out to be: told before they are read.
+    if (registeredNetwork(host, addresses, new Set()) !== "public") {
+      throw new OidcUnavailableError(
+        "address_not_allowed",
+        "A registered public endpoint resolves to an address it may not be",
+      );
+    }
+    let own: ReadonlySet<string> | null;
+    try {
+      own = await Promise.race([policy.registeredPublic.own(), timedOut]);
+    } catch (error) {
+      throw new OidcUnavailableError(
+        "installation_hosts_pending",
+        `The installation's own addresses could not be told: ${error instanceof Error ? error.name : "error"}`,
+        { timedOut: deadline.aborted },
+      );
+    }
+    if (own === null) {
+      throw new OidcUnavailableError(
+        "installation_hosts_pending",
+        "The installation's own addresses could not be told, and a public endpoint waits for them",
+      );
+    }
+    if (registeredNetwork(host, addresses, own) !== "public") {
+      throw new OidcUnavailableError(
+        "address_not_allowed",
+        "A registered public endpoint resolves to an address it may not be",
+      );
+    }
+  }
   const narrow = policy.privateHosts !== undefined;
   const inside = insidePrivate(url, policy);
   if (inside && policy.privateHostsOwn !== undefined) {
@@ -277,6 +319,26 @@ export async function judgedAddresses(
   return [first, ...rest];
 }
 
+/**
+ * Whether a registered public endpoint's address is still none of the
+ * installation's own, read again before another address is tried.
+ */
+async function stillPublic(
+  host: string,
+  address: string,
+  gate: NonNullable<NetworkPolicy["registeredPublic"]>,
+  deadline: AbortSignal,
+): Promise<boolean> {
+  const timedOut = new Promise<never>((_, reject) => {
+    deadline.addEventListener("abort", () => reject(deadline.reason), {
+      once: true,
+    });
+  });
+  timedOut.catch(() => {});
+  const own = await Promise.race([gate.own(), timedOut]).catch(() => null);
+  return own !== null && registeredNetwork(host, [address], own) === "public";
+}
+
 export const defaultLookup: Lookup = (host) => dnsLookup(host, { all: true });
 
 export function createProviderRequest(
@@ -312,9 +374,22 @@ export function createProviderRequest(
     const pinned = isIP(host) === 0;
     let response: Response | undefined;
     let failure: unknown;
+    let tried = false;
     // A name with several addresses (IPv6 and IPv4, say) may have one this
     // host cannot reach. Each was judged above, so the next one is as safe.
     for (const { address, family } of pinned ? answers : [first]) {
+      // A registered public endpoint's own set is read again first: the
+      // installation may have taken this address while the last was tried.
+      if (
+        tried &&
+        policy.registeredPublic !== undefined &&
+        // Not tried, the attempt before is what is told: it may have
+        // reached the server before it failed.
+        !(await stillPublic(host, address, policy.registeredPublic, deadline))
+      ) {
+        break;
+      }
+      tried = true;
       const target = new URL(url);
       if (pinned) {
         const literal = family === 6 ? `[${address}]` : address;

@@ -1230,6 +1230,7 @@ describe("a new connection's network", () => {
     for (const [problem, reason] of [
       ["unreachable", "endpoint_unreachable"],
       ["installation_hosts_unavailable", "installation_hosts_unavailable"],
+      ["installation_hosts_pending", "installation_hosts_pending"],
     ] as const) {
       const { settings, writes } = service(judging({ problem }));
       const failed = await refusal(

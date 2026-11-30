@@ -4774,6 +4774,94 @@ describe("startCredentialProxy", () => {
         expect(lines.join("\n")).toContain("destination is not allowlisted");
       });
 
+      test("a marked https server whose name answers with this proxy's own public address is refused, not dialled", async () => {
+        const lines: string[] = [];
+        const looked: string[] = [];
+        let self: () => readonly string[] = () => [
+          "127.0.0.1",
+          "93.184.215.22",
+        ];
+        const auth = authorizer(() =>
+          Response.json(grantOf(`https://${REGISTERED}/v2/mcp`, true)),
+        );
+        const server = proxy(auth.url, 1, {
+          logger: createProxyLogger("warn", (line) => lines.push(line)),
+          resolve: async (host) => {
+            looked.push(host);
+            return ["93.184.215.22"];
+          },
+          selfAddresses: () => self(),
+        });
+        expect((await call(server.port, TOOLS_CALL)).status).toBe(403);
+        expect(looked).toEqual([REGISTERED]);
+        expect(lines.join("\n")).toContain("93.184.215.22 is this proxy's own");
+        // Its own addresses unread: nothing is dialled either.
+        self = () => {
+          throw new Error("unreadable");
+        };
+        expect((await call(server.port, TOOLS_CALL)).status).toBe(503);
+        expect(lines.join("\n")).toContain(
+          "this proxy's own addresses could not be read",
+        );
+      });
+
+      test("an address this proxy takes while the call is judged is refused where the connection starts", async () => {
+        const lines: string[] = [];
+        let resolved = false;
+        let readsAfter = 0;
+        const auth = authorizer(() =>
+          Response.json(grantOf(`https://${REGISTERED}/v2/mcp`, true)),
+        );
+        const server = proxy(auth.url, 1, {
+          logger: createProxyLogger("warn", (line) => lines.push(line)),
+          resolve: async () => {
+            resolved = true;
+            return ["93.184.215.22"];
+          },
+          // Not its own when the lookup is judged; its own by the dial.
+          selfAddresses: () => {
+            if (resolved) readsAfter += 1;
+            return readsAfter > 1
+              ? ["127.0.0.1", "93.184.215.22"]
+              : ["127.0.0.1"];
+          },
+        });
+        expect((await call(server.port, TOOLS_CALL)).status).toBe(403);
+        expect(lines.join("\n")).toContain("93.184.215.22 is this proxy's own");
+      });
+
+      test("a public call whose grant is being asked again when it would connect is held, not dialled", async () => {
+        const lines: string[] = [];
+        let asks = 0;
+        let held: (() => void) | undefined;
+        const auth = authorizer((async () => {
+          asks += 1;
+          // The first ask grants; the regrant after it is not answered.
+          if (asks > 1) {
+            await new Promise<void>((go) => {
+              held = go;
+            });
+          }
+          return Response.json(grantOf(`https://${REGISTERED}/v2/mcp`, true));
+        }) as unknown as () => Response);
+        const server = proxy(auth.url, 1, {
+          logger: createProxyLogger("warn", (line) => lines.push(line)),
+          // Its answer comes once the regrant is under way: the installation's
+          // addresses may have changed since the grant, and nothing says not.
+          resolve: async () => {
+            while (held === undefined) await Bun.sleep(5);
+            return ["93.184.215.22"];
+          },
+          selfAddresses: () => ["127.0.0.1"],
+          regrantIntervalMs: 20,
+          regrantGraceMs: 60_000,
+        });
+        const response = await call(server.port, TOOLS_CALL);
+        expect(response.status).toBe(503);
+        expect(lines.join("\n")).toContain("its grant could not be renewed");
+        held?.();
+      });
+
       test("a marked https server off the list is judged by its addresses", async () => {
         let addresses: () => Promise<string[]> = async () => ["127.0.0.1"];
         // The trailing dot is the same host as the one it was registered as.

@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
 import type {
   WorkspaceMcpCallRecord,
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalRecord,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
-import type { PrivateUpstreamGate } from "../private-upstream.ts";
+import type {
+  PrivateUpstreamGate,
+  PublicUpstreamGate,
+} from "../private-upstream.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
@@ -44,6 +48,8 @@ function egress(
     failCall?: boolean;
     listed?: "public" | "private" | null;
     gate?: PrivateUpstreamGate;
+    publicGate?: PublicUpstreamGate;
+    credentialError?: unknown;
   } = {},
 ) {
   const recorded: WorkspaceMcpRefusalRecord[] = [];
@@ -71,12 +77,16 @@ function egress(
     store,
     credentialFor: async (workspaceId, serverId) => {
       credentialCalls.push([workspaceId, serverId]);
+      if (options.credentialError !== undefined) throw options.credentialError;
       return options.credential === undefined
         ? { kind: "bearer", token: "example-static-value" }
         : options.credential;
     },
     operatorListed: () => options.listed ?? null,
     ...(options.gate === undefined ? {} : { privateUpstream: options.gate }),
+    ...(options.publicGate === undefined
+      ? {}
+      : { publicUpstream: options.publicGate }),
     onReceiptError: (error) => errors.push(error),
   });
   return { decide, recorded, calls, asked, credentialCalls, errors };
@@ -378,6 +388,117 @@ describe("the registered-upstream mark", () => {
     expect(recorded.map((record) => record.result.reason)).toEqual([
       "workspace_server_unavailable",
     ]);
+  });
+});
+
+describe("a server registered as public, judged again on every exchange", () => {
+  const open = { network: "public" as const };
+  const judging = (
+    judged: Awaited<ReturnType<PublicUpstreamGate["judge"]>>,
+  ) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      gate: {
+        judge: async (url: string) => {
+          asked.push(url);
+          return judged;
+        },
+      } satisfies PublicUpstreamGate,
+    };
+  };
+
+  test("is granted while its name answers public addresses none of the installation's own", async () => {
+    const { asked, gate } = judging("public");
+    const { decide, calls } = egress(open, { publicGate: gate });
+    expect(await decide(fenced, call("search"))).toMatchObject({
+      kind: "granted",
+    });
+    expect(asked).toEqual(["https://docs.example.test/mcp"]);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a stored server whose name now answers with one of the installation's own addresses is refused, before the credential is read or a call recorded", async () => {
+    const { gate } = judging("address_not_allowed");
+    const { decide, recorded, calls, credentialCalls } = egress(open, {
+      publicGate: gate,
+    });
+    expect(await decide(fenced, call("search"))).toMatchObject({
+      kind: "refused",
+    });
+    expect(recorded.map((record) => record.result.reason)).toEqual([
+      "address_not_allowed",
+    ]);
+    expect(credentialCalls).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  test("while the installation's own addresses cannot be told, or the name does not resolve, it is not decided and asked again; nothing is read or recorded", async () => {
+    for (const judged of [
+      "installation_hosts_pending",
+      "unreachable",
+    ] as const) {
+      const { gate } = judging(judged);
+      const { decide, recorded, calls, credentialCalls } = egress(open, {
+        publicGate: gate,
+      });
+      expect(await decide(fenced, call("search"))).toEqual({
+        kind: "unavailable",
+        reasonCode: judged,
+        message: expect.any(String),
+      });
+      expect(recorded).toEqual([]);
+      expect(credentialCalls).toEqual([]);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("a sign-in whose refresh is held for where its token endpoint would go is refused for that reason, or held to ask again; no call is recorded", async () => {
+    const { gate } = judging("public");
+    const refused = egress(open, {
+      publicGate: gate,
+      credentialError: new WorkspaceMcpRemoteError(
+        "address_not_allowed",
+        "held",
+      ),
+    });
+    expect(await refused.decide(fenced, call("search"))).toMatchObject({
+      kind: "refused",
+    });
+    expect(refused.recorded.map((record) => record.result.reason)).toEqual([
+      "address_not_allowed",
+    ]);
+    expect(refused.calls).toEqual([]);
+    const held = egress(open, {
+      publicGate: gate,
+      credentialError: new WorkspaceMcpRemoteError(
+        "installation_hosts_pending",
+        "held",
+      ),
+    });
+    expect(await held.decide(fenced, call("search"))).toEqual({
+      kind: "unavailable",
+      reasonCode: "installation_hosts_pending",
+      message: expect.any(String),
+    });
+    expect(held.recorded).toEqual([]);
+    expect(held.calls).toEqual([]);
+  });
+
+  test("a private server and one from before the network column are not asked", async () => {
+    for (const current of [
+      { url: "http://mcp.lan:8080/mcp", network: "private" as const },
+      { network: null },
+    ]) {
+      const { asked, gate } = judging("address_not_allowed");
+      const { decide } = egress(current, {
+        publicGate: gate,
+        listed: "private",
+        gate: { deny: async () => ["api"], operatorListed: () => true },
+      });
+      await decide(fenced, call("search"));
+      expect(asked).toEqual([]);
+    }
   });
 });
 

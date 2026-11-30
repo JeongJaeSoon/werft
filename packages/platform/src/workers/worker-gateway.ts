@@ -214,6 +214,7 @@ import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
   type PrivateUpstreamGate,
+  type PublicUpstreamGate,
   registeredUpstream,
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
@@ -771,6 +772,8 @@ export function createWorkerGateway(deps: {
     ) => Promise<WorkspaceMcpCallCredential | null>;
     /** Where the operator's credential allowlists put a server's URL. */
     operatorListed?: (url: string) => "public" | "private" | null;
+    /** A server registered as public, judged again on every exchange. */
+    publicUpstream?: PublicUpstreamGate;
   };
   onMcpReceiptError?: (error: unknown) => void;
   // Called when the note on why a model was cut could not be written; the
