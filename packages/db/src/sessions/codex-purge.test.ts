@@ -1066,6 +1066,35 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
     expect(agent?.active).toBeNull();
   });
 
+  test("a Codex session added before the releases' turn sends the agent back to its sessions", async () => {
+    const workspaceId = randomUUID();
+    const codex = await codexRelease(workspaceId);
+    let transactions = 0;
+    let late = "";
+    const run = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key !== "transaction") return Reflect.get(target, key, receiver);
+        return async (...args: Parameters<typeof db.transaction>) => {
+          transactions += 1;
+          // The agents found, its (empty) session batch, then the first
+          // release chunk: an older image starts a session just before it.
+          if (transactions === 3) {
+            late = await startSession(workspaceId, codex, CODEX_MODEL);
+          }
+          return target.transaction(...args);
+        };
+      },
+    });
+    expect(await purgeStoredCodex(run)).toMatchObject({
+      sessions: 1,
+      releases: 1,
+      failed: 0,
+    });
+    expect(late).not.toBe("");
+    expect(await rowsNaming(sessionFks(), [late])).toEqual({});
+    expect(await rowsNaming(releaseFks(), [codex])).toEqual({});
+  });
+
   test("a timeout after the agent lock and some deletes rolls the whole batch back; each try locks again", async () => {
     const workspaceId = randomUUID();
     const codex = await codexRelease(workspaceId);
