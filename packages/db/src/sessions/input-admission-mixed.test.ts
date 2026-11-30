@@ -111,7 +111,7 @@ async function earlierAcceptance(
   const result = {
     turn_id: input.turn,
     receipt_id: receiptId,
-    receipt_status: "accepted",
+    receipt_status: "accepted" as const,
   };
   await db.execute(sql`
     INSERT INTO receipts (id, owner_id, actor, request_id, operation,
