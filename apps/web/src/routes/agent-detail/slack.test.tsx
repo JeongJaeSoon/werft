@@ -843,7 +843,7 @@ describe("Slack management", () => {
         }),
     });
     await screen.findByRole("table", { name: "연결된 채널" });
-    await screen.findByText("조용히 듣기 (shadow)");
+    await screen.findByRole("button", { name: "조용히 듣기", pressed: true });
     expect(document.body.textContent).not.toContain(
       "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.",
     );
@@ -882,7 +882,7 @@ describe("Slack management", () => {
     const hint = "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.";
     await waitFor(() => expect(document.body.textContent).toContain(hint));
     await user.click(
-      await screen.findByRole("switch", { name: "조용히 듣기 (shadow)" }),
+      await screen.findByRole("button", { name: "조용히 듣기" }),
     );
     await waitFor(() => expect(document.body.textContent).not.toContain(hint));
   });

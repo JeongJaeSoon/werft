@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import {
   agentIdSchema,
   type ConversationRollout,
+  type ConversationRolloutRefusal,
   conversationRolloutSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -23,16 +24,16 @@ export const SLACK_NOTICE_EXIT = {
 } as const;
 
 const USAGE = `Usage: bun run apps/control-host/src/api/slack-notice.ts show --agent <agent_id>
-       bun run apps/control-host/src/api/slack-notice.ts set-rollout --agent <agent_id> --rollout off|shadow
+       bun run apps/control-host/src/api/slack-notice.ts set-rollout --agent <agent_id> --rollout off|shadow|on
   show  the agent's conversation switch (rollout) and workspace
-  set-rollout  the agent's conversation switch, as an owner or admin sets it in the console: on is
-        not open yet; off removes what the agent holds for judgment. A change writes a
-        set_conversation_rollout receipt with by operator_cli; setting the value it holds changes
-        and records nothing.
+  set-rollout  the agent's conversation switch, as an owner or admin sets it in the console: on
+        only from shadow; off removes what the agent holds for judgment; leaving on cancels the
+        agent's Slack turns not started yet. A change writes a set_conversation_rollout receipt
+        with by operator_cli; setting the value it holds changes and records nothing.
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout, ids and values only.
 Exit codes: 0 done (set-rollout also when unchanged); 1 unexpected error; 2 usage; 3 no such agent;
-            4 set-rollout refused: reason_code rollout_on_unavailable`;
+            4 set-rollout refused: reason_code rollout_on_requires_shadow (on asked from off)`;
 
 export class SlackNoticeUsageError extends Error {}
 
@@ -60,7 +61,7 @@ export function parseSlackNoticeCommand(argv: string[]): SlackNoticeCommand {
     const id = agentIdSchema.safeParse(agent.toLowerCase());
     if (!id.success) throw usage("--agent must be a UUID");
     const value = conversationRolloutSchema.safeParse(rollout);
-    if (!value.success) throw usage("--rollout must be off or shadow");
+    if (!value.success) throw usage("--rollout must be off, shadow or on");
     return { command, agentId: id.data, rollout: value.data };
   }
   if (rollout !== undefined) throw usage();
@@ -126,16 +127,19 @@ async function run(
           before: result.before,
           after: result.after,
           buffered_dropped: result.bufferedDropped,
+          cancelled_turns: result.cancelledTurns,
+          report_modes_kept: result.reportModesKept,
         },
       };
     }
-    if (result.outcome !== "on_unavailable") return notFound;
+    if (result.outcome !== "on_requires_shadow") return notFound;
     return {
       exit: SLACK_NOTICE_EXIT.refused,
       line: {
         outcome: "refused",
         agent_id: command.agentId,
-        reason_code: "rollout_on_unavailable",
+        reason_code:
+          "rollout_on_requires_shadow" satisfies ConversationRolloutRefusal,
       },
     };
   }

@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
+  defaultReportMode,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 // The Slack notice approval is retired: nothing here reads or writes
 // `slack_notice_approvals`. Its rows stay until the table is dropped.
@@ -71,15 +73,25 @@ export type ConversationRolloutChange =
       after: ConversationRollout;
       /** Buffered messages a change to `off` removed. */
       bufferedDropped: number;
+      /** Slack turns not started yet that a change from `on` cancelled. */
+      cancelledTurns: number;
+      /** Open links given the report mode they had, as the default moved. */
+      reportModesKept: number;
     }
-  /** `on_unavailable`: `on` is not open yet. */
-  | { outcome: "not_found" | "not_admin" | "on_unavailable" };
+  /** `on_requires_shadow`: `on` asked of a switch at `off`. */
+  | { outcome: "not_found" | "not_admin" | "on_requires_shadow" };
+
+/** Why a change from `on` cancelled what it did, on its turns and receipt. */
+export const ROLLOUT_LOWERED = "rollout_lowered";
 
 /**
  * Changes the agent's conversation switch, by a workspace owner or admin
  * (`by.userId`, checked under its lock) or the operator CLI, under the
- * agent's row lock. A change writes one `set_conversation_rollout` receipt in
- * its transaction; `off` also empties the agent's judgment buffer.
+ * agent's row lock. `on` is taken from `shadow` alone. A change writes one
+ * `set_conversation_rollout` receipt in its transaction; `off` also empties
+ * the agent's judgment buffer, a change from `on` cancels its Slack turns
+ * not started yet, and a change across `on` keeps each open thread's report
+ * mode.
  */
 export async function setConversationRollout(
   db: Database,
@@ -98,11 +110,6 @@ export async function setConversationRollout(
       const refused = await lockAdminAndAgent(tx, input, input.by.userId);
       if (refused !== null) return { outcome: refused };
     }
-    if (
-      !SETTABLE_CONVERSATION_ROLLOUT_VALUES.some((v) => v === input.rollout)
-    ) {
-      return { outcome: "on_unavailable" };
-    }
     const before = await rolloutOf(tx, input);
     if (before === null) return { outcome: "not_found" };
     if (before === input.rollout) {
@@ -111,7 +118,12 @@ export async function setConversationRollout(
         before,
         after: before,
         bufferedDropped: 0,
+        cancelledTurns: 0,
+        reportModesKept: 0,
       };
+    }
+    if (!settable(before, input.rollout)) {
+      return { outcome: "on_requires_shadow" };
     }
     await tx
       .update(agents)
@@ -121,6 +133,15 @@ export async function setConversationRollout(
       input.rollout === "off"
         ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
         : 0;
+    const reportModesKept = await keepReportModes(
+      tx,
+      input.agentId,
+      before,
+      input.rollout,
+    );
+    const cancelledTurns = lowersFromOn(before, input.rollout)
+      ? await cancelUnstartedTurns(tx, input.agentId)
+      : 0;
     const person = typeof input.by === "string" ? null : input.by.userId;
     await tx.insert(receipts).values({
       id: randomUUID(),
@@ -136,9 +157,10 @@ export async function setConversationRollout(
         before,
         after: input.rollout,
         by: person === null ? input.by : "web",
-        // Kept for readers of older receipts, where a lowering named why.
-        reason: null,
+        reason: lowersFromOn(before, input.rollout) ? ROLLOUT_LOWERED : null,
         buffered_dropped: bufferedDropped,
+        cancelled_turns: cancelledTurns,
+        report_modes_kept: reportModesKept,
       },
       ...(person === null ? {} : { actor: actorOf(person) }),
       requestId: input.requestId ?? null,
@@ -148,8 +170,119 @@ export async function setConversationRollout(
       before,
       after: input.rollout,
       bufferedDropped,
+      cancelledTurns,
+      reportModesKept,
     };
   });
+}
+
+/** The switch's order: `on` only from `shadow`; any other change is taken. */
+function settable(
+  before: ConversationRollout,
+  after: ConversationRollout,
+): boolean {
+  if (!SETTABLE_CONVERSATION_ROLLOUT_VALUES.some((v) => v === after)) {
+    return false;
+  }
+  return after !== "on" || before === "shadow";
+}
+
+const lowersFromOn = (
+  before: ConversationRollout,
+  after: ConversationRollout,
+) => before === "on" && after !== "on";
+
+/**
+ * An open link whose thread takes its report mode from the rollout's default
+ * (`reportModeOf`: no mode of its own, and a DM or a channel that picks none)
+ * would change mode mid-thread as the rollout crosses `on`. Each is given the
+ * mode it had, so the thread ends as it began: a progress message posted
+ * under `on` gets its last edit after a lowering. A link the start pass has
+ * not moved from `summary` keeps its NULL. Nothing moves between `off` and
+ * `shadow`, whose default is the same.
+ */
+async function keepReportModes(
+  tx: Database,
+  agentId: string,
+  before: ConversationRollout,
+  after: ConversationRollout,
+): Promise<number> {
+  const kept = defaultReportMode(before);
+  if (kept === defaultReportMode(after)) return 0;
+  return rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE session_links l SET report_mode = ${kept}
+      FROM surface_bindings b
+      WHERE b.id = l.surface_binding_id
+        AND l.agent_id = ${agentId}::uuid
+        AND l.closed_at IS NULL
+        AND l.report_mode IS NULL
+        AND l.visibility <> 'summary'
+        AND (b.surface_kind = 'dm' OR b.report_mode IS NULL)
+      RETURNING l.id::text AS id`),
+  ).length;
+}
+
+/**
+ * The agent's Slack turns not started yet end with no decision as
+ * `rollout_lowered`: one queued, and one written but not queued yet (the
+ * queue then finds it ended and never queues it). A turn a runtime leased
+ * goes on to its answer, as a task session does. The queue's lock first, as
+ * every queue change takes it, then each turn's permit before the turn, as a
+ * turn's end takes them.
+ */
+async function cancelUnstartedTurns(
+  tx: Database,
+  agentId: string,
+): Promise<number> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
+  );
+  const unstarted = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT ct.id::text AS id FROM conversation_turns ct
+      LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
+      WHERE ct.agent_id = ${agentId}::uuid
+        AND ct.origin = 'm2'
+        -- A Slack turn's, not an operator's, which the rollout does not gate.
+        AND ct.slack_installation_id IS NOT NULL
+        AND ct.state = 'running'
+        AND (q.turn_id IS NULL OR q.state = 'queued')
+      ORDER BY ct.id`),
+  ).map((row) => row.id);
+  if (unstarted.length === 0) return 0;
+  const ids = sql.join(
+    unstarted.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turn_permits
+    WHERE turn_id IN (${ids}) ORDER BY turn_id FOR UPDATE`);
+  const ended = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE conversation_turns SET state = 'no_decision',
+        ended_at = clock_timestamp()
+      WHERE id IN (${ids}) AND state = 'running'
+      RETURNING id::text AS id`),
+  ).map((row) => row.id);
+  if (ended.length === 0) return 0;
+  const endedIds = sql.join(
+    ended.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id IN (${endedIds})`);
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue
+    SET state = 'ended',
+      outcome = ${JSON.stringify({ outcome: "failed", reason: ROLLOUT_LOWERED })}::jsonb,
+      ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL,
+      input_kept_until = NULL
+    WHERE turn_id IN (${endedIds}) AND state = 'queued'
+    RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
+  return ended.length;
 }
 
 /** The live agent's switch, or null for none; `lock` locks its row so. */

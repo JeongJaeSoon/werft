@@ -81,8 +81,24 @@ export const m1JudgmentsPerHourSchema = z
  */
 export const CONVERSATION_ROLLOUT_VALUES = ["off", "shadow", "on"] as const;
 export const conversationRolloutSchema = z.enum(CONVERSATION_ROLLOUT_VALUES);
-/** What the console and the operator command may set; `on` is not open yet. */
-export const SETTABLE_CONVERSATION_ROLLOUT_VALUES = ["off", "shadow"] as const;
+/**
+ * What the console and the operator command may set. `on` is taken from
+ * `shadow` alone (`rollout_on_requires_shadow`).
+ */
+export const SETTABLE_CONVERSATION_ROLLOUT_VALUES = [
+  "off",
+  "shadow",
+  "on",
+] as const;
+/** `details.reason_code` of a refused change of the switch (400 BAD_REQUEST). */
+export const CONVERSATION_ROLLOUT_REFUSAL_VALUES = [
+  // `on` asked of a switch at `off`: it always follows a time at `shadow`.
+  "rollout_on_requires_shadow",
+  // Deprecated: no longer sent. `on` was refused so while it was not open.
+  "rollout_on_unavailable",
+] as const;
+export type ConversationRolloutRefusal =
+  (typeof CONVERSATION_ROLLOUT_REFUSAL_VALUES)[number];
 
 export const MEMORY_WRITE_POLICY_VALUES = ["deny", "allow_explicit"] as const;
 export const memoryWritePolicySchema = z.enum(MEMORY_WRITE_POLICY_VALUES);

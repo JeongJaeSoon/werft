@@ -804,7 +804,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 판단을 기록하는 transaction은 판단한 글의 버퍼 행과 그 행만 있던 주제를 지운다. 다만 rollout이 `on`이고 `speak`가 글을 골랐으면 고른 글의 주제는 남긴다. 턴은 그 transaction 뒤에 그 주제에 쓰이기 때문이다. 턴이 나지 않으면(rollout `on`이 아니게 됨, `not_started`, `source_deleted`, `channel_stopped`) speaker가 그 주제를 비었을 때 지운다(`packages/db/src/conversations/unasked-turns.test.ts` "a batch that spoke keeps its post's topic for the turn", platform "... lets its topic go ...").
 - 판단을 기록한 뒤 턴을 내기 전에 프로세스가 죽으면 그 판단의 턴은 나지 않는다(`turn_id`·`answer` 둘 다 없이 남는다). 남긴 주제도 빈 채로 남는다. 알려진 한계다.
 - 판단 기록과 턴 내기는 다른 transaction이다. 그 틈에 같은 주제의 마지막 다른 버퍼 행이 지워지면(다른 묶음의 기록, 기한 지난 행 정리) 주제도 지워져 턴이 나지 않고 `not_started`가 남는다. 잘못 올리는 글은 없다. 다시 시도하지 않는다. 알려진 한계다.
-- rollout을 `shadow`·`off`로 내리거나 binding만 철회해도 이미 낸 턴은 계속 돌아 답할 수 있다. 멘션 턴과 같다. 내림과 철회는 다음 턴부터 적용되고, 지금 멈추는 것은 긴급 정지가 맡는다. 긴급 정지는 채널의 돌고 있는 대화 턴을 요청자와 상관없이 끝내고, 보내기 시작하지 않은 글(`sending` 전)을 막는다. 이미 `sending`이 된 글은 올라갈 수 있다. W1은 `on` → `shadow` 때 큐에 든(아직 시작하지 않은) 대화 턴을 취소한다(W1 사양).
+- binding만 철회하면 이미 낸 턴은 계속 돌아 답할 수 있다. 멘션 턴과 같다. rollout을 `shadow`·`off`로 내리면 이미 시작한 턴만 그렇다(아래). 철회는 다음 턴부터 적용되고, 지금 멈추는 것은 긴급 정지가 맡는다. 긴급 정지는 채널의 돌고 있는 대화 턴을 요청자와 상관없이 끝내고, 보내기 시작하지 않은 글(`sending` 전)을 막는다. 이미 `sending`이 된 글은 올라갈 수 있다. `on`에서 내리면 아직 시작하지 않은 Slack 대화 턴은 `rollout_lowered`로 취소된다(4절 "내릴 때"). 이미 시작한(`leased`) 턴은 끝까지 돌아 답할 수 있다.
 - `shadow`에서 기록한 직후 `on`이 되면, 판단이 남은 주제를 다른 글이 쓰고 있을 때만 턴이 난다. 비어서 지워졌으면 `not_started`가 남는다.
 
 ### 작업 스레드의 답글
@@ -1028,31 +1028,50 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ## 4. rollout 스위치
 
-에이전트의 `conversation_rollout`(`off`, `shadow`, `on`)이다. 바꾸는 길은 웹의 `POST /v1/agents/{id}/slack/notice/rollout`(워크스페이스 owner·admin, 웹 세션)과 운영자 명령 `slack-notice.ts set-rollout` 두 가지이고, 둘 다 `setConversationRollout`(`packages/db/src/surface/conversation-rollout.ts`)을 지난다. 바뀔 때마다 같은 transaction에서 `set_conversation_rollout` receipt를 하나 쓴다(`reason`은 null). 순서는 `off`→`shadow`→`on`이고, 지금은 `shadow`까지만 연다. shadow→on은 W1이 연다.
+에이전트의 `conversation_rollout`(`off`, `shadow`, `on`)이다. 바꾸는 길은 웹의 `POST /v1/agents/{id}/slack/notice/rollout`(워크스페이스 owner·admin, 웹 세션)과 운영자 명령 `slack-notice.ts set-rollout` 두 가지이고, 둘 다 `setConversationRollout`(`packages/db/src/surface/conversation-rollout.ts`)을 지난다. API 키로는 바꾸지 못한다. 바뀔 때마다 같은 transaction에서 `set_conversation_rollout` receipt를 하나 쓴다. receipt에는 `before`·`after`·`by`와 함께 취소한 대화 턴 수(`cancelled_turns`)와 보고 방식을 적어 둔 링크 수(`report_modes_kept`)가 실리고, `on`에서 내려온 변경의 `reason`은 `rollout_lowered`, 그 밖은 null이다. 순서는 `off`→`shadow`→`on`이고, `on`은 `shadow`에서만 간다.
 
 ### 전이 표
 
-| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
+| 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
 | `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "off → shadow needs no approval…", "off → shadow needs no live Slack install either" |
-| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다 | 같음 | "shadow → off empties the buffer and holds nothing new" |
-| `on` | `shadow`, `off` | 없음(SQL로 `on`이 된 에이전트를 내리는 길) | 같음 | "on → shadow and on → off are taken, for a switch SQL left on" |
-| `off`, `shadow` | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않는다. `on`인 에이전트에 `on`을 주면 아래처럼 거절된다 | 같음 | "the value it holds changes nothing and writes no receipt" |
+| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "shadow → off empties the buffer and holds nothing new", "shadow → off and a change to on cancel nothing", "shadow ↔ off moves no report mode" |
+| `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "shadow → on is taken, from the web and the operator CLI, and keeps the buffer", "off·shadow → on gives the open threads that follow the rollout per_step" |
+| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
+| 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "the value it holds changes nothing and writes no receipt" |
 
 ### 막을 전이
 
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
-| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_unavailable`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing" |
-| `shadow` → `on`, `on` → `on` | 같음. W1이 열 때까지 | "shadow → on is refused until W1 opens it"(`on` → `on`도 같은 시험) |
-| 워크스페이스 owner·admin이 아닌 사람의 변경 | 403 `workspace_admin_required`(에이전트 admin도) | "owners and admins change it…" |
+| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing", "on reaches nothing but through shadow: every way to on starts there" |
+| 워크스페이스 owner·admin이 아닌 사람의 변경 | 403 `workspace_admin_required`(에이전트 admin도). API 키는 403 `web_session_required` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+
+`rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
+
+### 내릴 때(`on` → `shadow`·`off`)
+
+같은 transaction에서 `cancelUnstartedTurns`가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 Slack 대화 턴(출처 `m2`, `slack_installation_id` 있음) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). `leased`(시작한) 턴, 운영자·웹 입력 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
+
+시험: "a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", "a turn ended before the change is left as it ended", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on".
+
+### 보고 방식
+
+링크의 보고 방식이 비어 있고, DM이거나 채널의 보고 방식도 비어 있으면 그 링크는 rollout의 기본값(`on`이면 `progress`, 그 밖은 `per_step`)을 따른다. 기본값이 바뀌는 전이(`on`으로 가거나 `on`에서 내려옴)는 그런 열린 링크(`summary` 공개가 아닌 것)에 바뀌기 전 기본값을 적는다(`keepReportModes`). 그래서 열린 작업은 하던 방식대로 보고하고, 새 기본값은 그 뒤에 열린 작업부터 쓰인다. `shadow` ↔ `off`는 기본값이 같아 아무것도 적지 않는다.
 
 없앤 전이: 고지 승인 철회 → `off`, 다시 승인이 필요해짐(고지 판 바뀜, 승인한 Slack 팀이 설치에서 빠짐) → `off`. 둘 다 reconciler와 철회 경로가 스위치를 스스로 내리던 전이다. 이제 스위치는 사람이 바꿀 때만 바뀐다. 전에 쓰인 `by: reconciler` receipt는 그대로 읽힌다.
 
 ### 지킬 성질
 
+- `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "on reaches nothing but through shadow: every way to on starts there".
+- 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each change writes one receipt in its transaction; leaving on names rollout_lowered", "the value it holds changes nothing and writes no receipt".
 - 대화 gate(`conversationGate`)는 스위치만 본다. `off`면 닫히고(`rollout_off`) `shadow`·`on`이면 열린다. 시험: "it follows the switch alone".
 - 이 변경은 저장된 스위치 값을 바꾸지 않는다. `off`인 에이전트는 승인 줄이 있든 없든 배포 뒤에도 `off`로 남아 글을 쥐지 않고 채널 안내도 쓰지 않는다. 시험: "an agent at off, approved or not, stays off and does not listen".
 - 승인이 서 있던 동안에는 세 길(올릴 때 판단, 철회, reconciler)이 승인 없는 에이전트의 스위치를 `off`로 두었다. 다만 gate는 바로 닫혀도 저장값은 reconciler가 내릴 때까지 올라가 있었다. 승인 없는 Slack 팀이 더해졌거나 살아 있는 설치가 없어졌는데 reconciler가 아직 내리지 못한 에이전트(다음 pass 전, dry-run, 실패)는 배포 뒤 gate가 열린다. 옛 gate가 닫은 것은 판단과 채널 안내뿐이고 버퍼에 담는 일은 저장값을 봤으므로, 기한이 남은 버퍼의 글도 판단된다. 설치와 듣는 채널이 있으면 새 글도 담긴다. 배포 바로 전에 `packages/db/src/surface/raised-without-notice-approval.sql`로 그런 에이전트를 찾는다. 쿼리와 배포 사이에 승인 충족이나 대상을 바꾸는 설치·연결·스위치 변경이 있으면 다시 돌린다. 옛 reconciler가 남아 있는 동안(배포 중, 되돌림) dry-run이 아닌 그 pass는 승인 없이 올라간 에이전트를 다시 보고 스위치를 `off`로 내리고 담긴 글을 지운다. 그래서 스위치는 옛 reconciler가 모두 내려간 뒤에 올린다. 설치가 없어 목록에 오른 에이전트는 gate가 열려도 설치가 되살아나기 전에는 글을 받지 않는다. 시험: "the pre-deploy check for raised agents the approval held closed".
 - 승인된 `shadow` 에이전트는 `shadow`로 남아 계속 듣는다. 철회된 승인 줄은 스위치를 내리지 않는다. 시험: "an approved agent at shadow stays at shadow and keeps listening", "a revoked approval row neither closes the gate nor lowers a raised switch".
 - 채널 안내(`slack_outbox`의 `channel_notice` 행)는 스위치가 올라간 에이전트가 '모든 글'을 듣는 적격 채널마다 승인 없이 한 번 쓴다. 같은 판으로는 다시 쓰지 않고, 다시 알리라는 고지 판이 오면 그 판에서 한 번 더 쓴다. 문구만 바뀐 판에는 쓰지 않는다. 전송이 확정 실패하면 같은 판으로 다른 키의 행을 다시 쓴다. 한 판의 행은 첫 시도를 포함해 5개까지다(다시 시도는 4번). 시험: `apps/control-host/src/slack/channel-notice.integration.test.ts`의 "an agent raised with no approval tells its channels as one approved did".
+
+### 한계
+
+- 멘션의 첫 시도를 내는 transaction은 에이전트 줄을 잠그지 않는다. 그래서 내림과 겹친 그 transaction이 내림 뒤에 커밋하면 그 턴 하나는 `on`일 때 읽은 대로 난다. 다시 시도는 에이전트 줄을 공유 잠금으로 다시 읽으므로 나지 않는다.
+- 스위치 변경과 겹쳐 새로 열린 링크는 보고 방식을 적는 `UPDATE`가 보지 못할 수 있다. 그 링크는 새 기본값을 따른다.
