@@ -1086,20 +1086,52 @@ function memberOf(
         `${scope.file}:${lineOf(scope, at)}: what is read here is changed after it is made (a member written, push and the like): build it once`,
       );
     if (ts.isObjectLiteralExpression(value)) {
-      const found = value.properties.filter(
-        (property) =>
-          key === undefined ||
-          (property.name !== undefined && keyOf(property.name) === key),
-      );
-      if (found.length === 0) return notRead(reading, at, spelled(reading, at));
-      return found.flatMap((property) =>
-        ts.isPropertyAssignment(property)
-          ? valuesOf(reading, property.initializer)
-          : ts.isShorthandPropertyAssignment(property)
-            ? valuesOf(reading, property.name)
-            : ts.isMethodDeclaration(property)
-              ? [property]
-              : notRead(reading, at, spelled(reading, at)),
+      // Its own member, and what each spread in it may bring (whichever
+      // wins, all are read).
+      const membersIn = (
+        object: ts.ObjectLiteralExpression,
+        seen: Set<ts.Node>,
+      ): Value[] | undefined => {
+        if (seen.has(object)) return undefined;
+        seen.add(object);
+        let named = false;
+        const values: Value[] = [];
+        for (const property of object.properties) {
+          if (ts.isSpreadAssignment(property)) {
+            for (const spread of valuesOf(reading, property.expression)) {
+              if (spread === null) continue;
+              const inner = ts.isObjectLiteralExpression(spread)
+                ? membersIn(spread, seen)
+                : ts.isParameter(spread)
+                  ? [spread]
+                  : notRead(reading, at, "a spread object");
+              if (inner === undefined) continue;
+              named = true;
+              values.push(...inner);
+            }
+            continue;
+          }
+          if (
+            key !== undefined &&
+            (property.name === undefined || keyOf(property.name) !== key)
+          )
+            continue;
+          named = true;
+          values.push(
+            ...(ts.isPropertyAssignment(property)
+              ? valuesOf(reading, property.initializer)
+              : ts.isShorthandPropertyAssignment(property)
+                ? valuesOf(reading, property.name)
+                : ts.isMethodDeclaration(property)
+                  ? [property]
+                  : notRead(reading, at, spelled(reading, at))),
+          );
+        }
+        return named ? values : undefined;
+      };
+      return (
+        membersIn(value, new Set()) ??
+        notRead(reading, at, spelled(reading, at))
       );
     }
     if (ts.isArrayLiteralExpression(value)) {

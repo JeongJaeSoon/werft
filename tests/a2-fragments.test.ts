@@ -224,6 +224,11 @@ describe("A2 fragments", () => {
           'export const rawLock = () => condition(sql`EXISTS (${raw("SELECT 1 FROM session_links FOR UPDATE")})`);',
           "const rawOf = sql.raw;",
           "export const queries = { sql() { return condition(sql`true`); } };",
+          "const overrides = { guard: sql`EXISTS (SELECT 1 FROM t FOR UPDATE)` };",
+          "const filters = { guard: sql`true`, ...overrides };",
+          "export const overridden = () => condition(sql`${filters.guard}`);",
+          "export const spreadOptions = (options: Labelled) => condition(sql`${{ guard: sql`true`, ...options }.guard}`);",
+          "export const spreadPiece = () => condition(sql`${{ ...sql`FOR SHARE` }.guard}`);",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
@@ -260,6 +265,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:46: value is a parameter that can be anything (unknown, any, object): give it a type that is not SQL",
       "packages/db/src/surface/hidden.ts:47: sql is used other than as a tag or a method called where it stands",
       "packages/db/src/surface/hidden.ts:49: sql is used other than as a tag or a method called where it stands",
+      "packages/db/src/surface/hidden.ts:53: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/hidden.ts:54: options is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/hidden.ts:55: a spread object is SQL not read here",
     ]);
   });
 
