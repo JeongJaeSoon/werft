@@ -2828,13 +2828,14 @@ export function createPostgresWorkerUnitOfWork(
         return authorizeEgressLocked(db, input);
       }
       if (rejected) return rejected;
-      const stopped = turnStoppedRefusal(input.purpose, row.lastTurn, row);
-      if (stopped) return stopped;
       // The first accepted call closes the claim replay, a write: that one
-      // takes the row lock and judges again under it.
+      // takes the row lock and judges again under it, the turn too.
       if (attempt.state === "allocated")
         return authorizeEgressLocked(db, input);
-      return egressGrant(row.binding, session, attempt);
+      return (
+        turnStoppedRefusal(input.purpose, row.lastTurn, row) ??
+        egressGrant(row.binding, session, attempt)
+      );
     },
 
     recordModelCutAtomic(input: {
