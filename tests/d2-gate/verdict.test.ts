@@ -62,7 +62,7 @@ describe("d2-gate-verdict", () => {
     ).toEqual(["MISSING", "MISSING", "MISSING"]);
   });
 
-  test("the integration domains declare A–E, R1–R2 and H1–H5", () => {
+  test("the integration domains declare A–E, R1–R2, S1–S3 and H1–H5", () => {
     const ci = readFileSync(
       join(import.meta.dir, "..", "..", ".github", "integration-domains.yml"),
       "utf8",
@@ -75,6 +75,9 @@ describe("d2-gate-verdict", () => {
       "E",
       "R1",
       "R2",
+      "S1",
+      "S2",
+      "S3",
       "H1",
       "H2",
       "H3",
@@ -101,6 +104,6 @@ describe("d2-gate-verdict", () => {
     expect(run.stderr.toString()).toBe("");
     expect(out).toContain("D2 gate verdict:");
     expect(out).toContain("MISSING tests/d2-gate/gate.e2e.test.ts > A:");
-    expect(out).toContain("0 of 12 passed");
+    expect(out).toContain("0 of 15 passed");
   });
 });
