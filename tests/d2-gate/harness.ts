@@ -21,6 +21,7 @@ import {
   peeledCommits,
 } from "@werft-ai/runtime-core";
 import { Pool } from "pg";
+import { firstOwnerCookie } from "../e2e/client.ts";
 
 /**
  * What tests/d2-gate/gate.e2e.test.ts drives the stack with. Everything here
@@ -43,11 +44,15 @@ export type GateEnv = {
   installation: string;
   messagesUrl: string;
   network: string;
+  /** The first owner's seed (E2E_OWNER_SECRET), who sets Slack up. */
+  ownerSecret: string;
   out: string;
   project: string;
   /** The gate agent's release every session runs (`D2_GATE_RELEASE_ID`). */
   releaseId: string;
   s3Url: string;
+  /** Mock Slack (infra/compose.mock-slack.yml), its fake's own routes. */
+  slackUrl: string;
   workerImage: string;
 };
 
@@ -81,8 +86,10 @@ export function gateEnv(): GateEnv | null {
     releaseId: need("D2_GATE_RELEASE_ID"),
     network: need("D2_GATE_NETWORK"),
     out: need("D2_GATE_OUT"),
+    ownerSecret: need("D2_GATE_OWNER_SECRET"),
     project: need("D2_GATE_PROJECT"),
     s3Url: need("D2_GATE_S3_URL"),
+    slackUrl: need("D2_GATE_SLACK_URL"),
     workerImage: need("WORKER_IMAGE"),
   };
 }
@@ -269,6 +276,23 @@ export class PublicApi {
       .body as GetTurnResponse;
   }
 
+  /** Allows every permission the session asks for now, as a user would. */
+  async allowPermissions(sessionId: string): Promise<void> {
+    const pending = await this.call(
+      "GET",
+      `/v1/sessions/${sessionId}/pending-requests`,
+    );
+    const { items } = pending.body as { items?: PendingRequest[] };
+    for (const request of items ?? []) {
+      if (request.kind !== "permission") continue;
+      await this.call("POST", `/v1/sessions/${sessionId}/answers`, {
+        request_id: request.request_id,
+        kind: "permission",
+        action: "allow",
+      });
+    }
+  }
+
   /**
    * Waits the turn out, allowing every permission it asks for the way a
    * user would: whatever asks must not be what decides the outcome.
@@ -281,19 +305,7 @@ export class PublicApi {
     return waitFor(
       `turn ${turnId} of ${sessionId} to end`,
       async () => {
-        const pending = await this.call(
-          "GET",
-          `/v1/sessions/${sessionId}/pending-requests`,
-        );
-        const { items } = pending.body as { items?: PendingRequest[] };
-        for (const request of items ?? []) {
-          if (request.kind !== "permission") continue;
-          await this.call("POST", `/v1/sessions/${sessionId}/answers`, {
-            request_id: request.request_id,
-            kind: "permission",
-            action: "allow",
-          });
-        }
+        await this.allowPermissions(sessionId);
         const turn = await this.turn(sessionId, turnId);
         return turn?.status && !OPEN_TURN.has(turn.status) ? turn : null;
       },
@@ -847,6 +859,8 @@ export class Chaos {
 
 export type ModelRequest = {
   at: string;
+  /** When the client left before the answer ended. */
+  cutAt?: string;
   hasTools: boolean;
   index: number;
   messages: unknown[];
@@ -865,10 +879,252 @@ export class Messages {
   }
 }
 
+// ---------------------------------------------------------------- Slack
+
+/** A post the mock took (packages/testkit/src/fake-slack-api.ts). */
+export type SlackPost = {
+  method: string;
+  channelId: string;
+  threadTs: string | null;
+  text: string;
+  ts: string;
+};
+
+/** A chat.update the mock took. */
+export type SlackUpdate = { channelId: string; ts: string; text: string };
+
+/** The gate agent in one Slack channel, set up as an owner would. */
+export type SlackPlace = {
+  agentId: string;
+  appId: string;
+  bindingId: string;
+  channel: string;
+};
+
+/** The Slack user the mock's sign-in and every posted event name. */
+export const SLACK_USER = "U0MOCK";
+const SLACK_TEAM = "T0MOCK";
+
+/** A Slack ts for `seconds` from now, each one unique. */
+let slackTick = 0;
+export function slackTs(seconds = 0): string {
+  slackTick += 1;
+  return `${Math.floor(Date.now() / 1000) + seconds}.${String(slackTick).padStart(6, "0")}`;
+}
+
+/**
+ * The first owner's console session and mock Slack: what the stop scenes
+ * set the gate's agent up in Slack with, as the console and Slack would.
+ */
+export class Slack {
+  private constructor(
+    private readonly env: GateEnv,
+    private readonly cookie: string,
+  ) {}
+
+  static async signIn(env: GateEnv): Promise<Slack> {
+    return new Slack(env, await firstOwnerCookie(env.apiUrl, env.ownerSecret));
+  }
+
+  /** A console call as the first owner; anything but `status` ends the scene. */
+  async web<T>(
+    status: number | number[],
+    method: string,
+    path: string,
+    body?: unknown,
+    cookie = "",
+  ): Promise<T> {
+    const response = await fetch(`${this.env.apiUrl}${path}`, {
+      method,
+      headers: {
+        cookie: [this.cookie, cookie].filter(Boolean).join("; "),
+        "x-requested-with": "werft-web",
+        ...(method === "GET" ? {} : { "idempotency-key": crypto.randomUUID() }),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await response.text();
+    if (![status].flat().includes(response.status)) {
+      throw new Error(`${method} ${path} answered ${response.status}: ${text}`);
+    }
+    return (text === "" ? null : JSON.parse(text)) as T;
+  }
+
+  private async mock(path: string, init?: RequestInit) {
+    const response = await fetch(`${this.env.slackUrl}${path}`, init);
+    if (!response.ok) {
+      throw new Error(`mock Slack ${path.split("?")[0]} -> ${response.status}`);
+    }
+    return response.json() as Promise<Record<string, unknown>>;
+  }
+
+  /**
+   * The gate agent's app installed, the owner's Slack account linked and the
+   * events URL verified; channels are bound with `bindChannel`.
+   */
+  async install(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<{ agentId: string; appId: string }> {
+    const issued = await this.mock("/fake/config-tokens", { method: "POST" });
+    await this.web(
+      200,
+      "PUT",
+      `/v1/workspaces/${workspaceId}/slack/config-token`,
+      {
+        value: issued.refresh_token,
+      },
+    );
+    await this.web(200, "POST", `/v1/agents/${agentId}/slack/app`, {});
+    const { slack_app: app } = await this.web<{
+      slack_app: { app_id: string };
+    }>(200, "GET", `/v1/agents/${agentId}/slack/app`);
+    const start = await this.web<{ authorize_url: string }>(
+      200,
+      "POST",
+      `/v1/agents/${agentId}/slack/install/start`,
+    );
+    const grant = await this.mock(
+      `/fake/oauth/authorize${new URL(start.authorize_url).search}`,
+    );
+    await this.web(200, "POST", "/v1/slack/install/complete", {
+      agent_id: agentId,
+      state: grant.state,
+      code: grant.code,
+    });
+    await this.link();
+    await this.event(agentId, app.app_id, { challenge: "d2-gate" });
+    return { agentId, appId: app.app_id };
+  }
+
+  /** `channel` bound `on` for the installed agent; the first one bound is its home. */
+  async bindChannel(
+    installed: { agentId: string; appId: string },
+    channel: string,
+    home: boolean,
+  ): Promise<SlackPlace> {
+    const { slack_binding: binding } = await this.web<{
+      slack_binding: { id: string };
+    }>([200, 201], "PUT", `/v1/agents/${installed.agentId}/slack-bindings`, {
+      channel_id: channel,
+      channel_kind: "public_channel",
+      mode: "on",
+      ...(home ? { home: true } : {}),
+    });
+    return { ...installed, bindingId: binding.id, channel };
+  }
+
+  /** Links the owner to SLACK_USER through the mock's Sign in with Slack. */
+  private async link(): Promise<void> {
+    const response = await fetch(
+      `${this.env.apiUrl}/v1/linked-accounts/slack/start`,
+      {
+        method: "POST",
+        headers: {
+          cookie: this.cookie,
+          "x-requested-with": "werft-web",
+          "idempotency-key": crypto.randomUUID(),
+        },
+      },
+    );
+    if (response.status !== 200) {
+      throw new Error(`Slack link start answered ${response.status}`);
+    }
+    // Secure, so a client on plain HTTP carries it by hand.
+    const linkCookie =
+      response.headers
+        .getSetCookie()
+        .find((value) => value.startsWith("werft_slack_link="))
+        ?.split(";")[0] ?? "";
+    const { authorize_url: authorizeUrl } = (await response.json()) as {
+      authorize_url: string;
+    };
+    // The issuer is the mock's name inside the stack.
+    const consentUrl = new URL(authorizeUrl);
+    const consent = await fetch(
+      `${this.env.slackUrl}${consentUrl.pathname}${consentUrl.search}&mock_user=${SLACK_USER}`,
+      { redirect: "manual" },
+    );
+    const location = consent.headers.get("location");
+    if (consent.status !== 302 || !location) {
+      throw new Error(`mock Slack consent answered ${consent.status}`);
+    }
+    const query = new URL(location).searchParams;
+    await this.web(
+      201,
+      "POST",
+      "/v1/linked-accounts/slack/callback",
+      { code: query.get("code"), state: query.get("state") },
+      linkCookie,
+    );
+  }
+
+  /** A signed event from Slack to the agent's events URL, as the mock sends it. */
+  async event(
+    agentId: string,
+    appId: string,
+    input: { event?: Record<string, unknown>; challenge?: string },
+  ): Promise<{ status: number; body: unknown }> {
+    const sent = await this.mock("/fake/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        url: `http://api:3000/v1/slack/events/${agentId}`,
+        app_id: appId,
+        team_id: SLACK_TEAM,
+        ...input,
+      }),
+    });
+    if (sent.status !== 200) {
+      throw new Error(
+        `the events URL answered ${sent.status}: ${JSON.stringify(sent.body)}`,
+      );
+    }
+    return { status: sent.status as number, body: sent.body };
+  }
+
+  /** SLACK_USER's post in the place: a mention opening a thread, or a reply in one. */
+  post(
+    place: SlackPlace,
+    text: string,
+    options: { ts: string; threadTs?: string; mention?: boolean },
+  ) {
+    const mention = options.mention ?? options.threadTs === undefined;
+    return this.event(place.agentId, place.appId, {
+      event: {
+        type: mention ? "app_mention" : "message",
+        ...(mention ? {} : { channel_type: "channel" }),
+        user: SLACK_USER,
+        channel: place.channel,
+        ts: options.ts,
+        text,
+        ...(options.threadTs === undefined
+          ? {}
+          : { thread_ts: options.threadTs }),
+      },
+    });
+  }
+
+  /** Every chat.postMessage and chat.postEphemeral the mock took, and every chat.update. */
+  async posts(): Promise<{ messages: SlackPost[]; updates: SlackUpdate[] }> {
+    const [{ messages }, { updates }] = await Promise.all([
+      this.mock("/fake/messages"),
+      this.mock("/fake/updates"),
+    ]);
+    return {
+      messages: messages as SlackPost[],
+      updates: updates as SlackUpdate[],
+    };
+  }
+}
+
 // ---------------------------------------------------------------- scripted turns
 
 export type Step = {
   delayMs?: number;
+  /** Streams the call's head at once and the rest this much later. */
+  holdMs?: number;
   input: Record<string, unknown>;
   tool: string;
 };
@@ -876,7 +1132,13 @@ export type Step = {
 /** A prompt the gate's Messages API plays back (scripts/d2-gate/fake-messages.ts). */
 export function prompt(
   text: string,
-  spec: { final: string; finalDelayMs?: number; id: string; steps: Step[] },
+  spec: {
+    final: string;
+    finalDelayMs?: number;
+    id: string;
+    steps: Step[];
+    usage?: { input_tokens: number; output_tokens: number };
+  },
 ): string {
   return `${text}\nGATE-SPEC ${JSON.stringify(spec)}`;
 }
