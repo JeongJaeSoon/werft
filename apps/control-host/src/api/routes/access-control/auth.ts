@@ -608,7 +608,8 @@ export function registerPublicAuthRoutes(
         : null;
       // A test ends only for a session the policy still lets manage the
       // installation's settings: one that lost the power after starting the
-      // test cannot finish it. Asked ahead of the work slot, as the session is.
+      // test cannot finish it. Asked ahead of the work slot, as the session
+      // is, and once more as the pass is written down.
       const tester =
         purpose === "test" &&
         session &&

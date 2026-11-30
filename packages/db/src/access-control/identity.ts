@@ -410,7 +410,12 @@ export async function issuePasswordReset(
         ),
       );
     const issuer = locked.find((row) => row.id === input.issuedBy);
-    if (!issuer || issuer.passwordHash !== input.issuerPasswordHash) {
+    const verdict = resetVerdictOn(roles, input.issuedBy, input);
+    if (
+      !issuer ||
+      issuer.passwordHash !== input.issuerPasswordHash ||
+      verdict === "issuer"
+    ) {
       return { outcome: "issuer_changed" };
     }
     const target = roles.find(
@@ -425,11 +430,8 @@ export async function issuePasswordReset(
     ) {
       return { outcome: "not_found" };
     }
-    switch (resetVerdictOn(roles, input.issuedBy, target)) {
-      case "issuer":
-        return { outcome: "issuer_changed" };
-      case "target":
-        return { outcome: "owner_elsewhere" };
+    if (verdict === "target") {
+      return { outcome: "owner_elsewhere" };
     }
     // A password nobody may sign in with is not handed out.
     if (!passwordOpenTo(settings, input.userId)) {

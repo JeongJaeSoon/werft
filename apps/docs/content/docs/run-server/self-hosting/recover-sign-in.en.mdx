@@ -140,7 +140,7 @@ Fix the provider and turn it on once a test sign-in passes. To close password si
 | The emergency admin's password is refused | `eligible` is `false` (they stopped being an owner or the account was disabled). Give another owner a password with step 4 |
 | Repeated failures turn into `429` | The password sign-in failure window was hit. Try again a little later |
 | A reset link an owner issued through the API gets `409` | While password sign-in is closed, no link can be issued for anyone but the emergency admin. Use this command's `reset-password` |
-| Using a reset link an owner issued gets `403` (`reset_link_withdrawn`) | Whoever issued the link is no longer a live owner of that workspace, or the person it is for has become an owner of another workspace. The link is revoked on the spot and does not come back even if the issuer becomes an owner again. Get a new link from a current owner |
+| Using a reset link an owner issued gets `403` (`reset_link_withdrawn`) | Whoever issued the link is no longer a live owner of that workspace, or the person it is for has become an owner of another workspace. A link refused this way is revoked on the spot and does not come back even if the issuer becomes an owner again. In the first case, get a new link from a current owner. In the second, this workspace cannot issue a new link either (`403`): get one from an owner of the workspace that person owns. A link already used, expired or revoked, or one closed password sign-in refuses, gets `401` before this check and is left as it is |
 
 <a id="되돌리기" />
 ## Roll back

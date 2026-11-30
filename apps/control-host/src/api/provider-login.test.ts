@@ -545,7 +545,7 @@ function adminOf(overrides: Partial<LoginProvider> = {}) {
     secretId: OTHER_ID,
     secretVersion: 1 as number | null,
     known: "none" as LoginProviderEntryPreview,
-    outcome: "recorded" as "recorded" | "stale" | "not_found",
+    outcome: "recorded" as "recorded" | "stale" | "not_found" | "refused",
   };
   const recorded: RecordedTest[] = [];
   const admin: Pick<
@@ -840,6 +840,16 @@ describe("provider test sign-in", () => {
       passed: true,
       recorded: false,
     });
+  });
+
+  test("a pass the store refuses, the owner having lost the power while the provider answered, is refused", async () => {
+    const { stored, recorded, run } = testFor();
+    stored.outcome = "refused";
+    expect(await refusal(run(alice))).toEqual({
+      kind: "rejected",
+      reason: "test_session",
+    });
+    expect(recorded).toHaveLength(1);
   });
 
   test("a provider that is gone when the test comes back is not found", async () => {

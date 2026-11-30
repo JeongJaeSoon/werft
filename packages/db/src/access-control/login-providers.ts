@@ -11,6 +11,7 @@ import {
   secretOwnerRef,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { lockPeople } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -604,6 +605,15 @@ export function createPostgresLoginProviderAdminStore(
       return db.transaction(async (tx) => {
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
+        // Asked again under the locks a demotion or an offboarding takes:
+        // whoever lost the power while the provider answered writes nothing.
+        // After the provider row, as a sign-in through it takes the two.
+        const [tester] = await lockPeople(tx, input.audit.workspaceId, [
+          input.audit.userId,
+        ]);
+        if (tester?.role !== "owner" || !tester.live) {
+          return { outcome: "refused" as const };
+        }
         const workspaceId = await secretOwnerWorkspace(tx);
         if (
           workspaceId === null ||

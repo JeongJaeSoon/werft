@@ -417,7 +417,8 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
      * The callback of a `test` flow. Runs every check a sign-in runs and
      * says what the provider answered; a pass is written down only if the
      * settings and the secret are still the ones the test started with.
-     * Throws ProviderLoginError for a flow that is not this owner's test.
+     * Throws ProviderLoginError for a flow that is not this owner's test, or
+     * one whose owner lost the power before the pass was written down.
      */
     async finishTest(
       input: CallbackInput & {
@@ -502,6 +503,10 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
           receiptId: input.receiptId,
         },
       });
+      // The owner was demoted or offboarded while the provider answered.
+      if (recorded.outcome === "refused") {
+        throw new ProviderLoginError("rejected", "test_session");
+      }
       return {
         providerId: provider.id,
         test: {

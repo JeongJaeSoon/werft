@@ -63,6 +63,9 @@ integration("login provider admin store", () => {
       email: "owner@example.com",
       displayName: "Owner",
     });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: ownerId, role: "owner" });
     admin = createPostgresLoginProviderAdminStore(db, KEY);
   }, 60_000);
 
@@ -785,6 +788,74 @@ integration("login provider admin store", () => {
       secret_replaced: true,
     });
   });
+
+  const losses: Array<
+    [string, () => Promise<unknown>, () => Promise<unknown>]
+  > = [
+    [
+      "demoted",
+      () =>
+        db
+          .update(memberships)
+          .set({ role: "admin" })
+          .where(eq(memberships.userId, ownerId)),
+      () =>
+        db
+          .update(memberships)
+          .set({ role: "owner" })
+          .where(eq(memberships.userId, ownerId)),
+    ],
+    [
+      "offboarded",
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(eq(memberships.userId, ownerId)),
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: null })
+          .where(eq(memberships.userId, ownerId)),
+    ],
+    [
+      "disabled",
+      () =>
+        db
+          .update(users)
+          .set({ disabledAt: new Date() })
+          .where(eq(users.id, ownerId)),
+      () =>
+        db.update(users).set({ disabledAt: null }).where(eq(users.id, ownerId)),
+    ],
+  ];
+  for (const [what, lose, restore] of losses) {
+    test(`a test whose owner is ${what} before it is written down writes nothing and keeps the waiting secret waiting`, async () => {
+      const provider = await turnedOn();
+      const waiting = await admin.setClientSecret({
+        id: provider.id,
+        value: SECOND_SECRET,
+        audit: audit(),
+      });
+      if (waiting.outcome !== "stored") throw new Error(waiting.outcome);
+      const before = await current(provider.id);
+      await lose();
+      try {
+        expect(await passTest(provider.id)).toEqual({ outcome: "refused" });
+      } finally {
+        await restore();
+      }
+      expect(await signInSecret(provider.id)).toBe(FIRST_SECRET);
+      const after = await current(provider.id);
+      expect(after.testedAt).toEqual(before.testedAt);
+      expect(after.pendingClientSecret).toMatchObject({ last4: "2222" });
+      expect(
+        (await receiptsOf(provider.id)).filter(
+          (receipt) => receipt.operation === "test_login_provider",
+        ),
+      ).toHaveLength(1);
+    });
+  }
 
   test("a waiting secret is never tested on a provider that is off", async () => {
     const provider = await configured();
