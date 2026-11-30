@@ -38,7 +38,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 
 이 판(패치)은 설치 자신의 주소를 막는 판정을 공개 대상까지 넓히고, 앞선 판들이 `v0.7.0`에 적용한다고 예고한 업그레이드 하한을 앞당겨 적용한다. `v0.3.0` 이하에서 바로 올리는 업그레이드와, `v0.4.0` 이전 이미지가 찍은 일부 체크포인트의 복원을 이 판부터 더 지원하지 않는다(JeongJaeSoon/werft#2489, JeongJaeSoon/werft#2490). API가 시작할 때마다 돌던 1회성 정리 넷도 없어지므로(JeongJaeSoon/werft#2497), `v0.6.0`보다 앞선 판은 먼저 `v0.6.0`부터 `v0.6.2`까지의 판으로 올려 정리가 끝났는지 확인한 뒤 이 판으로 올린다. 정리 없이 이미 올렸다면 업그레이드 문서의 "시작 때 정리를 지운 릴리스" 절에 할 일이 있다.
 
-보안 수정은 설치 주소 목록에 모인다. 저장된 공개 모델 연결과 공개 워크스페이스 MCP 서버를 쓸 때마다 다시 판정하고(JeongJaeSoon/werft#2505, JeongJaeSoon/werft#2510), egress proxy와 DB 서버의 interface 주소를 목록을 만들 때마다 직접 읽는다(JeongJaeSoon/werft#2487, JeongJaeSoon/werft#2488). 그래서 목록이 서지 않는 동안에는 공개 대상도 닫힌다. 위 안내대로 egress proxy를 API보다 먼저 또는 함께 올리고, migrate role의 권한을 올리기 전에 확인한다. 넓은 판독(권한 모드 default·acceptEdits)의 우회 몇 가지도 닫는다(JeongJaeSoon/werft#2461, JeongJaeSoon/werft#2483). 이 판에는 migration `0408`부터 `0411`까지가 있다. 모두 칸이나 함수를 더하기만 하고 표를 다시 쓰지 않지만, 올리기 전에 DB를 백업한다. 아래 "운영자가 할 일"을 읽는다.
+보안 수정은 설치 주소 목록에 모인다. 저장된 공개 모델 연결과 공개 워크스페이스 MCP 서버를 쓸 때마다 다시 판정하고(JeongJaeSoon/werft#2505, JeongJaeSoon/werft#2510), egress proxy와 DB 서버의 interface 주소를 목록을 만들 때마다 직접 읽는다(JeongJaeSoon/werft#2487, JeongJaeSoon/werft#2488). 그래서 목록이 서지 않는 동안에는 공개 대상도 닫힌다. 위 안내대로 egress proxy를 API보다 먼저 또는 함께 올리고, migrate role의 권한을 올리기 전에 확인한다. API와 egress proxy를 함께 다시 만들어 API의 첫 물음이 proxy의 주소 알림보다 앞서도, API가 목록이 서지 않은 동안 5초마다 다시 물으므로 배포마다 20초 오류 로그가 남지는 않는다(JeongJaeSoon/werft#2515). 넓은 판독(권한 모드 default·acceptEdits)의 우회 몇 가지도 닫는다(JeongJaeSoon/werft#2461, JeongJaeSoon/werft#2483). 이 판에는 migration `0408`부터 `0411`까지가 있다. 모두 칸이나 함수를 더하기만 하고 표를 다시 쓰지 않지만, 올리기 전에 DB를 백업한다. 아래 "운영자가 할 일"을 읽는다.
 
 ### 보안
 
