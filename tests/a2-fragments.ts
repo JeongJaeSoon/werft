@@ -1212,6 +1212,14 @@ function valueText(reading: Reading, value: ts.Node): string[] {
   return [bound];
 }
 
+/** Whether a node uses `this` anywhere in it. */
+function readsThis(node: ts.Node): boolean {
+  return (
+    node.kind === ts.SyntaxKind.ThisKeyword ||
+    (ts.forEachChild(node, (child) => readsThis(child) || undefined) ?? false)
+  );
+}
+
 /** The getSQL an object literal may hold, its own or one a spread of an
  * object copies in (every one, whichever wins); a spread of anything else
  * is not read. */
@@ -1220,15 +1228,20 @@ function gettersOf(
   object: ts.ObjectLiteralExpression,
   use: ts.Node,
   seen: Set<ts.Node>,
+  fromSpread = false,
 ): Value[] {
   if (seen.has(object)) return [];
   seen.add(object);
-  const own = object.properties.some(
+  const getters = object.properties.filter(
     (property) =>
       property.name !== undefined && keyOf(property.name) === "getSQL",
-  )
-    ? memberOf(reading, [object], "getSQL", use)
-    : [];
+  );
+  // A copied getSQL is called on the copy, whose members are not read: one
+  // that reads `this` is refused.
+  if (fromSpread && getters.some(readsThis))
+    notRead(reading, use, "this in a copied getSQL");
+  const own =
+    getters.length > 0 ? memberOf(reading, [object], "getSQL", use) : [];
   const copied = object.properties.flatMap((property): Value[] => {
     if (!ts.isSpreadAssignment(property)) return [];
     return valuesOf(reading, property.expression).flatMap((spread) => {
@@ -1238,7 +1251,7 @@ function gettersOf(
         return [];
       }
       if (ts.isObjectLiteralExpression(spread))
-        return gettersOf(reading, spread, use, seen);
+        return gettersOf(reading, spread, use, seen, true);
       notRead(reading, use, "a spread object");
       return [];
     });

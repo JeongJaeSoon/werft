@@ -211,6 +211,9 @@ describe("A2 fragments", () => {
           "const piecewise = { ...sql`FOR SHARE` };",
           "export const pieces = () => condition(sql`${piecewise}`);",
           "export const spreadParam = (labelled: Labelled) => condition(sql`${{ ...labelled }}`);",
+          "const base = { text: sql`true`, getSQL() { return this.text; } };",
+          "const variant = { ...base, text: sql`SELECT 1 FROM t FOR UPDATE` };",
+          "export const varied = () => condition(sql`EXISTS ${variant}`);",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
@@ -241,6 +244,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:34: the condition fragment locks or writes (FOR UPDATE)",
       "packages/db/src/surface/hidden.ts:35: a spread object is SQL not read here",
       "packages/db/src/surface/hidden.ts:37: labelled is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/hidden.ts:39: this in a copied getSQL is SQL not read here",
     ]);
   });
 
