@@ -137,6 +137,8 @@ type Said = {
   readonly failedRemoval?: boolean;
   /** The generation the call that said it left the repository at. */
   readonly upTo?: number | undefined;
+  /** A refusal as removed: the generation its removal reached, at least. */
+  readonly removedUpTo?: number | undefined;
 };
 
 /** What a section says, and the generation its call left the repository at. */
@@ -292,7 +294,10 @@ function Repository({
   const say = useCallback((outcome: Outcome | null, upTo?: number) => {
     if (outcome !== null && outgrown(highest.current, upTo)) return;
     setSaid((now) =>
-      now?.removal || readRemoved.current
+      readRemoved.current ||
+      // A removal stays said over what was sent before it, not over what
+      // the repository registered again answered.
+      (now?.removal && !outgrown(upTo, now.removedUpTo))
         ? now
         : outcome && { outcome, removal: false, upTo },
     );
@@ -301,8 +306,9 @@ function Repository({
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
   const sayRemoved = useCallback((outcome: Outcome, upTo?: number) => {
-    // Read back after it, the repository is another registration's.
-    if (outgrown(highest.current, upTo)) return;
+    // Read back active after it, the repository is another registration's;
+    // read removed, this removal or a later one is what the page shows.
+    if (!readRemoved.current && outgrown(highest.current, upTo)) return;
     // The answer that said it, counted now: by the time React runs the
     // update, another answer may have been counted.
     const answer = answers.current;
@@ -313,6 +319,7 @@ function Repository({
           removal: true,
           answer,
           refused: true,
+          removedUpTo: upTo,
           // This page's removal that failed first is said beside it.
           ...(now?.failedRemoval ? { also: now.outcome } : {}),
         };
@@ -1150,7 +1157,10 @@ function RepositorySkills({
         // still called removed here.
         const said = flipOutcome(t, answer, skill, enabled, registeredName);
         if (answer.repository.state === "removed")
-          onRemoved(said, answer.repository.generation);
+          onRemoved(
+            said,
+            answer.repository.generation ?? removedUpTo(generation),
+          );
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: said, upTo });
       },
@@ -1457,7 +1467,8 @@ function RepositorySkills({
         busy={
           asking !== null &&
           (held(asking.skill) ||
-            busy.get(asking.skill.id) === asking.generation)
+            (busy.has(asking.skill.id) &&
+              busy.get(asking.skill.id) === asking.generation))
         }
         onConfirm={() => {
           if (!asking) return;

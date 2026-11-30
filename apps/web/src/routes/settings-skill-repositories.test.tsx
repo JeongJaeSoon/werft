@@ -5937,7 +5937,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
     expect(said(QUEUED)).toBe(true);
   });
 
-  test("제거로 거절된 스위치는, 그 답보다 먼저 제거로 오른 세대를 읽은 화면에서도 그 이유를 말한다", async () => {
+  test("제거로 거절된 스위치는, 그 답보다 먼저 ref 변경과 제거로 오른 세대를 읽은 화면에서도 그 이유를 말한다", async () => {
     let removed = false;
     const held: { answer?: () => void } = {};
     const { services } = renderAt(PAGE, {
@@ -5950,7 +5950,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
                 state: "removed",
                 removed_by: USER_ID,
                 removed_at: AT,
-                generation: skillRepositoryGenerationSchema.parse(4),
+                generation: BACK,
               })
             : detail([skill(1, "pdf")]),
         ),
@@ -5967,7 +5967,8 @@ describe("제거와 되살리기를 지난 쓰기", () => {
     const user = await setupUser();
     await user.click(await toggle("pdf"));
     await waitFor(() => expect(held.answer === undefined).toBe(false));
-    // Removed elsewhere; this page reads it before the answer lands.
+    // Pointed elsewhere (4) and removed (5) elsewhere; this page reads it
+    // before the answer lands.
     removed = true;
     void services.queryClient.invalidateQueries({ queryKey: [] });
     expect(await screen.findByText("제거됨")).toBeDefined();
@@ -5977,6 +5978,146 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
       ),
     ).toBeDefined();
+  });
+
+  test("세대를 보이지 않는 저장소에서도 끄기 확인창은 처음부터 보낼 수 있다", async () => {
+    const legacy = <T extends { repository: object }>(answer: T) => {
+      delete (answer.repository as { generation?: unknown }).generation;
+      return answer;
+    };
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, legacy(detail([on(1, "pdf")]))),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+          json(
+            200,
+            legacy({
+              ...detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+              receipt_id: RECEIPT_ID,
+              check: null,
+            }),
+          ),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    const confirm = within(await screen.findByRole("dialog")).getByRole(
+      "button",
+      { name: "끄기" },
+    ) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    await user.click(confirm);
+    expect(await screen.findByText(OFF)).toBeDefined();
+    expect(sentGenerations(api.calls)).toEqual([null]);
+  });
+
+  test("제거로 거절됐다고 말한 뒤 저장소가 되살아나면, 되살아난 저장소에서 보낸 확인이 말한 것은 보인다", async () => {
+    let generation = GENERATION;
+    let removed = false;
+    let checks = 0;
+    let holdLibrary = false;
+    const library: (() => void)[] = [];
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          removed
+            ? detail(ANTHROPIC, {
+                state: "removed",
+                removed_by: USER_ID,
+                removed_at: AT,
+                generation: skillRepositoryGenerationSchema.parse(4),
+              })
+            : detail(ANTHROPIC, { generation }),
+        ),
+      // The refused call's reads are still out when the restored page checks.
+      "GET /v1/workspace/skills": () =>
+        holdLibrary
+          ? new Promise<Response>((resolve) => {
+              library.push(() => resolve(json(200, { items: [] })));
+            })
+          : json(200, { items: [] }),
+      [`POST ${ONE}/check`]: () => {
+        checks++;
+        if (checks > 1)
+          return json(200, {
+            ...detail(ANTHROPIC, { generation: BACK }),
+            outcome: "queued",
+          });
+        removed = true;
+        holdLibrary = true;
+        return apiError(400, "BAD_REQUEST", "removed", false, {
+          reason_code: "repository_removed",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText(
+        "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
+      ),
+    ).toBeDefined();
+    // Registered again elsewhere; this page reads it back.
+    removed = false;
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    for (const answer of library.splice(0)) answer();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test("제거 전에 보낸 켜기가 세대 없이 제거됐다고 답해도, 되살아난 저장소에서 보낸 확인이 말한 것을 지우지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          json(200, detail([skill(1, "pdf")], { generation })),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+          new Promise<Response>((resolve) => {
+            // From a host before generations, read after the removal.
+            const answer = {
+              ...detail([on(1, "pdf")], {
+                state: "removed",
+                removed_by: USER_ID,
+                removed_at: AT,
+              }),
+              receipt_id: RECEIPT_ID,
+              check: "checked",
+            };
+            delete (answer.repository as { generation?: unknown }).generation;
+            held.answer = () => resolve(json(200, answer));
+          }),
+        [`POST ${ONE}/check`]: () =>
+          json(200, {
+            ...detail([skill(1, "pdf")], { generation: BACK }),
+            outcome: "queued",
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
   });
 
   test("되살아난 저장소를 읽은 뒤 세대를 보이지 않는 응답을 읽어도, 지운 결과는 돌아오지 않는다", async () => {
