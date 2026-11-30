@@ -864,15 +864,25 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           );
         case "unchanged":
         case "updated": {
-          const ran =
-            result.outcome === "updated" && enabled
-              ? await check(
-                  caller.ownerId,
-                  id,
-                  { kind: "enable", userId },
-                  skillId,
-                )
-              : null;
+          let ran: Awaited<ReturnType<typeof check>> | null = null;
+          if (result.outcome === "updated" && enabled) {
+            try {
+              ran = await check(
+                caller.ownerId,
+                id,
+                { kind: "enable", userId },
+                skillId,
+              );
+            } catch (error) {
+              // A move that took the skill from agents stands: the answer
+              // tells them, and the daily check tries again.
+              if (result.detached.length === 0) throw error;
+              deps.failed?.(error, {
+                workspace_id: caller.ownerId,
+                skill_repository_id: id,
+              });
+            }
+          }
           const repository = await store.find(caller.ownerId, id);
           if (repository === null) throw NOT_FOUND();
           return {

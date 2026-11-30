@@ -436,7 +436,7 @@ export const putSkillRepositorySkillSwitchResponseSchema =
       }),
       check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
         description:
-          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing.",
+          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again.",
       }),
       detached_agents: z
         .array(

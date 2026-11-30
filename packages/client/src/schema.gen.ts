@@ -13857,7 +13857,7 @@ export interface components {
             }[];
             /** @description Null when the switch already was in that state. */
             receipt_id: string | null;
-            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing. */
+            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
             check: ("checked" | "queued" | "lease_lost") | null;
             /** @description Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it. */
             detached_agents?: {

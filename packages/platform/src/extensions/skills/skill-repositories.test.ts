@@ -1306,6 +1306,38 @@ describe("switching a skill on and off", () => {
     ]);
   });
 
+  test("a check that fails after a move that took the skill from agents still answers them; with none taken it fails the call", async () => {
+    const { store, failures, on, off } = await listed();
+    store.begin = async () => {
+      throw new Error("store down");
+    };
+    await expect(on()).rejects.toThrow("store down");
+    expect(failures).toEqual([]);
+    await off();
+    const setSwitch = store.setSwitch.bind(store);
+    store.setSwitch = async (input) => {
+      const result = await setSwitch(input);
+      return result.outcome === "updated"
+        ? { ...result, detached: [{ agentId: "agent:a", mode: "required" }] }
+        : result;
+    };
+    store.begin = async () => {
+      throw new Error("store down");
+    };
+    const answer = await on();
+    expect(answer.check).toBeNull();
+    expect(answer.detached_agents).toEqual([
+      { agent_id: "agent:a", mode: "required" },
+    ]);
+    expect(answer.skills).toMatchObject([{ enabled: true }]);
+    expect(failures).toMatchObject([
+      {
+        error: new Error("store down"),
+        fields: { skill_repository_id: answer.repository.id },
+      },
+    ]);
+  });
+
   test("only the one switched on is checked then; a check of the repository checks every skill switched on, each under a lease it extended", async () => {
     const { service, state, registered, extended, id, skills, on } =
       await listed({
