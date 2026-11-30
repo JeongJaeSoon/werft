@@ -209,8 +209,8 @@ export const baseline: Baseline = {
  * The product files left directly under packages/db/src, which A2 does not
  * read: the package entry, the schema drizzle-kit reads, the path-fixed
  * exports and what they load, the migration tooling, and helpers every domain
- * uses. Any other file goes into the domain that owns it
- * (scripts/move-module-folders.ts). Paths are from the repository root.
+ * uses. Any other file goes into the domain that owns it. Paths are from the
+ * repository root.
  */
 export const dbRootFiles: readonly string[] = [
   "packages/db/src/control-shared.ts",

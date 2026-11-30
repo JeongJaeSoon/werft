@@ -15,7 +15,7 @@
 # D2_GATE_COMPOSE_OVERRIDE: more compose files after the gate's, separated by
 # colons as in COMPOSE_FILE; the D2 gate workflow (.github/workflows/d2-gate.yml)
 # passes the CI mirror overlays. D2_GATE_BUILD_ROOT: another checkout to build
-# the images from, while the gate itself runs from this one (scripts/soak/rc.sh).
+# the images from, while the gate itself runs from this one.
 #
 # D2_GATE_UP_ONLY=1 stops before the test and keeps the stack, writing the
 # variables the test reads to $D2_GATE_OUT/vars.sh: source it and run
