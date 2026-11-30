@@ -8,6 +8,7 @@ import {
   type ErrorBody,
   e2eEnv,
   e2eOwnerCookie,
+  poll,
   REPOSITORY_ID,
   type SseEvent,
   type Step,
@@ -270,7 +271,113 @@ async function workerEnvironments(): Promise<string[]> {
 
 const count = (text: string) => text.match(ISSUED)?.length ?? 0;
 
+// The components whose processes report their own addresses
+// (packages/db REPORTING_COMPONENTS).
+const REPORTING = ["api", "egress-proxy", "scheduler", "reconciler", "slack"];
+
+/**
+ * This stack's running reporting containers as Docker sees them now: the
+ * service, when the container started, and every address it has.
+ */
+async function reportingContainers() {
+  const ids = (
+    await docker([
+      "ps",
+      "-q",
+      "--filter",
+      `label=com.docker.compose.project=${project}`,
+      // Not a `compose run` one-off: a single pass reports nothing.
+      "--filter",
+      "label=com.docker.compose.oneoff=False",
+    ])
+  )
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((id) => id !== "");
+  if (ids.length === 0) return [];
+  return (
+    await docker([
+      "inspect",
+      "--format",
+      '{{index .Config.Labels "com.docker.compose.service"}} {{.State.StartedAt}}{{range .NetworkSettings.Networks}} {{.IPAddress}} {{.GlobalIPv6Address}}{{end}}',
+      ...ids,
+    ])
+  )
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([service]) => REPORTING.includes(service ?? ""))
+    .map(([service, startedAt, ...addresses]) => ({
+      service,
+      // Docker gives nanoseconds; Date reads milliseconds.
+      started: Date.parse((startedAt ?? "").replace(/(\.\d{3})\d*/, "$1")),
+      // An unset IPv6 address prints as "invalid IP" (Docker 29), or nothing.
+      addresses: addresses.filter(
+        (address) => address.includes(".") || address.includes(":"),
+      ),
+    }));
+}
+
+/**
+ * Waits until every address of every reporting container this stack runs
+ * is in one live report of its own component (not stopped, under 45
+ * seconds old), as the API asks before it opens anything private: until
+ * then a discover answers 503. The egress proxy is often up before the API
+ * and reports only after it is. A report from before the container started
+ * is another process's, at the same addresses or not, and does not count.
+ */
+async function firstAddressReports(): Promise<void> {
+  const since = Date.now();
+  const services = await poll(
+    "a live address report of every reporting container, the egress proxy's among them",
+    60_000,
+    async () => {
+      // Read again on every try: a container replaced meanwhile is waited
+      // for as the one running now.
+      const containers = await reportingContainers().catch(() => null);
+      if (
+        containers === null ||
+        !containers.some((container) => container.service === "egress-proxy") ||
+        containers.some(
+          (container) =>
+            container.addresses.length === 0 ||
+            !Number.isFinite(container.started),
+        )
+      ) {
+        return null;
+      }
+      // Through Docker too: a failed read is tried again like a failed look.
+      const rows = await sql(
+        "select array_to_string(addresses, ',') || ' ' || component || ' ' || floor(extract(epoch from reported_at) * 1000) from installation_component_addresses where stopped_at is null and reported_at > clock_timestamp() - interval '45 seconds'",
+      ).catch(() => null);
+      if (rows === null) return null;
+      const live = rows.map((row) => {
+        const [addresses, component, at] = row.split(" ");
+        return {
+          component,
+          at: Number(at),
+          addresses: new Set((addresses ?? "").split(",")),
+        };
+      });
+      return containers.every((container) =>
+        live.some(
+          (row) =>
+            row.component === container.service &&
+            row.at >= container.started &&
+            container.addresses.every((address) => row.addresses.has(address)),
+        ),
+      )
+        ? containers.map((container) => container.service).join(", ")
+        : null;
+    },
+    100,
+  );
+  console.log(
+    `e2e: address reports of ${services} live after ${Date.now() - since} ms`,
+  );
+}
+
 beforeAll(async () => {
+  await firstAddressReports();
   cookie = await e2eOwnerCookie(env.apiUrl);
   const key = await web<{ secret: string }>("POST", "/v1/api-keys", {
     kind: "personal",

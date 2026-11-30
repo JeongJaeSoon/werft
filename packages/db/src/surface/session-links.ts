@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
-import type { SessionLinkRecord, SessionLinkStore } from "@werft-ai/platform";
+import {
+  messagePlaceRef,
+  type SessionLinkRecord,
+  type SessionLinkStore,
+} from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { lockSessionForControl, UUID } from "../control-shared.ts";
-import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { idempotencyKeys, receipts, sessionLinks, turns } from "../schema.ts";
+import { sessionLinks } from "../schema.ts";
+import {
+  lockChannelKind,
+  markCutTurnsTold,
+  narrowLinkedSession,
+  sessionMadeUnderKey,
+  stopJoiningSession,
+  turnOfOrigin,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { markCutTurnsTold, stopJoiningSession } from "./emergency-stop.ts";
-import { lockChannelKind } from "./index.ts";
-import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
 
 const t = sessionLinks;
 
@@ -161,64 +169,21 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         // A turn a stop cut before this thread held the session, the
         // channel on again or not, is never told here as a failure.
         await markCutTurnsTold(tx, sessionId.toLowerCase());
-        const narrowed = await tx.execute(sql`
-          INSERT INTO session_shares (session_id, owner_id, workspace_id, scope,
-            updated_by, updated_at, revision)
-          SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL,
-            ${DB_NOW}, 1
-          FROM ${t} l
-          JOIN surface_bindings b ON b.id = l.surface_binding_id
-          JOIN sessions s ON s.id = l.session_id
-          WHERE l.id = ${linkId}::uuid AND b.surface_kind = 'private_channel'
-            AND s.workspace_id IS NOT NULL
-          ON CONFLICT (session_id) DO UPDATE
-            SET scope = EXCLUDED.scope, updated_by = NULL,
-              updated_at = EXCLUDED.updated_at,
-              revision = session_shares.revision + 1
-            WHERE session_shares.scope NOT IN ('private', 'private_channel')
-          RETURNING session_id`);
-        if (rowsOf(narrowed).length > 0) {
-          await tx.execute(
-            sql`SELECT pg_notify('session_events', ${sessionId.toLowerCase()})`,
-          );
-        }
+        await narrowLinkedSession(tx, linkId, sessionId.toLowerCase());
       });
       return read(linkId);
     },
 
-    async openedSession(link) {
-      const [row] = await db
-        .select({ result: receipts.result })
-        .from(idempotencyKeys)
-        .innerJoin(receipts, eq(receipts.id, idempotencyKeys.receiptId))
-        .where(
-          and(
-            eq(idempotencyKeys.principal, link.workspaceId),
-            eq(idempotencyKeys.operation, CREATE_SESSION),
-            eq(idempotencyKeys.resource, SESSIONS_RESOURCE),
-            eq(idempotencyKeys.key, link.id),
-          ),
-        )
-        .limit(1);
-      const made = (row?.result as { session_id?: unknown } | null | undefined)
-        ?.session_id;
-      return typeof made === "string" ? made : null;
+    openedSession(link) {
+      // The session is made under the link's id as its idempotency key.
+      return sessionMadeUnderKey(db, {
+        principal: link.workspaceId,
+        key: link.id,
+      });
     },
 
-    async slackTurn(sessionId, message) {
-      const [row] = await db
-        .select({ sequence: turns.sequence, requesterId: turns.requesterId })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.sessionId, sessionId.toLowerCase()),
-            sql`${turns.slackMessage}->>'team_id' = ${message.teamId}`,
-            sql`${turns.slackMessage}->>'channel_id' = ${message.channelId}`,
-            sql`${turns.slackMessage}->>'ts' = ${message.ts}`,
-          ),
-        )
-        .limit(1);
-      return row ?? null;
+    slackTurn(sessionId, message) {
+      return turnOfOrigin(db, sessionId, messagePlaceRef(message));
     },
 
     async reopen(linkId, openedByTs) {

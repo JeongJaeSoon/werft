@@ -2,10 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  conversationTopicIdSchema,
-  type PlatformPrompt,
-} from "@werft-ai/contracts";
+import { conversationTopicIdSchema } from "@werft-ai/contracts";
 import {
   type AcceptSessionInput,
   type AppendMessageInput,
@@ -1034,6 +1031,121 @@ describe("an input given by its origin (94S-2631)", () => {
     ).toEqual(golden.handedAppend);
   });
 
+  test("a reply carrying a post beside its own, handed on by no conversation turn, keeps the sources the old form keeps: in either form, and with the forms taking turns in one session (94S-2747)", async () => {
+    const FOURTH = "1792800000.000400";
+    const FIFTH = "1792800000.000500";
+    // Each a reply in the thread and the post it takes together with it.
+    const replies = [
+      { own: SECOND, carried: THIRD },
+      { own: FOURTH, carried: FIFTH },
+    ];
+    const topicOf = (s: Stage, carried: string) => ({
+      ...bound(s),
+      carried: [
+        {
+          ts: carried,
+          requester: { kind: "slack_user" as const, id: "U0CONTEXT" },
+          inboundEventId: null,
+        },
+      ],
+    });
+    const sourcesOfReply = (carried: string) => ({
+      direct: [place(carried)],
+      inherited: [],
+    });
+    const writer = {
+      old: (s: Stage, sessionId: string, r: (typeof replies)[number]) =>
+        append(s, sessionId, {
+          idempotencyKey: `${TEAM}:${CHANNEL}:${r.own}`,
+          slackMessage: message(r.own),
+          slackInput: topicOf(s, r.carried),
+          carriedSources: sourcesOfReply(r.carried),
+        }),
+      origin: (s: Stage, sessionId: string, r: (typeof replies)[number]) =>
+        appendBy(s, sessionId, {
+          idempotencyKey: `${TEAM}:${CHANNEL}:${r.own}`,
+          origin: messageOrigin(message(r.own), {
+            topic: topicOf(s, r.carried),
+            sources: sourcesOfReply(r.carried),
+          }),
+        }),
+    };
+    const read = async (query: ReturnType<typeof sql>) =>
+      rowsOf<Record<string, unknown>>(await db.execute(query));
+    type Key = { ts: string; team_id: string; channel_id: string };
+    type Kept = { direct: Key[]; inherited: Key[] };
+    const kept: Record<string, unknown> = {};
+    for (const forms of [
+      ["old", "old"],
+      ["origin", "origin"],
+      ["old", "origin"],
+      ["origin", "old"],
+    ] as const) {
+      const s = await stage();
+      const sessionId = await created(s);
+      for (const [i, form] of forms.entries()) {
+        const reply = replies[i];
+        if (!reply) throw new Error("no reply");
+        expect((await writer[form](s, sessionId, reply)).outcome).toBe(
+          "accepted",
+        );
+      }
+      const inputs = await read(sql`
+        SELECT i.id::text AS id, i.slack_ts AS ts, i.requester_kind,
+          i.requester_id, t.sequence
+        FROM conversation_inputs i JOIN turns t ON t.id = i.turn_id
+        WHERE t.session_id = ${sessionId}::uuid ORDER BY i.seq`);
+      const tsOf = new Map(inputs.map((input) => [input.id, input.ts]));
+      // A key's input is the session's input of its message, or it is named.
+      const keys = (list: (Key & { input_id?: string })[]) =>
+        list.map(({ input_id, ...key }) => ({
+          ...key,
+          input: tsOf.get(input_id) === key.ts ? "its" : input_id,
+        }));
+      const turns = await read(sql`
+        SELECT sequence, sources FROM turns
+        WHERE session_id = ${sessionId}::uuid ORDER BY sequence`);
+      kept[forms.join(" then ")] = {
+        sources: turns.map(({ sequence, sources }) => ({
+          sequence,
+          direct: keys((sources as Kept).direct),
+          inherited: keys((sources as Kept).inherited),
+        })),
+        inputs: inputs.map(({ id: _id, requester_id, ...input }) => ({
+          ...input,
+          requester: requester_id === s.userId ? "member" : requester_id,
+        })),
+      };
+    }
+    const at = (...ts: string[]) =>
+      ts.map((t) => ({ ...place(t), input: "its" }));
+    const member = { requester_kind: "user", requester: "member" };
+    const context = { requester_kind: "slack_user", requester: "U0CONTEXT" };
+    // Each turn's direct sources are its own post and the one it carries;
+    // what it inherits is every earlier turn's.
+    expect(kept["old then old"]).toEqual({
+      sources: [
+        { sequence: 1, direct: at(FIRST), inherited: [] },
+        { sequence: 2, direct: at(SECOND, THIRD), inherited: at(FIRST) },
+        {
+          sequence: 3,
+          direct: at(FOURTH, FIFTH),
+          inherited: at(FIRST, SECOND, THIRD),
+        },
+      ],
+      inputs: [
+        { ts: FIRST, ...member, sequence: 1 },
+        { ts: SECOND, ...member, sequence: 2 },
+        { ts: THIRD, ...context, sequence: 2 },
+        { ts: FOURTH, ...member, sequence: 3 },
+        { ts: FIFTH, ...context, sequence: 3 },
+      ],
+    });
+    expect(kept["origin then origin"]).toEqual(kept["old then old"]);
+    expect(kept["old then origin"]).toEqual(kept["old then old"]);
+    expect(kept["origin then old"]).toEqual(kept["old then old"]);
+  });
+
   test("a reply, in either form, names its input in an outbox row that holds its message", async () => {
     for (const form of ["old", "origin"] as const) {
       const s = await stage();
@@ -1160,14 +1272,6 @@ describe("an input given by its origin (94S-2631)", () => {
   });
 });
 
-const PROMPT: PlatformPrompt = {
-  prompt_revision: 3,
-  agent_identity: { name: "notes", description: "Writes the notes" },
-  origin_surface: "slack_channel",
-  language: "ko",
-  repository: null,
-};
-
 // Every row of one such session, each column as main stored it before the
 // session contract moved to a neutral origin: what an earlier build leaves
 // for this one to go on from.
@@ -1220,21 +1324,6 @@ describe("a session with a platform prompt, made here or left by an earlier buil
     return rest;
   }
 
-  test("made here, the prompt is stored as given, and a reply leaves it so", async () => {
-    const s = await stage();
-    const sessionId = await created(s, {
-      idempotencyKey: LINK,
-      platformPrompt: PROMPT,
-    });
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.promptedCreate,
-    );
-    expect((await append(s, sessionId)).outcome).toBe("accepted");
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.promptedAppend,
-    );
-  });
-
   test("left by an earlier build, its rows read as the ones made here, and a reply writes what it writes here and leaves the session's row as it was", async () => {
     const s = await stage();
     const { sessionId } = await left(s);
@@ -1253,10 +1342,7 @@ describe("a session with a platform prompt, made here or left by an earlier buil
     const s = await stage();
     const { rows } = await left(s);
     const before = await written();
-    const again: unknown = await create(s, {
-      idempotencyKey: LINK,
-      platformPrompt: PROMPT,
-    });
+    const again: unknown = await create(s, { idempotencyKey: LINK });
     expect(again).toEqual({
       outcome: "replayed",
       response: rows.receipts?.[0]?.result,

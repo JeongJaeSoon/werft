@@ -157,9 +157,8 @@ describe("i18n", () => {
     }
   });
 
-  // No engine gets the agent's name or description any more (see
-  // apps/worker/src/legacy-platform-prompt.ts), and there is no setting that
-  // turns it back on.
+  // No engine gets the agent's name or description, and there is no setting
+  // that turns it back on.
   test("name and description hints say the model does not see them", () => {
     const platformGuidance = {
       ko: "플랫폼 안내",

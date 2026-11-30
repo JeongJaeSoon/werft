@@ -3,7 +3,7 @@ import { Socket } from "node:net";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { lookupEveryTime } from "@werft-ai/system";
 import { Client, Pool, type PoolClient, type PoolConfig } from "pg";
-import { parseIntoClientConfig } from "pg-connection-string";
+import { parse, parseIntoClientConfig } from "pg-connection-string";
 import {
   currentDeadline,
   type RequestDeadline,
@@ -368,6 +368,30 @@ export function enforcedConfig(
     idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_MS,
     application_name: parsed.application_name ?? `werft:${name}`,
   };
+}
+
+/**
+ * The host the driver connects to for `connectionString`, read as pg
+ * reads it: a `host` query parameter over the URL's own host, and a
+ * `connectionString` parameter parsed once more over both. Text that is
+ * no URL is read the same way, into whatever host the parser makes of it.
+ * Null when it names none (the driver's default is then the host) or names
+ * a socket directory.
+ */
+export function connectionHost(connectionString: string): string | null {
+  let host: unknown;
+  try {
+    const config = parseIntoClientConfig(connectionString);
+    host = config.connectionString
+      ? parse(config.connectionString).host
+      : config.host;
+  } catch {
+    return null;
+  }
+  if (typeof host !== "string" || host === "" || host.startsWith("/")) {
+    return null;
+  }
+  return host;
 }
 
 // pg-pool emits "error" for a pooled client whose socket failed: an idle

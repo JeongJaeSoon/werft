@@ -2,7 +2,6 @@ import { z } from "zod";
 import { conversationRolloutSchema } from "../agents/surfaces.ts";
 import {
   slackNoticeApprovalIdSchema,
-  slackNoticeLocaleSchema,
   slackNoticeVersionSchema,
 } from "../domain/slack-notice.ts";
 import { timestampSchema, userIdSchema } from "../shared/index.ts";
@@ -83,16 +82,6 @@ export const getSlackNoticeResponseSchema = z
   })
   .strict();
 
-/** Deprecated: the approve route answers 410 whatever it is sent. */
-export const approveSlackNoticeRequestSchema = z
-  .object({
-    /** The version the approver was shown; another current one is refused. */
-    notice_version: slackNoticeVersionSchema,
-    /** The language it was shown in, kept on the receipt. */
-    locale: slackNoticeLocaleSchema,
-  })
-  .strict();
-
 export const setConversationRolloutRequestSchema = z
   .object({
     /** `on` parses but is refused: it is not open yet. No approval is asked. */
@@ -103,9 +92,6 @@ export const setConversationRolloutRequestSchema = z
 export type SlackNoticeState = z.infer<typeof slackNoticeStateSchema>;
 export type GetSlackNoticeResponse = z.infer<
   typeof getSlackNoticeResponseSchema
->;
-export type ApproveSlackNoticeRequest = z.infer<
-  typeof approveSlackNoticeRequestSchema
 >;
 export type SetConversationRolloutRequest = z.infer<
   typeof setConversationRolloutRequestSchema

@@ -18,7 +18,7 @@ import {
 type Place = { workspaceId: string; agentId: string };
 
 const refused = (
-  code: "BAD_REQUEST" | "ENDPOINT_RETIRED" | "FORBIDDEN" | "NOT_FOUND",
+  code: "BAD_REQUEST" | "FORBIDDEN" | "NOT_FOUND",
   message: string,
   reasonCode?: string,
 ) =>
@@ -33,7 +33,7 @@ const refused = (
  * An agent's conversation switch on its Slack tab. Whoever reads the agent's
  * settings sees it; only workspace owners and admins change it. The Slack
  * notice approval that once came before it is retired: its fields answer as
- * if no notice were published, and its routes answer 410.
+ * if no notice were published, and its approve and revoke routes are gone.
  */
 export function createSlackNoticeService(deps: {
   authorization: AuthorizationPolicy;
@@ -115,28 +115,6 @@ export function createSlackNoticeService(deps: {
         );
       }
       return view(place, userId);
-    },
-
-    /**
-     * The approve and revoke routes: gone whatever is sent. They stay
-     * console-only, so an API key is refused as before.
-     */
-    retired(caller: Caller): never {
-      if (
-        caller.subject.surface.kind !== "web" ||
-        caller.subject.principal?.kind !== "user"
-      ) {
-        throw refused(
-          "FORBIDDEN",
-          "The Slack notice routes take a signed-in console session, not an API key",
-          "web_session_required",
-        );
-      }
-      throw refused(
-        "ENDPOINT_RETIRED",
-        "The Slack notice approval is retired; the conversation switch needs none",
-        "slack_notice_retired",
-      );
     },
   };
 }

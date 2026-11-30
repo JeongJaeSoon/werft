@@ -9,7 +9,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
-import { createPostgresSessionLinkStore } from "./sessions/session-links.ts";
+import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
 const TAG = "0313_session_link_history";

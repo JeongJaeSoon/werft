@@ -4541,7 +4541,9 @@ export const egressDenials = pgTable(
 // one. A row per process, replaced by that process alone and read for five
 // minutes after its last report; nothing a report says takes another row
 // away. Held off every upstream registered as on the internal network
-// (apps/control-host/src/api/installation-hosts.ts).
+// (apps/control-host/src/api/installation-hosts.ts). `stopped_at` is set
+// by a process on its way out: its addresses stay held off, and the row no
+// longer stands for whatever answers at them.
 export const installationComponentAddresses = pgTable(
   "installation_component_addresses",
   {
@@ -4551,6 +4553,7 @@ export const installationComponentAddresses = pgTable(
     reportedAt: timestamp("reported_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -6397,7 +6400,7 @@ export const conversationInputs = pgTable(
     bodyEditedAt: timestamp("body_edited_at", { withTimezone: true }),
     /**
      * A web input's turn row, which holds its text. Written with the input
-     * from 0345; the start pass gives older ones theirs.
+     * from 0345; an older one may have none.
      */
     conversationTurnId: uuid(
       "conversation_turn_id",

@@ -21,8 +21,9 @@ import type { SessionService } from "../sessions/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkStore,
-} from "../sessions/ports/session-link-store.ts";
-import type { StoredSourceSet } from "./source-sets.ts";
+} from "../surface/ports/session-link-store.ts";
+import { messageOrigin } from "./message-origin.ts";
+import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 
 /**
  * A spawn_task decision's goal, end and repository, as the turn records them:
@@ -238,7 +239,19 @@ export async function spawnConversationTask(
   ) {
     return told("failed", "taskFailed", "turn_unbound");
   }
-  // A set cut short names too little for the task to be stopped by.
+  // One kept in no shape a stored set's readers read names nothing sure,
+  // and one cut short too little, for the task to be stopped by.
+  if (task.sources != null && !isStoredSourceSet(task.sources)) {
+    // An earlier build may have reserved the thread for it, then stopped.
+    const reserved = await deps.links.find(
+      thread.installationId,
+      `${thread.channelId}:${thread.threadTs}`,
+    );
+    if (reserved?.openedByTs === thread.messageTs) {
+      await deps.store.dropUnopenedLink(reserved);
+    }
+    return told("failed", "taskFailed", "sources_unreadable");
+  }
   if (task.sources?.overflow === true) {
     return told("failed", "taskFailed", "sources_overflow");
   }
@@ -329,15 +342,20 @@ export async function spawnConversationTask(
       },
       ...(task.shareScope === null ? {} : { shareScope: task.shareScope }),
       parentConversationId: task.conversationId,
-      slackMessage: {
-        team_id: thread.teamId,
-        channel_id: thread.channelId,
-        ts: thread.messageTs,
-        thread_ts:
-          thread.threadTs === thread.messageTs ? null : thread.threadTs,
-        permalink: null,
-      },
-      slackInput: { topicId: task.topicId, engagement: "mention" },
+      origin: messageOrigin(
+        {
+          team_id: thread.teamId,
+          channel_id: thread.channelId,
+          ts: thread.messageTs,
+          thread_ts:
+            thread.threadTs === thread.messageTs ? null : thread.threadTs,
+          permalink: null,
+        },
+        {
+          topic: { topicId: task.topicId, engagement: "mention" },
+          sources: task.sources,
+        },
+      ),
       task: {
         requestText,
         interpretation: {
@@ -346,7 +364,6 @@ export async function spawnConversationTask(
           limits: { ...TASK_LIMITS_DEFAULT },
         },
         closing: TASK_CLOSING_DEFAULT,
-        sources: task.sources,
         openLimits: {
           conversation: TASK_OPEN_LIMIT_PER_CONVERSATION,
           agent: TASK_OPEN_LIMIT_PER_AGENT,

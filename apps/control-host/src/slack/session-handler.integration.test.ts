@@ -4425,9 +4425,18 @@ describe.each(ENGINES)(
     };
     const spawnDecided = async (
       draft: { goal?: string; done_when?: string; repository?: string } = {},
+      read: readonly string[] = [],
     ) => {
       slack.messages.length = 0;
       const turn = await leased();
+      if (read.length > 0) {
+        await createPostgresConversationReadToolStore(db).addDirectSources(
+          turn.turn_id,
+          read.map((ts) =>
+            placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
+          ),
+        );
+      }
       const decision: ConversationDecision = {
         tool: "spawn_task",
         ...DRAFT,
@@ -4699,6 +4708,107 @@ describe.each(ENGINES)(
       expect(threadPosts().map((post) => post.text)).toEqual([
         `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
       ]);
+    });
+
+    // An earlier build's parser let in a ts in no form Slack gives.
+    const READ_POST = { team_id: TEAM, channel_id: CHANNEL, ts: "100.000150" };
+    const keptUnread = async (
+      fixture: Fixture,
+      turnId: ConversationTurnId,
+      sources: unknown,
+      deleted: boolean,
+    ) => {
+      await db
+        .update(schema.conversationTurns)
+        .set({ sources: sources as never })
+        .where(eq(schema.conversationTurns.id, turnId));
+      if (deleted) {
+        await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: fixture.workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: READ_POST.ts,
+          at: new Date(),
+        });
+      }
+    };
+
+    test.each([
+      [
+        "partly in no shape a reader reads",
+        { direct: [READ_POST, { ...READ_POST, ts: "100" }], inherited: [] },
+        false,
+      ],
+      [
+        "in no shape a reader reads at all",
+        { direct: READ_POST.ts, inherited: [] },
+        false,
+      ],
+      [
+        "partly in no shape a reader reads, its readable post since deleted",
+        { direct: [READ_POST, { ...READ_POST, ts: "100" }], inherited: [] },
+        true,
+      ],
+    ] as const)(
+      "what the turn read, kept %s, opens no task: it fails out loud once",
+      async (_, sources, deleted) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        const turn = await spawnDecided();
+        await keptUnread(fixture, turn.turn_id, sources, deleted);
+        await endings();
+        expect(await sessionsOf(fixture)).toEqual([]);
+        expect(await links()).toEqual([]);
+        expect(await taskOfTurn(turn.turn_id)).toMatchObject({
+          effect: "failed",
+          nonce: null,
+        });
+        await sendOutbox();
+        const failed = [
+          `${SLACK_NOTICE_MESSAGES.en.taskFailed}\n\nAI agent · Werft`,
+        ];
+        expect(threadPosts().map((post) => post.text)).toEqual(failed);
+        expect(await endings()).toMatchObject({ spawned: 0 });
+        await sendOutbox();
+        expect(threadPosts().map((post) => post.text)).toEqual(failed);
+        expect(await sessionsOf(fixture)).toEqual([]);
+      },
+    );
+
+    test("a thread an earlier build reserved for the task, then stopped, is let go when what the turn read is kept in no shape a reader reads", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      await keptUnread(fixture, turn.turn_id, { direct: READ_POST.ts }, false);
+      const [installation] = await db.select().from(slackInstallations);
+      const [binding] = await db
+        .select()
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.surfaceKind, "public_channel"));
+      if (installation === undefined || binding === undefined) {
+        throw new Error("no channel binding");
+      }
+      await createPostgresSessionLinkStore(db).reserve({
+        workspaceId: fixture.workspaceId,
+        installationId: installation.id,
+        surfaceBindingId: binding.id,
+        surfaceRef: `${CHANNEL}:100.000100`,
+        channelId: CHANNEL,
+        threadId: "100.000100",
+        openedByTs: "100.000100",
+        agentId: fixture.agentId,
+        releaseId: fixture.releaseId,
+        createdBy: fixture.ownerId,
+      });
+      expect(await links()).toHaveLength(1);
+      await endings();
+      expect(await links()).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(await taskOfTurn(turn.turn_id)).toMatchObject({
+        effect: "failed",
+      });
     });
 
     test("a session made before a crash is the task on the next run, past the deadline and the right too", async () => {
@@ -5521,6 +5631,48 @@ describe.each(ENGINES)(
       ]);
     });
 
+    test.each([
+      [
+        "partly in no shape a reader reads",
+        { direct: [READ_POST, { ...READ_POST, ts: "100" }], inherited: [] },
+        false,
+      ],
+      [
+        "in no shape a reader reads at all",
+        { direct: READ_POST.ts, inherited: [] },
+        false,
+      ],
+      [
+        "partly in no shape a reader reads, its readable post since deleted",
+        { direct: [READ_POST, { ...READ_POST, ts: "100" }], inherited: [] },
+        true,
+      ],
+    ] as const)(
+      "what the turn read, kept %s, is handed to no task: it fails out loud once",
+      async (_, sources, deleted) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const task = await openTask(fixture, "100.000100");
+        await followUp(fixture, "100.000200");
+        const turn = await routeDecided(task);
+        await keptUnread(fixture, turn.turn_id, sources, deleted);
+        expect(await endings()).toMatchObject({ routed: 0 });
+        expect(await taskTurns(task)).toHaveLength(1);
+        expect(await taskOfTurn(turn.turn_id)).toMatchObject({
+          effect: "failed",
+          nonce: null,
+        });
+        await sendOutbox();
+        const failed = [
+          `${SLACK_NOTICE_MESSAGES.en.routeFailed}\n\nAI agent · Werft`,
+        ];
+        expect(postsIn("100.000200").map((post) => post.text)).toEqual(failed);
+        expect(await endings()).toMatchObject({ routed: 0 });
+        await sendOutbox();
+        expect(postsIn("100.000200").map((post) => post.text)).toEqual(failed);
+        expect(await taskTurns(task)).toHaveLength(1);
+      },
+    );
+
     // v1-b/DM3: from a DM, the person's standalone session is an open task.
     const standaloneOf = async (
       fixture: Fixture,
@@ -6169,6 +6321,23 @@ describe.each(ENGINES)(
       );
       await drain(handler().handle);
       expect(await taskTurns(task)).toHaveLength(2);
+    });
+
+    test("a task's first turn carries what the turn that opened it read, beside its own message", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      // The turn read another post of the channel with a tool.
+      await spawnDecided({}, ["100.000150"]);
+      expect(await endings()).toMatchObject({ spawned: 1 });
+      const link = (await links()).find((row) => row.threadId === "100.000100");
+      if (!link?.sessionId) throw new Error("no task");
+      const first = (await taskTurns(link.sessionId))[0]?.sources;
+      expect(
+        [...(first?.direct ?? []), ...(first?.inherited ?? [])]
+          .map((key) => key.ts)
+          .sort(),
+      ).toEqual(["100.000100", "100.000150"]);
     });
 
     // v1-b/E2: the 👀 on the message that called a turn that took it on.

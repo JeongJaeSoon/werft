@@ -18,7 +18,8 @@ import {
   RETRYABLE_SESSION_CODES,
   reasonCodeOf,
 } from "./conversation-tasks.ts";
-import type { StoredSourceSet } from "./source-sets.ts";
+import { messageOrigin } from "./message-origin.ts";
+import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 
 /** A mention turn whose route_to_task decision has had no effect yet. */
 export type PendingConversationRoute = {
@@ -239,7 +240,11 @@ export async function routeConversationTurn(
   if (subject === null || thread.slackAppId === null) {
     return told("failed", "routeFailed", "turn_unbound");
   }
-  // A set cut short names too little for the input to be stopped by.
+  // One kept in no shape a stored set's readers read names nothing sure,
+  // and one cut short too little, for the input to be stopped by.
+  if (route.sources != null && !isStoredSourceSet(route.sources)) {
+    return told("failed", "routeFailed", "sources_unreadable");
+  }
   if (route.sources?.overflow === true) {
     return told("failed", "routeFailed", "sources_overflow");
   }
@@ -301,16 +306,20 @@ export async function routeConversationTurn(
         conversationTurnId: turnId,
         // Behind the task's running turn, if it has one.
         body: { message: requestText, mode: "enqueue" },
-        slackMessage: {
-          team_id: thread.teamId,
-          channel_id: thread.channelId,
-          ts: thread.messageTs,
-          thread_ts:
-            thread.threadTs === thread.messageTs ? null : thread.threadTs,
-          permalink: null,
-        },
-        slackInput: { topicId: route.topicId, engagement: "mention" },
-        carriedSources: route.sources,
+        origin: messageOrigin(
+          {
+            team_id: thread.teamId,
+            channel_id: thread.channelId,
+            ts: thread.messageTs,
+            thread_ts:
+              thread.threadTs === thread.messageTs ? null : thread.threadTs,
+            permalink: null,
+          },
+          {
+            topic: { topicId: route.topicId, engagement: "mention" },
+            sources: route.sources,
+          },
+        ),
       },
     );
   } catch (error) {

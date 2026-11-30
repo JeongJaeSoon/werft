@@ -3,8 +3,10 @@ import { interfaceAddresses, startAddressReports } from "./address-report.ts";
 import type { ProxyLogger } from "./logger.ts";
 
 const cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
+// Newest first, and waited for: a reporter's last word goes to its own
+// authorizer before that closes, never to the next test's on the same port.
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 type Heard = { authorization: string | null; path: string; body: unknown };
@@ -116,31 +118,51 @@ describe("startAddressReports", () => {
     await until(() => heard.length === 2);
   });
 
-  test("a report the authorizer does not take is told once and tried again after the pause", async () => {
+  test("a report the authorizer does not take is told once and tried again: soon while none has landed, after the pause once one has", async () => {
     // An API from before reports answers 404; one whose database is away 503.
-    const { heard, url } = authorizer([404, 503]);
+    const { heard, url } = authorizer([404, 503, 503, 503, 204, 503, 204]);
     const { lines, logger } = logging();
     let clock = 0;
+    let reads = 0;
     const reports = startAddressReports({
       authorizerUrl: url,
       token: "fixture",
       logger,
-      interfaces: () => ["172.30.0.6"],
+      interfaces: () => {
+        reads += 1;
+        return ["172.30.0.6"];
+      },
       watchMs: 5,
       retryMs: 5_000,
       now: () => clock,
     });
     cleanups.push(reports.stop);
-    await until(() => heard.length === 1);
-    await Bun.sleep(40);
-    // Not hammered: nothing is sent inside the pause.
-    expect(heard).toHaveLength(1);
-    clock = 5_000;
-    await until(() => heard.length === 2);
-    clock = 10_000;
-    await until(() => heard.length === 3);
-    await until(() => lines.length === 2);
+    // Sent at `at` and not a moment before, as the n-th report. The clock
+    // moves on only once that one has settled: a look reads the interfaces
+    // again only when no report is on its way.
+    const sentAt = async (at: number, n: number) => {
+      clock = at - 1;
+      await Bun.sleep(40);
+      expect(heard).toHaveLength(n - 1);
+      clock = at;
+      await until(() => heard.length === n);
+      const before = reads;
+      await until(() => reads > before);
+    };
+    await until(() => heard.length === 1 && reads > 1);
+    // None landed: the API may be starting, and holds everything private
+    // closed until one does. Soon, then a second apart, never hammered.
+    await sentAt(250, 2);
+    await sentAt(750, 3);
+    await sentAt(1_750, 4);
+    await sentAt(2_750, 5);
+    // Landed; the repeat fails, and the row it wrote stands meanwhile.
+    await sentAt(12_750, 6);
+    await sentAt(17_750, 7);
+    await until(() => lines.length === 4);
     expect(lines).toEqual([
+      "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
+      "Own addresses reported",
       "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
       "Own addresses reported",
     ]);
@@ -156,6 +178,8 @@ describe("startAddressReports", () => {
       interfaces: () => addresses,
       watchMs: 5,
       retryMs: 60_000,
+      // Never due: only the change sends it.
+      now: () => 0,
     });
     cleanups.push(reports.stop);
     await until(() => heard.length === 1);
@@ -330,6 +354,133 @@ describe("startAddressReports", () => {
     await Bun.sleep(40);
     broken = false;
     await until(() => heard.length === 2);
+  });
+
+  test("stopping says so once, under the same instance id, and nothing is sent after it", async () => {
+    const { heard, url } = authorizer();
+    const addresses = ["172.30.0.6"];
+    let clock = 0;
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "t".repeat(40),
+      logger: logging().logger,
+      interfaces: () => addresses,
+      watchMs: 60_000,
+      repeatMs: 10,
+      now: () => clock,
+    });
+    await until(() => heard.length === 1);
+    addresses.push("10.244.46.3");
+    await Promise.all([reports.stop(), reports.stop()]);
+    const instance = (heard[0]?.body as { instance: string }).instance;
+    expect(heard.map((one) => one.body)).toEqual([
+      { instance, addresses: ["172.30.0.6"] },
+      // The word marks the row the reports wrote; the interfaces are not
+      // read for it.
+      { instance, addresses: ["172.30.0.6"], stopped: true },
+    ]);
+    expect(heard[1]?.path).toBe("/component-addresses");
+    clock = 60_000;
+    addresses.push("10.244.46.4");
+    await Bun.sleep(40);
+    await reports.stop();
+    expect(heard).toHaveLength(2);
+  });
+
+  test("while the API has taken no report a stop says nothing: there is no row to mark", async () => {
+    const { heard, url } = authorizer([503]);
+    const { lines, logger } = logging();
+    const reports = startAddressReports({
+      authorizerUrl: url,
+      token: "t".repeat(40),
+      logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 60_000,
+    });
+    await until(() => heard.length === 1 && lines.length === 1);
+    await reports.stop();
+    expect(heard).toHaveLength(1);
+    // The one line is of the report that failed, not of a stop unsaid.
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("Own addresses not reported");
+  });
+
+  test("a report on its way lands before the one that says stopped", async () => {
+    const landed: unknown[] = [];
+    let release: () => void = () => undefined;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { stopped?: true };
+        if (body.stopped !== true) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        landed.push(body.stopped);
+        return new Response(null, { status: 204 });
+      },
+    });
+    cleanups.push(() => server.stop(true));
+    const reports = startAddressReports({
+      authorizerUrl: `http://127.0.0.1:${server.port}`,
+      token: "t".repeat(40),
+      logger: logging().logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 60_000,
+    });
+    await Bun.sleep(30);
+    const stopping = reports.stop();
+    await Bun.sleep(40);
+    expect(landed).toEqual([]);
+    release();
+    await stopping;
+    expect(landed).toEqual([undefined, true]);
+  });
+
+  test("a stop the authorizer does not take, or does not answer in time, still ends, and the log says it was not said", async () => {
+    // An API from before the word answers 400 to a field it does not know.
+    const { heard, url } = authorizer([204, 400]);
+    const { lines, logger } = logging();
+    const refused = startAddressReports({
+      authorizerUrl: url,
+      token: "t".repeat(40),
+      logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 60_000,
+    });
+    await until(() => heard.length === 1);
+    await refused.stop();
+    expect(heard).toHaveLength(2);
+    // Its own line: not the one for addresses the API cannot tell.
+    const unsaid =
+      "Stop not reported; for up to 45 seconds this proxy's last report stands for whatever answers at its addresses";
+    expect(lines).toEqual([unsaid]);
+
+    const silentServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { stopped?: true };
+        if (body.stopped === true) await Bun.sleep(5_000);
+        return new Response(null, { status: 204 });
+      },
+    });
+    cleanups.push(() => silentServer.stop(true));
+    const held = startAddressReports({
+      authorizerUrl: `http://127.0.0.1:${silentServer.port}`,
+      token: "t".repeat(40),
+      logger,
+      interfaces: () => ["172.30.0.6"],
+      watchMs: 60_000,
+      stopTimeoutMs: 50,
+    });
+    await Bun.sleep(30);
+    const before = Date.now();
+    await held.stop();
+    expect(Date.now() - before).toBeLessThan(2_000);
+    expect(lines).toEqual([unsaid, unsaid]);
   });
 
   test("the host's interfaces hold loopback", () => {

@@ -121,6 +121,100 @@ An SDK upgrade release changes the runtime version the image ships. A release pi
 
 Steps for particular releases that the changelog points to. Follow only the sections for releases between the deployed version and the target.
 
+<a id="시작-때-정리를-지운-릴리스" />
+### Release that removes the start passes
+
+Up to `v0.6.2`, the api cleaned four kinds of rows an earlier release left every time it started. The api of this release has no such passes, so check that they are done before upgrading.
+
+1. From a release before `v0.6.0`, first upgrade to a release from `v0.6.0` through `v0.6.2`.
+2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write such rows after the passes are done.
+3. Restart the api once, then check that the four counts below are all 0. If one is not, read the warnings in the log and restart the api again. Failed rows are looked at again on the next start. The api skips a model notice row being sent (`sending`): once the slack role marks it `uncertain` after its lease (log `Slack send outlived its lease; marked uncertain`), restart the api and it is deleted.
+4. When all four are 0, upgrade to this release. If only drafts the pass could not read are left in `catalog_drafts`, you may upgrade as is.
+
+```sql
+SELECT
+  (SELECT count(*) FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+    WHERE card_names_catalog_mcp(v.card)) AS catalog_drafts,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IS NULL AND admission_state <> 'closed') AS agentless_sessions,
+  (SELECT count(*) FROM conversation_inputs
+    WHERE client_message_id IS NOT NULL AND conversation_turn_id IS NULL) AS web_inputs_without_turn,
+  (SELECT count(*) FROM slack_outbox
+    WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
+```
+
+- `catalog_drafts`: agent drafts naming a catalog MCP server (moved from `v0.4.0`, log `Drafts naming a retired catalog MCP server reconciled`). A draft whose card the pass could not read (`unreadable` in the log) is not moved. Saving in the console does not remove the server. After upgrading, use the API procedure under "If you have already upgraded without the passes" below; if that cannot read it either, the draft keeps naming the catalog server.
+- `agentless_sessions`: open sessions without an agent release (closed from `v0.4.0`, log `Sessions without an agent release closed`).
+- `web_inputs_without_turn`: web inputs taken before migration `0345` (given turn rows from `v0.5.0`, log `Web inputs given their turn rows`).
+- `model_notices_to_people`: model notices an earlier release wrote to a person (cleaned from `v0.6.0`, log `Model notices taken off people's direct messages`).
+
+This release starts even with rows left, but nothing cleans them any more. A draft keeps naming the catalog server, a session without a release stays open, a model notice to a person not yet sent (`pending`) stays unsent, and a web input without a turn row is read from its own copy of the text.
+
+**If you have already upgraded without the passes.** No data is lost by upgrading without them. Two cleanups are open to you. Do not go back to `v0.6.2` to start the api or any other role. First find the targets with the SQL below. Both queries only read, and use the same conditions as `agentless_sessions` and `catalog_drafts` above.
+
+```sql
+SELECT id, owner_id, admission_state FROM sessions
+  WHERE agent_release_id IS NULL AND admission_state <> 'closed' ORDER BY id;
+
+SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
+  FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+  WHERE card_names_catalog_mcp(v.card) ORDER BY a.id;
+```
+
+**Open sessions without a release.** Run the command below for each `id` of the first query. `<api-container>` is the running api container. Closing cancels waiting turns and requests (their input receipts fail with `SESSION_CLOSED`), the workspace is reclaimed, and the progress message of a linked Slack thread can change to the ended state. Take out any file you need first. An accepted close records `operator_cli` as `actor.by` of the `status` event. If the output says `closed`, the session is closed even with `receipt_status=accepted`; only the end of a remaining execution is still being confirmed. If it says `closing`, the close is still in progress: look at the first query again a little later. If it stays `closing`, follow the `CLOSE_BLOCKED` guidance of [session recovery](/run-server/self-hosting/recover-sessions). For a session the first query still returns after that, follow session recovery if it is `recovery_required`, and run the command again if it is in any other state than `closing`. If the command answers that it cannot close the session, follow that line.
+
+```bash
+docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
+```
+
+**Drafts naming a catalog server.** While one is left, saving a card on from that draft in the console, or saving only a connection, is refused with 422 `UNSUPPORTED_CAPABILITY`. A console save sends the server along, so fix it through the API. Only an owner or admin of the workspace, or an admin of that agent, can send the PATCH, and the account must be able to sign in with a password; the block takes the password as one line. The block below reads the draft card, sets only `capabilities.mcp` to `null`, and saves it with `activate: false`. The released versions in use do not change. Unlike the start passes, it leaves that server's `tool_policy` entries and credential name on the card. Use it only for a row the second query has just returned, and let nobody else save that agent meanwhile. If the current draft is not `VERSION_ID`, it stops without saving. It needs bash, `curl` 7.76 or later and `jq`. Set `BASE` to the address you open the console at. Use `http` only for `localhost` on the installation host, and an `https` address otherwise. For an installation whose console you open through an SSH tunnel, run the block on the installation host and set `BASE` to `http://localhost:<host port of the api>`. `AGENT_ID` and `VERSION_ID` are the values of the second query. The password is typed at a prompt, and the session cookie is kept in a temporary file only you can read, removed at the end.
+
+```bash
+(
+  set -euo pipefail
+  set +x
+  umask 077
+  BASE='http://localhost:3000'
+  BASE="${BASE%/}"
+  export no_proxy="${no_proxy:-${NO_PROXY:-}}"
+  [ "$no_proxy" = '*' ] || export no_proxy="localhost,$no_proxy"
+  export NO_PROXY="$no_proxy"
+  AGENT_ID='<agent_id>'
+  VERSION_ID='<version_id>'
+  JAR="$(mktemp)"
+  api() { curl -q -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  fail() { printf '%s\n' "$1" >&2; exit 1; }
+  trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
+  IFS= read -r -p 'email: ' EMAIL
+  IFS= read -r -s -p 'password: ' PASSWORD
+  echo
+  OUT="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" jq -n '{email: env.EMAIL, password: env.PASSWORD}' \
+    | api --data-binary @- "$BASE/v1/auth/login")" || fail "$OUT"
+  OUT="$(api "$BASE/v1/agents/$AGENT_ID")" || fail "$OUT"
+  BODY="$(printf '%s' "$OUT" \
+    | jq -c --arg v "$VERSION_ID" 'select(.draft.version_id == $v) | .versions[] | select(.id == $v) | {card: (.card | .capabilities.mcp = null), activate: false}')"
+  [ -n "$BODY" ] || fail "the draft is no longer $VERSION_ID: run the SQL again"
+  OUT="$(printf '%s' "$BODY" | api -X PATCH --data-binary @- "$BASE/v1/agents/$AGENT_ID")" || fail "$OUT"
+  RELEASE="$(printf '%s' "$OUT" | jq -c '.release // empty')"
+  [ -n "$RELEASE" ] || fail "the save is not confirmed, run the SQL again: $OUT"
+  printf '%s\n' "$RELEASE"
+)
+```
+
+Even when the printed `status` is `failed`, the fixed card and the draft are saved. On `unchanged`, the fixed card runs the same as the current release, so the draft is cleared and the fixed card version stays. When the command fails, check the current draft with the second query before going on. A failure after the PATCH was sent may still have saved.
+
+- 401: at sign-in, the email or password is wrong, or that account cannot sign in with a password (password sign-in restricted, disabled account, no membership). On a request after sign-in, the session is not valid, so run it again.
+- 404 on the GET, 403 `FORBIDDEN` on the PATCH: the person signed in has no right to it. Sign in again as an owner or admin. A 403 whose `message` starts with `Refused:` is a refusal of the CSRF check, not of the right: check that `BASE` is the console address. A 404 also comes from a wrong `AGENT_ID`, a deleted agent or an agent of another workspace. Leave the draft of a deleted agent as it is, since nothing saves it again.
+- 422: read the `message` of the response. If it starts with `card.capabilities.mcp`, the body sent still held the server, so check the line that sets `capabilities.mcp` to `null`. Otherwise this procedure may not be able to fix the draft. Leave a draft the query still returns.
+- If the GET fails with any other error (as it does when any card version cannot be read), the draft stays.
+
+**The two to leave.**
+
+- Web inputs without a turn row (`web_inputs_without_turn`): their text and retry comparison are read from the input row's own copy.
+- Model notices to people (`model_notices_to_people`): the api and slack roles do not newly send these rows to a person. A `pending` one stays unsent. A `sending` one an earlier release was sending may already have reached Slack; after its lease it becomes `uncertain` and is not sent again. The rest are past records. Unlike the start passes, nothing moves an unsent notice to the session thread, so it does not arrive in the Slack thread. A notice that belongs to a session is also kept in the web history of that session.
+
+**Check.** Count the four numbers above again. The two you can clean (`agentless_sessions`, `catalog_drafts`) become 0, and the other two (`web_inputs_without_turn`, `model_notices_to_people`) do no harm if left. A session still closing or one whose close was refused stays in `agentless_sessions`; the draft of a deleted agent and a draft this procedure could not fix stay in `catalog_drafts`.
+
 <a id="프로필-제거의-롤백-하한" />
 ### Rollback floor of the profile removal
 
@@ -342,7 +436,7 @@ Migration `0345_conversation_turns` adds the conversation turn table `conversati
 Migration `0351_conversation_turn_limits` adds two columns to `conversation_turns`: the limit a turn reached when it ended on one (`limit_reached`) and who held the turn to it (`limit_reached_by`). They are empty columns with no default, so no row is rewritten, and their check is added `NOT VALID` and validated on its own. The upgrade needs nothing from you.
 
 - A web input's text is now read from that input's conversation turn row (origin `web_input`, state `received`). The input row points at it and keeps the text's SHA-256, which a retry with the same message key is compared on. The input row also keeps the text, so an earlier image in the support window can read it; a later release removes it.
-- Web inputs taken by an earlier release (including an earlier image still running during the rollout) are given their turn rows one by one by a pass that runs whenever the api starts. How many is in the log `Web inputs given their turn rows`. An input that could not be given one is logged as a warning with its input id and tried again at the next start. With nothing to do, it writes nothing.
+- Web inputs taken by an earlier release (including an earlier image still running during the rollout) are given their turn rows one by one by a pass that runs whenever the api starts. How many is in the log `Web inputs given their turn rows`. An input that could not be given one is logged as a warning with its input id and tried again at the next start. With nothing to do, it writes nothing. This pass runs only up to v0.6.2 ([Release that removes the start passes](#시작-때-정리를-지운-릴리스)).
 - The [admin delete](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제) also removes the conversation's turn records and adds the count `turns` to its output and receipt. A web input's turn row is not removed.
 - You can roll back to an earlier image in the support window. That image reads the text in the input row and reads neither the new columns nor the conversation turn table. Web inputs it takes get their turn rows at a start after you upgrade again.
 
@@ -576,7 +670,7 @@ GROUP BY 1, 2;
 
 A model notice (`model_notice`: the session's model left the allowed list, the session's model moved, a `runtime_retired` stop, a worker image replacement) no longer goes to a person as a DM. If the session has a Slack thread, it is posted there once; without one, it shows only in the session's history in the web console. It does not go to a muted thread, a thread whose reports are off, or a closed thread. The agent-level notices of an automatic model move (moved, could not move) do not go to Slack. No migration, nothing to do.
 
-- At every start the api clears the model notice rows an earlier release wrote to a person. A row not yet sent moves to the session's thread if it has one (one row per notice); the rest (sent rows, failed rows, rows with no thread) are deleted. The counts go to the log `Model notices taken off people's direct messages` (`moved`, `deleted` by status). A row being sent is looked at again on the next start.
+- At every start the api clears the model notice rows an earlier release wrote to a person. A row not yet sent moves to the session's thread if it has one (one row per notice); the rest (sent rows, failed rows, rows with no thread) are deleted. The counts go to the log `Model notices taken off people's direct messages` (`moved`, `deleted` by status). A row being sent is looked at again on the next start. This pass runs only up to v0.6.2 ([Release that removes the start passes](#시작-때-정리를-지운-릴리스)).
 - The sender never posts a row whose channel is a Slack user id, a model notice included. Of the rows an earlier image writes while it runs beside this one, a session's row waits for the next start's cleanup, and a row with no session ends `failed` with the `error_code` `user_channel`.
 - The CHECK `slack_outbox_channel_check` still lets a model notice in, so rolling back to the earlier image does not block that image's model notice writes. A later release removes this exception.
 - While you roll back, or while both images run, the earlier image does not post a model notice this release wrote to the thread of a private channel's session: it closes it `failed` with the `error_code` `reader_outside_channel`. Nothing goes to the wrong place, and the session's history on the web keeps the same notice.

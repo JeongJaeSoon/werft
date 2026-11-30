@@ -11,7 +11,11 @@ const TOKEN = "fixture";
 const logger = createLogger({ sinks: [] });
 
 function handling(record?: () => Promise<boolean>) {
-  const recorded: { instanceId: string; addresses: readonly string[] }[] = [];
+  const recorded: {
+    instanceId: string;
+    addresses: readonly string[];
+    stopped?: true;
+  }[] = [];
   const handler = createComponentAddressHandler({
     record:
       record ??
@@ -58,6 +62,22 @@ describe("the egress proxy's address reports", () => {
         addresses: ["172.30.0.6", "10.244.46.3", "fd24:2469::3", "127.0.0.1"],
       },
     ]);
+  });
+
+  test("a proxy's last report is recorded as stopped; one that says it is not stopped is no report", async () => {
+    const { recorded, send } = handling();
+    const instance = randomUUID();
+    const addresses = ["172.30.0.6", "10.244.46.3"];
+    expect((await send({ instance, addresses, stopped: true })).status).toBe(
+      204,
+    );
+    expect(recorded).toEqual([
+      { instanceId: instance, addresses, stopped: true },
+    ]);
+    for (const stopped of [false, "true", 1, null]) {
+      expect((await send({ instance, addresses, stopped })).status).toBe(400);
+    }
+    expect(recorded).toHaveLength(1);
   });
 
   test("without the proxy's bearer nothing is recorded", async () => {
@@ -110,6 +130,36 @@ describe("the egress proxy's address reports", () => {
         }).send(report)
       ).status,
     ).toBe(503);
+  });
+
+  test("a stop that found no row of the proxy's is a conflict, told as that and not as another component's id", async () => {
+    const sink = new MemoryLogSink();
+    const handler = createComponentAddressHandler({
+      record: async () => false,
+      logger: createLogger({ sinks: [sink] }),
+      token: TOKEN,
+    });
+    const send = (body: unknown) =>
+      handler(
+        new Request(`http://api:3100${COMPONENT_ADDRESSES_PATH}`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${TOKEN}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const report = { instance: randomUUID(), addresses: ["172.30.0.6"] };
+    expect((await send({ ...report, stopped: true })).status).toBe(409);
+    expect((await send(report)).status).toBe(409);
+    expect(sink.records).toHaveLength(2);
+    expect(JSON.stringify(sink.records[0])).toContain(
+      "Component stop for an instance id with no row of the proxy's",
+    );
+    expect(JSON.stringify(sink.records[1])).toContain(
+      "Component address report under another component's instance id",
+    );
   });
 
   test("the instance id comes back in no answer and goes into no log line", async () => {

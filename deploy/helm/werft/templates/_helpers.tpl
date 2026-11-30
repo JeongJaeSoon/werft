@@ -538,13 +538,13 @@ is what no range holds.
 {{- join "," (compact (append $own (.Values.config.egress.privateDenyHosts | default ""))) -}}
 {{- end -}}
 {{- /* Every Service this chart renders, by name: the API holds an upstream registered as private off each and what it resolves to, whatever config.egress.privateDenyHosts says. The scheduler, reconciler, Slack and conversation runtime have no Service and serve nothing (networkPolicies.yaml holds their Pods' ingress). render-check.ts compares the list with the rendered Services. */}}
-{{- /* Fails when a value names INSTALLATION_COMPONENT_HOSTS or INSTALLATION_REPORTING_HOSTS: the chart's own lists are the floor, and no value may shorten them. */}}
+{{- /* Fails when a value names INSTALLATION_COMPONENT_HOSTS, INSTALLATION_REPORTING_HOSTS or INSTALLATION_PROXY_ADDRESSES_URL: the chart's own lists are the floor, and no value may shorten them or point the API's question elsewhere. */}}
 {{- define "ap.componentHostsReserved" -}}
 {{- $names := keys .Values.config.limits -}}
 {{- range $key := list "api" "scheduler" "reconciler" "slack" "egressProxy" "metrics" -}}
 {{- $names = concat $names (keys (index $.Values $key).extraEnv) -}}
 {{- end -}}
-{{- range $reserved := list "INSTALLATION_COMPONENT_HOSTS" "INSTALLATION_REPORTING_HOSTS" -}}
+{{- range $reserved := list "INSTALLATION_COMPONENT_HOSTS" "INSTALLATION_REPORTING_HOSTS" "INSTALLATION_PROXY_ADDRESSES_URL" -}}
 {{- if has $reserved $names -}}
 {{- fail (printf "%s must not be set through extraEnv or config.limits; the chart names its own Services, and config.egress.privateDenyHosts adds the operator's" $reserved) -}}
 {{- end -}}
@@ -553,6 +553,10 @@ is what no range holds.
 {{- /* The component hosts that answer with Pods, each of which reports every address it holds: the two headless Services. */}}
 {{- define "ap.reportingHosts" -}}
 {{- printf "%s-pods,%s" (include "ap.apiHost" .) (include "ap.proxyPodsHost" .) -}}
+{{- end -}}
+{{- /* Where the API asks every proxy Pod for the addresses it holds at that moment: the headless name, which answers with each Pod, and the credential listener's port. */}}
+{{- define "ap.proxyAddressesUrl" -}}
+{{- printf "http://%s:3129" (include "ap.proxyPodsHost" .) -}}
 {{- end -}}
 {{- define "ap.componentHosts" -}}
 {{- $api := include "ap.apiHost" . -}}

@@ -80,8 +80,8 @@ export function createPostgresConversationInputStore(
       );
       if (membership === undefined) return { outcome: "not_member" };
       // Compared on the text's hash as written, no trimming or normalizing,
-      // so the text itself is not read again; one taken before 0345 and not
-      // yet moved by the start pass is hashed here.
+      // so the text itself is not read again; one taken before 0345 without
+      // a hash is hashed here.
       const bodyHash = webInputBodyHash(request.body);
       const [earlier] = rowsOf<InputRow & { same_body: boolean }>(
         await tx.execute(sql`

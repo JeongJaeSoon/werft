@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
+import { connectionHost } from "@werft-ai/db/pool";
 import { resolveEveryTime } from "@werft-ai/system";
 import type { Lookup } from "./oidc/provider-http.ts";
 import { addressKey, hostKey } from "./oidc/registered-network.ts";
@@ -57,12 +58,31 @@ export function installationHostNames(
     "WORKER_GATEWAY_URL",
     "AWS_ENDPOINT_URL",
   ]) {
-    const value = env[variable]?.trim();
+    const given = env[variable];
+    const value = given?.trim();
+    if (variable === "DATABASE_URL" && given) {
+      // Where the driver connects (a `host` parameter over the URL's own)
+      // and the URL's own host besides: either may be the database. A
+      // socket path names no host to hold off. The driver parses the value
+      // as given, untrimmed, even one that is only blanks.
+      const driver = connectionHost(given);
+      const own = value ? URL.parse(value)?.hostname : undefined;
+      for (const host of [driver, own]) {
+        if (!host) continue;
+        // The driver dials an IPv6 address with its zone; the address
+        // alone is what is held off, as an interface's is.
+        const zone = host.indexOf("%");
+        add(
+          variable,
+          zone > 0 && isIP(host.slice(0, zone)) === 6
+            ? host.slice(0, zone)
+            : host,
+        );
+      }
+      continue;
+    }
     if (!value) continue;
-    const host = URL.parse(value)?.hostname ?? "";
-    // A database reached by a socket path names no host to hold off.
-    if (host === "" && variable === "DATABASE_URL") continue;
-    add(variable, host);
+    add(variable, URL.parse(value)?.hostname ?? "");
   }
   // With no endpoint of its own the storage client is the AWS SDK's, which
   // then reads this one for S3. Not otherwise: a value nothing uses may name
@@ -147,6 +167,47 @@ export function reportingHostNames(
   return names.size === 0 ? null : [...names];
 }
 
+/**
+ * Where every egress proxy process says what its own addresses are at that
+ * moment, as the deployment renders it and never from the operator's
+ * values: `http://<name>:<port>`, the name one of `reporting` that answers
+ * with each proxy process (compose's service, the chart's headless Service)
+ * and the port of their credential routes. A report is as old as the
+ * proxy's watch of its interfaces; asked itself, a proxy says the address
+ * it took a moment ago. Unset or empty, nothing says where to ask: null,
+ * and no private upstream is registered or granted. Throws on a value that
+ * is not that, or whose name `reporting` does not hold: one never asked.
+ */
+export function proxyAddressesEndpoint(
+  env: Record<string, string | undefined>,
+  reporting: readonly string[] | null,
+): { host: string; port: number } | null {
+  const value = env.INSTALLATION_PROXY_ADDRESSES_URL?.trim() ?? "";
+  if (value === "") return null;
+  const url = URL.parse(value);
+  if (
+    url === null ||
+    url.protocol !== "http:" ||
+    url.port === "" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new Error(
+      "INSTALLATION_PROXY_ADDRESSES_URL is not http://<name>:<port>",
+    );
+  }
+  const host = url.hostname.toLowerCase();
+  if (reporting?.includes(host) !== true) {
+    throw new Error(
+      "INSTALLATION_PROXY_ADDRESSES_URL names a host INSTALLATION_REPORTING_HOSTS does not",
+    );
+  }
+  return { host, port: Number(url.port) };
+}
+
 /** The resolver's code for a failed question, or null when it gave none. */
 function failureCode(error: unknown): string | null {
   const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -167,6 +228,25 @@ function noSuchName(code: string | null, mayBeLeftOut: boolean): boolean {
     (mayBeLeftOut && code === "ENOTIMP")
   );
 }
+
+/**
+ * What one call to the installation's hosts tells beside its list.
+ * `failed`: what a direct ask of this call threw. `known`: told once when
+ * the call leaves no list, with every key it knows the installation holds
+ * all the same (each wired name, what the names answered within the five
+ * minutes, the interfaces, reports and direct answers it read). Those are
+ * never a list: whoever takes them still treats anything else as unknown.
+ */
+export type InstallationHostsWatch = {
+  failed?: (error: unknown) => void;
+  known?: (keys: readonly string[]) => void;
+};
+
+/**
+ * Every key a call read on its way, for `InstallationHostsWatch.known`:
+ * kept apart from the list, which is weighed as before without it.
+ */
+type Seen = Set<string>;
 
 /**
  * The installation's own hosts as keys, for a private grant's deny list
@@ -227,13 +307,27 @@ export function createInstallationHosts(deps: {
    * awaited.
    * What one throws is told to `failed` of the call that asked it, and to
    * no other call.
-   * `answersOf` is what a name answered this call with, as keys. Null,
+   * `answersOf` is what a name answered the questions asked of it since
+   * this call began with, as keys: those a call beside this one asked
+   * among them. Null,
    * what to ask cannot be told, and neither can the list; left out, nothing
    * is asked.
+   * `known` takes addresses the ask read that are the installation's
+   * whatever it gives (what one proxy said while another did not): told to
+   * `watch.known` when the call leaves no list, and never put in the list.
+   * `last` takes a check to be held to at the very end: after all of the
+   * above was weighed again, and with nothing awaited between it and the
+   * list. One that says false, or throws, leaves no list; one given once
+   * the checks were run is not held to. For what only
+   * the one that asked can tell (whether everything a name answered with
+   * was asked): an address in the list already is not new to it, whoever
+   * was or was not asked there.
    */
   direct?:
     | readonly ((ctx: {
         answersOf: (host: string) => readonly string[];
+        last: (check: () => boolean) => void;
+        known: (addresses: readonly string[]) => void;
       }) => Promise<readonly string[] | null>)[]
     | null;
   interfaces?: () => readonly string[];
@@ -242,9 +336,7 @@ export function createInstallationHosts(deps: {
   now?: () => number;
   /** Told once each time a name stops answering, with why. */
   unanswered?: (host: string, reason: string) => void;
-}): (watch?: {
-  failed?: (error: unknown) => void;
-}) => Promise<readonly string[] | null> {
+}): (watch?: InstallationHostsWatch) => Promise<readonly string[] | null> {
   const lookup = deps.lookup ?? freshLookup;
   const now = deps.now ?? (() => performance.now());
   const interfaces =
@@ -303,11 +395,15 @@ export function createInstallationHosts(deps: {
   // clock, which may read the same for two of them.
   let questions = 0;
 
-  /** Which question `name` answered, or null when it did not. */
+  /**
+   * Which question `name` answered, or null when it did not. `heard` is
+   * told every address the answer holds, even one that leaves no list.
+   */
   async function ask(
     name: string,
     absentOk: boolean,
     leftOut: boolean,
+    heard: (keys: readonly string[]) => void,
   ): Promise<number | null> {
     questions += 1;
     const question = questions;
@@ -357,6 +453,7 @@ export function createInstallationHosts(deps: {
       clearTimeout(timer);
     }
     const keys = answers.map(({ address }) => answerKey(address));
+    heard(keys.filter((key): key is string => key !== null));
     if (keys.length === 0 && !absentOk) return failed("no address");
     if (keys.includes(null)) return failed("an answer that is no address");
     // An answer to a question asked before the newest failure says nothing
@@ -375,10 +472,10 @@ export function createInstallationHosts(deps: {
   async function list(
     first: number,
     failed: ((error: unknown) => void) | undefined,
+    seen: Seen,
   ): Promise<readonly string[] | null> {
-    if (components === null || reporting === null || deps.direct === null) {
-      return null;
-    }
+    const configured =
+      components !== null && reporting !== null && deps.direct !== null;
     // Interfaces that cannot be read are a list that cannot be told.
     const own = (): readonly string[] | null => {
       try {
@@ -387,16 +484,31 @@ export function createInstallationHosts(deps: {
         return null;
       }
     };
+    // What is read is known as it is read, an address beside one that is
+    // none among it.
+    const note = (addresses: unknown) => {
+      if (!Array.isArray(addresses)) return;
+      for (const address of addresses) {
+        const key = typeof address === "string" ? answerKey(address) : null;
+        if (key !== null) seen.add(key);
+      }
+    };
     const before = own();
-    if (before === null) return null;
+    note(before);
+    // Asked even when no list can follow: what the names answer is known
+    // all the same, and held off where a judgment takes what is known.
     const asked = await Promise.all(
-      wired.map(({ name, absentOk, leftOut }) => ask(name, absentOk, leftOut)),
+      wired.map(({ name, absentOk, leftOut }) =>
+        ask(name, absentOk, leftOut, note),
+      ),
     );
+    if (!configured || before === null) return null;
     // After the names: a report that landed while they were asked counts.
     const reported =
       deps.reported === undefined
         ? []
         : await deps.reported().catch(() => null);
+    for (const { addresses } of reported ?? []) note(addresses);
     if (reported === null) return null;
     const hosts = new Set<string>(wired.map(({ key }) => key));
     // This process's, and those of the processes still reporting: what a
@@ -404,6 +516,7 @@ export function createInstallationHosts(deps: {
     const held = new Set<string>();
     // Read again: an address this process took while the names were asked.
     const after = own();
+    note(after);
     if (after === null) return null;
     for (const address of [...before, ...after]) {
       const key = answerKey(address);
@@ -429,7 +542,10 @@ export function createInstallationHosts(deps: {
       // call holds of it may be behind, and nothing says it is not.
       if (state.failed > mine) return null;
       for (const [address, end] of state.until) {
-        if (end > at) hosts.add(address);
+        if (end <= at) continue;
+        hosts.add(address);
+        // Held as read: the memory may let it go before the call ends.
+        seen.add(address);
       }
     }
     const unreported = (): boolean => {
@@ -464,10 +580,17 @@ export function createInstallationHosts(deps: {
         .flatMap(({ keys }) => keys);
       return [...new Set(answered)];
     };
+    const checks: (() => boolean)[] = [];
     const told = await Promise.all(
       asks.map(async (ask) => {
         try {
-          return await ask({ answersOf });
+          return await ask({
+            answersOf,
+            last: (check) => {
+              checks.push(check);
+            },
+            known: note,
+          });
         } catch (error) {
           try {
             failed?.(error);
@@ -478,9 +601,11 @@ export function createInstallationHosts(deps: {
         }
       }),
     );
+    for (const addresses of told) note(addresses);
     // While those were awaited a call beside this one may have seen what
     // this one has not, so what was weighed before them is weighed again.
     const last = own();
+    note(last);
     if (last === null) return null;
     for (const address of last) {
       const key = answerKey(address);
@@ -496,7 +621,9 @@ export function createInstallationHosts(deps: {
       // An address the name first answered with meanwhile: what was asked
       // directly was asked without it.
       for (const [address, end] of state.until) {
-        if (end > later && !hosts.has(address)) return null;
+        if (end <= later) continue;
+        seen.add(address);
+        if (!hosts.has(address)) return null;
       }
     }
     if (unreported()) return null;
@@ -508,20 +635,58 @@ export function createInstallationHosts(deps: {
         hosts.add(key);
       }
     }
+    // Nothing is awaited from here to the list: what a check sees is what
+    // the list is given on.
+    for (const check of checks) {
+      try {
+        if (!check()) return null;
+      } catch {
+        return null;
+      }
+    }
     return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
   }
 
   // The first question of each call still running: an answer to a question
   // older than all of them is weighed by none, and let go.
   const calls = new Set<{ first: number }>();
-  return async (watch?: { failed?: (error: unknown) => void }) => {
+  /** What `watch.known` is told for a call that leaves no list. */
+  function knownOf(seen: Seen, first: number): string[] {
+    const keys = new Set<string>(seen);
+    const at = now();
+    for (const { key, name } of wired) {
+      keys.add(key);
+      const state = known.get(name);
+      for (const [address, end] of state?.until ?? []) {
+        if (end > at) keys.add(address);
+      }
+      // Every answer since the call began, however old the memory of it.
+      for (const { question, keys: answered } of state?.answers ?? []) {
+        if (question >= first)
+          for (const address of answered) keys.add(address);
+      }
+    }
+    return [...keys];
+  }
+
+  return async (watch?: InstallationHostsWatch) => {
     const call = { first: questions + 1 };
     calls.add(call);
     try {
-      return await list(
+      const seen: Seen = new Set();
+      const hosts = await list(
         call.first,
         typeof watch?.failed === "function" ? watch.failed : undefined,
+        seen,
       );
+      if (hosts === null && typeof watch?.known === "function") {
+        try {
+          watch.known(knownOf(seen, call.first));
+        } catch {
+          // Whoever watches does not decide the list.
+        }
+      }
+      return hosts;
     } finally {
       calls.delete(call);
       const oldest = Math.min(...[...calls].map(({ first }) => first));

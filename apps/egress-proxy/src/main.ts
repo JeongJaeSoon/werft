@@ -3,7 +3,7 @@ import { egressProxyConfigFromEnv } from "./config.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createDenialReporter } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
-import { type EgressProxyServer, startEgressProxy } from "./proxy.ts";
+import { startEgressProxy } from "./proxy.ts";
 import { sourceDigest } from "./source.ts";
 
 /**
@@ -15,7 +15,7 @@ import { sourceDigest } from "./source.ts";
  */
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
-): Promise<EgressProxyServer> {
+): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel);
   const policy = { allow: config.allow, allowPrivate: config.allowPrivate };
@@ -73,8 +73,11 @@ export async function main(
   });
   return {
     port: forward.port,
-    stop(): void {
-      reports.stop();
+    // The word that this proxy stopped goes out while it still answers:
+    // said after the listeners closed, a proxy killed in between would
+    // leave a row that stands for whatever takes its address.
+    async stop(): Promise<void> {
+      await reports.stop();
       credential.stop();
       forward.stop();
     },
@@ -85,8 +88,7 @@ if (import.meta.main) {
   const server = await main();
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
-      server.stop();
-      process.exit(0);
+      void Promise.resolve(server.stop()).finally(() => process.exit(0));
     });
   }
 }

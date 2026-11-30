@@ -14,7 +14,6 @@ import type {
   ListSessionsQuery,
   ListTurnsQuery,
   PermissionWaitRequest,
-  PlatformPrompt,
   PostSessionMessageResponse,
   ReceiptRead,
   SessionDetail,
@@ -168,8 +167,6 @@ export type AcceptSessionInput = {
   unmetered?: boolean;
   // The agent release the session belongs to and runs the spec of.
   agentReleaseId: string;
-  // Stored on the row as it is; absent, the session is revision 0.
-  platformPrompt?: PlatformPrompt;
   // The policy found a name the release uses unbound: only a replay of an
   // earlier acceptance goes through. Without it, the names are rechecked
   // under lock against a concurrent unbind.
@@ -203,7 +200,7 @@ export type AcceptSessionInput = {
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
   // Set for a task a conversation turn opens; needs parentConversationId,
-  // slackMessage and slackInput.
+  // and its origin (or slackMessage and slackInput).
   task?: AcceptSessionTask;
   message: string;
   limits: InputLimitsSource;

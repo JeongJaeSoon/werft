@@ -6,6 +6,10 @@ import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import {
+  createOwnAddressesHandler,
+  OWN_ADDRESSES_PATH,
+} from "./own-addresses.ts";
+import {
   classifyAddress,
   decideEgress,
   type EgressDecision,
@@ -1535,6 +1539,11 @@ export function startCredentialProxy(
     MAX_AUTHORIZER_ADDRESSES,
   );
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
+  // The API's question, under the bearer this proxy asks the authorizer with.
+  const ownAddresses = createOwnAddressesHandler({
+    token: options.authorizer.token,
+    addresses: selfAddresses,
+  });
   const usageUrl = new URL("/usage", options.authorizer.url);
   const exchangesUrl = new URL("/exchanges", options.authorizer.url);
   const usageBackoffMs =
@@ -2696,6 +2705,7 @@ export function startCredentialProxy(
       if (isPushAdvertisement(request.method, url.pathname, url.search)) {
         return pushNotice();
       }
+      if (url.pathname === OWN_ADDRESSES_PATH) return ownAddresses(request);
       const route = routeOf(request.method, url.pathname, url.search);
       if (route === null) return reply(404, "no such credential route");
       // A path token beside a header token is two carriers, refused alike.

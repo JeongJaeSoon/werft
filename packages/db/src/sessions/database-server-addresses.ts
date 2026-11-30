@@ -131,7 +131,9 @@ export async function databaseServerAddresses(db: Database): Promise<string[]> {
   try {
     rows = rowsOf<Record<string, unknown>>(
       await db.execute(
-        sql`SELECT "fib_trie", "if_inet6" FROM "installation_database_network_files"()`,
+        // By its schema: one of the name earlier on the search path (the
+        // role's own schema) is never the function that is read.
+        sql`SELECT "fib_trie", "if_inet6" FROM "public"."installation_database_network_files"()`,
       ),
     );
   } catch (error) {

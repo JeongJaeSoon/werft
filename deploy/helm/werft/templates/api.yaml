@@ -92,6 +92,13 @@ spec:
             # answers with has not, nothing private is registered. Not a value.
             - name: INSTALLATION_REPORTING_HOSTS
               value: {{ include "ap.reportingHosts" . | quote }}
+            # Where the api asks each proxy Pod for the addresses it holds at
+            # that moment, every time it tells the installation's own hosts:
+            # an address a Pod took since its last report is in none. While a
+            # Pod this name answers with does not say, nothing private is
+            # registered. Not a value.
+            - name: INSTALLATION_PROXY_ADDRESSES_URL
+              value: {{ include "ap.proxyAddressesUrl" . | quote }}
             - name: AUTH_MODE
               value: {{ .Values.config.authMode | quote }}
             {{- if .Values.codexSandbox.enabled }}

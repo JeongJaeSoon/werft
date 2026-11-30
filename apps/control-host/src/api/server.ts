@@ -1,10 +1,9 @@
 import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
-  backfillWebInputTurns,
   budgetChoiceOfCall,
+  COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
-  closeAgentlessSessions,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -104,12 +103,10 @@ import {
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
-  moveModelNoticesOffPeople,
   moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
-  reconcileRetiredCatalogDrafts,
   recordBudgetAccountRefusal,
   recordEgressDenial,
   recordSessionLimitRefusal,
@@ -252,7 +249,11 @@ import {
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
-import { createAddressPool, startAddressReports } from "./address-reports.ts";
+import {
+  createAddressPool,
+  STOP_UNSAID,
+  startAddressReports,
+} from "./address-reports.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
 import {
@@ -342,6 +343,7 @@ import {
   componentHostNames,
   createInstallationHosts,
   installationHostNames,
+  proxyAddressesEndpoint,
   reportingHostNames,
 } from "./installation-hosts.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
@@ -361,6 +363,10 @@ import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
+import {
+  createProxyAddressReader,
+  proxyAddressesDirect,
+} from "./proxy-addresses.ts";
 import { createSlackEventsLimiter } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
@@ -656,104 +662,6 @@ scheduleStorageCounterCheck(() =>
       checkStorageCounter(db, { timeoutMs: STORAGE_COUNTER_CHECK_TIMEOUT_MS }),
     logger,
   ),
-);
-// Drafts saved while the catalog MCP lived; each start finds what is left.
-reconcileRetiredCatalogDrafts(db).then(
-  (drafts) => {
-    if (drafts.moved + drafts.unreadable > 0) {
-      logger.info("Drafts naming a retired catalog MCP server reconciled", {
-        moved: drafts.moved,
-        unreadable: drafts.unreadable,
-      });
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Drafts naming a retired catalog MCP server could not be reconciled; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
-// Sessions accepted before a release was required; each start closes what
-// is left, so a session that failed here is tried again on the next.
-closeAgentlessSessions(db).then(
-  (sessions) => {
-    if (sessions.closed.length > 0) {
-      logger.info("Sessions without an agent release closed", {
-        sessions: sessions.closed.length,
-      });
-    }
-    for (const { sessionId, error } of sessions.failed) {
-      logger.warn(
-        "A session without an agent release could not be closed; the next start tries again",
-        {
-          session_id: sessionId,
-          error_name: error instanceof Error ? error.name : typeof error,
-        },
-      );
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Sessions without an agent release could not be read; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
-// Model notices an earlier image wrote to a person go to their session's
-// thread or are deleted; a row that failed is tried again on the next start.
-moveModelNoticesOffPeople(db).then(
-  (notices) => {
-    if (notices.moved > 0 || Object.keys(notices.deleted).length > 0) {
-      logger.info("Model notices taken off people's direct messages", {
-        moved: notices.moved,
-        deleted: notices.deleted,
-        sending: notices.sending,
-      });
-    }
-    for (const { rowId, error } of notices.failed) {
-      logger.warn(
-        "A model notice could not be taken off a direct message; the next start tries again",
-        {
-          row_id: rowId,
-          error_name: error instanceof Error ? error.name : typeof error,
-        },
-      );
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Model notices to people could not be read; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
-// Web inputs taken before 0345, or by an older image beside this one, have no
-// turn row; each start gives them one, so one that failed is tried on the next.
-backfillWebInputTurns(db).then(
-  (backfilled) => {
-    if (backfilled.backfilled > 0) {
-      // Keys naming an input are dropped as message bodies.
-      logger.info("Web inputs given their turn rows", {
-        rows: backfilled.backfilled,
-      });
-    }
-    for (const { inputId, error } of backfilled.failed) {
-      logger.warn(
-        "A web input could not be given its turn row; the next start tries again",
-        {
-          row_id: inputId,
-          error_name: error instanceof Error ? error.name : typeof error,
-        },
-      );
-    }
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Web input texts could not be read; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
 );
 // Links from before the posting columns: each start moves the `summary` ones
 // left, so a failed start tries again on the next.
@@ -1106,6 +1014,11 @@ const envVariableService = createEnvVariableService({
   store: createPostgresEnvVariableStore(db),
 });
 const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
+// The egress proxy's authorizer, on a port of its own that no
+// worker allowlist names. Read before anything listens, so a half-set pair
+// stops the process instead of starting an API whose workers cannot reach
+// their provider.
+const egressAuthorizer = egressAuthorizerConfigFromEnv(process.env);
 // Kept off every upstream registered as private, at registration and in
 // each grant's deny list. A value that names no host stops the start.
 const componentHosts = componentHostNames(process.env);
@@ -1125,11 +1038,19 @@ if (componentHosts !== null && reportingHosts === null) {
     {},
   );
 }
-// Held off for as long as a name's answer is remembered: a process that
-// stopped reporting may still hold its addresses. Counted as the process
-// running now for much less: a row left by one that is gone says nothing of
-// the one now at its address. Four reports fit in it.
-const COMPONENT_ADDRESS_TIMES = { heldMs: 5 * 60_000, liveMs: 45_000 };
+// Where each egress proxy process is asked for its own addresses, under the
+// authorizer's bearer. With no place to ask, or no bearer to ask under, the
+// API starts, warns and opens nothing private.
+const proxyAddresses = proxyAddressesEndpoint(process.env, reportingHosts);
+if (
+  reportingHosts !== null &&
+  (proxyAddresses === null || egressAuthorizer === null)
+) {
+  logger.warn(
+    "INSTALLATION_PROXY_ADDRESSES_URL or the egress authorizer is not set: nothing private is registered or granted; compose and the chart set both",
+    {},
+  );
+}
 // Off the pool requests are served from: a request reads the reports while
 // it holds a connection of that pool (an MCP token is refreshed inside a
 // transaction), and on that pool ten of those would wait on one another.
@@ -1149,6 +1070,10 @@ const addressReports = startAddressReports({
       // The name alone: a failed query's message spells out its parameters.
       { error: error instanceof Error ? error.name : "error" },
     ),
+  unsaid: (error) =>
+    logger.warn(STOP_UNSAID, {
+      error: error instanceof Error ? error.name : "error",
+    }),
 });
 // Rows last reported over an hour ago: processes long gone, and read by
 // nothing since five minutes after that report.
@@ -1191,7 +1116,28 @@ const installationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
   reporting: reportingHosts,
-  direct: databaseAddresses === null ? [] : [() => databaseAddresses.read()],
+  // With nowhere to ask the proxies, or no bearer to ask under, what to
+  // ask cannot be told, and neither can the list.
+  direct:
+    proxyAddresses === null || egressAuthorizer === null
+      ? null
+      : [
+          ...(databaseAddresses === null
+            ? []
+            : [() => databaseAddresses.read()]),
+          proxyAddressesDirect({
+            host: proxyAddresses.host,
+            ask: createProxyAddressReader({
+              port: proxyAddresses.port,
+              token: egressAuthorizer.token,
+              unsaid: (reason) =>
+                logger.warn(
+                  "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
+                  { reason },
+                ),
+            }),
+          }),
+        ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
   unreported: (host) =>
@@ -1726,11 +1672,6 @@ if (titleEgressUrl === null) {
     {},
   );
 }
-// The egress proxy's authorizer, on a port of its own that no
-// worker allowlist names. Read before anything listens, so a half-set pair
-// stops the process instead of starting an API whose workers cannot reach
-// their provider.
-const egressAuthorizer = egressAuthorizerConfigFromEnv(process.env);
 const githubMcpGrantKey =
   egressAuthorizer === null ? null : githubMcpGrantKeyOf(egressAuthorizer);
 // The built-in `werft` MCP server every session has: what it serves is its
@@ -2456,6 +2397,9 @@ if (ingestListener !== undefined) {
 // Pools close last: requests still draining hold their clients until then.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
+    // Said before the drain, not after it: a replica killed while it drains
+    // would leave a row that stands for whatever takes its address.
+    void addressReports.stop();
     void shutdown.run(
       signal,
       // The authorizer drains with the API: a proxy exchange mid-regrant
@@ -2508,7 +2452,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
         {
           name: "address-pool",
           close: async () => {
-            addressReports.stop();
+            await addressReports.stop();
             await addressPool.end();
           },
         },

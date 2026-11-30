@@ -178,6 +178,14 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       logger.warn(warning, {});
     }
   }
+  // Every address of this process, for the API to hold off a private
+  // upstream: its name answers with one of them alone.
+  const { startRoleAddressReports } = await import("./api/address-reports.ts");
+  const addressReports = startRoleAddressReports(
+    role,
+    queueDatabaseUrl(process.env),
+    logger,
+  );
   const shutdown = new AbortController();
   for (const name of ["SIGTERM", "SIGINT"] as const) {
     process.on(name, () => {
@@ -185,6 +193,10 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
         logger.info(`${name} received; stopping the ${role} loop`);
       }
       shutdown.abort();
+      // Said now, not once the loop has ended: a pass that outlives the
+      // stop's grace would take the word with it, and the row this process
+      // leaves would stand for whatever takes its address.
+      void addressReports.stop();
     });
   }
   const name = {
@@ -199,14 +211,6 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     pass_timeout_ms: config.passTimeoutMs,
     status_file: config.statusFile,
   });
-  // Every address of this process, for the API to hold off a private
-  // upstream: its name answers with one of them alone.
-  const { startRoleAddressReports } = await import("./api/address-reports.ts");
-  const addressReports = startRoleAddressReports(
-    role,
-    queueDatabaseUrl(process.env),
-    logger,
-  );
   try {
     return await runPassLoop({
       name,

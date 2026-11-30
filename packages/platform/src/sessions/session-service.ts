@@ -100,6 +100,7 @@ import type {
   InputLimits,
   ReadEventsQuery,
   SessionDetailRecord,
+  SessionInputOrigin,
   SessionReader,
   TurnInputTopic,
 } from "./ports/session-unit-of-work.ts";
@@ -943,6 +944,7 @@ export function createSessionService(deps: {
         /** private_channel needs the channel's conversation as the parent. */
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
+        origin?: SessionInputOrigin;
         slackMessage?: SlackMessageRef;
         slackInput?: TurnInputTopic;
         traceContext?: string;
@@ -958,7 +960,7 @@ export function createSessionService(deps: {
       if (
         input.task !== undefined &&
         (input.parentConversationId === undefined ||
-          input.slackInput === undefined)
+          (input.slackInput === undefined && input.origin === undefined))
       ) {
         throw new Error("a task session needs its conversation and its input");
       }
@@ -1222,6 +1224,7 @@ export function createSessionService(deps: {
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),
+        ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.slackMessage === undefined
           ? {}
           : {
@@ -1310,6 +1313,7 @@ export function createSessionService(deps: {
       input: {
         idempotencyKey: string;
         body: PostSessionMessageRequest;
+        origin?: SessionInputOrigin;
         slackMessage?: SlackMessageRef;
         slackInput?: TurnInputTopic;
         traceContext?: string;
@@ -1342,6 +1346,7 @@ export function createSessionService(deps: {
         limits: await inputLimits(),
         callerSubject: actor.subject,
         channel: actor.subject.surface.kind,
+        ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.slackMessage === undefined
           ? {}
           : {
