@@ -375,13 +375,22 @@ describe("the release and activation event triggers", () => {
         ),
       ),
     ).toContain("agent_activation_events rows are insert-only");
-    expect((await purgeStoredCodex(db)).releases).toBe(0);
+    const session = await startSession(workspaceId, mixed, "claude-sonnet-5");
+    // The pass does not take it for Codex either, so nothing fails.
+    expect(await purgeStoredCodex(db)).toMatchObject({
+      releases: 0,
+      sessions: 0,
+      failed: 0,
+    });
     expect(
       await db
         .select({ id: agentReleases.id })
         .from(agentReleases)
         .where(eq(agentReleases.id, mixed)),
     ).toHaveLength(1);
+    expect(await db.select({ id: sessions.id }).from(sessions)).toEqual([
+      { id: session },
+    ]);
   });
 
   test("agent versions stay insert-only under the setting", async () => {

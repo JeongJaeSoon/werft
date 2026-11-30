@@ -4,8 +4,8 @@
 -- transaction only. Even then a DELETE goes through only for a row that is
 -- itself a Codex release, or an event naming one; the engine is read from
 -- the stored row's runtime kind, never from the caller or its connection.
--- UPDATE is as before. An image from
--- before never sets the setting, so nothing changes for it.
+-- UPDATE is as before. An image from before never sets the setting, so
+-- nothing changes for it.
 CREATE OR REPLACE FUNCTION "agent_releases_approve_once"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' AND current_setting('werft.codex_purge', true) = 'on'
