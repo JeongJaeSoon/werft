@@ -75,6 +75,28 @@ describe("the installation's hosts, watched", () => {
     expect(told).toEqual([["stuck", null, 20_000]]);
   });
 
+  test("a cause that cleared gives way to one that stays, and one told again is the latest", () => {
+    const { health, told, pass } = watched();
+    health.listed(null);
+    health.noted("egress_proxy_silent");
+    health.noted("database_function_refused");
+    // The database answers again; the proxy still does not.
+    health.cleared("database_function_refused");
+    pass(20_000);
+    health.tick();
+    expect(told).toEqual([["stuck", "egress_proxy_silent", 20_000]]);
+    expect(health.state()).toMatchObject({ cause: "egress_proxy_silent" });
+    health.noted("database_function_refused");
+    health.noted("egress_proxy_silent");
+    expect(health.state()).toMatchObject({ cause: "egress_proxy_silent" });
+    health.cleared("egress_proxy_silent");
+    expect(health.state()).toMatchObject({
+      cause: "database_function_refused",
+    });
+    health.cleared("database_function_refused");
+    expect(health.state()).toMatchObject({ state: "pending", cause: null });
+  });
+
   test("every cause has a fix that names no value of the deployment", () => {
     for (const fix of Object.values(INSTALLATION_HOSTS_FIX)) {
       expect(fix).not.toMatch(/:\/\/|password|secret|token/i);

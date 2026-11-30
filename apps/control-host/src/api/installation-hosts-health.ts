@@ -33,7 +33,8 @@ type State = NonNullable<InstallationStatus["installation_hosts"]>;
 
 /**
  * Watches the installation's own hosts as they are asked: since when they
- * cannot be told and the latest cause seen meanwhile. Past
+ * cannot be told and the latest cause seen meanwhile that has not cleared
+ * since. Past
  * INSTALLATION_HOSTS_STUCK_AFTER_MS untold, `stuck` is told once, with the
  * cause; `recovered` once they are told again after that.
  */
@@ -47,19 +48,25 @@ export function createInstallationHostsHealth(deps: {
   const now = deps.now ?? Date.now;
   const after = deps.stuckAfterMs ?? INSTALLATION_HOSTS_STUCK_AFTER_MS;
   let since: number | null = null;
-  let cause: InstallationHostsPendingCause | null = null;
+  // Oldest first; a cause told again moves to the end.
+  let causes: InstallationHostsPendingCause[] = [];
   let told = false;
+  const cause = () => causes.at(-1) ?? null;
 
   function check(at: number): void {
     if (since === null || told || at - since < after) return;
     told = true;
-    deps.stuck(cause, at - since);
+    deps.stuck(cause(), at - since);
   }
 
   return {
     /** A cause one of the asks saw; kept for the current untold stretch. */
     noted(seen: InstallationHostsPendingCause): void {
-      cause = seen;
+      causes = [...causes.filter((one) => one !== seen), seen];
+    },
+    /** A cause whose source answered again, though the list may still not. */
+    cleared(gone: InstallationHostsPendingCause): void {
+      causes = causes.filter((one) => one !== gone);
     },
     /** What one ask of the hosts gave. */
     listed(list: readonly string[] | null): void {
@@ -67,7 +74,7 @@ export function createInstallationHostsHealth(deps: {
       if (list !== null) {
         if (told && since !== null) deps.recovered(at - since);
         since = null;
-        cause = null;
+        causes = [];
         told = false;
         return;
       }
@@ -88,7 +95,7 @@ export function createInstallationHostsHealth(deps: {
         : {
             state: "pending",
             reason_code: "installation_hosts_pending",
-            cause,
+            cause: cause(),
             since: new Date(since).toISOString(),
           };
     },

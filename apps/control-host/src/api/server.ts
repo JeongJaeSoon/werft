@@ -1138,17 +1138,26 @@ const databaseAddresses =
             addresses,
           }),
         failed: (problem) => {
-          hostsHealth.noted(
-            problem === "refused"
-              ? "database_function_refused"
-              : "database_addresses_unreadable",
-          );
           logger.warn(
             "The database server's addresses could not be read; nothing private is registered or granted until they are",
             { problem },
           );
         },
       });
+// The proxies' silence told on every ask and cleared once they all answer.
+const toldEachAsk =
+  (
+    ask: (
+      addresses: readonly string[],
+      heard?: (said: readonly string[]) => void,
+    ) => Promise<readonly string[] | null>,
+  ): typeof ask =>
+  async (addresses, heard) => {
+    const said = await ask(addresses, heard);
+    if (said === null) hostsHealth.noted("egress_proxy_silent");
+    else hostsHealth.cleared("egress_proxy_silent");
+    return said;
+  };
 const askInstallationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
@@ -1161,20 +1170,42 @@ const askInstallationHosts = createInstallationHosts({
       : [
           ...(databaseAddresses === null
             ? []
-            : [() => databaseAddresses.read()]),
+            : [
+                // Told on every ask, not only when the problem changes: a
+                // cause that cleared must give way to one that stays.
+                () =>
+                  databaseAddresses.read().then(
+                    (addresses) => {
+                      hostsHealth.cleared("database_function_refused");
+                      hostsHealth.cleared("database_addresses_unreadable");
+                      return addresses;
+                    },
+                    (error: unknown) => {
+                      if (error instanceof DatabaseServerAddressesError) {
+                        hostsHealth.noted(
+                          error.problem === "refused"
+                            ? "database_function_refused"
+                            : "database_addresses_unreadable",
+                        );
+                      }
+                      throw error;
+                    },
+                  ),
+              ]),
           proxyAddressesDirect({
             host: proxyAddresses.host,
-            ask: createProxyAddressReader({
-              port: proxyAddresses.port,
-              token: egressAuthorizer.token,
-              unsaid: (reason) => {
-                hostsHealth.noted("egress_proxy_silent");
-                logger.warn(
-                  "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
-                  { reason },
-                );
-              },
-            }),
+            ask: toldEachAsk(
+              createProxyAddressReader({
+                port: proxyAddresses.port,
+                token: egressAuthorizer.token,
+                unsaid: (reason) => {
+                  logger.warn(
+                    "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
+                    { reason },
+                  );
+                },
+              }),
+            ),
           }),
         ],
   reported: () =>
