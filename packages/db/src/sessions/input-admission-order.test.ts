@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
-import { conversationTopicIdSchema } from "@werft-ai/contracts";
 import {
-  type AcceptSessionInput,
-  type AppendMessageInput,
-  messageOrigin,
-  type SessionInputOrigin,
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
+} from "@werft-ai/contracts";
+import type {
+  AcceptSessionInput,
+  AppendMessageInput,
+  MessageIntake,
+  SessionInputOrigin,
+  StoredSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -32,7 +36,7 @@ import {
   SLACK_TEAM,
   type SlackAcceptanceStage,
   slackAcceptanceStage,
-  slackMessageAt,
+  slackOriginAt,
   slackPlaceAt,
   slackReply,
   slackStart,
@@ -71,9 +75,36 @@ afterEach(async () => {
 const uow = () => createPostgresSessionUnitOfWork(db);
 const stage = () => slackAcceptanceStage(db);
 type Stage = SlackAcceptanceStage;
-const message = slackMessageAt;
 const place = slackPlaceAt;
 const task = slackTask;
+
+/** The topic an input from the message is taken into, as the handler names it. */
+const topicOf = (
+  s: Stage,
+  engagement: "mention" | "bound",
+  more: Partial<NonNullable<MessageIntake["topic"]>> = {},
+) => ({ topicId: s.topicId, engagement, ...more });
+/** A mention's origin; with `sources`, what the turn that opens its task read. */
+const startOrigin = (
+  s: Stage,
+  ts: string,
+  sources?: StoredSourceSet,
+  at: { channel_id?: string } = {},
+) =>
+  slackOriginAt(
+    ts,
+    {
+      topic: topicOf(s, "mention"),
+      ...(sources === undefined ? {} : { sources }),
+    },
+    at,
+  );
+/** A reply's origin in the session's thread. */
+const replyOrigin = (
+  s: Stage,
+  ts: string,
+  more: Partial<NonNullable<MessageIntake["topic"]>> = {},
+) => slackOriginAt(ts, { topic: topicOf(s, "bound", more) });
 
 const create = (s: Stage, overrides: Partial<AcceptSessionInput> = {}) =>
   uow().acceptInputAtomic(slackStart(s, overrides));
@@ -173,10 +204,9 @@ describe("a new session from Slack: the order of its refusals", () => {
     // The same request from a message nobody deleted.
     const second = {
       ...all,
-      slackMessage: message(SECOND),
-      task: task({
-        openLimits: { conversation: 0, agent: 0 },
-        sources: { direct: [place(SECOND)], inherited: [] },
+      origin: startOrigin(s, SECOND, {
+        direct: [place(SECOND)],
+        inherited: [],
       }),
     };
     expect((await create(s, second)).outcome).toBe("emergency_stopped");
@@ -194,10 +224,7 @@ describe("a new session from Slack: the order of its refusals", () => {
       await create(s, {
         ...second,
         limits: ROOMY,
-        task: task({
-          openLimits: { conversation: 1, agent: 0 },
-          sources: { direct: [place(SECOND)], inherited: [] },
-        }),
+        task: task({ openLimits: { conversation: 1, agent: 0 } }),
       }),
     ).toEqual({ outcome: "task_limit", scope: "agent" });
     expect(await written()).toEqual(NOTHING);
@@ -209,8 +236,10 @@ describe("a new session from Slack: the order of its refusals", () => {
     expect(
       (
         await create(s, {
-          task: task({
-            sources: { direct: [place(FIRST)], inherited: [place(THIRD)] },
+          task: task(),
+          origin: startOrigin(s, FIRST, {
+            direct: [place(FIRST)],
+            inherited: [place(THIRD)],
           }),
         })
       ).outcome,
@@ -232,7 +261,7 @@ describe("a new session from Slack: the order of its refusals", () => {
     expect(
       (
         await create(s, {
-          slackMessage: { ...message(FIRST), channel_id: "C0ELSE" },
+          origin: startOrigin(s, FIRST, undefined, { channel_id: "C0ELSE" }),
         })
       ).outcome,
     ).toBe("accepted");
@@ -292,10 +321,12 @@ describe("a new session from Slack: what an acceptance writes, and when", () => 
     const s = await stage();
     await expect(
       create(s, {
-        slackInput: {
-          topicId: conversationTopicIdSchema.parse(randomUUID()),
-          engagement: "mention",
-        },
+        origin: slackOriginAt(FIRST, {
+          topic: {
+            topicId: conversationTopicIdSchema.parse(randomUUID()),
+            engagement: "mention",
+          },
+        }),
       }),
     ).rejects.toThrow("is no topic of the event's agent");
     expect(await written()).toEqual(NOTHING);
@@ -368,7 +399,7 @@ describe("an input to a Slack session: the order of its refusals", () => {
     });
     const third = {
       idempotencyKey: `${TEAM}:${CHANNEL}:${THIRD}`,
-      slackMessage: message(THIRD),
+      origin: replyOrigin(s, THIRD),
     };
     expect(await append(s, sessionId, { ...third, limits: FULL })).toEqual({
       outcome: "storage_exhausted",
@@ -461,13 +492,9 @@ describe("an input to a Slack session: a request sent again", () => {
 
 describe("a reply the thread-reply rule judged", () => {
   const judged = (s: Stage) => ({
-    slackInput: {
-      topicId: s.topicId,
-      engagement: "bound" as const,
-      judgment: {
-        rule: { decision: "reply" as const, reason: "default_reply" as const },
-      },
-    },
+    origin: replyOrigin(s, SECOND, {
+      judgment: { rule: { decision: "reply", reason: "default_reply" } },
+    }),
   });
 
   const judgments = async () =>
@@ -553,9 +580,10 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
         ORDER BY i.seq`),
     );
 
-  const bound = (s: Stage, more: object) => ({
-    slackInput: { topicId: s.topicId, engagement: "bound" as const, ...more },
-  });
+  const bound = (
+    s: Stage,
+    more: Partial<NonNullable<MessageIntake["topic"]>>,
+  ) => ({ origin: replyOrigin(s, SECOND, more) });
 
   test("the replies it carries are its topic's inputs beside its own, each under its poster, and their inbox rows end with it", async () => {
     const s = await stage();
@@ -604,34 +632,26 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
     expect(await inboxRow(ownRow)).toEqual(ENDED);
   });
 
-  test("given by its origin (94S-2631), the posts it carries and its own post's row end the same", async () => {
+  test("the posts it carries and its own post's row end together", async () => {
     const s = await stage();
     const sessionId = await created(s);
     const inbox = await inboxOf(s);
     const carriedRow = await inbox();
     const ownRow = await inbox();
-    const {
-      slackMessage: _m,
-      slackInput: _i,
-      ...rest
-    } = slackReply(s, sessionId);
-    const result = await uow().appendInputAtomic({
-      ...rest,
-      origin: messageOrigin(message(SECOND), {
-        topic: {
-          topicId: s.topicId,
-          engagement: "bound",
-          carried: [
-            {
-              ts: THIRD,
-              requester: { kind: "slack_user", id: "U0CONTEXT" },
-              inboundEventId: carriedRow,
-            },
-          ],
-          ownInboundEventId: ownRow,
-        },
+    const result = await append(
+      s,
+      sessionId,
+      bound(s, {
+        carried: [
+          {
+            ts: THIRD,
+            requester: { kind: "slack_user", id: "U0CONTEXT" },
+            inboundEventId: carriedRow,
+          },
+        ],
+        ownInboundEventId: ownRow,
       }),
-    });
+    );
     expect(result.outcome).toBe("accepted");
     const own = { requester_kind: "user", requester_id: s.userId };
     expect(await inputsOf(sessionId)).toEqual([
@@ -666,12 +686,11 @@ describe("a reply that takes the thread's other replies with it (94S-2536)", () 
 describe("an input a conversation turn hands to a session: its key space", () => {
   const handed = (s: Stage, turnId: string, key: string) => ({
     idempotencyKey: key,
-    conversationTurnId: turnId,
-    slackInput: {
-      topicId: s.topicId,
-      engagement: "mention" as const,
-    },
-    carriedSources: { direct: [place(THIRD)], inherited: [] },
+    conversationTurnId: conversationTurnIdSchema.parse(turnId),
+    origin: slackOriginAt(SECOND, {
+      topic: topicOf(s, "mention"),
+      sources: { direct: [place(THIRD)], inherited: [] },
+    }),
   });
 
   /** The conversation turn, decided to hand its message to the session. */
@@ -742,7 +761,7 @@ describe("an input a conversation turn hands to a session: its key space", () =>
     // own space: a new input.
     const own = await append(s, sessionId, {
       idempotencyKey: turnId,
-      slackMessage: message(THIRD),
+      origin: replyOrigin(s, THIRD),
     });
     expect(own.outcome).toBe("accepted");
     expect(
@@ -929,12 +948,11 @@ describe("the rows an acceptance writes (golden)", () => {
     );
     const handed = await append(s, sessionId, {
       idempotencyKey: `conversation_route:${TURN}`,
-      conversationTurnId: TURN,
-      slackInput: {
-        topicId: s.topicId,
-        engagement: "mention",
-      },
-      carriedSources: { direct: [place(THIRD)], inherited: [] },
+      conversationTurnId: conversationTurnIdSchema.parse(TURN),
+      origin: slackOriginAt(SECOND, {
+        topic: topicOf(s, "mention"),
+        sources: { direct: [place(THIRD)], inherited: [] },
+      }),
     });
     expect(handed.outcome).toBe("accepted");
     expect(
@@ -948,90 +966,8 @@ describe("the rows an acceptance writes (golden)", () => {
 
 describe("an input given by its origin (94S-2631)", () => {
   const LINK = "00000000-0000-4000-8000-0000000000a1";
-  const TURN = "00000000-0000-4000-8000-0000000000a2";
-  let golden: Record<string, unknown>;
 
-  beforeEach(async () => {
-    golden = (await Bun.file(GOLDEN).json()) as Record<string, unknown>;
-  });
-
-  /** The input without the old form's Slack fields. */
-  function byOrigin<T extends AcceptSessionInput | AppendMessageInput>(
-    input: T,
-  ): T {
-    const { slackMessage: _m, slackInput: _i, ...rest } = input;
-    return rest as T;
-  }
-  const createBy = (s: Stage, more: Partial<AcceptSessionInput>) =>
-    uow().acceptInputAtomic(byOrigin(slackStart(s, more)));
-  const appendBy = (
-    s: Stage,
-    sessionId: string,
-    more: Partial<AppendMessageInput>,
-  ) => uow().appendInputAtomic(byOrigin(slackReply(s, sessionId, more)));
-  async function createdBy(s: Stage, more: Partial<AcceptSessionInput>) {
-    const result = await createBy(s, more);
-    if (result.outcome !== "accepted") throw new Error(result.outcome);
-    return result.response.session_id;
-  }
-
-  const mention = (s: Stage) => ({
-    topicId: s.topicId,
-    engagement: "mention" as const,
-  });
-  const bound = (s: Stage) => ({
-    topicId: s.topicId,
-    engagement: "bound" as const,
-  });
-
-  test("a Slack mention's session, then a reply in its thread, write the rows the old form writes", async () => {
-    const s = await stage();
-    const sessionId = await createdBy(s, {
-      idempotencyKey: LINK,
-      origin: messageOrigin(message(FIRST), { topic: mention(s) }),
-    });
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.slackCreate,
-    );
-    const reply = await appendBy(s, sessionId, {
-      origin: messageOrigin(message(SECOND), { topic: bound(s) }),
-    });
-    expect(reply.outcome).toBe("accepted");
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.slackAppend,
-    );
-  });
-
-  test("a task a conversation turn opens, then a turn handed to it, write the rows the old form writes", async () => {
-    const s = await stage();
-    const { sources = null, ...opened } = task();
-    const sessionId = await createdBy(s, {
-      idempotencyKey: LINK,
-      shareScope: "private_channel",
-      task: opened,
-      origin: messageOrigin(message(FIRST), { topic: mention(s), sources }),
-    });
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.taskCreate,
-    );
-    const handed = await appendBy(s, sessionId, {
-      idempotencyKey: `conversation_route:${TURN}`,
-      conversationTurnId: TURN,
-      origin: messageOrigin(message(SECOND), {
-        topic: mention(s),
-        sources: { direct: [place(THIRD)], inherited: [] },
-      }),
-    });
-    expect(handed.outcome).toBe("accepted");
-    expect(
-      await rowsWritten(s, sessionId, {
-        [LINK]: "<link>",
-        [TURN]: "<conversation turn>",
-      }),
-    ).toEqual(golden.handedAppend);
-  });
-
-  test("a reply carrying a post beside its own, handed on by no conversation turn, keeps the sources the old form keeps: in either form, and with the forms taking turns in one session (94S-2747)", async () => {
+  test("a reply carrying a post beside its own, handed on by no conversation turn, keeps its own post and the one it carries as its direct sources (94S-2747)", async () => {
     const FOURTH = "1792800000.000400";
     const FIFTH = "1792800000.000500";
     // Each a reply in the thread and the post it takes together with it.
@@ -1039,91 +975,63 @@ describe("an input given by its origin (94S-2631)", () => {
       { own: SECOND, carried: THIRD },
       { own: FOURTH, carried: FIFTH },
     ];
-    const topicOf = (s: Stage, carried: string) => ({
-      ...bound(s),
-      carried: [
-        {
-          ts: carried,
-          requester: { kind: "slack_user" as const, id: "U0CONTEXT" },
-          inboundEventId: null,
-        },
-      ],
-    });
-    const sourcesOfReply = (carried: string) => ({
-      direct: [place(carried)],
-      inherited: [],
-    });
-    const writer = {
-      old: (s: Stage, sessionId: string, r: (typeof replies)[number]) =>
-        append(s, sessionId, {
-          idempotencyKey: `${TEAM}:${CHANNEL}:${r.own}`,
-          slackMessage: message(r.own),
-          slackInput: topicOf(s, r.carried),
-          carriedSources: sourcesOfReply(r.carried),
-        }),
-      origin: (s: Stage, sessionId: string, r: (typeof replies)[number]) =>
-        appendBy(s, sessionId, {
-          idempotencyKey: `${TEAM}:${CHANNEL}:${r.own}`,
-          origin: messageOrigin(message(r.own), {
-            topic: topicOf(s, r.carried),
-            sources: sourcesOfReply(r.carried),
-          }),
-        }),
-    };
     const read = async (query: ReturnType<typeof sql>) =>
       rowsOf<Record<string, unknown>>(await db.execute(query));
     type Key = { ts: string; team_id: string; channel_id: string };
     type Kept = { direct: Key[]; inherited: Key[] };
-    const kept: Record<string, unknown> = {};
-    for (const forms of [
-      ["old", "old"],
-      ["origin", "origin"],
-      ["old", "origin"],
-      ["origin", "old"],
-    ] as const) {
-      const s = await stage();
-      const sessionId = await created(s);
-      for (const [i, form] of forms.entries()) {
-        const reply = replies[i];
-        if (!reply) throw new Error("no reply");
-        expect((await writer[form](s, sessionId, reply)).outcome).toBe(
-          "accepted",
-        );
-      }
-      const inputs = await read(sql`
-        SELECT i.id::text AS id, i.slack_ts AS ts, i.requester_kind,
-          i.requester_id, t.sequence
-        FROM conversation_inputs i JOIN turns t ON t.id = i.turn_id
-        WHERE t.session_id = ${sessionId}::uuid ORDER BY i.seq`);
-      const tsOf = new Map(inputs.map((input) => [input.id, input.ts]));
-      // A key's input is the session's input of its message, or it is named.
-      const keys = (list: (Key & { input_id?: string })[]) =>
-        list.map(({ input_id, ...key }) => ({
-          ...key,
-          input: tsOf.get(input_id) === key.ts ? "its" : input_id,
-        }));
-      const turns = await read(sql`
-        SELECT sequence, sources FROM turns
-        WHERE session_id = ${sessionId}::uuid ORDER BY sequence`);
-      kept[forms.join(" then ")] = {
-        sources: turns.map(({ sequence, sources }) => ({
-          sequence,
-          direct: keys((sources as Kept).direct),
-          inherited: keys((sources as Kept).inherited),
-        })),
-        inputs: inputs.map(({ id: _id, requester_id, ...input }) => ({
-          ...input,
-          requester: requester_id === s.userId ? "member" : requester_id,
-        })),
-      };
+    const s = await stage();
+    const sessionId = await created(s);
+    for (const r of replies) {
+      const reply = await append(s, sessionId, {
+        idempotencyKey: `${TEAM}:${CHANNEL}:${r.own}`,
+        origin: slackOriginAt(r.own, {
+          topic: topicOf(s, "bound", {
+            carried: [
+              {
+                ts: r.carried,
+                requester: { kind: "slack_user", id: "U0CONTEXT" },
+                inboundEventId: null,
+              },
+            ],
+          }),
+          sources: { direct: [place(r.carried)], inherited: [] },
+        }),
+      });
+      expect(reply.outcome).toBe("accepted");
     }
+    const inputs = await read(sql`
+      SELECT i.id::text AS id, i.slack_ts AS ts, i.requester_kind,
+        i.requester_id, t.sequence
+      FROM conversation_inputs i JOIN turns t ON t.id = i.turn_id
+      WHERE t.session_id = ${sessionId}::uuid ORDER BY i.seq`);
+    const tsOf = new Map(inputs.map((input) => [input.id, input.ts]));
+    // A key's input is the session's input of its message, or it is named.
+    const keys = (list: (Key & { input_id?: string })[]) =>
+      list.map(({ input_id, ...key }) => ({
+        ...key,
+        input: tsOf.get(input_id) === key.ts ? "its" : input_id,
+      }));
+    const turns = await read(sql`
+      SELECT sequence, sources FROM turns
+      WHERE session_id = ${sessionId}::uuid ORDER BY sequence`);
     const at = (...ts: string[]) =>
       ts.map((t) => ({ ...place(t), input: "its" }));
     const member = { requester_kind: "user", requester: "member" };
     const context = { requester_kind: "slack_user", requester: "U0CONTEXT" };
+    const kept: unknown = {
+      sources: turns.map(({ sequence, sources }) => ({
+        sequence,
+        direct: keys((sources as Kept).direct),
+        inherited: keys((sources as Kept).inherited),
+      })),
+      inputs: inputs.map(({ id: _id, requester_id, ...input }) => ({
+        ...input,
+        requester: requester_id === s.userId ? "member" : requester_id,
+      })),
+    };
     // Each turn's direct sources are its own post and the one it carries;
     // what it inherits is every earlier turn's.
-    expect(kept["old then old"]).toEqual({
+    expect(kept).toEqual({
       sources: [
         { sequence: 1, direct: at(FIRST), inherited: [] },
         { sequence: 2, direct: at(SECOND, THIRD), inherited: at(FIRST) },
@@ -1141,54 +1049,43 @@ describe("an input given by its origin (94S-2631)", () => {
         { ts: FIFTH, ...context, sequence: 3 },
       ],
     });
-    expect(kept["origin then origin"]).toEqual(kept["old then old"]);
-    expect(kept["old then origin"]).toEqual(kept["old then old"]);
-    expect(kept["origin then old"]).toEqual(kept["old then old"]);
   });
 
-  test("a reply, in either form, names its input in an outbox row that holds its message", async () => {
-    for (const form of ["old", "origin"] as const) {
-      const s = await stage();
-      const sessionId = await created(s);
-      await client.query("SET session_replication_role = replica");
-      const outboxId = randomUUID();
-      await db.insert(schema.slackOutbox).values({
-        id: outboxId,
-        workspaceId: s.workspaceId,
-        agentId: s.agentId,
-        slackAppId: randomUUID(),
-        installationId: s.installationId,
-        kind: "reply",
-        channelId: CHANNEL,
-        threadTs: FIRST,
-        sessionId,
-        body: { text: "done" },
-        dedupeKey: randomUUID(),
-        sources: { direct: [place(SECOND)], inherited: [] },
-      });
-      await client.query("SET session_replication_role = origin");
-      const reply =
-        form === "old"
-          ? await append(s, sessionId)
-          : await appendBy(s, sessionId, {
-              origin: messageOrigin(message(SECOND), { topic: bound(s) }),
-            });
-      expect(reply.outcome).toBe("accepted");
-      const [input] = rowsOf<{ id: string }>(
-        await db.execute(sql`
-          SELECT id::text FROM conversation_inputs WHERE slack_ts = ${SECOND}
-            AND topic_id = ${s.topicId}::uuid`),
-      );
-      if (input === undefined) throw new Error("no input for the reply");
-      const [outbox] = await db
-        .select({ sources: schema.slackOutbox.sources })
-        .from(schema.slackOutbox)
-        .where(eq(schema.slackOutbox.id, outboxId));
-      expect(outbox?.sources as unknown).toEqual({
-        direct: [{ input_id: input.id, ...place(SECOND) }],
-        inherited: [],
-      });
-    }
+  test("a reply names its input in an outbox row that holds its message", async () => {
+    const s = await stage();
+    const sessionId = await created(s);
+    await client.query("SET session_replication_role = replica");
+    const outboxId = randomUUID();
+    await db.insert(schema.slackOutbox).values({
+      id: outboxId,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      slackAppId: randomUUID(),
+      installationId: s.installationId,
+      kind: "reply",
+      channelId: CHANNEL,
+      threadTs: FIRST,
+      sessionId,
+      body: { text: "done" },
+      dedupeKey: randomUUID(),
+      sources: { direct: [place(SECOND)], inherited: [] },
+    });
+    await client.query("SET session_replication_role = origin");
+    expect((await append(s, sessionId)).outcome).toBe("accepted");
+    const [input] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT id::text FROM conversation_inputs WHERE slack_ts = ${SECOND}
+          AND topic_id = ${s.topicId}::uuid`),
+    );
+    if (input === undefined) throw new Error("no input for the reply");
+    const [outbox] = await db
+      .select({ sources: schema.slackOutbox.sources })
+      .from(schema.slackOutbox)
+      .where(eq(schema.slackOutbox.id, outboxId));
+    expect(outbox?.sources as unknown).toEqual({
+      direct: [{ input_id: input.id, ...place(SECOND) }],
+      inherited: [],
+    });
   });
 
   /** A Slack origin as another surface, or a build that knows none, sends it. */
@@ -1201,7 +1098,7 @@ describe("an input given by its origin (94S-2631)", () => {
   test("an input's, refused, writes nothing", async () => {
     const s = await stage();
     const sessionId = await created(s);
-    const origin = messageOrigin(message(SECOND), { topic: bound(s) });
+    const origin = replyOrigin(s, SECOND);
     const before = await written();
     const was = await stored(sessionId);
     for (const more of [
@@ -1216,58 +1113,39 @@ describe("an input given by its origin (94S-2631)", () => {
       // An intake Slack cannot read.
       { origin: { ...origin, intake: { topic: "t" } } },
     ] satisfies Partial<AppendMessageInput>[]) {
-      await expect(appendBy(s, sessionId, more)).rejects.toThrow(REFUSED);
+      await expect(append(s, sessionId, more)).rejects.toThrow(REFUSED);
     }
-    // Given beside one of the old form's fields, or with no surface.
-    const given = byOrigin(slackReply(s, sessionId, { origin }));
-    const { channel: _channel, ...unplaced } = given;
-    for (const input of [
-      { ...given, slackMessage: message(SECOND) },
-      { ...given, slackInput: bound(s) },
-      { ...given, carriedSources: null },
-      unplaced,
-    ]) {
-      await expect(uow().appendInputAtomic(input)).rejects.toThrow(REFUSED);
-    }
+    // With no surface.
+    const { channel: _channel, ...unplaced } = slackReply(s, sessionId);
+    await expect(uow().appendInputAtomic(unplaced)).rejects.toThrow(REFUSED);
     expect(await written()).toEqual(before);
     expect(await stored(sessionId)).toEqual(was);
   });
 
   test("a new session's, refused, writes nothing; what a conversation turn read is a task's alone", async () => {
     const s = await stage();
-    const origin = messageOrigin(message(FIRST), { topic: mention(s) });
     for (const more of [
-      { origin: as(origin, "teams") },
+      { origin: as(startOrigin(s, FIRST), "teams") },
       // What a conversation turn read, for a session that is no task.
       {
-        origin: messageOrigin(message(FIRST), {
-          topic: mention(s),
-          sources: { direct: [place(FIRST)], inherited: [] },
+        origin: startOrigin(s, FIRST, {
+          direct: [place(FIRST)],
+          inherited: [],
         }),
       },
-      // A task's sources in the old form beside an origin.
-      { origin, task: task() },
     ] satisfies Partial<AcceptSessionInput>[]) {
-      await expect(createBy(s, more)).rejects.toThrow(REFUSED);
-    }
-    // Given beside one of the old form's fields.
-    const given = byOrigin(slackStart(s, { origin }));
-    for (const input of [
-      { ...given, slackMessage: message(FIRST) },
-      { ...given, slackInput: mention(s) },
-    ]) {
-      await expect(uow().acceptInputAtomic(input)).rejects.toThrow(REFUSED);
+      await expect(create(s, more)).rejects.toThrow(REFUSED);
     }
     expect(await written()).toEqual(NOTHING);
   });
 
   test("a request sent again is answered before its origin is read", async () => {
     const s = await stage();
-    const origin = messageOrigin(message(FIRST), { topic: mention(s) });
-    const first = await createBy(s, { idempotencyKey: LINK, origin });
+    const origin = startOrigin(s, FIRST);
+    const first = await create(s, { idempotencyKey: LINK, origin });
     if (first.outcome !== "accepted") throw new Error(first.outcome);
     expect(
-      await createBy(s, { idempotencyKey: LINK, origin: as(origin, "teams") }),
+      await create(s, { idempotencyKey: LINK, origin: as(origin, "teams") }),
     ).toEqual({ outcome: "replayed", response: first.response });
   });
 });

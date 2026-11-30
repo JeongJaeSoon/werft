@@ -1,18 +1,53 @@
 import {
+  type ConversationTopicId,
   conversationTopicIdSchema,
+  type EngagementKind,
   engagementKindSchema,
   type OriginRef,
   type SlackMessageRef,
   slackMessageRefSchema,
   slackScopeSegmentSchema,
   slackTsSchema,
+  type ThreadReplyRule,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import type {
-  SessionInputOrigin,
-  TurnInputTopic,
-} from "../sessions/ports/session-unit-of-work.ts";
+import type { SessionInputOrigin } from "../sessions/ports/session-unit-of-work.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+
+/**
+ * The topic a Slack turn's message is taken into and how the agent took it:
+ * the transaction that inserts the turn takes the message as the topic's
+ * next input, so the turn and its input exist together or not at all.
+ */
+export type TurnInputTopic = {
+  topicId: ConversationTopicId;
+  engagement: EngagementKind;
+  /** An unmentioned reply M1 judges too, with what the current path's rule said. */
+  judgment?: { rule: ThreadReplyRule };
+  /**
+   * The other posts of a bound thread's replies taken together as this one
+   * turn, oldest first: each its topic's input beside the turn's own, under
+   * its own poster.
+   */
+  carried?: CarriedPost[];
+  /**
+   * The inbox row of the turn's own post when another event's claim made
+   * the turn: it ends with the turn, as a carried post's does.
+   */
+  ownInboundEventId?: string;
+};
+
+/** A post a batched turn takes beside its own. */
+export type CarriedPost = {
+  ts: string;
+  /**
+   * `user`: a request, by a person the session lets submit; `slack_user`
+   * (the Slack user id): context, read but not asked of.
+   */
+  requester: { kind: "user" | "slack_user"; id: string };
+  /** Its inbox row, ended with the turn; null for the claim's own row. */
+  inboundEventId: string | null;
+};
 
 /**
  * What Slack's part in the acceptance takes of an input from a Slack message,

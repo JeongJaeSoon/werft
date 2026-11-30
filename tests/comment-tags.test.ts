@@ -181,12 +181,8 @@ const baseline: readonly string[] = [
   "packages/platform/src/limits/ports/conversation-call-store.ts: * The agent's unasked turn of a judgment that spoke (v1-b/U1): writes the",
   "packages/platform/src/limits/ports/conversation-call-store.ts: * The mention's earlier try, tried again as this turn (v1-b/F1): the",
   "packages/platform/src/sessions/ports/session-unit-of-work.ts: * A task session's server part (v1-b/E3), written with the session: the",
-  "packages/platform/src/sessions/ports/session-unit-of-work.ts: * conversation turn that decided it holds them (decision 37). Refused,",
-  "packages/platform/src/sessions/ports/session-unit-of-work.ts: // A Slack DM's session starts seen by its creator alone (design 4.6);",
-  "packages/platform/src/sessions/ports/session-unit-of-work.ts: * session (v1-b/E4), carried into the new turn's with its own.",
   "packages/platform/src/sessions/ports/session-unit-of-work.ts: * The conversation turn that hands this message to the session (v1-b/E4):",
   "packages/platform/src/sessions/ports/session-unit-of-work.ts: // Only the sessions shared with `viewer` (design 4.6).",
-  "packages/platform/src/sessions/session-service.ts: /** A conversation turn's sources, handed on with its message (v1-b/E4). */",
   "packages/platform/src/workers/worker-gateway.ts: // decides whether the session's release still lets it (decision 5), so a",
 ];
 

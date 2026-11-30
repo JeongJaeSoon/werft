@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { conversationTurnIdSchema } from "@werft-ai/contracts";
 import type {
   AcceptSessionInput,
   AppendMessageInput,
+  MessageIntake,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -11,12 +13,14 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import {
   FIRST_TS,
   SECOND_TS,
   type SlackAcceptanceStage,
   slackAcceptanceStage,
   slackMessageAt,
+  slackOriginAt,
   slackPlaceAt,
   slackReply,
   slackStart,
@@ -24,6 +28,7 @@ import {
 } from "../testing/slack-acceptance.ts";
 import type {
   InputFrom,
+  OriginRead,
   SessionInputParticipation,
   StartFrom,
   TurnSources,
@@ -54,7 +59,7 @@ function plainStart(
   s: Stage,
   more: Partial<AcceptSessionInput> = {},
 ): AcceptSessionInput {
-  const { slackMessage: _m, slackInput: _i, ...plain } = slackStart(s);
+  const { origin: _o, ...plain } = slackStart(s);
   return { ...plain, channel: "web", ...more };
 }
 
@@ -63,11 +68,7 @@ function plainReply(
   sessionId: string,
   more: Partial<AppendMessageInput> = {},
 ): AppendMessageInput {
-  const {
-    slackMessage: _m,
-    slackInput: _i,
-    ...plain
-  } = slackReply(s, sessionId);
+  const { origin: _o, ...plain } = slackReply(s, sessionId);
   return { ...plain, idempotencyKey: randomUUID(), channel: "web", ...more };
 }
 
@@ -94,6 +95,7 @@ const sourcesOf = async (sessionId: string) =>
 describe("the acceptance with no surface taking part", () => {
   const alone = () => createPostgresSessionUnitOfWork(db);
   const NEEDS = "needs that surface's part in the acceptance";
+  const ORIGIN_REFUSED = "the acceptance takes no input of this origin";
 
   test("accepts an input that names no surface, and its turns carry no source", async () => {
     const s = await slackAcceptanceStage(db);
@@ -108,14 +110,21 @@ describe("the acceptance with no surface taking part", () => {
   test("does not accept a new session that brings anything from a surface, and writes nothing", async () => {
     const s = await slackAcceptanceStage(db);
     const before = await written();
-    for (const brought of [
-      { slackMessage: slackMessageAt(FIRST_TS) },
-      { slackInput: { topicId: s.topicId, engagement: "mention" } },
-      { task: slackTask() },
-    ] satisfies Partial<AcceptSessionInput>[]) {
+    for (const [brought, refusal] of [
+      [
+        {
+          channel: "slack",
+          origin: slackOriginAt(FIRST_TS, {
+            topic: { topicId: s.topicId, engagement: "mention" },
+          }),
+        },
+        ORIGIN_REFUSED,
+      ],
+      [{ task: slackTask() }, "was not taken as an input"],
+    ] satisfies [Partial<AcceptSessionInput>, string][]) {
       await expect(
         alone().acceptInputAtomic(plainStart(s, brought)),
-      ).rejects.toThrow(NEEDS);
+      ).rejects.toThrow(refusal);
       expect(await written()).toEqual(before);
     }
   });
@@ -126,15 +135,24 @@ describe("the acceptance with no surface taking part", () => {
     if (made.outcome !== "accepted") throw new Error(made.outcome);
     const sessionId = made.response.session_id;
     const before = await written();
-    for (const brought of [
-      { slackMessage: slackMessageAt(FIRST_TS) },
-      { slackInput: { topicId: s.topicId, engagement: "mention" } },
-      { carriedSources: { direct: [slackPlaceAt(FIRST_TS)], inherited: [] } },
-      { conversationTurnId: randomUUID() },
-    ] satisfies Partial<AppendMessageInput>[]) {
+    for (const [brought, refusal] of [
+      [
+        {
+          channel: "slack",
+          origin: slackOriginAt(SECOND_TS, {
+            sources: { direct: [slackPlaceAt(FIRST_TS)], inherited: [] },
+          }),
+        },
+        ORIGIN_REFUSED,
+      ],
+      [
+        { conversationTurnId: conversationTurnIdSchema.parse(randomUUID()) },
+        NEEDS,
+      ],
+    ] satisfies [Partial<AppendMessageInput>, string][]) {
       await expect(
         alone().appendInputAtomic(plainReply(s, sessionId, brought)),
-      ).rejects.toThrow(NEEDS);
+      ).rejects.toThrow(refusal);
       expect(await written()).toEqual(before);
     }
   });
@@ -147,19 +165,28 @@ describe("the acceptance and the part a surface has in it", () => {
   };
   const INPUT = "00000000-0000-4000-8000-0000000000b1";
 
-  /** A part that records what it is called with, and answers as told. */
-  function part(answers: Partial<SessionInputParticipation> = {}) {
+  /**
+   * A part that records what it is called with, and answers as told; left
+   * untold, it reads an origin as Slack's part does.
+   */
+  function part(
+    answers: Partial<SessionInputParticipation<MessageIntake>> = {},
+  ) {
     const calls: string[] = [];
     const handed: {
-      start?: StartFrom;
-      sources?: StartFrom;
-      input?: InputFrom | null;
-      taken?: Pick<StartFrom, "slackMessage" | "slackInput">;
+      read?: OriginRead<MessageIntake> | null;
+      start?: StartFrom<MessageIntake>;
+      sources?: StartFrom<MessageIntake>;
+      input?: InputFrom<MessageIntake> | null;
+      taken?: StartFrom<MessageIntake>;
     } = {};
-    const participation: SessionInputParticipation = {
+    const participation: SessionInputParticipation<MessageIntake> = {
       readOrigin(origin) {
         calls.push("readOrigin");
-        return answers.readOrigin?.(origin) ?? null;
+        handed.read = (
+          answers.readOrigin ?? slackSessionInputParticipation.readOrigin
+        )(origin);
+        return handed.read;
       },
       async startRefused(tx, input) {
         calls.push("startRefused");
@@ -217,9 +244,9 @@ describe("the acceptance and the part a surface has in it", () => {
   test("a new session given by its origin has it read once, before every other part, and hands on what was read", async () => {
     const s = await slackAcceptanceStage(db);
     const read = {
-      slackMessage: slackMessageAt(FIRST_TS),
-      slackInput: { topicId: s.topicId, engagement: "mention" as const },
-      sources: undefined,
+      place: slackMessageAt(FIRST_TS),
+      carriesSources: false,
+      part: { topic: { topicId: s.topicId, engagement: "mention" as const } },
     };
     const { calls, handed, uow } = part({ readOrigin: () => read });
     const made = await uow.acceptInputAtomic({
@@ -234,27 +261,27 @@ describe("the acceptance and the part a surface has in it", () => {
       "startSources",
       "takeInput",
     ]);
-    expect(handed.start?.slackMessage).toBe(read.slackMessage);
-    expect(handed.start?.slackInput).toBe(read.slackInput);
-    expect(handed.start?.taskSources).toBeUndefined();
+    expect(handed.start).toBe(read);
   });
 
-  test("a new session calls each part once, in the acceptance's order, with the surface's fields as the caller gave them", async () => {
+  test("a new session calls each part once, in the acceptance's order, with its origin as the part read it", async () => {
     const s = await slackAcceptanceStage(db);
     const input = slackStart(s, { task: slackTask() });
     const { calls, handed, uow } = part();
     const made = await uow.acceptInputAtomic(input);
     if (made.outcome !== "accepted") throw new Error(made.outcome);
     expect(calls).toEqual([
+      "readOrigin",
       "startRefused",
       "startSources",
       "takeInput",
       "taskInput",
     ]);
     // The same objects: the acceptance takes none of them apart.
-    expect(handed.start?.slackMessage).toBe(input.slackMessage);
-    expect(handed.start?.slackInput).toBe(input.slackInput);
-    expect(handed.start?.taskSources).toBe(input.task?.sources);
+    expect(handed.read?.part).toBe(input.origin?.intake as MessageIntake);
+    expect(handed.start).toBe(handed.read ?? undefined);
+    expect(handed.sources).toBe(handed.read ?? undefined);
+    expect(handed.taken).toBe(handed.read ?? undefined);
     // What the parts answered is what is stored.
     expect(await sourcesOf(made.response.session_id)).toEqual([SOURCES]);
     const [stored] = rowsOf<{ task_request: unknown }>(
@@ -268,35 +295,32 @@ describe("the acceptance and the part a surface has in it", () => {
     });
   });
 
-  test("the surface's fields are read once: a caller that changes the input while it is accepted changes nothing of what is done with it", async () => {
+  test("the origin is read once: a caller that changes the input while it is accepted changes nothing of what is done with it", async () => {
     const s = await slackAcceptanceStage(db);
     const input = slackStart(s);
-    const first = {
-      slackMessage: input.slackMessage,
-      slackInput: input.slackInput,
-    };
     const limits = input.limits;
     // The limits are asked for between the refusals and the turn's insert.
     input.limits = () => {
-      input.slackMessage = slackMessageAt(SECOND_TS);
-      delete input.slackInput;
+      input.origin = slackOriginAt(SECOND_TS);
       return limits as Exclude<typeof limits, () => unknown>;
     };
-    const { handed, uow } = part();
+    const { calls, handed, uow } = part();
     const made = await uow.acceptInputAtomic(input);
     if (made.outcome !== "accepted") throw new Error(made.outcome);
-    // Before the limits were asked for and after, the parts get one message
-    // and one intake, and the turn's own column holds that message.
-    expect(handed.start?.slackMessage).toBe(first.slackMessage);
-    expect(handed.sources?.slackMessage).toBe(first.slackMessage);
-    expect(handed.taken?.slackMessage).toBe(first.slackMessage);
-    expect(handed.taken?.slackInput).toBe(first.slackInput);
+    // Before the limits were asked for and after, the parts get one read,
+    // and the turn's own column holds its message.
+    expect(calls.filter((call) => call === "readOrigin")).toHaveLength(1);
+    const first = handed.read ?? undefined;
+    expect(first?.place).toEqual(slackMessageAt(FIRST_TS));
+    expect(handed.start).toBe(first);
+    expect(handed.sources).toBe(first);
+    expect(handed.taken).toBe(first);
     const [turn] = rowsOf<{ slack_message: unknown }>(
       await db.execute(sql`
         SELECT slack_message FROM turns
         WHERE session_id = ${made.response.session_id}::uuid`),
     );
-    expect(turn?.slack_message).toEqual(first.slackMessage);
+    expect(turn?.slack_message).toEqual(slackMessageAt(FIRST_TS));
   });
 
   test("a session that is no task asks for no task's input", async () => {
@@ -305,27 +329,37 @@ describe("the acceptance and the part a surface has in it", () => {
     expect((await uow.acceptInputAtomic(slackStart(s))).outcome).toBe(
       "accepted",
     );
-    expect(calls).toEqual(["startRefused", "startSources", "takeInput"]);
+    expect(calls).toEqual([
+      "readOrigin",
+      "startRefused",
+      "startSources",
+      "takeInput",
+    ]);
   });
 
-  test("an input to a session calls each part once, in the acceptance's order, with the surface's fields as the caller gave them", async () => {
+  test("an input to a session calls each part once, in the acceptance's order, with its origin as the part read it", async () => {
     const s = await slackAcceptanceStage(db);
     const sessionId = await session(s);
+    const sources = { direct: [], inherited: [slackPlaceAt(FIRST_TS)] };
     const input = slackReply(s, sessionId, {
-      carriedSources: { direct: [], inherited: [slackPlaceAt(FIRST_TS)] },
+      origin: slackOriginAt(SECOND_TS, {
+        topic: { topicId: s.topicId, engagement: "bound" },
+        sources,
+      }),
     });
     const { calls, handed, uow } = part();
     expect((await uow.appendInputAtomic(input)).outcome).toBe("accepted");
     expect(calls).toEqual([
+      "readOrigin",
       "handedOnEnded",
       "lockBeforeSession",
       "sessionHeld",
       "inputSources",
       "takeInput",
     ]);
-    expect(handed.input?.slackMessage).toBe(input.slackMessage);
-    expect(handed.input?.slackInput).toBe(input.slackInput);
-    expect(handed.input?.carriedSources).toBe(input.carriedSources);
+    expect(handed.input?.origin).toBe(handed.read ?? undefined);
+    expect(handed.read?.part.sources).toBe(sources);
+    expect(handed.taken).toBe(handed.read ?? undefined);
     expect(await sourcesOf(sessionId)).toEqual([SOURCES, SOURCES]);
   });
 
@@ -337,7 +371,7 @@ describe("the acceptance and the part a surface has in it", () => {
       expect(await uow.acceptInputAtomic(slackStart(s))).toEqual({
         outcome: word,
       });
-      expect(calls).toEqual(["startRefused"]);
+      expect(calls).toEqual(["readOrigin", "startRefused"]);
       expect(await written()).toEqual(before);
     }
   });
@@ -350,17 +384,23 @@ describe("the acceptance and the part a surface has in it", () => {
       {
         answers: { handedOnEnded: async () => true },
         result: { outcome: "conflict" },
-        calls: ["handedOnEnded"],
+        calls: ["readOrigin", "handedOnEnded"],
       },
       {
         answers: { sessionHeld: async () => true },
         result: { outcome: "emergency_stopped" },
-        calls: ["handedOnEnded", "lockBeforeSession", "sessionHeld"],
+        calls: [
+          "readOrigin",
+          "handedOnEnded",
+          "lockBeforeSession",
+          "sessionHeld",
+        ],
       },
       {
         answers: { inputSources: async () => ({ deleted: true }) },
         result: { outcome: "source_deleted" },
         calls: [
+          "readOrigin",
           "handedOnEnded",
           "lockBeforeSession",
           "sessionHeld",
@@ -368,7 +408,7 @@ describe("the acceptance and the part a surface has in it", () => {
         ],
       },
     ] satisfies {
-      answers: Partial<SessionInputParticipation>;
+      answers: Partial<SessionInputParticipation<MessageIntake>>;
       result: unknown;
       calls: string[];
     }[];

@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { SESSION_SCOPE_VALUES } from "@werft-ai/contracts";
+import {
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
+  SESSION_SCOPE_VALUES,
+} from "@werft-ai/contracts";
 import type { SessionServiceError } from "../access-control/index.ts";
 import { callerFor } from "../access-control/policy.ts";
 import type {
   CallerLimitDimension,
   CallerLimitGate,
 } from "../access-control/ports/agent-caller-limits-store.ts";
+import { messageOrigin } from "../conversations/message-origin.ts";
 import { testCatalog } from "../testing/catalog-fakes.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
@@ -257,19 +262,20 @@ describe("the key and the hash a write is handed", () => {
     "a96d187f6600d9bacee43c10c1ef86874d41908664d5a1723f99f9ad5297428b";
   const INPUT_HASH =
     "298ce8c8d668893d017d18d99d1e9fd135af56f0fdc5e87977649f4655b5aa85";
-  const slack = {
-    slackMessage: {
-      team_id: "T0ABC",
-      channel_id: "C0ABC",
-      ts: "1792800000.000100",
-      thread_ts: null,
-      permalink: null,
-    },
-    slackInput: {
-      topicId: "019a0000-0000-7000-8000-0000000000d1",
-      engagement: "mention",
-    },
+  const message = {
+    team_id: "T0ABC",
+    channel_id: "C0ABC",
+    ts: "1792800000.000100",
+    thread_ts: null,
+    permalink: null,
   };
+  const topic = {
+    topicId: conversationTopicIdSchema.parse(
+      "019a0000-0000-7000-8000-0000000000d1",
+    ),
+    engagement: "mention" as const,
+  };
+  const slack = { origin: messageOrigin(message, { topic }) };
 
   test("a start: the caller's key and the hash of the request's body alone, with or without its Slack message", async () => {
     const { service, accepted } = setup({});
@@ -299,13 +305,17 @@ describe("the key and the hash a write is handed", () => {
       body: { message: "more", mode: "enqueue" },
     };
     const handed = {
-      conversationTurnId: "019a0000-0000-7000-8000-0000000000e1",
-      carriedSources: { direct: [], inherited: [] },
+      conversationTurnId: conversationTurnIdSchema.parse(
+        "019a0000-0000-7000-8000-0000000000e1",
+      ),
+      origin: messageOrigin(message, {
+        topic,
+        sources: { direct: [], inherited: [] },
+      }),
     };
     await service.appendMessage(actor, SESSION, input as never);
     await service.appendMessage(actor, SESSION, {
       ...input,
-      ...slack,
       ...handed,
     } as never);
     expect(
@@ -314,11 +324,7 @@ describe("the key and the hash a write is handed", () => {
       ["key-2", INPUT_HASH],
       ["key-2", INPUT_HASH],
     ]);
-    expect(appended[1]).toMatchObject({
-      channel: "slack",
-      ...slack,
-      ...handed,
-    });
+    expect(appended[1]).toMatchObject({ channel: "slack", ...handed });
   });
 });
 

@@ -113,6 +113,11 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 
 `packages/db/src/schema.ts`의 표마다 주인 도메인 폴더가 하나 있습니다: [표 주인](table-owners.md).
 
+## 세션 접수와 출처
+
+- 출처: 세션 생성과 이어 붙이기는 입력이 어디서 왔는지를 `origin`(`{surface, ref}`) 하나로만 받습니다. 접수에서 `ref`(`OriginRef`)를 해석하는 곳은 그 surface의 접수 참여뿐이고, Kiel 접수는 참여가 읽은 장소를 그대로 turn에 둡니다. 이 빌드가 모르는 surface의 출처는 접수가 거절합니다. 세션 읽기는 모르는 `channel`을 `null`로 내보내지만, turn의 Slack 칸(`slack_permalink`)은 아직 Kiel의 읽기 코드가 직접 읽습니다.
+- 접수 참여: 출처를 읽고, 그 surface가 접수 안에서 맡는 거절·잠금·행을 하는 자리는 `SessionInputParticipation`(`packages/db/src/sessions/input-participation.ts`)입니다. Slack 몫은 `packages/db/src/surface/session-input-participation.ts`가 구현하고, 둘은 `packages/db/src/index.ts`에서 묶습니다. 참여 없이 묶은 접수는 출처가 붙은 입력을 받지 않습니다.
+
 ## `extensions` 안
 
 `extensions` 바로 아래에는 다음 네 폴더와 진입점(`index.ts`, `ports/`)만 둡니다. 세 코드 층(platform, db, route)이 같은 이름을 씁니다.
