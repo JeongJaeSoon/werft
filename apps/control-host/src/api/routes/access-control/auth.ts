@@ -32,18 +32,22 @@ import {
   storedWorkspaceSettingsSchema,
   unlinkMyLoginMethodResponseSchema,
   updateAuthMeRequestSchema,
+  type WebSessionId,
   type Workspace,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AuthorizationPolicy,
   BootstrapDoneError,
+  callerFor,
   type IdentityStore,
   type IdentityWorkspace,
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
   passwordResetIssueDenial,
+  type ResolvedWebSession,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
 } from "@werft-ai/platform";
@@ -111,6 +115,44 @@ export interface AuthRouteDeps {
   loginSettings?: Pick<LoginSettingsStore, "read">;
   /** GET /v1/auth/me says Codex workers are refused here. */
   codexSandboxMissing?: boolean;
+  /** Absent: no provider test can finish. */
+  authorization?: AuthorizationPolicy;
+}
+
+/**
+ * Whether the policy lets this web session manage the installation's
+ * settings now. The decision is recorded like any other.
+ */
+async function sessionManagesSettings(
+  authorization: AuthorizationPolicy | undefined,
+  session: ResolvedWebSession,
+  requestId: string,
+): Promise<boolean> {
+  if (!authorization) return false;
+  const caller = callerFor(
+    {
+      kind: "user",
+      id: session.userId,
+      workspace_id: session.workspaceId,
+      role: session.role,
+      scopes: [...scopesForRole(session.role)],
+    },
+    { kind: "web" },
+    requestId,
+    undefined,
+    session.sessionId as WebSessionId,
+  );
+  const decision = await authorization.authorize({
+    subject: caller.subject,
+    action: "installation.settings.manage",
+    resource: {
+      kind: "workspace",
+      id: session.workspaceId,
+      owner_scope: session.workspaceId,
+    },
+    request_id: caller.requestId,
+  });
+  return decision.outcome === "allow";
 }
 
 const LINK_SESSION_MAX_AGE_MS = LOGIN_LINK_SESSION_MAX_AGE_MINUTES * 60 * 1000;
@@ -362,6 +404,17 @@ export function registerPublicAuthRoutes(
         "Password reset link is invalid or has expired",
       );
     }
+    if (reset.outcome === "withdrawn") {
+      deps.logger?.warn("Password reset refused: link withdrawn");
+      throw new ApiHttpError(
+        403,
+        "FORBIDDEN",
+        "This password reset link was withdrawn: whoever issued it can no longer reset this account. Ask a workspace owner for a new link.",
+        false,
+        undefined,
+        { reason_code: "reset_link_withdrawn" },
+      );
+    }
     deps.logger?.info("Password reset completed", {
       user_id: reset.userId,
       workspace_id: reset.workspaceId,
@@ -553,6 +606,21 @@ export function registerPublicAuthRoutes(
             deps.identity.resolveWebSession(hashWebSessionToken(sessionCookie)),
           )
         : null;
+      // A test ends only for a session the policy still lets manage the
+      // installation's settings: one that lost the power after starting the
+      // test cannot finish it. Asked ahead of the work slot, as the session is.
+      const tester =
+        purpose === "test" &&
+        session &&
+        (await storageMapped(() =>
+          sessionManagesSettings(
+            deps.authorization,
+            session,
+            context.get("requestId"),
+          ),
+        ))
+          ? session
+          : null;
       // The requests to the provider are made for anyone who asks.
       const slot = providerWork.tryAcquire();
       if (!slot) {
@@ -564,19 +632,16 @@ export function registerPublicAuthRoutes(
       let end: () => Promise<Response>;
       try {
         if (purpose === "test") {
-          // An owner's test of a provider: the session of this request has
-          // to be the one the test was started from, and still an owner's.
+          // The session of this request has to be the one the test was
+          // started from.
           const tested = await providerMapped(body.provider_id, () =>
             providers.finishTest({
               ...callback,
-              owner:
-                session?.role === "owner"
-                  ? {
-                      userId: session.userId,
-                      sessionId: session.sessionId,
-                      workspaceId: session.workspaceId,
-                    }
-                  : null,
+              owner: tester && {
+                userId: tester.userId,
+                sessionId: tester.sessionId,
+                workspaceId: tester.workspaceId,
+              },
               receiptId: randomUUID(),
             }),
           );

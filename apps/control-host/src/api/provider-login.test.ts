@@ -22,6 +22,10 @@ import type {
   ResolvedWebSession,
 } from "@werft-ai/platform";
 import {
+  type AuthorizationPolicy,
+  createAuthorizationPolicy,
+} from "@werft-ai/platform";
+import {
   type MockOidcClaims,
   type MockOidcServer,
   startMockOidcServer,
@@ -948,6 +952,7 @@ describe("provider sign-in routes", () => {
       providerWork?: WorkGate;
       /** Whom the console session cookie of a request resolves to. */
       session?: ResolvedWebSession | null;
+      authorization?: AuthorizationPolicy;
     } = {},
   ) {
     const calls: ExternalSignInInput[] = [];
@@ -979,6 +984,7 @@ describe("provider sign-in routes", () => {
           identity,
           logger,
           passwords: new PasswordChecks(),
+          authorization: options.authorization ?? createAuthorizationPolicy(),
           ...(providers ? { providers } : {}),
           ...(options.providerWork
             ? { providerWork: options.providerWork }
@@ -1432,7 +1438,10 @@ describe("provider sign-in routes", () => {
       expiresAt: new Date(Date.now() + 60_000),
     };
 
-    function testHarness(session: ResolvedWebSession | null) {
+    function testHarness(
+      session: ResolvedWebSession | null,
+      authorization?: AuthorizationPolicy,
+    ) {
       const { admin, stored, recorded } = adminOf();
       const login = createProviderLogin({
         providers: storeOf([stored.row], CLIENT_SECRET),
@@ -1440,7 +1449,11 @@ describe("provider sign-in routes", () => {
         consoleOrigin: CONSOLE_ORIGIN,
         flowKey: FLOW_KEY,
       });
-      const h = harness({ providers: login, session });
+      const h = harness({
+        providers: login,
+        session,
+        ...(authorization ? { authorization } : {}),
+      });
       /** A test started by OWNER, brought back with this request's cookies. */
       const bring = async (claims: MockOidcClaims) => {
         const started = await login.startTest({
@@ -1547,6 +1560,31 @@ describe("provider sign-in routes", () => {
         expect(h.calls).toEqual([]);
       });
     }
+
+    test("the policy decides, as the session is now: an owner's session it refuses is 401", async () => {
+      const asked: unknown[] = [];
+      const allowed = createAuthorizationPolicy();
+      const h = testHarness(ownerSession, {
+        ...allowed,
+        authorize: async (request, options) => {
+          asked.push(request);
+          const decision = await allowed.authorize(request, options);
+          return { ...decision, outcome: "deny", reason_code: "role" };
+        },
+      });
+      const response = await h.bring(alice);
+      expect(response.status).toBe(401);
+      expect(h.recorded).toEqual([]);
+      expect(asked).toMatchObject([
+        {
+          action: "installation.settings.manage",
+          resource: { kind: "workspace", id: OWNER.workspaceId },
+          subject: {
+            principal: { kind: "user", id: OWNER.userId, role: "owner" },
+          },
+        },
+      ]);
+    });
 
     test("a test's cookie never signs anyone in, even where the provider is on", async () => {
       const h = testHarness(null);

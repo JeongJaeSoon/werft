@@ -3,6 +3,7 @@ import type {
   AuthorizationReason,
   AuthorizationRequest,
 } from "@werft-ai/contracts";
+import type { Principal } from "../policy.ts";
 
 export type DecisionEntry = {
   request: AuthorizationRequest;
@@ -39,11 +40,14 @@ export function refusals<Outcome extends string>(
 export interface AuditRetentionStore {
   /**
    * False when the workspace does not exist or `ownerUserId` is no longer an
-   * active owner of it when the write commits.
+   * active owner of it when the write commits; nothing is written then. A
+   * change commits with a `set_audit_retention` receipt by `principal`
+   * holding the value before and after.
    */
   setAuditRetentionDays(input: {
     workspaceId: string;
     ownerUserId: string;
+    principal: Principal;
     days: number;
   }): Promise<boolean>;
 }

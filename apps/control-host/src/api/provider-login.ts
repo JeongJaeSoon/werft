@@ -421,7 +421,7 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
      */
     async finishTest(
       input: CallbackInput & {
-        /** The session of this request, when it is a live owner's. */
+        /** The session of this request, when it may manage the installation's settings. */
         owner: {
           userId: string;
           sessionId: string;
