@@ -10,6 +10,7 @@ export {
   agentSlackActionsQuery,
   agentSummariesQuery,
   agentsQuery,
+  answerablePendingRequestsQuery,
   apiKeysQuery,
   connectionsQuery,
   firstMembersQuery,

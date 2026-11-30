@@ -143,6 +143,7 @@ export interface PendingRequestStore {
     {
       sessionId: string;
       sessionTitle: string | null;
+      agentName: string | null;
       request: PendingRequest;
     }[]
   >;

@@ -109,6 +109,7 @@ export function createPendingRequestService(deps: {
           .map((item) => ({
             session_id: item.sessionId,
             session_title: item.sessionTitle,
+            agent_name: item.agentName,
             request: { ...item.request, answerable: true },
           })),
         more: open.length > ANSWERABLE_PENDING_REQUESTS_MAX,

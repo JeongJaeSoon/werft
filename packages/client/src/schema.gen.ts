@@ -1919,7 +1919,7 @@ export interface paths {
          *
          *     A parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.
          *
-         *     Seeing a session is not answering for it: only its creator, its agent's admins, the workspace's owners and admins, and the keys of its agent that hold `sessions:approve` answer. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. No workspace key (personal or agent) answers a session that key started: 403 (`reason_code: self_approval`) with a failed `answer` receipt named by `error.details.receipt_id`, and the request stays open for another key or a person.
+         *     Seeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.
          *
          *     **Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -5967,7 +5967,7 @@ export interface components {
             request_id: string;
             /** @constant */
             kind: "permission";
-            /** @description On `deny`, why the call was refused. On `allow`, an instruction the model is given once the approved call has run, marked as the approver's. A waiting request whose session cannot hand it to the model refuses an allow with a reason (400) instead of dropping it. At most 8192 bytes of UTF-8, not whitespace alone. */
+            /** @description On `deny`, why the call was refused; the model is given it. An `allow` with a reason is refused (400, `error.details.reason_code` `note_not_accepted`) and the request stays open: the model would read the words as an instruction from whoever answered. At most 8192 bytes of UTF-8, not whitespace alone. */
             reason?: string;
             /** @constant */
             remember?: "session";
@@ -7762,7 +7762,7 @@ export interface components {
                 park_at?: string | null;
                 /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                 group?: string;
-                /** @description Whether this caller may answer this request: as the list's `answerable`, and also a private channel's member with sessions:approve once the requester left the channel. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /** @constant */
                 kind: "permission";
@@ -7797,7 +7797,7 @@ export interface components {
                 park_at?: string | null;
                 /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                 group?: string;
-                /** @description Whether this caller may answer this request: as the list's `answerable`, and also a private channel's member with sessions:approve once the requester left the channel. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /** @constant */
                 kind: "question";
@@ -7812,15 +7812,17 @@ export interface components {
                     allow_free_text: boolean;
                 }[];
             })[];
-            /** @description Whether this caller may answer the session's requests: its creator, its agent's admins and the workspace's owners and admins may; someone who only sees it through its share may not (POST /answers is then 403). Each item's `answerable` can say yes where this says no. A hint for what to offer; the answer is judged again. */
+            /** @description Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's owners and admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again. */
             answerable: boolean;
         };
         ListAnswerablePendingRequestsResponse: {
             items: {
                 /** Format: uuid */
                 session_id: string;
-                /** @description The session's title, the only thing of the session the list shows: answering a request does not need the session shared with you. */
+                /** @description The session's title. With `agent_name`, all the list shows of the session: answering a request does not need the session shared with you. */
                 session_title: string | null;
+                /** @description The name of the agent the session runs; null when the session has none. */
+                agent_name: string | null;
                 request: {
                     request_id: string;
                     turn_id: string;
@@ -7838,7 +7840,7 @@ export interface components {
                     park_at?: string | null;
                     /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                     group?: string;
-                    /** @description Whether this caller may answer this request: as the list's `answerable`, and also a private channel's member with sessions:approve once the requester left the channel. A hint; the answer is judged again. */
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /** @constant */
                     kind: "permission";
@@ -7873,7 +7875,7 @@ export interface components {
                     park_at?: string | null;
                     /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                     group?: string;
-                    /** @description Whether this caller may answer this request: as the list's `answerable`, and also a private channel's member with sessions:approve once the requester left the channel. A hint; the answer is judged again. */
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /** @constant */
                     kind: "question";
@@ -28542,6 +28544,7 @@ export interface operations {
                      *         {
                      *           "session_id": "019a0000-0000-7000-8000-00000000e0a1",
                      *           "session_title": "Release notes for 2.4",
+                     *           "agent_name": "release-notes",
                      *           "request": {
                      *             "request_id": "req_7f3a",
                      *             "turn_id": "2",

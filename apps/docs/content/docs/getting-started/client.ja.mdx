@@ -31,7 +31,7 @@ const werft = new Werft({
 
 ## 承認用のキーを分けて使う
 
-workspace のキー(個人・エージェント)は、自分が始めたセッションのリクエストを承認できない。承認には別のキーか人が必要である。`withOptions` は設定を引き継いだ 2 つ目のクライアントを作る。
+権限リクエストと質問には、Web コンソールか Slack でログインした人が答える。workspace のキー(個人・エージェント)で答えると 403 `FORBIDDEN` になる([承認待ちと再開](/sessions/waiting-and-resume))。キーで行う承認は push リクエストの承認・拒否である。workspace のキーは自分が始めたセッションの push リクエストを承認できない(403 `self_approval`)ので、別のキーが承認する。`withOptions` は設定を引き継いだ 2 つ目のクライアントを作る。
 
 ```ts
 const approver = werft.withOptions({
@@ -39,7 +39,7 @@ const approver = werft.withOptions({
 });
 ```
 
-エージェントのキーは、自分のエージェントの `agent_release_id` でセッションを作る。エージェントのキーには `sessions:read`、`sessions:write`、`sessions:control` が、承認者のキーには `sessions:read`、`sessions:approve` が必要で、セッションの共有範囲に承認者が入っていなければならない。設定と実際の出力は[サンプルの README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-approver/README.md) にある。
+エージェントのキーは、自分のエージェントの `agent_release_id` でセッションを作る。エージェントのキーには `sessions:read`、`sessions:write`、`sessions:control` が、push を承認するキーには `sessions:read`、`sessions:approve` が必要で、セッションの共有範囲に承認者が入っていなければならない。設定と実際の出力は[push サンプルの README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) にある。
 
 ## エラー
 
@@ -100,7 +100,7 @@ try {
 
 ## リポジトリのサンプル
 
-[examples](/reference/examples) にはユースケースごとのサンプルがある。キーとカタログの確認、セッション一覧、イベントストリームの続きの受信、リトライと Idempotency-Key、質問・権限リクエストへの回答、セッションの制御と復旧、止まった close、push の承認と PR を扱い、どの SDK API をどのサンプルが使うかを表にまとめている。リポジトリの checkout のルートで `bun install` してから実行する。
+[examples](/reference/examples) にはユースケースごとのサンプルがある。キーとカタログの確認、セッション一覧、イベントストリームの続きの受信、リトライと Idempotency-Key、セッションの制御と復旧、止まった close と interrupt、push の承認と PR を扱い、どの SDK API をどのサンプルが使うかを表にまとめている。リポジトリの checkout のルートで `bun install` してから実行する。
 
 ## 次のステップ
 

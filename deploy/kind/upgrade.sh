@@ -118,8 +118,7 @@ open_api() {
   fail "the api never answered /readyz through the Service"
 }
 get() { curl -sS --fail-with-body "http://127.0.0.1:${API_PORT}$1" -H @"$auth"; }
-# An answer goes under the owner's second key: the one that started the
-# session is refused (`self_approval`).
+# An answer goes as the first owner signed in: no key answers it.
 post() {
   local header="$auth"
   case "$1" in */answers) header="${auth}.approve" ;; esac

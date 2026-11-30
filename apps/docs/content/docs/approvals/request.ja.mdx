@@ -15,7 +15,7 @@ description: セッションが作った commit を、リポジトリの agent/<
 
 ## ファイルを変更するセッションを用意する
 
-SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。このスクリプトはリポジトリに `NOTES.md` を書く。確認一覧にある `sed` の `w` コマンドなので権限モードにかかわらず権限を求め、権限リクエストを許可するとターンが終わる。セッションを作ったキーで許可するこの例は、開発用サーバーの運用者キーでだけ通る。Web コンソールで発行したキーなら、許可には別のキーで作ったクライアントを使う([承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う))。
+SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。このスクリプトはリポジトリに `NOTES.md` を書く。確認一覧にある `sed` の `w` コマンドなので権限モードにかかわらず権限を求め、権限リクエストを許可するとターンが終わる。workspace のキー(個人・エージェント)は権限リクエストに応答できない(403 `FORBIDDEN`、`reason_code: role`)。SDK の例では、ターンを待つ間に Web コンソールか Slack でログインした人が許可する。HTTP API の例は、`POST /v1/auth/login` で受け取ったセッションの cookie と `X-Requested-With: werft-web` ヘッダーで `POST /v1/sessions/{id}/answers` を送る。`EMAIL` と `PASSWORD` には許可する人の Web ログイン情報を入れる([API ユースケースガイド](/reference/api-guide))。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -41,9 +41,8 @@ const note = await werft.sessions.create({
   })}`,
 });
 const sessionId = note.session_id;
-await waitForTurn(werft, sessionId, note.turn_id, {
-  onRequest: { permission: () => ({ action: "allow" }) },
-});
+// A workspace key cannot answer: a person allows the request in the web console or Slack.
+await waitForTurn(werft, sessionId, note.turn_id);
 ```
 
 </Tab>
@@ -60,9 +59,15 @@ SID=$(curl -sS "$API/v1/sessions" \
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
 done
+COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
+  -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' \
+  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
+  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "allow"}')" > /dev/null

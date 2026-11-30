@@ -10,6 +10,7 @@ import type {
   UsageSummaryResponse,
 } from "@werft-ai/contracts";
 import {
+  answerablePendingRequestsQuery,
   apiKeysQuery,
   pendingRequestsQuery,
   privateChannelsPending,
@@ -363,14 +364,18 @@ export function HomeScreen() {
     },
   });
   const oldest = requests?.oldest;
-  // The inbox reads each listed session's requests itself; a list still on
-  // its way would grow the inbox under the sections below.
-  const requestsSettled = useQueries({
-    queries: (waiting.data?.items ?? []).map((session) =>
-      pendingRequestsQuery(client, session.id),
-    ),
-    combine: (lists) => lists.every((list) => !list.isLoading),
-  });
+  // The inbox lists the requests this caller may answer, shared with them
+  // or not; a list still on its way would grow it under the sections below.
+  const answerableSettled = !useQuery(answerablePendingRequestsQuery(client))
+    .isLoading;
+  // The overview's oldest request reads each waiting session's list.
+  const requestsSettled =
+    useQueries({
+      queries: (waiting.data?.items ?? []).map((session) =>
+        pendingRequestsQuery(client, session.id),
+      ),
+      combine: (lists) => lists.every((list) => !list.isLoading),
+    }) && answerableSettled;
   const teams = useQuery(myTeamsQuery(client));
   // Which sections show, and how tall the inbox and the cards are,
   // wait on these reads. Until all have answered the body is one
@@ -776,6 +781,7 @@ export function HomeScreen() {
         ) : null}
         {checklistShown ? <Checklist steps={steps} /> : null}
         <ApprovalInbox
+          source="answerable"
           layout="summary"
           title={t("home.requests.title")}
           action={

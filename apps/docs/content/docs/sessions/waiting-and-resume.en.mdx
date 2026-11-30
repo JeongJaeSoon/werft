@@ -3,7 +3,7 @@ title: "Waiting for approval and resuming"
 description: Answer permission requests and questions, and pause and resume a session
 ---
 
-When a turn waits for a person's permission before running a tool, or asks a person a question, the session becomes `needs_input`. When you answer, the turn continues. To let a session rest for a while, pause it and resume it later. Continue using the session created in [Start](/sessions/start) (`sessionId` in the SDK, `SID` in the HTTP API). Answering needs `sessions:approve` on the key, and pause and resume need `sessions:control`. Only the session's creator, its agent's admins and owners and admins answer ([Permissions](/agents/permissions)). The examples below answer with the key that created the session. That works only with the development server's operator key (`scripts/local.sh key`). A personal or agent key issued in the web console cannot answer requests in a session it started (403 `self_approval`), so answer with a client made from another key ([A separate key for approvals](/getting-started/client#a-separate-key-for-approvals)).
+When a turn waits for a person's permission before running a tool, or asks a person a question, the session becomes `needs_input`. When you answer, the turn continues. To let a session rest for a while, pause it and resume it later. Continue using the session created in [Start](/sessions/start) (`sessionId` in the SDK, `SID` in the HTTP API). Pause and resume need `sessions:control` on the key. Only the person who asked for the turn, its agent's admins and owners and admins answer ([Permissions](/agents/permissions)), and only when signed in. An answer sent with a workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`), so answer in the web console or Slack, or call the HTTP API with the web login cookie. The HTTP examples below send the session cookie from `POST /v1/auth/login` in the `Cookie` header together with the `X-Requested-With: werft-web` header. Put the web login of the person who answers in `EMAIL` and `PASSWORD` ([API use-case guide](/reference/api-guide)).
 
 ## Pending requests
 
@@ -11,9 +11,7 @@ When a turn waits for a person's permission before running a tool, or asks a per
 <Tab>
 
 ```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const sent = await werft.sessions.messages.send(sessionId, {
+await werft.sessions.messages.send(sessionId, {
   message:
     'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}',
 });
@@ -30,7 +28,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 Bash { command: 'rm -rf build', description: 'clean build' }
 ```
 
-You can also leave the requests to a handler instead of reading them yourself. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each ([Answer a question](#answer-a-question)).
+The SDK also has tools that leave requests to a handler. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each. A handler's answer goes with the client's key, so with a workspace key (personal or agent) it gets 403 `FORBIDDEN` (`reason_code: role`). Only callers outside a workspace (the development server's operator key, `AUTH_MODE=none`) answer through a handler ([TypeScript SDK](/sdk)).
 
 </Tab>
 <Tab>
@@ -68,28 +66,21 @@ For a tool permission whose calls the engine would keep asking about, an allow c
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const answered = await werft.sessions.requests.answer(sessionId, {
-  request_id: request.request_id,
-  kind: "permission",
-  action: "deny",
-  reason: "Do not delete build output.",
-});
-console.log(answered.receipt_status, answered.approval?.surface);
-await waitForTurn(werft, sessionId, sent.turn_id);
-```
-
-```text
-accepted api
-```
+A workspace key (personal or agent) cannot answer permission requests or questions (403 `FORBIDDEN`, `reason_code: role`). Answer in the web console or Slack, or call the HTTP API with the web login cookie (the HTTP API tab).
 
 </Tab>
 <Tab>
 
 ```bash
+COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
+  -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' \
+  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
+  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not delete build output."}')" \
@@ -99,7 +90,7 @@ curl -sS "$API/v1/sessions/$SID/answers" \
 ```text
 {
   "receipt_status": "accepted",
-  "surface": "api"
+  "surface": "web"
 }
 ```
 
@@ -115,36 +106,7 @@ To allow, use `"action": "allow"`. `reason` is optional. On a denial, the model 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const asked = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"ask","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}',
-});
-const answeredTurn = await waitForTurn(werft, sessionId, asked.turn_id, {
-  onRequest: {
-    question(request) {
-      const [question] = request.questions;
-      console.log(question.prompt, question.options.map((o) => o.label));
-      return {
-        answers: [
-          {
-            question_id: question.question_id,
-            selected_option_ids: [question.options[0].option_id],
-          },
-        ],
-      };
-    },
-  },
-  onAnswer: (outcome) => console.log(`answered: ${outcome.outcome}`),
-});
-console.log(`turn ${answeredTurn.turn_id}: ${answeredTurn.status}`);
-```
-
-```text
-Which environment? [ 'staging', 'production' ]
-answered: accepted
-turn 3: completed
-```
+A workspace key (personal or agent) cannot answer permission requests or questions (403 `FORBIDDEN`, `reason_code: role`). Answer in the web console or Slack, or call the HTTP API with the web login cookie (the HTTP API tab).
 
 </Tab>
 <Tab>
@@ -167,7 +129,8 @@ answer=$(echo "$pending" | jq -c '.items[0] | {
   answers: [{question_id: .questions[0].question_id, selected_option_ids: [.questions[0].options[0].option_id]}]
 }')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$answer" | jq '{receipt_status}'

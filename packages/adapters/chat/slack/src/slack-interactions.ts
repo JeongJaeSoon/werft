@@ -74,8 +74,6 @@ import {
 import {
   SLACK_PROMPT_MESSAGES,
   type SlackPromptResult,
-  slackNoteText,
-  slackNoteView,
   slackNoticeView,
   slackOptionAnswer,
   slackOwnershipLostNotice,
@@ -525,16 +523,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return request?.kind === "question" ? request.questions : null;
   }
 
-  async function permissionOpen(
-    caller: Caller,
-    value: SlackInteractionValue,
-  ): Promise<boolean> {
-    const listed = await deps.pending.listPendingRequests(caller, value.s);
-    return listed.items.some(
-      (item) => item.request_id === value.r && item.kind === "permission",
-    );
-  }
-
   async function standing(
     caller: Caller,
     value: SlackInteractionValue,
@@ -555,7 +543,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           kind: "permission";
           decision: "allow" | "deny";
           remember?: "session";
-          reason?: string;
         }
       | { kind: "question"; answers: QuestionAnswer[] },
     card: SettleCard,
@@ -572,33 +559,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if (error.code === "FORBIDDEN") {
         await notice(pressed, "noApproveRight");
         return "refused";
-      }
-      // A refused note leaves the request open; any other bad request gets
-      // the plain failure below.
-      const reasonCode =
-        error.code === "BAD_REQUEST" &&
-        body.kind === "permission" &&
-        body.reason !== undefined
-          ? (error.details as { reason_code?: unknown } | null)?.reason_code
-          : undefined;
-      if (
-        reasonCode === "note_not_accepted" ||
-        reasonCode === "answer_too_long"
-      ) {
-        deps.logger.warn("Slack note not taken", {
-          agent_id: pressed.agentId,
-          reason_code: reasonCode,
-        });
-        const copy = SLACK_PROMPT_MESSAGES[pressed.locale].note;
-        await tell(
-          pressed,
-          reasonCode === "note_not_accepted"
-            ? copy.refused
-            : copy.tooLongForTurn,
-        );
-        return reasonCode === "note_not_accepted"
-          ? "note_refused"
-          : "note_too_long";
       }
       const now = REQUEST_GONE_CODES.has(error.code)
         ? await standing(caller, value)
@@ -842,13 +802,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     // The token is read first, like the signing secret, so a press that
     // cannot reach Slack fails where Slack shows it; the language, the
     // decision and the card come after the answer.
-    const form =
-      action.action_id === SLACK_INTERACTION_ACTIONS.questionOpen
-        ? "question"
-        : action.action_id === SLACK_INTERACTION_ACTIONS.permissionAllowNote
-          ? "note"
-          : null;
-    if (form === null) {
+    if (action.action_id !== SLACK_INTERACTION_ACTIONS.questionOpen) {
       const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
       if (botToken === null) return ok("refused:no_bot_token");
       defer(async () => {
@@ -873,10 +827,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     const copy = SLACK_PROMPT_MESSAGES[loading];
     const { viewId } = await deps.slack.openView(botToken, {
       triggerId: payload.trigger_id,
-      view:
-        form === "note"
-          ? slackNoticeView(copy.note.loading, loading, copy.note.title)
-          : slackNoticeView(copy.loading, loading),
+      view: slackNoticeView(copy.loading, loading),
     });
     defer(async () =>
       handled(
@@ -892,7 +843,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           viewId,
           payload,
           value,
-          form,
         ),
       ),
     );
@@ -910,7 +860,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     viewId: string,
     payload: SlackBlockActionsPayload,
     value: SlackInteractionValue,
-    form: "question" | "note",
   ): Promise<SlackInteractionOutcome> {
     const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
     const metadata = {
@@ -924,10 +873,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       deps.slack
         .updateView(pressed.botToken, {
           viewId,
-          view:
-            form === "note"
-              ? slackNoticeView(text, pressed.locale, copy.note.title)
-              : slackNoticeView(text, pressed.locale),
+          view: slackNoticeView(text, pressed.locale),
         })
         .catch((error: unknown) => {
           failedQuietly(pressed, error, value);
@@ -946,15 +892,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         await show(copy.unavailable);
         return ok(`refused:${admitted.refused}`);
       }
-      const questions =
-        form === "question"
-          ? await pendingQuestions(admitted.caller, value)
-          : null;
-      const open =
-        form === "note"
-          ? await permissionOpen(admitted.caller, value)
-          : questions !== null;
-      if (!open) {
+      const questions = await pendingQuestions(admitted.caller, value);
+      if (questions === null) {
         const state = await standing(admitted.caller, value);
         const result = state === "open" ? "closed" : state;
         await cardOf(pressed, payload)(value)();
@@ -962,24 +901,18 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         return ok("already");
       }
       // The card's row names the scope its questions were first shown in.
-      const posted =
-        questions === null
-          ? null
-          : await deps.outbox.promptCard({
-              sessionId: value.s,
-              requestId: value.r,
-              channelId: pressed.channelId,
-              slackTs: payload.message.ts,
-            });
-      const view =
-        questions === null
-          ? slackNoteView(metadata, pressed.locale)
-          : slackQuestionView(
-              questions,
-              metadata,
-              pressed.locale,
-              cardGuard(pressed, posted?.conversationScope),
-            );
+      const posted = await deps.outbox.promptCard({
+        sessionId: value.s,
+        requestId: value.r,
+        channelId: pressed.channelId,
+        slackTs: payload.message.ts,
+      });
+      const view = slackQuestionView(
+        questions,
+        metadata,
+        pressed.locale,
+        cardGuard(pressed, posted?.conversationScope),
+      );
       if (view === null) {
         await show(copy.unavailable);
         return ok("failed");
@@ -1011,6 +944,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       }
       if (actionId === SLACK_INTERACTION_ACTIONS.taskCancel) {
         return ok(await closeTask(pressed, value, "cancelled"));
+      }
+      if (actionId === SLACK_INTERACTION_ACTIONS.permissionAllowNote) {
+        await notice(pressed, "noteRetired");
+        return ok("note_retired");
       }
       // Option buttons share a block, where Slack wants each id once.
       const kind = actionId.startsWith(
@@ -1264,13 +1201,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackViewSubmissionPayload,
   ): Promise<SlackInteractionOutcome> {
-    const form =
-      payload.view.callback_id === SLACK_QUESTION_VIEW_CALLBACK
-        ? "question"
-        : payload.view.callback_id === SLACK_NOTE_VIEW_CALLBACK
-          ? "note"
-          : null;
-    if (form === null) return ok("ignored", CLEAR);
+    if (payload.view.callback_id === SLACK_NOTE_VIEW_CALLBACK) {
+      return ok("note_retired", CLEAR);
+    }
+    if (payload.view.callback_id !== SLACK_QUESTION_VIEW_CALLBACK) {
+      return ok("ignored", CLEAR);
+    }
     let metadata: SlackQuestionViewMetadata;
     try {
       metadata = slackQuestionViewMetadataSchema.parse(
@@ -1308,15 +1244,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if ("refused" in admitted) {
         return ok(`refused:${admitted.refused}`, CLEAR);
       }
-      const questions =
-        form === "question"
-          ? await pendingQuestions(admitted.caller, value)
-          : null;
-      const open =
-        form === "note"
-          ? await permissionOpen(admitted.caller, value)
-          : questions !== null;
-      if (!open) {
+      const questions = await pendingQuestions(admitted.caller, value);
+      if (questions === null) {
         const state = await standing(admitted.caller, value);
         defer(() =>
           tell(
@@ -1328,37 +1257,23 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         );
         return ok("already", CLEAR);
       }
-      const values = payload.view.state.values;
-      const parsed =
-        questions === null
-          ? slackNoteText(values, pressed.locale)
-          : slackQuestionAnswers(questions, values, pressed.locale);
+      const parsed = slackQuestionAnswers(
+        questions,
+        payload.view.state.values,
+        pressed.locale,
+      );
       if (!parsed.ok) {
         return ok("invalid", {
           response_action: "errors",
           errors: parsed.errors,
         });
       }
-      const body =
-        "text" in parsed
-          ? {
-              kind: "permission" as const,
-              decision: "allow" as const,
-              reason: parsed.text,
-            }
-          : { kind: "question" as const, answers: parsed.answers };
+      const body = { kind: "question" as const, answers: parsed.answers };
       return async () => {
         try {
           const result = await answer(admitted, value, body, () =>
             settle(pressed, metadata.m, value),
           );
-          // The form closed on an open request; its note went nowhere.
-          if (result === "already" && body.kind === "permission") {
-            await tell(
-              pressed,
-              SLACK_PROMPT_MESSAGES[pressed.locale].note.lost,
-            );
-          }
           handled(agentId, ok(result));
         } catch (error) {
           failedQuietly(pressed, error, value);

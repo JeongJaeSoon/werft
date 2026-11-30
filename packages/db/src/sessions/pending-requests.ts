@@ -51,6 +51,8 @@ import { directSourceDeletedAt } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentReleases,
+  agents,
   attempts,
   idempotencyKeys,
   pendingRequests,
@@ -483,6 +485,7 @@ function openRows(db: Database, where: SQL | undefined, limit?: number) {
     .select({
       sessionId: pendingRequests.sessionId,
       sessionTitle: sessions.title,
+      agentName: agents.name,
       requestId: pendingRequests.requestId,
       turnSequence: turns.sequence,
       attemptId: pendingRequests.attemptId,
@@ -496,6 +499,8 @@ function openRows(db: Database, where: SQL | undefined, limit?: number) {
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
     .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
     .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .leftJoin(agents, eq(agents.id, agentReleases.agentId))
     .where(
       and(
         where,
@@ -696,6 +701,7 @@ export function createPostgresPendingRequests(
         rows.map(async (row) => ({
           sessionId: row.sessionId,
           sessionTitle: row.sessionTitle,
+          agentName: row.agentName,
           request: await listedRequest(db, row),
         })),
       );

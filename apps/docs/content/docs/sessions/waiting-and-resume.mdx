@@ -3,7 +3,7 @@ title: "승인 대기와 재개"
 description: 권한 요청과 질문에 답하고, 세션을 pause했다가 resume한다
 ---
 
-turn이 도구를 실행하기 전에 사람의 허락을 기다리거나 사람에게 질문하면 세션이 `needs_input`이 된다. 답하면 turn이 이어진다. 세션을 한동안 쉬게 하려면 pause하고, 나중에 resume한다. [시작](/sessions/start)에서 만든 세션(SDK는 `sessionId`, HTTP API는 `SID`)을 이어 쓴다. 답하려면 key에 `sessions:approve`가, pause·resume에는 `sessions:control`이 필요하다. 답하는 사람은 세션을 만든 사람, 에이전트 관리자, owner·admin뿐이다([권한](/agents/permissions)). 아래 예제는 세션을 만든 key로 답한다. 이것은 개발용 서버의 운영자 key(`scripts/local.sh key`)에서만 된다. 웹 콘솔에서 발급한 개인·에이전트 key는 자기가 시작한 세션의 요청에 답하지 못하므로(403 `self_approval`) 다른 key로 만든 클라이언트로 답한다([승인용 key 따로 쓰기](/getting-started/client#승인용-key-따로-쓰기)).
+turn이 도구를 실행하기 전에 사람의 허락을 기다리거나 사람에게 질문하면 세션이 `needs_input`이 된다. 답하면 turn이 이어진다. 세션을 한동안 쉬게 하려면 pause하고, 나중에 resume한다. [시작](/sessions/start)에서 만든 세션(SDK는 `sessionId`, HTTP API는 `SID`)을 이어 쓴다. pause·resume에는 key에 `sessions:control`이 필요하다. 답하는 사람은 turn을 요청한 사람, 에이전트 관리자, owner·admin뿐이고([권한](/agents/permissions)), 로그인한 사람만 답한다. workspace의 key(개인·에이전트)로 답하면 403 `FORBIDDEN`(`reason_code: role`)이므로, 웹 콘솔이나 Slack에서 답하거나 웹 로그인 cookie로 HTTP API를 부른다. 아래 HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 cookie를 `Cookie` 헤더에 싣고 `X-Requested-With: werft-web` 헤더와 함께 답한다. `EMAIL`과 `PASSWORD`에는 답할 사람의 웹 로그인 정보를 넣는다([API 유즈케이스 가이드](/reference/api-guide)).
 
 ## 대기 중인 요청
 
@@ -11,9 +11,7 @@ turn이 도구를 실행하기 전에 사람의 허락을 기다리거나 사람
 <Tab>
 
 ```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const sent = await werft.sessions.messages.send(sessionId, {
+await werft.sessions.messages.send(sessionId, {
   message:
     'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}',
 });
@@ -30,7 +28,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 Bash { command: 'rm -rf build', description: 'clean build' }
 ```
 
-요청을 직접 읽지 않고 handler에 맡길 수도 있다. `waitForTurn`의 `onRequest`는 turn을 기다리는 동안 생긴 요청을, `answerPending(werft, sessionId, handlers)`는 지금 열린 요청을 오래된 것부터 한 번씩 handler에 넘긴다([질문에 답하기](#질문에-답하기)).
+SDK에는 요청을 handler에 맡기는 도구도 있다. `waitForTurn`의 `onRequest`는 turn을 기다리는 동안 생긴 요청을, `answerPending(werft, sessionId, handlers)`는 지금 열린 요청을 오래된 것부터 한 번씩 handler에 넘긴다. handler의 답은 클라이언트의 key로 가므로 workspace의 key(개인·에이전트)면 403 `FORBIDDEN`(`reason_code: role`)이다. handler로 답할 수 있는 것은 workspace 밖의 호출자(개발용 서버의 운영자 key, `AUTH_MODE=none`)뿐이다([TypeScript SDK](/sdk)).
 
 </Tab>
 <Tab>
@@ -68,28 +66,21 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const answered = await werft.sessions.requests.answer(sessionId, {
-  request_id: request.request_id,
-  kind: "permission",
-  action: "deny",
-  reason: "Do not delete build output.",
-});
-console.log(answered.receipt_status, answered.approval?.surface);
-await waitForTurn(werft, sessionId, sent.turn_id);
-```
-
-```text
-accepted api
-```
+workspace의 key(개인·에이전트)는 권한 요청과 질문에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 웹 콘솔이나 Slack에서 답하거나, 웹 로그인 cookie로 HTTP API를 부른다(HTTP API 탭).
 
 </Tab>
 <Tab>
 
 ```bash
+COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
+  -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' \
+  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
+  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not delete build output."}')" \
@@ -99,7 +90,7 @@ curl -sS "$API/v1/sessions/$SID/answers" \
 ```text
 {
   "receipt_status": "accepted",
-  "surface": "api"
+  "surface": "web"
 }
 ```
 
@@ -115,36 +106,7 @@ curl -sS "$API/v1/sessions/$SID/answers" \
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const asked = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"ask","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}',
-});
-const answeredTurn = await waitForTurn(werft, sessionId, asked.turn_id, {
-  onRequest: {
-    question(request) {
-      const [question] = request.questions;
-      console.log(question.prompt, question.options.map((o) => o.label));
-      return {
-        answers: [
-          {
-            question_id: question.question_id,
-            selected_option_ids: [question.options[0].option_id],
-          },
-        ],
-      };
-    },
-  },
-  onAnswer: (outcome) => console.log(`answered: ${outcome.outcome}`),
-});
-console.log(`turn ${answeredTurn.turn_id}: ${answeredTurn.status}`);
-```
-
-```text
-Which environment? [ 'staging', 'production' ]
-answered: accepted
-turn 3: completed
-```
+workspace의 key(개인·에이전트)는 권한 요청과 질문에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 웹 콘솔이나 Slack에서 답하거나, 웹 로그인 cookie로 HTTP API를 부른다(HTTP API 탭).
 
 </Tab>
 <Tab>
@@ -167,7 +129,8 @@ answer=$(echo "$pending" | jq -c '.items[0] | {
   answers: [{question_id: .questions[0].question_id, selected_option_ids: [.questions[0].options[0].option_id]}]
 }')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$answer" | jq '{receipt_status}'

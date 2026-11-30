@@ -3,6 +3,7 @@ import {
   ANSWER_TEXT_MAX_BYTES,
   type ApiErrorCode,
   apiErrorResponseSchema,
+  listAnswerablePendingRequestsResponseSchema,
   listPendingRequestsResponseSchema,
 } from "@werft-ai/contracts";
 import {
@@ -103,6 +104,53 @@ describe("pending-request routes", () => {
     expect(response.status).toBe(200);
     const body = listPendingRequestsResponseSchema.parse(await response.json());
     expect(body.items.map((item) => item.request_id)).toEqual(["req_1"]);
+  });
+
+  test("GET /v1/pending-requests lists the owner's open requests with their session", async () => {
+    const asked: [string, number][] = [];
+    const response = await app({
+      listOpenAcross: async (ownerId, limit) => {
+        asked.push([ownerId, limit]);
+        return [
+          {
+            sessionId: SESSION,
+            sessionTitle: "Fix README",
+            agentName: "docs",
+            request: {
+              request_id: "req_1",
+              kind: "permission",
+              turn_id: "1",
+              attempt_id: "att_1",
+              tool: "Bash",
+              input: { command: "ls" },
+              created_at: "2026-09-23T00:00:00.000Z",
+              expires_at: "2026-09-23T00:30:00.000Z",
+            },
+          },
+        ];
+      },
+    }).request("/v1/pending-requests", {
+      headers: { "X-Owner-Id": "owner-a" },
+    });
+    expect(response.status).toBe(200);
+    const body = listAnswerablePendingRequestsResponseSchema.parse(
+      await response.json(),
+    );
+    expect(asked).toEqual([["owner-a", 101]]);
+    expect(body).toEqual({
+      items: [
+        {
+          session_id: SESSION,
+          session_title: "Fix README",
+          agent_name: "docs",
+          request: expect.objectContaining({
+            request_id: "req_1",
+            answerable: true,
+          }),
+        },
+      ],
+      more: false,
+    });
   });
 
   test("GET answers 404 for a session the caller cannot see", async () => {

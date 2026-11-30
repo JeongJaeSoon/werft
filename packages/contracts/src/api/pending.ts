@@ -89,7 +89,11 @@ export const answerablePendingRequestSchema = z.object({
   session_id: sessionIdSchema,
   session_title: z.string().nullable().meta({
     description:
-      "The session's title, the only thing of the session the list shows: answering a request does not need the session shared with you.",
+      "The session's title. With `agent_name`, all the list shows of the session: answering a request does not need the session shared with you.",
+  }),
+  agent_name: z.string().nullable().meta({
+    description:
+      "The name of the agent the session runs; null when the session has none.",
   }),
   request: pendingRequestSchema,
 });

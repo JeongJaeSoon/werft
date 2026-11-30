@@ -96,7 +96,7 @@ console.log(turn.status); // "failed" is a value, not an error
 - The handler is a security boundary. Allow only an exactly matching input and deny the rest. A denial needs a `reason` by type.
 - If the handler returns `undefined`, or there is no handler for that kind, the request stays open for a person in the console or Slack.
 - The outcome of an answer (`AnswerOutcome`): `accepted` (stored; the receipt may fail later), `left_open`, `too_late` (`REQUEST_EXPIRED`, `REQUEST_STALE`), `conflict` (another answer was stored first).
-- To answer, the key needs `sessions:approve`. Without it the wait fails with 403.
+- To answer, the key needs `sessions:approve`. Without it the wait fails with 403. `sessions.requests.answer`, `answerPending` and `onRequest` of `waitForTurn` answer with the client's key. A workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`) even with `sessions:approve`; only callers outside a workspace (the development server's operator key, `AUTH_MODE=none`) can answer with them. Otherwise wait without handlers, and a person signed in to the web console or Slack answers.
 - The only deadline is `signal`. If you wait with a question left open, you wait until a person answers.
 - Turning on `events` uses one more stream. If the stream fails, polling continues.
 
@@ -155,7 +155,7 @@ The SDK does not handle `CHECKPOINT_MOVED` specially. Even when you receive it, 
 | --- | --- |
 | Installing, creating a client with a server address and an API key | [Install the SDK](/getting-started/install) |
 | The first script: create a session, answer a permission request, close | [Create your first session](/getting-started/quickstart), [Permission requests and closing](/getting-started/first-session) |
-| Client options, a separate approval key, wrapped APIs, examples in the repository | [Client settings and errors](/getting-started/client) |
+| Client options, a separate key for push approval, wrapped APIs, examples in the repository | [Client settings and errors](/getting-started/client) |
 | Receiving the event stream | [Receiving a stream](/messages/streaming) |
 | Methods for sessions, messages and approvals | [Sessions](/sessions/start), [Messages](/messages/send), [Approvals and push](/approvals/request) |
 | Samples by use case | [SDK samples](/reference/examples) |

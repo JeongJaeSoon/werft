@@ -111,6 +111,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // by an earlier version, or its post never came back.
   pressEarlierCard:
     "이 카드는 이전 판에서 올라와 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
+  // An allow-with-instruction button on a card posted before it was retired.
+  noteRetired:
+    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
   // A budget account's refusal, never the session's own limit: whose
   // monthly limit it is, as the ledger charged the call.
   budgetAccountUser:
@@ -279,6 +282,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
       "このカードは以前のバージョンで投稿されたため処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
+    noteRetired:
+      "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
     budgetAccountUser:
       "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
     budgetAccountTeam:
@@ -414,6 +419,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
       "This card was posted by an earlier version and can't be handled. Answer in the web console or wait for a new request",
+    noteRetired:
+      "Allow with instruction is no longer offered. Press Allow or Deny on the card",
     budgetAccountUser:
       "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
     budgetAccountTeam:

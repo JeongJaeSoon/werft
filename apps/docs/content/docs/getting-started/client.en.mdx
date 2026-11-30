@@ -31,7 +31,7 @@ const werft = new Werft({
 
 ## A separate key for approvals
 
-A workspace key (personal or agent) cannot approve requests from a session it started. Approval needs another key or a person. `withOptions` creates a second client that inherits the settings.
+A person signed in to the web console or Slack answers permission requests and questions. An answer sent with a workspace key (personal or agent) gets 403 `FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). What a key approves is push requests. A workspace key cannot approve or reject the push requests of a session it started (403 `self_approval`), so another key does. `withOptions` creates a second client that inherits the settings.
 
 ```ts
 const approver = werft.withOptions({
@@ -39,7 +39,7 @@ const approver = werft.withOptions({
 });
 ```
 
-An agent key creates sessions with its own agent's `agent_release_id`. The agent key needs `sessions:read`, `sessions:write` and `sessions:control`, the approver key needs `sessions:read` and `sessions:approve`, and the approver must be in the session's sharing scope. The settings and real output are in the [sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-approver/README.md).
+An agent key creates sessions with its own agent's `agent_release_id`. The agent key needs `sessions:read`, `sessions:write` and `sessions:control`, the key that approves pushes needs `sessions:read` and `sessions:approve`, and the approver must be in the session's sharing scope. The settings and real output are in the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md).
 
 ## Errors
 
@@ -100,7 +100,7 @@ The error codes are listed per operation in the [HTTP API reference](/reference/
 
 ## Examples in the repository
 
-[examples](/reference/examples) has samples per use case: checking the key and the catalog, listing sessions, resuming an event stream, retries and Idempotency-Key, answering questions and permission requests, session control and recovery, a blocked close, and push approval and PRs, with a table of which sample uses which SDK API. Run them from the root of a repository checkout after `bun install`.
+[examples](/reference/examples) has samples per use case: checking the key and the catalog, listing sessions, resuming an event stream, retries and Idempotency-Key, session control and recovery, a blocked close and interrupt, and push approval and PRs, with a table of which sample uses which SDK API. Run them from the root of a repository checkout after `bun install`.
 
 ## Next steps
 

@@ -55,6 +55,7 @@ import {
   createPostgresPullRequestDrain,
   createPostgresPushRequests,
   createPostgresSecretStore,
+  createPostgresSessionShareStore,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
@@ -3654,7 +3655,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     if (!card) throw new Error("no card");
     expect(actionsOf(card).map((button) => button.action_id)).toEqual([
       "permission.allow",
-      "permission.allow_note",
       "permission.deny",
     ]);
     expect(JSON.parse(actionsOf(card)[0]?.value ?? "{}")).toEqual({
@@ -5728,14 +5728,13 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     expect(await cardRow()).toMatchObject({ settleState: "due" });
   });
 
-  test("a tool permission card whose requester left says so and keeps its session button; a member change in its channel redraws it (94S-2175)", async () => {
-    const { sessionId, card } = await cardThread({
+  test("a tool permission card is never asked whether its requester left: no one else answers it, so it stays as posted", async () => {
+    const { card } = await cardThread({
       kind: "permission",
       tool: "Bash",
       input: { command: "npm test" },
       remember_offer: [{ tool_name: "Bash", rule_content: "npm test" }],
     });
-    // The requester's own card offers the session-wide allow.
     expect(card.options.blocks ?? "").toContain("이 세션 동안 허용");
     const row = await cardRow();
     const here = {
@@ -5744,33 +5743,17 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       windowMs: W,
     };
     const asked: unknown[] = [];
-    let left = true;
     const requesterLeft = async (request: unknown) => {
       asked.push(request);
-      return left;
+      return true;
     };
     expect(await cards().markChoiceCardsDueIn(here)).toBe(1);
     await settler({ requesterLeft });
-    expect(asked).toEqual([
-      expect.objectContaining({ sessionId, pendingRequestId: "toolu:1" }),
-    ]);
-    const drawn = JSON.stringify(updated().at(-1)?.blocks ?? []);
-    expect(drawn).toContain(":information_source: 요청자가 채널을 나갔어요");
-    // A member's session allow is bound to that member, as anyone's.
-    expect(drawn).toContain("이 세션 동안 허용");
-    expect(await cardRow()).toMatchObject({
-      settleRendered: "open_requester_left",
-      settleState: null,
-    });
-
-    // Back in: the card as posted.
-    left = false;
-    expect(await cards().markChoiceCardsDueIn(here)).toBe(1);
-    await settler({ requesterLeft });
-    expect(updated().at(-1)?.blocks).toEqual(
-      JSON.parse(card.options.blocks ?? "[]"),
+    expect(asked).toEqual([]);
+    expect(JSON.stringify(updated().at(-1)?.blocks ?? [])).not.toContain(
+      "요청자가 채널을 나갔어요",
     );
-    expect(await cardRow()).toMatchObject({ settleRendered: "open" });
+    expect((await cardRow()).settleRendered).not.toBe("open_requester_left");
   });
 
   test("a turn's notice from before the cards ends as one handled line once its turn waits no more", async () => {
@@ -7858,6 +7841,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     const answered = await createPendingRequestService({
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
+        sessions: createPostgresSessionShareStore(db),
       }),
       store: createPostgresPendingRequests(db),
     }).answer(fixture.owner, sessionId, {

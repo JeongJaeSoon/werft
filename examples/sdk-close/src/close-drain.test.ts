@@ -31,7 +31,7 @@ const QUESTION = {
 
 function fakeClose(options: { receipt: "succeeded" | "failed" }) {
   let closing = false;
-  let answered = false;
+  let interrupted = false;
   let readsWhileClosing = 0;
   const route = ({ method, path }: Seen) => {
     if (method === "POST" && path === "/v1/sessions")
@@ -48,17 +48,30 @@ function fakeClose(options: { receipt: "succeeded" | "failed" }) {
       );
     }
     if (path.endsWith("/pending-requests"))
-      return json({ items: answered ? [] : [QUESTION], answerable: true });
-    if (method === "POST" && path.endsWith("/answers")) {
-      answered = true;
+      return json({ items: interrupted ? [] : [QUESTION], answerable: false });
+    if (method === "POST" && path.endsWith("/answers"))
+      return apiError(403, "FORBIDDEN");
+    if (method === "POST" && path.endsWith("/interrupt")) {
+      interrupted = true;
       return json(
-        { receipt_id: "answer-receipt", receipt_status: "accepted" },
+        { receipt_id: "interrupt-receipt", receipt_status: "accepted" },
         202,
       );
     }
+    if (path === "/v1/receipts/interrupt-receipt")
+      return json({
+        status: "succeeded",
+        operation: "interrupt",
+        result: null,
+      });
+    if (path.endsWith("/turns/1"))
+      return json({
+        turn_id: "1",
+        status: interrupted ? "interrupted" : "running",
+      });
     if (path === "/v1/receipts/close-receipt")
       return json(
-        answered
+        interrupted
           ? {
               status: options.receipt,
               operation: "close",
@@ -74,7 +87,10 @@ function fakeClose(options: { receipt: "succeeded" | "failed" }) {
           : { status: "accepted", operation: "close", result: null },
       );
     if (path.endsWith("/turns/2"))
-      return json({ turn_id: "2", status: answered ? "cancelled" : "queued" });
+      return json({
+        turn_id: "2",
+        status: interrupted ? "cancelled" : "queued",
+      });
     if (path === `/v1/sessions/${SESSION}`) {
       if (!closing)
         return json({
@@ -83,7 +99,7 @@ function fakeClose(options: { receipt: "succeeded" | "failed" }) {
           status: "needs_input",
           attention: null,
         });
-      if (answered)
+      if (interrupted)
         return json({
           revision: 2,
           admission_state: "closed",
@@ -105,7 +121,7 @@ function fakeClose(options: { receipt: "succeeded" | "failed" }) {
   return route;
 }
 
-test("a close waits on an open question, says so, and ends once it is answered", async () => {
+test("a close waits on an open question, says so, and ends once the waiting turn is interrupted", async () => {
   const { exit, stdout, stderr, seen } = await runSample(
     SAMPLE,
     fakeClose({ receipt: "succeeded" }),
@@ -116,7 +132,7 @@ test("a close waits on an open question, says so, and ends once it is answered",
     "close: receipt accepted, admission closing (closing: true)",
     "message while closing: 409 SESSION_CLOSING",
     "attention: CLOSE_BLOCKED",
-    'question req-1: "Ship the release notes now?" -> no',
+    "interrupt: receipt succeeded, turn 1 interrupted, open requests 0",
     "cancelled_turn_count: 1",
     "session: admission closed, status stopped, attention none; turn 2 cancelled",
   ])
@@ -125,11 +141,10 @@ test("a close waits on an open question, says so, and ends once it is answered",
     expected_revision: 1,
     reason: "close sample",
   });
-  expect(seen.find((r) => r.path.endsWith("/answers"))?.body).toEqual({
-    request_id: "req-1",
-    kind: "question",
-    answers: [{ question_id: "q-1", selected_option_ids: ["opt-no"] }],
+  expect(seen.find((r) => r.path.endsWith("/interrupt"))?.body).toEqual({
+    target_turn_id: "1",
   });
+  expect(seen.some((r) => r.path.endsWith("/answers"))).toBe(false);
 }, 20_000);
 
 test("fails when the close receipt fails", async () => {
