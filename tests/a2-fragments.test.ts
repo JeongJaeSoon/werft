@@ -274,6 +274,26 @@ describe("A2 fragments", () => {
     ]);
   });
 
+  test("a helper that may return nothing, a query builder's lock and drizzle by namespace are read", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/ends.ts": fileOf(
+          'import { exists } from "drizzle-orm";',
+          'import * as d from "drizzle-orm";',
+          "function prefix(flag: boolean) { if (flag) return sql`-- `; }",
+          "export const ends = (flag: boolean) => [",
+          "  condition(sql`EXISTS (SELECT 1 FROM t ${prefix(flag)} FOR SHARE\\n)`),",
+          '  condition(sql`${exists(db.select().from(t).for("share"))}`),',
+          "];",
+        ),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/ends.ts:6: drizzle-orm is imported by name here, so its sql tag is read",
+      "packages/db/src/surface/ends.ts:9: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/ends.ts:10: a query builder locks (.for)",
+    ]);
+  });
+
   test("SQL read through too many branches stops at a limit and says so", () => {
     const levels = Array.from(
       { length: 20 },

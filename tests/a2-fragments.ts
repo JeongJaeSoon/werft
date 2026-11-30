@@ -404,10 +404,11 @@ function product(reading: Reading, parts: string[][], at: ts.Node): string[] {
   let texts = [""];
   for (const part of parts) {
     const next: string[] = [];
-    for (const text of texts) {
-      for (const piece of part) next.push(text + piece);
-      if (next.length > spellings) break;
-    }
+    build: for (const text of texts)
+      for (const piece of part) {
+        next.push(text + piece);
+        if (next.length > spellings) break build;
+      }
     if (next.length > spellings) {
       reading.problems.push(
         `${reading.scope.file}:${lineOf(reading.scope, at)}: more than ${spellings} spellings; write fewer branches`,
@@ -519,6 +520,13 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
     );
   if (ts.isCallExpression(inner)) {
     const callee = unwrap(inner.expression);
+    // A query builder's lock: drizzle renders it in the builder's SQL.
+    if (ts.isPropertyAccessExpression(callee) && callee.name.text === "for") {
+      reading.problems.push(
+        `${scope.file}:${lineOf(scope, inner)}: a query builder locks (.for)`,
+      );
+      return [null];
+    }
     // A method of SQL that gives back its text, or (`if`) none.
     if (ts.isPropertyAccessExpression(callee) && sameText.has(callee.name.text))
       return valuesOf(reading, callee.expression).flatMap((value) =>
@@ -680,10 +688,12 @@ function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
     if (value === null) return [null];
     if (ts.isParameter(value)) return [value];
     if (isReturning(value)) {
-      const parts = returned(value);
-      return parts.length === 0
-        ? [null]
-        : parts.flatMap((part) => valuesOf(reading, part));
+      // A block may end, or return, with no value.
+      const ends = value.body !== undefined && ts.isBlock(value.body);
+      return [
+        ...(ends || returned(value).length === 0 ? [null] : []),
+        ...returned(value).flatMap((part) => valuesOf(reading, part)),
+      ];
     }
     if (isSqlValue(reading.scope, value))
       return notRead(
@@ -943,6 +953,15 @@ function fragmentFileProblems(scope: Scope): string[] {
     )
       problems.push(
         `${file}:${lineOf(scope, node)}: an export of the whole sessions domain passes its makers on`,
+      );
+    // Only a sql tag imported by name is read as one.
+    if (
+      ts.isNamespaceImport(node) &&
+      ts.isStringLiteral(node.parent.parent.moduleSpecifier) &&
+      node.parent.parent.moduleSpecifier.text.startsWith("drizzle-orm")
+    )
+      problems.push(
+        `${file}:${lineOf(scope, node)}: drizzle-orm is imported by name here, so its sql tag is read`,
       );
     if (
       ts.isCallExpression(node) &&

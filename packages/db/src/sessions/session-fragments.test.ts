@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type SQL, StringChunk, sql } from "drizzle-orm";
+import { Param, SQL, StringChunk, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
   type Columns,
@@ -172,6 +172,18 @@ describe("session fragments", () => {
     const viaParam = condition(sql`${sql.param(inner)}`);
     const paramBefore = text(viaParam);
     inner.append(sql` FOR UPDATE`);
+    expect(text(viaParam)).toEqual(paramBefore);
+    // The copied param is frozen, down to its SQL.
+    const copied = viaParam.queryChunks.find(
+      (chunk): chunk is Param => chunk instanceof Param,
+    );
+    expect(copied?.value).toBeInstanceOf(SQL);
+    expect(() => {
+      (copied as { value: unknown }).value = sql`x`;
+    }).toThrow(TypeError);
+    expect(() => (copied?.value as SQL).append(sql` FOR UPDATE`)).toThrow(
+      TypeError,
+    );
     expect(text(viaParam)).toEqual(paramBefore);
     expect(() => sessionAlias("s").append(sql` FOR UPDATE`)).toThrow(TypeError);
     expect(sessionAlias("s")).not.toBe(sessionAlias("s"));
