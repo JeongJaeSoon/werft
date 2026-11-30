@@ -7296,4 +7296,154 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.getAllByText(CHANGED)).toHaveLength(1);
   });
+
+  test("앞서 보낸 스위치의 412가 더 나중 세대로 늦게 오면, 뒤에 보낸 스위치의 412가 지나간 뒤에도 그 까닭이 남는다", async () => {
+    let generation = GENERATION;
+    const held: { refuse?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf"), skill(2, "docx")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () =>
+            resolve(
+              apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                reason_code: "repository_changed",
+                current_generation: 5,
+              }),
+            );
+        }),
+      [`PUT ${ONE}/skills/${skillId(2)}/switch`]: mismatch4,
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    // The ref moved elsewhere; the switch sent after it is refused at 4.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    await user.click(await toggle("docx"));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    // Moved again; the first switch is refused at 5 and the page reads 5.
+    generation = skillRepositoryGenerationSchema.parse(5);
+    held.refuse?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("켜는 대화상자가 열린 사이 SKILL.md 이름이 바뀌면, 대화상자도 결과도 누른 때의 이름으로 부른다", async () => {
+    const path = skill(1, "pdf").path;
+    let skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${ONE}/usage`]: () =>
+        json(200, {
+          agents: 2,
+          sessions: 0,
+          skills: [{ skill_id: skillId(1), agents: 2, sessions: 0 }],
+        }),
+    });
+    const user = await setupUser();
+    await screen.findByText("지정된 에이전트 2개 · 끝나지 않은 세션 0개");
+    await user.click(await toggle("pdf"));
+    const open = await dialog();
+    skills = [{ ...skill(1, "docx"), path, current_version_id: VERSION_ID }];
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryAllByText("docx").length > 0).toBe(true),
+    );
+    expect(open.textContent?.includes("docx")).toBe(false);
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    await user.click(within(open).getByRole("button", { name: "켜기" }));
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("끄는 대화상자가 열린 사이 SKILL.md 이름이 바뀌면, 보내지 않았다는 결과는 대화상자의 등록 이름으로 부른다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    skills = [{ ...on(1, "pdf"), name: "docx2" }];
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryAllByText(/docx2/).length > 0).toBe(true),
+    );
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    await user.click(within(open).getByRole("button", { name: "끄기" }));
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("세대를 보이지 않는 화면의 제거가 답 없이 실패해도, 그 전에 제거와 되살아남을 읽었으면 그 실패를 보이지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let reads = 0;
+    const held: { fail?: () => void } = {};
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          const body = detail(ANTHROPIC, read);
+          delete (body.repository as { generation?: unknown }).generation;
+          return json(200, body);
+        },
+        [`DELETE ${ONE}`]: () =>
+          new Promise<Response>((_resolve, reject) => {
+            read = { state: "removed", removed_by: USER_ID, removed_at: AT };
+            held.fail = () => reject(new TypeError("fetch failed"));
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.fail === undefined).toBe(false));
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    // Registered again elsewhere before the connection error lands.
+    read = {};
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    held.fail?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByText(UNANSWERED) === null).toBe(true);
+  });
 });

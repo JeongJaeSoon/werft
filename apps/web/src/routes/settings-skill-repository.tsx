@@ -307,14 +307,22 @@ function Repository({
   };
   // An answer for a generation the page has read past says nothing, nor
   // takes the place of what a later call said.
+  // `overtaken`: sent before another write, it does not take the place of
+  // what was said for as late a read, which that write may have said.
   const say = useCallback(
-    (outcome: Outcome | null, upTo?: number, changed?: boolean) => {
+    (
+      outcome: Outcome | null,
+      upTo?: number,
+      changed?: boolean,
+      overtaken?: boolean,
+    ) => {
       if (outcome !== null && outgrown(highest.current, upTo)) return;
       setSaid((now) =>
         readRemoved.current ||
         // A removal stays said over what was sent before it, not over what
         // the repository registered again answered.
-        (now?.removal && !outgrown(upTo, now.removedUpTo))
+        (now?.removal && !outgrown(upTo, now.removedUpTo)) ||
+        (overtaken && now !== null && !outgrown(upTo, now.upTo))
           ? now
           : outcome && {
               outcome,
@@ -327,7 +335,8 @@ function Repository({
     [],
   );
   const sayChanged = useCallback(
-    (outcome: Outcome, upTo?: number) => say(outcome, upTo, true),
+    (outcome: Outcome, upTo?: number, overtaken?: boolean) =>
+      say(outcome, upTo, true, overtaken),
     [say],
   );
   const answers = useRef(0);
@@ -429,10 +438,15 @@ function Repository({
   // Read removed since the last active read: what a removal of this page's
   // that failed said is about that removal, over once it is back.
   const sawRemoved = useRef(false);
+  // Read back active after a removed read: a removal sent before that has
+  // no failure to say over the registration read since.
+  const revivals = useRef(0);
+  const removalFrom = useRef(0);
   useEffect(() => {
     if (state !== "active" || readAt === 0) return;
     const back = sawRemoved.current;
     sawRemoved.current = false;
+    if (back) revivals.current += 1;
     setSaid((now) =>
       back && now?.failedRemoval
         ? null
@@ -672,6 +686,12 @@ function Repository({
             enabled={skills.filter((skill) => skill.enabled).length}
             read={generation}
             onOutcome={(outcome, upTo, guessed) => {
+              if (outcome === null) removalFrom.current = revivals.current;
+              else if (
+                outcome.kind === "error" &&
+                revivals.current !== removalFrom.current
+              )
+                return;
               // Read back registered again since, this removal is over; read
               // removed, one that cannot say which it removed is what the
               // page shows.
@@ -848,7 +868,11 @@ function RepositoryInfo({
   readonly also: Outcome | null;
   readonly onOutcome: (outcome: Outcome | null, upTo?: number) => void;
   /** The repository moved on: said once for the page, whichever call saw it. */
-  readonly onChanged: (outcome: Outcome, upTo?: number) => void;
+  readonly onChanged: (
+    outcome: Outcome,
+    upTo?: number,
+    overtaken?: boolean,
+  ) => void;
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
   readonly onRead: () => void;
@@ -911,7 +935,7 @@ function RepositoryInfo({
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
         else if (error.code === "VERSION_MISMATCH") {
-          if (!overtaken) onChanged({ kind: "error", text }, upTo);
+          onChanged({ kind: "error", text }, upTo, overtaken);
         } else onOutcome({ kind: "error", text }, upTo);
         if (unanswered(error)) onLeft(seen, upTo);
       },
@@ -971,7 +995,7 @@ function RepositoryInfo({
         // it again; opened again, the dialog starts from that read.
         if (error.code === "VERSION_MISMATCH") {
           if (sentHere) setChanging(false);
-          if (!overtaken) onChanged({ kind: "error", text }, upTo);
+          onChanged({ kind: "error", text }, upTo, overtaken);
           return;
         }
         if (!unanswered(error)) {
@@ -1219,7 +1243,11 @@ function RepositorySkills({
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
   /** The repository moved on: said once for the page, whichever call saw it. */
-  readonly onChanged: (outcome: Outcome, upTo?: number) => void;
+  readonly onChanged: (
+    outcome: Outcome,
+    upTo?: number,
+    overtaken?: boolean,
+  ) => void;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null, upTo: number | undefined) => void;
   /** The latest generation the page has read. */
@@ -1284,8 +1312,7 @@ function RepositorySkills({
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
         else if (error.code === "VERSION_MISMATCH") {
-          // What a later write says is about the page as read since.
-          if (!overtaken) onChanged({ kind: "error", text }, upTo);
+          onChanged({ kind: "error", text }, upTo, overtaken);
         } else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: { kind: "error", text }, upTo });
         if (enabled && unanswered(error)) onLeft(seen, upTo);
@@ -1430,7 +1457,7 @@ function RepositorySkills({
         outcome: {
           kind: "error",
           text: t("skills.repos.switch.changed", {
-            name: shown.name ?? shown.path,
+            name: registeredName(shown),
           }),
         },
         upTo: (read?.repository ?? repository).generation,
@@ -1569,12 +1596,16 @@ function RepositorySkills({
             </>
           )
         }
-        // Named from the row as it stands, as its result will be.
+        // Named as its result will be: from the row as it stands, or as
+        // asked once its SKILL.md was renamed, which confirming refuses.
         target={
           asking
             ? registeredName(
-                skills.find((item) => item.id === asking.skill.id) ??
-                  asking.skill,
+                skills.find(
+                  (item) =>
+                    item.id === asking.skill.id &&
+                    item.name === asking.skill.name,
+                ) ?? asking.skill,
               )
             : undefined
         }
@@ -1968,7 +1999,11 @@ function RepositoryNotices({
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
   /** The repository moved on: said once for the page, whichever call saw it. */
-  readonly onChanged: (outcome: Outcome, upTo?: number) => void;
+  readonly onChanged: (
+    outcome: Outcome,
+    upTo?: number,
+    overtaken?: boolean,
+  ) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -2060,8 +2095,11 @@ function RepositoryNotices({
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
         else if (error.code === "VERSION_MISMATCH") {
-          if (!overtaken)
-            onChanged({ kind: "error", text }, refusedUpTo(error, generation));
+          onChanged(
+            { kind: "error", text },
+            refusedUpTo(error, generation),
+            overtaken,
+          );
         } else
           tell({
             outcome: { kind: "error", text },
