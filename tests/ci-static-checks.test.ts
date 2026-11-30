@@ -200,7 +200,7 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
   expect(workflow.jobs["check-part"]?.strategy?.matrix.include).toBe(
     `\${{ fromJSON(needs.changes.outputs.unit_parts) }}`,
   );
-  expect(workflow.jobs["check-part"]?.["timeout-minutes"]).toBe(12);
+  expect(workflow.jobs["check-part"]?.["timeout-minutes"]).toBe(20);
   for (const part of PARTS) {
     expect(() => pick([], part)).toThrow(`unit part ${part} has no files`);
   }

@@ -305,7 +305,8 @@ jobs:
         || needs.changes.outputs.domains == '["surface"]')
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    # `unit: db` alone has passed at over 11 minutes.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

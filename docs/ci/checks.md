@@ -48,7 +48,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `changes` | 바뀐 경로로 이 run의 계획을 낸다. PR은 checkout한 merge의 두 번째 부모가 PR head이면 첫 부모(그때의 main)와 diff하고, 아니면 전체 검증을 한다. 읽을 수 없는 base는 PR을 실패시킨다 | 항상 | 1분 / 3분 |
 | `check (static)` | `bun run typecheck`, `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다 | 모든 PR. 재사용하지 않은 main push | 6분 / 9분 |
 | `docs-checks` | `tests/`의 저장소 정책·문서 시험 | 문서만 바꾼 PR과 push | 6분 / 12분 |
-| `check (<묶음>)` | `surface` domain이 맡지 않는 시험을 네 묶음으로(`unit: packages`, `unit: db`, `unit: worker, web`, `unit: other apps, tests`) | web console만 바꾼 PR과 push | 11분 / 12분 |
+| `check (<묶음>)` | `surface` domain이 맡지 않는 시험을 네 묶음으로(`unit: packages`, `unit: db`, `unit: worker, web`, `unit: other apps, tests`) | web console만 바꾼 PR과 push | 11분 / 20분 |
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
 | `docs` | 문서 사이트가 빌드되고 self-hosting URL 규칙을 지킨다 | PR에서만. 사이트가 빌드에 쓰는 경로(`ci-plan.sh`의 `is_site_path`)나 사이트 내용을 바꿨을 때 | 3분 / 10분 |
 | `pages` | Pages에 올릴 사이트의 구조와 크기 예산 | `docs` 뒤 | 1분 / 5분 |
