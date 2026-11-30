@@ -5,7 +5,9 @@ import { sqlPieces } from "../packages/db/src/sessions/session-fragments.ts";
 /**
  * The domains that hand SQL fragments to the sessions domain's commands
  * (A2): their files may build a fragment only from SQL text written in the
- * same file, and that text neither locks nor writes.
+ * same file, not from a query builder (drizzle renders one as it stands when
+ * the statement is built, after any change made to it), and that text
+ * neither locks nor writes.
  */
 export const fragmentDomains = [
   "packages/db/src/conversations/",
@@ -545,6 +547,13 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
     const called = calledOf(reading, callees);
     if (callees.some((value) => value !== null && isReturning(value)))
       return called;
+    // A method of anything else is a query builder's: drizzle renders it as
+    // the builder stands when the statement is built, after any change made
+    // to it in place (a `.for` anywhere), so it is no SQL written here.
+    if (ts.isPropertyAccessExpression(callee))
+      reading.problems.push(
+        `${scope.file}:${lineOf(scope, inner)}: a method call is no SQL written here (a query builder's, say)`,
+      );
     return [
       ...called,
       ...inner.arguments.flatMap((argument) =>
@@ -611,11 +620,7 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
   }
   const local = declared(name, name.text);
   if (local === undefined) return [null];
-  if (ts.isBindingElement(local))
-    return unique([
-      ...takenApart(reading, local),
-      ...laterCalls(reading, local),
-    ]);
+  if (ts.isBindingElement(local)) return takenApart(reading, local);
   if (ts.isVariableDeclaration(local)) {
     // A loop's variable: an element of what it walks.
     const loop = local.parent.parent;
@@ -623,115 +628,8 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
       ? memberOf(reading, valuesOf(reading, loop.expression), undefined, name)
       : [null];
   }
-  if (ts.isExpression(local))
-    return unique([...valuesOf(reading, local), ...laterCalls(reading, local)]);
+  if (ts.isExpression(local)) return valuesOf(reading, local);
   return [local];
-}
-
-/** What a chain of calls and members starts from (`q` in `q.where(…).for(…)`). */
-function rootOf(node: ts.Node): ts.Node {
-  let root = ts.isExpression(node) ? unwrap(node) : node;
-  while (
-    ts.isCallExpression(root) ||
-    ts.isPropertyAccessExpression(root) ||
-    ts.isElementAccessExpression(root)
-  )
-    root = unwrap(root.expression);
-  return root;
-}
-
-/**
- * What the calls in its block on a const's value add, by its name, by another
- * bound to it (`const r = q`, `const r = q.where(…)`, `const r = f ? q.where(f)
- * : q`) or by a branch of it: drizzle's builder methods such as `where` and
- * `for` change the builder in place and give it back, so a lock or a
- * condition added after it is made (`if (hold) q.for("share")`) is in its
- * text. A name taken apart (`const { candidate } = queries()`) is followed the
- * same way, and so is a parameter it is handed to in a function of this file
- * (`configure(q)`). Every call on it is read.
- */
-function laterCalls(
-  reading: Reading,
-  value: ts.Expression | ts.BindingElement | ts.ParameterDeclaration,
-): Value[] {
-  if (ts.isParameter(value)) {
-    if (!ts.isIdentifier(value.name)) return [];
-  } else if (ts.isBindingElement(value)) {
-    let top: ts.Node = value;
-    while (
-      ts.isBindingElement(top) ||
-      ts.isObjectBindingPattern(top) ||
-      ts.isArrayBindingPattern(top)
-    )
-      top = top.parent;
-    if (!ts.isVariableDeclaration(top)) return [];
-  } else if (
-    !ts.isVariableDeclaration(value.parent) ||
-    value.parent.initializer !== value
-  )
-    return [];
-  const declaration = ts.isExpression(value) ? value.parent : value;
-  if (reading.path.has(declaration)) return [];
-  // A parameter's calls are in its function.
-  let block: ts.Node = ts.isParameter(value) ? value.parent : declaration;
-  while (
-    !ts.isBlock(block) &&
-    !ts.isSourceFile(block) &&
-    !ts.isFunctionLike(block)
-  )
-    block = block.parent;
-  // Whether an expression can be the const's value: through names, chains
-  // and either branch.
-  const holds = (start: ts.Node) => {
-    const seen = new Set<ts.Node>();
-    const reaches = (at: ts.Node | undefined): boolean => {
-      if (at === undefined || seen.has(at) || seen.size > 64) return false;
-      seen.add(at);
-      if (at === value) return true;
-      const next = rootOf(at);
-      if (ts.isConditionalExpression(next))
-        return reaches(next.whenTrue) || reaches(next.whenFalse);
-      if (
-        ts.isBinaryExpression(next) &&
-        [
-          ts.SyntaxKind.QuestionQuestionToken,
-          ts.SyntaxKind.BarBarToken,
-          ts.SyntaxKind.AmpersandAmpersandToken,
-        ].includes(next.operatorToken.kind)
-      )
-        return reaches(next.left) || reaches(next.right);
-      return ts.isIdentifier(next) && reaches(declared(next, next.text));
-    };
-    return reaches(start);
-  };
-  const found: Value[] = [];
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      if (holds(rootOf(node))) {
-        found.push(...valuesOf(reading, node));
-        return;
-      }
-      // Handed to a function of this file: what it calls on its parameter.
-      node.arguments.forEach((argument, index) => {
-        if (!holds(rootOf(argument))) return;
-        for (const callee of valuesOf(reading, node.expression)) {
-          const parameter =
-            callee !== null && isReturning(callee)
-              ? callee.parameters[index]
-              : undefined;
-          if (parameter) found.push(...laterCalls(reading, parameter));
-        }
-      });
-    }
-    ts.forEachChild(node, visit);
-  };
-  reading.path.add(declaration);
-  try {
-    visit(block);
-  } finally {
-    reading.path.delete(declaration);
-  }
-  return found;
 }
 
 /**

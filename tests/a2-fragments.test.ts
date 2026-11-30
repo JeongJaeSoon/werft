@@ -75,6 +75,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/dirty.ts:14: sql.raw of text not written here",
       "packages/db/src/surface/dirty.ts:15: a cast to Condition; make it with its function",
       "packages/db/src/surface/dirty.ts:16: SQL given to turnSince locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/dirty.ts:17: a method call is no SQL written here (a query builder's, say)",
       "packages/db/src/surface/dirty.ts:17: sql.raw of text not written here",
       "packages/db/src/surface/dirty.ts:17: wache from packages/db/src/conversations/index.ts is SQL not written here",
       "packages/db/src/surface/dirty.ts:18: made is a parameter that can be SQL: take a kind the sessions domain makes",
@@ -153,6 +154,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/around.ts:24: text is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/around.ts:25: place is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/around.ts:26: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/around.ts:27: a method call is no SQL written here (a query builder's, say)",
       "packages/db/src/surface/around.ts:27: lockish.call is SQL not read here",
       "packages/db/src/surface/around.ts:28: a cast to Guard, Condition by another name; make it with its function",
       "packages/db/src/surface/around.ts:29: the Own made here locks or writes (FOR UPDATE)",
@@ -275,7 +277,7 @@ describe("A2 fragments", () => {
     ]);
   });
 
-  test("a helper that may return nothing and a query builder's lock are read; drizzle by namespace fails", () => {
+  test("a helper that may return nothing, a query builder and its lock are read; drizzle by namespace fails", () => {
     expect(
       fragmentProblems({
         "packages/db/src/surface/ends.ts": fileOf(
@@ -296,14 +298,18 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/ends.ts:6: import sql from drizzle-orm by its name, so the fragment check reads it",
       "packages/db/src/surface/ends.ts:9: the condition fragment locks or writes (FOR SHARE)",
       "packages/db/src/surface/ends.ts:10: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:11: a method call is no SQL written here (a query builder's, say)",
       "packages/db/src/surface/ends.ts:11: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:12: a method call is no SQL written here (a query builder's, say)",
       "packages/db/src/surface/ends.ts:12: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:13: a method call is no SQL written here (a query builder's, say)",
       "packages/db/src/surface/ends.ts:13: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:14: a method call is no SQL written here (a query builder's, say)",
       "packages/db/src/surface/ends.ts:14: the condition fragment locks or writes (FOR SHARE)",
     ]);
   });
 
-  test("a builder changed after it is made, by its name or another, is read", () => {
+  test("a query builder in a fragment fails, whatever is done to it after it is made", () => {
     expect(
       fragmentProblems({
         "packages/db/src/surface/later.ts": fileOf(
@@ -357,14 +363,14 @@ describe("A2 fragments", () => {
         ),
       }),
     ).toEqual([
-      "packages/db/src/surface/later.ts:8: a query builder locks (.for)",
-      "packages/db/src/surface/later.ts:10: a query builder locks (.for)",
-      "packages/db/src/surface/later.ts:16: a query builder locks (.for)",
-      "packages/db/src/surface/later.ts:22: a query builder locks (.for)",
-      "packages/db/src/surface/later.ts:27: a query builder locks (.for)",
-      "packages/db/src/surface/later.ts:32: a query builder locks (.for)",
-      "packages/db/src/surface/later.ts:38: a query builder locks (.for)",
-      "packages/db/src/surface/later.ts:41: a query builder locks (.for)",
+      "packages/db/src/surface/later.ts:7: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/later.ts:14: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/later.ts:20: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/later.ts:26: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/later.ts:31: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/later.ts:35: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/later.ts:43: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/later.ts:48: a method call is no SQL written here (a query builder's, say)",
     ]);
   });
 

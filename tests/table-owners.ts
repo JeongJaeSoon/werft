@@ -359,22 +359,12 @@ function fileScopes(
         )
       ) {
         for (const declaration of statement.declarationList.declarations) {
-          const element = ts.isIdentifier(declaration.name)
-            ? undefined
-            : declaration.name.elements.find(
-                (element) =>
-                  ts.isBindingElement(element) &&
-                  ts.isIdentifier(element.name) &&
-                  element.name.text === name,
-              );
-          // One taken apart from a module, from a handle, or from another
+          // One taken apart, at any depth, from a module, a handle or another
           // object: what its name is where it is bound.
-          if (
-            element &&
-            ts.isBindingElement(element) &&
-            ts.isIdentifier(element.name)
-          )
-            return tableIn(scope, element.name);
+          const bound = ts.isIdentifier(declaration.name)
+            ? undefined
+            : boundIn(declaration.name, name);
+          if (bound) return tableIn(scope, bound);
           if (
             ts.isIdentifier(declaration.name) &&
             declaration.name.text === name
@@ -533,6 +523,23 @@ function fileScopes(
     return scope;
   };
   return scopeOf;
+}
+
+/** The name a binding pattern binds, at any depth, if it binds it. */
+function boundIn(
+  pattern: ts.BindingPattern,
+  name: string,
+): ts.Identifier | undefined {
+  for (const element of pattern.elements) {
+    if (ts.isOmittedExpression(element)) continue;
+    const found = ts.isIdentifier(element.name)
+      ? element.name.text === name
+        ? element.name
+        : undefined
+      : boundIn(element.name, name);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** The node that binds a name where it is used: the nearest declaration. */

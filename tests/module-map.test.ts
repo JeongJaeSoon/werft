@@ -1385,6 +1385,15 @@ describe("module map", () => {
         'import * as kiel from "../sessions/index.ts";',
         "function read() { const { ofSession: { table } } = kiel; return db.select().from(table); }",
       ].join("\n"),
+      // A table taken apart two deep from a module and passed on.
+      "packages/db/src/sessions/deep-export.ts": [
+        'import * as held from "./handles.ts";',
+        "export const { ofSession: { table: deepTable } } = held;",
+      ].join("\n"),
+      "packages/db/src/limits/deep-use.ts": [
+        'import { deepTable } from "../sessions/deep-export.ts";',
+        "await db.select().from(deepTable);",
+      ].join("\n"),
       // A handle passed on by a module that took it apart.
       "packages/db/src/limits/passed.ts": [
         'import * as kiel from "../sessions/index.ts";',
@@ -1453,6 +1462,7 @@ describe("module map", () => {
       ],
       reads: [
         "packages/db/src/limits/builder-write.ts -> sessions",
+        "packages/db/src/limits/deep-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",
         "packages/db/src/limits/late-module.ts -> sessions",
