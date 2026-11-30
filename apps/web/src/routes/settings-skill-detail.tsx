@@ -148,19 +148,85 @@ export function SkillDetailScreen() {
       actions={<SkillSourceIcon source={skill.source} />}
     >
       <div className="flex flex-col gap-[var(--werft-space-section)]">
-        {skill.git ? (
-          <SyncPanel
-            key={`sync:${skill.name}`}
-            name={skill.name}
-            git={skill.git}
-            readAt={skills.dataUpdatedAt}
-          />
-        ) : null}
-        {/* Keyed so a move to another skill starts its form afresh. */}
-        <WorkspaceAttachment key={`attachment:${skill.name}`} skill={skill} />
+        {/* A repository's skill takes its versions from the repository's
+            checks: no sync, auto-approval or workspace attachment of its own. */}
+        {skill.git?.skill_repository_id ? (
+          <>
+            <RepositorySource
+              git={skill.git}
+              repositoryId={skill.git.skill_repository_id}
+            />
+            <SettingsSection
+              title={t("skills.workspace.title")}
+              description={t("skills.workspace.repositorySkill")}
+            />
+          </>
+        ) : (
+          <>
+            {skill.git ? (
+              <SyncPanel
+                key={`sync:${skill.name}`}
+                name={skill.name}
+                git={skill.git}
+                readAt={skills.dataUpdatedAt}
+              />
+            ) : null}
+            {/* Keyed so a move to another skill starts its form afresh. */}
+            <WorkspaceAttachment
+              key={`attachment:${skill.name}`}
+              skill={skill}
+            />
+          </>
+        )}
         <Versions skill={skill} readAt={skills.dataUpdatedAt} />
       </div>
     </Page>
+  );
+}
+
+function RepositorySource({
+  git,
+  repositoryId,
+}: {
+  readonly git: SkillGitSource;
+  readonly repositoryId: string;
+}) {
+  const { t } = useI18n();
+  // The repository's page answers managers only.
+  const manages = useHasPermission("workspace.manage");
+  return (
+    <SettingsSection
+      title={t("skills.repoSkill.title")}
+      description={t("skills.repoSkill.description")}
+      rows={
+        <>
+          <SettingRow
+            title={t("skills.repoSkill.repository")}
+            meta={<Code className="wrap-anywhere">{git.repository}</Code>}
+            actions={
+              manages ? (
+                <Button asChild variant="outline">
+                  <Link
+                    to="/settings/workspace/skills/repositories/$repositoryId"
+                    params={{ repositoryId }}
+                  >
+                    {t("skills.repoSkill.open")}
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          />
+          <SettingRow
+            title={t("skills.repoSkill.path")}
+            meta={
+              <Code className="wrap-anywhere">
+                {git.path === "" ? t("skills.repos.skills.root") : git.path}
+              </Code>
+            }
+          />
+        </>
+      }
+    />
   );
 }
 

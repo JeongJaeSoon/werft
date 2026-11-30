@@ -78,6 +78,8 @@ import {
 import { ConnectionsScreen } from "./routes/settings-connections.tsx";
 import { McpServersScreen } from "./routes/settings-mcp-servers.tsx";
 import { SkillDetailScreen } from "./routes/settings-skill-detail.tsx";
+import type { SkillsSearch } from "./routes/settings-skill-repositories.tsx";
+import { SkillRepositoryScreen } from "./routes/settings-skill-repository.tsx";
 import { SkillVersionScreen } from "./routes/settings-skill-review.tsx";
 import { SkillsScreen } from "./routes/settings-skills.tsx";
 import { TeamDetailScreen, TeamsScreen } from "./routes/teams.tsx";
@@ -367,7 +369,18 @@ const mcpServers = createRoute({
 const skills = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/skills",
+  // The repository list is this page's second tab.
+  validateSearch: (search: Record<string, unknown>): SkillsSearch =>
+    search.tab === "repositories" ? { tab: "repositories" } : {},
   component: SkillsScreen,
+});
+
+// Two segments under the page, so a skill named "repositories" keeps its own
+// address (skills/$name).
+const skillRepository = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/skills/repositories/$repositoryId",
+  component: SkillRepositoryScreen,
 });
 
 const skill = createRoute({
@@ -517,6 +530,7 @@ const routeTree = root.addChildren([
     connections,
     mcpServers,
     skills,
+    skillRepository,
     skill,
     skillVersion,
     loginProviders,

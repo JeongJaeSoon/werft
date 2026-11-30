@@ -1,0 +1,1862 @@
+import {
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import type {
+  AcknowledgeSkillRepositoryNoticeResponse,
+  CheckSkillRepositoryResponse,
+  PutSkillRepositoryRefResponse,
+  PutSkillRepositorySkillSwitchResponse,
+  RemoveSkillRepositoryResponse,
+  SkillRepositoryDetail,
+  SkillRepositoryNoticeView,
+  SkillRepositorySkillView,
+  SkillRepositoryUsage,
+  SkillRepositoryView,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Code,
+  ConfirmDialog,
+  DangerZone,
+  DangerZoneRow,
+  EmptyState,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  GridTable,
+  GridTableCell,
+  GridTableColumnHeader,
+  GridTableHeader,
+  GridTableRow,
+  Input,
+  Page,
+  PageBreadcrumb,
+  PageBreadcrumbCurrent,
+  PageBreadcrumbLink,
+  RelativeTime,
+  SettingRow,
+  SettingsSection,
+  Skeleton,
+  Switch,
+  Text,
+  Link as TextLink,
+} from "@werft-ai/ui";
+import {
+  createContext,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { StatusScreen } from "../components/status-screen.tsx";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { useAppServices } from "../services.tsx";
+import { formatBytes } from "./session-outputs.tsx";
+import { FormDialog } from "./settings-entries.tsx";
+import {
+  gateRuleText,
+  issueReasons,
+  noticeFindingText,
+  openNotice,
+  REPOSITORY_WAIT,
+  refusedAsRemoved,
+  repositoryRefusalText,
+  type SkillRepositoryId,
+  STATUS_BADGE,
+  STATUS_LABEL,
+  SYNC_ALERT,
+  SYNC_RESULT_LABEL,
+  skillReasons,
+  skillRepositoryKey,
+  skillRepositoryQuery,
+  skillRepositoryUsageKey,
+  skillRepositoryUsageQuery,
+  syncText,
+  unanswered,
+  updateHeld,
+} from "./skill-repositories-data.ts";
+import {
+  digestShort,
+  skillRepositoriesKey,
+  skillRepositoriesQuery,
+  skillsKey,
+  skillsQuery,
+} from "./skills-data.ts";
+
+const SKILLS = "/settings/workspace/skills";
+
+/**
+ * How long the page keeps reading again, and for what. A first check shows
+ * its skill as `checking`, and the page reads while a row says so. `left`
+ * is for what no row shows: a check an answer left running (queued, taken
+ * over, or no answer at all). The API does not say when that one ends, so
+ * the page reads until `until` and says each newer `last_sync` it meets.
+ */
+type Waiting = {
+  readonly until: number;
+  readonly left: {
+    /** `last_sync.at` as last said; from before the call at first. */
+    readonly seen: string | null;
+    readonly moved: boolean;
+  } | null;
+};
+
+/** What the page says, and whether a removal said it. */
+type Said = {
+  readonly outcome: Outcome;
+  readonly removal: boolean;
+  /** The answer that said a removal, by the page's count of answers. */
+  readonly answer?: number;
+  /** A call the removal refused, not the removal itself. */
+  readonly refused?: boolean;
+  /** Shown while the page read the repository removed. */
+  readonly shown?: boolean;
+  /** Its write has read the page again since. */
+  readonly settled?: boolean;
+  /** A call refused by this page's own removal, said beside it. */
+  readonly also?: Outcome;
+  /** A removal of this page's that failed. */
+  readonly failedRemoval?: boolean;
+};
+
+/**
+ * The page's count of write answers, and what each write does once it has
+ * read the page again: a removal it said is weighed against that read.
+ */
+const RepositoryWrites = createContext<{
+  readonly answered: () => number;
+  readonly reread: (answer: number) => void;
+}>({ answered: () => 0, reread: () => {} });
+
+/**
+ * What a removal said, once a later read finds the repository back: over,
+ * but a call it refused that the page never showed still says why.
+ */
+const removalOver = (now: Said): Said | null =>
+  now.refused && !now.shown
+    ? { outcome: now.outcome, removal: false, refused: true }
+    : null;
+
+/** Reads on for the rows, keeping what was already left running. */
+const reading =
+  (waitMs: number) =>
+  (now: Waiting | null): Waiting => ({
+    until: Date.now() + waitMs,
+    left: now?.left ?? null,
+  });
+
+/**
+ * Reads on for a check left running by a call made when `seen` showed. Each
+ * such call starts over: what an earlier one saw recorded says nothing of
+ * this one.
+ */
+const leftRunning = (waitMs: number, seen: string | null) => (): Waiting => ({
+  until: Date.now() + waitMs,
+  left: { seen, moved: false },
+});
+
+/** A check an answer says has not written everything yet. */
+const unwritten = (check: CheckSkillRepositoryResponse["outcome"] | null) =>
+  check === "queued" || check === "lease_lost";
+
+const lastSyncAt = (repository: SkillRepositoryView) =>
+  repository.last_sync?.at ?? null;
+
+const isChecking = (skill: SkillRepositorySkillView) =>
+  skill.status === "checking";
+
+export function SkillRepositoryScreen() {
+  const manages = useHasPermission("workspace.manage");
+  const { repositoryId } = useParams({
+    from: "/authed/settings/workspace/skills/repositories/$repositoryId",
+  });
+  // Owners and admins only, as the API answers; a member's request is not sent.
+  if (!manages) return <StatusScreen kind="forbidden" />;
+  // Another repository's page starts without this one's notices and waits.
+  return <Repository key={repositoryId} repositoryId={repositoryId} />;
+}
+
+function Repository({
+  repositoryId,
+}: {
+  readonly repositoryId: SkillRepositoryId;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const { pollMs, waitMs } = useAppServices().repositoryWait ?? REPOSITORY_WAIT;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  // A page opened while a check runs reads on as one that asked for it.
+  const [waiting, setWaiting] = useState<Waiting | null>(() =>
+    reading(waitMs)(null),
+  );
+  const [said, setSaid] = useState<Said | null>(null);
+  // That the repository was removed stays said: a check or a ref change
+  // that answers after it has nothing to add.
+  // Read removed, an answer to a call from before has nothing to say over
+  // it, nor once the repository is back.
+  const readRemoved = useRef(false);
+  const say = useCallback(
+    (outcome: Outcome | null) =>
+      setSaid((now) =>
+        now?.removal || readRemoved.current
+          ? now
+          : outcome && { outcome, removal: false },
+      ),
+    [],
+  );
+  const answers = useRef(0);
+  // A call refused because the repository went meanwhile is said with the
+  // removal, which is all the page shows once it reads it gone.
+  const sayRemoved = useCallback((outcome: Outcome) => {
+    // The answer that said it, counted now: by the time React runs the
+    // update, another answer may have been counted.
+    const answer = answers.current;
+    setSaid((now) => {
+      if (!now?.removal)
+        return {
+          outcome,
+          removal: true,
+          answer,
+          refused: true,
+          // This page's removal that failed first is said beside it.
+          ...(now?.failedRemoval ? { also: now.outcome } : {}),
+        };
+      // Beside this page's own removal, not lost under it.
+      return now.refused || now.also ? now : { ...now, also: outcome };
+    });
+  }, []);
+  const detail = useQuery({
+    ...skillRepositoryQuery(client, repositoryId),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (waiting === null || data === undefined) return false;
+      if (Date.now() >= waiting.until) return false;
+      // Nothing of a removed repository is checked, and a refused reader
+      // does not ask again.
+      if (data.repository.state === "removed") return false;
+      if (isApiError(query.state.error, "FORBIDDEN")) return false;
+      return waiting.left !== null || data.skills.some(isChecking)
+        ? pollMs
+        : false;
+    },
+  });
+  // The menus count from the list, which this page's later reads can leave
+  // behind: a check that ends after its call's answer changes the count.
+  // The list is only watched here; the menus are what read it.
+  const attention = detail.data?.repository.attention_count;
+  const listRead = useQuery({
+    ...skillRepositoriesQuery(client, false),
+    select: (list) =>
+      list.items.find((item) => item.id === repositoryId)?.attention_count,
+  });
+  const listed = listRead.data;
+  const listFetching = listRead.isFetching;
+  const refused = isApiError(detail.error, "FORBIDDEN");
+  const usage = useQuery({
+    ...skillRepositoryUsageQuery(client, repositoryId),
+    enabled: !refused,
+  });
+  const askedPair = useRef("");
+  useEffect(() => {
+    // After a read in flight, not over it: a write waits on that one.
+    if (refused || listFetching) return;
+    if (attention === undefined || listed === undefined) return;
+    if (listed === attention) {
+      askedPair.current = "";
+      return;
+    }
+    // Once for a pair of numbers: a list that answers the same again is not
+    // asked a third time.
+    const pair = `${attention}/${listed}`;
+    const queryKey = skillRepositoriesKey(client);
+    // Out since this render: its answer is weighed when it lands.
+    if (
+      askedPair.current === pair ||
+      cache.isFetching({ queryKey, exact: true })
+    )
+      return;
+    askedPair.current = pair;
+    void cache.invalidateQueries(
+      { queryKey, exact: true },
+      { cancelRefetch: false },
+    );
+  }, [refused, listFetching, attention, listed, cache, client]);
+  const state = detail.data?.repository.state;
+  // Read active after it was told, the removal this page told of is over:
+  // what comes next speaks again.
+  // A read in flight when it was answered may be from before; only once its
+  // write has read again does an active read end it.
+  const readAt = detail.dataUpdatedAt;
+  useEffect(() => {
+    if (state !== "active" || readAt === 0) return;
+    setSaid((now) => (now?.removal && now.settled ? removalOver(now) : now));
+  }, [state, readAt]);
+  readRemoved.current = state === "removed";
+  useEffect(() => {
+    // A failed removal of this page's stays for a removal refusal to come.
+    if (state === "removed")
+      setSaid((now) => (now?.removal || now?.failedRemoval ? now : null));
+  }, [state]);
+  // Removed, the page shows it as soon as it is said.
+  const unshown = state === "removed" && said?.removal && !said.shown;
+  useEffect(() => {
+    if (unshown)
+      setSaid((now) =>
+        now?.removal && !now.shown ? { ...now, shown: true } : now,
+      );
+  }, [unshown]);
+  const writes = useMemo(
+    () => ({
+      answered: () => ++answers.current,
+      reread: (answer: number) => {
+        const read = cache.getQueryState<SkillRepositoryDetail>(
+          skillRepositoryKey(client, repositoryId),
+        );
+        setSaid((now) => {
+          if (!now?.removal || now.answer !== answer) return now;
+          const settled = { ...now, settled: true };
+          // Not read: what the page shows is from before.
+          if (
+            read?.data === undefined ||
+            read.errorUpdatedAt > read.dataUpdatedAt
+          )
+            return settled;
+          return read.data.repository.state === "removed"
+            ? { ...settled, shown: true }
+            : removalOver(settled);
+        });
+      },
+    }),
+    [cache, client, repositoryId],
+  );
+  const sync = detail.data?.repository.last_sync ?? null;
+  const syncAt = sync?.at ?? null;
+  const syncResult = sync?.result ?? null;
+  useEffect(() => {
+    const left = waiting?.left;
+    if (!left || state !== "active") return;
+    if (syncAt === null || syncResult === null || syncAt === left.seen) return;
+    // A read from before the call shows an older check: nothing new.
+    if (left.seen !== null && Date.parse(syncAt) < Date.parse(left.seen))
+      return;
+    // Whose check wrote it the API does not say; the page says what it read.
+    setWaiting({ ...waiting, left: { seen: syncAt, moved: true } });
+    say({
+      kind: "notice",
+      text: t("skills.repos.check.observed", {
+        result: t(SYNC_RESULT_LABEL[syncResult]),
+      }),
+    });
+  }, [waiting, state, syncAt, syncResult, say, t]);
+  // Reading ends with nothing to show for what it read for.
+  const unsettled =
+    waiting !== null &&
+    ((waiting.left !== null && !waiting.left.moved) ||
+      (detail.data?.skills.some(isChecking) ?? false));
+  useEffect(() => {
+    if (waiting === null || state !== "active") return;
+    const timer = setTimeout(
+      () => {
+        setWaiting(null);
+        if (unsettled)
+          say({ kind: "notice", text: t("skills.repos.wait.expired") });
+      },
+      Math.max(0, waiting.until - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [waiting, state, unsettled, say, t]);
+  // A removal takes away the controls that may have held the focus, whoever
+  // removed it; the title is what stays.
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (state === "active") wasActive.current = true;
+    if (state !== "removed" || !wasActive.current) return;
+    wasActive.current = false;
+    // After the dialogs that went with it have let go of the focus.
+    const timer = setTimeout(() => {
+      const focused = document.activeElement;
+      if (focused === null || focused === document.body || !focused.isConnected)
+        titleRef.current?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [state]);
+  // What a failed read left in the cache is not shown: a manager whose role
+  // was taken away is refused here before the page learns of it.
+  const name = detail.isError ? undefined : detail.data?.repository.repository;
+  if (isApiError(detail.error, "FORBIDDEN"))
+    return <StatusScreen kind="forbidden" />;
+  const breadcrumb = (
+    <PageBreadcrumb label={t("shell.breadcrumb")}>
+      <PageBreadcrumbLink asChild>
+        <Link to={SKILLS} search={{}} activeOptions={{ exact: true }}>
+          {t("skills.title")}
+        </Link>
+      </PageBreadcrumbLink>
+      <PageBreadcrumbLink asChild>
+        <Link
+          to={SKILLS}
+          search={{ tab: "repositories" }}
+          activeOptions={{ exact: true }}
+        >
+          {t("skills.repos.breadcrumb")}
+        </Link>
+      </PageBreadcrumbLink>
+      {name === undefined ? null : (
+        <PageBreadcrumbCurrent>{name}</PageBreadcrumbCurrent>
+      )}
+    </PageBreadcrumb>
+  );
+  const title = name ?? t("skills.repos.table");
+  // Every state renders the same frame, so the title a keyboard focused
+  // while the page loaded is not mounted again under it.
+  if (detail.isPending)
+    return (
+      <RepositoryWrites.Provider value={writes}>
+        <Page title={title} titleRef={titleRef} breadcrumb={breadcrumb}>
+          <Skeleton width="60%" label={t("status.loading.title")} />
+        </Page>
+      </RepositoryWrites.Provider>
+    );
+  if (detail.isError)
+    return (
+      <RepositoryWrites.Provider value={writes}>
+        <Page title={title} titleRef={titleRef} breadcrumb={breadcrumb}>
+          {isApiError(detail.error, "NOT_FOUND") ? (
+            <EmptyState framed title={t("skills.repos.notFound")} />
+          ) : (
+            <LoadFailure
+              error={detail.error}
+              onRetry={() => void detail.refetch()}
+            />
+          )}
+        </Page>
+      </RepositoryWrites.Provider>
+    );
+  const { repository, skills } = detail.data;
+  const removed = repository.state === "removed";
+  return (
+    <RepositoryWrites.Provider value={writes}>
+      <Page
+        title={title}
+        titleRef={titleRef}
+        breadcrumb={breadcrumb}
+        actions={
+          <Badge variant={removed ? "gray" : "green"}>
+            {t(
+              removed
+                ? "skills.repos.state.removed"
+                : "skills.repos.state.active",
+            )}
+          </Badge>
+        }
+      >
+        <RepositoryInfo
+          repository={repository}
+          readAt={detail.dataUpdatedAt}
+          // Removed, only the removal still speaks: a check or a ref change
+          // that answers late says nothing over it.
+          outcome={
+            said && (removed ? said.removal : !said.removal)
+              ? said.outcome
+              : null
+          }
+          also={removed && said?.removal ? (said.also ?? null) : null}
+          onOutcome={say}
+          onRemoved={sayRemoved}
+          onRead={() => setWaiting(reading(waitMs))}
+          onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
+          usage={usage}
+        />
+        <RepositorySkills
+          repository={repository}
+          skills={skills}
+          usage={usage}
+          titleRef={titleRef}
+          onRemoved={sayRemoved}
+          onRead={() => setWaiting(reading(waitMs))}
+          onLeft={(seen) => setWaiting(leftRunning(waitMs, seen))}
+        />
+        {removed ? null : (
+          <RepositoryNotices
+            repository={repository}
+            skills={skills}
+            titleRef={titleRef}
+            onRemoved={sayRemoved}
+          />
+        )}
+        {removed ? null : (
+          <RemoveRepository
+            repository={repository}
+            usage={usage}
+            enabled={skills.filter((skill) => skill.enabled).length}
+            onOutcome={(outcome) =>
+              setSaid((now) => {
+                // Starting, the removal keeps a refusal said for a removal
+                // already made: its answer says it beside.
+                if (outcome === null) return now?.refused ? now : null;
+                const removal = outcome.kind === "notice";
+                // Failed, the removal is said beside that refusal, which
+                // the page shows once it reads the repository gone.
+                if (!removal && now?.refused && now.removal)
+                  return { ...now, also: outcome };
+                // A refusal the removal answered after stays beside it.
+                const also = removal && now?.refused ? now.outcome : undefined;
+                return {
+                  outcome,
+                  removal,
+                  answer: answers.current,
+                  ...(also ? { also } : {}),
+                  ...(removal ? {} : { failedRemoval: true }),
+                };
+              })
+            }
+          />
+        )}
+      </Page>
+    </RepositoryWrites.Provider>
+  );
+}
+
+/**
+ * A write on one repository: refusals in the screen's words, and the
+ * repository, the list and the library read again before it counts as done.
+ * A call that was refused or ran out of time may still have changed it.
+ */
+function useRepositoryWrite<V, A>(
+  write: (variables: V) => Promise<A>,
+  handlers: {
+    readonly onStart?: (variables: V) => void;
+    readonly onDone: (answer: A, variables: V) => void;
+    readonly onRefused: (text: string, error: ApiError, variables: V) => void;
+    /** After the page has read again. */
+    readonly onEnd?: (variables: V) => void;
+  },
+) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const role = useRole();
+  const writes = useContext(RepositoryWrites);
+  // Which answer this run was, counted before its handlers say anything.
+  return useMutation<A, ApiError, V, { answer: number }>({
+    mutationFn: write,
+    onMutate: (variables) => {
+      handlers.onStart?.(variables);
+      return { answer: 0 };
+    },
+    onSuccess: (answer, variables, run) => {
+      if (run) run.answer = writes.answered();
+      handlers.onDone(answer, variables);
+    },
+    onError: (error, variables, run) => {
+      if (run) run.answer = writes.answered();
+      handlers.onRefused(
+        repositoryRefusalText(t, error, role),
+        error,
+        variables,
+      );
+    },
+    onSettled: async (_answer, _error, variables, run) => {
+      // A read already out, another write's, is waited on rather than cut
+      // short, which would end that write's wait early; it may predate this
+      // answer, so the page reads again after it.
+      const reread = async (queryKey: readonly unknown[]) => {
+        if (cache.isFetching({ queryKey }) > 0)
+          await cache.invalidateQueries({ queryKey }, { cancelRefetch: false });
+        await cache.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      };
+      await Promise.all([
+        reread(skillRepositoriesKey(client)),
+        reread(skillsKey(client)),
+      ]);
+      if (run) writes.reread(run.answer);
+      handlers.onEnd?.(variables);
+    },
+  });
+}
+
+type Usage = UseQueryResult<SkillRepositoryUsage>;
+type Use = Pick<SkillRepositoryUsage, "agents" | "sessions">;
+
+/**
+ * One skill's users; undefined while not known. A directory listed after the
+ * count was read is not in it, and every write reads the count again.
+ */
+const usageOf = (
+  usage: Usage,
+  skill: SkillRepositorySkillView,
+): Use | undefined =>
+  usage.isError
+    ? undefined
+    : usage.data?.skills.find((item) => item.skill_id === skill.id);
+
+/** One skill's users as they stand now: a count being read again is not. */
+const usageNow = (usage: Usage, skill: SkillRepositorySkillView) =>
+  usage.isFetching ? undefined : usageOf(usage, skill);
+
+/** Who uses it, or why the page cannot say. */
+function usageText(
+  t: Translate,
+  usage: Usage,
+  use: Use | undefined,
+  say: (use: Use) => string,
+): string {
+  // A failed read again keeps numbers that may no longer hold; a read that
+  // ended without this skill's row did not count it either.
+  if (
+    usage.isError ||
+    (use === undefined && !usage.isFetching && usage.isSuccess)
+  )
+    return t("skills.repos.usage.failed");
+  return use === undefined ? t("skills.repos.usage.loading") : say(use);
+}
+
+function RepositoryInfo({
+  repository,
+  readAt,
+  outcome,
+  also,
+  onOutcome,
+  onRemoved,
+  onRead,
+  onLeft,
+  usage,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly readAt: number;
+  readonly outcome: Outcome | null;
+  /** A call the removal refused, said beside it. */
+  readonly also: Outcome | null;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+  /** What the page says once it reads the repository removed. */
+  readonly onRemoved: (outcome: Outcome) => void;
+  readonly onRead: () => void;
+  readonly onLeft: (seen: string | null) => void;
+  readonly usage: Usage;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const [changing, setChanging] = useState(false);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const [refError, setRefError] = useState<string | null>(null);
+  const path = { id: repository.id };
+  // Each call carries the `last_sync` the page showed when it was made:
+  // what a check it leaves running writes is newer than that.
+  const check = useRepositoryWrite(
+    (_seen: string | null) =>
+      unwrap(
+        client.POST("/v1/workspace/skill-repositories/{id}/check", {
+          params: { path },
+        }),
+      ) as Promise<CheckSkillRepositoryResponse>,
+    {
+      onStart: () => onOutcome(null),
+      onDone: (answer, seen) => {
+        const sync = answer.repository.last_sync;
+        if (unwritten(answer.outcome)) onLeft(seen);
+        else onRead();
+        onOutcome({
+          kind: "notice",
+          text:
+            answer.outcome === "checked" && sync !== null
+              ? t("skills.repos.check.checked", {
+                  result: t(SYNC_RESULT_LABEL[sync.result]),
+                })
+              : t(
+                  answer.outcome === "lease_lost"
+                    ? "skills.repos.check.lease_lost"
+                    : "skills.repos.check.queued",
+                ),
+        });
+      },
+      onRefused: (text, error, seen) => {
+        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        else onOutcome({ kind: "error", text });
+        if (unanswered(error)) onLeft(seen);
+      },
+    },
+  );
+  const setRef = useRepositoryWrite(
+    ({ ref }: { readonly ref: string; readonly seen: string | null }) =>
+      unwrap(
+        client.PUT("/v1/workspace/skill-repositories/{id}/ref", {
+          params: { path },
+          body: { ref },
+        }),
+      ) as Promise<PutSkillRepositoryRefResponse>,
+    {
+      onStart: () => setRefError(null),
+      onDone: (answer, { seen }) => {
+        setChanging(false);
+        if (unwritten(answer.check)) onLeft(seen);
+        else onRead();
+        onOutcome({
+          kind: "notice",
+          text:
+            answer.receipt_id === null
+              ? t("skills.repos.refUnchanged")
+              : t("skills.repos.refChanged", { ref: answer.repository.ref }),
+        });
+      },
+      onRefused: (text, error, { seen }) => {
+        // The removal closes the dialog, and what it said with it.
+        if (refusedAsRemoved(error)) {
+          setChanging(false);
+          onRemoved({ kind: "error", text });
+          return;
+        }
+        if (!unanswered(error)) {
+          setRefError(text);
+          return;
+        }
+        // The ref may have changed: said on the page, where what the page
+        // reads next shows, not in a form that could send it twice.
+        setChanging(false);
+        onOutcome({ kind: "error", text });
+        onLeft(seen);
+      },
+    },
+  );
+  const removed = repository.state === "removed";
+  // A removal closes the dialog for good: brought back, the page does not
+  // open it again by itself.
+  useEffect(() => {
+    if (removed) setChanging(false);
+  }, [removed]);
+  const sync = repository.last_sync;
+  const busy = check.isPending || setRef.isPending;
+  return (
+    <SettingsSection
+      title={t("skills.repos.info.title")}
+      rows={
+        <>
+          <SettingRow
+            title={t("skills.repos.info.ref")}
+            meta={<Code className="wrap-anywhere">{repository.ref}</Code>}
+            actions={
+              removed ? undefined : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={check.isPending}
+                  // While its own change is read again it stays in the tab
+                  // order, for the dialog that just closed hands it the
+                  // focus; it does not open on a ref the page has not
+                  // read yet.
+                  aria-disabled={setRef.isPending || undefined}
+                  onClick={(event) => {
+                    if (setRef.isPending) return;
+                    setRefError(null);
+                    setOpener(event.currentTarget);
+                    setChanging(true);
+                  }}
+                >
+                  {t("skills.repos.info.changeRef")}
+                </Button>
+              )
+            }
+          />
+          <SettingRow
+            title={t("skills.repos.info.commit")}
+            meta={
+              repository.last_commit === null ? (
+                t("skills.repos.info.noCommit")
+              ) : (
+                <Code title={repository.last_commit}>
+                  {digestShort(repository.last_commit)}
+                </Code>
+              )
+            }
+          />
+          <SettingRow
+            title={t("skills.repos.info.license")}
+            meta={repository.license ?? t("skills.repos.info.noLicense")}
+          />
+          <SettingRow
+            title={t("skills.repos.info.usage")}
+            meta={usageText(t, usage, usage.data, (use) =>
+              t("skills.repos.usageValue", {
+                agents: use.agents,
+                sessions: use.sessions,
+              }),
+            )}
+          />
+          <SettingRow
+            title={t("skills.repos.info.lastSync")}
+            meta={
+              sync === null ? (
+                t("skills.repos.neverSynced")
+              ) : (
+                <Text as="span" variant="meta" className="wrap-anywhere">
+                  <RelativeTime value={sync.at} locale={locale} now={readAt} />
+                  {" · "}
+                  {syncText(t, sync)}
+                </Text>
+              )
+            }
+            actions={
+              removed ? undefined : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  // Held, not disabled: a disabled button drops the focus a
+                  // keyboard press gave it, and nothing hands it back.
+                  aria-disabled={busy || undefined}
+                  onClick={() => {
+                    if (!busy) check.mutate(lastSyncAt(repository));
+                  }}
+                >
+                  {check.isPending
+                    ? t("skills.repos.info.checking")
+                    : t("skills.repos.info.checkNow")}
+                </Button>
+              )
+            }
+          />
+        </>
+      }
+    >
+      <OutcomeLine outcome={outcome} live />
+      <OutcomeLine outcome={also} />
+      {removed ? (
+        <Alert variant="amber" role="status">
+          <AlertDescription>{t("skills.repos.removedNotice")}</AlertDescription>
+        </Alert>
+      ) : sync !== null && sync.result !== "listed" ? (
+        <Alert variant="amber" role="status">
+          <AlertDescription>
+            {t(SYNC_ALERT[sync.result])}
+            {issueReasons(t, sync.issues).map((reason) => (
+              <Text
+                key={[reason.text, ...reason.details].join("|")}
+                as="span"
+                variant="meta"
+                className="wrap-anywhere block"
+              >
+                {[reason.text, ...reason.details].join(" ")}
+              </Text>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <FormDialog
+        // A repository removed meanwhile has no ref to change.
+        open={changing && !removed}
+        opener={opener}
+        onOpenChange={setChanging}
+        pending={setRef.isPending}
+        title={t("skills.repos.refDialog.title")}
+        description={t("skills.repos.refDialog.description")}
+        error={refError}
+        submitLabel={t("skills.repos.refDialog.submit")}
+        pendingLabel={t("skills.repos.refDialog.pending")}
+        onSubmit={(form) => {
+          const ref = String(form.get("ref")).trim();
+          // The field's pattern says so before this; the API refuses the
+          // empty ref that spaces trim to.
+          if (ref !== "") setRef.mutate({ ref, seen: lastSyncAt(repository) });
+        }}
+      >
+        <Field>
+          <FieldLabel>{t("skills.repos.addDialog.ref")}</FieldLabel>
+          <Input
+            name="ref"
+            required
+            pattern="[\s\S]*\S[\s\S]*"
+            maxLength={255}
+            defaultValue={repository.ref}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <FieldDescription>
+            {t("skills.repos.refDialog.refHint")}
+          </FieldDescription>
+        </Field>
+      </FormDialog>
+    </SettingsSection>
+  );
+}
+
+type Flip = {
+  readonly skill: SkillRepositorySkillView;
+  readonly enabled: boolean;
+  readonly seen: string | null;
+};
+
+function RepositorySkills({
+  repository,
+  skills,
+  usage,
+  titleRef,
+  onRemoved,
+  onRead,
+  onLeft,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly skills: SkillRepositoryDetail["skills"];
+  readonly usage: Usage;
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
+  /** What the page says once it reads the repository removed. */
+  readonly onRemoved: (outcome: Outcome) => void;
+  readonly onRead: () => void;
+  readonly onLeft: (seen: string | null) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // Each switch waits on its own call; several can be in flight.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const [asking, setAsking] = useState<{
+    readonly skill: SkillRepositorySkillView;
+    readonly enabled: boolean;
+    readonly open: boolean;
+  } | null>(null);
+  const flip = useRepositoryWrite(
+    ({ skill, enabled }: Flip) =>
+      unwrap(
+        client.PUT(
+          "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
+          {
+            params: { path: { id: repository.id, skill_id: skill.id } },
+            body: { enabled },
+          },
+        ),
+      ) as Promise<PutSkillRepositorySkillSwitchResponse>,
+    {
+      onStart: ({ skill }) => {
+        setOutcome(null);
+        setBusy((ids) => new Set(ids).add(skill.id));
+        onRead();
+      },
+      onDone: (answer, { skill, enabled, seen }) => {
+        // A skill with a version shows `on` while its new check is still
+        // to write: no row says that one is running.
+        const row = answer.skills.find((item) => item.id === skill.id);
+        if (unwritten(answer.check) && row && !isChecking(row)) onLeft(seen);
+        // Said with the removal: brought back, the repository is not
+        // still called removed here.
+        const said = flipOutcome(t, answer, skill, enabled, registeredName);
+        if (answer.repository.state === "removed") onRemoved(said);
+        else if (!removedNow.current) setOutcome(said);
+      },
+      onRefused: (text, error, { enabled, seen }) => {
+        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        else if (!removedNow.current) setOutcome({ kind: "error", text });
+        if (enabled && unanswered(error)) onLeft(seen);
+      },
+      onEnd: ({ skill }) => {
+        setBusy((ids) => {
+          const left = new Set(ids);
+          left.delete(skill.id);
+          return left;
+        });
+        setAsking((asked) =>
+          asked?.skill.id === skill.id ? { ...asked, open: false } : asked,
+        );
+      },
+    },
+  );
+  const removed = repository.state === "removed";
+  // Brought back, what was said before the removal is not said again.
+  const removedNow = useRef(removed);
+  removedNow.current = removed;
+  useEffect(() => {
+    if (!removed) return;
+    setAsking(null);
+    setOutcome(null);
+  }, [removed]);
+  // The library's name for each version: a skill switched off or withdrawn
+  // is not there, and a directory whose SKILL.md was renamed keeps its
+  // versions under the name they were registered by.
+  const libraryRead = useQuery(skillsQuery(client));
+  const library = libraryRead.data;
+  const libraryName = new Map<string, string>();
+  for (const item of library?.items ?? [])
+    for (const version of item.versions) libraryName.set(version.id, item.name);
+  // Only a skill switched on is in the library; off or withdrawn, the row
+  // says so before the library is read again.
+  // A directory renamed after its version keeps that version's name, which
+  // is what a switch withdraws.
+  const registeredName = (skill: SkillRepositorySkillView) =>
+    (skill.current_version_id === null
+      ? undefined
+      : libraryName.get(skill.current_version_id)) ??
+    skill.name ??
+    skill.path;
+  const linkable = (skill: SkillRepositorySkillView) =>
+    !removed && skill.enabled && skill.current_version_id !== null
+      ? libraryName.get(skill.current_version_id)
+      : undefined;
+  // A version the page read after the library: the library is read again,
+  // once for each set of them.
+  const unseen =
+    library === undefined
+      ? ""
+      : skills
+          .filter(
+            (skill) =>
+              !removed &&
+              skill.enabled &&
+              skill.current_version_id !== null &&
+              !libraryName.has(skill.current_version_id),
+          )
+          .map((skill) => skill.current_version_id)
+          .sort()
+          .join(",");
+  const askedFor = useRef("");
+  // After a read in flight, not over it: a write waits on that one.
+  const libraryFetching = libraryRead.isFetching;
+  useEffect(() => {
+    // Once none is missing, a version missing again is asked about again.
+    if (unseen === "") {
+      askedFor.current = "";
+      return;
+    }
+    if (libraryFetching || askedFor.current === unseen) return;
+    const queryKey = skillsKey(client);
+    // Out since this render: its answer is weighed when it lands.
+    if (cache.isFetching({ queryKey, exact: true })) return;
+    askedFor.current = unseen;
+    void cache.invalidateQueries(
+      { queryKey, exact: true },
+      { cancelRefetch: false },
+    );
+  }, [libraryFetching, unseen, cache, client]);
+  // Likewise a directory the last count did not have.
+  const countRead = usage.isSuccess && !usage.isFetching;
+  const uncounted = countRead
+    ? skills
+        .filter(
+          (skill) =>
+            !usage.data.skills.some((item) => item.skill_id === skill.id),
+        )
+        .map((skill) => skill.id)
+        .sort()
+        .join(",")
+    : "";
+  const countedFor = useRef("");
+  useEffect(() => {
+    if (uncounted === "") {
+      if (countRead) countedFor.current = "";
+      return;
+    }
+    if (countedFor.current === uncounted) return;
+    const queryKey = skillRepositoryUsageKey(client, repository.id);
+    if (cache.isFetching({ queryKey, exact: true })) return;
+    countedFor.current = uncounted;
+    void cache.invalidateQueries(
+      { queryKey, exact: true },
+      { cancelRefetch: false },
+    );
+  }, [uncounted, countRead, cache, client, repository.id]);
+  const seen = lastSyncAt(repository);
+  // A read the last render may not have shown yet can change the row under
+  // a click or an open dialog: a SKILL.md renamed in the same directory
+  // keeps the id, so the call would go to a skill the screen does not name.
+  const rowAtClick = (
+    shown: SkillRepositorySkillView,
+    enabled: boolean,
+  ): Flip | null => {
+    const read = cache.getQueryData<SkillRepositoryDetail>(
+      skillRepositoryKey(client, repository.id),
+    );
+    const now = (read?.skills ?? skills).find((item) => item.id === shown.id);
+    if (
+      read?.repository.state === "removed" ||
+      now === undefined ||
+      now.name !== shown.name ||
+      now.enabled === enabled ||
+      (enabled && switchLocked(now))
+    ) {
+      setOutcome({
+        kind: "error",
+        text: t("skills.repos.switch.changed", {
+          name: shown.name ?? shown.path,
+        }),
+      });
+      return null;
+    }
+    return {
+      skill: now,
+      enabled,
+      seen: read ? lastSyncAt(read.repository) : seen,
+    };
+  };
+  const sectionId = useId();
+  // The count as the cache holds it at the click: one being read again
+  // since the last render is not known.
+  const usageAtClick = (skill: SkillRepositorySkillView) => {
+    const read = cache.getQueryState<SkillRepositoryUsage>(
+      skillRepositoryUsageKey(client, repository.id),
+    );
+    return read?.status === "success" && read.fetchStatus === "idle"
+      ? read.data?.skills.find((item) => item.skill_id === skill.id)
+      : undefined;
+  };
+  // Rows that read one name, or none, are told apart by their directory.
+  const named = new Map<string, number>();
+  for (const { name } of skills)
+    if (name !== null) named.set(name, (named.get(name) ?? 0) + 1);
+  return (
+    <SettingsSection
+      id={sectionId}
+      tabIndex={-1}
+      title={t("skills.repos.skills.title")}
+      description={t("skills.repos.skills.description")}
+    >
+      {/* Removed, the notice above says what became of every skill. */}
+      <OutcomeLine outcome={removed ? null : outcome} live />
+      {skills.length === 0 ? (
+        <EmptyState framed title={t("skills.repos.skills.empty")} />
+      ) : (
+        <GridTable
+          className="[--werft-row-padding-x:var(--werft-space-4)]"
+          aria-label={t("skills.repos.skills.title")}
+          columns="minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.3fr) max-content"
+          align={["start", "start", "start", "end"]}
+          narrowAt={640}
+          narrowCards
+          framed
+        >
+          <GridTableHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.skill")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.content")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.status")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader>
+              {t("skills.repos.skills.column.use")}
+            </GridTableColumnHeader>
+          </GridTableHeader>
+          {skills.map((skill) => (
+            <SkillRow
+              key={skill.id}
+              skill={skill}
+              removed={removed}
+              busy={busy.has(skill.id)}
+              ambiguous={
+                skill.name === null || (named.get(skill.name) ?? 0) > 1
+              }
+              libraryName={linkable(skill)}
+              onLockedFocus={() => document.getElementById(sectionId)?.focus()}
+              onFlip={(enabled) => {
+                const flipping = rowAtClick(skill, enabled);
+                if (flipping === null) return;
+                // Only a skill agents can have been given is confirmed: off,
+                // it leaves their new sessions; on, it comes back to the
+                // agents still attached to it.
+                // Not knowing who it comes back to asks too.
+                const use = usageAtClick(flipping.skill);
+                if (
+                  enabled
+                    ? use === undefined || use.agents > 0
+                    : flipping.skill.current_version_id !== null
+                )
+                  setAsking({ skill: flipping.skill, enabled, open: true });
+                else flip.mutate(flipping);
+              }}
+            />
+          ))}
+        </GridTable>
+      )}
+      <ConfirmDialog
+        open={!removed && asking?.open === true}
+        onOpenChange={(open) =>
+          setAsking((asked) => (asked ? { ...asked, open } : asked))
+        }
+        title={t(
+          asking?.enabled
+            ? "skills.repos.onDialog.title"
+            : "skills.repos.offDialog.title",
+        )}
+        consequence={
+          asking === null ? null : asking.enabled ? (
+            <OnConsequence use={usageNow(usage, asking.skill)} usage={usage} />
+          ) : (
+            <>
+              {t("skills.repos.offDialog.consequence")}
+              <span className="mt-2 block">
+                {usageText(t, usage, usageOf(usage, asking.skill), (use) =>
+                  t("skills.repos.usage.off", {
+                    agents: use.agents,
+                    sessions: use.sessions,
+                  }),
+                )}
+              </span>
+            </>
+          )
+        }
+        target={asking ? registeredName(asking.skill) : undefined}
+        confirmLabel={t(
+          asking?.enabled
+            ? "skills.repos.onDialog.confirm"
+            : "skills.repos.offDialog.confirm",
+        )}
+        cancelLabel={t("common.cancel")}
+        // A switch its write locked cannot take the keyboard back; a removal
+        // that closed the dialog hands it to the title, as the page does.
+        fallbackFocus={() =>
+          removed ? titleRef.current : document.getElementById(sectionId)
+        }
+        busy={asking !== null && busy.has(asking.skill.id)}
+        onConfirm={() => {
+          if (!asking) return;
+          const flipping = rowAtClick(asking.skill, asking.enabled);
+          if (flipping === null) setAsking({ ...asking, open: false });
+          else flip.mutate(flipping);
+        }}
+      />
+    </SettingsSection>
+  );
+}
+
+// Off stays possible whatever keeps a skill from being switched on.
+const switchLocked = (skill: SkillRepositorySkillView) =>
+  !skill.enabled &&
+  (skill.status === "unavailable" ||
+    skill.status === "conflict" ||
+    !skill.present);
+
+/**
+ * What a switch came to, in no more words than the answer bears out. A skill
+ * with a version from before shows `on` whatever its new check found, or
+ * before that check has written: the answer's `check` and the row's last
+ * check say which.
+ */
+function flipOutcome(
+  t: Translate,
+  answer: PutSkillRepositorySkillSwitchResponse,
+  asked: SkillRepositorySkillView,
+  enabled: boolean,
+  nameOf: (skill: SkillRepositorySkillView) => string,
+): Outcome {
+  const skill = answer.skills.find((item) => item.id === asked.id) ?? asked;
+  const name = nameOf(skill);
+  const notice = (key: MessageKey): Outcome => ({
+    kind: "notice",
+    text: t(key, { name }),
+  });
+  const error = (key: MessageKey): Outcome => ({
+    kind: "error",
+    text: t(key, { name }),
+  });
+  // Switched on again by another call before the answer read the row.
+  if (!enabled)
+    return notice(
+      answer.repository.state !== "removed" &&
+        answer.skills.find((item) => item.id === asked.id)?.enabled === true
+        ? "skills.repos.switch.offTurnedOn"
+        : "skills.repos.switch.off",
+    );
+  if (answer.repository.state === "removed")
+    return error("skills.repos.refused.repository_removed");
+  // Off again: by its check, whose reason the row keeps, or by someone else.
+  if (!skill.enabled) {
+    // A name SKILL.md changed to may be taken too; what turned the switch
+    // off is still the change.
+    const renamed = skill.last_check?.issues.some(
+      (issue) => issue.code === "name_changed",
+    );
+    return error(
+      !renamed &&
+        (skill.status === "conflict" ||
+          skill.last_check?.result === "name_conflict")
+        ? "skills.repos.switch.onConflict"
+        : "skills.repos.switch.onTurnedOff",
+    );
+  }
+  switch (skill.status) {
+    case "on":
+      // Queued or taken over, the check has not written for this skill yet.
+      if (unwritten(answer.check) || skill.last_check === null)
+        return notice("skills.repos.switch.onKept");
+      return notice(
+        skill.last_check.result === "passed"
+          ? "skills.repos.switch.on"
+          : "skills.repos.switch.onHeld",
+      );
+    case "failed":
+      return error("skills.repos.switch.onFailed");
+    case "checking":
+      // A check that ended without one for this skill did not read the
+      // repository; the last check says why.
+      return answer.check === "checked"
+        ? error("skills.repos.switch.onUnchecked")
+        : notice("skills.repos.switch.onChecking");
+    default:
+      return error("skills.repos.switch.onTurnedOff");
+  }
+}
+
+function OnConsequence({
+  use,
+  usage,
+}: {
+  readonly use: Use | undefined;
+  readonly usage: Usage;
+}) {
+  const { t } = useI18n();
+  if (use !== undefined)
+    return t("skills.repos.onDialog.consequence", { count: use.agents });
+  return (
+    <>
+      {t("skills.repos.onDialog.unknown")}
+      <span className="mt-2 block">{usageText(t, usage, use, () => "")}</span>
+    </>
+  );
+}
+
+function SkillRow({
+  skill,
+  removed,
+  busy,
+  ambiguous,
+  libraryName,
+  onFlip,
+  onLockedFocus,
+}: {
+  readonly skill: SkillRepositorySkillView;
+  readonly removed: boolean;
+  readonly busy: boolean;
+  readonly ambiguous: boolean;
+  /** The library's name of its current version; undefined when not there. */
+  readonly libraryName: string | undefined;
+  readonly onFlip: (enabled: boolean) => void;
+  /** Where the keyboard goes when this switch locks under it. */
+  readonly onLockedFocus: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const reasonsId = useId();
+  const name = skill.name ?? t("skills.repos.skills.unnamed");
+  const path = skill.path === "" ? t("skills.repos.skills.root") : skill.path;
+  // Removed, the repository's skills are withdrawn whatever their switches
+  // say; bringing it back starts every one off.
+  const reasons = removed ? [] : skillReasons(t, skill);
+  const warnings =
+    !removed && skill.enabled && skill.last_check
+      ? skill.last_check.warnings
+      : [];
+  const locked = removed || switchLocked(skill);
+  // Locked by what a read brought, the switch lets go of the keyboard; a
+  // removal hands it to the title instead.
+  const switchRef = useRef<HTMLButtonElement>(null);
+  // The name link holding the focus, when a read takes the link away: the
+  // row's switch takes it, or the section when that is locked too.
+  const linkFocused = useRef(false);
+  const linked = libraryName !== undefined;
+  const wasLinked = useRef(linked);
+  useEffect(() => {
+    const before = wasLinked.current;
+    wasLinked.current = linked;
+    if (!before || linked || !linkFocused.current) return;
+    linkFocused.current = false;
+    // Taken by a removal, the page hands it to the title.
+    if (removed) return;
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    const own = switchRef.current;
+    if (own && !own.disabled) own.focus();
+    else onLockedFocus();
+  }, [linked, removed, onLockedFocus]);
+  const lockedHere = locked && !removed;
+  const switchHeld = useRef(false);
+  const wasLocked = useRef(lockedHere);
+  useEffect(() => {
+    const before = wasLocked.current;
+    wasLocked.current = lockedHere;
+    if (before || !lockedHere || !switchHeld.current) return;
+    switchHeld.current = false;
+    // Only the keyboard this switch held: focus another control took, or
+    // one another effect handed on, stays.
+    const focused = document.activeElement;
+    if (
+      focused === switchRef.current ||
+      focused === null ||
+      focused === document.body ||
+      !focused.isConnected
+    )
+      onLockedFocus();
+  }, [lockedHere, onLockedFocus]);
+  return (
+    <GridTableRow className="items-start">
+      <GridTableCell>
+        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+          {libraryName !== undefined ? (
+            <TextLink asChild variant="table" className="wrap-anywhere">
+              <Link
+                to="/settings/workspace/skills/$name"
+                params={{ name: libraryName }}
+                onFocus={() => {
+                  linkFocused.current = true;
+                }}
+                onBlur={(event) => {
+                  // Taken away, the link may blur with nowhere to go.
+                  if (event.relatedTarget !== null) linkFocused.current = false;
+                }}
+              >
+                {name}
+              </Link>
+            </TextLink>
+          ) : (
+            <Text as="span" weight="medium" className="wrap-anywhere">
+              {name}
+            </Text>
+          )}
+          <Code className="wrap-anywhere">{path}</Code>
+          {skill.description ? (
+            <Text
+              as="span"
+              variant="meta"
+              className="line-clamp-2 wrap-anywhere"
+              title={skill.description}
+            >
+              {skill.description}
+            </Text>
+          ) : null}
+        </div>
+      </GridTableCell>
+      <GridTableCell cardLabel={t("skills.repos.skills.column.content")}>
+        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+          <Text as="span" variant="meta" className="wrap-anywhere">
+            {skill.license
+              ? t("skills.repos.skills.license", { license: skill.license })
+              : t("skills.repos.skills.noLicense")}
+          </Text>
+          <Text as="span" variant="meta">
+            {t("skills.repos.skills.files", {
+              count: skill.file_count,
+              size: formatBytes(skill.size_bytes, locale),
+            })}
+          </Text>
+          {skill.has_scripts ? (
+            <Text as="span" variant="meta">
+              {t("skills.repos.skills.scripts")}
+            </Text>
+          ) : null}
+        </div>
+      </GridTableCell>
+      <GridTableCell cardLabel={t("skills.repos.skills.column.status")}>
+        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+          {removed ? (
+            <Badge variant="gray">{t("skills.repos.status.withdrawn")}</Badge>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              <Badge variant={STATUS_BADGE[skill.status]}>
+                {t(STATUS_LABEL[skill.status])}
+              </Badge>
+              {updateHeld(skill) ? (
+                <Badge variant="amber">
+                  {t("skills.repos.tag.updateHeld")}
+                </Badge>
+              ) : null}
+              {skill.present ? null : (
+                <Badge variant="amber">{t("skills.repos.tag.gone")}</Badge>
+              )}
+            </div>
+          )}
+          {reasons.length > 0 ? (
+            <ul
+              id={reasonsId}
+              className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0"
+            >
+              {reasons.map((reason) => (
+                <li key={[reason.text, ...reason.details].join("|")}>
+                  <Text as="span" variant="meta" className="wrap-anywhere">
+                    {reason.text}
+                  </Text>
+                  {reason.details.map((detail) => (
+                    <Code key={detail} className="wrap-anywhere block">
+                      {detail}
+                    </Code>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {warnings.length > 0 ? (
+            <Text as="span" variant="meta" className="wrap-anywhere">
+              {t("skills.repos.skills.warnings", {
+                count: warnings.length,
+                rules: warnings
+                  .map((finding) => gateRuleText(t, finding.rule))
+                  .join(", "),
+              })}
+            </Text>
+          ) : null}
+        </div>
+      </GridTableCell>
+      <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
+        <Switch
+          ref={switchRef}
+          aria-label={ambiguous ? `${name} (${path})` : name}
+          aria-describedby={reasons.length > 0 ? reasonsId : undefined}
+          aria-disabled={busy || undefined}
+          checked={skill.enabled && !removed}
+          disabled={locked}
+          onFocus={() => {
+            switchHeld.current = true;
+          }}
+          onBlur={(event) => {
+            // Disabled under the focus, a switch may blur with nowhere to go.
+            if (event.relatedTarget !== null) switchHeld.current = false;
+          }}
+          onCheckedChange={(next) => {
+            if (!busy) onFlip(next);
+          }}
+        />
+      </GridTableCell>
+    </GridTableRow>
+  );
+}
+
+type Acknowledging = {
+  readonly skill: SkillRepositorySkillView;
+  readonly notice: SkillRepositoryNoticeView;
+  /** The name the notice was shown under. */
+  readonly name: string;
+  /** Where it stood when pressed; by the end the list has moved on. */
+  readonly index: number;
+};
+
+// GitHub's own address only; a link that runs script never reaches the page.
+const compareUrl = (notice: SkillRepositoryNoticeView) =>
+  notice.compare_url?.startsWith("https://github.com/")
+    ? notice.compare_url
+    : null;
+
+/**
+ * Updates already in use that a manager should know about. Acknowledging
+ * approves nothing; held-back updates and failures stay in the skills table.
+ */
+function RepositoryNotices({
+  repository,
+  skills,
+  titleRef,
+  onRemoved,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly skills: SkillRepositoryDetail["skills"];
+  readonly titleRef: RefObject<HTMLHeadingElement | null>;
+  /** What the page says once it reads the repository removed. */
+  readonly onRemoved: (outcome: Outcome) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const sectionId = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // The notice pressed, to hand its focus on once the list shown has let it
+  // go, whatever the answer: acknowledged, or gone meanwhile. One that is
+  // still there keeps its button, and the focus with it.
+  const [handOff, setHandOff] = useState<{
+    readonly index: number;
+    readonly skillId: string;
+  } | null>(null);
+  // A directory whose SKILL.md was renamed keeps its notice; the library
+  // names the notice's version by the name it was registered by, and two
+  // notices under one name tell their directories apart.
+  const library = useQuery(skillsQuery(client)).data;
+  const versionName = new Map<string, string>();
+  for (const item of library?.items ?? [])
+    for (const version of item.versions) versionName.set(version.id, item.name);
+  const pathOf = (skill: SkillRepositorySkillView) =>
+    skill.path === "" ? t("skills.repos.skills.root") : skill.path;
+  const named = skills.flatMap((skill) => {
+    const notice = openNotice(skill);
+    return notice
+      ? [
+          {
+            skill,
+            notice,
+            // The library leaves out a skill switched off: its row's name
+            // may not be the version's, and the directory says which.
+            name:
+              versionName.get(notice.to.version_id) ??
+              (skill.enabled && skill.name !== null
+                ? skill.name
+                : pathOf(skill)),
+          },
+        ]
+      : [];
+  });
+  const open = named.map((row) =>
+    named.filter((other) => other.name === row.name).length > 1
+      ? {
+          ...row,
+          name: `${row.name} (${pathOf(row.skill)})`,
+        }
+      : row,
+  );
+  const acknowledge = useRepositoryWrite(
+    ({ skill, notice }: Acknowledging) =>
+      unwrap(
+        client.POST(
+          "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
+          {
+            params: { path: { id: repository.id, skill_id: skill.id } },
+            body: { version_id: notice.to.version_id },
+          },
+        ),
+      ) as Promise<AcknowledgeSkillRepositoryNoticeResponse>,
+    {
+      onStart: ({ skill, index }) => {
+        setOutcome(null);
+        setHandOff({ index, skillId: skill.id });
+      },
+      onDone: (answer, { name }) =>
+        setOutcome({
+          kind: "notice",
+          text: t(
+            answer.receipt_id === null
+              ? "skills.repos.notice.already"
+              : "skills.repos.notice.acknowledged",
+            { name },
+          ),
+        }),
+      onRefused: (text, error) => {
+        // This section goes with the repository; the page says it, once.
+        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        else setOutcome({ kind: "error", text });
+      },
+    },
+  );
+  const shown = open.length;
+  // The notice holding the focus, to hand it on when a read takes it away,
+  // as when another manager acknowledged it.
+  const holding = useRef<{
+    readonly index: number;
+    readonly skillId: string;
+  } | null>(null);
+  const openIds = open.map(({ skill }) => skill.id).join(",");
+  useEffect(() => {
+    const held = holding.current;
+    if (held === null || openIds.split(",").includes(held.skillId)) return;
+    holding.current = null;
+    const focused = document.activeElement;
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    const buttons =
+      listRef.current?.querySelectorAll<HTMLElement>("[data-acknowledge]");
+    const next = buttons?.[Math.min(held.index, (buttons?.length ?? 0) - 1)];
+    (next ?? document.getElementById(sectionId))?.focus();
+  }, [openIds, sectionId]);
+  const gone =
+    handOff !== null && !open.some(({ skill }) => skill.id === handOff.skillId);
+  useEffect(() => {
+    if (handOff === null || !gone) return;
+    setHandOff(null);
+    const focused = document.activeElement;
+    // A notice that changed meanwhile is still there, and so is its button.
+    if (focused !== null && focused !== document.body && focused.isConnected)
+      return;
+    const buttons =
+      listRef.current?.querySelectorAll<HTMLElement>("[data-acknowledge]");
+    const next = buttons?.[Math.min(handOff.index, (buttons?.length ?? 0) - 1)];
+    (next ?? document.getElementById(sectionId))?.focus();
+  }, [handOff, gone, sectionId]);
+  // What was said stays when the last notice goes, and the focus with it;
+  // so does the section while one is sent, whichever lands first.
+  const visible =
+    shown > 0 || outcome !== null || handOff !== null || acknowledge.isPending;
+  // Gone with nothing said here, as when the page says why: the focus it
+  // held goes to the title.
+  const wasVisible = useRef(visible);
+  useEffect(() => {
+    const before = wasVisible.current;
+    wasVisible.current = visible;
+    if (!before || visible) return;
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body || !focused.isConnected)
+      titleRef.current?.focus();
+  }, [visible, titleRef]);
+  if (!visible) return null;
+  return (
+    <SettingsSection
+      id={sectionId}
+      tabIndex={-1}
+      title={t("skills.repos.notices.title")}
+      description={t("skills.repos.notices.description")}
+    >
+      <OutcomeLine outcome={outcome} live />
+      {shown === 0 ? null : (
+        <ul
+          ref={listRef}
+          className="m-0 flex list-none flex-col gap-3 p-0"
+          aria-label={t("skills.repos.notices.title")}
+        >
+          {open.map(({ skill, notice, name }, index) => {
+            const compare = compareUrl(notice);
+            const pending =
+              acknowledge.isPending &&
+              acknowledge.variables?.skill.id === skill.id;
+            return (
+              <li
+                key={skill.id}
+                className="flex flex-col items-start gap-2 rounded-card border bg-card p-4"
+                onFocus={() => {
+                  holding.current = { index, skillId: skill.id };
+                }}
+                onBlur={(event) => {
+                  // Gone from the page, a row may blur with nowhere to go;
+                  // only focus that moved on lets it go.
+                  const next = event.relatedTarget;
+                  if (next !== null && !event.currentTarget.contains(next))
+                    holding.current = null;
+                }}
+              >
+                <Text as="span" weight="medium" className="wrap-anywhere">
+                  {t("skills.repos.notice.title", {
+                    name,
+                    from: notice.from.version,
+                    to: notice.to.version,
+                  })}
+                </Text>
+                {notice.findings.length > 0 ? (
+                  <ul className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0">
+                    {notice.findings.map((finding) => (
+                      <li key={finding.rule}>
+                        <Text
+                          as="span"
+                          variant="meta"
+                          className="wrap-anywhere"
+                        >
+                          {noticeFindingText(t, finding)}
+                        </Text>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-acknowledge=""
+                    aria-label={t("skills.repos.notice.acknowledgeFor", {
+                      name,
+                    })}
+                    // Held, not disabled, so the focus stays while it is sent.
+                    aria-disabled={acknowledge.isPending || undefined}
+                    onClick={() => {
+                      if (!acknowledge.isPending)
+                        acknowledge.mutate({ skill, notice, name, index });
+                    }}
+                  >
+                    {pending
+                      ? t("skills.repos.notice.acknowledging")
+                      : t("skills.repos.notice.acknowledge")}
+                  </Button>
+                  {compare === null ? null : (
+                    <TextLink
+                      href={compare}
+                      target="_blank"
+                      newTabLabel={t("github.newTab")}
+                    >
+                      {t("skills.repos.notice.compare")}
+                    </TextLink>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </SettingsSection>
+  );
+}
+
+function RemoveRepository({
+  repository,
+  usage,
+  enabled,
+  onOutcome,
+}: {
+  readonly repository: SkillRepositoryView;
+  readonly usage: Usage;
+  readonly enabled: number;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const [confirming, setConfirming] = useState(false);
+  const id: SkillRepositoryId = repository.id;
+  const remove = useRepositoryWrite(
+    () =>
+      unwrap(
+        client.DELETE("/v1/workspace/skill-repositories/{id}", {
+          params: { path: { id } },
+        }),
+      ) as Promise<RemoveSkillRepositoryResponse>,
+    {
+      onStart: () => onOutcome(null),
+      onDone: (answer) =>
+        onOutcome({
+          kind: "notice",
+          text: t("skills.repos.removed", {
+            repository: answer.repository.repository,
+          }),
+        }),
+      onRefused: (text) => onOutcome({ kind: "error", text }),
+      // Refused or done, the answer is on the page behind the dialog.
+      onEnd: () => setConfirming(false),
+    },
+  );
+  return (
+    <>
+      <DangerZone title={t("workspace.danger")}>
+        <DangerZoneRow
+          title={t("skills.repos.remove.row")}
+          description={t("skills.repos.remove.rowDescription")}
+          actionLabel={t("skills.repos.remove.action")}
+          onAction={() => setConfirming(true)}
+        />
+      </DangerZone>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t("skills.repos.remove.row")}
+        consequence={
+          <>
+            {t("skills.repos.remove.consequence", { count: enabled })}
+            <span className="mt-2 block">
+              {usageText(t, usage, usage.data, (use) =>
+                t("skills.repos.usage.remove", {
+                  agents: use.agents,
+                  sessions: use.sessions,
+                }),
+              )}
+            </span>
+          </>
+        }
+        target={repository.repository}
+        confirmLabel={t("skills.repos.remove.action")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        busy={remove.isPending}
+        onConfirm={() => remove.mutate(undefined)}
+      />
+    </>
+  );
+}
