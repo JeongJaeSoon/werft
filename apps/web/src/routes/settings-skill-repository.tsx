@@ -212,13 +212,19 @@ const RepositoryWrites = createContext<{
   readonly reread: (answer: number) => void;
   /** The latest generation the page has read, for an answer as it lands. */
   readonly generation: () => number | undefined;
-  /** A write is sent: why the last one was refused is over. */
-  readonly started: () => void;
+  /**
+   * A write is sent: why the last one was refused is over. Counts the write,
+   * for a refusal that lands after a later one was sent.
+   */
+  readonly started: () => number;
+  /** A write was sent after the one counted `started`. */
+  readonly startedSince: (started: number) => boolean;
 }>({
   answered: () => 0,
   reread: () => {},
   generation: () => undefined,
-  started: () => {},
+  started: () => 0,
+  startedSince: () => false,
 });
 
 /**
@@ -325,6 +331,7 @@ function Repository({
     [say],
   );
   const answers = useRef(0);
+  const starts = useRef(0);
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
   const sayRemoved = useCallback((outcome: Outcome, upTo?: number) => {
@@ -419,14 +426,24 @@ function Repository({
   // A read in flight when it was answered may be from before; only once its
   // write has read again does an active read end it.
   const readAt = detail.dataUpdatedAt;
+  // Read removed since the last active read: what a removal of this page's
+  // that failed said is about that removal, over once it is back.
+  const sawRemoved = useRef(false);
   useEffect(() => {
     if (state !== "active" || readAt === 0) return;
+    const back = sawRemoved.current;
+    sawRemoved.current = false;
     setSaid((now) =>
-      now?.removal && now.settled ? removalOver(now, highest.current) : now,
+      back && now?.failedRemoval
+        ? null
+        : now?.removal && now.settled
+          ? removalOver(now, highest.current)
+          : now,
     );
   }, [state, readAt]);
   readRemoved.current = state === "removed";
   useEffect(() => {
+    if (state === "removed") sawRemoved.current = true;
     // A failed removal of this page's stays for a removal refusal to come.
     if (state === "removed")
       setSaid((now) => (now?.removal || now?.failedRemoval ? now : null));
@@ -443,7 +460,12 @@ function Repository({
     () => ({
       answered: () => ++answers.current,
       generation: () => highest.current,
-      started: () => setSaid((now) => (now?.changed ? null : now)),
+      started: () => {
+        setSaid((now) => (now?.changed ? null : now));
+        starts.current += 1;
+        return starts.current;
+      },
+      startedSince: (started: number) => starts.current > started,
       reread: (answer: number) => {
         const read = cache.getQueryState<SkillRepositoryDetail>(
           skillRepositoryKey(client, repositoryId),
@@ -615,6 +637,7 @@ function Repository({
           }
           also={removed && said?.removal ? (said.also ?? null) : null}
           onOutcome={say}
+          onChanged={sayChanged}
           onRemoved={sayRemoved}
           onRead={() => setWaiting(reading(waitMs))}
           onLeft={leave}
@@ -713,7 +736,13 @@ function useRepositoryWrite<V, A>(
   handlers: {
     readonly onStart?: (variables: V) => void;
     readonly onDone: (answer: A, variables: V) => void;
-    readonly onRefused: (text: string, error: ApiError, variables: V) => void;
+    /** `overtaken`: another write was sent after this one. */
+    readonly onRefused: (
+      text: string,
+      error: ApiError,
+      variables: V,
+      overtaken: boolean,
+    ) => void;
     /** After the page has read again. */
     readonly onEnd?: (variables: V) => void;
   },
@@ -724,12 +753,12 @@ function useRepositoryWrite<V, A>(
   const role = useRole();
   const writes = useContext(RepositoryWrites);
   // Which answer this run was, counted before its handlers say anything.
-  return useMutation<A, ApiError, V, { answer: number }>({
+  return useMutation<A, ApiError, V, { answer: number; started: number }>({
     mutationFn: write,
     onMutate: (variables) => {
-      writes.started();
+      const started = writes.started();
       handlers.onStart?.(variables);
-      return { answer: 0 };
+      return { answer: 0, started };
     },
     onSuccess: (answer, variables, run) => {
       if (run) run.answer = writes.answered();
@@ -741,6 +770,7 @@ function useRepositoryWrite<V, A>(
         repositoryRefusalText(t, error, role),
         error,
         variables,
+        run !== undefined && writes.startedSince(run.started),
       );
     },
     onSettled: async (_answer, _error, variables, run) => {
@@ -804,6 +834,7 @@ function RepositoryInfo({
   outcome,
   also,
   onOutcome,
+  onChanged,
   onRemoved,
   onRead,
   onLeft,
@@ -816,6 +847,8 @@ function RepositoryInfo({
   /** A call the removal refused, said beside it. */
   readonly also: Outcome | null;
   readonly onOutcome: (outcome: Outcome | null, upTo?: number) => void;
+  /** The repository moved on: said once for the page, whichever call saw it. */
+  readonly onChanged: (outcome: Outcome, upTo?: number) => void;
   /** What the page says once it reads the repository removed. */
   readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
   readonly onRead: () => void;
@@ -873,11 +906,13 @@ function RepositoryInfo({
           upTo,
         );
       },
-      onRefused: (text, error, { seen, generation }) => {
+      onRefused: (text, error, { seen, generation }, overtaken) => {
         const upTo = refusedUpTo(error, generation);
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
-        else onOutcome({ kind: "error", text }, upTo);
+        else if (error.code === "VERSION_MISMATCH") {
+          if (!overtaken) onChanged({ kind: "error", text }, upTo);
+        } else onOutcome({ kind: "error", text }, upTo);
         if (unanswered(error)) onLeft(seen, upTo);
       },
     },
@@ -921,7 +956,7 @@ function RepositoryInfo({
           upTo,
         );
       },
-      onRefused: (text, error, { seen, generation }) => {
+      onRefused: (text, error, { seen, generation }, overtaken) => {
         const upTo = refusedUpTo(error, generation, true);
         // Only the dialog that sent it closes or says why: one opened since,
         // on a later read, is left as it is.
@@ -936,7 +971,7 @@ function RepositoryInfo({
         // it again; opened again, the dialog starts from that read.
         if (error.code === "VERSION_MISMATCH") {
           if (sentHere) setChanging(false);
-          onOutcome({ kind: "error", text }, upTo);
+          if (!overtaken) onChanged({ kind: "error", text }, upTo);
           return;
         }
         if (!unanswered(error)) {
@@ -1244,13 +1279,14 @@ function RepositorySkills({
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: said, upTo });
       },
-      onRefused: (text, error, { enabled, seen, generation }) => {
+      onRefused: (text, error, { enabled, seen, generation }, overtaken) => {
         const upTo = refusedUpTo(error, generation);
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
-        else if (error.code === "VERSION_MISMATCH")
-          onChanged({ kind: "error", text }, upTo);
-        else if (!removedNow.current && !outgrown(writes.generation(), upTo))
+        else if (error.code === "VERSION_MISMATCH") {
+          // What a later write says is about the page as read since.
+          if (!overtaken) onChanged({ kind: "error", text }, upTo);
+        } else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: { kind: "error", text }, upTo });
         if (enabled && unanswered(error)) onLeft(seen, upTo);
       },
@@ -1533,7 +1569,15 @@ function RepositorySkills({
             </>
           )
         }
-        target={asking ? registeredName(asking.skill) : undefined}
+        // Named from the row as it stands, as its result will be.
+        target={
+          asking
+            ? registeredName(
+                skills.find((item) => item.id === asking.skill.id) ??
+                  asking.skill,
+              )
+            : undefined
+        }
         confirmLabel={t(
           asking?.enabled
             ? "skills.repos.onDialog.confirm"
@@ -2011,13 +2055,14 @@ function RepositoryNotices({
           },
           upTo: answeredUpTo(answer.repository.generation, generation),
         }),
-      onRefused: (text, error, { generation }) => {
+      onRefused: (text, error, { generation }, overtaken) => {
         // This section goes with the repository; the page says it, once.
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
-        else if (error.code === "VERSION_MISMATCH")
-          onChanged({ kind: "error", text }, refusedUpTo(error, generation));
-        else
+        else if (error.code === "VERSION_MISMATCH") {
+          if (!overtaken)
+            onChanged({ kind: "error", text }, refusedUpTo(error, generation));
+        } else
           tell({
             outcome: { kind: "error", text },
             upTo: refusedUpTo(error, generation),
