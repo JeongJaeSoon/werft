@@ -416,12 +416,12 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
-전제: owner key, REL. SID를 덮어쓰지 않고 QSID를 쓴다. fake 연결의 release는 `auto`로 돌고 fake가 안전 검사를 모두 허용하므로, 권한 요청은 묻기 규칙에 걸린 명령(`sed -n "w …"`)으로만 온다. `tee`는 묻지 않는다.
+전제: owner key, REL. SID를 덮어쓰지 않고 QSID를 쓴다. fake 연결의 release는 `auto`로 돌고 fake 분류기가 모두 허용하므로, 권한 요청은 엔진이 이 모드에서도 묻는 호출(작업 공간 밖을 가리키는 링크를 거친 쓰기)로 온다. 거절 목록의 `sed -n "w …"`는 묻지 않고 거절되고, `tee`는 묻지 않는다.
 
 ```sh
 # Actor: owner.
 ap_as owner
-Q=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"verify-permission","steps":[{"tool":"Bash","input":{"command":"echo alpha | sed -n \"w hello.txt\"","description":"write hello.txt"}}],"final":"wrote hello.txt"}' '{agent_release_id:$r,repository_id:"sample-app",message:$m}')")
+Q=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"verify-permission","steps":[{"tool":"Bash","input":{"command":"ln -s /tmp outlink","description":"link out"}},{"tool":"Write","input":{"file_path":"/workspace/outlink/hello.txt","content":"alpha\n"}}],"final":"wrote hello.txt"}' '{agent_release_id:$r,repository_id:"sample-app",message:$m}')")
 printf '%s\n' "$Q"
 QSID=$(printf '%s\n' "$Q" | head -1 | jq -r .session_id)
 printf 'QSID=%s\n' "$QSID"
@@ -438,7 +438,7 @@ ap_post "/v1/sessions/$QSID/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r,ki
 ap_curl key -N --max-time 5 "$API/v1/sessions/$QSID/events" > "$EVIDENCE/pending-events.txt" || test "$?" = 28
 ```
 
-기대: pending 200 `answerable:true`, items 한 개 `kind:"permission"`, `tool:"Bash"`. 홈 요청 카드와 세션 sidebar 대기 배지. 답 202. turn 1이 completed가 될 때까지 위 poll 방식으로 확인한다. 홈에서 카드가 사라지고 배지가 숨는다. SSE에 question/status/result 이벤트가 있고 curl timeout 28은 스트림 캡처 종료다.
+기대: pending 200 `answerable:true`, items 한 개 `kind:"permission"`, `tool:"Write"`. 홈 요청 카드와 세션 sidebar 대기 배지. 답 202. turn 1이 completed가 될 때까지 위 poll 방식으로 확인한다. 홈에서 카드가 사라지고 배지가 숨는다. SSE에 question/status/result 이벤트가 있고 curl timeout 28은 스트림 캡처 종료다.
 
 ## P-WEB-SESSIONS — 목록·검색·상세·결과물
 
@@ -840,16 +840,16 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select surface_ref 
 전제: P-SLACK-SETUP과 owner의 Slack 계정(`U0MOCK`) 연결([access-control.md](access-control.md) c의 4를 owner로), 에이전트 활성화, `C0SUP`에 `home` binding(P-SLACK-MENTION-ONLY의 첫 PUT). worker 슬롯이 기본 3개이고 idle 세션도 슬롯을 쥔다. 세션이 `queued`에 머물면 이미 끝난 세션을 `POST /v1/sessions/{id}/terminate`(`expected_revision`)로 닫는다. mock의 카드 기록에는 앱 표시가 없으므로 한 run에는 Slack 에이전트를 하나만 둔다(`slack-cards`·`slack-click`은 모든 카드를 본다). 이미 update된 카드는 답한 카드로 보고 건너뛴다. 서명은 mock이 자기 앱 secret으로 만든다. helper는 secret도 컨테이너 환경도 읽지 않는다.
 
 ```sh
-# Actor: owner. 묻기 규칙에 걸리는 같은 호출 두 번: 허용한 뒤에도 두 번째 호출에 카드가 다시 온다.
+# Actor: owner. 작업 공간 밖 링크를 거친 쓰기 두 번: 허용한 뒤에도 두 번째 쓰기에 카드가 다시 온다.
 ap_as owner
-SPEC='GATE-SPEC {"id":"s2","steps":[{"tool":"Bash","input":{"command":"sed -n \"w a.txt\" README.md","description":"write a"}},{"tool":"Bash","input":{"command":"sed -n \"w a.txt\" README.md","description":"write a"}}],"final":"done"}'
+SPEC='GATE-SPEC {"id":"s2","steps":[{"tool":"Bash","input":{"command":"ln -s /tmp outlink","description":"link out"}},{"tool":"Write","input":{"file_path":"/workspace/outlink/a.txt","content":"a\n"}},{"tool":"Write","input":{"file_path":"/workspace/outlink/b.txt","content":"b\n"}}],"final":"done"}'
 node "$U" "$RUN" slack-event "$AID" mention C0SUP 11 "" "run $SPEC"
 node "$U" "$RUN" slack-cards "$AID"                      # 카드 한 장: permission.allow·permission.deny
 node "$U" "$RUN" slack-click "$AID" allow
 node "$U" "$RUN" slack-cards "$AID"                      # 첫 카드의 last_update가 "허용됨", 같은 스레드에 두 번째 카드
 node "$U" "$RUN" slack-click "$AID" deny
 node "$U" "$RUN" slack-cards "$AID"                      # 두 번째 카드의 last_update가 "거부됨"
-ap_compose exec -T postgres psql -U postgres -d sessions -c "select answer->>'decision' decision, answer->>'remember' remember, settled_answer_result, payload->'remember_offer' from pending_requests where tool='Bash' order by created_at"
+ap_compose exec -T postgres psql -U postgres -d sessions -c "select answer->>'decision' decision, answer->>'remember' remember, settled_answer_result, payload->'remember_offer' from pending_requests where tool='Write' order by created_at"
 # push 승인: 도구 허용과 따로 push 카드가 온다. push 전 사람 승인을 켠 에이전트만이다(기본 mock run은 아래 주의).
 node "$U" "$RUN" key owner personal sessions:read,sessions:write,sessions:approve; ap_as owner
 ap_post "/v1/sessions/$SID/push-requests" '{}'            # SID는 commit 대본(P-GITHUB-SANDBOX 4의 SPEC)이 끝난 Slack 세션
@@ -1597,7 +1597,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 | idle | README 오타 수정 | 보임 | 보임 |
 | needs_input | 온보딩 문서 번역 범위 확인 | 보임 | 보임 |
 | stopped | 지난주 문의 분류 | 보임 | 보임 |
-| needs_input | 의존성 업데이트 영향 확인 | 보임 | 안 보임 |
+| idle | 의존성 업데이트 영향 확인 | 보임 | 안 보임 |
 | running | API 응답 시간 회귀 원인 찾기 | 보임 | 안 보임 |
 | idle | 결제 모듈 릴리스 노트 초안 | 보임 | 보임 |
 

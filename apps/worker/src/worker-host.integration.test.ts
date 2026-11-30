@@ -464,7 +464,7 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
         expect(summary.outcome).toBe("drained");
       }
       // The tool never ran: its permission was voided by the interrupt.
-      expect(await Bun.file(`${workspace}/interrupted.txt`).exists()).toBe(
+      expect(await Bun.file(`${workspace}/../interrupted.txt`).exists()).toBe(
         false,
       );
     },
