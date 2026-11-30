@@ -11,7 +11,7 @@ import {
   Skeleton,
   Text,
 } from "@werft-ai/ui";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
@@ -80,6 +80,12 @@ export function SlackRolloutSection({
     },
   });
   const data = read.data;
+  const canConfirm = data?.rollout === "shadow" && data.can_approve;
+  // A read that shows the switch off shadow, or the reader no longer one who
+  // may change it, drops the question: it never comes back on its own.
+  useEffect(() => {
+    if (!canConfirm) setConfirming(false);
+  }, [canConfirm]);
   const pick = (value: string) => {
     if (change.isPending || !isRollout(value) || value === data?.rollout) {
       return;
@@ -162,9 +168,7 @@ export function SlackRolloutSection({
             }
           />
           <ConfirmDialog
-            // Shut once a read shows the switch no longer at shadow, or the
-            // reader no longer one who may change it.
-            open={confirming && data.rollout === "shadow" && data.can_approve}
+            open={confirming && canConfirm}
             onOpenChange={(open) => {
               if (!change.isPending) setConfirming(open);
             }}

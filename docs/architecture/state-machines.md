@@ -1045,13 +1045,13 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
 | `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing", "on reaches nothing but through shadow: every way to on starts there" |
-| 워크스페이스 owner·admin이 아닌 사람의 변경 | 403 `workspace_admin_required`(에이전트 admin도). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 거절한다(예: 403 `agent_private`). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
 
 `rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
 
 ### 내릴 때(`on` → `shadow`·`off`)
 
-같은 transaction에서 `cancelUnstartedTurns`가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 Slack 대화 턴(출처 `m2`, `slack_installation_id` 있음) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout이 주는 길(`shadow`·`off`면 세션)로 간다. 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자·웹 입력 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
+같은 transaction에서 `cancelUnstartedTurns`가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 Slack 대화 턴(출처 `m2`, `slack_installation_id` 있음) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자·웹 입력 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
 
 시험: "a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", "a turn ended before the change is left as it ended", `packages/db/src/conversations/conversation-turn-list.test.ts`의 "a mention's first try under a rollout lowered since its mention was read writes no turn, and the mention is looked at again", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on".
 
@@ -1064,7 +1064,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 ### 지킬 성질
 
 - `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "on reaches nothing but through shadow: every way to on starts there".
-- 스위치는 에이전트 줄을 `FOR NO KEY UPDATE`로 잡는다. 스위치를 공유 잠금으로 읽는 발급(첫 시도, 다시 시도, 청하지 않은 턴)은 변경을 기다리고 변경은 그것을 기다린다. 에이전트를 가리키는 새 행(링크의 보고 outbox, 턴의 상태 행)의 FK 검사(`KEY SHARE`)는 막지 않는다. 변경이 그런 링크·턴을 기다리는 동안 그쪽이 에이전트를 기다려 교착하는 일이 없다. 시험: `packages/db/src/surface/conversation-rollout-locks.integration.test.ts`.
+- 스위치는 에이전트 줄을 `FOR NO KEY UPDATE`로 잡는다. 스위치를 공유 잠금으로 읽는 발급(첫 시도, 다시 시도, 청하지 않은 턴)은 변경을 기다리고 변경은 그것을 기다린다. 에이전트를 가리키는 새 행(링크의 보고 outbox, 턴의 상태 행)의 FK 검사(`KEY SHARE`)는 막지 않는다. 변경이 그런 링크·턴을 기다리는 동안 그쪽이 에이전트를 기다려 교착하는 일이 없다. 그래서 채널 긴급 정지(에이전트 `KEY SHARE`)와 내림이 같이 들어올 수 있고, 둘은 링크 → 큐 잠금 → permit → 턴 → 판단 버퍼의 같은 순서로 잡는다. `off`로 내릴 때 판단 버퍼를 턴을 끝낸 뒤에 지우는 까닭이다. 시험: `packages/db/src/surface/conversation-rollout-locks.integration.test.ts`.
 - 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each change writes one receipt in its transaction; leaving on names rollout_lowered", "the value it holds changes nothing and writes no receipt".
 - 대화 gate(`conversationGate`)는 스위치만 본다. `off`면 닫히고(`rollout_off`) `shadow`·`on`이면 열린다. 시험: "it follows the switch alone".
 - 이 변경은 저장된 스위치 값을 바꾸지 않는다. `off`인 에이전트는 승인 줄이 있든 없든 배포 뒤에도 `off`로 남아 글을 쥐지 않고 채널 안내도 쓰지 않는다. 시험: "an agent at off, approved or not, stays off and does not listen".

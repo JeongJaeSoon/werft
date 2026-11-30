@@ -131,10 +131,6 @@ export async function setConversationRollout(
       .update(agents)
       .set({ conversationRollout: input.rollout })
       .where(eq(agents.id, input.agentId));
-    const bufferedDropped =
-      input.rollout === "off"
-        ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
-        : 0;
     const reportModesKept = await keepReportModes(
       tx,
       input.agentId,
@@ -144,6 +140,12 @@ export async function setConversationRollout(
     const cancelledTurns = lowersFromOn(before, input.rollout)
       ? await cancelUnstartedTurns(tx, input.agentId)
       : 0;
+    // After the queue, as a channel's emergency stop takes the queue before
+    // the same buffer rows.
+    const bufferedDropped =
+      input.rollout === "off"
+        ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
+        : 0;
     const person = typeof input.by === "string" ? null : input.by.userId;
     await tx.insert(receipts).values({
       id: randomUUID(),

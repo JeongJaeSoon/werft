@@ -155,4 +155,53 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
       expect((await reading).rows[0]?.rollout).toBe("shadow");
     });
   }, 30_000);
+
+  test("a lowering to off waits on the queue before the buffer, as a channel's emergency stop takes them: no deadlock", async () => {
+    const s = await stage();
+    const inputId = randomUUID();
+    const client = await pool.connect();
+    try {
+      // The topic it names is not under test.
+      await client.query("SET session_replication_role = replica");
+      await client.query(
+        `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+           seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+           requester_id, body, buffer_expires_at)
+         VALUES ($1, $2, $3, $4, 1, 'T0LOCKS', 'C0LOCKS', '2.000001',
+           'slack_user', 'U0LOCKS', 'held', now() + interval '10 minutes')`,
+        [inputId, s.workspaceId, s.agentId, randomUUID()],
+      );
+    } finally {
+      await client.query("SET session_replication_role = DEFAULT");
+      client.release();
+    }
+    await elsewhere(async (stop, pid) => {
+      await stop.query(
+        "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))",
+      );
+      let lowered = false;
+      const lowering = setConversationRollout(db, {
+        workspaceId: s.workspaceId,
+        agentId: s.agentId,
+        rollout: "off",
+        by: "operator_cli",
+      }).finally(() => {
+        lowered = true;
+      });
+      expect(await waitsOn(db, pid, () => lowered)).toBe(true);
+      // As the stop, its channel turned off, drops the channel's buffer.
+      const dropped = await stop.query(
+        "DELETE FROM conversation_inputs WHERE id = $1",
+        [inputId],
+      );
+      expect(dropped.rowCount).toBe(1);
+      await stop.query("COMMIT");
+      expect(await lowering).toMatchObject({
+        outcome: "changed",
+        before: "on",
+        after: "off",
+        bufferedDropped: 0,
+      });
+    });
+  }, 30_000);
 });
