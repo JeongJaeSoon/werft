@@ -33,23 +33,24 @@ describe("releaseRunOf", () => {
     });
   });
 
-  test("a Responses connection runs codex", () => {
+  test("a Responses connection is refused, though the image ships codex", () => {
     const catalog = testCatalog({
       connections: { codex: responses },
       // As installed: no catalog for Codex.
       tool_catalogs: { ...testToolCatalogs(), for: () => undefined },
     });
-    const found = releaseRunOf(
-      catalog,
-      { ...TEST_RUNTIMES, codex_app_server: "0.40.0" },
-      "codex",
-    );
-    expect(found.ok && found.run.runtime).toEqual({
-      kind: "codex_app_server",
-      version: "0.40.0",
+    expect(
+      releaseRunOf(
+        catalog,
+        { ...TEST_RUNTIMES, codex_app_server: "0.40.0" },
+        "codex",
+      ),
+    ).toEqual({
+      ok: false,
+      reason_code: "runtime_unsupported",
+      message:
+        "Connection codex is an openai_responses connection: a release on codex_app_server is no longer accepted",
     });
-    // Codex has no tool catalog: its fixed tool set is what it runs.
-    expect(found.ok && found.run.tools).toEqual(["exec_command"]);
   });
 
   test("refuses a connection the installation does not enable", () => {
@@ -60,10 +61,10 @@ describe("releaseRunOf", () => {
   });
 
   test("refuses a connection whose runtime this image does not ship", () => {
-    const catalog = testCatalog({ connections: { codex: responses } });
-    expect(releaseRunOf(catalog, TEST_RUNTIMES, "codex")).toMatchObject({
+    expect(releaseRunOf(testCatalog(), {}, TEST_CONNECTION_ID)).toMatchObject({
       ok: false,
       reason_code: "runtime_unsupported",
+      message: expect.stringContaining("this image does not ship"),
     });
   });
 

@@ -23,7 +23,6 @@ const FIXTURES = {
   "real-model": "tests/fixtures/settings/real-model.json",
   "fake-model": "tests/fixtures/settings/fake-model.json",
   "local-model": "tests/fixtures/settings/local-model.json",
-  "two-engines": "tests/fixtures/settings/conformance-two-engines.json",
   "d2-gate": "scripts/d2-gate/settings.json",
 } as const;
 type Fixture = keyof typeof FIXTURES;
@@ -434,8 +433,11 @@ describe("where the settings documents' keys come from", () => {
   const read = (path: string) => Bun.file(join(REPO_ROOT, path)).text();
   const DOCUMENTS = [
     ...Object.values(FIXTURES),
+    // The Codex documents no longer parse: no openai_responses connection is
+    // accepted. Their keys are still held to the rule.
     "tests/fixtures/settings/fake-model-codex.json",
     "tests/fixtures/settings/conformance-codex.json",
+    "tests/fixtures/settings/conformance-two-engines.json",
     "scripts/verify/github-sandbox/settings.json",
   ];
 
