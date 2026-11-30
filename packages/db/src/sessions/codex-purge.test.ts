@@ -10,8 +10,8 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, is, sql } from "drizzle-orm";
-import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { eq, is, type SQL, sql } from "drizzle-orm";
+import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { createPostgresAuditLogReader } from "../access-control/audit-events.ts";
@@ -831,6 +831,59 @@ function timingOut(times: (n: number) => boolean) {
   return { db: counted, transactions: () => transactions };
 }
 
+const timeout = () =>
+  Object.assign(new Error("canceling statement due to statement timeout"), {
+    code: "57014",
+  });
+
+/**
+ * The database, each statement its transactions execute shown to `hook`
+ * first, which may throw to fail it there, and kept in `statements`.
+ */
+function hooked(hook: (statement: string) => void) {
+  const dialect = new PgDialect();
+  const statements: string[] = [];
+  const wrap = (tx: unknown) =>
+    new Proxy(tx as typeof db, {
+      get(target, key, receiver) {
+        if (key !== "execute") return Reflect.get(target, key, receiver);
+        return (query: SQL) => {
+          const statement = dialect.sqlToQuery(query).sql;
+          statements.push(statement);
+          hook(statement);
+          return target.execute(query);
+        };
+      },
+    });
+  const proxied = new Proxy(db, {
+    get(target, key, receiver) {
+      if (key !== "transaction") return Reflect.get(target, key, receiver);
+      return (...[work, config]: Parameters<typeof db.transaction>) =>
+        target.transaction((tx) => work(wrap(tx) as never), config);
+    },
+  });
+  return { db: proxied, statements };
+}
+
+const agentLocks = (statements: readonly string[]) =>
+  statements.filter(
+    (statement) =>
+      statement.startsWith('SELECT "id" FROM "agents" WHERE "id" =') &&
+      statement.includes("FOR UPDATE"),
+  ).length;
+
+/** Another release of the same agent, a copy of `releaseId` under a new id. */
+async function copyRelease(releaseId: string): Promise<string> {
+  const [row] = await db
+    .select()
+    .from(agentReleases)
+    .where(eq(agentReleases.id, releaseId));
+  if (!row) throw new Error("no release");
+  const id = `sha256:${randomUUID().replaceAll("-", "").padEnd(64, "2")}`;
+  await db.insert(agentReleases).values({ ...row, id });
+  return id;
+}
+
 describe("purgeStoredCodex, by stored markers and in batches", () => {
   test("a connection id a deleted Codex connection had names no Codex row since", async () => {
     const workspaceId = randomUUID();
@@ -871,7 +924,7 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
     expect(agent?.draft).toBe(CODEX_CONNECTION);
   });
 
-  test("an agent's Codex sessions go a batch per transaction, its releases in the last", async () => {
+  test("an agent's Codex sessions go a batch per transaction, its releases after them", async () => {
     const workspaceId = randomUUID();
     const codex = await codexRelease(workspaceId);
     const agentId = await agentOf(codex);
@@ -879,7 +932,7 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
       await startSession(workspaceId, codex, CODEX_MODEL);
     }
     let transactions = 0;
-    let failAt = 2;
+    let failAt = 3;
     const counted = new Proxy(db, {
       get(target, key, receiver) {
         if (key !== "transaction") return Reflect.get(target, key, receiver);
@@ -893,7 +946,8 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
       },
     });
 
-    // The first batch commits; the second fails before the releases' turn.
+    // After the agents are found, the first batch commits; the second fails
+    // before the releases' turn.
     const first = await purgeStoredCodex(counted, { batchSize: 1 });
     expect(first).toMatchObject({
       agents: 1,
@@ -918,8 +972,9 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
       releases: 1,
       failed: 0,
     });
-    // Two batches for the agent, the releaseless pass, the connections.
-    expect(transactions).toBe(4);
+    // The agents found, two session batches, a release chunk, the
+    // releaseless pass, the connections.
+    expect(transactions).toBe(6);
     expect(await db.select().from(sessions)).toEqual([]);
     expect(await rowsNaming(releaseFks(), [codex])).toEqual({});
   });
@@ -930,16 +985,16 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
     for (let n = 0; n < 3; n++) {
       await startSession(workspaceId, codex, CODEX_MODEL);
     }
-    const run = timingOut((n) => n === 1);
+    const run = timingOut((n) => n === 2);
     expect(await purgeStoredCodex(run.db, { batchSize: 4 })).toMatchObject({
       agents: 1,
       sessions: 3,
       releases: 1,
       failed: 0,
     });
-    // The timed-out batch of four, two at a time after it, the releaseless
-    // pass, the connections.
-    expect(run.transactions()).toBe(5);
+    // The agents found, the timed-out batch of four, two at a time after
+    // it, a release chunk, the releaseless pass, the connections.
+    expect(run.transactions()).toBe(7);
     expect(await db.select().from(sessions)).toEqual([]);
   });
 
@@ -961,7 +1016,7 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
       )
     ).sort((a, b) => a.agentId.localeCompare(b.agentId));
     // The first agent's batches of four, two and one all time out.
-    const run = timingOut((n) => n <= 3);
+    const run = timingOut((n) => n >= 2 && n <= 4);
     expect(await purgeStoredCodex(run.db, { batchSize: 4 })).toMatchObject({
       agents: 1,
       sessions: 1,
@@ -975,6 +1030,104 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
       ),
     ).toContain(slow?.release ?? "");
     expect(await rowsNaming(releaseFks(), [other?.release ?? ""])).toEqual({});
+  });
+
+  test("an agent's Codex releases go a chunk per transaction, shrinking on a timeout", async () => {
+    const workspaceId = randomUUID();
+    const codex = await codexRelease(workspaceId);
+    const agentId = await agentOf(codex);
+    const more = [];
+    for (let n = 0; n < 4; n++) more.push(await copyRelease(codex));
+    for (const releaseId of [codex, ...more.slice(0, 2)]) {
+      await activation({ workspaceId, agentId, releaseId });
+    }
+    let timedOut = false;
+    const run = hooked((statement) => {
+      if (!timedOut && statement.startsWith('DELETE FROM "agent_releases"')) {
+        timedOut = true;
+        throw timeout();
+      }
+    });
+
+    expect(await purgeStoredCodex(run.db, { batchSize: 4 })).toMatchObject({
+      agents: 1,
+      releases: 5,
+      activationEvents: 3,
+      failed: 0,
+    });
+    // The session phase, the chunk of four that timed out, then two, two
+    // and one: the agent locked again in each.
+    expect(agentLocks(run.statements)).toBe(5);
+    expect(await rowsNaming(releaseFks(), [codex, ...more])).toEqual({});
+    const [agent] = await db
+      .select({ active: agents.activeReleaseId })
+      .from(agents)
+      .where(eq(agents.id, agentId));
+    expect(agent?.active).toBeNull();
+  });
+
+  test("a timeout after the agent lock and some deletes rolls the whole batch back; each try locks again", async () => {
+    const workspaceId = randomUUID();
+    const codex = await codexRelease(workspaceId);
+    const session = await startSession(workspaceId, codex, CODEX_MODEL);
+    await ranOnce(session, CODEX_MODEL);
+    const before = await rowsNaming(sessionFks(), [session]);
+    expect(Object.keys(before).length).toBeGreaterThan(3);
+    // The session row itself goes last in its batch, after its children.
+    const run = hooked((statement) => {
+      if (statement.startsWith('DELETE FROM "sessions" WHERE "id" IN')) {
+        throw timeout();
+      }
+    });
+
+    expect(await purgeStoredCodex(run.db, { batchSize: 4 })).toMatchObject({
+      sessions: 0,
+      releases: 0,
+      childRows: 0,
+      failed: 1,
+      failures: { "57014": 1 },
+    });
+    // Tried at four, two and one, each a transaction of its own.
+    expect(agentLocks(run.statements)).toBe(3);
+    expect(await rowsNaming(sessionFks(), [session])).toEqual(before);
+    expect(await db.select({ id: sessions.id }).from(sessions)).toEqual([
+      { id: session },
+    ]);
+
+    expect(await purgeStoredCodex(db)).toMatchObject({
+      sessions: 1,
+      releases: 1,
+      failed: 0,
+    });
+  });
+
+  test("finding the agents runs under the pass's timeout, and a timeout there ends the run", async () => {
+    const w = await world();
+    const run = hooked((statement) => {
+      if (statement.includes('SELECT DISTINCT r."agent_id"')) throw timeout();
+    });
+    expect(await purgeStoredCodex(run.db)).toEqual({
+      agents: 0,
+      releases: 0,
+      sessions: 0,
+      activationEvents: 0,
+      connections: 0,
+      credentials: 0,
+      drafts: 0,
+      childRows: 0,
+      failed: 1,
+      failures: { "57014": 1 },
+    });
+    const timeoutAt = run.statements.findIndex((statement) =>
+      statement.startsWith("SET LOCAL statement_timeout"),
+    );
+    const findAt = run.statements.findIndex((statement) =>
+      statement.includes('SELECT DISTINCT r."agent_id"'),
+    );
+    expect(timeoutAt).toBeGreaterThanOrEqual(0);
+    expect(timeoutAt).toBeLessThan(findAt);
+    expect(await db.select({ id: sessions.id }).from(sessions)).toHaveLength(3);
+    expect(w.codexSession).toBeDefined();
   });
 
   test("tool descriptions go; an exchange still holding budget stays until the reconciler and an operator end it", async () => {

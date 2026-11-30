@@ -58,22 +58,41 @@ export async function lockAgentForCodexPurge(
   return agent !== undefined;
 }
 
+/** Up to `limit` of the agent's Codex releases, in id order. */
+export function codexReleasesOfAgent(
+  tx: Database,
+  agentId: string,
+  limit: number,
+): Promise<string[]> {
+  return idsOf(
+    tx,
+    sql`${releasesOfAgent(agentId, "codex")} ORDER BY r."id" LIMIT ${limit}`,
+  );
+}
+
 /**
- * Takes the agent off its Codex release, then deletes its Codex releases;
- * the caller holds the agent's row and has deleted every other row naming
- * them. agents_activation_check: no active release is activation revision -1.
+ * Takes the agent off its active release when it is one of `releaseIds`,
+ * then deletes those of them that are Codex releases; the caller holds the
+ * agent's row and has deleted every other row naming them.
+ * agents_activation_check: no active release is activation revision -1.
  */
 export async function deleteCodexReleases(
   tx: Database,
   agentId: string,
+  releaseIds: readonly string[],
 ): Promise<number> {
+  if (releaseIds.length === 0) return 0;
+  const ids = sql.join(
+    releaseIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
   await tx.execute(sql`UPDATE "agents"
     SET "active_release_id" = NULL, "activation_revision" = -1
-    WHERE "id" = ${agentId}
-      AND "active_release_id" IN (${releasesOfAgent(agentId, "codex")})`);
+    WHERE "id" = ${agentId} AND "active_release_id" IN (${ids})`);
   return rowsOf(
     await tx.execute(sql`DELETE FROM "agent_releases"
-      WHERE "agent_id" = ${agentId} AND ${codexSpec(sql`"runtime_spec"`)}
+      WHERE "agent_id" = ${agentId} AND "id" IN (${ids})
+        AND ${codexSpec(sql`"runtime_spec"`)}
       RETURNING 1`),
   ).length;
 }

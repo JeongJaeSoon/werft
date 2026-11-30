@@ -2,6 +2,7 @@ export {
   agentsTouchedByCodex,
   CODEX_CONNECTION_KIND,
   clearDraftsOnConnections,
+  codexReleasesOfAgent,
   codexSpec,
   deleteCodexReleases,
   lockAgentForCodexPurge,
