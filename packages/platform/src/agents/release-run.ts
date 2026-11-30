@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type CatalogConnectionView,
+  CODEX_RUNTIME_KIND,
   connectionOf,
   runtimeKindOfProvider,
   type ToolCatalogs,
@@ -47,6 +48,13 @@ export function releaseRunOf(
     };
   }
   const kind = runtimeKindOfProvider(connection.provider.kind);
+  if (kind === CODEX_RUNTIME_KIND) {
+    return {
+      ok: false,
+      reason_code: "runtime_unsupported",
+      message: `Connection ${connectionId} is an ${connection.provider.kind} connection: a release on ${kind} is no longer accepted`,
+    };
+  }
   const version = runtimes[kind];
   if (version === undefined) {
     return {

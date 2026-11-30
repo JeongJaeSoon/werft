@@ -32,4 +32,9 @@ export const ACCEPTED: readonly {
     why: "Only a registration answers NO_APPROVER, as a 409 that is not retryable. A baseline worker cannot read the code, so it takes the answer as an untyped refusal it does not retry and closes the request as refused: the engine denies the call at once, as a worker that reads the code does.",
     proof: "apps/worker/src/gateway-client.test.ts",
   },
+  {
+    problem: 'error $.error.code: the receiver refuses "LAST_AGENT_ADMIN"',
+    why: "Only DELETE /v1/agents/{id}/admins/{kind}/{subject_id} answers it (409), a public /v1 route for a signed-in person; no worker route answers it and a worker never calls that one.",
+    proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
+  },
 ];

@@ -27,6 +27,7 @@ import {
   createPostgresSessionUnitOfWork,
   lockedNotRunnable,
 } from "./sessions/postgres-unit-of-work.ts";
+import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
 import {
@@ -140,6 +141,8 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     expect(await admin(owner, agentId, keeper)).toMatchObject({
       outcome: "added",
     });
+    // Holds the agent's admin row once the keeper goes, and administers nothing.
+    await emptyAdminTeam(db, ws, agentId);
     return { agentId, releaseId };
   }
 

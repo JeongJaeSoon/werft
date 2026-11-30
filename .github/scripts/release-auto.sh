@@ -240,7 +240,7 @@ main_chain() {
 
 # The engines of ci.yml's conformance matrix; tests/release-auto.test.ts holds
 # this list to it.
-conformance_engines=(claude_agent_sdk codex_app_server two_engines)
+conformance_engines=(claude_agent_sdk)
 
 conformance() {
   local sha="${GITHUB_SHA:?}" ids id passed engine missing

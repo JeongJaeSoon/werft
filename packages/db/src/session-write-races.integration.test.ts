@@ -38,6 +38,7 @@ import {
 } from "./schema.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import {
@@ -214,6 +215,8 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       name: "agent",
       createdBy: createdBy ? idOf(createdBy) : null,
     });
+    // Every agent keeps an admin row; this one gives no one authority.
+    await emptyAdminTeam(db, workspaceId, agentId);
     const versionId = randomUUID();
     await db.insert(agentVersions).values({
       id: versionId,

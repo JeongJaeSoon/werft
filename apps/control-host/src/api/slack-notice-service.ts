@@ -1,4 +1,5 @@
 import type {
+  ConversationRolloutRefusal,
   GetSlackNoticeResponse,
   SetConversationRolloutRequest,
 } from "@werft-ai/contracts";
@@ -101,11 +102,11 @@ export function createSlackNoticeService(deps: {
       });
       if (result.outcome === "not_found") throw NOT_FOUND();
       if (result.outcome === "not_admin") throw NOT_ADMIN_ROLLOUT();
-      if (result.outcome === "on_unavailable") {
+      if (result.outcome === "on_requires_shadow") {
         throw refused(
           "BAD_REQUEST",
-          "The conversation switch takes off or shadow; on is not open yet",
-          "rollout_on_unavailable",
+          "The conversation switch goes to on from shadow only",
+          "rollout_on_requires_shadow" satisfies ConversationRolloutRefusal,
         );
       }
       return view(place, userId);
