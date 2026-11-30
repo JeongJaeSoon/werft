@@ -1,0 +1,445 @@
+import {
+  AFTER_TURN_FIELD,
+  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+  BUDGET_OWNER_KIND_VALUES,
+  type RuntimeKind,
+  SESSION_REFUSED_LIMIT_VALUES,
+  type SessionRefusedLimit,
+} from "@werft-ai/contracts";
+import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { events, sessions, turns } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { actionableOfTurn } from "./pending-status.ts";
+import type { Expression, SessionAlias } from "./session-fragments.ts";
+
+// What a session's turns, events, requests and launches say about its work,
+// as SQL another domain puts in its own statement: one statement, one
+// snapshot, its plan as it was. A fragment reads the row an alias of that
+// statement names; what it says of it is this domain's to say.
+
+/** The alias of the outer statement's turns row whose wait a fragment reads. */
+export type WaitingTurnAlias = '"turns"' | "ot";
+/** The alias of the outer statement's turns row a later turn passed. */
+export type PassedTurnAlias = "t";
+/** The alias of the outer statement's after-turn result row. */
+export type AfterTurnResultAlias = "e";
+
+// A turn stopped before it had anything to post.
+const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
+
+/** Whether `turn` completed. */
+export const turnCompleted = (turn: WaitingTurnAlias | PassedTurnAlias) =>
+  sql`${sql.raw(turn)}.status = 'completed'`;
+
+/**
+ * Whether a later turn of `turn`'s session, not stopped, is still to end or
+ * ended. A later outcome_unknown does not count: recovery may yet cancel it.
+ */
+export const laterTurnLeft = (turn: WaitingTurnAlias) => {
+  const at = sql.raw(turn);
+  return sql`EXISTS (
+    SELECT 1 FROM turns wt
+    WHERE wt.session_id = ${at}.session_id
+      AND wt.sequence > ${at}.sequence
+      AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown'))`;
+};
+
+/**
+ * Whether the work went on past `turn` for good: a later turn completed or
+ * failed. Those stay ended, so this holds once true.
+ */
+export const laterTurnEnded = (turn: PassedTurnAlias) => {
+  const at = sql.raw(turn);
+  return sql`EXISTS (
+    SELECT 1 FROM turns pt
+    WHERE pt.session_id = ${at}.session_id
+      AND pt.sequence > ${at}.sequence
+      AND pt.status IN ('completed', 'failed'))`;
+};
+
+/** Whether the outer statement's `sessions` row is paused. */
+export const sessionPaused = sql<boolean>`${sessions.admissionState} = 'paused'`;
+
+// Of the outer statement's `turns` row:
+// The refusal recordBudgetAccountRefusal kept on a failed turn, and whether
+// it is the session's first while the limit holds: no refusal told before
+// it (on an earlier turn that ended with a post, so not completed, stopped
+// or turnless) after the last completed turn ended, in the same UTC month.
+// Found by the turn's attempt, the one its refused call ran in, so the
+// partial (session, attempt) index bounds the read to that attempt.
+export const budgetRefusalOfTurn = sql<NonNullable<
+  SurfaceUnansweredTurn["budgetRefusal"]
+> | null>`(
+  CASE WHEN ${turns.status} <> 'completed' THEN (
+    SELECT jsonb_build_object(
+      'owner', r.payload->>'budget_owner',
+      'first', NOT EXISTS (
+        SELECT 1 FROM events p
+        WHERE p.session_id = r.session_id
+          AND p.type = 'error'
+          AND p.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+          AND p.payload ? 'budget_owner'
+          AND p.id < r.id
+          AND EXISTS (
+            SELECT 1 FROM ${turns} pt
+            WHERE pt.id = p.turn_id
+              AND pt.sequence < ${turns.sequence}
+              AND pt.status IN ('failed', 'outcome_unknown'))
+          AND p.created_at >= date_trunc('month', r.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+          AND p.created_at > coalesce((
+            SELECT max(ct.ended_at) FROM ${turns} ct
+            WHERE ct.session_id = r.session_id
+              AND ct.status = 'completed'
+              AND ct.sequence < ${turns.sequence}), '-infinity')))
+    FROM events r
+    WHERE r.session_id = ${turns.sessionId}
+      AND r.attempt_id = ${turns.attemptId}
+      AND r.turn_id = ${turns.id}
+      AND r.type = 'error'
+      AND r.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND r.payload->>'budget_owner' IN (${sqlLiterals(BUDGET_OWNER_KIND_VALUES)})
+    ORDER BY r.id
+    LIMIT 1)
+  END
+)`;
+
+// The session's own limit recordSessionLimitRefusal kept on a failed turn
+// (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
+// Not on one of unknown outcome: raising the limit does not decide it.
+export const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
+  CASE WHEN ${turns.status} = 'failed' THEN (
+    SELECT r.payload->>'session_limit'
+    FROM events r
+    WHERE r.session_id = ${turns.sessionId}
+      AND r.attempt_id = ${turns.attemptId}
+      AND r.turn_id = ${turns.id}
+      AND r.type = 'error'
+      AND r.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND r.payload->>'session_limit' IN (${sqlLiterals(SESSION_REFUSED_LIMIT_VALUES)})
+    ORDER BY r.id
+    LIMIT 1)
+  END
+)`;
+
+/** Who asked `session`'s first turn, if a person did. */
+export const firstTurnActor = (session: Expression) =>
+  sql`(SELECT st.actor_id FROM turns st
+     WHERE st.session_id = ${session} AND st.sequence = 1)`;
+
+/** When `session`'s first turn was asked, in epoch seconds. */
+export const firstTurnStartedAt = (session: Expression) =>
+  sql`(SELECT extract(epoch FROM st.created_at)::float8 FROM turns st
+     WHERE st.session_id = ${session} AND st.sequence = 1)`;
+
+/** The release `session` runs. */
+export const releaseOfSession = (session: Expression) =>
+  sql`(SELECT ws.agent_release_id FROM sessions ws WHERE ws.id = ${session})`;
+
+/**
+ * The sequence of `session`'s last turn, 0 for none, read by alias `as`: a
+ * query the caller puts in parentheses.
+ */
+export const lastTurnSequence = (
+  session: Expression,
+  as: "ct" | "mt" | "rt",
+) => {
+  const t = sql.raw(as);
+  return sql`SELECT coalesce(max(${t}.sequence), 0) FROM turns ${t}
+    WHERE ${t}.session_id = ${session}`;
+};
+
+/**
+ * `session`'s first turn asked at `since` or later: a query of one row the
+ * caller puts in parentheses.
+ */
+export const firstTurnFrom = (session: Expression, since: Expression) =>
+  sql`SELECT f.sequence FROM turns f
+    WHERE f.session_id = ${session}
+      AND f.created_at >= ${since}
+    ORDER BY f.sequence
+    LIMIT 1`;
+
+/**
+ * `session`'s first turn not ended, as queued:<turn> or running:<turn>. A
+ * stored needs_input from before reads like running.
+ */
+export const unfinishedTurnMark = (session: Expression) =>
+  sql`(SELECT CASE ot.status WHEN 'queued' THEN 'queued' ELSE 'running' END || ':' || ot.sequence
+     FROM turns ot
+     WHERE ot.session_id = ${session}
+       AND ot.status IN ('queued', 'running', 'needs_input')
+     ORDER BY ot.sequence
+     LIMIT 1)`;
+
+// A query the caller puts in parentheses.
+const answerable = (db: Database, session: Expression, column: SQL) =>
+  sql`SELECT ${column} FROM turns
+  WHERE turns.session_id = ${session}
+    AND EXISTS (${actionableOfTurn(db)})`;
+
+/** The lowest turn of `session` with a request a person can still answer. */
+export const firstAnswerableTurn = (db: Database, session: Expression) =>
+  answerable(db, session, sql`min(turns.sequence)`);
+
+/** The same, as a row of its `sequence`. */
+export const firstAnswerableTurnRow = (db: Database, session: Expression) =>
+  answerable(db, session, sql`min(turns.sequence) AS sequence`);
+
+/** How many requests turn `sequence` of `session` has asked. */
+export const requestsAskedIn = (session: Expression, sequence: Expression) =>
+  sql`(
+    SELECT count(*)::int FROM pending_requests wq
+    JOIN turns wqt ON wqt.id = wq.turn_id
+    WHERE wqt.session_id = ${session}
+      AND wqt.sequence = ${sequence})`;
+
+/**
+ * A worker of `session` waiting for room `waitedMs` or longer, as the
+ * session's wait_reason reads it: capacity_wait:<execution>:<generation>.
+ */
+export const capacityWaitMark = (session: Expression, waitedMs: number) =>
+  sql`(SELECT 'capacity_wait:' || wl.execution_id || ':' || wl.generation
+     FROM worker_launches wl
+     JOIN executions e ON e.id = wl.execution_id
+     WHERE wl.session_id = ${session}
+       AND wl.slot_released_at IS NULL
+       AND wl.claimed_attempt_id IS NULL
+       AND e.desired_state = 'running'
+       AND wl.capacity_wait_since <= clock_timestamp() - make_interval(secs => ${waitedMs / 1_000})
+     ORDER BY wl.capacity_wait_since
+     LIMIT 1)`;
+
+/** Whether `session` is closed. */
+export const sessionClosed = (session: SessionAlias) =>
+  sql`${session}.admission_state = 'closed'`;
+
+/** Whether `session` is open: not closed. */
+export const sessionOpen = (session: SessionAlias) =>
+  sql`${session}.admission_state <> 'closed'`;
+
+/** Whether `session` waits on a person's recovery decision. */
+export const sessionAwaitsRecovery = (session: SessionAlias) =>
+  sql`${session}.admission_state = 'recovery_required'`;
+
+/** Whether `session` is a task: one with closing rules. */
+export const sessionIsTask = (session: SessionAlias) =>
+  sql`${session}.task_closing IS NOT NULL`;
+
+/**
+ * How a closed `session` ended, as a mark: :cancelled, :undecided for one
+ * the system abandoned for want of a recovery decision (only that close
+ * keeps the workspace, close-control.ts, and the mark stays on the row
+ * whatever archival moves), :abandoned, or none.
+ */
+export const closedReasonMark = (session: SessionAlias) =>
+  sql`CASE ${session}.task_closed_reason
+    WHEN 'cancelled' THEN ':cancelled'
+    WHEN 'abandoned' THEN CASE
+      WHEN ${session}.workspace_retained_until IS NOT NULL
+      THEN ':undecided' ELSE ':abandoned' END ELSE '' END`;
+
+/**
+ * What the completed turns `turnRowIds` said, in order: their assistant
+ * text and tool calls, not a subagent's, nor what the engine said after the
+ * turn ended.
+ */
+export function answersSaid(db: Database, turnRowIds: number[]) {
+  return db
+    .select({
+      turnId: events.turnId,
+      type: events.type,
+      payload: events.payload,
+      neutral: events.neutral,
+      runtimeKind: sql<RuntimeKind | null>`${sessions.runtimeSpec} -> 'runtime' ->> 'kind'`,
+    })
+    .from(events)
+    .innerJoin(sessions, eq(sessions.id, events.sessionId))
+    .innerJoin(
+      turns,
+      and(eq(turns.id, events.turnId), eq(turns.attemptId, events.attemptId)),
+    )
+    .where(
+      and(
+        inArray(events.turnId, turnRowIds),
+        inArray(events.type, ["assistant", "tool_use"]),
+        // Subagent output is the subagent's, not the turn's answer.
+        sql`${events.payload}->>'parent_tool_use_id' IS NULL`,
+        // Nor is what the engine said after the turn ended: the
+        // turn's answer is what it had said by then.
+        sql`${events.neutral}->>${AFTER_TURN_FIELD} IS NULL`,
+      ),
+    )
+    .orderBy(asc(events.turnId), asc(events.sourceSequence));
+}
+
+// The newest events of one after-turn answer a follow-up reads: what counts
+// is the text after its last tool call, so a longer run loses only its start.
+const AFTER_TURN_EVENTS_READ = 500;
+
+// What String.prototype.trim removes, as finalReplyText trims.
+const JS_WHITESPACE = String.fromCharCode(
+  9,
+  10,
+  11,
+  12,
+  13,
+  32,
+  160,
+  5760,
+  8192,
+  8193,
+  8194,
+  8195,
+  8196,
+  8197,
+  8198,
+  8199,
+  8200,
+  8201,
+  8202,
+  8232,
+  8233,
+  8239,
+  8287,
+  12288,
+  65279,
+);
+// Field `key` of event `x` as a reader reads it (withStoredNeutralFields):
+// the payload's own when it has one, else the one stored beside it.
+const readField = (x: SQL, key: "text" | "tool_call") =>
+  sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
+// Event `x` is a tool call as eventToolCall reads one.
+const isToolCall = (x: SQL) => {
+  const call = readField(x, "tool_call");
+  // Never NULL: a field it lacks makes it no tool call, as in TS.
+  return sql`coalesce(jsonb_typeof(${x}.payload) = 'object'
+    AND jsonb_typeof(${call}) = 'object'
+    AND jsonb_typeof(${call} -> 'id') = 'string'
+    AND ${call} ->> 'id' <> ''
+    AND jsonb_typeof(${call} -> 'name') = 'string'
+    AND ${call} -> 'input' IS NOT NULL, false)`;
+};
+// After-turn result `e` has something to say: as finalReplyText reads its
+// events, text after the last tool call since the turn's previous such
+// result.
+const afterTurnSays = (result: AfterTurnResultAlias) => {
+  const e = sql.raw(result);
+  const w = sql.raw("w");
+  const z = sql.raw("z");
+  const text = readField(w, "text");
+  return sql`EXISTS (
+    SELECT 1 FROM events w
+    WHERE w.session_id = ${e}.session_id
+      AND w.id < ${e}.id
+      AND w.turn_id = ${e}.turn_id
+      AND w.attempt_id = ${e}.attempt_id
+      AND (w.neutral ->> 'after_turn') IS NOT NULL
+      AND w.type IN ('assistant', 'tool_use')
+      AND w.payload ->> 'parent_tool_use_id' IS NULL
+      AND jsonb_typeof(w.payload) = 'object'
+      AND jsonb_typeof(${text}) = 'string'
+      AND btrim(${text} #>> '{}', ${JS_WHITESPACE}) <> ''
+      AND NOT ${isToolCall(w)}
+      -- Within the last AFTER_TURN_EVENTS_READ events, all a reply reads.
+      AND (
+        SELECT count(*) FROM (
+          SELECT 1 FROM events c
+          WHERE c.session_id = ${e}.session_id
+            AND c.id > w.id
+            AND c.id < ${e}.id
+            AND c.turn_id = ${e}.turn_id
+            AND c.attempt_id = ${e}.attempt_id
+            AND (c.neutral ->> 'after_turn') IS NOT NULL
+            AND c.type IN ('assistant', 'tool_use')
+            AND c.payload ->> 'parent_tool_use_id' IS NULL
+          LIMIT ${AFTER_TURN_EVENTS_READ}
+        ) later
+      ) < ${AFTER_TURN_EVENTS_READ}
+      AND NOT EXISTS (
+        SELECT 1 FROM events z
+        WHERE z.session_id = ${e}.session_id
+          AND z.id > w.id
+          AND z.id < ${e}.id
+          AND z.turn_id = ${e}.turn_id
+          AND z.attempt_id = ${e}.attempt_id
+          AND (z.neutral ->> 'after_turn') IS NOT NULL
+          AND (z.type = 'result'
+            OR (z.type IN ('assistant', 'tool_use')
+              AND z.payload ->> 'parent_tool_use_id' IS NULL
+              AND ${isToolCall(z)}))))`;
+};
+
+/**
+ * A FROM clause of the after-turn results of a session, each `e` with `et`
+ * its turn: the events the engine ended a run after a turn with.
+ */
+export const afterTurnResults = (result: AfterTurnResultAlias, turn: "et") => {
+  const e = sql.raw(result);
+  const et = sql.raw(turn);
+  return sql`FROM events ${e}
+          JOIN turns ${et} ON ${et}.id = ${e}.turn_id AND ${et}.attempt_id = ${e}.attempt_id`;
+};
+
+/** Of result `e`, its turn's previous after-turn result. */
+export const previousAfterTurnResult = (result: AfterTurnResultAlias) => {
+  const e = sql.raw(result);
+  return sql`(
+              SELECT max(p.id) FROM events p
+              WHERE p.session_id = ${e}.session_id
+                AND p.type = 'result'
+                AND (p.neutral ->> 'after_turn') IS NOT NULL
+                AND p.turn_id = ${e}.turn_id
+                AND p.attempt_id = ${e}.attempt_id
+                AND p.id < ${e}.id
+            )`;
+};
+
+/** Whether `e` is an after-turn result of `session` past result `after`. */
+export const afterTurnResultOf = (
+  result: AfterTurnResultAlias,
+  session: Expression,
+  after: string,
+) => {
+  const e = sql.raw(result);
+  return sql`${e}.session_id = ${session}
+            AND ${e}.type = 'result'
+            AND (${e}.neutral ->> 'after_turn') IS NOT NULL
+            AND ${e}.source_sequence IS NOT NULL
+            AND ${e}.id > ${after}::bigint`;
+};
+
+/** Whether after-turn result `e` has something to say (afterTurnSays). */
+export const afterTurnResultSays = (result: AfterTurnResultAlias) =>
+  afterTurnSays(result);
+
+/**
+ * What the engine said after a turn, since its previous such result and
+ * before `result`: its assistant text and tool calls, newest first, the
+ * last AFTER_TURN_EVENTS_READ of them.
+ */
+export function afterTurnEvents(
+  db: Database,
+  of: {
+    sessionId: string;
+    resultId: number | string;
+    previousId: number | string | null;
+    turnRowId: number;
+    attemptId: string;
+  },
+) {
+  return db.execute(sql`
+            SELECT e.type, e.payload, e.neutral FROM events e
+            WHERE e.session_id = ${of.sessionId}::uuid
+              AND e.id < ${of.resultId}::bigint
+              AND e.id > ${of.previousId ?? 0}::bigint
+              AND e.turn_id = ${of.turnRowId}
+              AND e.attempt_id = ${of.attemptId}
+              AND (e.neutral ->> 'after_turn') IS NOT NULL
+              AND e.type IN ('assistant', 'tool_use')
+              -- Subagent output is the subagent's, not the engine's answer.
+              AND e.payload ->> 'parent_tool_use_id' IS NULL
+            ORDER BY e.id DESC
+            LIMIT ${AFTER_TURN_EVENTS_READ}`);
+}

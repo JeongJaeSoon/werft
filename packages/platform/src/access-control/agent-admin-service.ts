@@ -17,6 +17,7 @@ import type {
 } from "./ports/agent-admin-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import {
+  LAST_AGENT_ADMIN,
   NOT_FOUND,
   SessionServiceError,
   TEAM_HOLDING,
@@ -129,6 +130,8 @@ export function createAgentAdminService(deps: {
         throw NO_LONGER_ADMIN();
       case "team_not_allowed":
         throw TEAM_NOT_ALLOWED();
+      case "last_admin":
+        throw LAST_AGENT_ADMIN();
       case "unchanged":
         return { admins: adminsView(result.admins), receipt_id: null };
       default:

@@ -1349,7 +1349,7 @@ jq -r "$q" "${directory}/$f"
 
   describe("conformance", () => {
     const conformanceRun = (answers: Answers) => apiRun("conformance", answers);
-    const engines = ["claude_agent_sdk", "codex_app_server", "two_engines"];
+    const engines = ["claude_agent_sdk"];
     const run = (id: number, event = "push", head = sha): Run => ({
       id,
       head_sha: head,
@@ -1390,11 +1390,7 @@ jq -r "$q" "${directory}/$f"
       const result = conformanceRun({
         runs: [run(42), run(43)],
         jobs: {
-          "43": [
-            job("conformance (claude_agent_sdk)"),
-            job("conformance (codex_app_server)", "failure"),
-            job("conformance (two_engines)", "skipped"),
-          ],
+          "43": [job("conformance (claude_agent_sdk)", "failure")],
           "42": suite(),
         },
       });
@@ -1403,7 +1399,7 @@ jq -r "$q" "${directory}/$f"
         result.out.indexOf("passed in ci.yml run 42"),
       );
       expect(result.out).toContain(
-        "run 43 did not pass conformance on: codex_app_server, two_engines",
+        "run 43 did not pass conformance on: claude_agent_sdk",
       );
       expect(result.out).toContain("passed in ci.yml run 42");
     });

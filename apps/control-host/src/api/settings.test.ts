@@ -450,6 +450,39 @@ describe("settings CLI", () => {
     expect(asked).toEqual([]);
   });
 
+  test("an openai_responses connection refuses an import and the first install's seed, and nothing is written", async () => {
+    const file = join(root, "codex-document.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...DOCUMENT,
+        connections: {
+          codex: {
+            kind: "openai_responses",
+            auth: { kind: "api_key", stored: true },
+          },
+        },
+      }),
+    );
+    const fake = fakeStore({ ...PLAN, outcome: "applied", receipt_ids: [] });
+    for (const command of [
+      { command: "import" as const, document: file, dryRun: false },
+      { command: "import" as const, document: file, dryRun: true },
+      { command: "seed" as const, document: file },
+    ]) {
+      const refusal = await runSettingsCommand(
+        command,
+        { settings: fake.store },
+        captured().output,
+      ).then(() => "resolved", inputRefusal);
+      expect(refusal).toBe(
+        "The settings document is invalid: connections.codex: an openai_responses connection is no longer accepted",
+      );
+    }
+    expect(fake.asked).toEqual([]);
+    expect(fake.seeded).toEqual([]);
+  });
+
   test("the verify GitHub sandbox document is one migrate accepts", async () => {
     const path = join(
       import.meta.dir,

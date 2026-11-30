@@ -66,6 +66,7 @@ import {
   moveChannelSessionScope,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { lockedAdministers } from "./agent-admins.ts";
 import { callerHoldsRight } from "./agent-identities.ts";
 import { lockedRole } from "./api-keys.ts";
 
@@ -1602,9 +1603,10 @@ async function channelNotFound(
   });
 }
 
-// The role is read again under lock, from the membership alone: the agent's
-// admins may ask for a channel but never decide on it, so the check
-// `callerHoldsRight` makes (role or agent admin) is not used.
+// Only the agent's admins decide, in person, read again under lock: a
+// workspace owner or admin who does not administer the agent is refused like
+// anyone else, so the check `callerHoldsRight` makes (role or agent admin)
+// is not used, and a key is refused even when its creator is an admin.
 async function resolve(
   db: Database,
   input: ResolveSurfaceBindingInput,
@@ -1617,11 +1619,12 @@ async function resolve(
   const agentId = input.agentId.toLowerCase();
   const bindingId = input.bindingId.toLowerCase();
   return db.transaction(async (tx) => {
-    const userId = input.principal.actor?.userId;
+    const actor = input.principal.actor;
+    if (actor?.apiKeyId) return { outcome: "outranked" };
+    const userId = actor?.userId;
     if (!userId) return { outcome: "actor_inactive" };
     const role = await lockedRole(tx, workspaceId, userId);
     if (role === null) return { outcome: "actor_inactive" };
-    if (!input.approverRoles.includes(role)) return { outcome: "outranked" };
     const [agent] = await tx
       .select({ status: agents.status })
       .from(agents)
@@ -1629,6 +1632,9 @@ async function resolve(
       .limit(1)
       .for("key share");
     if (!agent || agent.status === "archived") return { outcome: "not_found" };
+    if (!(await lockedAdministers(tx, workspaceId, agentId, userId))) {
+      return { outcome: "outranked" };
+    }
     const [found] = await tx
       .select({ ...columns, createdBy: surfaceBindings.createdBy })
       .from(surfaceBindings)

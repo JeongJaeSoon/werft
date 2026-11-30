@@ -45,8 +45,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { useHasPermission } from "../../../auth/guard.tsx";
-import { useManagesAgent } from "../../../components/agent-access.tsx";
+import {
+  useAdministersAgent,
+  useManagesAgent,
+} from "../../../components/agent-access.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
@@ -307,8 +309,9 @@ export function SlackChannels({
         notify(slackFailure(failure, t), { silent: true });
     },
   });
-  // The server lets only a workspace owner or admin approve, not an agent's admin.
-  const canApprove = useHasPermission("binding.approve");
+  // The server lets only the agent's own admins approve: a workspace owner or
+  // admin who is not one sees the row wait like anyone else.
+  const canApprove = useAdministersAgent();
   const approve = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: (row: Binding) =>

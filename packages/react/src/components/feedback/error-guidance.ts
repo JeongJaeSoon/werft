@@ -65,6 +65,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   INVITE_USED: "이미 사용한 초대입니다 — 로그인 화면으로 가세요.",
   LAST_OWNER:
     "워크스페이스에는 오너가 한 명 이상 있어야 합니다 — 다른 사람을 먼저 오너로 바꾸세요.",
+  LAST_AGENT_ADMIN:
+    "에이전트에는 관리자가 한 명 이상 있어야 합니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
   SCOPE_NOT_GRANTABLE:
     "발급하는 사람이 지금 가진 권한보다 넓은 key는 만들 수 없고, 에이전트 key는 승인 권한을 갖지 못합니다 — scope를 줄여 다시 발급하세요.",
   CREDENTIAL_UNBOUND:
@@ -234,6 +236,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This invitation has already been used — go to the sign-in page.",
   LAST_OWNER:
     "A workspace needs at least one owner — make someone else an owner first.",
+  LAST_AGENT_ADMIN:
+    "An agent needs at least one admin — add another person or team as an admin first.",
   SCOPE_NOT_GRANTABLE:
     "A key can't be broader than its issuer's current permissions, and agent keys can't approve — narrow the scope and issue it again.",
   CREDENTIAL_UNBOUND:
@@ -421,6 +425,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
   LAST_OWNER:
     "ワークスペースにはオーナーが 1 人以上必要です — 先に他の人をオーナーにしてください。",
+  LAST_AGENT_ADMIN:
+    "エージェントには管理者が 1 人以上必要です — 先に別の人かチームを管理者に追加してください。",
   SCOPE_NOT_GRANTABLE:
     "発行する人の現在の権限より広い key は作れず、エージェントの key は承認権限を持てません — scope を狭めて発行し直してください。",
   CREDENTIAL_UNBOUND:

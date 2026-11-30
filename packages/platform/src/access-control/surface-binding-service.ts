@@ -36,9 +36,8 @@ import { SessionServiceError } from "./service-errors.ts";
 // hold.
 const ACTION = "binding.manage";
 const MANAGERS: readonly WorkspaceRole[] = MANAGEMENT_ROLES[ACTION] ?? [];
+// `binding.approve`, which only that agent's admins hold.
 const APPROVE_ACTION = "binding.approve";
-const APPROVERS: readonly WorkspaceRole[] =
-  MANAGEMENT_ROLES[APPROVE_ACTION] ?? [];
 
 const bindingError = (
   code: ConstructorParameters<typeof SessionServiceError>[0],
@@ -164,7 +163,6 @@ export function createSurfaceBindingService(deps: {
       agentId,
       bindingId,
       revision: request.revision,
-      approverRoles: APPROVERS,
     });
     switch (result.outcome) {
       case "resolved":

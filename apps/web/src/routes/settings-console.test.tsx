@@ -371,17 +371,28 @@ describe("모델 연결", () => {
     ]);
   });
 
-  test("an openai_responses connection takes OpenAI's address, says which engine runs it, and is created with an API key", async () => {
-    const OPENAI = "https://api.openai.com";
-    const HINT =
-      "OpenAI Responses API로 부르는 연결입니다. 이 연결을 쓰는 에이전트는 Codex 엔진으로 실행됩니다.";
-    const { api } = renderAt(CONNECTIONS_PAGE, {
-      ...routes(me(), null, {
-        anthropic: "https://api.anthropic.com",
-        openai_responses: OPENAI,
-      }),
-      [`POST ${CONNECTIONS}`]: () => json(201, CHANGE("openai")),
+  test("the form offers no openai_responses kind and says nothing of Codex; a stored one is still listed", async () => {
+    renderAt(CONNECTIONS_PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        json(200, {
+          items: [
+            connection("codex", {
+              kind: "openai_responses",
+              endpoint: "https://api.openai.com",
+              state: "disabled",
+              disabled_at: AT,
+            }),
+          ],
+          credential_hosts: null,
+          endpoint_defaults: {
+            anthropic: "https://api.anthropic.com",
+            openai_responses: "https://api.openai.com",
+          },
+        }),
     });
+    const table = await screen.findByRole("table");
+    expect(rowOf(table, "codex").textContent).toContain("openai_responses");
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "연결 추가" }));
     const dialog = await screen.findByRole("dialog");
@@ -390,31 +401,12 @@ describe("모델 연결", () => {
     expect([...kind.options].map((option) => option.value)).toEqual([
       "anthropic",
       "litellm",
-      "openai_responses",
     ]);
-    // The hint belongs to this kind only.
-    expect(within(dialog).queryByText(HINT) === null).toBe(true);
-    await user.selectOptions(kind, "openai_responses");
-    expect(within(dialog).queryByText(HINT) === null).toBe(false);
-    expect(
-      within(dialog).getByLabelText<HTMLInputElement>("엔드포인트").value,
-    ).toBe(OPENAI);
-    // Only litellm has a second way to authenticate.
-    expect(dialog.querySelector('[name="auth_kind"]') === null).toBe(true);
-
-    await user.type(within(dialog).getByLabelText("id"), "openai");
-    await user.type(within(dialog).getByLabelText("키 값"), "example-key");
-    await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("openai를 만들었습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
-      {
-        id: "openai",
-        kind: "openai_responses",
-        billing: "per_token",
-        auth_kind: "api_key",
-        value: "example-key",
-      },
-    ]);
+    for (const known of ["anthropic", "litellm"]) {
+      await user.selectOptions(kind, known);
+      expect(dialog.textContent).not.toContain("Codex");
+      expect(dialog.textContent).not.toContain("Responses");
+    }
   });
 
   test("an openai_decisions connection is not listed here: the achievement rules screen manages it", async () => {

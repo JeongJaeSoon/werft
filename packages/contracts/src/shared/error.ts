@@ -93,6 +93,8 @@ export const API_ERROR_CODE_VALUES = [
   "INVITE_USED",
   // The change would leave the workspace with no live owner.
   "LAST_OWNER",
+  // Removing the last person or team that administers an agent.
+  "LAST_AGENT_ADMIN",
   // An admin granting the owner role or changing an owner's.
   "OWNER_PROTECTED",
   // A manager changing their own role or access.

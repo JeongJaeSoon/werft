@@ -174,7 +174,6 @@ export type ResolveSurfaceBindingInput = {
   agentId: string;
   bindingId: string;
   revision: number;
-  approverRoles: readonly WorkspaceRole[];
 };
 
 export type ResolveSurfaceBindingResult =
