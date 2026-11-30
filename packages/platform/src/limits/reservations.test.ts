@@ -47,6 +47,34 @@ describe("reservationCostUsd", () => {
   });
 });
 
+describe("priceReservation", () => {
+  test("a request whose bytes overrun the context an older card prices is priced at that context, not refused for its size", () => {
+    const big: ProviderUsage = {
+      ...nothing,
+      model: "claude-sonnet-4-5",
+      inputTokens: 210_000,
+      outputTokens: 1_000,
+    };
+    const atContext = priceReservation({ ...big, inputTokens: 200_000 });
+    expect(atContext.pricedBy).toBe("table");
+    expect(priceReservation(big)).toEqual(atContext);
+    expect(
+      admitsReservations({ costUsd: 1_000_000, tokens: null })({
+        costUsd: 0,
+        providerTokens: 0,
+        unknownPriceCalls: 0,
+        unmetered: false,
+        reserves: [big],
+      }),
+    ).toBe(true);
+    // A model nothing prices stays unpriced, whatever its size.
+    expect(
+      priceReservation({ ...big, model: "werft-test-model-nothing-prices" })
+        .pricedBy,
+    ).toBe("unknown");
+  });
+});
+
 describe("admitsReservations", () => {
   const reserve: ProviderUsage = {
     ...nothing,

@@ -63,7 +63,7 @@ const CARDS = Object.entries(CLAUDE_CARDS);
  * and its card's rates stop there: an answer that used more came from a
  * provider charging a long-context rate the table does not know.
  */
-const BEFORE_4_6_CONTEXT_TOKENS = 200_000;
+export const BEFORE_4_6_CONTEXT_TOKENS = 200_000;
 
 /**
  * What a speed multiplies a Claude model's rates by. A tier its card does not

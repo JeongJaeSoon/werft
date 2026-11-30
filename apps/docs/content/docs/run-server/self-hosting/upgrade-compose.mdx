@@ -111,7 +111,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 이 릴리스부터 과금하는 연결(`billing: none`이 아닌 연결)에서는 단가를 모르는 모델을 부르지 않는다([설정 레퍼런스](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). 실행 한도의 단가 미상 토큰 상한(`unknown_price_session_token_limit`)은 없어진다. migration은 없고, 저장돼 있던 값은 남지만 읽지 않는다.
 
-1. **올리기 전에 단가 미상 호출을 쓰던 연결을 확인한다.** 세션 사용량(`GET /v1/sessions/{id}/usage`)의 `unknown_price.call_count`가 0보다 큰 세션이 쓰던 연결은, 올린 뒤 그 모델의 호출이 거절된다. 과금하지 않는 자체 호스팅 모델이면 비용 집계를 하지 않는 연결(`billing: none`)을 [모델 연결](/run-server/self-hosting/model-connections)에서 추가하고 에이전트가 그 연결을 쓰게 한다.
+1. **올리기 전에 단가 미상 호출을 쓰던 연결을 확인한다.** 세션 사용량(`GET /v1/sessions/{id}/usage`)의 `unknown_price.call_count`가 0보다 큰 세션이 쓰던 연결과 모델을 확인한다. 어느 가격원도 그 모델을 모르면 올린 뒤 그 모델의 호출이 거절된다. 단가를 아는 모델을 요청했는데 답이 단가 미상 모델을 댄 경우라면 그 세션의 다음 호출만 거절되고, 새 세션은 그 모델을 그대로 부른다. 과금하지 않는 자체 호스팅 모델이면 비용 집계를 하지 않는 연결(`billing: none`)을 [모델 연결](/run-server/self-hosting/model-connections)에서 추가하고 에이전트가 그 연결을 쓰게 한다.
 2. **API replica를 한꺼번에 올린다.** 옛 API replica는 단가 미상 모델의 호출을 옛 상한까지 열어 주므로, 섞여 도는 동안에는 새 replica가 거절한 호출이 옛 replica에서 열릴 수 있다.
 
 **되돌리기.** API를 되돌리면 옛 상한(저장한 값이 있으면 그 값, 없으면 기본 5000000)으로 다시 판정한다. 데이터는 바뀌지 않는다.

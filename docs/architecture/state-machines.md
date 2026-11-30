@@ -375,7 +375,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 ### 모델 호출의 예약이 일으키는 전이: 단가 미상 모델 거절
 
-세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/limits/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, 과금하는 세션이면 **단가 미상 모델인지**로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못한다. 그래서 과금하는 세션은 단가 미상 모델을 부르지 않는다. 이 판정을 끄거나 늦추는 설정은 없다. 과금 없음(`billing: none`) 세션은 이 판정을 받지 않는다.
+세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/limits/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, 과금하는 세션이면 **단가 미상 모델인지**로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 다만 예약은 proxy가 요청 바이트를 토큰으로 세어 실제보다 크므로, 옛 카드가 매기는 컨텍스트를 넘는 추정은 그 컨텍스트로 값을 매기고 열 때 거절하지 않는다. 쓴 토큰이 범위를 넘었으면 정산이 미상으로 표시한다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못한다. 그래서 과금하는 세션은 단가 미상 모델을 부르지 않는다. 이 판정을 끄거나 늦추는 설정은 없다. 과금 없음(`billing: none`) 세션은 이 판정을 받지 않는다.
 
 세션이 미상을 안다는 것은 다음 가운데 하나다. 정산된 호출 가운데 미상으로 표시된 것(`provider_usage.price_unknown`)이 하나라도 있다(보고한 토큰이 0이어도 센다). 미상 모델로 열려 있는 예약이 있다(옛 API가 연 것). 지금 여는 호출이 미상 모델이다. 판정은 미상을 금액·토큰 한도보다 먼저 본다. 거절의 `limit`은 `unknown_price_tokens`이고(옛 상한 때의 이름을 그대로 쓴다), 금액·토큰 한도의 `spend`와 구별된다.
 
@@ -392,7 +392,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 | # | 막을 전이 | 거절하는 시험 |
 | --- | --- | --- |
 | UR1 | 과금하는 세션이 미상 모델의 예약을 여는 것 | `packages/platform/src/limits/reservations.test.ts`의 `a metered session opens no call that names an unpriced model, however far under its limits`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a metered session's call to it is refused, however far under its limits, and nothing is held`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED, however far under the session's limits; a priced model's does not` |
-| UR2 | 미상을 모르는 세션이 이 판정으로 거절되는 것 | `a session that never named an unpriced model is never refused for one` |
+| UR2 | 미상을 모르는 세션이 이 판정으로 거절되는 것(요청 바이트가 옛 카드의 컨텍스트를 넘는 큰 요청 포함) | `a session that never named an unpriced model is never refused for one`, `packages/platform/src/limits/reservations.test.ts`의 `a request whose bytes overrun the context an older card prices is priced at that context, not refused for its size` |
 | UR3 | 요청은 단가를 아는 모델로 하고 답은 미상 모델로 받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `once an answer was marked as of unknown price, the session's next call is refused, priced or not`, `an answer that names an unpriced model is marked, never counted as $0 spend, and the session's next call is refused, priced or not`, `a call the proxy estimated is marked too, and refuses the next`, `a report is priced with the model its open reserved for, and the call is marked when either model is unpriced`, `an answer that names an unpriced model and reports no tokens still refuses the session's next call` |
 | UR4 | 과금 없음(`billing: none`) 세션의 호출이 거절되거나 미상으로 세어지는 것 | `an unmetered session (billing: none) calls an unpriced model as before`, `a session on a connection declared free (billing: none) calls it as before`, UR1의 셋째 시험 |
 | UR5 | 미상 거절이 금액·토큰 한도의 거절과 섞이는 것 | `the refusal is told apart from the cost limit, whatever the spend`, `a model nothing prices is refused for its price, whether or not the session's spend reached its cost limit` |
