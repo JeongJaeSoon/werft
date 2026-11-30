@@ -93,6 +93,27 @@ function modelGrantJudged(source: string): boolean {
   return judgedByConnection(gates[0]);
 }
 
+/**
+ * Whether control-host's model list read of a public connection, and of one
+ * from before its network was written down, holds off the installation's
+ * own addresses.
+ */
+function modelListJudged(source: string): boolean {
+  const lists = properties(source, "publicHttp");
+  if (lists.length !== 1) return false;
+  const discovery = lists[0]?.parent.parent;
+  if (discovery === undefined || !ts.isObjectLiteralExpression(discovery)) {
+    return false;
+  }
+  const isOwn = (node: ts.Expression | undefined) =>
+    node !== undefined &&
+    ts.isIdentifier(node) &&
+    node.text === "installationOwn";
+  const pub = callOf(lists[0], "publicConnectionOutbound");
+  const legacy = callOf(member(discovery, "http"), "connectionModelsOutbound");
+  return isOwn(pub?.arguments[0]) && isOwn(legacy?.arguments[2]);
+}
+
 function judgedByConnection(gate: ts.Expression | undefined): boolean {
   const judge = callOf(member(gate, "judge"), "publicUpstreamJudge");
   const network = judge?.arguments[0];
@@ -134,5 +155,22 @@ describe("a server registered as public, as server.ts wires it", () => {
     expect(without).not.toBe(server);
     expect(modelGrantJudged(without)).toBe(false);
     expect(grantJudged(without)).toBe(true);
+  });
+
+  test("control-host's model list read of it is wired to the public-address judge, a row from before its network too", () => {
+    expect(modelListJudged(server)).toBe(true);
+    for (const without of [
+      server.replace(
+        "publicHttp: publicConnectionOutbound(installationOwn),",
+        "",
+      ),
+      server.replace(
+        /http: connectionModelsOutbound\(\n(\s*)workspaceMcpHosts,\n\s*undefined,\n\s*installationOwn,/,
+        "http: connectionModelsOutbound(\n$1workspaceMcpHosts,\n$1undefined,",
+      ),
+    ]) {
+      expect(without).not.toBe(server);
+      expect(modelListJudged(without)).toBe(false);
+    }
   });
 });
