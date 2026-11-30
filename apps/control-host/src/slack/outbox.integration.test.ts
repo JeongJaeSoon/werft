@@ -93,7 +93,6 @@ import {
   createAuthorizationPolicy,
   createPendingRequestService,
   createWorkerGateway,
-  type PushSource,
   SecretKey,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_REACTION_MAX_ATTEMPTS,
@@ -3742,110 +3741,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     ]);
   });
 
-  test("a push card carries the sources the session had when the push was asked, not a later turn's", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!session) throw new Error("no session");
-    const [asked] = await db
-      .select({ sources: turns.sources })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId));
-    const receiptId = randomUUID();
-    await db.insert(receipts).values({
-      id: receiptId,
-      ownerId: session.ownerId,
-      operation: "request_push",
-      targetRef: { kind: "session", id: sessionId },
-    });
-    await db.insert(pushRequests).values({
-      id: randomUUID(),
-      ownerId: session.ownerId,
-      sessionId,
-      repositoryId: "sandbox",
-      checkpointRevision: 1,
-      gitCommit: "a".repeat(40),
-      targetBranch: `agent/${sessionId}`,
-      state: "requested",
-      requestedBy: {
-        principal: { kind: "installation", id: "i" },
-        actor_user_id: null,
-        agent_id: null,
-      },
-      requestReceiptId: receiptId,
-      createdAt: new Date(Date.now() - 60_000),
-    });
-    // A later post of the thread, after the push was asked.
-    await db.insert(turns).values({
-      sessionId,
-      sequence: 2,
-      message: "later",
-      status: "queued",
-      sources: {
-        direct: [{ team_id: TEAM, channel_id: CHANNEL, ts: "100.000900" }],
-        inherited: asked?.sources?.direct ?? [],
-      },
-    });
-    await db
-      .update(turns)
-      .set({ createdAt: new Date(Date.now() - 120_000) })
-      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
-    // A request an intent made takes its turn's sources, none included,
-    // though a later turn with sources was there when it was asked.
-    const [noSources] = await db
-      .insert(turns)
-      .values({ sessionId, sequence: 3, message: "quiet", status: "completed" })
-      .returning({ id: turns.id });
-    const intentReceipt = randomUUID();
-    await db.insert(receipts).values({
-      id: intentReceipt,
-      ownerId: session.ownerId,
-      operation: "request_push",
-      targetRef: { kind: "session", id: sessionId },
-    });
-    const byIntent = randomUUID();
-    await db.insert(pushRequests).values({
-      id: byIntent,
-      ownerId: session.ownerId,
-      sessionId,
-      repositoryId: "sandbox",
-      checkpointRevision: 1,
-      gitCommit: "b".repeat(40),
-      targetBranch: `agent/${sessionId}-intent`,
-      state: "requested",
-      requestedBy: {
-        principal: { kind: "installation", id: "i" },
-        actor_user_id: null,
-        agent_id: null,
-      },
-      requestReceiptId: intentReceipt,
-    });
-    await db.insert(pushIntents).values({
-      id: randomUUID(),
-      ownerId: session.ownerId,
-      sessionId,
-      turnId: noSources?.id ?? 0,
-      attemptId: "attempt",
-      repositoryId: "sandbox",
-      targetBranch: `agent/${sessionId}-intent`,
-      status: "requested",
-      pinnedRevision: 1,
-      pushRequestId: byIntent,
-      actor: {},
-    });
-    await outboxPass();
-    const cards = (await rows()).filter((row) => row.kind === "input_notice");
-    expect(cards.map((row) => row.sources)).toEqual([
-      asked?.sources ?? null,
-      null,
-    ]);
-  });
-
-  test("a push request waiting for its decision gets one card, and none once decided", async () => {
+  test("a push request, even one left for a person, gets no card", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -3888,44 +3784,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       });
       return { id, receiptId };
     };
-    const decide = (pushed: { id: string; receiptId: string }) =>
-      db
-        .update(pushRequests)
-        .set({
-          state: "rejected",
-          decidedAt: new Date(),
-          decidedBy: { kind: "policy" },
-          decisionReceiptId: pushed.receiptId,
-        })
-        .where(eq(pushRequests.id, pushed.id));
-    const waiting = await push("requested");
+    await push("requested");
     await push("pushed");
     await outboxPass();
     await outboxPass();
-    expect(posted()).toHaveLength(1);
-    const blocks = JSON.parse(posted()[0]?.options.blocks ?? "[]") as {
-      type: string;
-      elements?: { action_id?: string; value?: string }[];
-      text?: { text?: string };
-    }[];
-    const buttons = blocks.flatMap((block) =>
-      block.type === "actions" ? (block.elements ?? []) : [],
-    );
-    expect(buttons.map((button) => button.action_id)).toEqual([
-      "push.approve",
-      "push.reject",
-    ]);
-    expect(JSON.parse(buttons[0]?.value ?? "{}")).toEqual({
-      s: sessionId,
-      r: waiting.id,
-    });
-    expect(JSON.stringify(blocks)).toContain(`agent/${sessionId}`);
-
-    const later = await push("requested", "-later");
-    await outboxPass({ botToken: null });
-    await decide(later);
-    expect(await outboxPass()).toMatchObject({ failed: 1 });
-    expect(posted()).toHaveLength(1);
+    expect(posted()).toEqual([]);
   });
 
   test("a send Slack took but whose answer cannot be read is never resent", async () => {
@@ -4562,7 +4425,7 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     },
   );
 
-  test("an approvable push waits on a person; a decided one does not", async () => {
+  test("a push request left for a person waits on no one", async () => {
     const { sessionId } = await idleThread();
     const session = await sessionRow(sessionId);
     await db.update(sessions).set({ checkpointRevision: 1 });
@@ -4589,21 +4452,6 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
       },
       requestReceiptId: receiptId,
     });
-    await outboxPass();
-    expect(shown().at(-1)).toBe("suspended");
-    // Recovery refuses answers but not push decisions.
-    await db.update(sessions).set({ admissionState: "recovery_required" });
-    await outboxPass();
-    expect(shown().at(-1)).toBe("suspended");
-    await db
-      .update(pushRequests)
-      .set({
-        state: "rejected",
-        decidedAt: new Date(),
-        decidedBy: { kind: "policy" },
-        decisionReceiptId: receiptId,
-      })
-      .where(eq(pushRequests.id, pushId));
     await outboxPass();
     expect(shown().at(-1)).toBe("active");
   });
@@ -5449,287 +5297,6 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     await outboxPass();
     await outboxPass();
     expect(updated()).toEqual([]);
-  });
-
-  test("a push decided on the web, and one decided in Slack, each name their path", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!session) throw new Error("no session");
-    const [actor] = await db
-      .select({ id: turns.actorId })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId));
-    const push = async (branch: string) => {
-      const receiptId = randomUUID();
-      await db.insert(receipts).values({
-        id: receiptId,
-        ownerId: session.ownerId,
-        operation: "request_push",
-        targetRef: { kind: "session", id: sessionId },
-      });
-      const id = randomUUID();
-      await db.insert(pushRequests).values({
-        id,
-        ownerId: session.ownerId,
-        sessionId,
-        repositoryId: "sandbox",
-        checkpointRevision: 1,
-        gitCommit: "a".repeat(40),
-        targetBranch: `agent/${sessionId}-${branch}`,
-        requestedBy: {
-          principal: { kind: "installation", id: "i" },
-          actor_user_id: null,
-          agent_id: null,
-        },
-        requestReceiptId: receiptId,
-      });
-      return { id, receiptId };
-    };
-    const web = await push("web");
-    const pressed = await push("slack");
-    await outboxPass();
-    await outboxPass();
-    expect(posted()).toHaveLength(2);
-    for (const [pushed, principal] of [
-      [web, { kind: "user", id: actor?.id }],
-      [pressed, { kind: "installation", id: randomUUID() }],
-    ] as const) {
-      await db
-        .update(pushRequests)
-        .set({
-          state: "approved",
-          decidedAt: new Date(),
-          decidedBy: {
-            principal,
-            actor_user_id: actor?.id ?? null,
-            agent_id: null,
-          },
-          decisionReceiptId: pushed.receiptId,
-        })
-        .where(eq(pushRequests.id, pushed.id));
-    }
-    await outboxPass();
-    expect(
-      updated()
-        .map((update) => lines(update.blocks)[0]?.split(" | ")[0])
-        .sort(),
-    ).toEqual([
-      `:white_check_mark: *push 승인됨* · <@${PERSON}>`,
-      `:white_check_mark: *웹에서 push 승인됨* · <@${PERSON}>`,
-    ]);
-  });
-
-  test("a push the checkpoint moved past keeps only Reject; back on its commit, the buttons return; rejected, one line", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!session) throw new Error("no session");
-    await db.update(sessions).set({ checkpointRevision: 1 });
-    const receiptId = randomUUID();
-    await db.insert(receipts).values({
-      id: receiptId,
-      ownerId: session.ownerId,
-      operation: "request_push",
-      targetRef: { kind: "session", id: sessionId },
-    });
-    const pushId = randomUUID();
-    await db.insert(pushRequests).values({
-      id: pushId,
-      ownerId: session.ownerId,
-      sessionId,
-      repositoryId: "sandbox",
-      checkpointRevision: 1,
-      gitCommit: "a".repeat(40),
-      targetBranch: `agent/${sessionId}`,
-      requestedBy: {
-        principal: { kind: "installation", id: "i" },
-        actor_user_id: null,
-        agent_id: null,
-      },
-      requestReceiptId: receiptId,
-    });
-    await outboxPass();
-    await outboxPass();
-    const [card] = posted();
-    if (!card) throw new Error("no card");
-    let latest = "b".repeat(40);
-    const pushSource = {
-      readPushSource: async () => ({
-        status: "ready",
-        revision: 2,
-        gitCommit: latest,
-      }),
-    } as unknown as PushSource;
-    await db.update(sessions).set({ checkpointRevision: 2 });
-    // A source of the same commit at another revision is still approvable.
-    latest = "a".repeat(40);
-    await settler({ pushSource });
-    expect(updated()).toEqual([]);
-
-    latest = "b".repeat(40);
-    await settler({ pushSource });
-    expect(lines(updated()[0]?.blocks ?? [])).toEqual([
-      ":warning: *새 커밋이 생겨 이 push는 승인할 수 없어요* | sandbox ← aaaaaaa",
-      "push.reject",
-    ]);
-    expect(await cardRow()).toMatchObject({
-      settleRendered: "reject_only",
-      settleState: null,
-    });
-
-    latest = "a".repeat(40);
-    await settler({ pushSource });
-    expect(updated()[1]?.blocks).toEqual(
-      JSON.parse(card.options.blocks ?? "[]"),
-    );
-    expect(await cardRow()).toMatchObject({ settleRendered: "open" });
-
-    await db
-      .update(pushRequests)
-      .set({
-        state: "rejected",
-        decidedAt: new Date(),
-        decidedBy: { kind: "policy" },
-        decisionReceiptId: receiptId,
-      })
-      .where(eq(pushRequests.id, pushId));
-    await settler({ pushSource });
-    expect(lines(updated()[2]?.blocks ?? [])[0]).toStartWith(
-      ":no_entry_sign: *push 거절됨*",
-    );
-    expect(await cardRow()).toMatchObject({ settleState: "settled" });
-  });
-
-  test("a push whose requester left the private channel says so and keeps its buttons; back in, the line goes (94S-2000)", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!session) throw new Error("no session");
-    const receiptId = randomUUID();
-    await db.insert(receipts).values({
-      id: receiptId,
-      ownerId: session.ownerId,
-      operation: "request_push",
-      targetRef: { kind: "session", id: sessionId },
-    });
-    await db.insert(pushRequests).values({
-      id: randomUUID(),
-      ownerId: session.ownerId,
-      sessionId,
-      repositoryId: "sandbox",
-      checkpointRevision: 1,
-      gitCommit: "a".repeat(40),
-      targetBranch: `agent/${sessionId}`,
-      requestedBy: {
-        principal: { kind: "installation", id: "i" },
-        actor_user_id: null,
-        agent_id: null,
-      },
-      requestReceiptId: receiptId,
-    });
-    let left = true;
-    const requesterLeft = async () => left;
-    // The requester left before the card went out: the same pass draws it
-    // again at once.
-    await outboxPass({ requesterLeft });
-    await outboxPass({ requesterLeft });
-    const [card] = posted();
-    if (!card) throw new Error("no card");
-    const row = await cardRow();
-    const here = {
-      installationId: row.installationId,
-      channelId: row.channelId,
-      windowMs: W,
-    };
-    const drawn = lines(updated()[0]?.blocks ?? []);
-    const buttons = drawn.findIndex((line) => line?.includes("push.reject"));
-    expect(drawn[buttons - 1]).toBe(
-      ":information_source: 요청자가 채널을 나갔어요",
-    );
-    // Still a choice: not settled, and the next member change finds it.
-    expect(await cardRow()).toMatchObject({
-      settleRendered: "open_requester_left",
-      settleState: null,
-    });
-
-    // Back in: a member change elsewhere leaves the card; one in its channel
-    // redraws it without the line.
-    left = false;
-    expect(
-      await cards().markChoiceCardsDueIn({ ...here, channelId: "C0OTHER" }),
-    ).toBe(0);
-    expect(await cards().markChoiceCardsDueIn(here)).toBe(1);
-    await settler({ requesterLeft });
-    expect(updated()[1]?.blocks).toEqual(
-      JSON.parse(card.options.blocks ?? "[]"),
-    );
-    expect(await cardRow()).toMatchObject({
-      settleRendered: "open",
-      settleState: null,
-    });
-
-    // A change while the card is being drawn: that edit may have read the
-    // old membership, so finishing it leaves the card owed a window later.
-    expect(await cards().markChoiceCardsDueIn(here)).toBe(1);
-    const [claim] = await cards().claim({
-      limit: 1,
-      leaseMs: LEASE,
-      graceMs: GRACE,
-      only: { channelId: row.channelId, slackTs: row.slackTs ?? "" },
-    });
-    if (!claim) throw new Error("no claim");
-    expect(await cards().markChoiceCardsDueIn(here)).toBe(1);
-    expect(await cards().beginSend(claim, 0)).not.toBeNull();
-    expect(
-      await cards().finish(claim, {
-        rendered: "open",
-        uncertainRev: claim.uncertainRev,
-        windowMs: W,
-      }),
-    ).toBe(true);
-    const after = await cardRow();
-    expect(after.settleUncertainLatestAt).not.toBeNull();
-    expect(after.settleNextAt).not.toBeNull();
-
-    // The other order: a redraw that finished just before the change leaves
-    // the card idle, and the change marks it due.
-    await db
-      .update(slackOutbox)
-      .set({
-        settleState: "due",
-        settleUncertainLatestAt: null,
-        settleNextAt: null,
-      })
-      .where(eq(slackOutbox.id, row.id));
-    const [again] = await cards().claim({
-      limit: 1,
-      leaseMs: LEASE,
-      graceMs: GRACE,
-      only: { channelId: row.channelId, slackTs: row.slackTs ?? "" },
-    });
-    if (!again) throw new Error("no claim");
-    expect(await cards().beginSend(again, 0)).not.toBeNull();
-    await cards().finish(again, {
-      rendered: "open",
-      uncertainRev: again.uncertainRev,
-      windowMs: W,
-    });
-    expect(await cardRow()).toMatchObject({ settleState: null });
-    expect(await cards().markChoiceCardsDueIn(here)).toBe(1);
-    expect(await cardRow()).toMatchObject({ settleState: "due" });
   });
 
   test("a tool permission card whose requester left says so and keeps its session button; a member change in its channel redraws it (94S-2175)", async () => {

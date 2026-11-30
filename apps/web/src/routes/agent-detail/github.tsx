@@ -91,7 +91,7 @@ type Feature = keyof Settings["features"];
 type AllowEntry = Settings["actions_allow"][number];
 type Receipt = components["schemas"]["Receipt"];
 type PushAttached = GitHubTabData["push_attached"];
-const PUSH_ATTACHED: readonly PushAttached[] = ["allow", "ask", "deny"];
+const PUSH_ATTACHED: readonly PushAttached[] = ["allow", "deny"];
 type Draft = {
   readonly settings: Settings;
   readonly start: string | null;
@@ -201,12 +201,11 @@ const sameEntry = (a: AllowEntry, b: AllowEntry) =>
 export function pendingCount(
   base: Settings,
   draft: Settings,
-  basePushAttached: PushAttached = "ask",
+  basePushAttached: PushAttached = "deny",
   draftPushAttached: PushAttached = basePushAttached,
 ): number {
   return (
     Number(basePushAttached !== draftPushAttached) +
-    Number(base.push_approval !== draft.push_approval) +
     // `merge` is absent on a row saved before it, which reads as off.
     FEATURES.filter(
       (f) => (base.features[f] ?? false) !== (draft.features[f] ?? false),
@@ -586,7 +585,12 @@ function GitHubSettings({
   const base = draft?.from.base ?? data.github ?? data.legacy_defaults;
   // `null` is a real start value, so `??` would swap it for the server's.
   const baseStart = draft ? draft.from.start : data.start_repository_id;
-  const basePushAttached = draft ? draft.from.pushAttached : data.push_attached;
+  // An older server may still answer "ask", which now refuses a push.
+  const basePushAttached: PushAttached = draft
+    ? draft.from.pushAttached
+    : data.push_attached === "allow"
+      ? "allow"
+      : "deny";
   const settings = draft?.settings ?? base;
   const pushAttached = draft ? draft.pushAttached : basePushAttached;
   const saveError = useRef<HTMLDivElement>(null);
@@ -775,11 +779,6 @@ function GitHubSettings({
               : t("agentGitHub.status.repositories", {
                   count: data.github.repositories.length,
                 }),
-            `${t("agentGitHub.status.pushApproval")} ${
-              base
-                ? t(base.push_approval ? "agentGitHub.on" : "agentGitHub.off")
-                : "—"
-            }`,
           ].join(" · ")}
           action={
             manages && !data.enabled ? (
@@ -1103,37 +1102,12 @@ function GitHubSettings({
             description={t("agentGitHub.pushHint")}
           >
             <RowList variant="joined">
-              <SettingRow
-                title={t("agentGitHub.pushApproval")}
-                description={t("agentGitHub.pushApprovalHint")}
-                status={onOff(settings.push_approval)}
-                control={
-                  <Switch
-                    aria-label={t("agentGitHub.pushApproval")}
-                    checked={settings.push_approval}
-                    disabled={readOnly}
-                    onCheckedChange={(checked) =>
-                      edit((current) => ({
-                        ...current,
-                        push_approval: checked,
-                      }))
-                    }
-                  />
-                }
-              />
               <PushAttachedRow
                 value={pushAttached}
                 disabled={readOnly}
                 onChange={(next) => edit((current) => current, next)}
               />
             </RowList>
-            {settings.push_approval ? null : (
-              <Alert variant="amber">
-                <AlertDescription>
-                  {t("agentGitHub.pushApprovalOff")}
-                </AlertDescription>
-              </Alert>
-            )}
             {pushAttached === "allow" ? (
               <Alert variant="amber">
                 <AlertDescription>

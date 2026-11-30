@@ -1,13 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import { useQuery } from "@tanstack/react-query";
+import { isApiError } from "@werft-ai/client";
 import type {
   ListPushRequestsResponse,
   PushIntent,
   PushRequest,
-  PushRequestView,
   SessionDetail,
 } from "@werft-ai/contracts";
-import { queryKeysOf, sessionGithubWorkQuery } from "@werft-ai/core";
+import { sessionGithubWorkQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
 import {
@@ -25,12 +24,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
-import {
-  errorKey,
-  isMessageKey,
-  type MessageKey,
-  useI18n,
-} from "../i18n/i18n.tsx";
+import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 const REQUEST_BADGE = {
   requested: "blue",
@@ -62,7 +56,7 @@ const prErrorKey = (code: string | null): MessageKey | null =>
     : null;
 
 type Row =
-  | { kind: "request"; at: string; request: PushRequestView }
+  | { kind: "request"; at: string; request: PushRequest }
   | { kind: "intent"; at: string; intent: PushIntent };
 
 /**
@@ -133,7 +127,7 @@ type Moment = keyof typeof MOMENT_KEY;
  * dates. The pull request has no time of its own, so an opened one shows its
  * push. A step whose time is missing falls back to the request.
  */
-function momentOf(request: PushRequestView): { moment: Moment; at: string } {
+function momentOf(request: PushRequest): { moment: Moment; at: string } {
   const step: [Moment, string | null] =
     request.state === "approved" || request.state === "pushing"
       ? ["approved", request.resolved_at]
@@ -204,23 +198,16 @@ function groupsOf(rows: Row[]): [key: string, rows: Row[]][] {
 function BranchGroup({
   rows,
   names,
-  sessionId,
 }: {
   readonly rows: Row[];
   readonly names: Names;
-  readonly sessionId: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [latest, ...earlier] = rows;
   const render = (row: Row) =>
     row.kind === "request" ? (
-      <RequestRow
-        key={row.request.id}
-        request={row.request}
-        names={names}
-        sessionId={sessionId}
-      />
+      <RequestRow key={row.request.id} request={row.request} names={names} />
     ) : (
       <IntentRow key={row.intent.id} intent={row.intent} names={names} />
     );
@@ -244,74 +231,18 @@ function BranchGroup({
   );
 }
 
-// A moved checkpoint does not heal by waiting: the request stays open and
-// only a new one carries the newer commit.
-const decisionErrorKey = (code: string): MessageKey =>
-  code === "CHECKPOINT_MOVED"
-    ? "session.github.error.moved"
-    : code === "PUSH_REQUEST_RESOLVED"
-      ? "session.github.error.resolved"
-      : errorKey(code);
-
-/**
- * Approves or rejects a waiting push on the session. The approval names the
- * commit the reader saw, so a request that moved since is refused by the
- * server instead of pushing something else. The buttons sit at the row's
- * end; anything they have to say goes under the row's text.
- */
-function useDecision(request: PushRequestView, sessionId: string) {
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  return useMutation<PushRequest, ApiError, "approve" | "reject">({
-    mutationFn: (action) =>
-      unwrap(
-        client.POST(
-          action === "approve"
-            ? "/v1/sessions/{id}/push-requests/{push_request_id}/approve"
-            : "/v1/sessions/{id}/push-requests/{push_request_id}/reject",
-          {
-            params: {
-              path: { id: sessionId, push_request_id: request.id },
-              header: { "Idempotency-Key": crypto.randomUUID() },
-            },
-            body: { git_commit: request.git_commit },
-          },
-        ),
-      ),
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeysOf(client).sessionGithubWork(sessionId),
-      }),
-  });
-}
-
 function RequestRow({
   request,
   names,
-  sessionId,
 }: {
-  readonly request: PushRequestView;
+  readonly request: PushRequest;
   readonly names: Names;
-  readonly sessionId: string;
 }) {
   const { t } = useI18n();
-  const decide = useDecision(request, sessionId);
-  const waiting = request.state === "requested";
-  // Like Slack's reject-only card: a push that cannot be approved can still be rejected.
-  const unapprovable =
-    request.approvability?.approvable === false
-      ? request.approvability.reason
-      : null;
-  const pending = decide.isPending;
-  const target = targetText(
-    request.repository_id,
-    names,
-    request.target_branch,
-  );
   const prError = prErrorKey(request.pr_error);
   return (
-    <RowListItem className="justify-end">
-      <RowLines className="basis-60">
+    <RowListItem>
+      <RowLines>
         <Text as="span" className="flex min-w-0 flex-wrap items-center gap-2">
           <Target
             repositoryId={request.repository_id}
@@ -356,43 +287,7 @@ function RequestRow({
             {t(prError)}
           </Text>
         )}
-        {waiting && unapprovable !== null ? (
-          <Text as="span" variant="meta">
-            {t(unapprovable.key)}
-          </Text>
-        ) : null}
-        {waiting && decide.error ? (
-          <Text as="span" variant="meta" role="alert">
-            {t(decisionErrorKey(decide.error.code))}
-          </Text>
-        ) : null}
       </RowLines>
-      {waiting ? (
-        <span className="flex shrink-0 gap-2">
-          {/* While sending, not `disabled`: Chrome takes focus off a
-              disabled button, and the keyboard would lose its place. */}
-          <RowAction
-            variant="default"
-            disabled={unapprovable !== null}
-            aria-disabled={pending || undefined}
-            aria-label={t("session.github.approveName", { target })}
-            onClick={() => {
-              if (!pending) decide.mutate("approve");
-            }}
-          >
-            {t("session.github.approve")}
-          </RowAction>
-          <RowAction
-            aria-disabled={pending || undefined}
-            aria-label={t("session.github.rejectName", { target })}
-            onClick={() => {
-              if (!pending) decide.mutate("reject");
-            }}
-          >
-            {t("session.github.reject")}
-          </RowAction>
-        </span>
-      ) : null}
     </RowListItem>
   );
 }
@@ -469,12 +364,7 @@ export function SessionGitHubWork({
     >
       <RowList variant="joined">
         {groupsOf(rows).map(([key, group]) => (
-          <BranchGroup
-            key={key}
-            rows={group}
-            names={names}
-            sessionId={session.id}
-          />
+          <BranchGroup key={key} rows={group} names={names} />
         ))}
       </RowList>
     </Section>

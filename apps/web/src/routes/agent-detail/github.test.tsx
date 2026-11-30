@@ -18,7 +18,6 @@ type Settings = NonNullable<Tab["github"]>;
 
 const SETTINGS: Settings = {
   repositories: ["werft-sandbox"],
-  push_approval: true,
   features: {
     workflows: false,
     actions: true,
@@ -44,7 +43,7 @@ const TAB: Tab = {
     },
   ],
   start_repository_id: null,
-  push_attached: "ask",
+  push_attached: "deny",
   legacy_defaults: null,
   options: {
     repository_ceiling_unset: false,
@@ -142,6 +141,8 @@ function routesFor(
   };
 }
 
+// Off in SETTINGS: a click on it is the simplest change to the settings.
+const WORKFLOWS = "workflow 파일 수정과 CI 결과 보기";
 const switchNamed = (name: string) =>
   screen.getByRole("switch", { name }) as HTMLButtonElement;
 const repoSwitch = (repo: string) => switchNamed(`acme/${repo} 사용`);
@@ -631,7 +632,7 @@ describe("에이전트 GitHub 탭", () => {
       ["에이전트가 쓰는 저장소", "github-repositories"],
       ["에이전트가 쓸 수 있는 기능", "github-features"],
       ["Pull request", "github-pull-request"],
-      ["push 승인", "github-push"],
+      ["push 규칙", "github-push"],
       ["최근 기록", "github-activity"],
       ["위험 구역", "github-danger"],
     ] as const;
@@ -812,7 +813,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
     expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
 
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await screen.findByText("저장하지 않은 변경 1건");
     await addWorkflow(user, "deploy.yml", "main");
     await screen.findByText("저장하지 않은 변경 2건");
@@ -831,9 +832,7 @@ describe("에이전트 GitHub 탭", () => {
       expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
     );
     expect(screen.queryByText("deploy.yml")).toBeNull();
-    expect(switchNamed("push 전 사람 승인").getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("false");
   });
 
   test("저장하지 않은 변경이 있는 동안 저장 상자는 탭 끝에서 화면 아래에 붙고, 이름과 키보드로 닿는다", async () => {
@@ -851,17 +850,17 @@ describe("에이전트 GitHub 탭", () => {
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     // Each section says how it saves: the push section in the bar, the
-    // repository switches at once, with the push approval on the first one.
+    // repository switches at once, with the other settings on the first one.
     expect(
       screen.getByText(/화면 아래에 붙는 저장 막대에서 함께 저장/),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /처음 켜면 아래 push 승인도 지금 적용 중인 값으로 함께 저장됩니다/,
+        /처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다/,
       ),
     ).toBeTruthy();
 
-    const push = switchNamed("push 전 사람 승인");
+    const push = switchNamed(WORKFLOWS);
     await user.click(push);
     const region = await screen.findByRole("region", {
       name: "저장하지 않은 변경 1건",
@@ -888,7 +887,9 @@ describe("에이전트 GitHub 탭", () => {
     expect(document.activeElement === save).toBe(true);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ settings: { push_approval: false } });
+    expect(sent[0]).toMatchObject({
+      settings: { features: { workflows: true, checks: true } },
+    });
   });
 
   test("저장 막대가 있는 동안만 문서가 막대 높이만큼 아래 scroll 여백을 두어, 초점이 막대 뒤로 숨지 않는다", async () => {
@@ -899,7 +900,7 @@ describe("에이전트 GitHub 탭", () => {
     const root = document.documentElement;
     expect(root.style.scrollPaddingBottom).toBe("");
 
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await screen.findByRole("region", { name: "저장하지 않은 변경 1건" });
     expect(root.style.scrollPaddingBottom).toMatch(/^\d+px$/);
 
@@ -915,7 +916,7 @@ describe("에이전트 GitHub 탭", () => {
     renderAt(DETAIL, routesFor(server, TAB));
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    const push = switchNamed("push 전 사람 승인");
+    const push = switchNamed(WORKFLOWS);
     // happy-dom lays nothing out: put the switch 30px into where the bar
     // starts, as at the foot of a phone screen.
     const rect = (top: number, bottom: number) =>
@@ -956,7 +957,7 @@ describe("에이전트 GitHub 탭", () => {
     renderAt(DETAIL, routesFor(server, TAB));
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    const push = switchNamed("push 전 사람 승인");
+    const push = switchNamed(WORKFLOWS);
     const outside = document.createElement("button");
     document.body.append(outside);
     const rect = (top: number, bottom: number) =>
@@ -1008,48 +1009,19 @@ describe("에이전트 GitHub 탭", () => {
     }
   });
 
-  test("설정이 없는 에이전트는 저장 전에도 머리글과 스위치가 같이 push 승인 꺼짐이다", async () => {
-    const { server, release } = await activeAgent();
-    release.policy_pins = {};
-    renderAt(
-      DETAIL,
-      routesFor(server, {
-        ...TAB,
-        github: null,
-        legacy_defaults: { ...SETTINGS, push_approval: false },
-      }),
-    );
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    expect(switchNamed("push 전 사람 승인").getAttribute("aria-checked")).toBe(
-      "false",
-    );
-    // The GitHub header's summary line.
-    expect(screen.getByText(/push 전 승인 꺼짐/)).toBeTruthy();
-    expect(screen.queryByText(/push 전 승인 켜짐/)).toBeNull();
-  });
-
-  test("릴리스 핀이 push 승인을 켰으면 머리글과 스위치가 같이 켜짐이다", async () => {
+  test("머리글 요약과 push 구역에 push 전 사람 승인은 없다", async () => {
     const { server } = await activeAgent();
-    renderAt(
-      DETAIL,
-      routesFor(server, {
-        ...TAB,
-        github: { ...SETTINGS, push_approval: true },
-        settings_revision: null,
-        legacy_defaults: null,
-      }),
-    );
+    renderAt(DETAIL, routesFor(server, TAB));
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    expect(switchNamed("push 전 사람 승인").getAttribute("aria-checked")).toBe(
-      "true",
-    );
-    expect(screen.getByText(/push 전 승인 켜짐/)).toBeTruthy();
-    expect(screen.queryByText(/push 전 승인 꺼짐/)).toBeNull();
+    expect(screen.queryByText(/push 전 승인/)).toBeNull();
+    expect(
+      screen.queryByRole("switch", { name: "push 전 사람 승인" }),
+    ).toBeNull();
   });
 
   test("설정이 없으면 바꾼 것이 없어도 기본값을 PUT으로 저장하고 새 릴리스는 만들지 않는다", async () => {
     const { server } = await activeAgent({ github: null });
-    const defaults = { ...SETTINGS, push_approval: false };
+    const defaults = SETTINGS;
     const sent: unknown[] = [];
     let row = false;
     const tab = {
@@ -1120,7 +1092,7 @@ describe("에이전트 GitHub 탭", () => {
           ...TAB,
           github: null,
           settings_revision: null,
-          legacy_defaults: { ...SETTINGS, push_approval: false },
+          legacy_defaults: SETTINGS,
         },
         {
           [`PUT ${PATH}/github/settings`]: () => {
@@ -1138,12 +1110,12 @@ describe("에이전트 GitHub 탭", () => {
       });
 
     // Undone by hand still leaves the first save.
-    await user.click(switchNamed("push 전 사람 승인"));
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
+    await user.click(switchNamed(WORKFLOWS));
     expect(region() !== null).toBe(true);
     expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
 
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     const revert = await screen.findByRole("button", { name: "되돌리기" });
     revert.focus();
     await user.keyboard("{Enter}");
@@ -1151,9 +1123,7 @@ describe("에이전트 GitHub 탭", () => {
       expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull(),
     );
     expect(document.activeElement === region()).toBe(true);
-    expect(switchNamed("push 전 사람 승인").getAttribute("aria-checked")).toBe(
-      "false",
-    );
+    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("false");
 
     // A conflict on a save without a draft keeps the first save on offer.
     await user.click(screen.getByRole("button", { name: "저장" }));
@@ -1175,7 +1145,7 @@ describe("에이전트 GitHub 탭", () => {
         ...TAB,
         enabled: false,
         github: null,
-        legacy_defaults: { ...SETTINGS, push_approval: false },
+        legacy_defaults: SETTINGS,
       }),
     );
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
@@ -1226,7 +1196,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await user.click(await screen.findByRole("button", { name: "저장" }));
 
     await screen.findByText(
@@ -1235,10 +1205,12 @@ describe("에이전트 GitHub 탭", () => {
     expect(sent).toEqual([
       {
         expected_revision: 3,
-        settings: { ...SETTINGS, push_approval: false },
+        settings: {
+          ...SETTINGS,
+          features: { ...SETTINGS.features, workflows: true, checks: true },
+        },
         start_repository_id: null,
-        // A row from before the column reads `ask`; saving keeps it.
-        push_attached: "ask",
+        push_attached: "deny",
       },
     ]);
     expect(
@@ -1268,12 +1240,16 @@ describe("에이전트 GitHub 탭", () => {
     const select = screen.getByLabelText(
       "첨부 저장소 push",
     ) as HTMLSelectElement;
-    // The row holds `ask` (a row from before the column reads as it).
-    expect(select.value).toBe("ask");
+    expect(select.value).toBe("deny");
+    // No person approves a push, so there is no option asking one.
+    expect(Array.from(select.options, (option) => option.value)).toEqual([
+      "allow",
+      "deny",
+    ]);
 
-    await user.selectOptions(select, "deny");
+    await user.selectOptions(select, "allow");
     await screen.findByText(/저장하지 않은 변경 1건/);
-    await user.selectOptions(select, "ask");
+    await user.selectOptions(select, "deny");
     await waitFor(() =>
       expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
     );
@@ -1302,6 +1278,38 @@ describe("에이전트 GitHub 탭", () => {
     );
   });
 
+  test("이전 서버가 첨부 저장소 push를 ask로 주면 허용하지 않음으로 읽고, 저장하면 deny를 보낸다", async () => {
+    const { server } = await activeAgent();
+    const sent: unknown[] = [];
+    // Production only warns on an answer outside the contract.
+    renderAt(
+      DETAIL,
+      routesFor(
+        server,
+        { ...TAB, push_attached: "ask" as never },
+        {
+          [`PUT ${PATH}/github/settings`]: async (request) => {
+            sent.push(await request.json());
+            return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
+          },
+        },
+      ),
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
+    const select = screen.getByLabelText(
+      "첨부 저장소 push",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("deny");
+    expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
+    await user.click(switchNamed(WORKFLOWS));
+    await user.click(await screen.findByRole("button", { name: "저장" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ push_attached: "deny" });
+  });
+
   test("시작 저장소 칸은 없고, 저장은 서버가 가진 시작 저장소를 그대로 보낸다", async () => {
     const { server } = await activeAgent();
     const sent: { start_repository_id: string | null }[] = [];
@@ -1324,7 +1332,7 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
     expect(screen.queryByRole("heading", { name: "시작 저장소" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "시작 저장소" })).toBeNull();
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await user.click(await screen.findByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.start_repository_id).toBe("werft-sandbox");
@@ -1767,7 +1775,10 @@ describe("에이전트 GitHub 탭", () => {
     );
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.selectOptions(screen.getByLabelText("첨부 저장소 push"), "deny");
+    await user.selectOptions(
+      screen.getByLabelText("첨부 저장소 push"),
+      "allow",
+    );
     await screen.findByText(/저장하지 않은 변경 1건/);
     await user.click(repoSwitch("docs-site"));
     await waitFor(() =>
@@ -1844,7 +1855,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     const save = (await screen.findByRole("button", {
       name: "저장",
     })) as HTMLButtonElement;
@@ -1866,7 +1877,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await screen.findByText("저장하지 않은 변경 1건");
     live = {
       ...TAB,
@@ -1875,7 +1886,7 @@ describe("에이전트 GitHub 탭", () => {
     };
     await services.queryClient.invalidateQueries();
     await screen.findByText(/다른 곳에서 GitHub 설정이 바뀌어/);
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await waitFor(() =>
       expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
     );
@@ -1887,7 +1898,6 @@ describe("에이전트 GitHub 탭", () => {
     const sent: unknown[] = [];
     const empty: Settings = {
       repositories: [],
-      push_approval: false,
       features: {
         workflows: false,
         actions: false,
@@ -1926,9 +1936,7 @@ describe("에이전트 GitHub 탭", () => {
       expect(repoSwitch(id).disabled).toBe(false);
     }
 
-    expect(switchNamed("push 전 사람 승인").getAttribute("aria-checked")).toBe(
-      "false",
-    );
+    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("false");
     // The first save is on offer before any change, even with no repository.
     await screen.findByText("GitHub 설정을 아직 저장하지 않았습니다");
     const save = screen.getByRole("button", {
@@ -1968,7 +1976,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await user.click(await screen.findByRole("button", { name: "저장" }));
     await screen.findByText(/다른 곳에서 GitHub 설정이 먼저 바뀌어/);
     // The draft stays until it is discarded.
@@ -1994,12 +2002,15 @@ describe("에이전트 GitHub 탭", () => {
     );
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     // Someone else saves while the draft is open.
     live = {
       ...TAB,
       settings_revision: 4,
-      github: { ...SETTINGS, push_approval: false },
+      github: {
+        ...SETTINGS,
+        features: { ...SETTINGS.features, workflows: true, checks: true },
+      },
     };
     await services.queryClient.invalidateQueries();
     await screen.findByText(/다른 곳에서 GitHub 설정이 바뀌어/);
@@ -2014,9 +2025,7 @@ describe("에이전트 GitHub 탭", () => {
     await waitFor(() =>
       expect(screen.queryByText(/다른 곳에서 GitHub 설정이 바뀌어/)).toBeNull(),
     );
-    expect(switchNamed("push 전 사람 승인").getAttribute("aria-checked")).toBe(
-      "false",
-    );
+    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("true");
   });
 
   test("손으로 되돌린 변경은 초안을 남기지 않아, 다른 곳에서 저장한 뒤의 새 변경이 새 revision으로 저장된다", async () => {
@@ -2037,8 +2046,8 @@ describe("에이전트 GitHub 탭", () => {
     );
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed("push 전 사람 승인"));
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
+    await user.click(switchNamed(WORKFLOWS));
     expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
 
     live = { ...TAB, settings_revision: 4 };
@@ -2047,7 +2056,7 @@ describe("에이전트 GitHub 탭", () => {
       expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
     );
 
-    await user.click(switchNamed("push 전 사람 승인"));
+    await user.click(switchNamed(WORKFLOWS));
     await user.click(await screen.findByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.expected_revision).toBe(4);
@@ -2104,7 +2113,7 @@ describe("에이전트 GitHub 탭", () => {
 
     test("초안을 만든 뒤 스위치를 켜도 저장이 막히지 않고 켠 저장소를 싣는다", async () => {
       const { user, sent } = await setup(4);
-      await user.click(switchNamed("push 전 사람 승인"));
+      await user.click(switchNamed(WORKFLOWS));
       await user.click(repoSwitch("docs-site"));
       await waitFor(() =>
         expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe(
@@ -2132,7 +2141,7 @@ describe("에이전트 GitHub 탭", () => {
       });
       const { user, sent } = await setup(4, held);
       await user.click(repoSwitch("docs-site"));
-      await user.click(switchNamed("push 전 사람 승인"));
+      await user.click(switchNamed(WORKFLOWS));
       release();
       const save = (await screen.findByRole("button", {
         name: "저장",
@@ -2147,7 +2156,7 @@ describe("에이전트 GitHub 탭", () => {
 
     test("이미 그 상태라 바뀐 게 없는 스위치(receipt 없음)는, 다른 곳 저장이 만든 +1을 옮기지 않는다", async () => {
       const { user, sent } = await setup(4, undefined, null);
-      await user.click(switchNamed("push 전 사람 승인"));
+      await user.click(switchNamed(WORKFLOWS));
       await user.click(repoSwitch("docs-site"));
       await screen.findByText(STALE);
       const save = screen.getByRole("button", {
@@ -2193,7 +2202,7 @@ describe("에이전트 GitHub 탭", () => {
       await screen.findByRole("heading", {
         name: "에이전트가 쓸 수 있는 기능",
       });
-      await user.click(switchNamed("push 전 사람 승인"));
+      await user.click(switchNamed(WORKFLOWS));
       await user.click(repoSwitch("docs-site"));
       await new Promise((resolve) => setTimeout(resolve, 100));
       const next = withDocs(4);
@@ -2273,7 +2282,7 @@ describe("에이전트 GitHub 탭", () => {
       await screen.findByRole("heading", {
         name: "에이전트가 쓸 수 있는 기능",
       });
-      await user.click(switchNamed("push 전 사람 승인"));
+      await user.click(switchNamed(WORKFLOWS));
       await user.click(repoSwitch("docs-site"));
       await screen.findByRole("button", { name: "다시 시도" });
       await user.click(repoSwitch("werft-sandbox"));
@@ -2318,7 +2327,7 @@ describe("에이전트 GitHub 탭", () => {
       });
       const { user, sent } = await setup(5, held);
       await user.click(repoSwitch("docs-site"));
-      await user.click(switchNamed("push 전 사람 승인"));
+      await user.click(switchNamed(WORKFLOWS));
       release();
       await screen.findByText(STALE);
       const save = screen.getByRole("button", {
@@ -2489,7 +2498,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     expect(puts).toEqual([{ enabled: false }]);
     expect(repoSwitch("docs-site").disabled).toBe(true);
-    expect(switchNamed("push 전 사람 승인").disabled).toBe(true);
+    expect(switchNamed(WORKFLOWS).disabled).toBe(true);
     // Off, there is nothing dangerous left; turning on is in the header.
     expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "GitHub 켜기" }));
@@ -2697,7 +2706,7 @@ describe("GitHub 탭 계산", () => {
     expect(
       pendingCount(SETTINGS, { ...SETTINGS, repositories: ["docs-site"] }),
     ).toBe(0);
-    expect(pendingCount(SETTINGS, SETTINGS, "ask", "deny")).toBe(1);
+    expect(pendingCount(SETTINGS, SETTINGS, "allow", "deny")).toBe(1);
     // `merge` left out and `merge: false` are the same saved state.
     const off = { ...SETTINGS.features, merge: false };
     const on = { ...SETTINGS.features, merge: true };
