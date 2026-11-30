@@ -254,8 +254,8 @@ export function parseSettingsDocument(input: unknown): SettingsEntries {
       `The settings document is invalid: connections.${describeConfigError(connections.error)}`,
     );
   }
-  // Every write of a connection goes through here: the console's, an import
-  // by API or CLI, and the first install's seed.
+  // Every connection a document brings in goes through here: an import by API
+  // or CLI, and the first install's seed.
   for (const [id, entry] of Object.entries(connections.data)) {
     if (entry.kind === CODEX_PROVIDER_KIND) {
       throw new SettingsDocumentError(

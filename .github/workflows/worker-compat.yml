@@ -106,9 +106,7 @@ jobs:
       fail-fast: false
       matrix:
         old: ${{ fromJSON(needs.plan.outputs.olds) }}
-        # Codex is left out: no new openai_responses connection is accepted,
-        # so its stacks cannot be seeded.
-        engine: [claude_agent_sdk]
+        engine: [claude_agent_sdk, codex_app_server]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
