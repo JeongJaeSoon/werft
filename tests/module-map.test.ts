@@ -1324,6 +1324,21 @@ describe("module map", () => {
         'const { ofSession: held } = await import("../sessions/index.ts");',
         "await db.update(held.table).set({});",
       ].join("\n"),
+      // Each function's name taken apart is its own, the same name or not.
+      "packages/db/src/limits/space-two.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "function read() { const { ofSession: h } = kiel; return db.select({ id: h.id }).from(other); }",
+        "function count() { const { plain: h } = kiel; return h.n; }",
+      ].join("\n"),
+      // A handle passed on by a module that took it apart.
+      "packages/db/src/limits/passed.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "export const { ofSession: passedOn } = kiel;",
+      ].join("\n"),
+      "packages/db/src/limits/passed-use.ts": [
+        'import { passedOn } from "./passed.ts";',
+        "await db.delete(passedOn.table);",
+      ].join("\n"),
       // A name is the binding nearest its use: another function's binding
       // of the same name, taken from a handle or not, is not it.
       "packages/db/src/limits/picked-near.ts": [
@@ -1369,6 +1384,7 @@ describe("module map", () => {
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/loaded-picked.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
+        "packages/db/src/limits/passed-use.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
@@ -1383,6 +1399,7 @@ describe("module map", () => {
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
+        "packages/db/src/limits/passed-use.ts -> sessions",
         "packages/db/src/limits/picked-near.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> agents",
         "packages/db/src/limits/picked-over-const.ts -> sessions",
@@ -1391,6 +1408,7 @@ describe("module map", () => {
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/space-picked.ts -> sessions",
+        "packages/db/src/limits/space-two.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
         "packages/db/src/sessions/handles.ts -> agents",

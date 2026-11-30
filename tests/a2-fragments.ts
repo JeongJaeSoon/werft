@@ -625,11 +625,24 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
 }
 
 /**
- * What calls on a const's value, or on a name bound to it, add from
- * statements of their own (`if (hold) q.for("share")`): a drizzle builder's
- * methods change the builder in place, so a later lock or condition is in
- * its text.
+ * What the calls in its block on a const's value add, by its name or another
+ * bound to it (`const r = q`, `const r = q.where(…)`): a drizzle builder's
+ * methods change the builder in place and give it back, so a lock or a
+ * condition added after it is made (`if (hold) q.for("share")`) is in its
+ * text.
  */
+/** What a chain of calls and members starts from (`q` in `q.where(…).for(…)`). */
+function rootOf(node: ts.Node): ts.Node {
+  let root = ts.isExpression(node) ? unwrap(node) : node;
+  while (
+    ts.isCallExpression(root) ||
+    ts.isPropertyAccessExpression(root) ||
+    ts.isElementAccessExpression(root)
+  )
+    root = unwrap(root.expression);
+  return root;
+}
+
 function laterCalls(reading: Reading, value: ts.Expression): Value[] {
   const declaration = value.parent;
   if (
@@ -644,33 +657,25 @@ function laterCalls(reading: Reading, value: ts.Expression): Value[] {
     let at: ts.Node | undefined = declared(name, name.text);
     for (let steps = 0; at !== undefined && steps < 64; steps += 1) {
       if (at === value) return true;
-      const next: ts.Node = ts.isExpression(at) ? unwrap(at) : at;
+      const next = rootOf(at);
       at = ts.isIdentifier(next) ? declared(next, next.text) : undefined;
     }
     return false;
   };
   const found: Value[] = [];
-  const visit = (node: ts.Node, alone: boolean) => {
-    if (alone && ts.isCallExpression(node)) {
-      let root = unwrap(node.expression);
-      while (
-        ts.isCallExpression(root) ||
-        ts.isPropertyAccessExpression(root) ||
-        ts.isElementAccessExpression(root)
-      )
-        root = unwrap(root.expression);
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const root = rootOf(node);
       if (ts.isIdentifier(root) && holds(root)) {
         found.push(...valuesOf(reading, node));
         return;
       }
     }
-    ts.forEachChild(node, (child) =>
-      visit(child, alone || ts.isExpressionStatement(node)),
-    );
+    ts.forEachChild(node, visit);
   };
   reading.path.add(declaration);
   try {
-    visit(block, false);
+    visit(block);
   } finally {
     reading.path.delete(declaration);
   }

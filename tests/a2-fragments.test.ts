@@ -303,7 +303,7 @@ describe("A2 fragments", () => {
     ]);
   });
 
-  test("a builder changed by a statement of its own, by its name or another, is read", () => {
+  test("a builder changed after it is made, by its name or another, is read", () => {
     expect(
       fragmentProblems({
         "packages/db/src/surface/later.ts": fileOf(
@@ -313,6 +313,12 @@ describe("A2 fragments", () => {
           '  if (hold) q.for("share");',
           "  const r = q;",
           '  hold && r.where(sql`x`).for("update");',
+          "  return condition(sql`${exists(q)}`);",
+          "}",
+          "export function chained(hold: boolean) {",
+          "  const q = db.select({ id: sql`1` }).from(sql`links`);",
+          "  const r = q.where(sql`role = 'primary'`);",
+          '  if (hold) r.for("share");',
           "  return condition(sql`${exists(q)}`);",
           "}",
           "export function plain() {",
@@ -325,6 +331,7 @@ describe("A2 fragments", () => {
     ).toEqual([
       "packages/db/src/surface/later.ts:8: a query builder locks (.for)",
       "packages/db/src/surface/later.ts:10: a query builder locks (.for)",
+      "packages/db/src/surface/later.ts:16: a query builder locks (.for)",
     ]);
   });
 

@@ -133,6 +133,11 @@ type Exports = {
   handle?(name: string): string | undefined;
 };
 
+type Taken = {
+  table: () => string | undefined;
+  handle: () => string | undefined;
+};
+
 /** What one file's names stand for. */
 type Scope = {
   source: ts.SourceFile;
@@ -146,6 +151,9 @@ type Scope = {
   /** Names taken apart from an object (`const { a } = x`), by the name's
    * own node: x. */
   picked: Map<ts.Node, ts.Expression>;
+  /** Names taken apart from a module, by the name's own node: the table and
+   * the handle each is, looked up when used. */
+  taken: Map<ts.Node, Taken>;
   /** for-of variables and the list they walk. */
   loops: Map<string, ts.Expression>;
   /** Local names of drizzle's sql tag. */
@@ -280,12 +288,25 @@ function fileScopes(
           (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
         )
       ) {
-        for (const declaration of statement.declarationList.declarations)
-          if (
-            ts.isIdentifier(declaration.name) &&
-            declaration.name.text === name
-          )
-            return handleTables(scope, declaration.initializer);
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name)) {
+            if (declaration.name.text === name)
+              return handleTables(scope, declaration.initializer);
+            continue;
+          }
+          // One taken apart from a module or from a handle.
+          const element = declaration.name.elements.find(
+            (element) =>
+              ts.isBindingElement(element) &&
+              ts.isIdentifier(element.name) &&
+              element.name.text === name,
+          );
+          if (element && ts.isBindingElement(element))
+            return (
+              scope.taken.get(element.name)?.handle() ??
+              handleAt(scope, scope.picked.get(element.name))
+            );
+        }
       }
     }
     return starred;
@@ -377,11 +398,14 @@ function fileScopes(
       handles: new Map(),
       consts: new Map(),
       picked: new Map(),
+      taken: new Map(),
       loops: new Map(),
       sqlTags: new Set(["sql"]),
     };
     scopes.set(file, scope);
-    const bind = (name: ts.BindingName, from: Exports) => {
+    // A name taken apart in a function is that binding's alone; one at the
+    // top is also the file's, as an export reads it.
+    const bind = (name: ts.BindingName, from: Exports, top = true) => {
       if (ts.isIdentifier(name)) scope.spaces.set(name.text, from);
       else if (ts.isObjectBindingPattern(name))
         for (const element of name.elements) {
@@ -390,8 +414,14 @@ function fileScopes(
             ts.isIdentifier(element.name) &&
             (ts.isIdentifier(key) || ts.isStringLiteral(key))
           ) {
-            scope.bound.set(element.name.text, () => from.get(key.text));
-            scope.handles.set(element.name.text, () => from.handle?.(key.text));
+            const taken = {
+              table: () => from.get(key.text),
+              handle: () => from.handle?.(key.text),
+            };
+            scope.taken.set(element.name, taken);
+            if (!top) continue;
+            scope.bound.set(element.name.text, taken.table);
+            scope.handles.set(element.name.text, taken.handle);
           }
         }
     };
@@ -434,7 +464,8 @@ function fileScopes(
             : ts.isIdentifier(initializer)
               ? scope.spaces.get(initializer.text)
               : undefined;
-        if (from) bind(node.name, from);
+        if (from)
+          bind(node.name, from, ts.isSourceFile(node.parent.parent.parent));
         else if (ts.isIdentifier(node.name))
           scope.consts.set(node.name.text, node.initializer);
         else if (ts.isObjectBindingPattern(node.name))
@@ -447,7 +478,8 @@ function fileScopes(
         ts.isBindingElement(node) &&
         node.initializer &&
         ts.isIdentifier(node.name) &&
-        !scope.bound.has(node.name.text)
+        !scope.bound.has(node.name.text) &&
+        !scope.taken.has(node.name)
       )
         scope.consts.set(node.name.text, node.initializer);
       if (
@@ -530,6 +562,12 @@ const pickedAt = (scope: Scope, use: ts.Identifier) => {
   return binding && scope.picked.get(binding);
 };
 
+/** What a name taken apart from a module is, if its binding where used is one. */
+const takenAt = (scope: Scope, use: ts.Identifier) => {
+  const binding = bindingOf(use);
+  return binding && scope.taken.get(binding);
+};
+
 /** The table of the handle an expression names, if one: a local const too. */
 function handleAt(
   scope: Scope,
@@ -539,6 +577,8 @@ function handleAt(
   if (node === undefined || depth > 8) return undefined;
   if (node !== unwrap(node)) return handleAt(scope, unwrap(node), depth + 1);
   if (ts.isIdentifier(node)) {
+    const taken = takenAt(scope, node);
+    if (taken) return taken.handle();
     // A member taken apart from a handle is its table too; a name bound
     // nearest that way is no other name.
     const picked = handleAt(scope, pickedAt(scope, node), depth + 1);
@@ -598,6 +638,8 @@ function tableIn(
   )
     return tableIn(scope, node.expression, depth + 1);
   if (ts.isIdentifier(node)) {
+    const taken = takenAt(scope, node);
+    if (taken) return taken.table();
     // A member taken apart from a handle, bound nearest, comes first.
     const picked = handleAt(scope, pickedAt(scope, node));
     if (picked) return picked;
@@ -677,7 +719,10 @@ function tablesIn(
   if (depth > 8) return [];
   const inner = node && unwrap(node);
   const walked =
-    inner && ts.isIdentifier(inner) && !scope.bound.get(inner.text)?.()
+    inner &&
+    ts.isIdentifier(inner) &&
+    !scope.bound.get(inner.text)?.() &&
+    !takenAt(scope, inner)?.table()
       ? scope.loops.get(inner.text)
       : undefined;
   if (inner && ts.isConditionalExpression(inner))
@@ -1158,9 +1203,11 @@ function fileTableTouches(
     )
       readSql(node.text);
     if (ts.isIdentifier(node)) {
-      const table =
-        scope.bound.get(node.text)?.() ??
-        handleAt(scope, pickedAt(scope, node));
+      const taken = takenAt(scope, node);
+      const table = taken
+        ? taken.table()
+        : (scope.bound.get(node.text)?.() ??
+          handleAt(scope, pickedAt(scope, node)));
       const parent = node.parent;
       const named =
         ts.isImportSpecifier(parent) ||
