@@ -16,7 +16,7 @@ export const INSTALLATION_HOSTS_FIX: Record<
   string
 > = {
   database_function_refused:
-    "the database function that reads the database server's addresses is refused: its owner may not read server files, or the API's role may not run it. Grant pg_read_server_files to the role that ran the migrations, or have a DBA make a role that holds it the owner of public.installation_database_network_files(), and grant the API's role EXECUTE on it",
+    "the database function that reads the database server's addresses is refused: its owner may not read server files, or the API's role may not run it. Grant the role that ran the migrations (never the API's role) pg_read_server_files and EXECUTE on pg_catalog.pg_read_file, or have a DBA make a superuser the owner of public.installation_database_network_files(); an API that connects as another role needs EXECUTE on it",
   database_addresses_unreadable:
     "the database server's addresses could not be read: the function is not in the public schema, or the server answers for a whole address range; see the database reference",
   component_unresolved:
