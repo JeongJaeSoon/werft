@@ -19,6 +19,8 @@ export const errorsKo = {
   "error.INVITE_USED": "이미 쓰인 초대입니다.",
   "error.LAST_OWNER":
     "마지막 오너는 역할을 바꾸거나 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+  "error.LAST_AGENT_ADMIN":
+    "마지막 에이전트 관리자는 뺄 수 없습니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
   "error.SELF_PROTECTED":
     "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 오너나 어드민에게 요청하세요.",
   "error.MEMBER_DISABLED":
@@ -70,6 +72,8 @@ export const errorsEn: Record<keyof typeof errorsKo, string> = {
   "error.INVITE_USED": "This invite has already been used.",
   "error.LAST_OWNER":
     "The last owner cannot change their role or be disabled — make someone else an owner first.",
+  "error.LAST_AGENT_ADMIN":
+    "The agent's last admin can't be removed — add another person or team as an admin first.",
   "error.SELF_PROTECTED":
     "You cannot change your own role or access — ask another owner or admin.",
   "error.MEMBER_DISABLED":
@@ -125,6 +129,8 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
   "error.INVITE_USED": "この招待はすでに使用されています。",
   "error.LAST_OWNER":
     "最後のオーナーは、ロールの変更も無効化もできません。先にほかの人をオーナーにしてください。",
+  "error.LAST_AGENT_ADMIN":
+    "最後のエージェント管理者は外せません — 先に別の人かチームを管理者に追加してください。",
   "error.SELF_PROTECTED":
     "自分のロールやアクセスは自分で変更できません。ほかのオーナーかアドミンに依頼してください。",
   "error.MEMBER_DISABLED":

@@ -342,6 +342,36 @@ test("a team's budget limit: what is set, unchanged and a gone team", async () =
   });
 });
 
+test("the agent's last admin's removal is LAST_AGENT_ADMIN", async () => {
+  const service = createAgentAdminService({
+    authorization: createAuthorizationPolicy({ agents }),
+    store: {
+      async list() {
+        return { users: [], teams: [] };
+      },
+      async add() {
+        return { outcome: "not_found" };
+      },
+      async remove() {
+        return { outcome: "last_admin" };
+      },
+      async setManagingTeam() {
+        return { outcome: "not_found" };
+      },
+      async listAdministered() {
+        return [];
+      },
+    },
+  });
+  for (const kind of ["users", "teams"] as const) {
+    expect(
+      await refusal(
+        service.removeAgentAdmin(caller("owner"), AGENT, kind, TEAM),
+      ),
+    ).toMatchObject({ code: "LAST_AGENT_ADMIN" });
+  }
+});
+
 test("a disabled member's removal from a team is MEMBER_DISABLED", async () => {
   const { store } = recordingStore();
   const teams = createTeamService({
