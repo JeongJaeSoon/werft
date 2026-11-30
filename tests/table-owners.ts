@@ -935,13 +935,20 @@ function functionsAt(
   const binding = bindingOf(inner);
   if (binding && ts.isFunctionDeclaration(binding.parent))
     return [binding.parent];
-  // A member taken apart from an object of this file, by its key.
+  // A member taken apart from an object of this file, by its key, and the
+  // default it is given where the member may be missing.
   const from = binding && scope.picked.get(binding);
   if (from && binding && ts.isBindingElement(binding.parent)) {
-    const key = binding.parent.propertyName ?? binding.parent.name;
-    return ts.isIdentifier(key) || ts.isStringLiteral(key)
-      ? memberFunctions(scope, from, key.text, depth)
-      : [];
+    const element = binding.parent;
+    const key = element.propertyName ?? element.name;
+    return [
+      ...(ts.isIdentifier(key) || ts.isStringLiteral(key)
+        ? memberFunctions(scope, from, key.text, depth)
+        : []),
+      ...(element.initializer
+        ? functionsAt(scope, element.initializer, depth + 1)
+        : []),
+    ];
   }
   const value = constAt(scope, inner);
   return value ? functionsAt(scope, value, depth + 1) : [];
