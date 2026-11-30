@@ -39,8 +39,8 @@ export type SlackSessionLifecycle =
   | "closed";
 
 /**
- * A push intent or a pull request stage of the session. No source fills
- * it yet; the change that adds one decides what each state contributes.
+ * A push intent or a pull request stage of the session. The database fills
+ * these; slackSessionStatus does not read them yet.
  */
 export type SlackStatusActionStage = {
   kind: "push_intent" | "pull_request";
