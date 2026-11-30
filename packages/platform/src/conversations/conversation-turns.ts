@@ -797,10 +797,15 @@ export async function endMentionTurns(deps: {
     ended: { state: ConversationTurnState | null; refusal: unknown },
     at: Date,
   ): Promise<"retried" | "wait" | "told" | "none"> {
-    // Never queued, decided, voided by a delete, or stopped by an admin:
-    // nothing is said (an unasked judgment's failure, M1, never comes here).
+    // Never queued, decided, voided by a delete, stopped by an admin, or
+    // cancelled as the rollout left on: nothing is said (an unasked
+    // judgment's failure, M1, never comes here).
     if (outcome === undefined || ended.state !== "no_decision") return "none";
-    if ("reason" in outcome && outcome.reason === "emergency_stopped") {
+    if (
+      "reason" in outcome &&
+      (outcome.reason === "emergency_stopped" ||
+        outcome.reason === "rollout_lowered")
+    ) {
       return "none";
     }
     const attempt = await deps.retries.attemptOf(turnId);

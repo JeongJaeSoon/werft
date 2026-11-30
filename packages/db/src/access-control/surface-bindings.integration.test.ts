@@ -32,6 +32,7 @@ import {
   registerSlackInstallation,
   verifySlackInstallation,
 } from "../surface/slack-installations.ts";
+import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -920,6 +921,7 @@ integration("surface bindings on PostgreSQL", () => {
 
     test("an admin removed after the policy decided is refused when the transaction reads the admins", async () => {
       const { owner, agentId, installationId, binding } = await waiting();
+      await emptyAdminTeam(db, owner.ownerId, agentId);
       await db
         .delete(schema.agentAdmins)
         .where(eq(schema.agentAdmins.agentId, agentId));

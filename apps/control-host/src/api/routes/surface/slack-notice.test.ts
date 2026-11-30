@@ -116,7 +116,7 @@ describe("Slack notice routes", () => {
   }
 
   for (const [code, details, status] of [
-    ["BAD_REQUEST", { reason_code: "rollout_on_unavailable" }, 400],
+    ["BAD_REQUEST", { reason_code: "rollout_on_requires_shadow" }, 400],
   ] as const) {
     test(`POST rollout answers ${status} ${code} ${JSON.stringify(details)}`, async () => {
       const response = await request(

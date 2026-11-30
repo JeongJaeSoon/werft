@@ -92,6 +92,11 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
       agents: ["approved_by.agent_id"],
       releases: ["approved_by.agent_release_id"],
     },
+    // A skill moved to another directory of its repository: the agents it
+    // was taken from.
+    set_skill_repository_switch: {
+      agents: ["detached.required", "detached.optional"],
+    },
     // An extension on one agent (the bundle's own receipts carry no agent).
     attach_extension: { target: "agent" },
     detach_extension: { target: "agent" },

@@ -870,6 +870,85 @@ describe("스킬 스위치", () => {
     expect(within(await rowOf("docx")).queryByRole("link") === null).toBe(true);
   });
 
+  test("켜서 원본에서 사라진 경로의 스킬이 옮겨 오면, 지정을 잃은 에이전트 수와 다시 지정하라는 말이 보인다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${LIST}`]: () => json(200, { items: [repository()] }),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+          detached_agents: [
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a1",
+              mode: "required",
+            },
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a2",
+              mode: "optional",
+            },
+          ],
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("지정을 지운 켜기의 답이 다른 곳의 ref 변경을 읽은 뒤에 와도, 지정을 잃은 에이전트 수와 다시 지정하라는 말은 보인다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads++;
+        return json(200, detail([skill(1, "pdf")], { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              json(200, {
+                ...detail([on(1, "pdf")], { generation: GENERATION }),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+                detached_agents: [
+                  {
+                    agent_id: "00000000-0000-4000-8000-0000000000a1",
+                    mode: "required",
+                  },
+                ],
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = skillRepositoryGenerationSchema.parse(4);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    held.answer?.();
+    expect(
+      await screen.findByText(
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("켰는데 검사에 막히면 스위치는 켜진 채 실패와 이유가 보인다", async () => {
     let skills = [skill(5, "web-artifacts-builder")];
     renderAt(PAGE, {

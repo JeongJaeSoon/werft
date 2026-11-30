@@ -91,6 +91,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import { emptyAdminTeam } from "@werft-ai/db/testing/empty-admin-team";
 import {
   confirmExecutionGone,
   launchSession,
@@ -1680,6 +1681,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
 
   test("an agent no one has administered past the grace period says so in the thread", async () => {
     const fixture = await agentInSlack("main");
+    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
     await db
       .delete(schema.agentAdmins)
       .where(eq(schema.agentAdmins.agentId, fixture.agentId));
@@ -3268,6 +3270,8 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       before: "shadow",
       after: "off",
       bufferedDropped: 1,
+      cancelledTurns: 0,
+      reportModesKept: 0,
     });
     expect(await heldTs(fixture)).toEqual([]);
     await deliver(fixture, message("100.000200"));
@@ -9205,6 +9209,7 @@ describe.each(ENGINES)(
         .map(({ threadTs, notice }) => ({ threadTs, notice }))
         .sort((a, b) => Number(a.threadTs) - Number(b.threadTs));
     const ownerlessFor = async (fixture: Fixture, days: number) => {
+      await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
       await db
         .delete(schema.agentAdmins)
         .where(eq(schema.agentAdmins.agentId, fixture.agentId));
@@ -9841,6 +9846,72 @@ describe.each(ENGINES)(
         expect(slack.statuses).toEqual([]);
       });
     }
+
+    // docs/architecture/state-machines.md, 4. rollout 스위치: shadow → on → shadow
+    // by the switch, as an admin or the operator command changes it.
+    test("rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on", async () => {
+      const fixture = await agentInSlack("main", { rollout: "shadow" });
+      const { handle } = handler();
+      const place = {
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+      };
+      await deliver(fixture, mention("100.000100"));
+      await drain(handle);
+      const [work] = await sessionsOf(fixture);
+      expect(work).toBeDefined();
+      expect(
+        await schema.setConversationRollout(db, {
+          ...place,
+          rollout: "on",
+          by: "operator_cli",
+        }),
+      ).toMatchObject({ outcome: "changed", reportModesKept: 1 });
+      // The work's thread keeps the mode it began with.
+      expect((await links()).map((link) => link.reportMode)).toEqual([
+        "per_step",
+      ]);
+      await deliver(fixture, mention("100.000300"));
+      await drain(handle);
+      const [turn] = await mentionTurnsOf(fixture);
+      expect(turn).toMatchObject({ state: "running", threadTs: "100.000300" });
+      expect(
+        await queue().outcome(turn?.id as ConversationTurnId, new Date()),
+      ).toBe("pending");
+      expect(
+        await schema.setConversationRollout(db, {
+          ...place,
+          rollout: "shadow",
+          by: "operator_cli",
+        }),
+      ).toMatchObject({ outcome: "changed", cancelledTurns: 1 });
+      expect(
+        await queue().outcome(turn?.id as ConversationTurnId, new Date()),
+      ).toEqual({ outcome: "failed", reason: "rollout_lowered" });
+      expect((await mentionTurnsOf(fixture))[0]?.state).toBe("no_decision");
+      // No runtime takes it.
+      expect(
+        await queue().lease({
+          runtimeId: RUNTIME,
+          now: new Date(),
+          leaseMs: CONVERSATION_TURN_LEASE_MS,
+        }),
+      ).toBeNull();
+      // The next mention takes the current path: its own session.
+      await deliver(fixture, mention("100.000500"));
+      await drain(handle);
+      expect(await sessionsOf(fixture)).toHaveLength(2);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
+      // The work opened before takes its thread's reply as before.
+      await deliver(
+        fixture,
+        message("100.000600", { thread_ts: "100.000100", text: "and more" }),
+      );
+      await drain(handle);
+      expect((await turnsOf(work?.id)).map((row) => row.message).at(-1)).toBe(
+        "and more",
+      );
+    });
   },
 );
 
@@ -9982,6 +10053,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
 
   test("the requester still stops the work of an agent ownerless past its grace period", async () => {
     const { fixture, view, session, post } = await workingThread();
+    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
     await db
       .delete(schema.agentAdmins)
       .where(eq(schema.agentAdmins.agentId, fixture.agentId));

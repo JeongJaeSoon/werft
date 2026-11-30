@@ -27,4 +27,9 @@ export const ACCEPTED: readonly {
     why: "A claim holds more than 10 entries only for a session with more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers, and such a session is claimed only by a worker that announced `workspace_mcp_wide`, which a baseline worker cannot send. A restore config's servers are the same session's.",
     proof: "packages/db/src/workspace-mcp-egress.integration.test.ts",
   },
+  {
+    problem: 'error $.error.code: the receiver refuses "LAST_AGENT_ADMIN"',
+    why: "Only DELETE /v1/agents/{id}/admins/{kind}/{subject_id} answers it (409), a public /v1 route for a signed-in person; no worker route answers it and a worker never calls that one.",
+    proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
+  },
 ];

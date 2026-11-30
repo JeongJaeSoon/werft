@@ -28,6 +28,7 @@ import {
   revokeSlackInstallation,
   verifySlackInstallation,
 } from "../surface/slack-installations.ts";
+import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   createPostgresAgentIdentityStore,
@@ -526,6 +527,7 @@ integration("agent identities on PostgreSQL", () => {
 
     // The right is read again inside the transaction: a manager removed
     // after the policy's decision is refused.
+    await emptyAdminTeam(db, workspaceId, agentId);
     await db
       .delete(agentAdmins)
       .where(

@@ -2259,6 +2259,13 @@
     {
       "idx": 413,
       "version": "7",
+      "when": 1796068522389,
+      "tag": "0413_agent_admin_min_one",
+      "breakpoints": true
+    },
+    {
+      "idx": 413,
+      "version": "7",
       "when": 1796073345165,
       "tag": "0413_codex_purge_deletes",
       "breakpoints": true
