@@ -1496,7 +1496,8 @@ export async function decidedWithin(
     if (clock.ended() || left <= 0) return last;
     const again = await ask(left);
     if (again.kind === "undecided") {
-      last = again;
+      // An ask the hold cut says nothing new: the reason before it stands.
+      if (again.reasonCode !== undefined) last = again;
       continue;
     }
     const refused = again.kind === "refused" && again.status !== 503;
