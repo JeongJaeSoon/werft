@@ -23,6 +23,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 
@@ -110,7 +111,7 @@ integration("agent ownership on PostgreSQL", () => {
 
   async function agent(workspaceId: string, managingTeamId: string) {
     const id = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id,
       workspaceId,
       managingTeamId,

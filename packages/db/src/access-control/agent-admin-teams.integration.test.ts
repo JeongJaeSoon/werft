@@ -13,11 +13,11 @@ import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import {
   agentAdminTeams,
-  agents,
   memberships,
   receipts,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowOf } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
@@ -55,7 +55,7 @@ integration("teams as agent admins on PostgreSQL", () => {
 
   async function agent(workspaceId: string, createdBy: string) {
     const id = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

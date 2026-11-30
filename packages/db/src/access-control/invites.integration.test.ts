@@ -22,7 +22,6 @@ import * as schema from "../schema.ts";
 import {
   agentAdmins,
   agentAdminTeams,
-  agents,
   invites,
   loginMethods,
   memberships,
@@ -33,6 +32,7 @@ import {
   webSessions,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowFor, memberManageAllow } from "../testing/member-manage-allow.ts";
 import { liveSetupLinkHash } from "../testing/setup-link.ts";
@@ -683,7 +683,7 @@ integration("invite store on PostgreSQL", () => {
     status: "active" | "paused" | "archived" = "active",
   ) {
     const id = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

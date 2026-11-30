@@ -1,0 +1,74 @@
+// Test fixtures only. Every agent is made with an admin row, checked at
+// commit, so a fixture agent comes with one in the same transaction: by
+// default a team with no members, which gives no one authority.
+import { randomUUID } from "node:crypto";
+import type { Database } from "../queries.ts";
+import {
+  agentAdmins,
+  agentAdminTeams,
+  agents,
+  memberTeams,
+} from "../schema.ts";
+
+export type FixtureAdmin = { userId: string } | { teamId: string };
+
+/** Inserts the agent and its admin row in one transaction; returns its id. */
+export async function fixtureAgent(
+  db: Database,
+  values: typeof agents.$inferInsert,
+  admin?: FixtureAdmin,
+): Promise<string> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(agents)
+      .values(values)
+      .returning({ id: agents.id, workspaceId: agents.workspaceId });
+    if (!row) throw new Error("fixture agent not inserted");
+    if (admin && "userId" in admin) {
+      await tx.insert(agentAdmins).values({
+        workspaceId: row.workspaceId,
+        agentId: row.id,
+        userId: admin.userId,
+      });
+      return row.id;
+    }
+    let teamId = admin?.teamId;
+    if (!teamId) {
+      teamId = randomUUID();
+      await tx.insert(memberTeams).values({
+        id: teamId,
+        workspaceId: row.workspaceId,
+        name: `admins-${row.id}`,
+      });
+    }
+    await tx
+      .insert(agentAdminTeams)
+      .values({ workspaceId: row.workspaceId, agentId: row.id, teamId });
+    return row.id;
+  });
+}
+
+/**
+ * Turns one raw `INSERT INTO agents …` statement (optionally after a WITH list,
+ * without RETURNING) into a single statement that also gives each inserted
+ * agent a new team with no members as its admin, so it holds in autocommit.
+ */
+export function withAdminTeam(insert: string): string {
+  const text = insert.trim().replace(/;$/, "");
+  const at = text.search(/INSERT INTO agents\b/i);
+  if (at < 0) throw new Error("not an INSERT INTO agents statement");
+  const head = text
+    .slice(0, at)
+    .trim()
+    .replace(/^WITH\s+/i, "");
+  return `WITH ${head ? `${head},` : ""}
+    fixture_agent AS (${text.slice(at)} RETURNING id, workspace_id),
+    fixture_team AS (
+      INSERT INTO member_teams (id, workspace_id, name)
+      SELECT gen_random_uuid(), workspace_id, 'admins-' || id FROM fixture_agent
+      RETURNING id, workspace_id, name
+    )
+    INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id)
+    SELECT t.workspace_id, a.id, t.id
+    FROM fixture_agent a JOIN fixture_team t ON t.name = 'admins-' || a.id`;
+}

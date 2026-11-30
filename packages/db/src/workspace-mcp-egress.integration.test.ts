@@ -17,7 +17,6 @@ import { Pool } from "pg";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
-  agents,
   agentVersions,
   agentWorkspaceMcpServers,
   receipts,
@@ -33,6 +32,7 @@ import {
   createPostgresWorkspaceMcpEgressStore,
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
@@ -93,7 +93,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
       displayName: "admin",
     });
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

@@ -25,6 +25,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresSessionShareStore } from "./session-shares.ts";
 
@@ -83,7 +84,7 @@ integration("session share scopes on PostgreSQL", () => {
   async function agentKey(workspaceId: string) {
     const id = randomUUID();
     const agentId = randomUUID();
-    await db.insert(schema.agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

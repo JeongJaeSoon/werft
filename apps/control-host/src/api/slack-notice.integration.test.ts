@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as schema from "@werft-ai/db";
+import { withAdminTeam } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeamSql } from "@werft-ai/db/testing/fixture-team";
 import {
   createTempDatabase,
@@ -54,7 +55,9 @@ integration("slack-notice command on PostgreSQL", () => {
     );
     const team = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      ),
       [agentId, workspaceId, team, `agent-${agentId.slice(0, 8)}`],
     );
     const installationId = randomUUID();

@@ -28,6 +28,7 @@ import {
   lockedNotRunnable,
 } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
 import {
@@ -112,7 +113,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
 
   async function agentIn(ws: string, owner: Caller, keeper: Caller) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws,
       managingTeamId: await fixtureTeam(db, ws),

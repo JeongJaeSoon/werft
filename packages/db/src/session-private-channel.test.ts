@@ -11,7 +11,6 @@ import { createPostgresSessionShareStore } from "./access-control/session-shares
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
-  agents,
   channelContexts,
   conversations,
   memberships,
@@ -24,6 +23,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresSessionReader } from "./sessions/postgres-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { createPostgresUsageReader } from "./usage/usage-reader.ts";
 
@@ -72,7 +72,7 @@ describe("private_channel sessions on the reads", () => {
         role: "member",
       });
     }
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws,
       managingTeamId: await fixtureTeam(db, ws),
@@ -517,7 +517,7 @@ describe("private_channel sessions on the reads", () => {
   // this agent's revoked public one.
   test("another agent's live private binding holds the channel private", async () => {
     const otherAgent = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: otherAgent,
       workspaceId: ws,
       managingTeamId: await fixtureTeam(db, ws),
@@ -776,7 +776,7 @@ describe("privateChannels for the whole owner", () => {
     await db
       .insert(memberships)
       .values({ workspaceId: ws, userId: person, role: "member" });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws,
       managingTeamId: await fixtureTeam(db, ws),
@@ -861,7 +861,7 @@ describe("privateChannels for the whole owner", () => {
     await db
       .insert(workspaces)
       .values({ id: otherWs, slug: "ws-pco-other", name: "other" });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: otherAgent,
       workspaceId: otherWs,
       managingTeamId: await fixtureTeam(db, otherWs),
