@@ -67,13 +67,7 @@ export function createSlackNoticeService(deps: {
       rolloutOf(deps.db, place),
     ]);
     if (rollout === null) throw NOT_FOUND();
-    return {
-      notice: null,
-      state: "no_notice",
-      rollout,
-      can_approve: manages,
-      approvals: [],
-    };
+    return { rollout, can_approve: manages };
   }
 
   const NOT_FOUND = () => refused("NOT_FOUND", "Resource not found");

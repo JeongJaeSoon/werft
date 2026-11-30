@@ -22789,124 +22789,6 @@
       "GetSlackNoticeResponse": {
         "type": "object",
         "properties": {
-          "notice": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "version": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 2147483647
-                  },
-                  "requires_reapproval": {
-                    "type": "boolean"
-                  },
-                  "text": {
-                    "type": "object",
-                    "properties": {
-                      "ko": {
-                        "type": "object",
-                        "properties": {
-                          "body": {
-                            "minItems": 1,
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          },
-                          "policy_link": {
-                            "type": "object",
-                            "properties": {
-                              "label": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "href": {
-                                "type": "string",
-                                "format": "uri"
-                              }
-                            },
-                            "required": [
-                              "label",
-                              "href"
-                            ],
-                            "additionalProperties": false
-                          }
-                        },
-                        "required": [
-                          "body",
-                          "policy_link"
-                        ],
-                        "additionalProperties": false
-                      },
-                      "ja": {
-                        "type": "object",
-                        "properties": {
-                          "body": {
-                            "minItems": 1,
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          },
-                          "policy_link": {
-                            "type": "object",
-                            "properties": {
-                              "label": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "href": {
-                                "type": "string",
-                                "format": "uri"
-                              }
-                            },
-                            "required": [
-                              "label",
-                              "href"
-                            ],
-                            "additionalProperties": false
-                          }
-                        },
-                        "required": [
-                          "body",
-                          "policy_link"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "required": [
-                      "ko",
-                      "ja"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "version",
-                  "requires_reapproval",
-                  "text"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "no_notice",
-              "not_installed",
-              "not_approved",
-              "reapproval_required",
-              "approved"
-            ]
-          },
           "rollout": {
             "type": "string",
             "enum": [
@@ -22917,89 +22799,11 @@
           },
           "can_approve": {
             "type": "boolean"
-          },
-          "approvals": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "slack_team_id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64,
-                  "pattern": "^[A-Z0-9]+$"
-                },
-                "notice_version": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 2147483647
-                },
-                "counts": {
-                  "type": "boolean"
-                },
-                "approved_by": {
-                  "type": "object",
-                  "properties": {
-                    "user_id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "display_name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 64
-                    },
-                    "email": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "maxLength": 254,
-                          "format": "email",
-                          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "user_id",
-                    "display_name",
-                    "email"
-                  ],
-                  "additionalProperties": false
-                },
-                "approved_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                }
-              },
-              "required": [
-                "id",
-                "slack_team_id",
-                "notice_version",
-                "counts",
-                "approved_by",
-                "approved_at"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
-          "notice",
-          "state",
           "rollout",
-          "can_approve",
-          "approvals"
+          "can_approve"
         ],
         "additionalProperties": false
       },
@@ -108036,7 +107840,7 @@
           "Agents"
         ],
         "summary": "Read the agent's conversation switch",
-        "description": "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired: `notice` is always null, `state` always `no_notice` and `approvals` always empty; these fields are deprecated and will be removed. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired, and its `notice`, `state` and `approvals` fields are gone. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -108066,11 +107870,8 @@
             "content": {
               "application/json": {
                 "example": {
-                  "notice": null,
-                  "state": "no_notice",
                   "rollout": "off",
-                  "can_approve": true,
-                  "approvals": []
+                  "can_approve": true
                 },
                 "schema": {
                   "$ref": "#/components/schemas/GetSlackNoticeResponse"
@@ -108289,11 +108090,8 @@
             "content": {
               "application/json": {
                 "example": {
-                  "notice": null,
-                  "state": "no_notice",
                   "rollout": "shadow",
-                  "can_approve": true,
-                  "approvals": []
+                  "can_approve": true
                 },
                 "schema": {
                   "$ref": "#/components/schemas/GetSlackNoticeResponse"

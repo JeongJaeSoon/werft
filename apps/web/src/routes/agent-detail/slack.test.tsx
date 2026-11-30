@@ -121,11 +121,8 @@ function routes(app: typeof APP | null = null, installed = false) {
     [`GET ${PATH}/slack/app/settings`]: () => json(200, { mention_only: true }),
     [`GET ${PATH}/slack/notice`]: () =>
       json(200, {
-        notice: null,
-        state: "no_notice",
         rollout: "off",
         can_approve: true,
-        approvals: [],
       }),
     [`GET ${PATH}/slack/app/bots`]: () =>
       json(200, { items: [], truncated: false }),
@@ -706,11 +703,8 @@ describe("Slack management", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/notice`]: () =>
         json(200, {
-          notice: null,
-          state: "no_notice",
           rollout: "on",
           can_approve: true,
-          approvals: [],
         }),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
       [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
@@ -780,11 +774,8 @@ describe("Slack management", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/notice`]: () =>
         json(200, {
-          notice: null,
-          state: "no_notice",
           rollout: "shadow",
           can_approve: true,
-          approvals: [],
         }),
     });
     const list = await screen.findByRole("table", { name: "연결된 채널" });
@@ -834,11 +825,8 @@ describe("Slack management", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/notice`]: () =>
         json(200, {
-          notice: null,
-          state: "no_notice",
           rollout: "off",
           can_approve: true,
-          approvals: [],
         }),
     });
     await screen.findByRole("table", { name: "연결된 채널" });
@@ -850,11 +838,8 @@ describe("Slack management", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/notice`]: () =>
         json(200, {
-          notice: null,
-          state: "no_notice",
           rollout: "shadow",
           can_approve: true,
-          approvals: [],
         }),
     });
     await screen.findByRole("table", { name: "연결된 채널" });
@@ -882,11 +867,8 @@ describe("Slack management", () => {
 
   test("drops the listening hint when the owner raises the switch", async () => {
     let current = {
-      notice: null,
-      state: "no_notice",
       rollout: "off",
       can_approve: true,
-      approvals: [],
     };
     renderAt(DETAIL, {
       ...routes(APP, true),

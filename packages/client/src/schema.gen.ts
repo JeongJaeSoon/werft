@@ -4094,7 +4094,7 @@ export interface paths {
         };
         /**
          * Read the agent's conversation switch
-         * @description The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired: `notice` is always null, `state` always `no_notice` and `approvals` always empty; these fields are deprecated and will be removed. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.
+         * @description The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired, and its `notice`, `state` and `approvals` fields are gone. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -10378,48 +10378,9 @@ export interface components {
             mention_only: boolean;
         };
         GetSlackNoticeResponse: {
-            notice: {
-                version: number;
-                requires_reapproval: boolean;
-                text: {
-                    ko: {
-                        body: string[];
-                        policy_link: {
-                            label: string;
-                            /** Format: uri */
-                            href: string;
-                        };
-                    };
-                    ja: {
-                        body: string[];
-                        policy_link: {
-                            label: string;
-                            /** Format: uri */
-                            href: string;
-                        };
-                    };
-                };
-            } | null;
-            /** @enum {string} */
-            state: "no_notice" | "not_installed" | "not_approved" | "reapproval_required" | "approved";
             /** @enum {string} */
             rollout: "off" | "shadow" | "on";
             can_approve: boolean;
-            approvals: {
-                /** Format: uuid */
-                id: string;
-                slack_team_id: string;
-                notice_version: number;
-                counts: boolean;
-                approved_by: {
-                    /** Format: uuid */
-                    user_id: string;
-                    display_name: string;
-                    email: string | null;
-                };
-                /** Format: date-time */
-                approved_at: string;
-            }[];
         };
         SetConversationRolloutRequest: {
             /** @enum {string} */
@@ -44684,11 +44645,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "notice": null,
-                     *       "state": "no_notice",
                      *       "rollout": "off",
-                     *       "can_approve": true,
-                     *       "approvals": []
+                     *       "can_approve": true
                      *     }
                      */
                     "application/json": components["schemas"]["GetSlackNoticeResponse"];
@@ -44791,11 +44749,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "notice": null,
-                     *       "state": "no_notice",
                      *       "rollout": "shadow",
-                     *       "can_approve": true,
-                     *       "approvals": []
+                     *       "can_approve": true
                      *     }
                      */
                     "application/json": components["schemas"]["GetSlackNoticeResponse"];
