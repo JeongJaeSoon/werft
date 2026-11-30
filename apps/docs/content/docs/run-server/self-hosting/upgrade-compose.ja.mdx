@@ -167,7 +167,7 @@ SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
 docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
 ```
 
-**カタログサーバーを書いた下書き。** 残しておくと、コンソールでその下書きに続けてカードを保存するときや、接続だけを保存するときに 422 `UNSUPPORTED_CAPABILITY` で拒否される。コンソールの保存はサーバーをそのまま送るので、API で直す。PATCH できるのは workspace の owner・admin かそのエージェントの admin だけで、パスワードでログインできるアカウントが必要で、この手順はパスワードを一行で受け取る。下の手順は下書きのカードを読み、`capabilities.mcp` だけを `null` にして `activate: false` で保存する。使っている release は変わらない。起動時の整理と違い、そのサーバーの `tool_policy` の項目と credential の名前はカードに残る。二つ目の SQL を直前に実行して出た行にだけ使い、その間は他の人にそのエージェントを保存させない。今の下書きが `VERSION_ID` でなければ保存せずに止まる。bash、`curl` 7.76 以上、`jq` が必要である。`BASE` はコンソールを開くアドレスに置き換える。`http` はインストールしたホストの `localhost` にだけ使い、それ以外は `https` のアドレスを使う。`AGENT_ID` と `VERSION_ID` は二つ目の SQL の値である。パスワードは入力プロンプトで受け取り、セッション cookie は本人だけが読める一時ファイルに置いて終了時に消す。
+**カタログサーバーを書いた下書き。** 残しておくと、コンソールでその下書きに続けてカードを保存するときや、接続だけを保存するときに 422 `UNSUPPORTED_CAPABILITY` で拒否される。コンソールの保存はサーバーをそのまま送るので、API で直す。PATCH できるのは workspace の owner・admin かそのエージェントの admin だけで、パスワードでログインできるアカウントが必要で、この手順はパスワードを一行で受け取る。下の手順は下書きのカードを読み、`capabilities.mcp` だけを `null` にして `activate: false` で保存する。使っている release は変わらない。起動時の整理と違い、そのサーバーの `tool_policy` の項目と credential の名前はカードに残る。二つ目の SQL を直前に実行して出た行にだけ使い、その間は他の人にそのエージェントを保存させない。今の下書きが `VERSION_ID` でなければ保存せずに止まる。bash、`curl` 7.76 以上、`jq` が必要である。`BASE` はコンソールを開くアドレスに置き換える。`http` はインストールしたホストの `localhost` にだけ使い、それ以外は `https` のアドレスを使う。SSH トンネルでコンソールを開くインストールでは、インストールしたホストで実行し、`BASE` を `http://localhost:<api のホストポート>` にする。`AGENT_ID` と `VERSION_ID` は二つ目の SQL の値である。パスワードは入力プロンプトで受け取り、セッション cookie は本人だけが読める一時ファイルに置いて終了時に消す。
 
 ```bash
 (

@@ -152,7 +152,7 @@ SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
 docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
 ```
 
-**카탈로그 서버를 적은 초안.** 남겨 두면 콘솔에서 그 초안을 이어 카드를 저장하거나 연결만 저장할 때 422 `UNSUPPORTED_CAPABILITY`로 거절된다. 콘솔 저장은 그 서버를 그대로 보내므로 API로 고친다. PATCH는 workspace의 owner·admin이나 그 에이전트의 admin만 할 수 있고, 비밀번호로 로그인할 수 있는 계정이어야 하며, 이 블록은 비밀번호를 한 줄로 받는다. 아래는 초안 카드를 읽어 `capabilities.mcp`만 `null`로 바꿔 `activate: false`로 저장한다. 배포한 release는 바뀌지 않는다. 시작 정리와 달리 그 서버의 `tool_policy` 항목과 credential 이름은 카드에 남는다. 둘째 SQL을 방금 실행해 나온 줄에만 쓰고, 그동안 다른 사람이 그 에이전트를 저장하지 않게 한다. 지금 초안이 `VERSION_ID`가 아니면 저장하지 않고 멈춘다. bash, `curl` 7.76 이상, `jq`가 필요하다. `BASE`는 콘솔에 접속하는 주소로 바꾼다. `http`는 설치 호스트의 `localhost`에만 쓰고, 그 밖에는 `https` 주소를 쓴다. `AGENT_ID`와 `VERSION_ID`는 둘째 SQL의 값이다. 비밀번호는 입력 창으로 받고, 세션 cookie는 본인만 읽는 임시 파일에 두었다가 끝나면 지운다.
+**카탈로그 서버를 적은 초안.** 남겨 두면 콘솔에서 그 초안을 이어 카드를 저장하거나 연결만 저장할 때 422 `UNSUPPORTED_CAPABILITY`로 거절된다. 콘솔 저장은 그 서버를 그대로 보내므로 API로 고친다. PATCH는 workspace의 owner·admin이나 그 에이전트의 admin만 할 수 있고, 비밀번호로 로그인할 수 있는 계정이어야 하며, 이 블록은 비밀번호를 한 줄로 받는다. 아래는 초안 카드를 읽어 `capabilities.mcp`만 `null`로 바꿔 `activate: false`로 저장한다. 배포한 release는 바뀌지 않는다. 시작 정리와 달리 그 서버의 `tool_policy` 항목과 credential 이름은 카드에 남는다. 둘째 SQL을 방금 실행해 나온 줄에만 쓰고, 그동안 다른 사람이 그 에이전트를 저장하지 않게 한다. 지금 초안이 `VERSION_ID`가 아니면 저장하지 않고 멈춘다. bash, `curl` 7.76 이상, `jq`가 필요하다. `BASE`는 콘솔에 접속하는 주소로 바꾼다. `http`는 설치 호스트의 `localhost`에만 쓰고, 그 밖에는 `https` 주소를 쓴다. SSH 터널로 콘솔을 여는 설치는 설치 호스트에서 실행하고 `BASE`를 `http://localhost:<api의 호스트 포트>`로 쓴다. `AGENT_ID`와 `VERSION_ID`는 둘째 SQL의 값이다. 비밀번호는 입력 창으로 받고, 세션 cookie는 본인만 읽는 임시 파일에 두었다가 끝나면 지운다.
 
 ```bash
 (
