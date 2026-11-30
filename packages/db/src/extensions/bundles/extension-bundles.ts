@@ -1291,8 +1291,33 @@ export function createPostgresExtensionBundleStore(
           .limit(1)
           .for("update");
         if (!directory) return false;
-        // As planned still: a later review or version had its say otherwise,
-        // and a rejected version's step never comes back.
+        const open = noticeOf(directory.notice, directory.acknowledgedAt, null);
+        const held = open === null ? [] : noticeStepsOf(directory.notice, open);
+        // Every rejected version's step goes, whether the measure holds or
+        // not: also one a plan a later review made void left behind.
+        const rejected = await rejectedVersions(
+          tx,
+          input.workspaceId,
+          remeasure.name,
+        );
+        const kept = held.filter((step) => !rejected.has(step.version));
+        const write = (notice: unknown, reopen = false) =>
+          tx
+            .update(skillRepositorySkills)
+            .set({
+              notice,
+              ...(reopen ? { acknowledgedAt: null, acknowledgedBy: null } : {}),
+              updatedAt: DB_NOW,
+            })
+            .where(eq(skillRepositorySkills.id, directory.id));
+        // The open notice over the range it has, with `steps`; an
+        // acknowledged one stays as it was but for them.
+        const restepped = (steps: typeof held) =>
+          open === null
+            ? null
+            : open.acknowledgedAt === null
+              ? noticeEndingAt(open.from, steps, open.to, open.at)
+              : { ...(directory.notice as Record<string, unknown>), steps };
         const planned = await tx
           .select()
           .from(extensionBundles)
@@ -1306,14 +1331,6 @@ export function createPostgresExtensionBundleStore(
             ),
           );
         const nextRow = planned.find((row) => row.id === remeasure.next.id);
-        if (
-          planned.find((row) => row.id === remeasure.rejected.id)?.review !==
-            "rejected" ||
-          nextRow?.review !== "approved" ||
-          nextRow.archivedAt !== null
-        ) {
-          return false;
-        }
         const [before] = await tx
           .select()
           .from(extensionBundles)
@@ -1327,9 +1344,6 @@ export function createPostgresExtensionBundleStore(
           )
           .orderBy(desc(extensionBundles.version))
           .limit(1);
-        if ((before?.id ?? null) !== (remeasure.baseline?.id ?? null)) {
-          return false;
-        }
         const [current] = await tx
           .select()
           .from(extensionBundles)
@@ -1340,89 +1354,75 @@ export function createPostgresExtensionBundleStore(
             ),
           )
           .limit(1);
-        // A notice opened by this measure ends at the current version, which
-        // may be past the one measured.
-        const end = noticePoint(
-          current && (current.version ?? 0) >= remeasure.next.version
-            ? current
-            : nextRow,
-        );
-        const open = noticeOf(directory.notice, directory.acknowledgedAt, null);
+        // As planned still: a later review, version or archive had its say
+        // otherwise, or the current version went back below the one measured.
+        if (
+          planned.find((row) => row.id === remeasure.rejected.id)?.review !==
+            "rejected" ||
+          nextRow?.review !== "approved" ||
+          nextRow.archivedAt !== null ||
+          (before?.id ?? null) !== (remeasure.baseline?.id ?? null) ||
+          current === undefined ||
+          (current.version ?? 0) < remeasure.next.version
+        ) {
+          if (kept.length !== held.length) await write(restepped(kept));
+          return false;
+        }
+        // A notice this measure opens or opens again ends at the current
+        // version, which may be past the one measured.
+        const end = noticePoint(current);
+        const version = remeasure.next.version;
         if (open === null) {
           // Measured from further back, the version tells what no step did.
           if (input.findings.length === 0 || !before) return false;
-          await tx
-            .update(skillRepositorySkills)
-            .set({
-              notice: noticeEndingAt(
-                noticePoint(before),
-                [{ version: remeasure.next.version, findings: input.findings }],
-                end,
-                nextRow.registeredAt,
-              ),
-              acknowledgedAt: null,
-              acknowledgedBy: null,
-              updatedAt: DB_NOW,
-            })
-            .where(eq(skillRepositorySkills.id, directory.id));
+          await write(
+            noticeEndingAt(
+              noticePoint(before),
+              [{ version, findings: input.findings }],
+              end,
+              nextRow.registeredAt,
+            ),
+          );
           return true;
         }
-        const held = noticeStepsOf(directory.notice, open);
-        // Every rejected version's step goes, also one a plan a later review
-        // made void left behind.
-        const rejected = await rejectedVersions(
-          tx,
-          input.workspaceId,
-          remeasure.name,
-        );
-        const steps = held.filter((step) => !rejected.has(step.version));
-        // A rule the acknowledged notice did not tell, up to where it ended,
-        // opens it again: what the manager closed did not say it.
-        const told = new Set(
-          held
-            .filter(
-              (step) =>
-                step.version <= (open.to?.version ?? Number.POSITIVE_INFINITY),
-            )
-            .flatMap((step) => step.findings.map((finding) => finding.rule)),
-        );
-        const reopen =
-          open.acknowledgedAt !== null &&
-          input.findings.some((finding) => !told.has(finding.rule));
-        const version = remeasure.next.version;
         const findings = [
           ...(
-            steps.find((step) => step.version === version)?.findings ?? []
+            kept.find((step) => step.version === version)?.findings ?? []
           ).filter((finding) => !input.rules.includes(finding.rule)),
           ...input.findings,
         ];
         const next = [
-          ...steps.filter((step) => step.version !== version),
+          ...kept.filter((step) => step.version !== version),
           ...(findings.length > 0 ? [{ version, findings }] : []),
         ].sort((a, b) => a.version - b.version);
-        await tx
-          .update(skillRepositorySkills)
-          .set({
-            notice: reopen
-              ? noticeEndingAt(open.from, next, end, open.at)
-              : open.acknowledgedAt === null
-                ? noticeEndingAt(
-                    open.from,
-                    next,
-                    open.to?.versionId === remeasure.rejected.id
-                      ? noticePoint(nextRow)
-                      : open.to,
-                    open.at,
-                  )
-                : // What was acknowledged stays as it was.
-                  {
-                    ...(directory.notice as Record<string, unknown>),
-                    steps: next,
-                  },
-            ...(reopen ? { acknowledgedAt: null, acknowledgedBy: null } : {}),
-            updatedAt: DB_NOW,
-          })
-          .where(eq(skillRepositorySkills.id, directory.id));
+        // Measured from further back than the notice starts, it starts there.
+        const from =
+          before &&
+          input.findings.length > 0 &&
+          (before.version ?? 0) < open.from.version
+            ? noticePoint(before)
+            : open.from;
+        if (open.acknowledgedAt === null) {
+          await write(
+            noticeEndingAt(
+              from,
+              next,
+              open.to?.versionId === remeasure.rejected.id ? end : open.to,
+              open.at,
+            ),
+          );
+          return true;
+        }
+        // A rule the acknowledged notice did not tell opens it again: what
+        // the manager closed did not say it.
+        const told = new Set(open.findings.map((finding) => finding.rule));
+        const reopened = noticeEndingAt(from, next, end, open.at);
+        const shown = reopened === null ? null : noticeOf(reopened, null, null);
+        if (shown?.findings.some((finding) => !told.has(finding.rule))) {
+          await write(reopened, true);
+        } else {
+          await write(restepped(next));
+        }
         return true;
       });
     },
