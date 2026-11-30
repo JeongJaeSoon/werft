@@ -409,7 +409,7 @@ describe("a private channel waits for an owner or admin", () => {
     return { bindings: withJoin, seen, joined, welcomed, actions };
   }
 
-  test("approving asks binding.approve, passes only owner and admin as approvers, and joins the channel", async () => {
+  test("approving asks binding.approve and joins the channel", async () => {
     const t = approver({
       outcome: "resolved",
       receiptId: "receipt-2",
@@ -429,7 +429,6 @@ describe("a private channel waits for an owner or admin", () => {
       {
         bindingId: "binding-1",
         revision: 1,
-        approverRoles: ["owner", "admin"],
       },
     ]);
     expect(done.receipt_id).toBe("receipt-2");

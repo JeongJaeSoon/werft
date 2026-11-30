@@ -88,8 +88,8 @@ export const MEMORY_WRITE_POLICY_VALUES = ["deny", "allow_explicit"] as const;
 export const memoryWritePolicySchema = z.enum(MEMORY_WRITE_POLICY_VALUES);
 
 /**
- * `pending_approval`: a private channel nobody with `binding.approve` has
- * let the agent use yet. Input reads only `ready`, so it takes nothing.
+ * `pending_approval`: a private channel none of the agent's admins
+ * (`binding.approve`) has let the agent use yet. Input reads only `ready`, so it takes nothing.
  * `left`: a private channel the bot was removed from or left. Inactive: no
  * input is taken and nothing is sent there. The mode and ceiling are kept,
  * the approval is not; the bot coming back makes it `pending_approval`.

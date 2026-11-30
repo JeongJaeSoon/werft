@@ -1390,7 +1390,6 @@ describe("the stop's own line", () => {
       agentId: s.agentId,
       bindingId: s.bindingId,
       revision: stopped.binding.revision,
-      approverRoles: ["owner", "admin"],
     });
     expect(refused.outcome).not.toBe("not_found");
     const outbox = createPostgresSlackOutboxStore(db);
