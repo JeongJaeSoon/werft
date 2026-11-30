@@ -21,7 +21,8 @@ CREATE TEMP TABLE scale_ctx ON COMMIT DROP AS
 SELECT
   (SELECT id FROM sessions WHERE title NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS session_id,
   (SELECT id FROM scale_agent) AS agent_id,
-  (SELECT id FROM member_teams WHERE name NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS team_id,
+  (SELECT id FROM member_teams WHERE name NOT LIKE 'scale-%'
+     AND workspace_id = (SELECT workspace_id FROM scale_agent) ORDER BY created_at LIMIT 1) AS team_id,
   (SELECT id FROM api_keys WHERE kind = 'personal' AND coalesce(name, '') NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS key_id,
   (SELECT workspace_id FROM scale_agent) AS workspace_id,
   NOT EXISTS (SELECT 1 FROM users WHERE email LIKE 'scale-%') AS fresh;
@@ -66,6 +67,7 @@ WITH made AS (
     'id', gen_random_uuid(), 'slug', format('scale-agent-%s', g),
     'name', format('scale-%s %s', g, (ARRAY['reviewer','triage','deploy','writer','analyst'])[1 + g % 5]),
     'active_release_id', NULL, 'activation_revision', -1,
+    'draft_version_id', NULL, 'draft_connection_id', NULL, 'draft_failure', NULL,
     'created_at', now() - g * interval '1 minute', 'updated_at', now()))).*
   FROM agents a, scale_ctx c, generate_series(1, :agents) g
   WHERE c.fresh AND a.id = c.agent_id
