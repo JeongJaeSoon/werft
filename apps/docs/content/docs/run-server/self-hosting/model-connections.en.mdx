@@ -38,7 +38,12 @@ Choose repositories in the agent's **GitHub** tab, within the workspace's allowe
 
 Starting a session on a release of this connection before providing a key produces an error indicating no key is available for the model connection. The error points to the console path in step 1. To rotate the key, choose **Set API key** (**Set Bearer token** on a bearer-token connection) from the row's ⋯ menu on the same screen.
 
-To run OpenAI models on the Codex engine, choose the kind `openai_responses` on the same screen. The default address is `https://api.openai.com`, and an API key is the only way to authenticate. Sessions on this connection run on the Codex worker image. For the image and the proxy allowlist (`api.openai.com:443`), follow the [configuration reference](/run-server/self-hosting/reference/configuration).
+A connection for the Codex engine (kind `openai_responses`) can no longer be created. After an upgrade to this release, the API deletes the stored Codex rows when it starts and every ten minutes after: `openai_responses` connections and their keys, releases on the `codex_app_server` runtime, the sessions that ran on such a release or on the Codex engine with what hangs off them, and the activation records naming such a release. An agent whose active release ran on Codex is left with no active release (activation revision `-1`); publish and activate a release on another connection. The counts go to the api log as one `Stored Codex rows deleted` line.
+
+- Audit records (tool call audits, authorization decisions) stay until their retention window ends, and totals (budget spend, storage usage, daily tool call counts, usage by model) stay as they are, the Codex share included.
+- The provider usage and checkpoint totals go down by the Codex sessions' share. The two `/metrics` counters (`werft_provider_tokens_total`, `werft_provider_cost_usd_total`) may look like a reset.
+- Receipts are not deleted and stay for good. Reading a receipt that names a deleted session gives `404`.
+- Tool call records stay too.
 
 The connection the achievement judge Luna (OpenAI Decisions API) uses, of kind `openai_decisions`, is not listed on this screen. It is created, given a new key and disabled under **Set up decision model** on the [Achievement rules](/achievements) screen. The default address is `https://api.openai.com`, an API key is the only way to authenticate, and judging is always charged on its own ledger.
 
