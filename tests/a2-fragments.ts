@@ -611,7 +611,11 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
   }
   const local = declared(name, name.text);
   if (local === undefined) return [null];
-  if (ts.isBindingElement(local)) return takenApart(reading, local);
+  if (ts.isBindingElement(local))
+    return unique([
+      ...takenApart(reading, local),
+      ...laterCalls(reading, local),
+    ]);
   if (ts.isVariableDeclaration(local)) {
     // A loop's variable: an element of what it walks.
     const loop = local.parent.parent;
@@ -642,16 +646,29 @@ function rootOf(node: ts.Node): ts.Node {
  * : q`) or by a branch of it: drizzle's builder methods such as `where` and
  * `for` change the builder in place and give it back, so a lock or a
  * condition added after it is made (`if (hold) q.for("share")`) is in its
- * text. Every call on it is read.
+ * text. A name taken apart (`const { candidate } = queries()`) is followed the
+ * same way. Every call on it is read.
  */
-function laterCalls(reading: Reading, value: ts.Expression): Value[] {
-  const declaration = value.parent;
-  if (
-    !ts.isVariableDeclaration(declaration) ||
-    declaration.initializer !== value ||
-    reading.path.has(declaration)
+function laterCalls(
+  reading: Reading,
+  value: ts.Expression | ts.BindingElement,
+): Value[] {
+  if (ts.isBindingElement(value)) {
+    let top: ts.Node = value;
+    while (
+      ts.isBindingElement(top) ||
+      ts.isObjectBindingPattern(top) ||
+      ts.isArrayBindingPattern(top)
+    )
+      top = top.parent;
+    if (!ts.isVariableDeclaration(top)) return [];
+  } else if (
+    !ts.isVariableDeclaration(value.parent) ||
+    value.parent.initializer !== value
   )
     return [];
+  const declaration = ts.isBindingElement(value) ? value : value.parent;
+  if (reading.path.has(declaration)) return [];
   let block: ts.Node = declaration;
   while (!ts.isBlock(block) && !ts.isSourceFile(block)) block = block.parent;
   // Whether an expression can be the const's value: through names, chains
