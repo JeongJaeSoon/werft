@@ -2946,7 +2946,7 @@ export interface paths {
         put?: never;
         /**
          * Point the agent at a release (compare-and-swap)
-         * @description `expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again; a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). A release whose card names a credential not bound to the agent answers 409 CREDENTIAL_UNBOUND with the missing names in `details.missing` (`ActivationCredentialUnboundDetails`). Sessions already pinned keep their release.
+         * @description `expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again; a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). A release whose card names a credential not bound to the agent answers 409 CREDENTIAL_UNBOUND with the missing names in `details.missing` (`ActivationCredentialUnboundDetails`). A release on runtime `codex_app_server` (an `openai_responses` connection) answers 422 UNSUPPORTED_CAPABILITY with `details.reason_code` `runtime_unsupported`: a Codex release made before is not activated again, though its sessions still run. Sessions already pinned keep their release.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5332,7 +5332,7 @@ export interface paths {
         put?: never;
         /**
          * Read the models a connection's provider lists now
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Asks the provider behind the connection, with the connection's own key, which models it serves: `GET /v1/models` on the endpoint (Anthropic page by page with `anthropic-version`; OpenAI without the families an agent cannot talk to, such as embeddings, speech and images, counted in `skipped`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's `display_name`, which ones the connection already saves (`selected`), and the saved ones the provider no longer lists (`missing`). Writes nothing and no receipt: saving stays `POST /v1/installation/settings/connections/{id}/models`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's `EGRESS_CREDENTIAL_ALLOWLIST` or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and https unless on the private one: else 400 `credential_allowlist_unset`, `host_not_allowed` or `url_insecure`; an address the outbound policy refuses, one of the installation's own among them, is 400 `address_not_allowed`; for a connection that is not on the internal network, 503 `installation_hosts_pending` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 `provider_unauthorized`; any other non-2xx answer below 500, a redirect included, is 400 `provider_answered` (`details.provider_status`); a provider that sends the key back is 400 `credential_reflected`. Unreachable or 5xx is 503 `provider_unreachable`, an unreadable list 503 `provider_failed`, a credential this replica has not resolved yet 503 `credential_unresolved`. A disabled connection is 409 `disabled`, one without its value 409 `needs_value`, an `openai_decisions` one 409 `kind_unsupported`; an id the console does not hold is 404.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Asks the provider behind the connection, with the connection's own key, which models it serves: `GET /v1/models` on the endpoint (Anthropic page by page with `anthropic-version`; OpenAI without the families an agent cannot talk to, such as embeddings, speech and images, counted in `skipped`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's `display_name`, which ones the connection already saves (`selected`), and the saved ones the provider no longer lists (`missing`). Writes nothing and no receipt: saving stays `POST /v1/installation/settings/connections/{id}/models`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's `EGRESS_CREDENTIAL_ALLOWLIST` or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and https unless on the private one: else 400 `credential_allowlist_unset`, `host_not_allowed` or `url_insecure`; an address the outbound policy refuses, one of the installation's own among them, is 400 `address_not_allowed`; for a connection that is not on the internal network, 503 `installation_hosts_pending` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 `provider_unauthorized`; any other non-2xx answer below 500, a redirect included, is 400 `provider_answered` (`details.provider_status`); a provider that sends the key back is 400 `credential_reflected`. Unreachable or 5xx is 503 `provider_unreachable`, an unreadable list 503 `provider_failed`, a credential this replica has not resolved yet 503 `credential_unresolved`. A disabled connection is 409 `disabled`, one without its value 409 `needs_value`, an `openai_decisions` or stored `openai_responses` one 409 `kind_unsupported`; an id the console does not hold is 404.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -35790,6 +35790,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNSUPPORTED_CAPABILITY`: This installation or the session's runtime cannot serve the request. */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNSUPPORTED_CAPABILITY";
                         };
                     };
                 };

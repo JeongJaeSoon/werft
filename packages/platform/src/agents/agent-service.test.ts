@@ -605,6 +605,65 @@ describe("agent service", () => {
     ).toBe("conn-1");
   });
 
+  test("a Codex release stored before the refusal is not activated again", async () => {
+    const memory = memoryStore();
+    const codex = testConnection({
+      provider: {
+        kind: "openai_responses",
+        endpoint: "https://api.openai.invalid",
+        auth: {
+          kind: "api_key",
+          value: "catalog-provider-key",
+          ref: { stored: "connection:codex" },
+        },
+      },
+      models: ["claude-sonnet-5"],
+    });
+    const service = createAgentService({
+      authorization: createAuthorizationPolicy(),
+      store: memory.store,
+      catalog: {
+        ...catalogOf(),
+        connections: { ...catalogOf().connections, codex },
+      },
+      credentials: { unboundRefs: async () => [] },
+      runtimes: { ...TEST_RUNTIMES, codex_app_server: "0.167.0" },
+    });
+    const { release: made } = await service.createRelease(
+      owner,
+      AGENT,
+      release,
+    );
+    const stored: AgentRelease = {
+      ...made,
+      connection_id: "codex",
+      runtime_config_snapshot: {
+        ...made.runtime_config_snapshot,
+        runtime: { kind: "codex_app_server", version: "0.167.0" },
+      },
+    };
+    const storedId = deriveReleaseId(stored);
+    memory.releases.set(storedId, { ...stored, id: storedId });
+    expect(
+      await service
+        .activateAgent(owner, AGENT, {
+          release_id: storedId,
+          expected_revision: -1,
+        })
+        .catch((error: unknown) => error),
+    ).toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+      message: `Release ${storedId} runs on codex_app_server: activating it is no longer accepted`,
+      details: { reason_code: "runtime_unsupported" },
+    });
+    expect(memory.activations()).toBe(0);
+    await service.activateAgent(owner, AGENT, {
+      release_id: made.id,
+      expected_revision: -1,
+    });
+    expect(memory.activations()).toBe(1);
+  });
+
   test("a card on a model the connection does not offer makes no release", async () => {
     expect(
       await serviceOver(memoryStore().store, {

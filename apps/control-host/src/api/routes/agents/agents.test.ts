@@ -1237,6 +1237,31 @@ describe("POST /v1/agents/{id}/activate", () => {
     });
   });
 
+  test("a stored Codex release is 422 runtime_unsupported", async () => {
+    const codex = {
+      ...storedRelease(),
+      runtime_config_snapshot: {
+        model: "claude-sonnet-5",
+        runtime: { kind: "codex_app_server", version: "0.167.0" },
+      },
+    };
+    codex.id = deriveReleaseId(codex);
+    const response = await send(
+      app(store({ findRelease: async () => codex })),
+      "POST",
+      path,
+      { ...body, release_id: codex.id },
+    );
+    expect(response.status).toBe(422);
+    const { error } = (await response.json()) as {
+      error: { code: string; details: unknown };
+    };
+    expect(error).toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+      details: { reason_code: "runtime_unsupported" },
+    });
+  });
+
   test("another agent's or a missing release is not found", async () => {
     const elsewhere = {
       ...storedRelease(),

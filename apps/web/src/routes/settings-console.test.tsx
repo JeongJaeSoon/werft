@@ -409,6 +409,36 @@ describe("모델 연결", () => {
     }
   });
 
+  test("an enabled Codex connection's menu offers only disabling; an anthropic row keeps its key and models", async () => {
+    renderAt(CONNECTIONS_PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        json(200, {
+          items: [
+            connection("codex", {
+              kind: "openai_responses",
+              endpoint: "https://api.openai.com",
+            }),
+            connection("console-key"),
+          ],
+          credential_hosts: null,
+          endpoint_defaults: {},
+        }),
+    });
+    const user = await setupUser();
+    const table = await screen.findByRole("table", { name: "모델 연결" });
+    expect(menuLabels(await openMenu(user, table, "codex"))).toEqual([
+      "codex 사용 중지",
+    ]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(menuLabels(await openMenu(user, table, "console-key"))).toEqual([
+      "console-key의 API 키 설정",
+      "console-key의 모델 목록",
+      "console-key 사용 중지",
+    ]);
+  });
+
   test("an openai_decisions connection is not listed here: the achievement rules screen manages it", async () => {
     renderAt(CONNECTIONS_PAGE, {
       ...routes(),
@@ -1309,6 +1339,53 @@ describe("모델 연결", () => {
         ]);
       });
     }
+
+    test("a Codex connection refused as kind_unsupported says it can only stay disabled, not that someone else changed it", async () => {
+      const codexEnable = `${CONNECTIONS}/codex/enable`;
+      renderAt(CONNECTIONS_PAGE, {
+        ...routes(),
+        [`GET ${CONNECTIONS}`]: () =>
+          json(200, {
+            items: [
+              connection("codex", {
+                kind: "openai_responses",
+                endpoint: "https://api.openai.com",
+                state: "disabled",
+                disabled_at: AT,
+              }),
+            ],
+            credential_hosts: null,
+            endpoint_defaults: {},
+          }),
+        [`POST ${codexEnable}`]: () =>
+          json(409, {
+            error: {
+              code: "REVISION_CONFLICT",
+              message: "server words",
+              details: { reason_code: "kind_unsupported" },
+            },
+          }),
+      });
+      const user = await setupUser();
+      const table = await screen.findByRole("table", { name: "모델 연결" });
+      expect(menuLabels(await openMenu(user, table, "codex"))).toEqual([
+        "codex 다시 켜기",
+      ]);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await choose(user, table, "codex", "codex 다시 켜기");
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "다시 켜기",
+        }),
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(
+        "더 이상 받지 않는 종류의 연결입니다. 사용 중지된 상태로만 둘 수 있습니다.",
+      );
+      expect(alert.textContent).not.toContain("다른 곳에서 먼저 바꿨습니다");
+      expect(alert.textContent).not.toContain("server words");
+    });
 
     test("a server without the route (404) is a failure line, not a crash", async () => {
       renderAt(

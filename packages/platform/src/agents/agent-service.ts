@@ -57,6 +57,8 @@ import {
 import type { WorkspaceKeyStore } from "../access-control/ports/api-key-store.ts";
 import type { CredentialBindingStore } from "../access-control/ports/credential-binding-store.ts";
 import {
+  CODEX_PROVIDER_KIND,
+  CODEX_RUNTIME_KIND,
   connectionModels,
   connectionOf,
   modelMoves,
@@ -1463,6 +1465,23 @@ export function createAgentService(deps: {
         agentId,
       );
       if (release.agent_id !== agentId.toLowerCase()) throw NOT_FOUND();
+      const snapshotRuntime = release.runtime_config_snapshot.runtime as
+        | ReleaseRun["runtime"]
+        | undefined;
+      // A Codex release made before they were refused stays readable, and
+      // its sessions run, but it is not made active again.
+      if (
+        snapshotRuntime?.kind === CODEX_RUNTIME_KIND ||
+        connectionOf(catalog, release.connection_id)?.provider.kind ===
+          CODEX_PROVIDER_KIND
+      ) {
+        throw new SessionServiceError(
+          "UNSUPPORTED_CAPABILITY",
+          `Release ${release.id} runs on ${CODEX_RUNTIME_KIND}: activating it is no longer accepted`,
+          undefined,
+          { reason_code: "runtime_unsupported" },
+        );
+      }
       // A release can predate the reserved list; its card is judged now.
       const version = await store.findVersion(
         caller.ownerId,
@@ -1485,9 +1504,6 @@ export function createAgentService(deps: {
           details,
         );
       }
-      const snapshotRuntime = release.runtime_config_snapshot.runtime as
-        | ReleaseRun["runtime"]
-        | undefined;
       const extensions = snapshotRuntime
         ? await extensionRefusal(caller.ownerId, release.agent_id, {
             runtime: snapshotRuntime,

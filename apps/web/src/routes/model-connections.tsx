@@ -227,22 +227,26 @@ function ConnectionRow({
     disabled &&
     item.credential.source === "stored" &&
     item.credential.last4 === null;
+  // The API refuses a Codex connection's key and models; it is only disabled.
+  const codex = item.kind === CODEX_KIND;
   const menu = [
-    (actions.setValue || firstValue) && {
-      label: t("settings.connections.changeCredentialFor", {
-        id: item.id,
-        kind: credentialKind,
-      }),
-      text: t("settings.connections.changeCredential", {
-        kind: credentialKind,
-      }),
-      open: onValue,
-    },
-    !disabled && {
-      label: t("settings.models.setFor", { id: item.id }),
-      text: t("settings.models.set"),
-      open: onModels,
-    },
+    !codex &&
+      (actions.setValue || firstValue) && {
+        label: t("settings.connections.changeCredentialFor", {
+          id: item.id,
+          kind: credentialKind,
+        }),
+        text: t("settings.connections.changeCredential", {
+          kind: credentialKind,
+        }),
+        open: onValue,
+      },
+    !codex &&
+      !disabled && {
+        label: t("settings.models.setFor", { id: item.id }),
+        text: t("settings.models.set"),
+        open: onModels,
+      },
   ].filter((entry) => entry !== false);
   return (
     <GridTableRow className={disabled ? INACTIVE_ROW_CLASS : undefined}>
@@ -672,6 +676,8 @@ const CONNECTION_KINDS = (Object.keys(OFFERED) as ConnectionKind[]).filter(
 
 /** The achievement judge's kind, managed from the achievement rules screen. */
 export const DECISION_KIND = "openai_decisions" satisfies ConnectionKind;
+
+const CODEX_KIND = "openai_responses" satisfies ConnectionKind;
 
 const AGENT_KINDS = CONNECTION_KINDS.filter((kind) => kind !== DECISION_KIND);
 

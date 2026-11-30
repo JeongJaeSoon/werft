@@ -67,6 +67,8 @@ export const settingsKo = {
   "settings.error.not_stored":
     "운영자 참조는 콘솔에서 보기와 사용 중지만 됩니다.",
   "settings.error.disabled": "사용 중지된 항목입니다.",
+  "settings.error.kind_unsupported":
+    "더 이상 받지 않는 종류의 연결입니다. 사용 중지된 상태로만 둘 수 있습니다.",
   "settings.error.invalid_entry": "입력이 올바르지 않습니다: {detail}",
 
   "settings.connections.title": "모델 연결",
@@ -222,6 +224,8 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.error.not_stored":
     "An operator's reference can only be shown and disabled in the console.",
   "settings.error.disabled": "This entry is disabled.",
+  "settings.error.kind_unsupported":
+    "This kind of connection is no longer accepted. It can only stay disabled.",
   "settings.error.invalid_entry": "The entry is invalid: {detail}",
 
   "settings.connections.title": "Model connections",
@@ -377,6 +381,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.error.not_stored":
     "運用者の参照はコンソールでは表示と使用停止だけできます。",
   "settings.error.disabled": "使用停止した項目です。",
+  "settings.error.kind_unsupported":
+    "この種類の接続は受け付けなくなりました。使用停止のままにしておくことしかできません。",
   "settings.error.invalid_entry": "入力が正しくありません: {detail}",
 
   "settings.connections.title": "モデル接続",

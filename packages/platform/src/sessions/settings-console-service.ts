@@ -528,6 +528,9 @@ export function createSettingsConsoleService(deps: {
           `${id} is the achievement judge's: no agent runs on its models`,
         );
       }
+      if ((row.entry as Provider).kind === CODEX_PROVIDER_KIND) {
+        throw codexRefused("REVISION_CONFLICT", id);
+      }
       const state = stateOf("connection", row);
       if (state === "disabled") throw conflict("disabled", `${id} is disabled`);
       if (state === "needs_value") {

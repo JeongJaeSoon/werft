@@ -649,6 +649,7 @@ describe("an openai_responses connection", () => {
         ),
       () => settings.setConnectionModels(owner, "codex", { models: ["gpt-5"] }),
       () => settings.enableConnection(owner, "codex"),
+      () => settings.discoverConnectionModels(owner, "codex"),
     ]) {
       expect(await refusal(write())).toEqual({
         code: "REVISION_CONFLICT",
@@ -959,6 +960,20 @@ describe("reading a connection's models from its provider", () => {
             },
           }),
         ],
+        code: "REVISION_CONFLICT",
+        reason: "kind_unsupported",
+      },
+      {
+        rows: [
+          connectionRow("console", {
+            entry: {
+              kind: "openai_responses",
+              endpoint: "https://api.openai.invalid",
+              auth: { kind: "api_key", stored: "connection:console" },
+            },
+          }),
+        ],
+        resolved: { console: resolved() },
         code: "REVISION_CONFLICT",
         reason: "kind_unsupported",
       },

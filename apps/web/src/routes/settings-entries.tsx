@@ -134,6 +134,7 @@ const REASONS = [
   "definition_active",
   "needs_value",
   "invalid_entry",
+  "kind_unsupported",
 ] as const;
 
 /** The words for a refused settings write: the server's reason first. */
