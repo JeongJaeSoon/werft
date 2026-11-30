@@ -31,7 +31,7 @@ export const BUDGET_ACCOUNT_REFUSED_EVENT_CODE = "BUDGET_EXCEEDED";
 /**
  * The `error` event code for a session's model call held because the
  * installation's own addresses could not be told for longer than a restart
- * takes: the call never left, so it is not the provider's failure.
+ * takes: its grant was refused, so it is not the provider's failure.
  * `data.reason_code` is `installation_hosts_pending` for a public endpoint
  * waiting on them and `installation_hosts_unavailable` for a private one that
  * is not granted without them, and `data.cause`, when

@@ -126,10 +126,10 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 **互換性が壊れるアップグレードの案内。** このリリースから API は、保存された公開モデル接続を使うたびに判定し直す。対象はセッションのモデル呼び出し(タイトル・成果判定の呼び出しを含む)と control-host のモデル一覧の読み取りである。名前がインストール自身のアドレスに解決されると拒否され(`address_not_allowed`)、インストールのアドレス一覧を受け取る前と egress proxy が応答しない間は、公開モデル呼び出しも待つ(503 `installation_hosts_pending`)。migration `0410` が DB サーバーのアドレスを読む関数を作る。env の既定値は変わらない。
 
-1. **egress proxy を API より先に、または同時に上げる。** 一覧には egress proxy が自分で知らせる自身のアドレスが入る。`v0.6.2` より前の proxy は知らせないため、その proxy と新しい API が混在すると一覧ができず、公開モデル呼び出しはすべて待った後に失敗する(原因 `egress_proxy_silent`)。`v0.6.2` の proxy とは動くが、待った後に失敗した呼び出しの 503 にはその理由が載らない。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えば、この期間は生じない。
+1. **egress proxy を API より先に、または同時に上げる。** 一覧には、API が egress proxy に問い合わせて得る proxy 自身のアドレスが入る。このリリースより前の proxy(`v0.6.2` を含む)はその問い合わせに答えない。そのため、その proxy が新しい API と一緒に動いている間は一覧ができず、公開・プライベートのモデル呼び出しはすべて待った後に失敗する(原因 `egress_proxy_silent`)。proxy だけを前の版に戻しても同じである。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えば、この期間は生じない。
 2. **migrate role が superuser でなければ、上げる前に確かめる。** [DB サーバーのアドレスを読む関数](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)の読み取り専用の SQL で、migrate role が `pg_read_server_files` と `pg_catalog.pg_read_file` の実行権限を両方持っているかを見る。どちらかがなければ関数が拒否され、一覧ができない(原因 `database_function_refused`)。同じ節の GRANT 二行か、関数の所有者の変更で解消する。広い権限は migrate role だけに与え、API の role には与えない。
 
-**起動し直した直後。** API が起動してから一覧ができるまで、ふつう一秒あまりかかる。egress proxy はその間モデル呼び出しを最大 20 秒保留し、一覧ができたら送る。そのため上げた直後や起動し直した直後の呼び出しは遅れるだけで、失敗しない。
+**起動し直した直後。** API が起動してから一覧ができるまで、ふつう一秒あまりかかる。egress proxy はその間セッションのモデル呼び出しを最大 20 秒保留し、一覧ができたら送る。そのため上げた直後や起動し直した直後のセッションの呼び出しは遅れるだけで、失敗しない。ただしタイトルの呼び出しはトークンを一度しか使えないため、この間に当たると失敗し(セッションは最初のメッセージから切り出したタイトルを使う)、成果判定の呼び出しは保留されずにキューからもう一度試みられる。
 
 **一覧ができないとき。** 一覧が 20 秒を超えてできないと、API はエラーログ `The installation's own addresses have not been told for longer than a restart takes` を一度残す。フィールドは `reason_code`(`installation_hosts_pending`)、`cause`、`for_ms`、`fix` である。運用者向けの状態(`GET /v1/installation-status` の `installation_hosts`)は `state` `pending` と同じ `cause`、最初にできなかった時刻 `since` を示す。一覧が再びできるとログ `The installation's own addresses are told again` が残り、状態は `known` に戻る。その間、すべての公開モデル呼び出し、モデル一覧の読み取り、ワークスペース MCP の要求が待つ。
 

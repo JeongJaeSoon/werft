@@ -256,7 +256,7 @@ export async function recordSessionLimitRefusal(
  * INSTALLATION_HOSTS_PENDING, its reason (a public endpoint waiting, or a
  * private one not granted) and what the API saw as the cause,
  * kept once per attempt since its last completed turn as the budget
- * refusals are. Nothing was sent, so it is no provider's failure.
+ * refusals are. Its grant was refused, so it is no provider's failure.
  */
 export async function recordInstallationHostsHeld(
   db: Database,
@@ -276,7 +276,7 @@ export async function recordInstallationHostsHeld(
     ),
     {
       message:
-        "The installation's own addresses could not be told, so the model call was not sent; it is not the provider. The installation status says why",
+        "The installation's own addresses could not be told, so the model call's grant was refused; it is not the provider. The installation status says why",
       reason_code: input.reason,
       ...(input.cause === null ? {} : { cause: input.cause }),
     },

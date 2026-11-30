@@ -721,7 +721,7 @@ describe("a model call held for the installation's own addresses", () => {
         payload: {
           code: "INSTALLATION_HOSTS_PENDING",
           message:
-            "The installation's own addresses could not be told, so the model call was not sent; it is not the provider. The installation status says why",
+            "The installation's own addresses could not be told, so the model call's grant was refused; it is not the provider. The installation status says why",
           reason_code: "installation_hosts_pending",
           cause: "database_function_refused",
         },

@@ -56,7 +56,7 @@ migration이 함수 `installation_database_network_files()`를 만든다. `DATAB
 
 함수의 주인은 migration을 돌린 role이다. 이 role이 superuser이거나, `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 받았어야 함수가 파일을 읽는다(PostgreSQL 16에서 확인했다). Compose의 기본 구성은 superuser로 migrate하므로 할 일이 없다. 서버 파일을 읽을 수 없는 role(superuser가 아니고 둘 가운데 하나라도 없는 role)로 migrate했다면 함수가 거절되며, 다음 둘 중 하나로 푼다. migration은 이것을 스스로 고치지 않는다.
 
-첫째, superuser가 migrate role에 두 권한을 준다. 이 권한은 그 role이 DB 서버의 파일을 읽게 하는 넓은 권한이다.
+첫째, superuser가 migrate role에 두 권한을 준다. 이 권한은 그 role이 DB 서버의 파일을 읽게 하는 넓은 권한이다. migrate role이 `NOINHERIT`이면 PostgreSQL 16 이상에서 첫 줄 끝에 `WITH INHERIT TRUE`를 붙인다. 상속하지 않는 membership으로는 함수가 읽지 못한다.
 
 ```sql
 GRANT pg_read_server_files TO werft_migrate;
@@ -75,13 +75,13 @@ API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권
 
 ```sql
 SELECT rolname, rolsuper,
-  pg_has_role(rolname, 'pg_read_server_files', 'MEMBER') AS reads_server_files,
+  pg_has_role(rolname, 'pg_read_server_files', 'USAGE') AS reads_server_files,
   has_function_privilege(rolname, 'pg_catalog.pg_read_file(text, bigint, bigint)', 'EXECUTE')
     AND has_function_privilege(rolname, 'pg_catalog.pg_read_file(text, bigint, bigint, boolean)', 'EXECUTE') AS runs_pg_read_file
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-`rolsuper`가 `t`이거나 `reads_server_files`와 `runs_pg_read_file`이 둘 다 `t`이면 할 일이 없다. 그 밖이면 위 둘 중 하나로 푼 뒤 올린다. PostgreSQL 16에서 본 결과(`rolsuper | reads_server_files | runs_pg_read_file`)와, 풀지 않고 올렸을 때 함수가 받는 오류는 다음과 같다.
+`rolsuper`가 `t`이거나 `reads_server_files`와 `runs_pg_read_file`이 둘 다 `t`이면 할 일이 없다. `reads_server_files`는 상속해 쓸 수 있는 membership만 센다(`INHERIT FALSE`로 받았으면 `f`다). 그 밖이면 위 둘 중 하나로 푼 뒤 올린다. PostgreSQL 16에서 본 결과(`rolsuper | reads_server_files | runs_pg_read_file`)와, 풀지 않고 올렸을 때 함수가 받는 오류는 다음과 같다.
 
 - `t | t | t`(superuser)나 `f | t | t`(위 두 줄을 준 role): 할 일이 없다.
 - `f | t | f`: `pg_read_server_files`만 있다. 함수가 `ERROR:  permission denied for function pg_read_file`로 거절된다.

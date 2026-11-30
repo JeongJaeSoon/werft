@@ -61,7 +61,7 @@ The function takes no argument and reads two files of the database server, `/pro
 
 The function's owner is the role that ran the migration. It reads the files only when that role is a superuser, or holds both `pg_read_server_files` and the right to execute `pg_catalog.pg_read_file` (checked on PostgreSQL 16). Compose migrates as a superuser by default, so there is nothing to do. If you migrated with a role that may not read server files (not a superuser, and missing either of the two), the function is refused; fix it in one of two ways. The migration does not fix this by itself.
 
-One way: have a superuser grant the migrate role both rights. This is a broad right: it lets that role read the database server's files.
+One way: have a superuser grant the migrate role both rights. This is a broad right: it lets that role read the database server's files. If the migrate role is `NOINHERIT`, add `WITH INHERIT TRUE` to the end of the first line on PostgreSQL 16 or later: the function cannot read through a membership that is not inherited.
 
 ```sql
 GRANT pg_read_server_files TO werft_migrate;
@@ -80,13 +80,13 @@ Give the two broad rights to the function's owner (the migrate role) only, never
 
 ```sql
 SELECT rolname, rolsuper,
-  pg_has_role(rolname, 'pg_read_server_files', 'MEMBER') AS reads_server_files,
+  pg_has_role(rolname, 'pg_read_server_files', 'USAGE') AS reads_server_files,
   has_function_privilege(rolname, 'pg_catalog.pg_read_file(text, bigint, bigint)', 'EXECUTE')
     AND has_function_privilege(rolname, 'pg_catalog.pg_read_file(text, bigint, bigint, boolean)', 'EXECUTE') AS runs_pg_read_file
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-When `rolsuper` is `t`, or `reads_server_files` and `runs_pg_read_file` are both `t`, there is nothing to do. Otherwise fix it in one of the two ways above, then upgrade. On PostgreSQL 16 the results (`rolsuper | reads_server_files | runs_pg_read_file`), and the error the function gets when upgraded without the fix, are:
+When `rolsuper` is `t`, or `reads_server_files` and `runs_pg_read_file` are both `t`, there is nothing to do. `reads_server_files` counts only a membership whose rights are inherited (one granted `INHERIT FALSE` is `f`). Otherwise fix it in one of the two ways above, then upgrade. On PostgreSQL 16 the results (`rolsuper | reads_server_files | runs_pg_read_file`), and the error the function gets when upgraded without the fix, are:
 
 - `t | t | t` (a superuser) or `f | t | t` (a role given the two lines above): nothing to do.
 - `f | t | f`: only `pg_read_server_files`. The function is refused with `ERROR:  permission denied for function pg_read_file`.
