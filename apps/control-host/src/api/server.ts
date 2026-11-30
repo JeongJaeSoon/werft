@@ -483,6 +483,7 @@ import { werftMcpParts } from "./werft-mcp.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
+  publicConnectionOutbound,
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
   workspaceMcpOutbound,
@@ -1296,6 +1297,7 @@ const settingsConsole = createSettingsConsoleService({
       undefined,
       installationOwn,
     ),
+    publicHttp: publicConnectionOutbound(installationOwn),
     privateHttp: privateConnectionOutbound(installationHosts),
     log: (fields) => logger.info("Connection model list read", fields),
     caughtUp: () => catalogRegistry.caughtUp(),

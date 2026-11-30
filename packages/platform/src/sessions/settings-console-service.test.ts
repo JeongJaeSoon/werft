@@ -103,6 +103,7 @@ function service(
     caughtUp?: () => Promise<void>;
     endpointNetwork?: (endpoint: string) => Promise<EndpointNetwork>;
     privateHttp?: OutboundHttp;
+    publicHttp?: OutboundHttp;
   } = {},
 ) {
   const writes: unknown[][] = [];
@@ -168,6 +169,9 @@ function service(
       ...(options.privateHttp === undefined
         ? {}
         : { privateHttp: options.privateHttp }),
+      ...(options.publicHttp === undefined
+        ? {}
+        : { publicHttp: options.publicHttp }),
       connection: (id) => {
         const resolved =
           typeof options.resolved === "function"
@@ -1342,5 +1346,68 @@ describe("a new connection's network", () => {
       ).details,
     ).toEqual({ reason_code: "host_not_allowed" });
     expect(viaPrivate).toHaveLength(1);
+  });
+
+  test("a public connection's model list is asked under the judgment at use: refused for an address of the installation's own, held while those cannot be told", async () => {
+    const row = connectionRow("console", {
+      entry: {
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.com",
+        auth: { kind: "api_key", stored: "connection:console" },
+      },
+    });
+    const resolved = (network?: "public") => ({
+      console: {
+        provider: {
+          kind: "anthropic" as const,
+          endpoint: "https://api.anthropic.com",
+          auth: {
+            kind: "api_key" as const,
+            value: "sk-ant-example-0002",
+            ref: { stored: "connection:console" },
+          },
+        },
+        models: [],
+        ...(network === undefined ? {} : { network }),
+      },
+    });
+    const refusedFor =
+      (reason: "address_not_allowed" | "installation_hosts_pending") =>
+      async (): Promise<never> => {
+        throw new OutboundRefusedError(reason, "refused before sending");
+      };
+    for (const [reason, status] of [
+      ["address_not_allowed", "BAD_REQUEST"],
+      ["installation_hosts_pending", "BACKEND_UNAVAILABLE"],
+    ] as const) {
+      const { settings, sent } = service({
+        rows: { connection: [row] },
+        resolved: resolved("public"),
+        publicHttp: refusedFor(reason),
+      });
+      const refused = await refusal(
+        settings.discoverConnectionModels(caller("owner"), "console"),
+      );
+      expect([refused.code, refused.details]).toEqual([
+        status,
+        { reason_code: reason },
+      ]);
+      // Not the operator-list client either.
+      expect(sent).toEqual([]);
+    }
+    // A row with no network goes through the operator-list client, which
+    // holds a host off the private list to the same judgment itself.
+    const before = service({
+      rows: { connection: [row] },
+      resolved: resolved(),
+      publicHttp: refusedFor("address_not_allowed"),
+      http: async () => ({
+        status: 200,
+        headers: new Headers(),
+        text: JSON.stringify({ data: [{ id: "model-a" }] }),
+      }),
+    });
+    await before.settings.discoverConnectionModels(caller("owner"), "console");
+    expect(before.sent).toHaveLength(1);
   });
 });

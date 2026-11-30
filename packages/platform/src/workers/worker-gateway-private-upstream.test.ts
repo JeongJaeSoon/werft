@@ -357,7 +357,10 @@ describe("a connection that is not private, judged again at every grant", () => 
   });
 
   test("while the installation's own addresses cannot be told it waits, named apart from a private one's wait; a name that does not resolve waits too", async () => {
-    for (const refusal of ["installation_hosts_pending", "unreachable"] as const) {
+    for (const refusal of [
+      "installation_hosts_pending",
+      "unreachable",
+    ] as const) {
       const { gateway, denyAsked } = harness({
         network: "public",
         judgeNetwork: "public",
