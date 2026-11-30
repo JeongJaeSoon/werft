@@ -293,5 +293,381 @@
       "state": "failed",
       "events": []
     }
+  ],
+  "an active session's unknown turn": [
+    {
+      "sessionLinkId": "<id 16>",
+      "sessionId": "<session: an active session's unknown turn>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000012",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "a paused session's unknown turn": [
+    {
+      "sessionLinkId": "<id 17>",
+      "sessionId": "<session: a paused session's unknown turn>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000013",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": true,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "a closing session's unknown turn": [
+    {
+      "sessionLinkId": "<id 18>",
+      "sessionId": "<session: a closing session's unknown turn>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000014",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "a stopped session's unknown turn": [
+    {
+      "sessionLinkId": "<id 19>",
+      "sessionId": "<session: a stopped session's unknown turn>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000015",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "an execution not yet confirmed": [
+    {
+      "sessionLinkId": "<id 20>",
+      "sessionId": "<session: an execution not yet confirmed>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000016",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "a pod with no execution": [
+    {
+      "sessionLinkId": "<id 21>",
+      "sessionId": "<session: a pod with no execution>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000017",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "pins the release no longer runs": [
+    {
+      "sessionLinkId": "<id 22>",
+      "sessionId": "<session: pins the release no longer runs>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000018",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "a completed turn": [
+    {
+      "sessionLinkId": "<id 23>",
+      "sessionId": "<session: a completed turn>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000019",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "completed",
+      "events": []
+    }
+  ],
+  "a cancelled turn": [],
+  "an unknown turn, then a failed one": [
+    {
+      "sessionLinkId": "<id 24>",
+      "sessionId": "<session: an unknown turn, then a failed one>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000021",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    },
+    {
+      "sessionLinkId": "<id 24>",
+      "sessionId": "<session: an unknown turn, then a failed one>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000021",
+      "turnId": 2,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "a person's completed turn, its sources and what it said": [
+    {
+      "sessionLinkId": "<id 25>",
+      "sessionId": "<session: a person's completed turn, its sources and what it said>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000022",
+      "turnId": 1,
+      "sources": {
+        "direct": [
+          {
+            "ts": "700.000001",
+            "team_id": "T0A2",
+            "channel_id": "C0A2"
+          }
+        ],
+        "inherited": []
+      },
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": "U0A2ASKER",
+      "locale": "ja",
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "completed",
+      "events": [
+        {
+          "type": "assistant",
+          "payload": {
+            "text": "looking"
+          }
+        },
+        {
+          "type": "tool_use",
+          "payload": {
+            "name": "Read"
+          }
+        },
+        {
+          "type": "assistant",
+          "payload": {
+            "text": "done"
+          }
+        }
+      ]
+    }
+  ],
+  "a release that fixes its language": [
+    {
+      "sessionLinkId": "<id 26>",
+      "sessionId": "<session: a release that fixes its language>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000023",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": "U0A2FIXED",
+      "locale": "ko",
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "completed",
+      "events": []
+    }
+  ],
+  "a budget refused twice": [
+    {
+      "sessionLinkId": "<id 27>",
+      "sessionId": "<session: a budget refused twice>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000024",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": {
+        "first": true,
+        "owner": "team"
+      },
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    },
+    {
+      "sessionLinkId": "<id 27>",
+      "sessionId": "<session: a budget refused twice>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000024",
+      "turnId": 2,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": {
+        "first": false,
+        "owner": "user"
+      },
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
+  ],
+  "the session's own limit": [
+    {
+      "sessionLinkId": "<id 28>",
+      "sessionId": "<session: the session's own limit>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000025",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": "spend",
+      "state": "failed",
+      "events": []
+    }
   ]
 }
