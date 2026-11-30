@@ -1659,19 +1659,25 @@ describe("module map", () => {
         "}",
         "await drop({ target: ofSession, ...override });",
       ].join("\n"),
-      // A function chosen by a condition, or called by another const name,
-      // is handed what the call hands.
+      // A function chosen by a condition is handed what the call hands:
+      // each branch reads its own parameter, so each table is the branch's.
       "packages/db/src/limits/select-chosen.ts": [
         'import { ofAgent, ofSession } from "../sessions/index.ts";',
-        "const readAll = (h: typeof ofSession) =>",
+        "const readAll = (h: typeof ofSession, _: typeof ofAgent) =>",
         "  db.select({ id: h.id }).from(other);",
-        "function readOpen(h: typeof ofSession | typeof ofAgent) {",
+        "function readOpen(_: typeof ofSession, h: typeof ofAgent) {",
         "  return db.select({ v: h.id }).from(other);",
         "}",
         "const read = includeClosed ? readAll : readOpen;",
-        "const agentsOf = readOpen;",
-        "await read(ofSession);",
-        "await agentsOf(ofAgent);",
+        "await read(ofSession, ofAgent);",
+      ].join("\n"),
+      // So is one called by another const name.
+      "packages/db/src/limits/select-aliased.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const readOpen = (h: typeof ofSession) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const sessionsOf = readOpen;",
+        "await sessionsOf(ofSession);",
       ].join("\n"),
       "packages/db/src/limits/select-satisfies.ts": [
         'import { ofSession } from "../sessions/index.ts";',
@@ -1834,6 +1840,7 @@ describe("module map", () => {
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/renamed-list-use.ts -> sessions",
         "packages/db/src/limits/renamed-use.ts -> sessions",
+        "packages/db/src/limits/select-aliased.ts -> sessions",
         "packages/db/src/limits/select-chosen.ts -> agents",
         "packages/db/src/limits/select-chosen.ts -> sessions",
         "packages/db/src/limits/select-default.ts -> sessions",
