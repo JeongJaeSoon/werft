@@ -648,11 +648,7 @@ export function useRowActions(
           if (!open) setEnabling(null);
         }}
         title={t("settings.enableTitle", { id: enabling ?? "" })}
-        consequence={
-          retired
-            ? t("settings.connections.enableRetired")
-            : t("settings.connections.enableConsequence")
-        }
+        consequence={t("settings.connections.enableConsequence")}
         confirmLabel={t("settings.enable")}
         cancelLabel={t("common.cancel")}
         busy={enable.isPending}
@@ -725,9 +721,8 @@ export function useRowActions(
       setRetired(isRetired);
       setDisabling(id);
     },
-    openEnable: (id: string, isRetired = false) => {
+    openEnable: (id: string) => {
       onOutcome(null);
-      setRetired(isRetired);
       setEnabling(id);
     },
     busy: value.isPending || disable.isPending || enable.isPending,

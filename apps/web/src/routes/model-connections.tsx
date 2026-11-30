@@ -166,9 +166,7 @@ export function ModelConnections() {
                 onDisable={() =>
                   rows.openDisable(item.id, item.kind === CODEX_KIND)
                 }
-                onEnable={() =>
-                  rows.openEnable(item.id, item.kind === CODEX_KIND)
-                }
+                onEnable={() => rows.openEnable(item.id)}
               />
             ))}
           </GridTable>
@@ -231,8 +229,10 @@ function ConnectionRow({
     disabled &&
     item.credential.source === "stored" &&
     item.credential.last4 === null;
-  // The API refuses a Codex connection's key and models; it is only disabled.
+  // The API refuses a Codex connection's key, models and enabling; it is
+  // only disabled.
   const codex = item.kind === CODEX_KIND;
+  const enable = actions.enable && !codex;
   const menu = [
     !codex &&
       (actions.setValue || firstValue) && {
@@ -285,47 +285,49 @@ function ConnectionRow({
       </GridTableCell>
       <GridTableCell>
         {/* As the members table: the ⋯ menu alone, disable last and red. */}
-        <RowMenu
-          label={t("settings.connections.menuFor", { id: item.id })}
-          disabled={busy}
-        >
-          {(close) => (
-            <>
-              {menu.map((entry) => (
-                <RowMenuItem
-                  key={entry.label}
-                  label={entry.label}
-                  onSelect={() => entry.open(close())}
-                >
-                  {entry.text}
-                </RowMenuItem>
-              ))}
-              {actions.enable ? (
-                <RowMenuItem
-                  label={t("settings.enableFor", { id: item.id })}
-                  onSelect={() => {
-                    close();
-                    onEnable();
-                  }}
-                >
-                  {t("settings.enable")}
-                </RowMenuItem>
-              ) : null}
-              {actions.disable ? (
-                <RowMenuItem
-                  tone="danger"
-                  label={t("settings.disableFor", { id: item.id })}
-                  onSelect={() => {
-                    close();
-                    onDisable();
-                  }}
-                >
-                  {t("settings.disable")}
-                </RowMenuItem>
-              ) : null}
-            </>
-          )}
-        </RowMenu>
+        {menu.length > 0 || enable || actions.disable ? (
+          <RowMenu
+            label={t("settings.connections.menuFor", { id: item.id })}
+            disabled={busy}
+          >
+            {(close) => (
+              <>
+                {menu.map((entry) => (
+                  <RowMenuItem
+                    key={entry.label}
+                    label={entry.label}
+                    onSelect={() => entry.open(close())}
+                  >
+                    {entry.text}
+                  </RowMenuItem>
+                ))}
+                {enable ? (
+                  <RowMenuItem
+                    label={t("settings.enableFor", { id: item.id })}
+                    onSelect={() => {
+                      close();
+                      onEnable();
+                    }}
+                  >
+                    {t("settings.enable")}
+                  </RowMenuItem>
+                ) : null}
+                {actions.disable ? (
+                  <RowMenuItem
+                    tone="danger"
+                    label={t("settings.disableFor", { id: item.id })}
+                    onSelect={() => {
+                      close();
+                      onDisable();
+                    }}
+                  >
+                    {t("settings.disable")}
+                  </RowMenuItem>
+                ) : null}
+              </>
+            )}
+          </RowMenu>
+        ) : null}
       </GridTableCell>
     </GridTableRow>
   );

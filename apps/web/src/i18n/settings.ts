@@ -45,8 +45,6 @@ export const settingsKo = {
   "settings.enableTitle": "{id}를 다시 켤까요?",
   "settings.connections.enableConsequence":
     "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결로 만든 릴리스가 다시 실행됩니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
-  "settings.connections.enableRetired":
-    "더 이상 받지 않는 종류의 연결이라 다시 켤 수 없습니다. 요청은 거절되고, 연결은 사용 중지된 상태로 남습니다.",
   "settings.done.enabled": "{id}를 다시 켰습니다.",
   "settings.error.not_disabled": "이미 사용 중인 연결입니다.",
   "settings.error.definition_active":
@@ -206,8 +204,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.enableTitle": "Enable {id} again?",
   "settings.connections.enableConsequence":
     "This connection can be used again. Once the settings are read again, releases made on it run again. If its key cannot be read, the list shows it in that state.",
-  "settings.connections.enableRetired":
-    "This kind of connection is no longer accepted, so it cannot be turned back on: the request is refused and the connection stays disabled.",
   "settings.done.enabled": "{id} is enabled again.",
   "settings.error.not_disabled": "This connection is already in use.",
   "settings.error.definition_active":
@@ -367,8 +363,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.enableTitle": "{id} を再び有効にしますか？",
   "settings.connections.enableConsequence":
     "この接続を再び使えるようになります。設定を読み直したあと、この接続で作ったリリースが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
-  "settings.connections.enableRetired":
-    "受け付けなくなった種類の接続のため、再び有効にはできません。要求は拒否され、接続は使用停止のまま残ります。",
   "settings.done.enabled": "{id} を再び有効にしました。",
   "settings.error.not_disabled": "すでに使用中の接続です。",
   "settings.error.definition_active":
