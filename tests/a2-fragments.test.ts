@@ -28,6 +28,7 @@ describe("A2 fragments", () => {
           "  // An updated_at column, a quoted 'update' and a comment are no write.",
           "  quiet: condition(sql`sl.updated_at > now() AND sl.note <> 'update' -- delete`),",
           "});",
+          'new URLSearchParams().append("a", "b");',
         ),
         // Tests and files outside the fragment domains are not read.
         "packages/db/src/surface/clean.test.ts": fileOf(
@@ -91,7 +92,7 @@ describe("A2 fragments", () => {
           "const spread = { ...kiel };",
           "type Text = SQL;",
           "type Guard = Condition;",
-          "type Own = SQL & { readonly own: true };",
+          "declare const own: unique symbol; type Own = SQL & { readonly [own]: true };",
           "const parts = { lock: sql`FOR UPDATE` };",
           "const lockish = () => sql`FOR SHARE`;",
           "const grown = sql`true`;",
@@ -109,13 +110,36 @@ describe("A2 fragments", () => {
           "  [1].map((x) => condition(sql`${x}`)),",
           "];",
           "export const generic = <T extends SQL>(t: T) => condition(sql`${t}`);",
+          'export * as kielAgain from "../sessions/index.ts";',
+          'const kielLater = await import("../sessions/index.ts");',
+          'import { sessionAlias, type Condition as Test } from "../sessions/index.ts";',
+          "const alias = sessionAlias;",
+          "const lockedPart = sql`FOR UPDATE`;",
+          "const helpers = { lock() { return sql`FOR SHARE`; } };",
+          "type Loose = SQL & {};",
+          'import type { Carried } from "./carried.ts";',
+          "export const more = (flag: boolean, loose: Loose, carried: Carried) => [",
+          "  condition(sql`EXISTS (SELECT 1 FROM c FOR${undefined} SHARE)`),",
+          "  condition(sql`${sql.fromList([sql`FOR UPDATE`])}`),",
+          "  condition(sql`true ${lockedPart.if(flag)}`),",
+          "  condition(sql`true ${helpers.lock()}`),",
+          "  condition(sql`${loose}`),",
+          "  condition(sql`${carried}`),",
+          "  sql`true` as Test,",
+          "  condition(sql`é$tag$ FOR SHARE`),",
+          '  condition(sql`"update" = 1 AND ${sql.identifier("x")} = 2`),',
+          "];",
         ),
+        "packages/db/src/surface/carried.ts": [
+          'import type { SQL } from "drizzle-orm";',
+          "export type Carried = SQL;",
+        ].join("\n"),
       }),
     ).toEqual([
       "packages/db/src/surface/around.ts:5: condition is imported by its own name",
       "packages/db/src/surface/around.ts:6: expression comes only from the sessions domain",
       "packages/db/src/surface/around.ts:8: condition is not passed on from here",
-      "packages/db/src/surface/around.ts:9: export * of the sessions domain passes its makers on",
+      "packages/db/src/surface/around.ts:9: an export of the whole sessions domain passes its makers on",
       "packages/db/src/surface/around.ts:10: condition is only called, by its own name",
       "packages/db/src/surface/around.ts:11: condition is imported by name, not taken from kiel",
       "packages/db/src/surface/around.ts:12: kiel is used only for its members",
@@ -126,25 +150,37 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/around.ts:24: text is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/around.ts:25: place is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/around.ts:26: the condition fragment locks or writes (FOR UPDATE)",
-      "packages/db/src/surface/around.ts:27: lockish.call is SQL not read here: call it",
+      "packages/db/src/surface/around.ts:27: lockish.call is SQL not read here",
       "packages/db/src/surface/around.ts:28: a cast to Guard, Condition by another name; make it with its function",
       "packages/db/src/surface/around.ts:29: the Own made here locks or writes (FOR UPDATE)",
       "packages/db/src/surface/around.ts:30: x is a parameter with no type: give it one that is not SQL",
       "packages/db/src/surface/around.ts:32: t is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/around.ts:33: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/surface/around.ts:34: the sessions domain is imported by name, not at run time",
+      "packages/db/src/surface/around.ts:36: sessionAlias is only called, by its own name",
+      "packages/db/src/surface/around.ts:42: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/around.ts:43: sql.fromList is SQL not read here",
+      "packages/db/src/surface/around.ts:44: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/around.ts:45: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/around.ts:46: loose is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/around.ts:47: carried is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/around.ts:48: a cast to Test, Condition by another name; make it with its function",
+      "packages/db/src/surface/around.ts:49: the condition fragment locks or writes (FOR SHARE)",
     ]);
   });
 
   test("the fragment domains' files build every fragment of SQL written there, and none locks or writes", () => {
     const files: Record<string, string> = {};
+    // Every file, so a fragment file's imported types are read too.
     const listed = Bun.spawnSync(["git", "ls-files", "packages/db/src"], {
       cwd: root,
     })
       .stdout.toString()
       .split("\n")
-      .filter(isFragmentFile);
+      .filter((file) => file.endsWith(".ts"));
     for (const file of listed)
       files[file] = readFileSync(join(root, file), "utf8");
-    expect(listed.length).toBeGreaterThan(50);
+    expect(listed.filter(isFragmentFile).length).toBeGreaterThan(50);
     expect(fragmentProblems(files)).toEqual([]);
   }, 60_000);
 });

@@ -1293,6 +1293,17 @@ describe("module map", () => {
         "const h = kiel.ofSession;",
         "await db.execute(sql`DELETE FROM ${h.table}`);",
       ].join("\n"),
+      // A member taken apart from a handle, by its name or another.
+      "packages/db/src/limits/picked-read.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const { table } = ofSession;",
+        "await db.select().from(table);",
+      ].join("\n"),
+      "packages/db/src/limits/picked-write.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "const { table: t } = kiel.ofSession;",
+        "await db.execute(sql`UPDATE ${t} SET title = ''`);",
+      ].join("\n"),
       // A cycle of export * does not leave a handle out for the file read later.
       "packages/db/src/sessions/hcycle-a.ts": [
         'export * from "./hcycle-b.ts";',
@@ -1312,6 +1323,7 @@ describe("module map", () => {
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
+        "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
       ],
@@ -1321,6 +1333,8 @@ describe("module map", () => {
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
+        "packages/db/src/limits/picked-read.ts -> sessions",
+        "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",

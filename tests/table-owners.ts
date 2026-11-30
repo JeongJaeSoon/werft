@@ -143,6 +143,8 @@ type Scope = {
   /** Imported handles, each looked up (to its table's SQL name) when used. */
   handles: Map<string, () => string | undefined>;
   consts: Map<string, ts.Expression>;
+  /** Names taken apart from an object (`const { a } = x`): x. */
+  picked: Map<string, ts.Expression>;
   /** for-of variables and the list they walk. */
   loops: Map<string, ts.Expression>;
   /** Local names of drizzle's sql tag. */
@@ -373,6 +375,7 @@ function fileScopes(
       spaces: new Map(),
       handles: new Map(),
       consts: new Map(),
+      picked: new Map(),
       loops: new Map(),
       sqlTags: new Set(["sql"]),
     };
@@ -431,6 +434,10 @@ function fileScopes(
         if (from) bind(node.name, from);
         else if (ts.isIdentifier(node.name))
           scope.consts.set(node.name.text, node.initializer);
+        else if (ts.isObjectBindingPattern(node.name))
+          for (const element of node.name.elements)
+            if (ts.isIdentifier(element.name) && !element.dotDotDotToken)
+              scope.picked.set(element.name.text, node.initializer);
       }
       // A destructured name's default, as a const.
       if (
@@ -466,7 +473,9 @@ function handleAt(
   if (ts.isIdentifier(node))
     return (
       scope.handles.get(node.text)?.() ??
-      handleAt(scope, scope.consts.get(node.text), depth + 1)
+      handleAt(scope, scope.consts.get(node.text), depth + 1) ??
+      // A member taken apart from a handle is its table too.
+      handleAt(scope, scope.picked.get(node.text), depth + 1)
     );
   const member = memberName(node);
   const base =
@@ -519,7 +528,8 @@ function tableIn(
   if (ts.isIdentifier(node))
     return (
       scope.bound.get(node.text)?.() ??
-      tableIn(scope, scope.consts.get(node.text), depth + 1)
+      tableIn(scope, scope.consts.get(node.text), depth + 1) ??
+      handleAt(scope, scope.picked.get(node.text))
     );
   const member = memberName(node);
   const base =
@@ -1073,7 +1083,9 @@ function fileTableTouches(
     )
       readSql(node.text);
     if (ts.isIdentifier(node)) {
-      const table = scope.bound.get(node.text)?.();
+      const table =
+        scope.bound.get(node.text)?.() ??
+        handleAt(scope, scope.picked.get(node.text));
       const parent = node.parent;
       const named =
         ts.isImportSpecifier(parent) ||

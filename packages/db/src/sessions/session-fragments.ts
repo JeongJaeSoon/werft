@@ -1,4 +1,4 @@
-import { SQL, sql } from "drizzle-orm";
+import { SQL, type SQLChunk, StringChunk, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 declare const fragmentKind: unique symbol;
@@ -6,8 +6,8 @@ declare const fragmentKind: unique symbol;
 /**
  * A piece of SQL another domain hands a sessions command, of one kind of a
  * closed list. A kind is never taken for another: each has its own type,
- * made by its function below, which freezes the text so it cannot grow
- * after it is made.
+ * made by its function below, which keeps its own frozen copy of the text:
+ * it cannot grow once made, by its own reference or the caller's.
  */
 type Fragment<Kind extends string> = SQL & {
   readonly [fragmentKind]: Kind;
@@ -29,14 +29,25 @@ export type SessionAlias = Fragment<"session alias">;
 /** A source set column of a turns row a fragment tests, of those listed here. */
 export type SourcesColumn = Fragment<"sources column">;
 
-// An append to the text, or to SQL nested in it, throws from here on.
+// A copy of the text, down through nested SQL, lists and string chunks,
+// each frozen: an append to it throws, and one to the caller's text does
+// not reach it. Other wrappers (a table, a column, a param) are kept as they
+// are.
 function frozen(text: SQL): SQL {
-  if (!Object.isFrozen(text.queryChunks)) {
-    Object.freeze(text.queryChunks);
-    for (const chunk of text.queryChunks)
-      if (chunk instanceof SQL) frozen(chunk);
-  }
-  return text;
+  const own = (chunk: unknown): unknown =>
+    chunk instanceof SQL
+      ? frozen(chunk)
+      : chunk instanceof StringChunk
+        ? new StringChunk(Object.freeze([...chunk.value]) as string[])
+        : Array.isArray(chunk)
+          ? Object.freeze(chunk.map(own))
+          : chunk;
+  const copy = new SQL(
+    Object.freeze(text.queryChunks.map(own)) as SQLChunk[],
+  ).mapWith(Reflect.get(text, "decoder"));
+  return Reflect.get(text, "shouldInlineParams") === true
+    ? copy.inlineParams()
+    : copy;
 }
 
 export const condition = (text: SQL) => frozen(text) as Condition;
@@ -65,10 +76,11 @@ export type SqlPiece = {
 };
 
 /**
- * SQL text cut where PostgreSQL reads a comment (block comments nest), a
- * quoted literal (E'' strings take backslash escapes, dollar quotes their
- * tag), a quoted identifier, and the code between them. An unclosed one
- * runs to the end.
+ * SQL text cut where PostgreSQL reads a comment (block comments nest; a
+ * line comment ends at a line feed or a carriage return), a quoted literal
+ * (E'' strings take backslash escapes, also in a continuation on a later
+ * line; dollar quotes their tag), a quoted identifier, and the code between
+ * them. An unclosed one, an error to PostgreSQL, runs to the end.
  */
 export function sqlPieces(text: string): SqlPiece[] {
   const pieces: SqlPiece[] = [];
@@ -86,16 +98,26 @@ export function sqlPieces(text: string): SqlPiece[] {
     }
     return text.length;
   };
+  // An E'' string goes on in a quote after white space with a line break.
+  const escaped = (from: number) => {
+    let end = closing(from, "'", true);
+    for (;;) {
+      const gap = /^[ \t\f\v]*[\n\r][ \t\n\r\f\v]*'/.exec(text.slice(end));
+      if (gap === null) return end;
+      end = closing(end + gap[0].length, "'", true);
+    }
+  };
   let code = 0;
   let at = 0;
   while (at < text.length) {
-    const afterWord = at > 0 && /[\w$]/.test(text[at - 1] ?? "");
+    // Letters past ASCII, digits, _ and $ go on an identifier.
+    const afterWord = at > 0 && /[\w$]|\P{ASCII}/u.test(text[at - 1] ?? "");
     let kind: SqlPiece["kind"] | undefined;
     let end = text.length;
     if (text.startsWith("--", at)) {
       kind = "comment";
-      const line = text.indexOf("\n", at);
-      if (line >= 0) end = line;
+      const line = /[\n\r]/.exec(text.slice(at));
+      if (line !== null) end = at + line.index;
     } else if (text.startsWith("/*", at)) {
       kind = "comment";
       let depth = 0;
@@ -120,12 +142,12 @@ export function sqlPieces(text: string): SqlPiece[] {
       text[at + 1] === "'"
     ) {
       kind = "literal";
-      end = closing(at + 2, "'", true);
+      end = escaped(at + 2);
     } else if (text[at] === '"') {
       kind = "identifier";
       end = closing(at + 1, '"', false);
     } else if (text[at] === "$" && !afterWord) {
-      const tag = /^\$(?:[A-Za-z_\u0080-￿][\w\u0080-￿]*)?\$/.exec(
+      const tag = /^\$(?:(?:[A-Za-z_]|\P{ASCII})(?:\w|\P{ASCII})*)?\$/u.exec(
         text.slice(at),
       )?.[0];
       if (tag !== undefined) {
@@ -156,7 +178,8 @@ const dialect = new PgDialect();
 export const missing = (fragment: SQL | undefined): fragment is undefined =>
   fragment === undefined ||
   sqlPieces(dialect.sqlToQuery(fragment).sql).every(
-    (piece) => piece.kind === "comment" || piece.text.trim() === "",
+    // PostgreSQL's white space only: a no-break space is an identifier's.
+    (piece) => piece.kind === "comment" || /^[ \t\n\r\f\v]*$/.test(piece.text),
   );
 
 /** A guard as a command reads it: a missing one holds of no row. */

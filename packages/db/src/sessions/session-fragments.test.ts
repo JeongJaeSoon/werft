@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { type SQL, StringChunk, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   type Columns,
   type Condition,
@@ -121,13 +122,51 @@ describe("session fragments", () => {
     ]);
   });
 
-  test("a fragment cannot grow once made, and no two callers share an alias", () => {
+  test("a fragment owns its text: it cannot grow once made, and the caller's growing does not reach it", () => {
+    const text = (made: SQL) => new PgDialect().sqlToQuery(made);
     const nested = sql`s.id = ${1}`;
-    const made = condition(sql`${nested} AND true`);
+    const parts = [sql`a`, sql`b`];
+    const made = condition(
+      sql`${nested} AND ${sql.join(parts, sql`, `)} AND ${parts}`,
+    );
+    const before = text(made);
     expect(() => made.append(sql` FOR UPDATE`)).toThrow(TypeError);
-    expect(() => nested.append(sql` FOR UPDATE`)).toThrow(TypeError);
+    const strings = made.queryChunks.filter(
+      (chunk): chunk is StringChunk => chunk instanceof StringChunk,
+    );
+    expect(strings.length).toBeGreaterThan(0);
+    for (const chunk of strings)
+      expect(() => (chunk.value as string[]).push(" FOR UPDATE")).toThrow(
+        TypeError,
+      );
+    // The caller's own SQL and lists still grow, but the fragment is a copy.
+    nested.append(sql` FOR UPDATE`);
+    parts.push(sql` FOR SHARE`);
+    (parts[0] as SQL).append(sql` NOWAIT`);
+    expect(text(made)).toEqual(before);
     expect(() => sessionAlias("s").append(sql` FOR UPDATE`)).toThrow(TypeError);
     expect(sessionAlias("s")).not.toBe(sessionAlias("s"));
     expect(sourcesColumn("st.sources")).not.toBe(sourcesColumn("st.sources"));
+  });
+
+  test("the pieces end where PostgreSQL ends them", () => {
+    const kinds = (text: string) =>
+      sqlPieces(text).map((piece) => [piece.kind, piece.text]);
+    // A carriage return ends a line comment.
+    expect(missing(condition(sql.raw("-- why\rtrue")))).toBe(false);
+    // A no-break space is an identifier's letter, not white space.
+    expect(missing(columns(sql.raw(String.fromCodePoint(160))))).toBe(false);
+    // A dollar after a letter past ASCII goes on the identifier.
+    expect(kinds("é$tag$ FOR SHARE")).toEqual([["code", "é$tag$ FOR SHARE"]]);
+    // An E'' string goes on, escapes and all, in a quote on the next line.
+    expect(kinds("E'a'\n'\\' FOR SHARE --' x")).toEqual([
+      ["literal", "E'a'\n'\\' FOR SHARE --'"],
+      ["code", " x"],
+    ]);
+    // A plain one does not take backslash escapes.
+    expect(kinds("'a\\' FOR SHARE")).toEqual([
+      ["literal", "'a\\'"],
+      ["code", " FOR SHARE"],
+    ]);
   });
 });

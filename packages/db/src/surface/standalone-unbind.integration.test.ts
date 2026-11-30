@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type {
-  ConversationTopicId,
-  ConversationTurnId,
+import {
+  type ConversationTopicId,
+  type ConversationTurnId,
+  TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
 import type { PendingConversationRoute } from "@werft-ai/platform";
 import {
@@ -220,7 +221,10 @@ integration(
   "an unhanded end with nothing held takes the bind back",
   async () => {
     const { route, routes } = await bound();
-    expect((await sessionOf(route.sessionId))?.closing).not.toBeNull();
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: dm,
+      closing: TASK_CLOSING_DEFAULT,
+    });
     await routes.settle(route, "failed", null, null);
     expect(await linksOf(route.sessionId)).toBe(0);
     // The closing rules the bind wrote go with the parent.

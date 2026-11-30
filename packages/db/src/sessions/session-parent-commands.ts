@@ -245,7 +245,7 @@ export async function sessionOfRequestInput(
  * Brings the closing rules of hand-off sessions in line, at most `limit`
  * sessions each way, aliased `s`: `handed` ones without an
  * interpretation, still open, get `closing`; `unlinked` ones without
- * one or a parent lose theirs. Rules already there stay.
+ * one or a parent lose theirs. A handed one keeps rules it already has.
  */
 export async function syncTaskClosing(
   db: Database,
