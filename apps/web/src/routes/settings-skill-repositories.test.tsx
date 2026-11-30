@@ -1667,10 +1667,33 @@ const STEP_MS = POLL_MS / 12;
  * test's timeout among them, with the fake clock while it is on, and that
  * clock starts at zero. Moved past the timeout's deadline (the machine's
  * uptime plus the timeout), the runner fires that timer over and over until
- * the real deadline and fails the test as timed out. A CI machine boots for
- * its job; under the timeout alone no machine has a deadline that early.
+ * the real deadline and fails the test as timed out, and the tests after it
+ * for as long again. A CI machine boots for its job; under the timeout alone
+ * no machine has a deadline that early.
  */
 const FAKE_CLOCK_LIMIT_MS = 10_000;
+
+/**
+ * How long a fake-clock session may run in real time: the timeout CI runs
+ * tests under. With the fake clock on, no timer fires in real time, the
+ * test's timeout included, so a wait that never ends there would never be
+ * failed. A process ending is not a timer: a `sleep` the session starts
+ * wakes the loop on time, and the session gives the real clock back so the
+ * test's timeout fires.
+ */
+const FAKE_CLOCK_REAL_LIMIT_MS = 15_000;
+
+/** What moves the fake clock. In a session only `settle` does, by these. */
+const CLOCK_MOVES = [
+  "advanceTimersByTime",
+  "advanceTimersToNextTimer",
+  "runAllTimers",
+  "runOnlyPendingTimers",
+  "setSystemTime",
+] as const;
+const clockMoves = Object.fromEntries(
+  CLOCK_MOVES.map((name) => [name, jest[name]]),
+) as Pick<typeof jest, (typeof CLOCK_MOVES)[number]>;
 
 /**
  * The polling run of the test now running. A test that runs out of time is
@@ -1678,16 +1701,32 @@ const FAKE_CLOCK_LIMIT_MS = 10_000;
  * clock under the next test. The hook takes the clock back, and the body
  * stops at its next step.
  */
-let polled: { stale: boolean; readonly server: boolean } | null = null;
+type Session = {
+  stale: boolean;
+  readonly server: boolean;
+  readonly watchdog: ReturnType<typeof Bun.spawn>;
+};
+let polled: Session | null = null;
 const parked = new Promise<never>(() => {});
 
-afterEach(() => {
-  if (polled === null) return;
-  const { server } = polled;
-  polled.stale = true;
-  polled = null;
+/** The real clock, its jest calls and Query's answer, as before a session. */
+function giveBack(run: Session | null) {
   jest.useRealTimers();
-  environmentManager.setIsServer(() => server);
+  Object.assign(jest, clockMoves);
+  if (run === null) return;
+  run.watchdog.kill();
+  environmentManager.setIsServer(() => run.server);
+}
+
+afterEach(() => {
+  const run = polled;
+  polled = null;
+  if (run !== null) run.stale = true;
+  // On with no session running, the clock was not given back where it was
+  // taken: it goes back here, and the test says so.
+  const left = run === null && jest.isFakeTimers();
+  giveBack(run);
+  if (left) throw new Error("the fake clock was left on after the test");
 });
 
 /**
@@ -1718,12 +1757,34 @@ async function polling(
       steps?: number,
     ) => Promise<void>,
   ) => Promise<void>,
+  realLimitMs = FAKE_CLOCK_REAL_LIMIT_MS,
 ) {
-  const own = { stale: false, server: environmentManager.isServer() };
+  const watchdog = Bun.spawn(["sleep", String(realLimitMs / 1000)], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  watchdog.unref();
+  const own: Session = {
+    stale: false,
+    server: environmentManager.isServer(),
+    watchdog,
+  };
   polled = own;
+  // Ended or given back already, the session is not this one any more.
+  void watchdog.exited.then(() => {
+    if (polled !== own) return;
+    polled = null;
+    own.stale = true;
+    giveBack(own);
+  });
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
-  let moved = 0;
+  for (const name of CLOCK_MOVES)
+    Object.assign(jest, {
+      [name]: () => {
+        throw new Error(`move the fake clock with settle(), not jest.${name}`);
+      },
+    });
   try {
     await run(async (until, stepMs = STEP_MS, steps = 40) => {
       // Stale before anything else: the DOM it would read is gone, or the
@@ -1731,14 +1792,15 @@ async function polling(
       for (let step = 0; ; step++) {
         if (own.stale) return parked;
         if (step >= steps || until()) return;
-        moved += stepMs;
-        if (moved > FAKE_CLOCK_LIMIT_MS)
+        // The fake clock itself, which started at zero with the session.
+        const to = performance.now() + stepMs;
+        if (to > FAKE_CLOCK_LIMIT_MS)
           throw new Error(
-            `the fake clock would move ${moved} ms, past ${FAKE_CLOCK_LIMIT_MS} ms`,
+            `the fake clock would move to ${to} ms, past ${FAKE_CLOCK_LIMIT_MS} ms`,
           );
         try {
           await act(async () => {
-            jest.advanceTimersByTime(stepMs);
+            clockMoves.advanceTimersByTime.call(jest, stepMs);
           });
         } catch (error) {
           if (own.stale) return parked;
@@ -1749,11 +1811,66 @@ async function polling(
   } finally {
     if (polled === own) {
       polled = null;
-      jest.useRealTimers();
-      environmentManager.setIsServer(() => own.server);
+      giveBack(own);
     }
   }
 }
+
+describe("가짜 시계 세션", () => {
+  const real = () =>
+    !jest.isFakeTimers() &&
+    CLOCK_MOVES.every((name) => jest[name] === clockMoves[name]);
+  let server = false;
+
+  test("끝난 세션은 실제 시계와 Query의 판정을 돌려준다", async () => {
+    server = environmentManager.isServer();
+    await polling(async (settle) => {
+      expect(jest.isFakeTimers()).toBe(true);
+      expect(environmentManager.isServer()).toBe(false);
+      await settle(() => false, STEP_MS, 2);
+    });
+    expect(real()).toBe(true);
+    expect(environmentManager.isServer()).toBe(server);
+  });
+
+  test("세션 안에서는 settle만 가짜 시계를 옮기고, 한도를 넘겨 옮기지 않는다", async () => {
+    await polling(async (settle) => {
+      for (const name of CLOCK_MOVES)
+        expect(() => (jest[name] as (ms?: number) => void)(60_000)).toThrow(
+          "move the fake clock with settle()",
+        );
+      await expect(
+        settle(() => false, FAKE_CLOCK_LIMIT_MS + 1, 1),
+      ).rejects.toThrow(`past ${FAKE_CLOCK_LIMIT_MS} ms`);
+      expect(performance.now()).toBe(0);
+      await settle(() => false, STEP_MS, 2);
+      expect(performance.now()).toBe(2 * STEP_MS);
+    });
+  });
+
+  test("시험이 끝난 뒤에도 도는 세션을 남긴다", () => {
+    server = environmentManager.isServer();
+    // As a body a timed-out test leaves running.
+    void polling(() => parked);
+    expect(jest.isFakeTimers()).toBe(true);
+  });
+
+  test("그 세션의 시계와 판정은 다음 시험 전에 돌아와 있다", async () => {
+    expect(real()).toBe(true);
+    expect(environmentManager.isServer()).toBe(server);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  });
+
+  test("실제 시간으로 상한을 넘긴 세션은 가짜 시계를 돌려주어, 시험의 timeout이 울릴 수 있다", async () => {
+    server = environmentManager.isServer();
+    void polling(() => parked, 100);
+    expect(jest.isFakeTimers()).toBe(true);
+    // No timer runs in real time now; a process ending does.
+    await Bun.spawn(["sleep", "0.5"]).exited;
+    expect(real()).toBe(true);
+    expect(environmentManager.isServer()).toBe(server);
+  });
+});
 
 describe("스킬을 켠 결과", () => {
   const before = skill(1, "pdf", {
@@ -2144,6 +2261,36 @@ describe("서버가 읽기를 거절한 저장소 화면", () => {
     );
     expect(screen.queryByText("anthropics/skills") === null).toBe(true);
     expect(screen.queryByRole("switch") === null).toBe(true);
+  });
+
+  test("권한으로 거절된 저장소 화면은 다시 읽어도 사용처를 묻지 않는다", async () => {
+    let allowed = true;
+    let usageReads = 0;
+    const refusal = () => apiError(403, "FORBIDDEN", "Not a manager");
+    const { container, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => (allowed ? json(200, detail()) : refusal()),
+      [USAGE]: () => {
+        usageReads++;
+        return allowed ? nobody() : refusal();
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        allowed = false;
+        return refusal();
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-status="forbidden"]') === null,
+      ).toBe(false),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const before = usageReads;
+    await act(() => services.queryClient.invalidateQueries({ queryKey: [] }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(usageReads).toBe(before);
   });
 
   test("권한으로 거절된 저장소 화면을 다시 열어도 메뉴의 수를 다시 읽지 않는다", async () => {
