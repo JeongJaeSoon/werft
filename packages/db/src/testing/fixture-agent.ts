@@ -52,6 +52,7 @@ export async function fixtureAgent(
  * Turns one raw `INSERT INTO agents …` statement (optionally after a WITH list,
  * without RETURNING) into a single statement that also gives each inserted
  * agent a new team with no members as its admin, so it holds in autocommit.
+ * An agent an upsert only updated already has its team and gets no second one.
  */
 export function withAdminTeam(insert: string): string {
   const text = insert.trim().replace(/;$/, "");
@@ -66,6 +67,7 @@ export function withAdminTeam(insert: string): string {
     fixture_team AS (
       INSERT INTO member_teams (id, workspace_id, name)
       SELECT gen_random_uuid(), workspace_id, 'admins-' || id FROM fixture_agent
+      ON CONFLICT DO NOTHING
       RETURNING id, workspace_id, name
     )
     INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id)

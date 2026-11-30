@@ -50,27 +50,28 @@ FROM scale_ctx c,
      LATERAL (SELECT id FROM users WHERE email LIKE 'scale-%' ORDER BY email LIMIT :team_members) u
 WHERE c.fresh;
 
--- Agents with no release, as a draft is.
-INSERT INTO agents
-SELECT (jsonb_populate_record(NULL::agents, to_jsonb(a) || jsonb_build_object(
-  'id', gen_random_uuid(), 'slug', format('scale-agent-%s', g),
-  'name', format('scale-%s %s', g, (ARRAY['reviewer','triage','deploy','writer','analyst'])[1 + g % 5]),
-  'active_release_id', NULL, 'activation_revision', -1,
-  'created_at', now() - g * interval '1 minute', 'updated_at', now()))).*
-FROM agents a, scale_ctx c, generate_series(1, :agents) g
-WHERE c.fresh AND a.id = c.agent_id;
-
--- An agent is made with an admin, checked at commit: each takes the
--- template agent's.
-INSERT INTO agent_admins (workspace_id, agent_id, user_id)
-SELECT a.workspace_id, a.id, t.user_id
-FROM agents a, agent_admins t, scale_ctx c
-WHERE c.fresh AND a.slug LIKE 'scale-agent-%' AND t.agent_id = c.agent_id;
-
+-- Agents with no release, as a draft is. An agent is made with an admin,
+-- checked at commit: each new one takes the template agent's.
+WITH made AS (
+  INSERT INTO agents
+  SELECT (jsonb_populate_record(NULL::agents, to_jsonb(a) || jsonb_build_object(
+    'id', gen_random_uuid(), 'slug', format('scale-agent-%s', g),
+    'name', format('scale-%s %s', g, (ARRAY['reviewer','triage','deploy','writer','analyst'])[1 + g % 5]),
+    'active_release_id', NULL, 'activation_revision', -1,
+    'created_at', now() - g * interval '1 minute', 'updated_at', now()))).*
+  FROM agents a, scale_ctx c, generate_series(1, :agents) g
+  WHERE c.fresh AND a.id = c.agent_id
+  RETURNING id, workspace_id
+), people AS (
+  INSERT INTO agent_admins (workspace_id, agent_id, user_id)
+  SELECT m.workspace_id, m.id, t.user_id
+  FROM made m, agent_admins t, scale_ctx c
+  WHERE t.agent_id = c.agent_id
+)
 INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id)
-SELECT a.workspace_id, a.id, t.team_id
-FROM agents a, agent_admin_teams t, scale_ctx c
-WHERE c.fresh AND a.slug LIKE 'scale-agent-%' AND t.agent_id = c.agent_id;
+SELECT m.workspace_id, m.id, t.team_id
+FROM made m, agent_admin_teams t, scale_ctx c
+WHERE t.agent_id = c.agent_id;
 
 -- Sessions of the template's agent release and owner; every tenth started
 -- by a seeded member, so a member's list is a slice of the whole.

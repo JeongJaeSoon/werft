@@ -465,6 +465,13 @@ describe("every agent keeps an admin row", () => {
       ),
       [...agentRow(viaSql), managingTeamId],
     );
+    // An upsert that only updates the agent adds no second team.
+    await client.query(
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4) ON CONFLICT (id) DO UPDATE SET name = 'renamed'",
+      ),
+      [...agentRow(viaSql), managingTeamId],
+    );
     for (const agentId of [byDefault, viaSql]) {
       const rows = await rowsOf(agentId);
       expect(rows.users).toEqual([]);

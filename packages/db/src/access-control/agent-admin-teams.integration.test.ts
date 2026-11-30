@@ -53,16 +53,25 @@ integration("teams as agent admins on PostgreSQL", () => {
     return workspaceId;
   }
 
-  async function agent(workspaceId: string, createdBy: string) {
+  // Made with its creator as admin, as the API makes one, unless another is named.
+  async function agent(
+    workspaceId: string,
+    createdBy: string,
+    adminId = createdBy,
+  ) {
     const id = randomUUID();
-    await fixtureAgent(db, {
-      id,
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug: `a-${id.slice(0, 8)}`,
-      name: "agent",
-      createdBy,
-    });
+    await fixtureAgent(
+      db,
+      {
+        id,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug: `a-${id.slice(0, 8)}`,
+        name: "agent",
+        createdBy,
+      },
+      { userId: adminId },
+    );
     return id;
   }
 
@@ -161,7 +170,7 @@ integration("teams as agent admins on PostgreSQL", () => {
     const owner = await person(db, workspaceId, "owner");
     const creator = await person(db, workspaceId, "member");
     const plain = await person(db, workspaceId, "member");
-    const agentId = await agent(workspaceId, idOf(creator));
+    const agentId = await agent(workspaceId, idOf(creator), idOf(owner));
     const change = (
       by: Caller,
       subject: { kind: "user" | "team"; id: string },
@@ -226,7 +235,9 @@ integration("teams as agent admins on PostgreSQL", () => {
       false,
     );
     const listed = await admins().list(workspaceId, agentId);
-    expect(listed?.users.map((u) => u.userId)).toEqual([idOf(creator)]);
+    expect(listed?.users.map((u) => u.userId).sort()).toEqual(
+      [idOf(owner), idOf(creator)].sort(),
+    );
     expect(
       (
         await db
