@@ -2080,7 +2080,11 @@ describe("an update's notice", () => {
       from: { versionId: one.bundle.id },
       to: { versionId: three.bundle.id },
       findings: [
-        { rule: "new_url", paths: ["skills/pdf/SKILL.md"], samples: ["a.example"] },
+        {
+          rule: "new_url",
+          paths: ["skills/pdf/SKILL.md"],
+          samples: ["a.example"],
+        },
       ],
     });
   });
@@ -2109,7 +2113,9 @@ describe("an update's notice", () => {
       review: "rejected",
     });
     expect((await ws.skill()).notice).toBeNull();
-    expect((await ws.versions()).map((row) => [row.version, row.current])).toEqual([
+    expect(
+      (await ws.versions()).map((row) => [row.version, row.current]),
+    ).toEqual([
       [1, false],
       [2, false],
       [3, true],

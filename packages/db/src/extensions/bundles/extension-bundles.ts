@@ -1254,7 +1254,10 @@ export function createPostgresExtensionBundleStore(
           .from(skillRepositorySkills)
           .where(
             and(
-              eq(skillRepositorySkills.skillRepositoryId, source.repositorySourceId),
+              eq(
+                skillRepositorySkills.skillRepositoryId,
+                source.repositorySourceId,
+              ),
               eq(skillRepositorySkills.path, source.path),
             ),
           )
@@ -1278,14 +1281,16 @@ export function createPostgresExtensionBundleStore(
         if (open === null) return false;
         const steps = noticeStepsOf(directory.notice, open);
         const findings = [
-          ...(steps.find((step) => step.version === input.version)?.findings ??
-            []
+          ...(
+            steps.find((step) => step.version === input.version)?.findings ?? []
           ).filter((finding) => !input.rules.includes(finding.rule)),
           ...input.findings,
         ];
         const next = [
           ...steps.filter((step) => step.version !== input.version),
-          ...(findings.length > 0 ? [{ version: input.version, findings }] : []),
+          ...(findings.length > 0
+            ? [{ version: input.version, findings }]
+            : []),
         ].sort((a, b) => a.version - b.version);
         await tx
           .update(skillRepositorySkills)

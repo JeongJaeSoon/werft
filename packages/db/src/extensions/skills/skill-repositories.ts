@@ -1210,8 +1210,7 @@ export function createPostgresSkillRepositoryStore(
           .where(eq(skillRepositorySkills.id, skill.id));
         // The skill moves here: its versions and name come along, the
         // directory it left stays off, and no agent is given it unasked.
-        let detached: { agentId: string; mode: "required" | "optional" }[] =
-          [];
+        let detached: { agentId: string; mode: "required" | "optional" }[] = [];
         if (moved && skill.name !== null) {
           await tx
             .update(skillGitSources)

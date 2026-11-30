@@ -885,8 +885,14 @@ describe("스킬 스위치", () => {
           receipt_id: RECEIPT_ID,
           check: "checked",
           detached_agents: [
-            { agent_id: "00000000-0000-4000-8000-0000000000a1", mode: "required" },
-            { agent_id: "00000000-0000-4000-8000-0000000000a2", mode: "optional" },
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a1",
+              mode: "required",
+            },
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a2",
+              mode: "optional",
+            },
           ],
         });
       },
