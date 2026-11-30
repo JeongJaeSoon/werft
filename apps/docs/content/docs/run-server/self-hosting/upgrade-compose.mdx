@@ -161,7 +161,8 @@ docker exec <api-container> bun run apps/control-host/src/main.ts admin close-se
   umask 077
   BASE='http://localhost:3000'
   BASE="${BASE%/}"
-  export no_proxy="localhost,${no_proxy:-${NO_PROXY:-}}"
+  export no_proxy="${no_proxy:-${NO_PROXY:-}}"
+  [ "$no_proxy" = '*' ] || export no_proxy="localhost,$no_proxy"
   export NO_PROXY="$no_proxy"
   AGENT_ID='<agent_id>'
   VERSION_ID='<version_id>'
