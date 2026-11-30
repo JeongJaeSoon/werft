@@ -128,12 +128,77 @@ SELECT
     WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
 ```
 
-- `catalog_drafts`: 카탈로그 MCP 서버를 적은 에이전트 초안(`v0.4.0`부터 옮겼다, 로그 `Drafts naming a retired catalog MCP server reconciled`). 정리가 카드를 읽지 못한 초안(로그의 `unreadable`)은 옮기지 못한다. 콘솔에서 그 에이전트를 열 수 있으면 그 서버를 빼고 저장한다. 열 수 없으면 아래처럼 그 초안이 카탈로그 서버를 적은 채 남을 뿐이다.
+- `catalog_drafts`: 카탈로그 MCP 서버를 적은 에이전트 초안(`v0.4.0`부터 옮겼다, 로그 `Drafts naming a retired catalog MCP server reconciled`). 정리가 카드를 읽지 못한 초안(로그의 `unreadable`)은 옮기지 못한다. 콘솔에서 저장해도 그 서버는 빠지지 않는다. 올린 뒤라면 아래 "정리 없이 이미 올렸다면"의 API 절차를 쓰고, 그 절차로도 읽히지 않으면 그 초안은 카탈로그 서버를 적은 채 남는다.
 - `agentless_sessions`: release 없는 열린 세션(`v0.4.0`부터 닫았다, 로그 `Sessions without an agent release closed`).
 - `web_inputs_without_turn`: migration `0345` 전에 받은 웹 입력(`v0.5.0`부터 턴 줄을 줬다, 로그 `Web inputs given their turn rows`).
 - `model_notices_to_people`: 앞선 release가 사람에게 쓴 모델 안내(`v0.6.0`부터 정리했다, 로그 `Model notices taken off people's direct messages`).
 
 남은 줄이 있어도 이 릴리스는 뜬다. 다만 남은 줄은 더 정리되지 않는다. 초안은 카탈로그 서버를 적은 채 남고, release 없는 세션은 열린 채 남는다. 사람에게 쓴 모델 안내 중 보내지 않은 줄(`pending`)은 보내지 않은 채 남는다. 턴 줄이 없는 웹 입력은 자기 본문 사본으로 읽힌다.
+
+**정리 없이 이미 올렸다면.** 정리 없이 올렸어도 데이터 손실은 없다. 할 수 있는 정리는 둘이다. `v0.6.2`로 되돌려 api나 다른 역할을 띄우지 않는다. 먼저 아래 SQL로 대상을 찾는다. 둘 다 읽기만 하고, 위 `agentless_sessions`·`catalog_drafts`와 같은 기준이다.
+
+```sql
+SELECT id, owner_id, admission_state FROM sessions
+  WHERE agent_release_id IS NULL AND admission_state <> 'closed' ORDER BY id;
+
+SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
+  FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+  WHERE card_names_catalog_mcp(v.card) ORDER BY a.id;
+```
+
+**release 없는 열린 세션.** 첫 SQL의 `id`마다 아래 명령을 실행한다. `<api-container>`는 실행 중인 api 컨테이너다. 닫으면 기다리던 turn과 요청이 취소되고(입력 receipt는 `SESSION_CLOSED`로 실패한다), 작업 공간은 회수되며, 연결된 Slack 스레드의 진행 메시지는 끝난 상태로 바뀔 수 있다. 남길 파일은 먼저 꺼낸다. 받아들여진 닫기는 `status` 이벤트의 `actor.by`에 `operator_cli`로 남는다. 출력이 `closed`면 `receipt_status=accepted`여도 세션은 닫혔고 남은 실행의 종료만 확인하는 중이다. `closing`이면 아직 닫는 중이니 잠시 뒤 첫 SQL을 다시 본다. 계속 `closing`이면 [세션 복구](/run-server/self-hosting/recover-sessions)의 `CLOSE_BLOCKED` 안내를 따른다. 그 뒤에도 첫 SQL에 나오는 세션은, `recovery_required`면 세션 복구 안내를 따르고 `closing`이 아닌 그 밖의 상태면 명령을 다시 실행한다. 명령이 닫지 못한다고 답하면 그 줄의 안내를 따른다.
+
+```bash
+docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
+```
+
+**카탈로그 서버를 적은 초안.** 남겨 두면 콘솔에서 그 초안을 이어 카드를 저장하거나 연결만 저장할 때 422 `UNSUPPORTED_CAPABILITY`로 거절된다. 콘솔 저장은 그 서버를 그대로 보내므로 API로 고친다. PATCH는 workspace의 owner·admin이나 그 에이전트의 admin만 할 수 있고, 비밀번호로 로그인할 수 있는 계정이어야 하며, 이 블록은 비밀번호를 한 줄로 받는다. 아래는 초안 카드를 읽어 `capabilities.mcp`만 `null`로 바꿔 `activate: false`로 저장한다. 배포한 release는 바뀌지 않는다. 시작 정리와 달리 그 서버의 `tool_policy` 항목과 credential 이름은 카드에 남는다. 둘째 SQL을 방금 실행해 나온 줄에만 쓰고, 그동안 다른 사람이 그 에이전트를 저장하지 않게 한다. 지금 초안이 `VERSION_ID`가 아니면 저장하지 않고 멈춘다. bash, `curl` 7.76 이상, `jq`가 필요하다. `BASE`는 콘솔에 접속하는 주소로 바꾼다. `http`는 설치 호스트의 `localhost`에만 쓰고, 그 밖에는 `https` 주소를 쓴다. SSH 터널로 콘솔을 여는 설치는 설치 호스트에서 실행하고 `BASE`를 `http://localhost:<api의 호스트 포트>`로 쓴다. `AGENT_ID`와 `VERSION_ID`는 둘째 SQL의 값이다. 비밀번호는 입력 창으로 받고, 세션 cookie는 본인만 읽는 임시 파일에 두었다가 끝나면 지운다.
+
+```bash
+(
+  set -euo pipefail
+  set +x
+  umask 077
+  BASE='http://localhost:3000'
+  BASE="${BASE%/}"
+  export no_proxy="${no_proxy:-${NO_PROXY:-}}"
+  [ "$no_proxy" = '*' ] || export no_proxy="localhost,$no_proxy"
+  export NO_PROXY="$no_proxy"
+  AGENT_ID='<agent_id>'
+  VERSION_ID='<version_id>'
+  JAR="$(mktemp)"
+  api() { curl -q -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  fail() { printf '%s\n' "$1" >&2; exit 1; }
+  trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
+  IFS= read -r -p 'email: ' EMAIL
+  IFS= read -r -s -p 'password: ' PASSWORD
+  echo
+  OUT="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" jq -n '{email: env.EMAIL, password: env.PASSWORD}' \
+    | api --data-binary @- "$BASE/v1/auth/login")" || fail "$OUT"
+  OUT="$(api "$BASE/v1/agents/$AGENT_ID")" || fail "$OUT"
+  BODY="$(printf '%s' "$OUT" \
+    | jq -c --arg v "$VERSION_ID" 'select(.draft.version_id == $v) | .versions[] | select(.id == $v) | {card: (.card | .capabilities.mcp = null), activate: false}')"
+  [ -n "$BODY" ] || fail "the draft is no longer $VERSION_ID: run the SQL again"
+  OUT="$(printf '%s' "$BODY" | api -X PATCH --data-binary @- "$BASE/v1/agents/$AGENT_ID")" || fail "$OUT"
+  RELEASE="$(printf '%s' "$OUT" | jq -c '.release // empty')"
+  [ -n "$RELEASE" ] || fail "the save is not confirmed, run the SQL again: $OUT"
+  printf '%s\n' "$RELEASE"
+)
+```
+
+출력의 `status`가 `failed`여도 고친 카드와 초안은 저장된다. `unchanged`면 고친 카드의 실행 동작이 지금 release와 같아 초안이 비워지고, 고친 카드 버전은 남는다. 명령이 실패하면 둘째 SQL로 지금 초안을 다시 본 뒤 이어 간다. PATCH를 보낸 뒤의 실패는 저장이 됐을 수도 있다.
+
+- 401: 로그인에서는 이메일·비밀번호가 틀렸거나 그 계정으로 비밀번호 로그인을 할 수 없다(비밀번호 로그인 제한, 비활성 계정, 멤버십 없음). 로그인 뒤의 요청에서는 세션이 유효하지 않으니 다시 실행한다.
+- GET의 404, PATCH의 403 `FORBIDDEN`: 로그인한 사람에게 권한이 없다. owner나 admin으로 다시 로그인한다. 403의 `message`가 `Refused:`로 시작하면 권한이 아니라 CSRF 검사의 거절이니 `BASE`가 콘솔 주소인지 확인한다. 404는 `AGENT_ID`가 틀렸거나 삭제한 에이전트이거나 다른 workspace의 에이전트여도 난다. 삭제한 에이전트의 초안은 저장할 일이 없으니 그대로 둔다.
+- 422: 응답의 `message`를 본다. `card.capabilities.mcp`로 시작하면 보낸 본문에 그 서버가 남은 것이니 `capabilities.mcp`를 `null`로 바꾸는 줄을 확인한다. 그 밖이면 이 절차로 고치지 못할 수 있다. SQL에 남은 초안은 그대로 둔다.
+- GET이 그 밖의 오류를 내면(읽히지 않는 카드 버전이 하나라도 있으면 그렇다) 그 초안은 남는다.
+
+**그대로 두는 둘.**
+
+- 턴 줄이 없는 웹 입력(`web_inputs_without_turn`): 본문과 재시도 비교를 입력 줄의 자기 사본으로 읽는다.
+- 사람에게 쓴 모델 안내(`model_notices_to_people`): api와 slack 역할은 이 줄을 사람에게 새로 보내지 않는다. `pending`은 보내지 않은 채 남는다. 앞선 release가 보내던 `sending` 줄은 이미 Slack에 닿았을 수 있고, lease가 지나면 `uncertain`이 되며 다시 보내지 않는다. 나머지는 지난 기록이다. 시작 정리와 달리 보내지 않은 안내를 세션 스레드로 옮기지 않으므로 그 안내는 Slack 스레드에 오지 않는다. 세션에 딸린 안내는 같은 내용이 그 세션의 웹 기록에 남아 있다.
+
+**확인.** 위 네 수를 다시 센다. 할 수 있는 둘(`agentless_sessions`, `catalog_drafts`)은 0이 되고, 나머지 둘(`web_inputs_without_turn`, `model_notices_to_people`)은 남아도 해가 없다. 닫는 중이거나 닫기가 거절된 세션은 `agentless_sessions`에, 삭제한 에이전트의 초안과 이 절차로 고치지 못한 초안은 `catalog_drafts`에 남는다.
 
 ### 프로필 제거의 롤백 하한
 

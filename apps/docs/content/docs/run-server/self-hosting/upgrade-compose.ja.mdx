@@ -143,12 +143,77 @@ SELECT
     WHERE kind = 'model_notice' AND channel_id ~ '^[UW]') AS model_notices_to_people;
 ```
 
-- `catalog_drafts`: カタログ MCP サーバーを書いたエージェントの下書き(`v0.4.0` から移していた、ログ `Drafts naming a retired catalog MCP server reconciled`)。整理がカードを読めなかった下書き(ログの `unreadable`)は移せない。コンソールでそのエージェントを開ければサーバーを外して保存する。開けなければ、下のとおりその下書きがカタログサーバーを書いたまま残るだけである。
+- `catalog_drafts`: カタログ MCP サーバーを書いたエージェントの下書き(`v0.4.0` から移していた、ログ `Drafts naming a retired catalog MCP server reconciled`)。整理がカードを読めなかった下書き(ログの `unreadable`)は移せない。コンソールで保存してもそのサーバーは外れない。上げた後であれば下の「整理しないまま上げてしまった場合」の API 手順を使い、その手順でも読めなければ下書きはカタログサーバーを書いたまま残る。
 - `agentless_sessions`: release のない開いたセッション(`v0.4.0` から閉じていた、ログ `Sessions without an agent release closed`)。
 - `web_inputs_without_turn`: migration `0345` より前に受け付けた Web 入力(`v0.5.0` からターンの行を与えていた、ログ `Web inputs given their turn rows`)。
 - `model_notices_to_people`: 以前のリリースが人宛てに書いたモデルの案内(`v0.6.0` から整理していた、ログ `Model notices taken off people's direct messages`)。
 
 行が残っていてもこのリリースは起動する。ただし残った行はもう整理されない。下書きはカタログサーバーを書いたまま残り、release のないセッションは開いたまま残る。人宛てのモデルの案内のうち送っていない行(`pending`)は送られないまま残る。ターンの行がない Web 入力は自分の本文の写しで読まれる。
+
+**整理しないまま上げてしまった場合。** 整理せずに上げてもデータは失われない。できる整理は二つである。`v0.6.2` に戻して api や他の役割を起動しない。まず下の SQL で対象を探す。どちらも読み取りだけで、上の `agentless_sessions`・`catalog_drafts` と同じ条件である。
+
+```sql
+SELECT id, owner_id, admission_state FROM sessions
+  WHERE agent_release_id IS NULL AND admission_state <> 'closed' ORDER BY id;
+
+SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
+  FROM agents a JOIN agent_versions v ON v.id = a.draft_version_id
+  WHERE card_names_catalog_mcp(v.card) ORDER BY a.id;
+```
+
+**release のない開いたセッション。** 一つ目の SQL の `id` ごとに下のコマンドを実行する。`<api-container>` は実行中の api コンテナである。閉じると待っていた turn と要求は取り消され(入力の receipt は `SESSION_CLOSED` で失敗する)、作業領域は回収され、つながった Slack スレッドの進捗メッセージは終了の状態に変わることがある。残すファイルは先に取り出す。受け付けられた終了は `status` イベントの `actor.by` に `operator_cli` として残る。出力が `closed` なら `receipt_status=accepted` でもセッションは閉じていて、残った実行の終了を確認している途中なだけである。`closing` ならまだ閉じている途中なので、少し後で一つ目の SQL をもう一度見る。`closing` のままなら[セッションの復旧](/run-server/self-hosting/recover-sessions)の `CLOSE_BLOCKED` の案内に従う。その後も一つ目の SQL に出るセッションは、`recovery_required` ならセッションの復旧の案内に従い、`closing` 以外のそれ以外の状態ならコマンドをもう一度実行する。コマンドが閉じられないと答えた場合は、その行の案内に従う。
+
+```bash
+docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"
+```
+
+**カタログサーバーを書いた下書き。** 残しておくと、コンソールでその下書きに続けてカードを保存するときや、接続だけを保存するときに 422 `UNSUPPORTED_CAPABILITY` で拒否される。コンソールの保存はサーバーをそのまま送るので、API で直す。PATCH できるのは workspace の owner・admin かそのエージェントの admin だけで、パスワードでログインできるアカウントが必要で、この手順はパスワードを一行で受け取る。下の手順は下書きのカードを読み、`capabilities.mcp` だけを `null` にして `activate: false` で保存する。使っている release は変わらない。起動時の整理と違い、そのサーバーの `tool_policy` の項目と credential の名前はカードに残る。二つ目の SQL を直前に実行して出た行にだけ使い、その間は他の人にそのエージェントを保存させない。今の下書きが `VERSION_ID` でなければ保存せずに止まる。bash、`curl` 7.76 以上、`jq` が必要である。`BASE` はコンソールを開くアドレスに置き換える。`http` はインストールしたホストの `localhost` にだけ使い、それ以外は `https` のアドレスを使う。SSH トンネルでコンソールを開くインストールでは、インストールしたホストで実行し、`BASE` を `http://localhost:<api のホストポート>` にする。`AGENT_ID` と `VERSION_ID` は二つ目の SQL の値である。パスワードは入力プロンプトで受け取り、セッション cookie は本人だけが読める一時ファイルに置いて終了時に消す。
+
+```bash
+(
+  set -euo pipefail
+  set +x
+  umask 077
+  BASE='http://localhost:3000'
+  BASE="${BASE%/}"
+  export no_proxy="${no_proxy:-${NO_PROXY:-}}"
+  [ "$no_proxy" = '*' ] || export no_proxy="localhost,$no_proxy"
+  export NO_PROXY="$no_proxy"
+  AGENT_ID='<agent_id>'
+  VERSION_ID='<version_id>'
+  JAR="$(mktemp)"
+  api() { curl -q -sS --fail-with-body -b "$JAR" -c "$JAR" -H 'x-requested-with: werft-web' -H 'content-type: application/json' "$@"; }
+  fail() { printf '%s\n' "$1" >&2; exit 1; }
+  trap 'api -X POST "$BASE/v1/auth/logout" >/dev/null 2>&1 || true; rm -f "$JAR"' EXIT
+  IFS= read -r -p 'email: ' EMAIL
+  IFS= read -r -s -p 'password: ' PASSWORD
+  echo
+  OUT="$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" jq -n '{email: env.EMAIL, password: env.PASSWORD}' \
+    | api --data-binary @- "$BASE/v1/auth/login")" || fail "$OUT"
+  OUT="$(api "$BASE/v1/agents/$AGENT_ID")" || fail "$OUT"
+  BODY="$(printf '%s' "$OUT" \
+    | jq -c --arg v "$VERSION_ID" 'select(.draft.version_id == $v) | .versions[] | select(.id == $v) | {card: (.card | .capabilities.mcp = null), activate: false}')"
+  [ -n "$BODY" ] || fail "the draft is no longer $VERSION_ID: run the SQL again"
+  OUT="$(printf '%s' "$BODY" | api -X PATCH --data-binary @- "$BASE/v1/agents/$AGENT_ID")" || fail "$OUT"
+  RELEASE="$(printf '%s' "$OUT" | jq -c '.release // empty')"
+  [ -n "$RELEASE" ] || fail "the save is not confirmed, run the SQL again: $OUT"
+  printf '%s\n' "$RELEASE"
+)
+```
+
+出力の `status` が `failed` でも、直したカードと下書きは保存される。`unchanged` なら直したカードの実行の動きが今の release と同じなので下書きは空になり、直したカードのバージョンは残る。コマンドが失敗したら、二つ目の SQL で今の下書きを確かめてから続ける。PATCH を送った後の失敗では保存されていることもある。
+
+- 401: ログインではメールアドレスかパスワードが違うか、そのアカウントはパスワードでログインできない(パスワードログインの制限、無効なアカウント、メンバーシップなし)。ログイン後の要求ではセッションが無効なので、もう一度実行する。
+- GET の 404、PATCH の 403 `FORBIDDEN`: ログインした人に権限がない。owner か admin でログインし直す。403 の `message` が `Refused:` で始まる場合は権限ではなく CSRF 検査の拒否なので、`BASE` がコンソールのアドレスか確かめる。404 は `AGENT_ID` の誤り、削除したエージェント、別の workspace のエージェントでも出る。削除したエージェントの下書きは保存することがないので、そのままにする。
+- 422: 応答の `message` を見る。`card.capabilities.mcp` で始まるなら送った本文にそのサーバーが残っているので、`capabilities.mcp` を `null` にする行を確かめる。それ以外はこの手順では直せないことがある。SQL に残る下書きはそのままにする。
+- GET がそれ以外のエラーを返す場合(読めないカードのバージョンが一つでもあるとそうなる)、その下書きは残る。
+
+**そのままにする二つ。**
+
+- ターンの行がない Web 入力(`web_inputs_without_turn`): 本文と再試行の比較は入力の行にある自分の写しから読む。
+- 人宛てのモデルの案内(`model_notices_to_people`): api と slack の役割はこの行を人に新しく送らない。`pending` は未送信のまま残る。以前のリリースが送信中だった `sending` の行はすでに Slack に届いていることがあり、lease が切れると `uncertain` になって再送しない。残りは過去の記録である。起動時の整理と違い未送信の案内をセッションのスレッドに移さないので、その案内は Slack のスレッドには届かない。セッションに付く案内は、同じ内容がそのセッションの Web の履歴に残る。
+
+**確認。** 上の四つの数をもう一度数える。できる二つ(`agentless_sessions`、`catalog_drafts`)は 0 になり、残りの二つ(`web_inputs_without_turn`、`model_notices_to_people`)は残っても害がない。終了の途中か終了を拒否されたセッションは `agentless_sessions` に、削除したエージェントの下書きとこの手順で直せなかった下書きは `catalog_drafts` に残る。
 
 <a id="프로필-제거의-롤백-하한" />
 ### プロファイル削除の rollback 下限
