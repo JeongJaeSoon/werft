@@ -163,10 +163,17 @@ const answeredUpTo = (
   answer: number | undefined,
   sent: number | undefined,
   moves = false,
-): number | undefined =>
-  typeof answer === "number" && typeof sent === "number"
-    ? Math.min(answer, moves ? sent + 1 : sent)
-    : answer;
+): number | undefined => {
+  const reached = typeof sent === "number" ? sent + (moves ? 1 : 0) : undefined;
+  // An answer from a host that shows none is held to what was sent.
+  return typeof answer === "number" && typeof reached === "number"
+    ? Math.min(answer, reached)
+    : (answer ?? reached);
+};
+
+/** A call refused as removed saw the removal, one past what it was sent at. */
+const removedUpTo = (sent: number | undefined) =>
+  typeof sent === "number" ? sent + 1 : undefined;
 
 /**
  * The generation a refused call left the repository at, as far as the page
@@ -293,7 +300,9 @@ function Repository({
   const answers = useRef(0);
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
-  const sayRemoved = useCallback((outcome: Outcome) => {
+  const sayRemoved = useCallback((outcome: Outcome, upTo?: number) => {
+    // Read back after it, the repository is another registration's.
+    if (outgrown(highest.current, upTo)) return;
     // The answer that said it, counted now: by the time React runs the
     // update, another answer may have been counted.
     const answer = answers.current;
@@ -753,7 +762,7 @@ function RepositoryInfo({
   readonly also: Outcome | null;
   readonly onOutcome: (outcome: Outcome | null, upTo?: number) => void;
   /** What the page says once it reads the repository removed. */
-  readonly onRemoved: (outcome: Outcome) => void;
+  readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null, upTo: number | undefined) => void;
   readonly usage: Usage;
@@ -765,6 +774,8 @@ function RepositoryInfo({
   const [changing, setChanging] = useState(false);
   // The generation the dialog opened on, whatever the page reads meanwhile.
   const [refFrom, setRefFrom] = useState(repository.generation);
+  const refFromNow = useRef(refFrom);
+  refFromNow.current = refFrom;
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [refError, setRefError] = useState<string | null>(null);
   const writes = useContext(RepositoryWrites);
@@ -809,7 +820,8 @@ function RepositoryInfo({
       },
       onRefused: (text, error, { seen, generation }) => {
         const upTo = refusedUpTo(error, generation);
-        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        if (refusedAsRemoved(error))
+          onRemoved({ kind: "error", text }, removedUpTo(generation));
         else onOutcome({ kind: "error", text }, upTo);
         if (unanswered(error)) onLeft(seen, upTo);
       },
@@ -838,9 +850,8 @@ function RepositoryInfo({
           generation,
           true,
         );
-        // The dialog open now was opened on a later read than this call.
         if (outgrown(writes.generation(), upTo)) return;
-        setChanging(false);
+        if (refFromNow.current === generation) setChanging(false);
         if (unwritten(answer.check)) onLeft(seen, upTo);
         else onRead();
         onOutcome(
@@ -856,28 +867,29 @@ function RepositoryInfo({
       },
       onRefused: (text, error, { seen, generation }) => {
         const upTo = refusedUpTo(error, generation, true);
-        const stale = outgrown(writes.generation(), upTo);
+        // Only the dialog that sent it closes or says why: one opened since,
+        // on a later read, is left as it is.
+        const sentHere = refFromNow.current === generation;
         // The removal closes the dialog, and what it said with it.
         if (refusedAsRemoved(error)) {
-          if (!stale) setChanging(false);
-          onRemoved({ kind: "error", text });
+          if (sentHere) setChanging(false);
+          onRemoved({ kind: "error", text }, removedUpTo(generation));
           return;
         }
-        if (stale) return;
         // Read before the repository moved on: said on the page, which reads
         // it again; opened again, the dialog starts from that read.
         if (error.code === "VERSION_MISMATCH") {
-          setChanging(false);
+          if (sentHere) setChanging(false);
           onOutcome({ kind: "error", text }, upTo);
           return;
         }
         if (!unanswered(error)) {
-          setRefError(text);
+          if (sentHere) setRefError(text);
           return;
         }
         // The ref may have changed: said on the page, where what the page
         // reads next shows, not in a form that could send it twice.
-        setChanging(false);
+        if (sentHere) setChanging(false);
         onOutcome({ kind: "error", text }, upTo);
         onLeft(seen, upTo);
       },
@@ -1085,7 +1097,7 @@ function RepositorySkills({
   readonly usage: Usage;
   readonly titleRef: RefObject<HTMLHeadingElement | null>;
   /** What the page says once it reads the repository removed. */
-  readonly onRemoved: (outcome: Outcome) => void;
+  readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
   readonly onRead: () => void;
   readonly onLeft: (seen: string | null, upTo: number | undefined) => void;
   /** The latest generation the page has read. */
@@ -1137,13 +1149,15 @@ function RepositorySkills({
         // Said with the removal: brought back, the repository is not
         // still called removed here.
         const said = flipOutcome(t, answer, skill, enabled, registeredName);
-        if (answer.repository.state === "removed") onRemoved(said);
+        if (answer.repository.state === "removed")
+          onRemoved(said, answer.repository.generation);
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: said, upTo });
       },
       onRefused: (text, error, { enabled, seen, generation }) => {
         const upTo = refusedUpTo(error, generation);
-        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        if (refusedAsRemoved(error))
+          onRemoved({ kind: "error", text }, removedUpTo(generation));
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
           setOutcome({ outcome: { kind: "error", text }, upTo });
         if (enabled && unanswered(error)) onLeft(seen, upTo);
@@ -1438,7 +1452,13 @@ function RepositorySkills({
         fallbackFocus={() =>
           removed ? titleRef.current : document.getElementById(sectionId)
         }
-        busy={asking !== null && held(asking.skill)}
+        // Its own call out, the dialog that sent it does not send again,
+        // whatever the page has read since.
+        busy={
+          asking !== null &&
+          (held(asking.skill) ||
+            busy.get(asking.skill.id) === asking.generation)
+        }
         onConfirm={() => {
           if (!asking) return;
           const flipping = rowAtClick(
@@ -1788,7 +1808,7 @@ function RepositoryNotices({
   readonly skills: SkillRepositoryDetail["skills"];
   readonly titleRef: RefObject<HTMLHeadingElement | null>;
   /** What the page says once it reads the repository removed. */
-  readonly onRemoved: (outcome: Outcome) => void;
+  readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -1877,7 +1897,8 @@ function RepositoryNotices({
         }),
       onRefused: (text, error, { generation }) => {
         // This section goes with the repository; the page says it, once.
-        if (refusedAsRemoved(error)) onRemoved({ kind: "error", text });
+        if (refusedAsRemoved(error))
+          onRemoved({ kind: "error", text }, removedUpTo(generation));
         else
           tell({
             outcome: { kind: "error", text },
