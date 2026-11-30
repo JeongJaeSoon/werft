@@ -3959,8 +3959,11 @@ describe("the wide reading", () => {
 
   test("many commands the line does not spell beside quoted scripts are read in time", () => {
     for (const line of [
-      "$X '$Y b'; ".repeat(8000),
-      "$X a; echo '$Y b' | sh; ".repeat(4000),
+      Array.from({ length: 8000 }, (_, i) => `$X '$Y b${i}'; `).join(""),
+      Array.from(
+        { length: 4000 },
+        (_, i) => `$X a; echo '$Y b${i}' | sh; `,
+      ).join(""),
       "$X; awk 'a $Y(' f | cat; ".repeat(4000),
     ]) {
       const started = performance.now();

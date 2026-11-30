@@ -448,7 +448,7 @@ type Located = { spelled: string; real: string };
  * leads, not from where it is written.
  */
 function locate(place: Place, path: string): Located | undefined {
-  const key = `${place.root}\0${place.base}\0${path}`;
+  const key = JSON.stringify([place.root, place.base, path]);
   if (reading?.located.has(key)) return reading.located.get(key);
   const located = locatedOnDisk(place, path);
   reading?.located.set(key, located);
