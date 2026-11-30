@@ -137,6 +137,8 @@ type Said = {
   readonly failedRemoval?: boolean;
   /** The repository moved on under a call: said until the next write starts. */
   readonly changed?: boolean;
+  /** The write whose 412 said it, by its start count. */
+  readonly by?: number | undefined;
   /** The generation the call that said it left the repository at. */
   readonly upTo?: number | undefined;
   /** A refusal as removed: the generation its removal reached, at least. */
@@ -217,8 +219,13 @@ const RepositoryWrites = createContext<{
    * for a refusal that lands after a later one was sent.
    */
   readonly started: () => number;
-  /** The generation a write's answer showed, kept by the write's count. */
-  readonly answeredFor: (started: number, generation: unknown) => void;
+  /** The generation a write's answer speaks for, kept by the write's count. */
+  readonly answeredFor: (
+    started: number,
+    generation: number | undefined,
+  ) => void;
+  /** The write whose refusal its handler is saying; none after. */
+  readonly speaking: (started: number | undefined) => void;
   /** A write sent after the one counted `started` answered for `upTo` or later. */
   readonly overtaken: (started: number, upTo: number | undefined) => boolean;
 }>({
@@ -227,6 +234,7 @@ const RepositoryWrites = createContext<{
   generation: () => undefined,
   started: () => 0,
   answeredFor: () => {},
+  speaking: () => {},
   overtaken: () => false,
 });
 
@@ -321,6 +329,7 @@ function Repository({
     ) => {
       if (outcome !== null && (overtaken || outgrown(highest.current, upTo)))
         return;
+      const by = speaking.current;
       setSaid((now) =>
         readRemoved.current ||
         // A removal stays said over what was sent before it, not over what
@@ -332,7 +341,7 @@ function Repository({
               outcome,
               removal: false,
               upTo,
-              ...(changed ? { changed } : {}),
+              ...(changed ? { changed, by } : {}),
             },
       );
     },
@@ -346,6 +355,8 @@ function Repository({
   const answers = useRef(0);
   const starts = useRef(0);
   const spoken = useRef<{ started: number; generation: number }[]>([]);
+  // The write whose refusal is being said, while its handler runs.
+  const speaking = useRef<number | undefined>(undefined);
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
   const sayRemoved = useCallback((outcome: Outcome, upTo?: number) => {
@@ -483,9 +494,21 @@ function Repository({
         starts.current += 1;
         return starts.current;
       },
-      answeredFor: (started: number, generation: unknown) => {
-        if (typeof generation === "number")
-          spoken.current.push({ started, generation });
+      answeredFor: (started: number, generation: number | undefined) => {
+        if (generation === undefined) return;
+        spoken.current.push({ started, generation });
+        // What a write sent before it was refused for is over.
+        setSaid((now) =>
+          now?.changed &&
+          now.by !== undefined &&
+          now.by < started &&
+          !outgrown(now.upTo, generation)
+            ? null
+            : now,
+        );
+      },
+      speaking: (started: number | undefined) => {
+        speaking.current = started;
       },
       overtaken: (started: number, upTo: number | undefined) =>
         upTo !== undefined &&
@@ -715,6 +738,13 @@ function Repository({
               )
                 return;
               setSaid((now) => {
+                // A 412 for a later generation is not this removal's to end.
+                if (
+                  outcome !== null &&
+                  now?.changed === true &&
+                  outgrown(now.upTo, upTo)
+                )
+                  return now;
                 // A refusal for a registration the page has read past is
                 // not said beside this one.
                 const refused =
@@ -786,20 +816,27 @@ function useRepositoryWrite<V, A>(
   const role = useRole();
   const writes = useContext(RepositoryWrites);
   // Which answer this run was, counted before its handlers say anything.
-  return useMutation<A, ApiError, V, { answer: number; started: number }>({
+  return useMutation<
+    A,
+    ApiError,
+    V,
+    { answer: number; started: number; sent: number | undefined }
+  >({
     mutationFn: write,
     onMutate: (variables) => {
       const started = writes.started();
       handlers.onStart?.(variables);
-      return { answer: 0, started };
+      return { answer: 0, started, sent: writes.generation() };
     },
     onSuccess: (answer, variables, run) => {
       if (run) {
         run.answer = writes.answered();
+        const shown = (answer as { repository?: { generation?: unknown } })
+          .repository?.generation;
+        // Read after a later change, the answer speaks only for its own.
         writes.answeredFor(
           run.started,
-          (answer as { repository?: { generation?: unknown } }).repository
-            ?.generation,
+          answeredUpTo(typeof shown === "number" ? shown : undefined, run.sent),
         );
       }
       handlers.onDone(answer, variables);
@@ -813,12 +850,14 @@ function useRepositoryWrite<V, A>(
         run.answer = writes.answered();
         writes.answeredFor(run.started, current);
       }
+      writes.speaking(run?.started);
       handlers.onRefused(
         repositoryRefusalText(t, error, role),
         error,
         variables,
         overtaken,
       );
+      writes.speaking(undefined);
     },
     onSettled: async (_answer, _error, variables, run) => {
       // A read already out, another write's, is waited on rather than cut

@@ -7797,4 +7797,161 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
     expect(screen.queryByText(UNANSWERED) === null).toBe(false);
   });
+
+  test("뒤에 보낸 지금 확인이 바뀐 뒤의 목록으로 답해도, 그 답이 말할 수 없는 세대의 스위치 412는 숨기지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { a?: () => void; b?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.a = () => resolve(mismatch4());
+        }),
+      [`POST ${ONE}/check`]: () =>
+        new Promise<Response>((resolve) => {
+          held.b = () =>
+            resolve(
+              json(200, {
+                ...detail([skill(1, "pdf")], { generation }),
+                outcome: "checked",
+              }),
+            );
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.b === undefined).toBe(false));
+    // The ref moved elsewhere; the page reads 4, then the check answers
+    // from a list read after the move.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    held.b?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    held.a?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("다시 누른 스위치가 아직 답하지 않았을 때 처음 것의 412가 보여도, 다시 누른 것이 켜지면 그 412는 거둔다", async () => {
+    let generation = GENERATION;
+    let skills = [skill(1, "pdf")];
+    let switches = 0;
+    const held: { refuse?: () => void; turn?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills, { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        switches++;
+        if (switches === 1)
+          return new Promise<Response>((resolve) => {
+            held.refuse = () => resolve(mismatch4());
+          });
+        return new Promise<Response>((resolve) => {
+          held.turn = () => {
+            skills = [on(1, "pdf")];
+            resolve(
+              json(200, {
+                ...detail(skills, { generation }),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+              }),
+            );
+          };
+        });
+      },
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    generation = skillRepositoryGenerationSchema.parse(4);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(async () =>
+      expect((await toggle("pdf")).getAttribute("aria-disabled")).toBe(null),
+    );
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.turn === undefined).toBe(false));
+    held.refuse?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    held.turn?.();
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByText(CHANGED) === null).toBe(true),
+    );
+  });
+
+  test("스위치가 나중 세대의 412를 받은 뒤 온 이른 세대의 제거 성공은, 그 412를 지우지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { refuse?: () => void; removed?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () => json(200, detail(ANTHROPIC, read));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () =>
+            resolve(
+              apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                reason_code: "repository_changed",
+                current_generation: 5,
+              }),
+            );
+        }),
+      [`DELETE ${ONE}`]: () =>
+        new Promise<Response>((resolve) => {
+          held.removed = () =>
+            resolve(
+              json(200, {
+                repository: detail(ANTHROPIC, {
+                  state: "removed",
+                  removed_by: USER_ID,
+                  removed_at: AT,
+                  generation: skillRepositoryGenerationSchema.parse(4),
+                }).repository,
+                receipt_id: RECEIPT_ID,
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle(ANTHROPIC[0]?.name ?? ""));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.removed === undefined).toBe(false));
+    // Removed at 4 and registered again elsewhere at 5; the page's reads
+    // are still out when the switch is refused at 5 and the removal answers.
+    holdReads = true;
+    read = { generation: skillRepositoryGenerationSchema.parse(5) };
+    held.refuse?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    held.removed?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    holdReads = false;
+    for (const answer of reads.splice(0)) answer();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(CHANGED) === null).toBe(false);
+  });
 });
