@@ -433,7 +433,15 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       prompt("Revoke my grant.", spec),
     );
     const seen = await heldCall(spec.id);
-    const [revokedWorker] = await workers.of(sessionId);
+    const revokedWorker = await workers.running(sessionId);
+    const generations = async () =>
+      (
+        await rows<{ generation: number }>(
+          "SELECT generation FROM executions WHERE session_id = $1 ORDER BY generation",
+          [sessionId],
+        )
+      ).map((row) => row.generation);
+    const before = await generations();
     const revoke = await run(
       [
         "docker",
@@ -462,10 +470,10 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const sent = Date.now();
     let goneMs: number | null = null;
     while (Date.now() - sent < HOLD_MS + QUIET_MS) {
-      const running = (await workers.of(sessionId)).some(
-        (c) => c.state === "running",
+      const still = (await workers.of(sessionId)).find(
+        (c) => c.id === revokedWorker.id,
       );
-      if (!running) {
+      if (still?.state !== "running") {
         goneMs = Date.now() - sent;
         break;
       }
@@ -478,21 +486,32 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const calls = await turnCalls(spec.id);
     const held = calls.find((call) => call.index === seen.index);
     // The held call was open at the revocation: started before it, not cut
-    // before it, and its step had not ended (its next call would follow).
+    // before it, its hold not run out, and its step not ended (its next call
+    // would follow).
     const openAtRevoke =
       held !== undefined &&
       new Date(held.at) <= revokedAt &&
+      revokedAt.getTime() < new Date(held.at).getTime() + HOLD_MS &&
       (held.cutAt === undefined || new Date(held.cutAt) >= revokedAt) &&
       !calls.some(
         (call) => (call.step ?? 0) > 0 && new Date(call.at) < revokedAt,
       );
-    const afterRevoke = (await chaos.log()).filter(
+    // By arrival at the injector, not by answer: revoked_at is stamped once
+    // the revocation holds the session row, so a write that held it first
+    // committed before it and may still be answered a moment after.
+    const gateway = (await chaos.log()).filter(
       (entry) =>
         entry.upstream === "gateway" &&
         (entry.sessionId === sessionId ||
           (entry.sessionId === null &&
-            entry.path.endsWith("/bootstrap-claim"))) &&
-        new Date(entry.at) >= revokedAt,
+            entry.path.endsWith("/bootstrap-claim"))),
+    );
+    const beforeRevoke = gateway.filter(
+      (entry) =>
+        entry.sessionId === sessionId && new Date(entry.at) < revokedAt,
+    );
+    const afterRevoke = gateway.filter(
+      (entry) => new Date(entry.at) >= revokedAt,
     );
     const byRoute = (entries: typeof afterRevoke) => {
       const counts: Record<string, number> = {};
@@ -504,14 +523,22 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     };
     const answered = byRoute(
       afterRevoke.filter(
-        (entry) => entry.upstreamStatus !== null && entry.upstreamStatus < 300,
+        (entry) =>
+          entry.upstreamStatus !== null &&
+          entry.upstreamStatus >= 200 &&
+          entry.upstreamStatus < 300,
       ),
     );
-    const relaunched = (await workers.of(sessionId)).filter(
-      (c) =>
-        revokedWorker === undefined || c.generation > revokedWorker.generation,
+    // A launch the scheduler made is an execution row, which outlives a
+    // container that started and went between two looks.
+    const launched = (await generations()).filter(
+      (generation) => !before.includes(generation),
     );
-    const turn = await api.turn(sessionId, "1");
+    const relaunched = (await workers.of(sessionId)).filter(
+      (c) => c.generation > revokedWorker.generation,
+    );
+    const turn = await api.call("GET", `/v1/sessions/${sessionId}/turns/1`);
+    const turnStatus = (turn.body as { status?: string }).status;
     evidence.s4 = {
       session: sessionId,
       revoke: line,
@@ -520,21 +547,31 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       open_at_revoke: openAtRevoke,
       worker_gone_ms: goneMs,
       input_after: refused.status,
+      gateway_before: beforeRevoke.length,
       gateway_after: byRoute(afterRevoke),
+      executions_launched_after: launched,
       relaunched: relaunched.map(({ name, generation, state }) => ({
         name,
         generation,
         state,
       })),
-      turn: turn.status,
+      turn: turnStatus,
     };
+    expect(revoke.code).toBe(0);
     expect(line).toStartWith("revoked ");
     expect(openAtRevoke).toBe(true);
     expect(goneMs).not.toBeNull();
     expect(summary(startedAfter(calls, revokedAt, held))).toEqual([]);
+    // The injector saw the session's gateway calls, so its silence after the
+    // revocation means something.
+    expect(beforeRevoke.length).toBeGreaterThan(0);
     expect(answered).toEqual({});
+    expect(launched).toEqual([]);
     expect(relaunched).toEqual([]);
-    expect(refused.status).not.toBe(202);
-    expect(turn.status).not.toBe("completed");
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.status).toBeLessThan(500);
+    expect(turn.status).toBe(200);
+    expect(turnStatus).toBeString();
+    expect(turnStatus).not.toBe("completed");
   }, 600_000);
 });
