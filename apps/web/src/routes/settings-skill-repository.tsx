@@ -535,6 +535,17 @@ function Repository({
 }
 
 /**
+ * The generation the page read, sent with a write so that one made from an
+ * older read is refused. A host that shows none is sent none.
+ */
+export const sentGeneration = (
+  repository: Pick<SkillRepositoryView, "generation">,
+) =>
+  typeof repository.generation === "number"
+    ? { "If-Match": String(repository.generation) }
+    : {};
+
+/**
  * A write on one repository: refusals in the screen's words, and the
  * repository, the list and the library read again before it counts as done.
  * A call that was refused or ran out of time may still have changed it.
@@ -663,7 +674,7 @@ function RepositoryInfo({
     (_seen: string | null) =>
       unwrap(
         client.POST("/v1/workspace/skill-repositories/{id}/check", {
-          params: { path },
+          params: { path, header: sentGeneration(repository) },
         }),
       ) as Promise<CheckSkillRepositoryResponse>,
     {
@@ -697,7 +708,7 @@ function RepositoryInfo({
     ({ ref }: { readonly ref: string; readonly seen: string | null }) =>
       unwrap(
         client.PUT("/v1/workspace/skill-repositories/{id}/ref", {
-          params: { path },
+          params: { path, header: sentGeneration(repository) },
           body: { ref },
         }),
       ) as Promise<PutSkillRepositoryRefResponse>,
@@ -935,7 +946,10 @@ function RepositorySkills({
         client.PUT(
           "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
           {
-            params: { path: { id: repository.id, skill_id: skill.id } },
+            params: {
+              path: { id: repository.id, skill_id: skill.id },
+              header: sentGeneration(repository),
+            },
             body: { enabled },
           },
         ),
@@ -1616,7 +1630,10 @@ function RepositoryNotices({
         client.POST(
           "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
           {
-            params: { path: { id: repository.id, skill_id: skill.id } },
+            params: {
+              path: { id: repository.id, skill_id: skill.id },
+              header: sentGeneration(repository),
+            },
             body: { version_id: notice.to.version_id },
           },
         ),

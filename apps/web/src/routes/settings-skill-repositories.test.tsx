@@ -7,6 +7,7 @@ import type {
   SkillRepositorySkillView,
   SkillRepositoryView,
 } from "@werft-ai/contracts";
+import { skillRepositoryGenerationSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AUTHOR_CONNECTION,
@@ -43,6 +44,7 @@ const PAGE = `/settings/workspace/skills/repositories/${REPOSITORY_ID}`;
 const VERSION_ID = "9a8b7c6d-0000-4000-8000-000000000001";
 const AT = "2026-11-28T09:00:00.000Z";
 const sha = (char: string) => char.repeat(40);
+const GENERATION = skillRepositoryGenerationSchema.parse(3);
 const skillId = (n: number) => `7c8d9e0f-0000-4000-8000-00000000000${n}`;
 
 function repository(
@@ -53,6 +55,7 @@ function repository(
     repository_id: 778899,
     repository: "anthropics/skills",
     ref: "main",
+    generation: GENERATION,
     access: "public",
     connection_id: AUTHOR_CONNECTION,
     installation_id: 42,
@@ -207,6 +210,11 @@ const writes = (calls: readonly Recorded[]) =>
   calls
     .filter((call) => call.method !== "GET")
     .map((call) => [call.method, call.path, call.body] as const);
+/** The `If-Match` each write sent; null for none. */
+const sentGenerations = (calls: readonly Recorded[]) =>
+  calls
+    .filter((call) => call.method !== "GET")
+    .map((call) => call.headers.get("If-Match"));
 
 // No agent uses a skill unless a test says so: switching one on asks first
 // when agents are attached, and when the page cannot say.
@@ -829,6 +837,7 @@ describe("스킬 스위치", () => {
     expect(writes(api.calls)).toEqual([
       ["PUT", `${ONE}/skills/${skillId(1)}/switch`, { enabled: true }],
     ]);
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
     await waitFor(async () =>
       expect((await toggle("pdf")).getAttribute("aria-checked")).toBe("true"),
     );
@@ -1223,6 +1232,57 @@ describe("대화상자를 닫은 뒤의 초점", () => {
   });
 });
 
+describe("화면이 읽은 저장소 세대", () => {
+  test("세대를 보이지 않는 서버에는 If-Match를 싣지 않는다", async () => {
+    const { generation: _left, ...older } = repository();
+    // A host from before the field answers outside today's contract, which
+    // the console only warns about.
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, { ...detail(), repository: older }),
+        [`POST ${ONE}/check`]: () =>
+          json(200, { ...detail(), repository: older, outcome: "checked" }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
+    ).toBeDefined();
+    expect(sentGenerations(api.calls)).toEqual([null]);
+  });
+
+  test("읽은 뒤 세대가 바뀌어 거절되면 그렇게 말하고 저장소를 다시 읽는다", async () => {
+    let reads = 0;
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads += 1;
+        return json(200, detail());
+      },
+      [`POST ${ONE}/check`]: () =>
+        apiError(412, "VERSION_MISMATCH", "Changed", false, {
+          reason_code: "repository_changed",
+          current_generation: 5,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText(
+        "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.",
+      ),
+    ).toBeDefined();
+    const before = reads;
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    expect(before).toBeGreaterThan(0);
+  });
+});
+
 describe("저장소 확인과 ref", () => {
   test("지금 확인은 목록을 다시 읽은 결과를 말한다", async () => {
     const { api } = renderAt(PAGE, {
@@ -1237,6 +1297,7 @@ describe("저장소 확인과 ref", () => {
       await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
     ).toBeDefined();
     expect(writes(api.calls)).toEqual([["POST", `${ONE}/check`, null]]);
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
   });
 
   test("지금 확인을 누른 단추는 확인하는 동안과 끝난 뒤에도 초점을 지키고, 그사이 다시 눌러도 보내지 않는다", async () => {
@@ -1332,6 +1393,7 @@ describe("저장소 확인과 ref", () => {
       ["PUT", `${ONE}/ref`, { ref: "gone" }],
       ["PUT", `${ONE}/ref`, { ref: "v2" }],
     ]);
+    expect(sentGenerations(api.calls)).toEqual(["3", "3"]);
     // The dialog closes while the page still reads the change; the button
     // that opened it takes the focus back all the same.
     await waitFor(() =>
@@ -2922,6 +2984,7 @@ describe("업데이트 알림", () => {
         { version_id: NEXT_VERSION_ID },
       ],
     ]);
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
     await waitFor(() =>
       expect(screen.queryByText("pdf v3 → v4 반영됨") === null).toBe(true),
     );
