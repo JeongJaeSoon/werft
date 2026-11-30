@@ -125,23 +125,8 @@ export function againstBaseline(
 }
 
 const baseline: readonly string[] = [
-  "packages/platform/src/workers/worker-gateway.ts: // What the worker's attribution repair must not remake (decision 5, the",
-  "apps/control-host/src/api/server.ts: // M1 judges unmentioned Slack posts for the record (a1/J5), through the same",
   "packages/db/src/conversations/standalone-tasks.ts: * handed: such a turn hands nothing on (v1-b/E4).",
   "packages/db/src/conversations/standalone-tasks.ts: * task's request (G6): read after that input is taken.",
-  "packages/db/src/schema.ts: // A thread's posts by people, newest last: a task's clock (v1-b/C2).",
-  "packages/db/src/schema.ts: // closes, which is only ever a closing or closed session (decision 35).",
-  "packages/db/src/schema.ts: // of the request, never the request (G6); set with that decision alone.",
-  "packages/db/src/schema.ts: // which its new task is judged on again (v1-b/E3).",
-  "packages/db/src/schema.ts: // set with that decision alone, and checked again by its effect (v1-b/E4).",
-  "packages/db/src/schema.ts: // until its task's effect takes it or this passes (v1-b/E3).",
-  "packages/db/src/schema.ts: * One M1 judgment (a1/J5): a batch's, or one unmentioned reply's with what",
-  "packages/db/src/schema.ts: // The one message a `speak` answers, of refs (v1-b/U1); null otherwise,",
-  "packages/db/src/schema.ts: // decision (a1/J6) and, above, no place of what it read.",
-  "packages/db/src/schema.ts: // the empty summary a channel starts at. A fold (a1/J10) holds the summary",
-  "packages/db/src/schema.ts: // server read them off the input rows (G8). No foreign key to the input: an",
-  "packages/db/src/schema.ts: // in another thread (v1-b/E4): one row a thread, naming the task the thread",
-  "packages/platform/src/workers/worker-gateway.ts: // decides whether the session's release still lets it (decision 5), so a",
 ];
 
 describe("comment tags", () => {
