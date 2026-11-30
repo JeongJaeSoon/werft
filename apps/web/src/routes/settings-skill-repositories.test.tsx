@@ -6201,55 +6201,88 @@ describe("제거와 되살리기를 지난 쓰기", () => {
     await waitFor(() => expect(said(REFUSED)).toBe(false));
   });
 
-  test("이 화면의 제거 답이 되살아난 저장소를 읽은 뒤 오면, 되살아난 저장소에서 보낸 확인이 말한 것을 지우지 않는다", async () => {
-    let state: SkillRepositoryView["state"] = "active";
-    let generation = GENERATION;
-    const held: { answer?: () => void } = {};
-    const current = () =>
-      detail(
-        ANTHROPIC,
-        state === "removed"
-          ? { state, removed_by: USER_ID, removed_at: AT, generation }
-          : { generation },
+  test.each([
+    ["답", true],
+    ["세대 없는 답", false],
+    ["거절", null],
+  ] as const)(
+    "이 화면의 제거 %s이 제거된 것과 되살아난 저장소를 읽은 뒤 오면, 되살아난 저장소에서 보낸 확인이 말한 것을 지우지 않는다",
+    async (_, numbered) => {
+      let state: SkillRepositoryView["state"] = "active";
+      let generation = GENERATION;
+      const held: { answer?: () => void } = {};
+      const current = () =>
+        detail(
+          ANTHROPIC,
+          state === "removed"
+            ? { state, removed_by: USER_ID, removed_at: AT, generation }
+            : { generation },
+        );
+      const { services } = renderAt(
+        PAGE,
+        {
+          ...asOwner,
+          [`GET ${ONE}`]: () => json(200, current()),
+          [`DELETE ${ONE}`]: () => {
+            state = "removed";
+            generation = skillRepositoryGenerationSchema.parse(4);
+            const repository = current().repository;
+            if (numbered === false)
+              delete (repository as { generation?: unknown }).generation;
+            return new Promise<Response>((resolve) => {
+              held.answer = () =>
+                resolve(
+                  numbered === null
+                    ? apiError(
+                        503,
+                        "BACKEND_UNAVAILABLE",
+                        "Ran out of time",
+                        true,
+                      )
+                    : json(200, { repository, receipt_id: RECEIPT_ID }),
+                );
+            });
+          },
+          [`POST ${ONE}/check`]: () =>
+            json(200, {
+              ...detail(ANTHROPIC, { generation: BACK }),
+              outcome: "queued",
+            }),
+        },
+        "ko",
+        // As production takes it: an answer without one is warned of, not
+        // refused.
+        "warn",
       );
-    const { services } = renderAt(PAGE, {
-      ...asOwner,
-      [`GET ${ONE}`]: () => json(200, current()),
-      [`DELETE ${ONE}`]: () => {
-        state = "removed";
-        generation = skillRepositoryGenerationSchema.parse(4);
-        const repository = current().repository;
-        return new Promise<Response>((resolve) => {
-          held.answer = () =>
-            resolve(json(200, { repository, receipt_id: RECEIPT_ID }));
-        });
-      },
-      [`POST ${ONE}/check`]: () =>
-        json(200, {
-          ...detail(ANTHROPIC, { generation: BACK }),
-          outcome: "queued",
-        }),
-    });
-    const user = await setupUser();
-    const zone = (
-      await screen.findByRole("heading", { name: "위험 구역" })
-    ).closest("section") as HTMLElement;
-    await user.click(within(zone).getByRole("button", { name: "저장소 제거" }));
-    const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
-    await user.click(within(dialog).getByRole("button", { name: "제거" }));
-    await waitFor(() => expect(held.answer === undefined).toBe(false));
-    await user.click(within(dialog).getByRole("button", { name: "취소" }));
-    // Registered again elsewhere; this page reads it back.
-    state = "active";
-    generation = BACK;
-    void services.queryClient.invalidateQueries({ queryKey: [] });
-    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
-    expect(await screen.findByText(QUEUED)).toBeDefined();
-    held.answer?.();
-    await landed();
-    await landed();
-    expect(said(QUEUED)).toBe(true);
-  });
+      const user = await setupUser();
+      const zone = (
+        await screen.findByRole("heading", { name: "위험 구역" })
+      ).closest("section") as HTMLElement;
+      await user.click(
+        within(zone).getByRole("button", { name: "저장소 제거" }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+      await user.click(within(dialog).getByRole("button", { name: "제거" }));
+      await waitFor(() => expect(held.answer === undefined).toBe(false));
+      // This page reads it removed, and its removal goes from the page.
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull(),
+      );
+      // Registered again elsewhere; this page reads it back.
+      state = "active";
+      generation = BACK;
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await user.click(
+        await screen.findByRole("button", { name: "지금 확인" }),
+      );
+      expect(await screen.findByText(QUEUED)).toBeDefined();
+      held.answer?.();
+      await landed();
+      await landed();
+      expect(said(QUEUED)).toBe(true);
+    },
+  );
 
   test("세대를 보이지 않는 응답으로 되살아남을 읽은 제거 거절도, 이미 읽은 세대까지만 말한다", async () => {
     const REFUSED =

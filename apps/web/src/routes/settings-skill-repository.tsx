@@ -623,6 +623,7 @@ function Repository({
             repository={repository}
             usage={usage}
             enabled={skills.filter((skill) => skill.enabled).length}
+            read={generation}
             onOutcome={(outcome, upTo) => {
               // Read back registered again since, this removal is over.
               if (outcome !== null && outgrown(highest.current, upTo)) return;
@@ -2092,18 +2093,21 @@ function RemoveRepository({
   usage,
   enabled,
   onOutcome,
+  read,
 }: {
   readonly repository: SkillRepositoryView;
   readonly usage: Usage;
   readonly enabled: number;
   readonly onOutcome: (outcome: Outcome | null, upTo?: number) => void;
+  /** The latest generation the page has read. */
+  readonly read: number | undefined;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const [confirming, setConfirming] = useState(false);
   const id: SkillRepositoryId = repository.id;
   const remove = useRepositoryWrite(
-    () =>
+    (_: { readonly generation: number | undefined }) =>
       unwrap(
         client.DELETE("/v1/workspace/skill-repositories/{id}", {
           params: { path: { id } },
@@ -2111,7 +2115,7 @@ function RemoveRepository({
       ) as Promise<RemoveSkillRepositoryResponse>,
     {
       onStart: () => onOutcome(null),
-      onDone: (answer) =>
+      onDone: (answer, { generation }) =>
         onOutcome(
           {
             kind: "notice",
@@ -2119,9 +2123,13 @@ function RemoveRepository({
               repository: answer.repository.repository,
             }),
           },
-          answer.repository.generation,
+          answeredUpTo(answer.repository.generation, generation, true),
         ),
-      onRefused: (text) => onOutcome({ kind: "error", text }),
+      onRefused: (text, error, { generation }) =>
+        onOutcome(
+          { kind: "error", text },
+          refusedUpTo(error, generation, true),
+        ),
       // Refused or done, the answer is on the page behind the dialog.
       onEnd: () => setConfirming(false),
     },
@@ -2158,7 +2166,7 @@ function RemoveRepository({
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={remove.isPending}
-        onConfirm={() => remove.mutate(undefined)}
+        onConfirm={() => remove.mutate({ generation: read })}
       />
     </>
   );
