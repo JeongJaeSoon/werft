@@ -106,7 +106,6 @@ const card = {
  */
 const GITHUB_READ_FROM_PIN = {
   repositories: ["sample-app"],
-  push_approval: true,
   features: {
     workflows: true,
     actions: false,
@@ -119,7 +118,6 @@ const GITHUB_READ_FROM_PIN = {
 
 const GITHUB: AgentGitHub = {
   repositories: ["sample-app"],
-  push_approval: true,
   features: {
     workflows: false,
     actions: true,
@@ -471,7 +469,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       start_repository_id: null,
       legacy_defaults: {
         repositories: [],
-        push_approval: false,
         actions_allow: [],
       },
     });
@@ -592,7 +589,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         asCookie(cookie),
         body,
       );
-    const settings = { ...GITHUB, push_approval: false };
+    const settings = GITHUB;
     const row = async () =>
       (
         await pool.query<{ revision: number; updated_by: string | null }>(
@@ -679,7 +676,10 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(await ceilingOfWorkspace()).toEqual(written);
 
     // Two saves from the same read: one wins, the other is told to read again.
-    const next = { ...settings, push_approval: true };
+    const next = {
+      ...settings,
+      features: { ...settings.features, workflows: true, checks: true },
+    };
     const raced = await Promise.all([
       put(cookies.admin, {
         expected_revision: 1,
@@ -931,7 +931,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       active_release_id: first.id,
       github: null,
       settings_revision: null,
-      legacy_defaults: { repositories: [], push_approval: false },
+      legacy_defaults: { repositories: [] },
     });
     expect(
       before.options.repositories.find((r) => r.id === "sample-app"),

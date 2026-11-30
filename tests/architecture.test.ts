@@ -2100,9 +2100,9 @@ export async function decisionEntranceProblems(
       (how) =>
         `decision/index.ts reaches outside the contracts package through ${how}, which can carry a write store by inference`,
     ),
-    ...(types.length === 2
+    ...(types.length === 1
       ? []
-      : [`decision/index.ts exports ${types.length} types, expected 2`]),
+      : [`decision/index.ts exports ${types.length} types, expected 1`]),
   ];
 }
 
@@ -4650,7 +4650,7 @@ describe("architecture", () => {
     ]);
   });
 
-  test("R5: channel code names neither write store, and decision/index.ts is two types", async () => {
+  test("R5: channel code names neither write store, and decision/index.ts is one type", async () => {
     expect(await channelStoreUses(root)).toEqual([]);
     expect(await decisionEntranceProblems(root)).toEqual([]);
   });
@@ -4693,15 +4693,14 @@ describe("architecture", () => {
     ]);
   });
 
-  test("R5 holds decision/index.ts to the two entrance types", async () => {
+  test("R5 holds decision/index.ts to the one entrance type", async () => {
     const index = platformFile("decision/index.ts");
     expect(
       await inFixture(
         {
           [index]: [
-            'import type { PushRequest } from "@werft-ai/contracts";',
-            "export interface Answer { answer(): void }",
-            "export type Enqueue = { enqueue(): PushRequest };",
+            'import type { PostSessionAnswerResponse } from "@werft-ai/contracts";',
+            "export interface Answer { answer(): PostSessionAnswerResponse }",
           ].join("\n"),
         },
         decisionEntranceProblems,
@@ -4725,7 +4724,7 @@ describe("architecture", () => {
       "decision/index.ts exports decide, which is not a type",
       "decision/index.ts exports *, which is not a type",
       "decision/index.ts exports default, which is not a type",
-      "decision/index.ts exports 3 types, expected 2",
+      "decision/index.ts exports 3 types, expected 1",
     ]);
   });
 
@@ -4736,8 +4735,7 @@ describe("architecture", () => {
         {
           [index]: [
             'import type { PushRequestStore as Store } from "@werft-ai/contracts";',
-            "export type Answer = { answer(): void };",
-            "export type Decide = { store: Store };",
+            "export type Answer = { answer(): void; store: Store };",
           ].join("\n"),
         },
         decisionEntranceProblems,
@@ -4760,7 +4758,6 @@ describe("architecture", () => {
             "  answer(): void;",
             '  store?: Parameters<typeof import("../index.ts").createPendingRequestService>[0]["store"];',
             "}",
-            "export type Decide = { decide(): void };",
           ].join("\n"),
         },
         decisionEntranceProblems,
@@ -4774,30 +4771,26 @@ describe("architecture", () => {
     const index = platformFile("decision/index.ts");
     const problems = (lines: string[]) =>
       inFixture({ [index]: lines.join("\n") }, decisionEntranceProblems);
-    const two = [
-      "export interface Answer { answer(): void }",
-      "export type Decide = { decide(): void };",
-    ];
+    const one = ["export interface Answer { answer(): void }"];
     const reach = (how: string) =>
       `decision/index.ts reaches outside the contracts package through ${how}, which can carry a write store by inference`;
     expect(
-      await problems(["const seed = 1;", ...two, "type T = typeof seed;"]),
+      await problems(["const seed = 1;", ...one, "type T = typeof seed;"]),
     ).toEqual([reach("a typeof query")]);
     // Even a string-literal export name, which no identifier check sees.
     expect(
       await problems([
         'export type { "PendingRequestStore" as Answer } from "../ports/pending-requests.ts";',
-        "export type Decide = { decide(): void };",
       ]),
     ).toEqual([reach('a re-export from "../ports/pending-requests.ts"')]);
     expect(
-      await problems(["import type S = require('./bridge.ts');", ...two]),
+      await problems(["import type S = require('./bridge.ts');", ...one]),
     ).toEqual([reach("an import = alias")]);
     expect(
-      await problems([...two, "declare global { type Hidden = string }"]),
+      await problems([...one, "declare global { type Hidden = string }"]),
     ).toEqual([reach("an ambient module or global declaration")]);
     expect(
-      await problems(['/// <reference path="./ambient.d.ts" />', ...two]),
+      await problems(['/// <reference path="./ambient.d.ts" />', ...one]),
     ).toEqual([reach("a /// <reference> directive")]);
   });
 
@@ -4809,7 +4802,6 @@ describe("architecture", () => {
           [index]: [
             'import type { PendingRequestService } from "../sessions/pending-service.ts";',
             'export type Answer = Pick<PendingRequestService, "answer">;',
-            "export type Decide = { decide(): void };",
           ].join("\n"),
         },
         decisionEntranceProblems,

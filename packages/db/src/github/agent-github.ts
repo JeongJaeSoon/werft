@@ -3,7 +3,10 @@ import {
   GITHUB_FEATURES_DEFAULT,
   GITHUB_GATE_RECEIPT_OPERATION_VALUES,
   githubEffectiveFeatures,
+  meetPushAttached,
   pinUnderSwitches,
+  pushAttachedOf,
+  retiredApprovalOf,
   storedAgentGitHubSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -86,6 +89,19 @@ const sorted = (value: unknown): unknown =>
 const canonical = (row: SettingsValues) =>
   JSON.stringify(sorted(valuesOf(row)));
 
+/**
+ * The push policy a row applies now: its retired approval switch on, or the
+ * retired `ask`, refuses.
+ */
+const pushPolicyOfRow = (row: {
+  pushApproval: boolean;
+  pushAttached: string | null;
+}) =>
+  meetPushAttached(
+    pushAttachedOf(row.pushAttached),
+    retiredApprovalOf({ push_approval: row.pushApproval }),
+  );
+
 /** Thrown inside a transaction to roll it back and answer with `result`. */
 class Abort extends Error {
   constructor(readonly result: SetAgentGitHubRepositoryResult) {
@@ -150,7 +166,7 @@ async function seedOf(
   const { features, actions_allow } = pinUnderSwitches(github);
   return {
     repositories: [...github.repositories],
-    pushApproval: github.push_approval,
+    pushApproval: false,
     features,
     actionsAllow: actions_allow,
     // The row would otherwise lose the release's repository, which a session
@@ -160,8 +176,9 @@ async function seedOf(
       github.repositories.includes(release.repositoryId)
         ? release.repositoryId
         : null,
-    // As a first save of settings writes it.
-    pushAttached: "allow",
+    // As a first save of settings writes it; a pin's retired approval
+    // switch refuses pushes, as the policy reads it.
+    pushAttached: retiredApprovalOf(github),
   };
 }
 
@@ -310,16 +327,19 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
         input.check(held ?? null, ceiling);
         const next = {
           repositories: input.settings.repositories,
-          pushApproval: input.settings.push_approval,
+          // Retired: no client sets it, and its NOT NULL column holds false
+          // until it is dropped. An image from before reads false as
+          // approval off and the push policy below as it applies.
+          pushApproval: false,
           features: input.settings.features,
           actionsAllow: input.settings.actions_allow,
           startRepositoryId: input.startRepositoryId,
           // Left out: a first save is `allow`, a later one keeps what the row
-          // holds, which for a row from before the column is null and reads
-          // as `allow`.
+          // applies now. The retired approval switch or `ask` keeps refusing
+          // as `deny`, never turns into `allow` by a save that did not say so.
           pushAttached:
             input.pushAttached ??
-            (held === undefined ? "allow" : held.pushAttached),
+            (held === undefined ? "allow" : pushPolicyOfRow(held)),
         };
         // A row a migration wrote has no `updated_by`; saving it, even
         // unchanged, is what makes it a person's, so it counts.
@@ -470,7 +490,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             : base.repositories.filter((id) => id !== repository.id);
           const next = {
             repositories,
-            pushApproval: base.pushApproval,
+            pushApproval: false,
             features: base.features,
             actionsAllow: base.actionsAllow,
             // The CHECK `repositories ? start_repository_id`.
@@ -479,7 +499,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
               repositories.includes(base.startRepositoryId)
                 ? base.startRepositoryId
                 : null,
-            pushAttached: base.pushAttached,
+            pushAttached: pushPolicyOfRow(base),
           };
 
           let revision: number;

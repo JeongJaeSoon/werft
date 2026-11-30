@@ -806,7 +806,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
             expectedRevision: row?.revision ?? null,
             settings: {
               repositories: [],
-              push_approval: false,
               features: { ...GITHUB_FEATURES_NONE },
               actions_allow: [],
             },

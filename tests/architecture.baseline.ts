@@ -49,7 +49,6 @@ export type Baseline = {
 
 export const baseline: Baseline = {
   crossDomainImports: [
-    "action/change-request/push-decision.ts -> decision/push-approvability.ts",
     // Files that sat directly under packages/db/src, which A2 does not read,
     // until they moved into the domain that owns them, and the domain files
     // that imported them there.
@@ -131,7 +130,6 @@ export const baseline: Baseline = {
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
     "packages/contracts/src/api/pending.ts -> packages/contracts/src/surface/present-action.ts",
-    "packages/contracts/src/api/push-request.ts -> packages/contracts/src/surface/present-action.ts",
     "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
@@ -162,8 +160,6 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/task-close.ts -> packages/db/src/conversations/session-work.ts",
     "packages/db/src/sessions/tool-call-pages.ts -> packages/db/src/conversations/deleted-sources.ts",
     "packages/db/src/sessions/tool-call-pages.ts -> packages/db/src/conversations/index.ts",
-    "packages/platform/src/action/change-request/push-decision.ts -> packages/contracts/src/surface/present-action.ts",
-    "packages/platform/src/decision/push-approvability.ts -> packages/contracts/src/surface/present-action.ts",
     "packages/platform/src/limits/conversation-calls.ts -> packages/platform/src/conversations/conversation-tasks.ts",
     "packages/platform/src/limits/conversation-calls.ts -> packages/platform/src/conversations/index.ts",
     "packages/platform/src/limits/ports/conversation-call-store.ts -> packages/platform/src/conversations/conversation-tasks.ts",

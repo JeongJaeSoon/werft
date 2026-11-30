@@ -83,7 +83,6 @@ const settings = (
   features: Partial<AgentGitHub["features"]> = {},
 ): AgentGitHub => ({
   repositories: ["app"],
-  push_approval: true,
   features: {
     workflows: false,
     actions: false,

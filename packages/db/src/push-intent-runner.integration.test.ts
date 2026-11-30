@@ -21,6 +21,7 @@ import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresPushRequests } from "./action/push-requests.ts";
 import * as schema from "./schema.ts";
 import { pushIntents, pushRequests, sessions, turns } from "./schema.ts";
+import { testPolicyApproval } from "./testing/push-approval.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -76,12 +77,20 @@ integration("push intent runner on PostgreSQL", () => {
     const real = requests();
     const service = createPushRequestService({
       authorization: createAuthorizationPolicy(),
-      // The session has no agent rows here; the GitHub switch is on.
+      // The session has no agent rows here; the GitHub switch is on and
+      // its policy allows the push.
       store: {
         ...real,
         findSession: async (...args: Parameters<typeof real.findSession>) => {
           const found = await real.findSession(...args);
-          return found && { ...found, githubEnabled: true };
+          return (
+            found && {
+              ...found,
+              githubEnabled: true,
+              push: "allow" as const,
+              policyApproval: testPolicyApproval,
+            }
+          );
         },
       },
       intents: intents(),
@@ -178,7 +187,7 @@ integration("push intent runner on PostgreSQL", () => {
     expect(request).toMatchObject({
       origin: "intent",
       flow: "actions",
-      state: "requested",
+      state: "approved",
       pullRequestIntent: { title: "from the turn" },
       gitCommit: PINNED_COMMIT,
       checkpointRevision: 1,
@@ -191,25 +200,13 @@ integration("push intent runner on PostgreSQL", () => {
     });
   });
 
-  test("the whole path: intent, request, approval, push, due stage, drain claim with the turn's content", async () => {
+  test("the whole path: intent, approved request, push, due stage, drain claim with the turn's content", async () => {
     pinned = { status: "ready", revision: 1, gitCommit: PINNED_COMMIT };
     const intent = await pinnedIntent();
     await runner().runOnce();
     const [request] = await requestsOf(intent.sessionId);
     if (!request) throw new Error("no request");
     const store = requests();
-    const decision = await store.decide({
-      ownerId: OWNER,
-      sessionId: intent.sessionId,
-      pushRequestId: request.id,
-      actor: ACTOR,
-      decision: "approve",
-      gitCommit: PINNED_COMMIT,
-      reason: null,
-      idempotencyKey: `d-${request.id}`,
-      payloadHash: "h",
-    });
-    expect(decision.outcome).toBe("written");
     const job = await store.claimNextApproved(60_000);
     if (job?.id !== request.id) throw new Error("claimed another request");
     await store.finish(job, {
@@ -294,7 +291,7 @@ integration("push intent runner on PostgreSQL", () => {
         repositoryBinding: "sha256:b",
         checkpointRevision: 1,
         gitCommit: PINNED_COMMIT,
-        policyApproval: null,
+        policyApproval: testPolicyApproval,
         policyFields: {},
       });
       expect(result.outcome).toBe(state === "closed" ? "ended" : "waiting");
@@ -405,7 +402,7 @@ integration("push intent runner on PostgreSQL", () => {
       repositoryBinding: "sha256:b",
       checkpointRevision: 5,
       gitCommit: LATEST_COMMIT,
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (first.outcome !== "written") throw new Error("expected a request");
@@ -443,7 +440,7 @@ integration("push intent runner on PostgreSQL", () => {
       repositoryBinding: "sha256:b",
       checkpointRevision: 5,
       gitCommit: LATEST_COMMIT,
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (first.outcome !== "written") throw new Error("expected a request");
@@ -460,7 +457,7 @@ integration("push intent runner on PostgreSQL", () => {
     expect(await requestsOf(intent.sessionId)).toHaveLength(1);
   });
 
-  test("a commit a person already rejected for the target fails the intent", async () => {
+  test("a commit already rejected for the target fails the intent", async () => {
     const intent = await pinnedIntent();
     const rejected = await requests().create({
       ownerId: OWNER,
@@ -472,7 +469,7 @@ integration("push intent runner on PostgreSQL", () => {
       repositoryBinding: "sha256:b",
       checkpointRevision: 5,
       gitCommit: PINNED_COMMIT,
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (rejected.outcome !== "written") throw new Error("expected a request");
@@ -529,7 +526,7 @@ integration("push intent runner on PostgreSQL", () => {
         repositoryBinding: "sha256:b",
         checkpointRevision: 1,
         gitCommit: PINNED_COMMIT,
-        policyApproval: null,
+        policyApproval: testPolicyApproval,
         policyFields: {},
       }),
     ).toEqual({ outcome: "lost" });
