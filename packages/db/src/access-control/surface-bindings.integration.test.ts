@@ -622,7 +622,7 @@ integration("surface bindings on PostgreSQL", () => {
     ).toBeNull();
   });
 
-  describe("a private channel waits for an owner or admin", () => {
+  describe("a private channel waits for one of the agent's admins", () => {
     const approve = (
       caller: Caller,
       agentId: string,
@@ -635,7 +635,6 @@ integration("surface bindings on PostgreSQL", () => {
         agentId,
         bindingId,
         revision,
-        approverRoles: ["owner", "admin"],
       });
     const reject = (
       caller: Caller,
@@ -649,12 +648,17 @@ integration("surface bindings on PostgreSQL", () => {
         agentId,
         bindingId,
         revision,
-        approverRoles: ["owner", "admin"],
       });
 
     async function waiting() {
       const owner = await person(await workspace(), "owner");
       const world = await slackAgent(owner);
+      // As createAgent does: whoever makes the agent administers it.
+      await db.insert(schema.agentAdmins).values({
+        workspaceId: owner.ownerId,
+        agentId: world.agentId,
+        userId: owner.actor?.userId ?? "",
+      });
       const saved = await setAs(owner, world.agentId, {
         channelId: "G0SECRET",
         channelKind: "private_channel",
@@ -835,16 +839,19 @@ integration("surface bindings on PostgreSQL", () => {
       ).toHaveLength(1);
     });
 
-    test("only a workspace owner or admin decides: an agent admin who asked, a member and a stranger cannot", async () => {
+    test("only the agent's admins decide: a workspace owner or admin who is not one, and a stranger, cannot", async () => {
       const { owner, agentId, binding } = await waiting();
       const workspaceId = owner.ownerId;
-      const member = await person(workspaceId, "member");
-      await db
-        .insert(schema.agentAdmins)
-        .values({ workspaceId, agentId, userId: member.actor?.userId ?? "" });
-      expect(await approve(member, agentId, binding.id, 1)).toEqual({
-        outcome: "outranked",
-      });
+      const otherOwner = await person(workspaceId, "owner");
+      const admin = await person(workspaceId, "admin");
+      for (const caller of [otherOwner, admin]) {
+        expect(await approve(caller, agentId, binding.id, 1)).toEqual({
+          outcome: "outranked",
+        });
+        expect(await reject(caller, agentId, binding.id, 1)).toEqual({
+          outcome: "outranked",
+        });
+      }
       const stranger = await person(await workspace(), "owner");
       expect(
         await store().approve({
@@ -853,23 +860,70 @@ integration("surface bindings on PostgreSQL", () => {
           agentId,
           bindingId: binding.id,
           revision: 1,
-          approverRoles: ["owner", "admin"],
         }),
       ).toEqual({ outcome: "actor_inactive" });
-      const admin = await person(workspaceId, "admin");
-      expect(await approve(admin, agentId, binding.id, 1)).toMatchObject({
+      const member = await person(workspaceId, "member");
+      await db
+        .insert(schema.agentAdmins)
+        .values({ workspaceId, agentId, userId: member.actor?.userId ?? "" });
+      // A key its admin creator made decides nothing: only the person does.
+      const memberKey = callerFor(
+        {
+          kind: "api_key",
+          id: randomUUID(),
+          owner_id: workspaceId,
+          workspace_id: workspaceId,
+          scopes: ["sessions:read", "sessions:write", "sessions:approve"],
+        },
+        { kind: "api" },
+        randomUUID(),
+        { creatorId: member.actor?.userId ?? null, kind: "personal" },
+      );
+      expect(await approve(memberKey, agentId, binding.id, 1)).toEqual({
+        outcome: "outranked",
+      });
+      expect(await reject(memberKey, agentId, binding.id, 1)).toEqual({
+        outcome: "outranked",
+      });
+      expect(await approve(member, agentId, binding.id, 1)).toMatchObject({
         outcome: "resolved",
       });
     });
 
-    test("an approver demoted after the policy decided is refused when the transaction reads the role", async () => {
+    test("a live member of a team that administers the agent decides", async () => {
       const { owner, agentId, installationId, binding } = await waiting();
-      const admin = await person(owner.ownerId, "admin");
+      const workspaceId = owner.ownerId;
+      const member = await person(workspaceId, "member");
+      const teamId = randomUUID();
       await db
-        .update(memberships)
-        .set({ role: "member" })
-        .where(eq(memberships.userId, admin.actor?.userId ?? ""));
-      expect(await approve(admin, agentId, binding.id, 1)).toEqual({
+        .insert(schema.memberTeams)
+        .values({ id: teamId, workspaceId, name: "approvers" });
+      await db.insert(schema.memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId,
+        teamId,
+        userId: member.actor?.userId ?? "",
+      });
+      expect(await approve(member, agentId, binding.id, 1)).toEqual({
+        outcome: "outranked",
+      });
+      await db
+        .insert(schema.agentAdminTeams)
+        .values({ workspaceId, agentId, teamId });
+      expect(await approve(member, agentId, binding.id, 1)).toMatchObject({
+        outcome: "resolved",
+      });
+      expect(
+        await store().resolveSlackChannel(installationId, "G0SECRET"),
+      ).not.toBeNull();
+    });
+
+    test("an admin removed after the policy decided is refused when the transaction reads the admins", async () => {
+      const { owner, agentId, installationId, binding } = await waiting();
+      await db
+        .delete(schema.agentAdmins)
+        .where(eq(schema.agentAdmins.agentId, agentId));
+      expect(await approve(owner, agentId, binding.id, 1)).toEqual({
         outcome: "outranked",
       });
       expect(

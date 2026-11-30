@@ -311,7 +311,7 @@ describe("a Slack binding's channel kind is Slack's answer (94S-177)", () => {
   });
 });
 
-describe("a private channel waits for an owner or admin", () => {
+describe("a private channel waits for one of the agent's admins", () => {
   test("a refused home on a channel that waits is a 400, and the save is not retried as one", async () => {
     const { bindings } = service(async () => "private_channel", {
       set: async () => ({ outcome: "pending_home" }),
@@ -409,7 +409,7 @@ describe("a private channel waits for an owner or admin", () => {
     return { bindings: withJoin, seen, joined, welcomed, actions };
   }
 
-  test("approving asks binding.approve, passes only owner and admin as approvers, and joins the channel", async () => {
+  test("approving asks binding.approve and joins the channel", async () => {
     const t = approver({
       outcome: "resolved",
       receiptId: "receipt-2",
@@ -429,7 +429,6 @@ describe("a private channel waits for an owner or admin", () => {
       {
         bindingId: "binding-1",
         revision: 1,
-        approverRoles: ["owner", "admin"],
       },
     ]);
     expect(done.receipt_id).toBe("receipt-2");

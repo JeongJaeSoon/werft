@@ -68,7 +68,7 @@ A new installation has no teams, and an agent needs a responsible team. The owne
 
 ### 7. Install the Slack app and pick a home channel [#7-slack-앱-설치와-홈-채널]
 
-In the **Connect channels** step or the agent's **Slack** tab, follow items 1 to 3 of [Connect Slack in the console](/integrations/slack-console). Choose **Create and install Slack app**, install the app on Slack's consent screen, and on the screen you return to pick the channel the agent answers in under **Choose home channel**. Pick a public channel for the first check. The server adds the bot to a public channel. A private channel can be used only after you invite the bot in Slack with `/invite @<agent slug>` and an owner or admin also approves the channel; until then it cannot be the home channel.
+In the **Connect channels** step or the agent's **Slack** tab, follow items 1 to 3 of [Connect Slack in the console](/integrations/slack-console). Choose **Create and install Slack app**, install the app on Slack's consent screen, and on the screen you return to pick the channel the agent answers in under **Choose home channel**. Pick a public channel for the first check. The server adds the bot to a public channel. A private channel can be used only after you invite the bot in Slack with `/invite @<agent slug>` and one of the agent's admins also approves the channel; until then it cannot be the home channel.
 
 Go on once the **Slack** card's badge is **Connected** and the **Events Request URL** under **Addresses for a Slack app** is verified.
 
@@ -92,7 +92,7 @@ The first install is done when the agent's answer appears in the thread of the m
 | --- | --- |
 | **Create and install Slack app** is off | Read the reason under the button. If the token is missing or must be registered again, go back to step 5. If the console address is unknown, set `CONSOLE_ORIGIN` from step 1 |
 | The Events Request URL stays awaiting verification or failed to register | Slack cannot reach the public entrance. Fix the public entrance from step 2, then choose **Recheck** in the **Slack** tab |
-| A mention gets no answer | In the channel table of the **Slack** tab, check that the channel is connected and **In use** is on. For a private channel, check that the bot was invited and an owner or admin approved it. The **Slack needs attention** link in the agent list names what is left |
+| A mention gets no answer | In the channel table of the **Slack** tab, check that the channel is connected and **In use** is on. For a private channel, check that the bot was invited and one of the agent's admins approved it. The **Slack needs attention** link in the agent list names what is left |
 | A notice asks to link an account instead of an answer | The Slack account of the person who mentioned is not linked. Follow step 8 |
 | An error says the model connection has no usable key | Put a key in the connection from step 4 |
 

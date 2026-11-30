@@ -198,6 +198,7 @@ async function installedAgent() {
 
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
+    agents: schema.createDatabaseAgentAuthority(db),
   });
   const agentStore = createPostgresAgentStore(db);
   const bindingStore = createPostgresSurfaceBindingStore(db);
