@@ -1200,7 +1200,21 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
     expect(timeoutAt).toBeGreaterThanOrEqual(0);
     expect(timeoutAt).toBeLessThan(findAt);
     expect(await db.select({ id: sessions.id }).from(sessions)).toHaveLength(3);
-    expect(w.codexSession).toBeDefined();
+
+    // The next run finds the agents and purges what the failed one left,
+    // the connection already gone.
+    expect(await purgeStoredCodex(db)).toMatchObject({
+      agents: 2,
+      releases: 2,
+      sessions: 2,
+      connections: 0,
+      failed: 0,
+    });
+    expect(await rowsNaming(sessionFks(), [w.codexSession])).toEqual({});
+    expect(await rowsNaming(releaseFks(), [w.codex, w.moved])).toEqual({});
+    expect(await db.select({ id: sessions.id }).from(sessions)).toEqual([
+      { id: w.claudeSession },
+    ]);
   });
 
   test("tool descriptions go; an exchange still holding budget stays until the reconciler and an operator end it", async () => {
