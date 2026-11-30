@@ -1490,6 +1490,13 @@ describe("module map", () => {
         "const { parent } = tables;",
         "await db.select({ id: parent.id }).from(other);",
       ].join("\n"),
+      // A column taken apart, nested, from an object of this file.
+      "packages/db/src/limits/held-nested.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const tables = { parent: ofSession };",
+        "const { parent: { id } } = tables;",
+        "await db.select({ id }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1576,6 +1583,7 @@ describe("module map", () => {
         "packages/db/src/limits/fields-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/held-handles.ts -> sessions",
+        "packages/db/src/limits/held-nested.ts -> sessions",
         "packages/db/src/limits/held-picked.ts -> agents",
         "packages/db/src/limits/held-picked.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",

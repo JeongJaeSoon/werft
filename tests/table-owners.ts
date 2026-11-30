@@ -669,18 +669,8 @@ function handleAt(
     if (taken) return taken.handle();
     // A member taken apart from a handle is its table too; a name bound
     // nearest that way is no other name. One taken from an object of this
-    // file is the handle its key holds.
-    const element = bindingOf(node)?.parent;
-    const key =
-      element &&
-      ts.isBindingElement(element) &&
-      ts.isObjectBindingPattern(element.parent)
-        ? (element.propertyName ?? element.name)
-        : undefined;
-    const held =
-      key && (ts.isIdentifier(key) || ts.isStringLiteral(key))
-        ? heldHandle(scope, pickedAt(scope, node), key.text, depth)
-        : undefined;
+    // file is the handle its keys reach.
+    const held = heldTaken(scope, node, depth);
     if (held) return held;
     const picked = handleAt(scope, pickedAt(scope, node), depth + 1);
     if (picked) return picked;
@@ -696,34 +686,68 @@ function handleAt(
       : undefined;
   if (member === undefined || !base || !ts.isIdentifier(base)) return undefined;
   return (
-    heldHandle(scope, constAt(scope, base), member, depth) ??
+    heldPath(scope, constAt(scope, base), [member], depth) ??
     spaceAt(scope, base)?.handle?.(member)
   );
 }
 
-/** The handle a member of an object of this file holds, if one. */
-function heldHandle(
+/** The handle a member of an object of this file holds, by the keys that
+ * reach it; past a handle, any member is its table. */
+function heldPath(
   scope: Scope,
   holder: ts.Expression | undefined,
-  member: string,
+  keys: string[],
   depth: number,
 ): string | undefined {
   const object = holder && unwrap(holder);
   if (!object || depth > 8) return undefined;
-  if (ts.isIdentifier(object))
-    return heldHandle(scope, constAt(scope, object), member, depth + 1);
+  if (ts.isIdentifier(object)) {
+    const value = constAt(scope, object);
+    return value ? heldPath(scope, value, keys, depth + 1) : undefined;
+  }
   if (!ts.isObjectLiteralExpression(object)) return undefined;
+  const [key, ...rest] = keys;
   const property = object.properties.find(
     (property) =>
       property.name !== undefined &&
       (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-      property.name.text === member,
+      property.name.text === key,
   );
-  if (property && ts.isPropertyAssignment(property))
-    return handleAt(scope, property.initializer, depth + 1);
-  if (property && ts.isShorthandPropertyAssignment(property))
-    return handleAt(scope, property.name, depth + 1);
-  return undefined;
+  const value =
+    property && ts.isPropertyAssignment(property)
+      ? property.initializer
+      : property && ts.isShorthandPropertyAssignment(property)
+        ? property.name
+        : undefined;
+  if (value === undefined) return undefined;
+  return (
+    (rest.length > 0 ? heldPath(scope, value, rest, depth + 1) : undefined) ??
+    handleAt(scope, value, depth + 1)
+  );
+}
+
+/** The handle a name taken apart from an object of this file holds, by
+ * the keys it is taken by, nested ones too. */
+function heldTaken(
+  scope: Scope,
+  use: ts.Identifier,
+  depth: number,
+): string | undefined {
+  let node: ts.Node | undefined = bindingOf(use)?.parent;
+  const keys: string[] = [];
+  while (node && ts.isBindingElement(node)) {
+    if (!ts.isObjectBindingPattern(node.parent)) return undefined;
+    const key = node.propertyName ?? node.name;
+    if (!ts.isIdentifier(key) && !ts.isStringLiteral(key)) return undefined;
+    keys.unshift(key.text);
+    node = node.parent.parent;
+  }
+  return node &&
+    ts.isVariableDeclaration(node) &&
+    node.initializer &&
+    keys.length > 0
+    ? heldPath(scope, node.initializer, keys, depth)
+    : undefined;
 }
 
 /**
@@ -1397,6 +1421,7 @@ function fileTableTouches(
       const table = taken
         ? taken.table()
         : (scope.bound.get(node.text)?.() ??
+          heldTaken(scope, node, 0) ??
           handleAt(scope, pickedAt(scope, node)));
       const parent = node.parent;
       const named =

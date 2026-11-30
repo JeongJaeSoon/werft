@@ -885,7 +885,13 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
       }
       if (!ts.isExpression(local)) return;
       markAll(local);
+      // A name for a member of another: that other, all of it.
       root = unwrap(local);
+      while (
+        ts.isPropertyAccessExpression(root) ||
+        ts.isElementAccessExpression(root)
+      )
+        root = unwrap(root.expression);
     }
   };
   const member = (node: ts.Expression) => {
