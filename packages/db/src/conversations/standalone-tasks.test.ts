@@ -42,6 +42,7 @@ import { createPostgresTaskCloses } from "../sessions/task-close.ts";
 import { openTaskLimit } from "../sessions/task-open.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
+import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
@@ -402,6 +403,74 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     await routes().settle({ ...c, dm: null }, "failed", null, null);
     expect(await openLinks(channelLinked)).toHaveLength(1);
     expect(await parentOf(handed)).toBe(dm);
+  });
+
+  test("an unhanded end keeps the parent while the session has any other link, a closed one too", async () => {
+    const mine = await session();
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    // An older thread of the session, closed since: no bind adds one, so
+    // it is written here.
+    await db.insert(sessionLinks).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      ownerId: ws,
+      sessionId: mine,
+      installationId,
+      surfaceBindingId: dmBinding,
+      surfaceRef: `D0DM3:${mine}`,
+      channelId: "D0DM3",
+      threadId: "9.0",
+      openedByTs: "9.0",
+      agentId,
+      releaseId: release,
+      closedAt: new Date(),
+      closedReason: "completed",
+    });
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await parentOf(mine)).toBe(dm);
+    expect(await closingOf(mine)).toEqual(TASK_CLOSING_DEFAULT);
+  });
+
+  test("a bind takes the thread's reservation lock under the key a mention's reservation takes", async () => {
+    const keys: unknown[][] = [];
+    const recording = drizzle(client, {
+      schema,
+      logger: {
+        logQuery(query: string, params: unknown[]) {
+          if (query.includes("pg_advisory_xact_lock")) keys.push(params);
+        },
+      },
+    }) as unknown as Database;
+    const mine = await session();
+    const r = route(mine);
+    // Either side may name the installation in capitals; the key does not.
+    const upper = {
+      ...r,
+      thread: { ...r.thread, installationId: installationId.toUpperCase() },
+    };
+    expect(
+      await createPostgresConversationRoutes(recording, SECRET).bindStandalone(
+        upper,
+      ),
+    ).toBe("bound");
+    const bound = keys.splice(0);
+    await createPostgresSessionLinkStore(recording).reserve({
+      workspaceId: ws,
+      installationId: installationId.toUpperCase(),
+      surfaceBindingId: dmBinding,
+      surfaceRef: `${r.thread.channelId}:${r.thread.threadTs}`,
+      channelId: r.thread.channelId,
+      threadId: r.thread.threadTs,
+      openedByTs: r.thread.messageTs,
+      agentId,
+      releaseId: release,
+      createdBy: person,
+    });
+    const key = `session_links:${installationId.toLowerCase()}:${r.thread.channelId}:${r.thread.threadTs}`;
+    expect(bound[0]).toEqual([key]);
+    expect(keys).toEqual([[key]]);
   });
 
   test("a parent is adopted once: the same one is kept, another is never overwritten", async () => {
