@@ -7,8 +7,9 @@
 # checkout, starts the compose product stack under a project of its own with the gate overlay
 # (scripts/d2-gate/compose.yml), releases the gate's agent and issues its key
 # (scripts/d2-gate/release.ts),
-# then runs tests/d2-gate/gate.e2e.test.ts, tests/d2-gate/reconciler-sweep.e2e.test.ts
-# and tests/d2-gate/control-host-roles.e2e.test.ts against it and prints each
+# then runs tests/d2-gate/gate.e2e.test.ts, tests/d2-gate/reconciler-sweep.e2e.test.ts,
+# tests/d2-gate/stop.e2e.test.ts and tests/d2-gate/control-host-roles.e2e.test.ts
+# against it and prints each
 # test's result (.github/scripts/d2-gate-verdict.ts). The report (JSON and
 # Markdown) and every log land in D2_GATE_OUT (default: a fresh temp dir).
 #
@@ -152,12 +153,15 @@ fi
 # and an earlier clone of gate-app leaves the token in the API's cache.
 status=0
 # Fresh, so a reused D2_GATE_OUT cannot pass on an older run's reports.
-rm -f "$out/gate.junit.xml" "$out/sweep.junit.xml" "$out/roles.junit.xml"
+rm -f "$out/gate.junit.xml" "$out/sweep.junit.xml" "$out/stop.junit.xml" "$out/roles.junit.xml"
 bun test tests/d2-gate/gate.e2e.test.ts \
   --reporter=junit --reporter-outfile="$out/gate.junit.xml" \
   --timeout 1800000 2>&1 | tee "$out/test.log" || status=$?
 bun test tests/d2-gate/reconciler-sweep.e2e.test.ts \
   --reporter=junit --reporter-outfile="$out/sweep.junit.xml" \
+  --timeout 1800000 2>&1 | tee -a "$out/test.log" || status=$?
+bun test tests/d2-gate/stop.e2e.test.ts \
+  --reporter=junit --reporter-outfile="$out/stop.junit.xml" \
   --timeout 1800000 2>&1 | tee -a "$out/test.log" || status=$?
 # Last, the role checks, which restart the services and stop
 # PostgreSQL, so nothing may run after them on this stack.
@@ -166,5 +170,5 @@ bun test tests/d2-gate/control-host-roles.e2e.test.ts \
   --timeout 1800000 2>&1 | tee -a "$out/test.log" || status=$?
 # Every test by name and result; one that skipped or never ran fails too.
 bun .github/scripts/d2-gate-verdict.ts "$out/gate.junit.xml" "$out/sweep.junit.xml" \
-  "$out/roles.junit.xml" 2>&1 | tee "$out/verdict.txt" || status=$?
+  "$out/stop.junit.xml" "$out/roles.junit.xml" 2>&1 | tee "$out/verdict.txt" || status=$?
 exit "$status"

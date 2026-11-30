@@ -1,6 +1,6 @@
 name: D2 gate
 
-# The D2 gate (A–E, R1–R2, H1–H5) needs the whole compose stack on
+# The D2 gate (A–E, R1–R2, S1–S3, H1–H5) needs the whole compose stack on
 # images built from the checkout, so CI's integration domains
 # (.github/integration-domains.yml) declare its tests skipped and
 # only scripts/d2-gate/run.sh runs them. Run by hand alone, the harness went
@@ -75,7 +75,7 @@ concurrency:
 jobs:
   d2-gate:
     runs-on: ubuntu-24.04
-    # Image builds as in ci.yml's e2e, then the three suites one after
+    # Image builds as in ci.yml's e2e, then the four suites one after
     # another on one stack: about 10 minutes ('s first runs).
     timeout-minutes: 60
     steps:
