@@ -323,7 +323,7 @@ export const skillRepositorySkillSchema = z
     }),
     name_owner: z.enum(["upload", "github"]).nullable().meta({
       description:
-        "The source of the workspace skill that holds this name, or `github` when this directory is the source of a skill of another name; null when none does. Also null on a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository), and on a gone directory that let the name go.",
+        "The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null.",
     }),
     name_shared: z.boolean().meta({
       description:

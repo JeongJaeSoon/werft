@@ -223,7 +223,7 @@ export function needsAttention(skill: SkillRepositorySkill): boolean {
 const MISMATCH = (current: number) =>
   new SessionServiceError(
     "VERSION_MISMATCH",
-    "The repository was removed, registered again or pointed at another ref since it was read; read it again",
+    "The repository was removed, registered again or pointed at another ref since it was read, or a listing renamed the directory being switched on; read it again",
     undefined,
     { reason_code: "repository_changed", current_generation: current },
   );
