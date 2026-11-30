@@ -27,8 +27,8 @@
 
 /** The upstream commit, the sha256 of its whole file, the rules' version. */
 export const LITELLM_SNAPSHOT = {
-  commit: "36d3fa37f74b9b96f05487a82eee7a94143e4e05",
-  sha256: "8b852e8d994805ff75295444ed6eacae1684b4c3f4adfc21c89f265b78bf4e8a",
+  commit: "89813239c4dadc032818ea0567bb13795ad5ee5c",
+  sha256: "7f5b74ac812e6ca15131fa0853bb9a1dec5084f8a1bd06ff06e0fbc64caf30e0",
   rules: 1,
 } as const;
 
