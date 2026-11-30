@@ -2,10 +2,6 @@ import { z } from "zod";
 
 import { INT4_MAX } from "../shared/index.ts";
 
-export const slackNoticeApprovalIdSchema = z
-  .uuid()
-  .brand<"SlackNoticeApprovalId">();
-export type SlackNoticeApprovalId = z.infer<typeof slackNoticeApprovalIdSchema>;
 export const slackNoticeVersionSchema = z
   .number()
   .int()

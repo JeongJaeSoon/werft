@@ -1850,11 +1850,8 @@ const RESERVED_HERE =
   "Reserved: this operation does not currently return it, because it accepts a session in that state.";
 
 const SLACK_NOTICE_EXAMPLE = {
-  notice: null,
-  state: "no_notice",
   rollout: "off",
   can_approve: true,
-  approvals: [],
 };
 
 export const API_ROUTE_DECLARATIONS = [
@@ -7754,7 +7751,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Read the agent's conversation switch",
     description:
-      "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired: `notice` is always null, `state` always `no_notice` and `approvals` always empty; these fields are deprecated and will be removed. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
+      "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired, and its `notice`, `state` and `approvals` fields are gone. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
     auth: "session",
     success: {
       status: 200,

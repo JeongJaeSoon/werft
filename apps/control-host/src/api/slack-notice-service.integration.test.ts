@@ -167,15 +167,10 @@ integration("Slack notice service on PostgreSQL", () => {
       ...(revoked ? { revokedAt: new Date(), revokedBy: ws.admin.userId } : {}),
     });
 
-  test("read answers the switch, with the retired notice fields empty whatever rows are stored", async () => {
+  test("read answers the switch and who may change it, whatever approval rows are stored", async () => {
     const ws = await setUp();
     const notices = service();
-    const empty = {
-      notice: null,
-      state: "no_notice" as const,
-      rollout: "off" as const,
-      approvals: [],
-    };
+    const empty = { rollout: "off" as const };
     expect(await notices.read(ws.admin.caller, ws.agentId)).toEqual({
       ...empty,
       can_approve: true,
@@ -210,7 +205,7 @@ integration("Slack notice service on PostgreSQL", () => {
     const raised = await notices.setRollout(ws.admin.caller, ws.agentId, {
       rollout: "shadow",
     });
-    expect(raised).toMatchObject({ rollout: "shadow", state: "no_notice" });
+    expect(raised).toEqual({ rollout: "shadow", can_approve: true });
     expect((await notices.read(ws.agentAdmin.caller, ws.agentId)).rollout).toBe(
       "shadow",
     );
