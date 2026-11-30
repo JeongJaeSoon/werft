@@ -251,6 +251,8 @@ describe("A2 fragments", () => {
         ].join("\n"),
       }),
     ).toEqual([
+      // The relay is a db folder too: it may not pass a kind on.
+      "packages/db/src/limits/relay.ts:3: Guard is not passed on from here",
       "packages/db/src/surface/hidden.ts:11: SQL is written whole, not appended to",
       "packages/db/src/surface/hidden.ts:14: the condition fragment locks or writes (FOR SHARE)",
       "packages/db/src/surface/hidden.ts:15: the condition fragment locks or writes (FOR UPDATE)",
@@ -374,6 +376,7 @@ describe("A2 fragments", () => {
         ].join("\n"),
       }),
     ).toEqual([
+      "packages/db/src/limits/relay.ts:2: Guard is not passed on from here",
       "packages/db/src/surface/branches.ts:13: SQL is written whole, not appended to",
       "packages/db/src/surface/branches.ts:15: the condition fragment locks or writes (FOR SHARE)",
       "packages/db/src/surface/branches.ts:16: the condition fragment locks or writes (FOR SHARE)",
@@ -692,6 +695,103 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:152: what is read here is changed after it is made (a member written, push and the like): build it once",
       "packages/db/src/surface/helper.ts:156: query is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:159: the condition fragment locks or writes (setval)",
+    ]);
+  });
+
+  test("SQL made by drizzle's classes, a write by a built-in function or a second statement fails, in any folder but the sessions domain", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/made.ts": fileOf(
+          'import { Param, SQL, StringChunk, type SQLChunk } from "drizzle-orm";',
+          "const chunk = (text: string): SQLChunk => new StringChunk(text);",
+          "export const made = (made: unknown) => [",
+          '  condition(sql`true ${new SQL([new StringChunk(" FOR UPDATE")])}`),',
+          '  condition(sql`true ${new SQL([chunk(" FOR SHARE")])}`),',
+          "  condition(sql`${Reflect.construct(SQL, [[]])}`),",
+          "  condition(sql`s.id = ${new Param(1)}`),",
+          "  made instanceof SQL,",
+          "];",
+          "export class Mine extends SQL {}",
+          "export interface Like extends SQL {}",
+          "export type Made = typeof SQL | SQL.Aliased;",
+        ),
+        "packages/db/src/surface/builtins.ts": fileOf(
+          "export const builtins = [",
+          "  condition(sql`lo_create(0) IS NOT NULL`),",
+          '  condition(sql`"pg_catalog"."lo_unlink"(1) = 1`),',
+          "  condition(sql`lowrite(0, 'x') > 0`),",
+          "  condition(sql`set_config('role', 'x', true) IS NOT NULL`),",
+          "  condition(sql`pg_notify('c', 'x') IS NULL`),",
+          "  joinOn(sql`JOIN x ON true; SELECT 1`),",
+          "  condition(sql`s.note = ';' -- ;`),",
+          "];",
+        ),
+        "packages/db/src/scheduler/outside.ts": fileOf(
+          "export const outside = condition(sql`pg_advisory_xact_lock(9) IS NOT NULL`);",
+        ),
+        "packages/db/src/root-file.ts": [
+          'import { sql } from "drizzle-orm";',
+          'import { condition } from "./sessions/index.ts";',
+          "export const root = condition(sql`true FOR UPDATE`);",
+          'export * from "./sessions/index.ts";',
+          'export * from "./sessions/plain.ts";',
+          'export * from "./sessions/passing.ts";',
+          'export * from "./sessions/again.ts";',
+          'export * from "./sessions/own-const.ts";',
+          'export * from "./sessions/own-function.ts";',
+          'export * from "./sessions/own-type.ts";',
+          'export * from "./sessions/hidden-name.ts";',
+          'export * from "./sessions/projections.ts";',
+          'export * from "./sessions/renamed-plain.ts";',
+        ].join("\n"),
+        "packages/db/src/sessions/index.ts":
+          'export { condition } from "./session-fragments.ts";',
+        "packages/db/src/sessions/conditions.ts":
+          'export { condition as when } from "./session-fragments.ts";',
+        "packages/db/src/sessions/projections.ts":
+          'export { when } from "./conditions.ts";',
+        "packages/db/src/sessions/renamed-plain.ts":
+          'export { plain as count } from "./plain.ts";',
+        "packages/db/src/sessions/plain.ts": "export const plain = 1;",
+        "packages/db/src/sessions/passing.ts":
+          'export { condition as when } from "./index.ts";',
+        "packages/db/src/sessions/again.ts": 'export * from "./passing.ts";',
+        "packages/db/src/sessions/own-const.ts": "export const columns = 1;",
+        "packages/db/src/sessions/own-function.ts":
+          "export function orderBy() {}",
+        "packages/db/src/sessions/own-type.ts":
+          "export type Condition = string;",
+        "packages/db/src/sessions/hidden-name.ts":
+          "const condition = 1;\nexport const other = condition;",
+        // Test fixtures of the db package are no product code.
+        "packages/db/src/testing/fixture.ts": fileOf(
+          "condition(sql`true FOR UPDATE`);",
+        ),
+      }),
+    ).toEqual([
+      "packages/db/src/root-file.ts:3: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/root-file.ts:4: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/root-file.ts:6: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/root-file.ts:7: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/root-file.ts:8: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/root-file.ts:9: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/root-file.ts:10: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/root-file.ts:12: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/scheduler/outside.ts:5: the condition fragment locks or writes (pg_advisory_xact_lock)",
+      "packages/db/src/surface/builtins.ts:6: the condition fragment locks or writes (lo_create)",
+      "packages/db/src/surface/builtins.ts:7: the condition fragment locks or writes (lo_unlink)",
+      "packages/db/src/surface/builtins.ts:8: the condition fragment locks or writes (lowrite)",
+      "packages/db/src/surface/builtins.ts:9: the condition fragment locks or writes (set_config)",
+      "packages/db/src/surface/builtins.ts:10: the condition fragment locks or writes (pg_notify)",
+      "packages/db/src/surface/builtins.ts:11: the joinOn fragment locks or writes (;)",
+      "packages/db/src/surface/made.ts:6: StringChunk from drizzle-orm makes SQL not written in a sql template",
+      "packages/db/src/surface/made.ts:8: SQL from drizzle-orm makes SQL not written in a sql template",
+      "packages/db/src/surface/made.ts:8: StringChunk from drizzle-orm makes SQL not written in a sql template",
+      "packages/db/src/surface/made.ts:9: SQL from drizzle-orm makes SQL not written in a sql template",
+      "packages/db/src/surface/made.ts:10: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/made.ts:10: SQL from drizzle-orm makes SQL not written in a sql template",
+      "packages/db/src/surface/made.ts:11: Param from drizzle-orm makes SQL not written in a sql template",
+      "packages/db/src/surface/made.ts:14: SQL from drizzle-orm makes SQL not written in a sql template",
     ]);
   });
 

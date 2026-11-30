@@ -3,17 +3,16 @@ import * as ts from "typescript";
 import { sqlPieces } from "../packages/db/src/sessions/session-fragments.ts";
 
 /**
- * The domains that hand SQL fragments to the sessions domain's commands
- * (A2): their files may build a fragment only from SQL text written in the
+ * The code that may hand SQL fragments to the sessions domain's commands
+ * (A2): every folder of the db package but that domain's own, and its test
+ * fixtures. Its files may build a fragment only from SQL text written in the
  * same file, not from a query builder (drizzle renders one as it stands when
  * the statement is built, after any change made to it), and that text
  * neither locks nor writes.
  */
-export const fragmentDomains = [
-  "packages/db/src/conversations/",
-  "packages/db/src/surface/",
-];
+export const fragmentDomains = ["packages/db/src/"];
 const kielFolder = "packages/db/src/sessions/";
+const fixtureFolder = "packages/db/src/testing/";
 
 /** The functions that make each kind of fragment from a sql template. */
 const makers = new Set([
@@ -35,6 +34,15 @@ const kinds = new Set([
   "SourcesColumn",
 ]);
 const sqlTypes = new Set(["SQL", "SQLWrapper", "SQLChunk"]);
+/** drizzle's classes whose instances render as SQL text of their own. */
+const sqlClasses = new Set([
+  "SQL",
+  "StringChunk",
+  "Name",
+  "Param",
+  "Placeholder",
+  "FakePrimitiveParam",
+]);
 /** Methods of SQL that give back its own text (`if` may give none). */
 const sameText = new Set(["if", "inlineParams", "mapWith", "getSQL"]);
 // Past this many spellings of one fragment the check stops and says so.
@@ -44,25 +52,31 @@ const spellings = 64;
 // text either side stays apart (0-${n}-1 is no comment).
 const bound = " ";
 
-const lockOrWrite =
-  /\b(?:for\s+(?:no\s+key\s+)?update|for\s+(?:key\s+)?share|nowait|skip\s+locked|pg_(?:try_)?advisory\w*|nextval|setval|insert|update|delete|merge|truncate|lock)\b/i;
+// Functions that lock or write: advisory locks, sequences, large objects,
+// settings and notifications.
+const writingFunctions = String.raw`pg_(?:try_)?advisory\w*|nextval|setval|lo_\w+|lowrite|set_config|pg_notify`;
+const lockOrWrite = new RegExp(
+  String.raw`\b(?:for\s+(?:no\s+key\s+)?update|for\s+(?:key\s+)?share|nowait|skip\s+locked|${writingFunctions}|insert|update|delete|merge|truncate|lock)\b`,
+  "i",
+);
+const writingFunction = new RegExp(`^(?:${writingFunctions})$`, "i");
 // Comments, quoted literals and quoted identifiers are no keyword, except
-// the name of a function that locks or moves a sequence, quoted; what is left
-// may not lock or write.
+// the name of a function that locks or writes, quoted; what is left may not
+// lock or write, nor end the statement for another.
 const sqlCode = (text: string) =>
   sqlPieces(text)
     .map((piece) => {
       if (piece.kind === "code") return piece.text;
       if (piece.kind !== "identifier") return " ";
       const name = piece.text.slice(1, -1).replaceAll('""', '"');
-      return /^(?:pg_(?:try_)?advisory\w*|nextval|setval)$/i.test(name)
-        ? ` ${name} `
-        : '"_"';
+      return writingFunction.test(name) ? ` ${name} ` : '"_"';
     })
     .join("");
 
 export const isFragmentFile = (file: string) =>
   fragmentDomains.some((domain) => file.startsWith(domain)) &&
+  !file.startsWith(kielFolder) &&
+  !file.startsWith(fixtureFolder) &&
   /\.ts$/.test(file) &&
   !/\.test\.ts$/.test(file);
 
@@ -81,11 +95,15 @@ type Scope = {
   kinds: Map<string, string>;
   /** Local names of sessions modules imported whole. */
   spaces: Set<string>;
+  /** Local names of drizzle's SQL classes -> their own names. */
+  sqlClasses: Map<string, string>;
   sqlTags: Set<string>;
   /** The file's type aliases and interfaces. */
   types: Map<string, ts.Node>;
   /** A type another file of `files` declares, by its module and name. */
   typeIn: (from: string, name: string) => TypeFound | undefined;
+  /** Whether a module exports a maker or a kind, by any name. */
+  passesMakers: (from: string) => boolean;
 };
 
 /** A type found, or (`kind`) a kind another file passes on by a name. */
@@ -96,7 +114,12 @@ const resolved = (file: string, specifier: string) =>
     ? posix.join(posix.dirname(file), specifier)
     : specifier;
 
-function scopeOf(file: string, text: string, typeIn: Scope["typeIn"]): Scope {
+function scopeOf(
+  file: string,
+  text: string,
+  typeIn: Scope["typeIn"],
+  passesMakers: Scope["passesMakers"],
+): Scope {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const scope: Scope = {
     file,
@@ -107,9 +130,11 @@ function scopeOf(file: string, text: string, typeIn: Scope["typeIn"]): Scope {
     kindMakers: new Map(),
     kinds: new Map(),
     spaces: new Set(),
+    sqlClasses: new Map(),
     sqlTags: new Set(),
     types: new Map(),
     typeIn,
+    passesMakers,
   };
   for (const statement of source.statements) {
     if (
@@ -132,6 +157,8 @@ function scopeOf(file: string, text: string, typeIn: Scope["typeIn"]): Scope {
           scope.imported.set(local, imported);
           if (specifier.startsWith("drizzle-orm") && imported === "sql")
             scope.sqlTags.add(local);
+          if (specifier.startsWith("drizzle-orm") && sqlClasses.has(imported))
+            scope.sqlClasses.set(local, imported);
           if (!from.startsWith(kielFolder)) continue;
           if (makers.has(imported)) scope.makers.set(local, imported);
           if (kindMakers.has(imported)) scope.kindMakers.set(local, imported);
@@ -1444,6 +1471,28 @@ function parameterRead(
 }
 
 /** The ways a file of the fragment domains breaks the rules above. */
+/**
+ * Whether a name is used as a value: not as a type, an implemented or
+ * extended interface, or the class an instanceof asks after.
+ */
+function valueUse(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isExpressionWithTypeArguments(parent)) {
+    const clause = parent.parent;
+    return (
+      ts.isHeritageClause(clause) &&
+      clause.token === ts.SyntaxKind.ExtendsKeyword &&
+      ts.isClassLike(clause.parent)
+    );
+  }
+  if (ts.isTypeNode(parent) || ts.isQualifiedName(parent)) return false;
+  return !(
+    ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
+    parent.right === node
+  );
+}
+
 function fragmentFileProblems(scope: Scope): string[] {
   const { file } = scope;
   const problems: string[] = [];
@@ -1456,9 +1505,10 @@ function fragmentFileProblems(scope: Scope): string[] {
       steps: 0,
     };
     for (const spelling of textOf(reading, node)) {
-      const word = lockOrWrite
-        .exec(sqlCode(spelling))?.[0]
-        .replace(/\s+/g, " ");
+      const code = sqlCode(spelling);
+      const word = (
+        lockOrWrite.exec(code)?.[0] ?? (code.includes(";") ? ";" : undefined)
+      )?.replace(/\s+/g, " ");
       if (word !== undefined) {
         problems.push(
           `${file}:${lineOf(scope, node)}: ${what} locks or writes (${word})`,
@@ -1537,7 +1587,10 @@ function fragmentFileProblems(scope: Scope): string[] {
     if (
       ts.isExportDeclaration(node) &&
       (!node.exportClause || ts.isNamespaceExport(node.exportClause)) &&
-      intoKiel(node.moduleSpecifier)
+      node.moduleSpecifier !== undefined &&
+      intoKiel(node.moduleSpecifier) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      scope.passesMakers(resolved(file, node.moduleSpecifier.text))
     )
       problems.push(
         `${file}:${lineOf(scope, node)}: an export of the whole sessions domain passes its makers on`,
@@ -1568,6 +1621,16 @@ function fragmentFileProblems(scope: Scope): string[] {
     )
       problems.push(
         `${file}:${lineOf(scope, node)}: the sessions domain is imported by name, not at run time`,
+      );
+    // SQL made by its class is text no sql template here holds.
+    if (
+      ts.isIdentifier(node) &&
+      scope.sqlClasses.has(node.text) &&
+      !ts.isImportSpecifier(node.parent) &&
+      valueUse(node)
+    )
+      problems.push(
+        `${file}:${lineOf(scope, node)}: ${scope.sqlClasses.get(node.text)} from drizzle-orm makes SQL not written in a sql template`,
       );
     const named =
       ts.isIdentifier(node) &&
@@ -1665,7 +1728,7 @@ export function fragmentProblems(files: Record<string, string>): string[] {
     if (text === undefined) return undefined;
     let scope = scopes.get(file);
     if (!scope) {
-      scope = scopeOf(file, text, typeIn);
+      scope = scopeOf(file, text, typeIn, passesMakers);
       scopes.set(file, scope);
     }
     return scope;
@@ -1726,6 +1789,78 @@ export function fragmentProblems(files: Record<string, string>): string[] {
           }
     }
     return undefined;
+  };
+  const moduleScope = (from: string) => {
+    const file = [from, `${from}.ts`, `${from}/index.ts`].find(
+      (path) => path in files,
+    );
+    return file === undefined ? undefined : scopeAt(file);
+  };
+  const passed = (name: string) => kindMakers.has(name) || kinds.has(name);
+  const exportTarget = (scope: Scope, statement: ts.ExportDeclaration) =>
+    statement.moduleSpecifier !== undefined &&
+    ts.isStringLiteral(statement.moduleSpecifier)
+      ? resolved(scope.file, statement.moduleSpecifier.text)
+      : undefined;
+  // Whether module `from` exports `name` as a maker or a kind: by that
+  // name, or as another name it takes from a module, renamed or passed on
+  // whole. A name from a module not in `files` is not one by another name.
+  const namePasses = (from: string, name: string, depth: number): boolean => {
+    if (passed(name)) return true;
+    const scope = moduleScope(from);
+    if (!scope || depth > 8) return false;
+    return scope.source.statements.some((statement) => {
+      if (!ts.isExportDeclaration(statement)) return false;
+      const target = exportTarget(scope, statement);
+      if (target === undefined) return false;
+      const clause = statement.exportClause;
+      if (clause && ts.isNamedExports(clause))
+        return clause.elements.some(
+          (element) =>
+            element.name.text === name &&
+            namePasses(
+              target,
+              (element.propertyName ?? element.name).text,
+              depth + 1,
+            ),
+        );
+      return clause === undefined && namePasses(target, name, depth + 1);
+    });
+  };
+  // Whether a module exports a maker or a kind: by its own declaration, by
+  // name from another module (renamed on the way or not), or passing
+  // another on whole. A module not in `files` may.
+  const passesMakers = (from: string, depth = 0): boolean => {
+    const scope = moduleScope(from);
+    if (!scope || depth > 8) return true;
+    return scope.source.statements.some((statement) => {
+      if (ts.isExportDeclaration(statement)) {
+        const target = exportTarget(scope, statement);
+        const clause = statement.exportClause;
+        if (clause && ts.isNamedExports(clause))
+          return clause.elements.some((element) => {
+            const name = (element.propertyName ?? element.name).text;
+            return (
+              passed(name) ||
+              (target !== undefined && namePasses(target, name, depth + 1))
+            );
+          });
+        return target !== undefined && passesMakers(target, depth + 1);
+      }
+      const exported = ts.canHaveModifiers(statement)
+        ? (ts.getModifiers(statement) ?? []).some(
+            (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+          )
+        : false;
+      if (!exported) return false;
+      if (ts.isVariableStatement(statement))
+        return statement.declarationList.declarations.some(
+          (declaration) =>
+            !ts.isIdentifier(declaration.name) || passed(declaration.name.text),
+        );
+      const name = (statement as { name?: ts.Node }).name;
+      return name !== undefined && ts.isIdentifier(name) && passed(name.text);
+    });
   };
   return Object.keys(files)
     .filter(isFragmentFile)

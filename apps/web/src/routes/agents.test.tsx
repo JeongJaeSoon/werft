@@ -2818,8 +2818,11 @@ describe("에이전트 상세", () => {
     await releasedTwice(server);
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
+    // The access line comes with the activity read, after the releases.
+    await waitFor(() =>
+      expect(within(table).getAllByRole("row").slice(1)).toHaveLength(3),
+    );
     const rows = within(table).getAllByRole("row").slice(1) as HTMLElement[];
-    expect(rows).toHaveLength(3);
     const access = rows[1] as HTMLElement;
     expect(access.getAttribute("data-kind")).toBe("access");
     expect(access.textContent).toContain("접근 변경");

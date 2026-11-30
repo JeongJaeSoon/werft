@@ -78,7 +78,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // person in the channel; only that person sees it.
   channelUnbound:
     "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 관리자에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
-  pendingApproval: "이 채널은 어드민 승인을 기다리고 있어요",
+  pendingApproval:
+    "이 채널은 승인을 기다리고 있어요. 에이전트 관리자에게 에이전트의 Slack 탭에서 승인해 달라고 요청하세요",
   callerLimitedRepository:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없어요",
   callerLimitedCredential:
@@ -252,7 +253,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
     channelUnbound:
       "このチャンネルはまだこのエージェントに接続されていません。ワークスペースの管理者に、エージェントのSlackタブでこのチャンネルを接続してもらってください",
-    pendingApproval: "このチャンネルはアドミンの承認を待っています",
+    pendingApproval:
+      "このチャンネルは承認を待っています。エージェントの管理者に、エージェントのSlackタブで承認してもらってください",
     callerLimitedRepository:
       "このエージェントを使う人に設定された制限のため、このリポジトリでは開始できません",
     callerLimitedCredential:
@@ -386,7 +388,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     agentInactive: "This agent is stopped right now. Contact the agent's admin",
     channelUnbound:
       "This channel isn't connected to this agent yet. Ask a workspace admin to connect it in the agent's Slack tab",
-    pendingApproval: "This channel is waiting for an admin's approval",
+    pendingApproval:
+      "This channel is waiting for approval. Ask one of the agent's admins to approve it in the agent's Slack tab",
     callerLimitedRepository:
       "A limit set on the people who use this agent doesn't allow starting with this repository",
     callerLimitedCredential:

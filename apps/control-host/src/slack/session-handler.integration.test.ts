@@ -2113,7 +2113,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     const { handle, notices } = handler();
     await deliver(fixture, {
@@ -2235,7 +2234,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
 
@@ -2269,7 +2267,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     const fresh = `${Math.floor(Date.now() / 1000) + 60}.000100`;
@@ -2344,7 +2341,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
         agentId: fixture.agentId,
         bindingId: fixture.bindingId,
         revision,
-        approverRoles: ["owner", "admin"],
       });
     expect((await approveAt(1)).outcome).toBe("resolved");
     const stateOf = async () => {
@@ -2427,7 +2423,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     const [bound] = await db.select().from(surfaceBindings);
@@ -2466,7 +2461,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     await createPostgresSurfaceBindingStore(db).setMembership(
@@ -2544,7 +2538,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     await deliver(
@@ -2573,7 +2566,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     await deliver(

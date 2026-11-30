@@ -334,7 +334,7 @@ export const slackEn = {
   "slack.privateInvite": "/invite required",
   "slack.pendingApproval": "Awaiting approval",
   "slack.pendingApprovalHint":
-    "The bot does not answer in this channel until an owner or admin approves it.",
+    "The bot does not answer in this channel until one of the agent's admins approves it.",
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
