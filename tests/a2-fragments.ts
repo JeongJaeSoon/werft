@@ -1390,20 +1390,16 @@ function fragmentFileProblems(scope: Scope): string[] {
     node !== undefined &&
     ts.isStringLiteralLike(node) &&
     resolved(file, node.text).startsWith(kielFolder);
-  // Whether an expression can be SQL as written here (to append to).
+  // Whether an expression can be SQL as written here (to append to): SQL
+  // of this file, or a parameter of any type, since what it is given may be
+  // SQL (a sessions command hands its callbacks some).
   const sqlHere = (node: ts.Expression): boolean =>
     valuesOf(
       { scope, problems: [], path: new Set(), fragment: false, steps: 0 },
       node,
     ).some(
       (value) =>
-        isSqlValue(scope, value) ||
-        (value !== null &&
-          ts.isParameter(value) &&
-          (sqlType(scope, value.type, value) ||
-            // A sessions command's callback is handed SQL to read, of
-            // whatever kind it is written.
-            givenToKiel(scope, value.parent))),
+        isSqlValue(scope, value) || (value !== null && ts.isParameter(value)),
     );
   const visit = (node: ts.Node) => {
     if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {

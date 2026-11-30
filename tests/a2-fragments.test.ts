@@ -257,7 +257,7 @@ describe("A2 fragments", () => {
     ]);
   });
 
-  test("SQL a sessions command hands its callback is not appended to", () => {
+  test("a parameter is not appended to: SQL a sessions command hands its callback, by any way it is passed, or any other", () => {
     expect(
       fragmentProblems({
         "packages/db/src/surface/handed.ts": fileOf(
@@ -291,6 +291,17 @@ describe("A2 fragments", () => {
           "}",
           "export const declaredJoin = (db: Database) =>",
           '  sessionOfRequestInput(db, "c", { join: joinOf, matches: condition(sql`true`) });',
+          "const joinLater = (id: Expression) => {",
+          "  id.append(extra);",
+          "  return joinOn(sql`JOIN t ON t.id = ${id}`);",
+          "};",
+          "export const viaOptions = (db: Database) => {",
+          "  const options = { join: joinLater, matches: condition(sql`true`) };",
+          '  return sessionOfRequestInput(db, "c", options);',
+          "};",
+          "export const grow = (piece: Expression) => {",
+          "  piece.append(extra);",
+          "};",
         ),
       }),
     ).toEqual([
@@ -298,6 +309,8 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/handed.ts:18: SQL is written whole, not appended to",
       "packages/db/src/surface/handed.ts:24: SQL is written whole, not appended to",
       "packages/db/src/surface/handed.ts:30: SQL is written whole, not appended to",
+      "packages/db/src/surface/handed.ts:36: SQL is written whole, not appended to",
+      "packages/db/src/surface/handed.ts:44: SQL is written whole, not appended to",
     ]);
   });
 
