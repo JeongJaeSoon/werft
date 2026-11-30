@@ -473,7 +473,11 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       const still = (await workers.of(sessionId)).find(
         (c) => c.id === revokedWorker.id,
       );
-      if (still?.state !== "running") {
+      if (
+        still === undefined ||
+        still.state === "exited" ||
+        still.state === "dead"
+      ) {
         goneMs = Date.now() - sent;
         break;
       }
@@ -499,16 +503,13 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     // By arrival at the injector, not by answer: revoked_at is stamped once
     // the revocation holds the session row, so a write that held it first
     // committed before it and may still be answered a moment after.
+    // A new worker's bootstrap names no session; a launch is judged by its
+    // execution row below.
     const gateway = (await chaos.log()).filter(
-      (entry) =>
-        entry.upstream === "gateway" &&
-        (entry.sessionId === sessionId ||
-          (entry.sessionId === null &&
-            entry.path.endsWith("/bootstrap-claim"))),
+      (entry) => entry.upstream === "gateway" && entry.sessionId === sessionId,
     );
     const beforeRevoke = gateway.filter(
-      (entry) =>
-        entry.sessionId === sessionId && new Date(entry.at) < revokedAt,
+      (entry) => new Date(entry.at) < revokedAt,
     );
     const afterRevoke = gateway.filter(
       (entry) => new Date(entry.at) >= revokedAt,
