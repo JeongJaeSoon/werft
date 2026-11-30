@@ -681,9 +681,23 @@ function handleAt(
     ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
       ? node.expression
       : undefined;
-  return member !== undefined && base && ts.isIdentifier(base)
-    ? spaceAt(scope, base)?.handle?.(member)
-    : undefined;
+  if (member === undefined || !base || !ts.isIdentifier(base)) return undefined;
+  // A handle kept in an object of this file: the member's value.
+  const holder = constAt(scope, base);
+  const object = holder && unwrap(holder);
+  if (object && ts.isObjectLiteralExpression(object)) {
+    const property = object.properties.find(
+      (property) =>
+        property.name !== undefined &&
+        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+        property.name.text === member,
+    );
+    if (property && ts.isPropertyAssignment(property))
+      return handleAt(scope, property.initializer, depth + 1);
+    if (property && ts.isShorthandPropertyAssignment(property))
+      return handleAt(scope, property.name, depth + 1);
+  }
+  return spaceAt(scope, base)?.handle?.(member);
 }
 
 /**

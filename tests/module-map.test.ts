@@ -1476,6 +1476,12 @@ describe("module map", () => {
         'import { mixed } from "../sessions/index.ts";',
         "await db.execute(sql`UPDATE ${mixed.a} SET n = 1`);",
       ].join("\n"),
+      // A handle kept in an object of this file.
+      "packages/db/src/limits/held-handles.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const tables = { parent: ofSession };",
+        "await db.select({ id: tables.parent.id }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1561,6 +1567,7 @@ describe("module map", () => {
         "packages/db/src/limits/fields-shadowed-use.ts -> sessions",
         "packages/db/src/limits/fields-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
+        "packages/db/src/limits/held-handles.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",
         "packages/db/src/limits/late-module.ts -> sessions",
         "packages/db/src/limits/loaded-picked.ts -> sessions",

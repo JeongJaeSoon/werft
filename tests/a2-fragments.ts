@@ -373,7 +373,7 @@ function annotated(
         : undefined);
   if (declaration?.type || depth > 8) return declaration?.type;
   const from = declaration?.initializer && unwrap(declaration.initializer);
-  return from && ts.isIdentifier(from) && !ts.isIdentifier(declaration.name)
+  return from && ts.isIdentifier(from)
     ? annotated(declared(from, from.text), depth + 1)
     : undefined;
 }
@@ -770,6 +770,15 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
     problems.push(
       `${scope.file}:${lineOf(scope, name)}: ${name.text} is not a const: write it once, with const`,
     );
+  // An object or array whose members change can hold something else too.
+  if (
+    (ts.isObjectLiteralExpression(local) ||
+      ts.isArrayLiteralExpression(local)) &&
+    changedLiterals(scope.source).has(local)
+  )
+    problems.push(
+      `${scope.file}:${lineOf(scope, name)}: ${name.text} is changed after it is made (a member written, push and the like): build it once`,
+    );
   if (ts.isBindingElement(local)) return takenApart(reading, local);
   if (ts.isVariableDeclaration(local)) {
     // A loop's variable: an element of what it walks.
@@ -823,6 +832,85 @@ function takenApart(reading: Reading, element: ts.BindingElement): Value[] {
       values = unique([...values, ...valuesOf(reading, step.initializer)]);
   }
   return values;
+}
+
+const changed = new WeakMap<ts.SourceFile, Set<ts.Node>>();
+const changers = new Set([
+  "push",
+  "pop",
+  "shift",
+  "unshift",
+  "splice",
+  "sort",
+  "reverse",
+  "fill",
+  "copyWithin",
+]);
+
+/** The values a file's names are made with that it changes later: a member
+ * written or deleted, an array method that changes it (push, say), Object.assign
+ * onto it; through the names it is passed on by. */
+function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
+  const known = changed.get(source);
+  if (known) return known;
+  const found = new Set<ts.Node>();
+  const mark = (target: ts.Expression) => {
+    let root = unwrap(target);
+    while (
+      ts.isPropertyAccessExpression(root) ||
+      ts.isElementAccessExpression(root)
+    )
+      root = unwrap(root.expression);
+    for (let depth = 0; ts.isIdentifier(root) && depth < 8; depth++) {
+      const local = declared(root, root.text);
+      if (local === undefined || local === root) return;
+      found.add(local);
+      if (!ts.isExpression(local)) return;
+      root = unwrap(local);
+    }
+  };
+  const member = (node: ts.Expression) => {
+    const target = unwrap(node);
+    if (
+      ts.isPropertyAccessExpression(target) ||
+      ts.isElementAccessExpression(target)
+    )
+      mark(target);
+  };
+  const walk = (node: ts.Node) => {
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    )
+      member(node.left);
+    else if (ts.isDeleteExpression(node)) member(node.expression);
+    else if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken ||
+        node.operator === ts.SyntaxKind.MinusMinusToken)
+    )
+      member(node.operand);
+    else if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      if (ts.isPropertyAccessExpression(callee)) {
+        const object = unwrap(callee.expression);
+        if (ts.isIdentifier(object) && object.text === "Object") {
+          if (
+            ["assign", "defineProperty", "defineProperties"].includes(
+              callee.name.text,
+            ) &&
+            node.arguments[0]
+          )
+            mark(node.arguments[0]);
+        } else if (changers.has(callee.name.text)) mark(callee.expression);
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  changed.set(source, found);
+  return found;
 }
 
 /** The values of a member of each value; `key` undefined is any member. */
