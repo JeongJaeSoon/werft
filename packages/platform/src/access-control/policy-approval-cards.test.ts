@@ -1,0 +1,215 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type AuthorizationReason,
+  authorizationDecisionSchema,
+  type Principal,
+  SESSION_SCOPE_VALUES,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+import type {
+  ApprovalPlace,
+  RequestPlace,
+} from "../sessions/ports/session-share-store.ts";
+import {
+  type AgentAuthority,
+  type Caller,
+  callerFor,
+  createAuthorizationPolicy,
+  type IdentityReader,
+} from "./policy.ts";
+
+// A tool permission or question card is answered by the approver table of
+// the place its turn was asked in, and only by a signed-in person.
+
+const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
+const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
+const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
+const REQUEST = "toolu_card_1";
+const KEY = "019a0000-0000-7000-8000-0000000000f1";
+const PEOPLE = {
+  // Started the session.
+  starter: "019a0000-0000-7000-8000-0000000000c1",
+  // Asked for the turn that waits.
+  asker: "019a0000-0000-7000-8000-0000000000c2",
+  agentAdmin: "019a0000-0000-7000-8000-0000000000c3",
+  owner: "019a0000-0000-7000-8000-0000000000c4",
+  member: "019a0000-0000-7000-8000-0000000000c5",
+} as const;
+type Who = keyof typeof PEOPLE;
+const ROLES: Record<Who, WorkspaceRole> = {
+  starter: "member",
+  asker: "member",
+  agentAdmin: "member",
+  owner: "owner",
+  member: "member",
+};
+
+const person = (who: Who): Caller =>
+  callerFor(
+    {
+      kind: "user",
+      id: PEOPLE[who],
+      workspace_id: WORKSPACE,
+      role: ROLES[who],
+      scopes: [...scopesForRole(ROLES[who])],
+    },
+    { kind: "web" },
+    "r",
+  );
+
+const keyPrincipal = (workspaceId: string | null): Principal => ({
+  kind: "api_key",
+  id: KEY,
+  owner_id: WORKSPACE,
+  workspace_id: workspaceId,
+  scopes: [...SESSION_SCOPE_VALUES],
+});
+
+const plain: IdentityReader = {
+  reread: async (s) => ({ status: "ok", principal: s.principal }),
+};
+
+function policy(options: {
+  place?: ApprovalPlace;
+  // Whom the session is visible to; everyone by default.
+  sees?: (userId: string | null) => boolean;
+  keyMadeSession?: boolean;
+  identity?: IdentityReader;
+}) {
+  const agents: AgentAuthority = {
+    async agentOf() {
+      return AGENT;
+    },
+    async isAdmin(_ws, _agent, userId) {
+      return userId === PEOPLE.agentAdmin;
+    },
+    async usageOf() {
+      return { allowed: true, basis: "public", teamId: null };
+    },
+  };
+  const at: RequestPlace = {
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    place: options.place ?? "console",
+    requesterUserId: PEOPLE.asker,
+    channels: [],
+  };
+  return createAuthorizationPolicy({
+    identity: options.identity ?? plain,
+    agents,
+    sessions: {
+      async visibleTo(_ownerId, _sessionId, viewer) {
+        return options.sees?.(viewer.userId) ?? true;
+      },
+      async originOf() {
+        return options.keyMadeSession
+          ? { creatorUserId: null, creatorApiKeyId: KEY }
+          : { creatorUserId: PEOPLE.starter, creatorApiKeyId: null };
+      },
+      async requestPlace(_ownerId, sessionId, requestId) {
+        return sessionId === SESSION && requestId === REQUEST ? at : null;
+      },
+    },
+  });
+}
+
+async function answer(
+  caller: Caller,
+  options: Parameters<typeof policy>[0] = {},
+): Promise<AuthorizationReason> {
+  const decided = await policy(options).authorize({
+    subject: caller.subject,
+    action: "session.approve",
+    resource: {
+      kind: "session",
+      id: SESSION,
+      owner_scope: WORKSPACE,
+      pending_request_id: REQUEST,
+    },
+    request_id: caller.requestId,
+  });
+  return authorizationDecisionSchema.parse(decided).reason_code;
+}
+
+describe("a tool permission or question card", () => {
+  test("is the turn's requester's, not the session starter's: B answers the turn B asked for", async () => {
+    expect(await answer(person("asker"))).toBe("ok");
+    expect(await answer(person("starter"))).toBe("role");
+    expect(await answer(person("member"))).toBe("role");
+    expect(await answer(person("owner"))).toBe("ok");
+    expect(await answer(person("agentAdmin"))).toBe("ok");
+  });
+
+  test("in a DM is its requester's alone", async () => {
+    expect(await answer(person("asker"), { place: "dm" })).toBe("ok");
+    for (const who of ["owner", "agentAdmin", "starter"] as const) {
+      expect(await answer(person(who), { place: "dm" })).toBe("role");
+    }
+  });
+
+  test("an agent's admin answers without the session shared with them; anyone else unseen learns nothing", async () => {
+    const sees = (userId: string | null) => userId === PEOPLE.asker;
+    expect(await answer(person("agentAdmin"), { sees })).toBe("ok");
+    expect(await answer(person("member"), { sees })).toBe("not_found");
+    // In a DM the admin is no approver, so the session stays hidden.
+    expect(await answer(person("agentAdmin"), { sees, place: "dm" })).toBe(
+      "not_found",
+    );
+  });
+
+  test("a key never answers: a personal key and an agent's key are refused, the key that made the session as its own approval", async () => {
+    const personal = callerFor(keyPrincipal(WORKSPACE), { kind: "api" }, "r", {
+      creatorId: PEOPLE.asker,
+    });
+    const personalIdentity: IdentityReader = {
+      reread: async (s) => ({
+        status: "ok",
+        principal: s.principal,
+        keyCreator: { userId: PEOPLE.asker, role: "member" },
+      }),
+    };
+    expect(await answer(personal, { identity: personalIdentity })).toBe("role");
+    const agentKey = callerFor(keyPrincipal(WORKSPACE), { kind: "api" }, "r", {
+      creatorId: null,
+      agentId: AGENT,
+    });
+    const agentIdentity: IdentityReader = {
+      reread: async (s) => ({
+        status: "ok",
+        principal: s.principal,
+        keyAgentId: AGENT,
+      }),
+    };
+    expect(await answer(agentKey, { identity: agentIdentity })).toBe("role");
+    expect(
+      await answer(agentKey, { identity: agentIdentity, keyMadeSession: true }),
+    ).toBe("self_approval");
+    expect(
+      await answer(personal, {
+        identity: personalIdentity,
+        keyMadeSession: true,
+      }),
+    ).toBe("self_approval");
+  });
+
+  test("a caller from before workspaces answers as the installation's operator", async () => {
+    const operator = callerFor(keyPrincipal(null), { kind: "api" }, "r");
+    expect(await answer(operator)).toBe("ok");
+  });
+
+  test("a request the store cannot place is answered by no one in the workspace", async () => {
+    const decided = await policy({}).authorize({
+      subject: person("owner").subject,
+      action: "session.approve",
+      resource: {
+        kind: "session",
+        id: SESSION,
+        owner_scope: WORKSPACE,
+        pending_request_id: "toolu_unknown",
+      },
+      request_id: "r",
+    });
+    expect(authorizationDecisionSchema.parse(decided).reason_code).toBe("role");
+  });
+});

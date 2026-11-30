@@ -84,7 +84,6 @@ type StoredPayload =
       input: NonNullable<unknown> | null;
       /** The rules the run offered to keep for the session; never listed by the API. */
       remember_offer?: PendingRememberRule[];
-      accepts_note?: true;
     }
   | { kind: "question"; questions: PendingQuestion[] };
 
@@ -434,12 +433,11 @@ function publicPendingRequest(row: {
 }
 
 const NOTE_NOT_ACCEPTED =
-  "This session's worker cannot hand an approval note to the model; allow without a reason";
+  "An allow takes no reason: allow without one, or deny with the reason";
 
 function answerMismatch(
   payload: StoredPayload,
   answer: AnswerRequestInput["answer"],
-  parked: boolean,
 ): string | null {
   if (payload.kind !== answer.kind) {
     return `A ${answer.kind} answer cannot settle a ${payload.kind} request`;
@@ -453,14 +451,9 @@ function answerMismatch(
     ) {
       return "This request offered nothing to allow for the session";
     }
-    // Likewise a note its worker would drop. A parked turn is carried on by
-    // the server's own message, which says it.
-    if (
-      answer.decision === "allow" &&
-      answer.reason !== undefined &&
-      !parked &&
-      (payload as { accepts_note?: true }).accepts_note !== true
-    ) {
+    // The model would take an allow's words as an instruction from whoever
+    // answered, so none are carried, whatever the worker says it takes.
+    if (answer.decision === "allow" && answer.reason !== undefined) {
       return NOTE_NOT_ACCEPTED;
     }
     return null;
@@ -858,7 +851,6 @@ export function createPostgresPendingRequests(
         const mismatch = answerMismatch(
           pending.payload as StoredPayload,
           input.answer,
-          pending.parkedAt !== null,
         );
         if (mismatch !== null) {
           return {
