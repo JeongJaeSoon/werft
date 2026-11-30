@@ -184,6 +184,39 @@ describe("every agent keeps an admin row", () => {
     expect(await rowsOf(from)).toEqual({ users: [], teams: [teamId] });
   });
 
+  test("a team archived in an earlier transaction lets no row go, and a row kept on its agent passes", async () => {
+    const earlier = await team();
+    const byEarlier = await agent({ teams: [earlier] });
+    // An earlier transaction's start; PGlite's clock can repeat within one.
+    await client.query(
+      "UPDATE member_teams SET archived_at = now() - interval '1 minute' WHERE id = $1",
+      [earlier],
+    );
+    await expect(
+      client.query("DELETE FROM agent_admin_teams WHERE team_id = $1", [
+        earlier,
+      ]),
+    ).rejects.toThrow(REFUSED);
+    expect(await rowsOf(byEarlier)).toEqual({ users: [], teams: [earlier] });
+
+    const teamId = await team();
+    const agentId = await agent({ teams: [teamId] });
+    await client.transaction(async (tx) => {
+      await tx.query(
+        "UPDATE agent_admin_teams SET agent_id = agent_id WHERE team_id = $1",
+        [teamId],
+      );
+      await tx.query("DELETE FROM agent_admin_teams WHERE team_id = $1", [
+        teamId,
+      ]);
+      await tx.query(
+        "UPDATE member_teams SET archived_at = now() WHERE id = $1",
+        [teamId],
+      );
+    });
+    expect(await rowsOf(agentId)).toEqual({ users: [], teams: [] });
+  });
+
   test("checked at commit: a transaction may swap the last admin, and one of two may go", async () => {
     const first = await person();
     const second = await person();
@@ -263,6 +296,31 @@ describe("every agent keeps an admin row", () => {
       outcome: "removed",
     });
     expect(await rowsOf(byPerson)).toEqual({ users: [], teams: [teamId] });
+  });
+
+  test("the store refuses the last admin on its own, with the database trigger off", async () => {
+    const owner = await person("owner");
+    const only = await person();
+    const agentId = await agent({ users: [only] });
+    await client.exec(
+      "ALTER TABLE agent_admins DISABLE TRIGGER agent_admins_keep_one",
+    );
+    try {
+      expect(
+        await createPostgresAgentAdminStore(db).remove({
+          actor: { principal: owner, workspaceId, userId: idOf(owner) },
+          receiptId: randomUUID(),
+          agentId,
+          subject: { kind: "user", id: idOf(only) },
+          managerRoles: ["owner", "admin"],
+        }),
+      ).toEqual({ outcome: "last_admin" });
+    } finally {
+      await client.exec(
+        "ALTER TABLE agent_admins ENABLE TRIGGER agent_admins_keep_one",
+      );
+    }
+    expect(await rowsOf(agentId)).toEqual({ users: [idOf(only)], teams: [] });
   });
 
   test("the backfill names a live creator of an agent with no admin row, and no one else", async () => {

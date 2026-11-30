@@ -55,7 +55,7 @@ const MIGRATIONS_ONLY = [
   "constraint turns.turns_slack_thread_status_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint turns.turns_slack_thread_status_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent keeps at least one admin row; checked at commit.
-  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 90e1a23ab0016c1efaf6cc90ec20614c",
+  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 50e142bf32e424d7733147a4d097031c",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
   "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 db737d5f3eaabc9ffd18e671ab6bd4da",

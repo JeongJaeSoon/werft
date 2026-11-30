@@ -1,15 +1,23 @@
 -- Every agent keeps at least one admin row, a person (agent_admins) or a team
 -- (agent_admin_teams). Checked at commit, so a transaction may swap admins.
--- Archiving a team still drops the rows it lent: an agent that loses its last
--- admin that way, or whose admins all leave, is left to the ownerless mark.
+-- Archiving a team still drops the rows it lent, in the archive's transaction:
+-- an agent that loses its last admin that way, or whose admins all leave, is
+-- left to the ownerless mark.
 CREATE OR REPLACE FUNCTION "agent_admins_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  -- Only a delete rides on its team's archive; a row moved to another agent
-  -- is checked. Nested: OLD of agent_admins has no team_id to read.
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW."agent_id" = OLD."agent_id" THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  -- Only a delete rides on its team's archive, and only one made in this
+  -- transaction: the archive stamps now(), the transaction's start. A row
+  -- moved to another agent is checked. Nested: OLD of agent_admins has no
+  -- team_id to read.
   IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'agent_admin_teams' THEN
     IF EXISTS (
       SELECT 1 FROM "member_teams"
-      WHERE "id" = OLD."team_id" AND "archived_at" IS NOT NULL
+      WHERE "id" = OLD."team_id" AND "archived_at" = now()
     ) THEN
       RETURN NULL;
     END IF;
