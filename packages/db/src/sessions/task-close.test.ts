@@ -437,6 +437,8 @@ describe("a task's time rules", () => {
           ${appRow}::uuid, 'A0CLOCK', ${`Ev${randomUUID()}`}, 'message', 'processed', ${post === "bot"},
           ${`${appRow}:C0CLOCK:800.000001`}, ${at})`);
     }
+    // The close itself runs under every trigger and key.
+    await client.exec("SET session_replication_role = origin");
   }
 
   test.each([
