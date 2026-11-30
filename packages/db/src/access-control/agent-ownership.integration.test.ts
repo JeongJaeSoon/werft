@@ -14,7 +14,6 @@ import { createPostgresAgentStore } from "../agents/agents.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
-  agentAdminTeams,
   agents,
   memberships,
   memberTeamMembers,
@@ -23,7 +22,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
-import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { type FixtureAdmin, fixtureAgent } from "../testing/fixture-agent.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 
@@ -109,15 +108,23 @@ integration("agent ownership on PostgreSQL", () => {
     return teamId;
   }
 
-  async function agent(workspaceId: string, managingTeamId: string) {
+  async function agent(
+    workspaceId: string,
+    managingTeamId: string,
+    admin?: FixtureAdmin,
+  ) {
     const id = randomUUID();
-    await fixtureAgent(db, {
-      id,
-      workspaceId,
-      managingTeamId,
-      slug: `agent-${id.slice(0, 8)}`,
-      name: "agent",
-    });
+    await fixtureAgent(
+      db,
+      {
+        id,
+        workspaceId,
+        managingTeamId,
+        slug: `agent-${id.slice(0, 8)}`,
+        name: "agent",
+      },
+      admin,
+    );
     return id;
   }
 
@@ -137,20 +144,17 @@ integration("agent ownership on PostgreSQL", () => {
       ctx.workspaceId,
       how === "lead" ? [{ userId, role: "lead" }] : [{ userId }],
     );
-    const agentId = await agent(ctx.workspaceId, managing);
-    let lentTeam: string | null = null;
-    if (how === "direct") {
-      await db
-        .insert(agentAdmins)
-        .values({ workspaceId: ctx.workspaceId, agentId, userId });
-    } else if (how === "admin_team") {
-      lentTeam = await team(ctx.workspaceId, [{ userId }]);
-      await db.insert(agentAdminTeams).values({
-        workspaceId: ctx.workspaceId,
-        agentId,
-        teamId: lentTeam,
-      });
-    }
+    const lentTeam =
+      how === "admin_team" ? await team(ctx.workspaceId, [{ userId }]) : null;
+    const agentId = await agent(
+      ctx.workspaceId,
+      managing,
+      how === "direct"
+        ? { userId }
+        : lentTeam
+          ? { teamId: lentTeam }
+          : undefined,
+    );
     await pass();
     expect(await since(agentId)).toBeNull();
     return { ...ctx, userId, managing, agentId, lentTeam };

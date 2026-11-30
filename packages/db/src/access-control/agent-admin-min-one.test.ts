@@ -415,6 +415,25 @@ describe("every agent keeps an admin row", () => {
     ).toEqual([]);
   });
 
+  test("a temporary table named agents does not stand in for the real one", async () => {
+    const managingTeamId = await team();
+    const id = randomUUID();
+    await expect(
+      client.transaction(async (tx) => {
+        await tx.query(
+          "CREATE TEMP TABLE agents (id uuid, deleted_at timestamptz) ON COMMIT DROP",
+        );
+        await tx.query(
+          "INSERT INTO public.agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4)",
+          [...agentRow(id), managingTeamId],
+        );
+      }),
+    ).rejects.toThrow(MADE_BARE);
+    expect(
+      await db.select({ id: agents.id }).from(agents).where(eq(agents.id, id)),
+    ).toEqual([]);
+  });
+
   test("an agent passes with a person or team admin added later in the same transaction", async () => {
     const managingTeamId = await team();
     const only = await person();
