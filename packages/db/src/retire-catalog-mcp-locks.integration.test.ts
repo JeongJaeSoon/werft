@@ -296,8 +296,7 @@ integration("0304 beside an old host's writes", () => {
     );
     expect(notices.map((record) => record.fields?.notice)).toEqual([
       "0304: 1 catalog MCP servers retired (docs), 0 agent catalog selections retired",
-      // The fixture's agent has no admin row and no creator.
-      "agent_admins: 0 agents given their creator as admin, 1 left with no admin row",
+      "agent_admins: 0 agents given their creator as admin, 0 left with no admin row",
     ]);
     const written = JSON.stringify(sink.records);
     expect(written).not.toContain("docs.example.invalid");

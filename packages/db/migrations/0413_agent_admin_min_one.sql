@@ -3,6 +3,42 @@
 -- Archiving a team still drops the rows it lent, in the archive's transaction:
 -- an agent that loses its last admin that way, or whose admins all leave, is
 -- left to the ownerless mark.
+-- Backfill first: a live agent with no admin row gets its creator, while they
+-- are still an enabled member of its workspace. One without such a creator
+-- stays as it is, under the ownerless mark. It runs before the triggers take
+-- their table locks, so an admin change of a running replica, which locks the
+-- agent row and then agent_admins, waits on it or it on the change, not both.
+DO $$
+DECLARE
+  filled bigint;
+  left_without bigint;
+BEGIN
+  -- An agent given an admin is no longer ownerless, as with any admin added.
+  WITH given AS (
+  INSERT INTO "agent_admins" ("workspace_id", "agent_id", "user_id", "created_by")
+  SELECT a."workspace_id", a."id", a."created_by", a."created_by"
+  FROM "agents" AS a
+  JOIN "memberships" AS m
+    ON m."workspace_id" = a."workspace_id" AND m."user_id" = a."created_by"
+  JOIN "users" AS u ON u."id" = a."created_by"
+  WHERE a."deleted_at" IS NULL
+    AND m."disabled_at" IS NULL
+    AND u."disabled_at" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM "agent_admins" AS x WHERE x."agent_id" = a."id")
+    AND NOT EXISTS (SELECT 1 FROM "agent_admin_teams" AS t WHERE t."agent_id" = a."id")
+  ON CONFLICT DO NOTHING
+  RETURNING "agent_id"
+  )
+  UPDATE "agents" SET "ownerless_since" = NULL
+  FROM given WHERE "agents"."id" = given."agent_id";
+  GET DIAGNOSTICS filled = ROW_COUNT;
+  SELECT count(*) INTO left_without
+  FROM "agents" AS a
+  WHERE a."deleted_at" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM "agent_admins" AS x WHERE x."agent_id" = a."id")
+    AND NOT EXISTS (SELECT 1 FROM "agent_admin_teams" AS t WHERE t."agent_id" = a."id");
+  RAISE NOTICE 'agent_admins: % agents given their creator as admin, % left with no admin row', filled, left_without;
+END $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION "agent_admins_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'UPDATE' THEN
@@ -39,38 +75,4 @@ BEGIN
 END;
 $$;--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "agent_admins_keep_one" AFTER DELETE OR UPDATE OF "agent_id" ON "agent_admins" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();--> statement-breakpoint
-CREATE CONSTRAINT TRIGGER "agent_admin_teams_keep_one" AFTER DELETE OR UPDATE OF "agent_id" ON "agent_admin_teams" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();--> statement-breakpoint
--- Backfill: a live agent with no admin row gets its creator, while they are
--- still an enabled member of its workspace. One without such a creator stays
--- as it is, under the ownerless mark.
-DO $$
-DECLARE
-  filled bigint;
-  left_without bigint;
-BEGIN
-  -- An agent given an admin is no longer ownerless, as with any admin added.
-  WITH given AS (
-  INSERT INTO "agent_admins" ("workspace_id", "agent_id", "user_id", "created_by")
-  SELECT a."workspace_id", a."id", a."created_by", a."created_by"
-  FROM "agents" AS a
-  JOIN "memberships" AS m
-    ON m."workspace_id" = a."workspace_id" AND m."user_id" = a."created_by"
-  JOIN "users" AS u ON u."id" = a."created_by"
-  WHERE a."deleted_at" IS NULL
-    AND m."disabled_at" IS NULL
-    AND u."disabled_at" IS NULL
-    AND NOT EXISTS (SELECT 1 FROM "agent_admins" AS x WHERE x."agent_id" = a."id")
-    AND NOT EXISTS (SELECT 1 FROM "agent_admin_teams" AS t WHERE t."agent_id" = a."id")
-  ON CONFLICT DO NOTHING
-  RETURNING "agent_id"
-  )
-  UPDATE "agents" SET "ownerless_since" = NULL
-  FROM given WHERE "agents"."id" = given."agent_id";
-  GET DIAGNOSTICS filled = ROW_COUNT;
-  SELECT count(*) INTO left_without
-  FROM "agents" AS a
-  WHERE a."deleted_at" IS NULL
-    AND NOT EXISTS (SELECT 1 FROM "agent_admins" AS x WHERE x."agent_id" = a."id")
-    AND NOT EXISTS (SELECT 1 FROM "agent_admin_teams" AS t WHERE t."agent_id" = a."id");
-  RAISE NOTICE 'agent_admins: % agents given their creator as admin, % left with no admin row', filled, left_without;
-END $$;
+CREATE CONSTRAINT TRIGGER "agent_admin_teams_keep_one" AFTER DELETE OR UPDATE OF "agent_id" ON "agent_admin_teams" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "agent_admins_keep_one"();
