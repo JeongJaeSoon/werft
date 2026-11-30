@@ -21,10 +21,17 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { egressTurnStopped, type LastHandedTurn } from "./egress-turn.ts";
+import {
+  egressTurnStopped,
+  type LastHandedTurn,
+  parseLastHandedTurn,
+} from "./egress-turn.ts";
 import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
+
+/** Not turn statuses: one added later, a case slip, nothing at all. */
+const UNKNOWN_STATUSES = ["paused", "Interrupted", ""];
 
 const PURPOSES: EgressPurpose[] = [
   "provider",
@@ -38,11 +45,12 @@ describe("egressTurnStopped, every case", () => {
   // The statuses a person's stop leaves on the turn, and the reason that
   // marks an emergency stop's `failed`; everything else is not a stop.
   const stoppedStatuses = new Set(["interrupted", "cancelled"]);
+  const knownStatuses = new Set<string>(TURN_STATUS_VALUES);
   const reasons = [null, TURN_EMERGENCY_STOPPED_REASON, "error"];
   const cells: { purpose: EgressPurpose; turn: LastHandedTurn }[] = [];
   for (const purpose of PURPOSES) {
     cells.push({ purpose, turn: null });
-    for (const status of TURN_STATUS_VALUES) {
+    for (const status of [...TURN_STATUS_VALUES, ...UNKNOWN_STATUSES]) {
       for (const terminalReason of reasons) {
         for (const stopAccepted of [false, true]) {
           cells.push({
@@ -56,7 +64,11 @@ describe("egressTurnStopped, every case", () => {
 
   test("the cells cover every purpose, status, reason and accepted stop", () => {
     expect(cells).toHaveLength(
-      PURPOSES.length * (1 + TURN_STATUS_VALUES.length * reasons.length * 2),
+      PURPOSES.length *
+        (1 +
+          (TURN_STATUS_VALUES.length + UNKNOWN_STATUSES.length) *
+            reasons.length *
+            2),
     );
   });
 
@@ -68,14 +80,48 @@ describe("egressTurnStopped, every case", () => {
         purpose !== "object_store" &&
         // Before its first turn an attempt has stopped nothing.
         turn !== null &&
-        // E1: a stop accepted and not yet settled, or the turn it left.
+        // E1: a stop accepted, settled or not, or the turn it left.
         (turn.stopAccepted ||
           stoppedStatuses.has(turn.status) ||
+          // A status the check does not know is not known to be no stop.
+          !knownStatuses.has(turn.status) ||
           (turn.status === "failed" &&
             turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON));
       expect(egressTurnStopped(purpose, turn)).toBe(expected);
     },
   );
+
+  test("a status the check does not know refuses every route but the object store", () => {
+    for (const status of UNKNOWN_STATUSES) {
+      for (const terminalReason of reasons) {
+        const turn = { status, terminalReason, stopAccepted: false };
+        for (const purpose of PURPOSES) {
+          expect(egressTurnStopped(purpose, turn)).toBe(
+            purpose !== "object_store",
+          );
+        }
+      }
+    }
+  });
+
+  test("a turn row read but not understood is refused, unlike no turn at all", () => {
+    expect(parseLastHandedTurn(null)).toBeNull();
+    for (const value of [{}, { status: 7 }, 42, "[]", JSON.stringify({})]) {
+      const turn = parseLastHandedTurn(value);
+      expect(turn).not.toBeNull();
+      expect(egressTurnStopped("provider", turn)).toBe(true);
+      expect(egressTurnStopped("object_store", turn)).toBe(false);
+    }
+    expect(
+      parseLastHandedTurn(
+        JSON.stringify({
+          status: "running",
+          terminal_reason: null,
+          stop_accepted: false,
+        }),
+      ),
+    ).toEqual({ status: "running", terminalReason: null, stopAccepted: false });
+  });
 
   test("E6: a turn that ended on its own leaves the calls between turns alone", () => {
     for (const status of TERMINAL_TURN_STATUS_VALUES) {
@@ -297,6 +343,35 @@ describe("the egress check on a stopped turn (PGlite)", () => {
     await stop(TURN_EMERGENCY_STOPPED_REASON);
     expect(await worker.check("provider")).toBe("turn_stopped");
     expect(await worker.check("object_store")).toBe("ok");
+  });
+
+  test("E6: after a turn that completed or whose outcome is unknown, the same attempt's calls between turns go out", async () => {
+    const worker = await claimedForTurn();
+    for (const status of ["completed", "outcome_unknown"]) {
+      await db
+        .update(turns)
+        .set({ status, terminalReason: null, endedAt: new Date() })
+        .where(eq(turns.sessionId, worker.sessionId));
+      expect(await worker.check("provider")).toBe("ok");
+      expect(await worker.check("repository")).toBe("ok");
+    }
+  });
+
+  test("a turn status the check does not know refuses, on both checks", async () => {
+    const worker = await claimedForTurn();
+    await db
+      .update(turns)
+      .set({ status: "paused" })
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(await worker.check("provider")).toBe("turn_stopped");
+    expect(await worker.check("repository")).toBe("turn_stopped");
+    expect(await worker.check("object_store")).toBe("ok");
+    // Back to `allocated`, which only the locked check answers.
+    await db
+      .update(attempts)
+      .set({ state: "allocated" })
+      .where(eq(attempts.id, worker.scope.attempt_id));
+    expect(await worker.check("provider")).toBe("turn_stopped");
   });
 
   test("a fence refusal comes first: a stopped turn of a lapsed lease is lease_expired", async () => {
