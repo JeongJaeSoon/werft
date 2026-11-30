@@ -24,25 +24,43 @@ const REPEAT_MS = 10_000;
 export const RETRY_MS = 5_000;
 /**
  * The waits after the first, second and later reports in a row that did
- * not land, while none has yet. Until one lands the API holds everything
- * private closed for this process, and the API is often still starting (this
- * process may be up first): it is tried again soon, a second apart at most.
+ * not land, where the receiver may be starting: before any report has
+ * landed, or after one has when the receiver is away. Until a report lands
+ * again its row ages, and once it is too old the API holds everything
+ * private closed for this process, and public endpoints wait too: it is
+ * tried again soon, a second apart at most.
  */
 export const FIRST_RETRY_MS = [250, 500, 1_000] as const;
+/**
+ * How long a run of failures is tried again soon; after it, every
+ * `RETRY_MS`, so that many processes whose receiver stays away do not
+ * keep asking it every second.
+ */
+export const FIRST_RETRY_FOR_MS = 60_000;
+/**
+ * Each soon wait is up to this share shorter or longer, at random, so that
+ * processes started together do not ask together.
+ */
+export const FIRST_RETRY_JITTER = 0.25;
 
 /**
  * How long to wait after the `failures`-th report in a row that did not
- * land: the pause once one has, and a short one before. Never longer than
- * `retryMs`.
+ * land, `failingMs` after the first of them: a short wait while `soon`
+ * and the run is young, else the pause. Never longer than `retryMs`.
+ * `random` is in [0, 1).
  */
 export function retryWait(
   failures: number,
-  landed: boolean,
+  failingMs: number,
+  soon: boolean,
   retryMs: number = RETRY_MS,
+  random: () => number = Math.random,
 ): number {
-  if (landed) return retryMs;
+  if (!soon || failingMs >= FIRST_RETRY_FOR_MS) return retryMs;
   const index = Math.min(Math.max(failures, 1), FIRST_RETRY_MS.length) - 1;
-  return Math.min(FIRST_RETRY_MS[index] ?? retryMs, retryMs);
+  const base = FIRST_RETRY_MS[index] ?? retryMs;
+  const spread = 1 - FIRST_RETRY_JITTER + 2 * FIRST_RETRY_JITTER * random();
+  return Math.min(Math.round(base * spread), retryMs);
 }
 
 /** What a process logs when its last report, that it stopped, did not land. */
@@ -64,8 +82,8 @@ export function interfaceAddresses(): string[] {
  * whenever they change, and every 10 seconds. The API holds them all off an
  * upstream registered as on the internal network, where the process's name
  * answers with one of them alone. A report that fails is told once and
- * tried again, at once when the addresses change: soon while none has
- * landed, after a pause once one has. The id
+ * tried again, at once when the addresses change, and soon: the database
+ * it fails on may be starting or restarting. The id
  * a process reports under is made here, at random, and goes nowhere but
  * into its reports.
  *
@@ -90,6 +108,7 @@ export function startAddressReports(deps: {
   repeatMs?: number;
   retryMs?: number;
   now?: () => number;
+  random?: () => number;
 }): { stop: () => Promise<void> } {
   const instanceId = randomUUID();
   const interfaces = deps.interfaces ?? interfaceAddresses;
@@ -105,12 +124,16 @@ export function startAddressReports(deps: {
   // The report on its way, settled either way.
   let under: Promise<void> = Promise.resolve();
   let failing = false;
-  // Reports that did not land; read only while none has.
+  // Reports in a row that did not land since the last that did, and when
+  // the first of them settled.
   let failures = 0;
+  let failingSince = 0;
   // Whether any report was written: until one is, there is no row.
   let landed = false;
   let stopped = false;
   let stopping: Promise<void> | null = null;
+  // Each retry is woken on time; the watch only ticks every quarter second.
+  let retry: ReturnType<typeof setTimeout> | undefined;
 
   async function look(): Promise<void> {
     if (sending || stopped) return;
@@ -138,12 +161,20 @@ export function startAddressReports(deps: {
       await report;
       landed = true;
       failing = false;
+      failures = 0;
       due = now() + repeatMs;
     } catch (error) {
       if (!failing) deps.failed(error);
       failing = true;
+      if (failures === 0) failingSince = now();
       failures += 1;
-      due = now() + retryWait(failures, landed, retryMs);
+      due =
+        now() +
+        retryWait(failures, now() - failingSince, true, retryMs, deps.random);
+      clearTimeout(retry);
+      // Rounded up: a timer may wake a fraction early, before it is due.
+      retry = setTimeout(() => void look(), Math.ceil(due - now()) + 1);
+      retry.unref();
     } finally {
       sending = false;
     }
@@ -159,6 +190,7 @@ export function startAddressReports(deps: {
       stopping ??= (async () => {
         stopped = true;
         clearInterval(timer);
+        clearTimeout(retry);
         // A report on its way is let land first; one written after this
         // word leaves it standing all the same.
         await under;

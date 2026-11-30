@@ -11,6 +11,7 @@ import {
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
 import { SessionServiceError } from "../../access-control/service-errors.ts";
+import { OutboundRefusedError } from "../../ports/outbound-http.ts";
 import {
   FAKE_ISSUER,
   FAKE_MCP_URL,
@@ -62,6 +63,7 @@ function setup(
       | "address_not_allowed"
       | "unreachable"
       | "installation_hosts_unavailable"
+      | "installation_hosts_pending"
       | null;
     /** Why the hosts cannot be told, beside that problem. */
     addressCause?:
@@ -959,6 +961,137 @@ describe("the address check before a server is stored", () => {
   });
 });
 
+describe("a stored public server, judged again whenever control-host sends to it", () => {
+  const stored = {
+    name: "tracker",
+    url: FAKE_MCP_URL,
+    auth_kind: "bearer" as const,
+    token: FAKE_TOKEN,
+  };
+  // The public rules as control-host holds them: what the installation's
+  // own hosts say now, asked on every request.
+  function publicRules() {
+    let now: "public" | "address_not_allowed" | "installation_hosts_pending" =
+      "public";
+    const outside = fakeRemote({ oauth: false, accepted: [FAKE_TOKEN] });
+    const sent: string[] = [];
+    const publicRemote: WorkspaceMcpRemoteDeps = {
+      http: async (request) => {
+        if (now !== "public") {
+          throw new OutboundRefusedError(now, "held");
+        }
+        sent.push(request.url);
+        return outside.http(request);
+      },
+      allowsUrl: outside.allowsUrl,
+    };
+    return {
+      publicRemote,
+      sent,
+      set: (to: typeof now) => {
+        now = to;
+      },
+    };
+  }
+
+  test("tools refresh is refused, nothing sent, once the name answers with an installation's own address (400) or while those cannot be told (503)", async () => {
+    const rules = publicRules();
+    const context = setup({
+      network: "public",
+      publicRemote: rules.publicRemote,
+    });
+    const created = await context.service.create(admin, stored);
+    expect(rules.sent.length).toBeGreaterThan(0);
+    const before = rules.sent.length;
+
+    rules.set("address_not_allowed");
+    expect(
+      await refusal(context.service.refreshTools(admin, created.id)),
+    ).toEqual({ code: "BAD_REQUEST", reason: "address_not_allowed" });
+    rules.set("installation_hosts_pending");
+    expect(
+      await refusal(context.service.refreshTools(admin, created.id)),
+    ).toEqual({
+      code: "BACKEND_UNAVAILABLE",
+      reason: "installation_hosts_pending",
+    });
+    expect(rules.sent.length).toBe(before);
+    // The row stays as it was: connected, its tools from the last read.
+    const [row] = (await context.service.list(admin)).items;
+    expect(row?.connection.state).toBe("active");
+
+    rules.set("public");
+    await context.service.refreshTools(admin, created.id);
+    expect(rules.sent.length).toBeGreaterThan(before);
+  });
+
+  test("a new token is stored but not sent while it is held: its tools are not read", async () => {
+    const rules = publicRules();
+    const context = setup({
+      network: "public",
+      publicRemote: rules.publicRemote,
+    });
+    const created = await context.service.create(admin, stored);
+    const before = rules.sent.length;
+    for (const [held, last4] of [
+      ["address_not_allowed", "addr"],
+      ["installation_hosts_pending", "pend"],
+    ] as const) {
+      rules.set(held);
+      await context.service.putBearerToken(admin, created.id, {
+        token: `${FAKE_TOKEN}-${last4}`,
+      });
+      const [row] = (await context.service.list(admin)).items;
+      expect(row?.bearer).toEqual({ last4 });
+    }
+    expect(rules.sent.length).toBe(before);
+  });
+
+  test("an expired sign-in whose refresh is held answers 503 to ask again, or 400 for an installation's address, sends nothing, and waits out no back-off", async () => {
+    const outside = fakeRemote();
+    let held: false | "installation_hosts_pending" | "address_not_allowed" =
+      false;
+    const sent: string[] = [];
+    const context = setup({
+      network: "public",
+      publicRemote: {
+        http: async (request) => {
+          if (held) throw new OutboundRefusedError(held, "held");
+          sent.push(request.url);
+          return outside.http(request);
+        },
+        allowsUrl: outside.allowsUrl,
+      },
+    });
+    const { created } = await connected(context);
+    context.advance(3600 * 1000);
+    held = "address_not_allowed";
+    const before = sent.length;
+    expect(
+      await refusal(context.service.refreshTools(admin, created.id)),
+    ).toEqual({ code: "BAD_REQUEST", reason: "address_not_allowed" });
+    held = "installation_hosts_pending";
+    expect(
+      await refusal(context.service.refreshTools(admin, created.id)),
+    ).toEqual({
+      code: "BACKEND_UNAVAILABLE",
+      reason: "installation_hosts_pending",
+    });
+    expect(sent.length).toBe(before);
+    expect(
+      context.memory.stored(created.id)?.record.connection.refreshFailedAt,
+    ).toBeNull();
+    // Once the hosts are told, the very next ask refreshes and reads.
+    held = false;
+    await context.service.refreshTools(admin, created.id);
+    expect(
+      outside.requests.some((r) =>
+        r.body?.includes("grant_type=refresh_token"),
+      ),
+    ).toBe(true);
+  });
+});
+
 describe("a server on the internal network", () => {
   const none = {
     name: "lan",
@@ -1043,6 +1176,31 @@ describe("a server on the internal network", () => {
       reason: "installation_hosts_unavailable",
     });
     expect((await context.service.list(admin)).items).toEqual([]);
+  });
+
+  test("a public server waits too while the installation's own addresses cannot be told, under its own reason code, and nothing is saved", async () => {
+    for (const cause of [undefined, "database_function_refused"] as const) {
+      const context = setup({
+        addressProblem: "installation_hosts_pending",
+        ...(cause === undefined ? {} : { addressCause: cause }),
+      });
+      for (const run of [
+        context.service.create(admin, none),
+        context.service.discover(admin, FAKE_MCP_URL, false),
+      ]) {
+        const error = await run.catch((thrown: unknown) => thrown);
+        expect(error).toBeInstanceOf(SessionServiceError);
+        const refused = error as SessionServiceError;
+        expect(refused.code).toBe("BACKEND_UNAVAILABLE");
+        expect(refused.details).toEqual({
+          reason_code: "installation_hosts_pending",
+        });
+        expect(refused.message).toContain(
+          "and until they can a public address waits too, as it may be one of them; nothing was sent or saved, try again",
+        );
+      }
+      expect((await context.service.list(admin)).items).toEqual([]);
+    }
   });
 
   test("the refusal says why the addresses cannot be told, where the database is what could not tell them; the reason code is the same", async () => {

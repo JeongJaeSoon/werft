@@ -23,25 +23,43 @@ const REPEAT_MS = 10_000;
 export const RETRY_MS = 5_000;
 /**
  * The waits after the first, second and later reports in a row that did
- * not land, while none has yet. Until one lands the API holds everything
- * private closed for this proxy, and the API is often still starting (this
- * proxy may be up first): it is tried again soon, a second apart at most.
+ * not land, where the receiver may be starting: before any report has
+ * landed, or after one has when the receiver is away. Until a report lands
+ * again its row ages, and once it is too old the API holds everything
+ * private closed for this proxy, and public endpoints wait too: it is
+ * tried again soon, a second apart at most.
  */
 export const FIRST_RETRY_MS = [250, 500, 1_000] as const;
+/**
+ * How long a run of failures is tried again soon; after it, every
+ * `RETRY_MS`, so that many proxyes whose receiver stays away do not
+ * keep asking it every second.
+ */
+export const FIRST_RETRY_FOR_MS = 60_000;
+/**
+ * Each soon wait is up to this share shorter or longer, at random, so that
+ * proxyes started together do not ask together.
+ */
+export const FIRST_RETRY_JITTER = 0.25;
 
 /**
  * How long to wait after the `failures`-th report in a row that did not
- * land: the pause once one has, and a short one before. Never longer than
- * `retryMs`.
+ * land, `failingMs` after the first of them: a short wait while `soon`
+ * and the run is young, else the pause. Never longer than `retryMs`.
+ * `random` is in [0, 1).
  */
 export function retryWait(
   failures: number,
-  landed: boolean,
+  failingMs: number,
+  soon: boolean,
   retryMs: number = RETRY_MS,
+  random: () => number = Math.random,
 ): number {
-  if (landed) return retryMs;
+  if (!soon || failingMs >= FIRST_RETRY_FOR_MS) return retryMs;
   const index = Math.min(Math.max(failures, 1), FIRST_RETRY_MS.length) - 1;
-  return Math.min(FIRST_RETRY_MS[index] ?? retryMs, retryMs);
+  const base = FIRST_RETRY_MS[index] ?? retryMs;
+  const spread = 1 - FIRST_RETRY_JITTER + 2 * FIRST_RETRY_JITTER * random();
+  return Math.min(Math.round(base * spread), retryMs);
 }
 const TIMEOUT_MS = 5_000;
 /**
@@ -58,8 +76,9 @@ const STOP_TIMEOUT_MS = 2_000;
  * holds them all off an upstream registered as on the internal network,
  * where this proxy's name answers with one of them alone. A report that
  * fails is told once and tried again, at once when the addresses change:
- * soon while none has landed (the API may still be starting), after a
- * pause once one has. An API from before reports answers 404. The id it
+ * soon while none has landed (the API may still be starting) and, once
+ * one has, while the API is away (no connection, 404, 5xx: it may be
+ * restarting), else after a pause. An API from before reports answers 404. The id it
  * reports under is made here, at random, and goes nowhere but into its
  * reports.
  *
@@ -80,6 +99,7 @@ export function startAddressReports(options: {
   timeoutMs?: number;
   stopTimeoutMs?: number;
   now?: () => number;
+  random?: () => number;
 }): { stop: () => Promise<void> } {
   const url = new URL("/component-addresses", options.authorizerUrl);
   const instance = randomUUID();
@@ -94,12 +114,16 @@ export function startAddressReports(options: {
   // The report on its way; it never rejects.
   let under: Promise<unknown> = Promise.resolve();
   let failing = false;
-  // Reports that did not land; read only while none has.
+  // Reports in a row that did not land since the last that did, and when
+  // the first of them settled.
   let failures = 0;
+  let failingSince = 0;
   // Whether the API took any report: until it has, there is no row.
   let landed = false;
   let stopped = false;
   let stopping: Promise<void> | null = null;
+  // Each retry is woken on time; the watch only ticks every quarter second.
+  let retry: ReturnType<typeof setTimeout> | undefined;
 
   const failed = (error: string): void => {
     if (!failing) {
@@ -115,11 +139,14 @@ export function startAddressReports(options: {
   const nameOf = (error: unknown): string =>
     error instanceof Error ? error.name : "error";
 
-  /** Why the report did not land, or null when it did. */
+  /**
+   * Why the report did not land, or null when it did; `away` when the API
+   * did not answer as itself (no connection, 404, 5xx).
+   */
   async function send(
     addresses: readonly string[],
     last = false,
-  ): Promise<string | null> {
+  ): Promise<{ why: string; away: boolean } | null> {
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -140,9 +167,13 @@ export function startAddressReports(options: {
         ),
       });
       await response.body?.cancel();
-      return response.ok ? null : `status ${response.status}`;
+      if (response.ok) return null;
+      return {
+        why: `status ${response.status}`,
+        away: response.status === 404 || response.status >= 500,
+      };
     } catch (error) {
-      return nameOf(error);
+      return { why: nameOf(error), away: true };
     }
   }
 
@@ -164,16 +195,30 @@ export function startAddressReports(options: {
     told = addresses;
     const sent = send(addresses);
     under = sent;
-    const why = await sent;
-    if (why === null) {
+    const missed = await sent;
+    if (missed === null) {
       landed = true;
       if (failing) options.logger.info("Own addresses reported", {});
       failing = false;
+      failures = 0;
       due = now() + (options.repeatMs ?? REPEAT_MS);
     } else {
-      failed(why);
+      failed(missed.why);
+      if (failures === 0) failingSince = now();
       failures += 1;
-      due = now() + retryWait(failures, landed, options.retryMs);
+      due =
+        now() +
+        retryWait(
+          failures,
+          now() - failingSince,
+          !landed || missed.away,
+          options.retryMs,
+          options.random,
+        );
+      clearTimeout(retry);
+      // Rounded up: a timer may wake a fraction early, before it is due.
+      retry = setTimeout(() => void look(), Math.ceil(due - now()) + 1);
+      retry.unref();
     }
     sending = false;
     // Addresses that changed while this one was on its way go out now.
@@ -188,13 +233,14 @@ export function startAddressReports(options: {
       stopping ??= (async () => {
         stopped = true;
         clearInterval(timer);
+        clearTimeout(retry);
         // A report on its way is let land first; one written after this
         // word leaves it standing all the same.
         await under;
         // No report landed: there is no row to mark, and the word writes
         // none. A row keeps what it holds, whatever goes with the word.
         if (!landed || told === null) return;
-        const why = await send(told, true);
+        const why = (await send(told, true))?.why ?? null;
         if (why !== null) {
           // Unsaid or refused (an API from before the word answers 400),
           // the row counts as running for 45 seconds more.

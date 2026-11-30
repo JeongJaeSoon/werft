@@ -107,6 +107,14 @@ const refused = (reasonCode: string, message: string) =>
 
 /** A refusal from the remote server, by what the admin can do about it. */
 function remoteRefusal(error: WorkspaceMcpRemoteError): SessionServiceError {
+  if (error.reason === "installation_hosts_pending") {
+    return new SessionServiceError(
+      "BACKEND_UNAVAILABLE",
+      error.message,
+      undefined,
+      { reason_code: error.reason },
+    );
+  }
   if (error.reason === "unreachable" || error.reason === "mcp_failed") {
     return new SessionServiceError(
       "BACKEND_UNAVAILABLE",
@@ -280,8 +288,14 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           { reason_code: "mcp_unreachable" },
         );
       }
-      if (judged.problem === "installation_hosts_unavailable") {
-        const unknown = installationHostsUnknown(judged.cause);
+      if (
+        judged.problem === "installation_hosts_unavailable" ||
+        judged.problem === "installation_hosts_pending"
+      ) {
+        const unknown = installationHostsUnknown(
+          judged.cause,
+          judged.problem === "installation_hosts_pending",
+        );
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved, try again`,
@@ -428,6 +442,14 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         };
       } catch (error) {
         if (!(error instanceof WorkspaceMcpRemoteError)) throw error;
+        // Held or refused for where it would go, not failed: nothing was
+        // sent, so no back-off is written and the caller is told why.
+        if (
+          error.reason === "installation_hosts_pending" ||
+          error.reason === "address_not_allowed"
+        ) {
+          throw error;
+        }
         if (error.oauthError === "invalid_grant") {
           return { kind: "reauth", reason: "invalid_grant", dropClient: false };
         }
@@ -480,7 +502,13 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     record: WorkspaceMcpServerRecord,
     check: ManagerCheck,
   ): Promise<WorkspaceMcpServerRecord> {
-    const credential = await credentialFor(record.workspaceId, record.id);
+    let credential: WorkspaceMcpCredential | null;
+    try {
+      credential = await credentialFor(record.workspaceId, record.id);
+    } catch (error) {
+      if (error instanceof WorkspaceMcpRemoteError) return record;
+      throw error;
+    }
     if (credential === null) return record;
     const token = tokenOf(credential);
     try {
@@ -867,7 +895,9 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     ): Promise<WorkspaceMcpServer> {
       const check = await manager(caller);
       const record = await existing(caller, serverId);
-      const credential = await credentialFor(record.workspaceId, record.id);
+      const credential = await remoteCall(() =>
+        credentialFor(record.workspaceId, record.id),
+      );
       if (credential === null) {
         throw new SessionServiceError(
           "BAD_REQUEST",

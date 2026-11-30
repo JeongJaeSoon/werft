@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type EgressUpstream, mcpToolPermitted } from "../../catalog/index.ts";
+import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
@@ -7,6 +8,8 @@ import type {
 import {
   PRIVATE_UPSTREAM_REFUSALS,
   type PrivateUpstreamGate,
+  PUBLIC_UPSTREAM_UNDECIDED,
+  type PublicUpstreamGate,
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
@@ -42,6 +45,8 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
     "The egress proxy is older than the API and cannot reach this server; upgrade the proxy",
+  address_not_allowed:
+    "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace admin has to check where its name points",
 };
 
 export function createWorkspaceMcpEgress(deps: {
@@ -62,6 +67,12 @@ export function createWorkspaceMcpEgress(deps: {
    * such a server is reached only where the operator's private list names it.
    */
   privateUpstream?: PrivateUpstreamGate;
+  /**
+   * A server registered as public, judged again on every exchange: what it
+   * resolves to now is none of the installation's own hosts. Absent, it is
+   * left to the proxy's public rules.
+   */
+  publicUpstream?: PublicUpstreamGate;
   onReceiptError?: (error: unknown) => void;
 }) {
   const { store } = deps;
@@ -178,10 +189,38 @@ export function createWorkspaceMcpEgress(deps: {
       // operator reads in the receipt.
       return refuse("egress_proxy_outdated");
     }
-    const credential = await deps.credentialFor(
-      state.workspaceId,
-      state.serverId,
-    );
+    if (state.network === "public" && deps.publicUpstream !== undefined) {
+      // Registered public is no verdict for good: the name may since answer
+      // with one of the installation's own addresses, which the proxy's
+      // public rules would let through. Told before the credential is read
+      // (a refresh would send to it) or a call recorded.
+      const judged = await deps.publicUpstream.judge(state.url);
+      if (judged === "address_not_allowed") return refuse(judged);
+      if (judged !== "public") {
+        return {
+          kind: "unavailable",
+          reasonCode: judged,
+          message: PUBLIC_UPSTREAM_UNDECIDED[judged],
+        };
+      }
+    }
+    let credential: WorkspaceMcpCallCredential | null;
+    try {
+      credential = await deps.credentialFor(state.workspaceId, state.serverId);
+    } catch (error) {
+      // A refresh held for where its token endpoint would go: nothing was
+      // sent, and the call is refused, or held, for the same reason.
+      if (!(error instanceof WorkspaceMcpRemoteError)) throw error;
+      if (error.reason === "address_not_allowed") return refuse(error.reason);
+      if (error.reason === "installation_hosts_pending") {
+        return {
+          kind: "unavailable",
+          reasonCode: error.reason,
+          message: PUBLIC_UPSTREAM_UNDECIDED[error.reason],
+        };
+      }
+      throw error;
+    }
     if (credential === null) return refuse("credential_unavailable");
     const token =
       credential.kind === "none"

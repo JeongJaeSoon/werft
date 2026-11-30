@@ -1776,7 +1776,7 @@ describe("a component on a network its name does not answer for", () => {
     expect(await own()).not.toContain("10.244.46.5");
   });
 
-  test("compose, while the database server's addresses cannot be read: nothing private is opened or sent, and a public endpoint is judged as before", async () => {
+  test("compose, while the database server's addresses cannot be read: nothing private is opened or sent, and a public endpoint waits too", async () => {
     for (const database of [
       async () => null,
       async () => {
@@ -1806,9 +1806,9 @@ describe("a component on a network its name does not answer for", () => {
       expect(await check("http://mcp.corp:8080/mcp")).toEqual({
         problem: "installation_hosts_unavailable",
       });
-      // Only what is private waits on the list.
+      // What is public waits on the list too, under its own word.
       expect(await check("https://api.example.com/mcp")).toEqual({
-        network: "public",
+        problem: "installation_hosts_pending",
       });
       const sent: string[] = [];
       const error = await privateConnectionOutbound(
@@ -3002,14 +3002,14 @@ describe("an address a proxy took since its last report", () => {
         expect(
           await connectionNetworkCheck(own, lookup, causeOf)(PRIVATE),
         ).toEqual({ problem: "installation_hosts_unavailable", cause });
-        // What is public does not wait on it.
+        // What is public waits on it too, with the same cause.
         expect(
           await connectionNetworkCheck(
             own,
             resolver({ "api.example.com": ["93.184.216.34"] }),
             causeOf,
           )("https://api.example.com/mcp"),
-        ).toEqual({ network: "public" });
+        ).toEqual({ problem: "installation_hosts_pending", cause });
       }
     }
 
@@ -3259,7 +3259,7 @@ describe("while the list cannot be told, what is known of it is held off", () =>
     expect(unanswered).toEqual(["vip.example.com"]);
   });
 
-  test("registration and discovery refuse what is known, public or not; a private endpoint is still unknown and a public one is open", async () => {
+  test("registration and discovery refuse what is known, public or not; a private endpoint is still unknown and a public one waits under its own word", async () => {
     const judged = (endpoint: string, hosts: typeof base) =>
       connectionNetworkCheck(
         createInstallationHosts(hosts),
@@ -3298,7 +3298,7 @@ describe("while the list cannot be told, what is known of it is held off", () =>
       ]);
       expect([why, await judged("https://api.example.com", hosts)]).toEqual([
         why,
-        { network: "public" },
+        { problem: "installation_hosts_pending" },
       ]);
     }
     // With the list told, the same answers, and the private one registers.
@@ -3539,10 +3539,11 @@ describe("what a call reads on its way is known, though the list stops short of 
     expect(
       await connectionNetworkCheck(own, lookup)("https://late.example.org"),
     ).toEqual({ problem: "address_not_allowed" });
+    // Another public one is not refused for it, and waits for the list.
     calls = 0;
     expect(
       await connectionNetworkCheck(own, lookup)("https://vip.example.com"),
-    ).toEqual({ network: "public" });
+    ).toEqual({ problem: "installation_hosts_pending" });
   });
 
   test("an address only the first ask of a check knew, giving no list, is refused when the second gives none either", async () => {

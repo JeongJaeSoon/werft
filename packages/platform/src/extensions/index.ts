@@ -10,3 +10,4 @@ export {
   resolveSessionExtensions,
   type SessionExtensionsDeps,
 } from "./bundles/session-extensions.ts";
+export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";

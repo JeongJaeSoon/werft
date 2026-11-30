@@ -642,3 +642,115 @@ describe("provider request", () => {
     });
   });
 });
+
+describe("a registered public upstream", () => {
+  const answers = {
+    "mcp.example": [{ address: "93.184.216.34", family: 4 }],
+    "nic.example": [{ address: "93.184.215.22", family: 4 }],
+    "lan.example": [{ address: "10.0.0.5", family: 4 }],
+  };
+  const policy = (
+    own: () => Promise<ReadonlySet<string> | null>,
+  ): NetworkPolicy => ({
+    plainHttp: "refuse",
+    privateHosts: [],
+    registeredPublic: { own },
+  });
+
+  test("is sent to while every answer is public and none of the installation's own", async () => {
+    const { request, sent } = harness(answers);
+    await request(
+      "https://mcp.example/mcp",
+      {},
+      policy(async () => new Set(["93.184.215.22"])),
+    );
+    expect(sent).toHaveLength(1);
+  });
+
+  test("is not sent to a next address the installation took while the one before was tried; the failed attempt is what is told", async () => {
+    const tried: string[] = [];
+    let reads = 0;
+    const request = createProviderRequest({
+      lookup: async () => [
+        { address: "93.184.216.34", family: 4 },
+        { address: "93.184.216.35", family: 4 },
+      ],
+      fetch: (async (target: URL) => {
+        tried.push(target.hostname);
+        throw new Error("connect failed");
+      }) as unknown as typeof fetch,
+    });
+    expect(
+      await refusal(
+        request(
+          "https://mcp.example/mcp",
+          {},
+          policy(async () => {
+            reads += 1;
+            return new Set(reads > 1 ? ["93.184.216.35"] : []);
+          }),
+        ),
+      ),
+    ).toBe("unreachable");
+    expect(tried).toEqual(["93.184.216.34"]);
+  });
+
+  test("whose name now answers with an address the installation holds is not sent to, however public", async () => {
+    const { request, sent } = harness(answers);
+    expect(
+      await refusal(
+        request(
+          "https://nic.example/mcp",
+          {},
+          policy(async () => new Set(["93.184.215.22"])),
+        ),
+      ),
+    ).toBe("address_not_allowed");
+    // By its own name too.
+    expect(
+      await refusal(
+        request(
+          "https://mcp.example/mcp",
+          {},
+          policy(async () => new Set(["mcp.example"])),
+        ),
+      ),
+    ).toBe("address_not_allowed");
+    expect(
+      await refusal(
+        request(
+          "https://lan.example/mcp",
+          {},
+          policy(async () => new Set()),
+        ),
+      ),
+    ).toBe("address_not_allowed");
+    expect(sent).toEqual([]);
+  });
+
+  test("while the installation's own hosts cannot be told nothing is sent, and it says so", async () => {
+    const { request, sent } = harness(answers);
+    for (const own of [
+      async () => null,
+      async () => {
+        throw new Error("down");
+      },
+    ]) {
+      expect(
+        await refusal(request("https://mcp.example/mcp", {}, policy(own))),
+      ).toBe("installation_hosts_pending");
+    }
+    // An internal-network answer is no public server's, list or no list.
+    for (const own of [
+      async () => null,
+      async () => {
+        throw new Error("down");
+      },
+    ]) {
+      expect(
+        await refusal(request("https://lan.example/mcp", {}, policy(own))),
+      ).toBe("address_not_allowed");
+    }
+    expect(sent).toEqual([]);
+  });
+});

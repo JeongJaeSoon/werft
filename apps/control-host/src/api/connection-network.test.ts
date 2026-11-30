@@ -5,6 +5,7 @@ import {
   carryOperatorPrivateMcpServers,
   connectionNetworkCheck,
   privateConnectionOutbound,
+  publicUpstreamJudge,
 } from "./connection-network.ts";
 import { createProviderRequest } from "./oidc/provider-http.ts";
 
@@ -31,6 +32,7 @@ describe("connectionNetworkCheck", () => {
     "db.corp": ["10.0.0.7"],
     postgres: ["10.0.0.9"],
     "10.0.0.5": ["10.0.0.5"],
+    "93.184.216.34": ["93.184.216.34"],
     "nothing.corp": [],
   });
   const check = connectionNetworkCheck(own(["postgres", "10.0.0.7"]), lookup);
@@ -158,11 +160,15 @@ describe("connectionNetworkCheck", () => {
       )("http://llm.corp:4000"),
     ).toEqual({ problem: "installation_hosts_unavailable" });
     expect(asked).toBe(0);
-    // A public endpoint is judged without the hosts, whatever went wrong.
+    // A public endpoint waits for the hosts too, and carries why.
     expect(
       await blind("database_function_refused")("https://api.example.com"),
-    ).toEqual({ network: "public" });
-    // And with them known, a private one is too.
+    ).toEqual({
+      problem: "installation_hosts_pending",
+      cause: "database_function_refused",
+    });
+    // And with them known, a private one is judged, and nothing is asked.
+    asked = 0;
     expect(
       await connectionNetworkCheck(
         own(["postgres", "10.0.0.7"]),
@@ -173,18 +179,54 @@ describe("connectionNetworkCheck", () => {
     expect(asked).toBe(0);
   });
 
-  test("without the installation's hosts a private endpoint is not registered; a public one is", async () => {
+  test("without the installation's hosts nothing is registered: a private endpoint is unavailable, a public one pending", async () => {
     const blind = connectionNetworkCheck(own(null), lookup);
     expect(await blind("http://llm.corp:4000")).toEqual({
       problem: "installation_hosts_unavailable",
     });
+    // A public answer may be one of the hosts no one has said yet (a
+    // component's interface on a public network): it waits, told apart.
     expect(await blind("https://api.example.com")).toEqual({
-      network: "public",
+      problem: "installation_hosts_pending",
+    });
+    expect(await blind("http://93.184.216.34:4000")).toEqual({
+      problem: "installation_hosts_pending",
     });
     // What is never reached stays refused, whatever else is unknown.
     expect(await blind("http://local.corp:4000")).toEqual({
       problem: "address_not_allowed",
     });
+  });
+});
+
+describe("publicUpstreamJudge", () => {
+  const lookup = resolving({
+    "mcp.example.com": ["93.184.216.34"],
+    "nic.example.com": ["93.184.215.22"],
+    "lan.corp": ["10.0.0.5"],
+  });
+  test("a stored public server is judged as at registration, against the hosts as they are now", async () => {
+    // The component's public interface the list now holds.
+    const known = publicUpstreamJudge(
+      connectionNetworkCheck(own(["egress-proxy", "93.184.215.22"]), lookup),
+    );
+    expect(await known("https://mcp.example.com/mcp")).toBe("public");
+    expect(await known("https://nic.example.com/mcp")).toBe(
+      "address_not_allowed",
+    );
+    expect(await known("https://lan.corp/mcp")).toBe("address_not_allowed");
+    expect(await known("https://gone.example.com/mcp")).toBe("unreachable");
+    const blind = publicUpstreamJudge(
+      connectionNetworkCheck(own(null), lookup),
+    );
+    for (const url of [
+      "https://mcp.example.com/mcp",
+      "https://nic.example.com/mcp",
+    ]) {
+      expect(await blind(url)).toBe("installation_hosts_pending");
+    }
+    // An internal-network answer is no public server's, list or no list.
+    expect(await blind("https://lan.corp/mcp")).toBe("address_not_allowed");
   });
 });
 

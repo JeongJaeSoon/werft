@@ -293,6 +293,12 @@ describe("the LFS route", () => {
     authorizerUrl: string,
     githubPort: number,
     storage: EgressDestination[] = [],
+    more: Partial<
+      Pick<
+        Parameters<typeof startCredentialProxy>[0],
+        "resolve" | "selfAddresses"
+      >
+    > & { publicRedirect?: EgressDestination[] } = {},
   ): { server: CredentialProxyServer; logged: string[] } {
     const logged: string[] = [];
     const server = startCredentialProxy({
@@ -303,10 +309,20 @@ describe("the LFS route", () => {
         allow: [],
         allowPrivate: [{ host: "github.test", port: githubPort }],
       },
-      packagesRedirect: { allow: [], allowPrivate: storage },
+      packagesRedirect: {
+        allow: more.publicRedirect ?? [],
+        allowPrivate: storage,
+      },
       port: 0,
-      resolve: async (host) =>
-        host === "github.test" || host === "storage.test" ? ["127.0.0.1"] : [],
+      resolve:
+        more.resolve ??
+        (async (host) =>
+          host === "github.test" || host === "storage.test"
+            ? ["127.0.0.1"]
+            : []),
+      ...(more.selfAddresses === undefined
+        ? {}
+        : { selfAddresses: more.selfAddresses }),
     });
     servers.push(server);
     return { server, logged };
@@ -497,6 +513,41 @@ describe("the LFS route", () => {
     );
     expect(response.status).toBe(502);
     expect(storage.seen).toHaveLength(0);
+  });
+
+  test("an object on a public host that is this proxy's own address by the time it connects is refused there, not dialled", async () => {
+    const repo = github(8443);
+    const auth = authorizer(`http://github.test:${repo.port}/o/docs`);
+    let resolved = false;
+    let readsAfter = 0;
+    const { server, logged } = proxy(auth.url, repo.port, [], {
+      publicRedirect: [{ host: "storage.test", port: 8443 }],
+      resolve: async (host) => {
+        if (host !== "storage.test")
+          return host === "github.test" ? ["127.0.0.1"] : [];
+        resolved = true;
+        return ["93.184.215.22"];
+      },
+      // Not its own when the object's host is judged; its own by the dial.
+      selfAddresses: () => {
+        if (resolved) readsAfter += 1;
+        return readsAfter > 1 ? ["127.0.0.1", "93.184.215.22"] : ["127.0.0.1"];
+      },
+    });
+    const response = await fetch(
+      `http://127.0.0.1:${server.port}/repository/docs/.git/info/lfs/objects/${OID}?size=5`,
+      { headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` } },
+    );
+    expect(response.status).toBe(502);
+    expect(
+      logged
+        .map((line) => JSON.parse(line))
+        .find(
+          (entry) =>
+            entry.message === "Credential route denied" &&
+            entry.fields?.lfs_object === true,
+        )?.fields?.reason,
+    ).toBe("93.184.215.22 is this proxy's own");
   });
 
   test("a repository outside the session's list is refused with its receipt, for a batch and an object alike", async () => {

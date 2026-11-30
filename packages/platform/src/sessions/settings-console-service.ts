@@ -77,7 +77,9 @@ export type EndpointNetwork =
         | "address_not_allowed"
         | "unreachable"
         /** A private endpoint, and the installation's own hosts are not known. */
-        | "installation_hosts_unavailable";
+        | "installation_hosts_unavailable"
+        /** A public endpoint, and the installation's own hosts are not known. */
+        | "installation_hosts_pending";
       /** Why they are not known, where something says. */
       cause?: InstallationHostsCause;
     };
@@ -360,10 +362,13 @@ export function createSettingsConsoleService(deps: {
     if (deps.endpointNetwork === undefined) return undefined;
     const judged = await deps.endpointNetwork(provider.endpoint);
     if ("problem" in judged) {
-      if (judged.problem === "installation_hosts_unavailable") {
+      if (
+        judged.problem === "installation_hosts_unavailable" ||
+        judged.problem === "installation_hosts_pending"
+      ) {
         throw refused(
           judged.problem,
-          `connections.${id}.endpoint: ${installationHostsUnknown(judged.cause)}; nothing was saved, try again`,
+          `connections.${id}.endpoint: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved, try again`,
           "BACKEND_UNAVAILABLE",
         );
       }
