@@ -1,0 +1,91 @@
+import type { SessionId } from "@werft-ai/contracts";
+import { and, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/** The sources of the session's latest turn that has any. */
+export async function latestTurnSources(
+  tx: Database,
+  sessionId: SessionId,
+): Promise<unknown> {
+  const [latest] = await tx
+    .select({ sources: turns.sources })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), isNotNull(turns.sources)))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  return latest?.sources;
+}
+
+/**
+ * Joins the turn an input became, aliased `t`, and its session, `s`;
+ * `of` keeps the session's own turns, of the input's workspace.
+ */
+export const inputTurnOfSession = (input: {
+  turnId: SQL;
+  workspaceId: SQL;
+  sessionId: SessionId;
+}) => ({
+  join: sql`JOIN turns t ON t.id = ${input.turnId}
+      JOIN sessions s ON s.id = t.session_id`,
+  of: sql`t.session_id = ${input.sessionId}::uuid
+        AND ${input.workspaceId} = s.workspace_id`,
+});
+
+/** Holds the session row against a new input naming its sources. */
+export async function shareSessionForSources(
+  tx: Database,
+  sessionId: SessionId,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid FOR SHARE`,
+  );
+}
+
+/** Holds the session row for update while an input names its sources. */
+export async function lockSessionForSourceInput(
+  tx: Database,
+  sessionId: SessionId,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid FOR UPDATE`,
+  );
+}
+
+/** Whether a turn of the workspace has sources `holds` tests true. */
+export const turnsHoldPlace = (
+  holds: (column: SQL) => SQL,
+  workspaceId: SQL,
+) => sql`EXISTS (
+    SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
+    WHERE st.sources IS NOT NULL
+      AND ${holds(sql.raw("st.sources"))}
+      AND ss.workspace_id = ${workspaceId})`;
+
+/**
+ * Rewrites, as `rename` gives them, the sources of the session's turns that
+ * `holds` tests true, each row held for update.
+ */
+export async function renameTurnSources(
+  tx: Database,
+  sessionId: SessionId,
+  holds: (column: SQL) => SQL,
+  rename: (stored: unknown) => unknown,
+): Promise<void> {
+  // Without the caller's condition no turn is read, held or written.
+  const held = holds?.(sql.raw("turns.sources"));
+  if (held === undefined) return;
+  const rows = rowsOf<{ id: string; sources: unknown }>(
+    await tx.execute(sql`
+        SELECT id::text, sources FROM turns
+        WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL
+          AND ${held}
+        FOR UPDATE`),
+  );
+  for (const row of rows) {
+    await tx.execute(sql`
+        UPDATE turns SET sources = ${JSON.stringify(rename(row.sources))}::jsonb
+        WHERE id = ${row.id}::bigint`);
+  }
+}

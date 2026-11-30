@@ -69,9 +69,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // move to 161 and 158. A repository skill's update notice, its
   // acknowledgement and who uses the repository's skills put ./schemas 20
   // bytes over 161 and ./forms 426 bytes over 158, so they move to 162 and
-  // 159. The installation status's address list state and its causes, with
-  // the held model call's event code, put ./forms 112 bytes over 159, so it
-  // moves to 160.
+  // 159. The branded session id and its parse put ./forms 7 bytes over 159,
+  // so it moves to 160. The installation status's address list state and
+  // its causes, with the held model call's event code, add 112 bytes under
+  // that.
   "./schemas": 162 * 1024,
   "./forms": 160 * 1024,
 };
