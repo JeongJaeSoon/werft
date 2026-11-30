@@ -3,6 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   condition,
+  type SessionAlias,
   standaloneSession,
   syncTaskClosing,
 } from "../sessions/index.ts";
@@ -16,7 +17,7 @@ import { rowsOf } from "../statement-rows.ts";
  * channel turn never reads it.
  */
 export const standaloneTaskOf = (
-  session: SQL,
+  session: SessionAlias,
   input: { workspaceId: string; agentId: string; personUserId: string },
 ) =>
   condition(sql`(

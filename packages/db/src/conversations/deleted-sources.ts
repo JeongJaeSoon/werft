@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { sourcesColumn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   lockSlackChannelMarks,
@@ -426,7 +427,7 @@ export function sessionHoldsSource(session: SQL, place: SourcePlace): SQL {
   return sql`EXISTS (
     SELECT 1 FROM turns st
     WHERE st.session_id = ${session} AND st.sources IS NOT NULL
-      AND (${sourcesHoldPlace(sql.raw("st.sources"), place)}
+      AND (${sourcesHoldPlace(sourcesColumn("st.sources"), place)}
         OR EXISTS (
           SELECT 1 FROM conversation_inputs ci
           WHERE ci.workspace_id = (

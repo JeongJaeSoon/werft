@@ -23,6 +23,7 @@ import {
   latestTurnSources,
   lockSessionForSourceInput,
   renameTurnSources,
+  type SourcesColumn,
   shareSessionForSources,
   turnsHoldPlace,
 } from "../sessions/index.ts";
@@ -144,6 +145,17 @@ export async function outboxSources(
   );
 }
 
+declare const ownSources: unique symbol;
+/** A source set column of this domain's own tables, of those listed here. */
+type OwnSourcesColumn = SQL & { readonly [ownSources]: true };
+const ownSourcesColumns = {
+  "ct.sources": sql.raw("ct.sources"),
+  "so.sources": sql.raw("so.sources"),
+  "slack_outbox.sources": sql.raw("slack_outbox.sources"),
+};
+const ownSourcesColumn = (name: keyof typeof ownSourcesColumns) =>
+  ownSourcesColumns[name] as OwnSourcesColumn;
+
 const placeJson = (place: {
   teamId: SQL | string;
   channelId: SQL | string;
@@ -156,7 +168,7 @@ const placeJson = (place: {
  * containment tests, the only shape a jsonb_path_ops index answers.
  */
 export function sourcesHoldPlace(
-  column: SQL,
+  column: SourcesColumn | OwnSourcesColumn,
   place: { teamId: SQL | string; channelId: SQL | string; ts: SQL | string },
 ): Condition {
   const one = placeJson(place);
@@ -183,12 +195,12 @@ export function sourceSetHoldsMark(mark: {
   OR EXISTS (
     SELECT 1 FROM conversation_turns ct
     WHERE ct.sources IS NOT NULL
-      AND ${sourcesHoldPlace(sql.raw("ct.sources"), mark)}
+      AND ${sourcesHoldPlace(ownSourcesColumn("ct.sources"), mark)}
       AND ct.workspace_id = ${mark.workspaceId})
   OR EXISTS (
     SELECT 1 FROM slack_outbox so
     WHERE so.sources IS NOT NULL
-      AND ${sourcesHoldPlace(sql.raw("so.sources"), mark)}
+      AND ${sourcesHoldPlace(ownSourcesColumn("so.sources"), mark)}
       AND so.workspace_id = ${mark.workspaceId}))`;
 }
 
@@ -230,13 +242,14 @@ export async function recordSourceInput(
       inherited: set.inherited.map(fill),
     });
   };
-  const holds = (column: SQL) => sourcesHoldPlace(column, input.place);
+  const holds = (column: SourcesColumn | OwnSourcesColumn) =>
+    sourcesHoldPlace(column, input.place);
   await renameTurnSources(tx, parseSessionId(input.sessionId), holds, name);
   const rows = rowsOf<{ id: string; sources: unknown }>(
     await tx.execute(sql`
         SELECT id::text, sources FROM slack_outbox
         WHERE session_id = ${input.sessionId}::uuid AND sources IS NOT NULL
-          AND ${holds(sql.raw("slack_outbox.sources"))}
+          AND ${holds(ownSourcesColumn("slack_outbox.sources"))}
         FOR UPDATE`),
   );
   for (const row of rows) {

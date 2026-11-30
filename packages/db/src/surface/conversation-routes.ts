@@ -37,6 +37,7 @@ import {
   orderBy,
   parentIs,
   releaseParent,
+  sessionAlias,
   sessionMatches,
   setTaskClosingIfNone,
   turnInputHanded,
@@ -143,7 +144,7 @@ const dmPersonOf = (route: PendingConversationRoute) =>
     : null;
 
 const standaloneOf = (route: PendingConversationRoute, person: string) =>
-  standaloneTaskOf(sql.raw("s"), {
+  standaloneTaskOf(sessionAlias("s"), {
     workspaceId: route.workspaceId,
     agentId: route.agentId,
     personUserId: person,

@@ -1,4 +1,4 @@
-import type { SQL } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 declare const fragmentKind: unique symbol;
@@ -21,10 +21,25 @@ export type Columns = Fragment<"columns">;
 /** An ORDER BY clause, with its LIMIT if any. */
 export type Order = Fragment<"order">;
 
+/** The alias a fragment knows a sessions row by, of those listed here. */
+export type SessionAlias = Fragment<"session alias">;
+/** A source set column of a turns row a fragment tests, of those listed here. */
+export type SourcesColumn = Fragment<"sources column">;
+
 export const condition = (text: SQL) => text as Condition;
 export const joinOn = (text: SQL) => text as Join;
 export const columns = (text: SQL) => text as Columns;
 export const orderBy = (text: SQL) => text as Order;
+
+const sessionAliases = { s: sql.raw("s"), sessions: sql.raw("sessions") };
+export const sessionAlias = (name: keyof typeof sessionAliases) =>
+  sessionAliases[name] as SessionAlias;
+const sourcesColumns = {
+  "turns.sources": sql.raw("turns.sources"),
+  "st.sources": sql.raw("st.sources"),
+};
+export const sourcesColumn = (name: keyof typeof sourcesColumns) =>
+  sourcesColumns[name] as SourcesColumn;
 
 const dialect = new PgDialect();
 

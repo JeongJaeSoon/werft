@@ -16,6 +16,7 @@ import {
   turns,
   workspaces,
 } from "../schema.ts";
+import { sourcesColumn } from "../sessions/index.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import {
   createPostgresSlackSourceMarkStore,
@@ -357,7 +358,7 @@ describe("delete marks and source sets", () => {
     const plan = (
       await db.execute<{ "QUERY PLAN": string }>(
         sql`EXPLAIN SELECT 1 FROM turns WHERE sources IS NOT NULL AND ${sourcesHoldPlace(
-          sql.raw("turns.sources"),
+          sourcesColumn("turns.sources"),
           { teamId: TEAM, channelId: CHANNEL, ts: A },
         )}`,
       )

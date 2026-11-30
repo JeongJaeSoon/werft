@@ -8,6 +8,8 @@ import {
   condition,
   joinOn,
   missing,
+  type SourcesColumn,
+  sourcesColumn,
 } from "./session-fragments.ts";
 
 /** The sources of the session's latest turn that has any. */
@@ -61,13 +63,13 @@ export async function lockSessionForSourceInput(
 
 /** Whether a turn of the workspace has sources `holds` tests true. */
 export const turnsHoldPlace = (
-  holds: (column: SQL) => Condition,
+  holds: (column: SourcesColumn) => Condition,
   workspaceId: SQL,
 ) =>
   condition(sql`EXISTS (
     SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
     WHERE st.sources IS NOT NULL
-      AND ${holds(sql.raw("st.sources"))}
+      AND ${holds(sourcesColumn("st.sources"))}
       AND ss.workspace_id = ${workspaceId})`);
 
 /**
@@ -77,11 +79,11 @@ export const turnsHoldPlace = (
 export async function renameTurnSources(
   tx: Database,
   sessionId: SessionId,
-  holds: (column: SQL) => Condition,
+  holds: (column: SourcesColumn) => Condition,
   rename: (stored: unknown) => unknown,
 ): Promise<void> {
   // Without the caller's condition no turn is read, held or written.
-  const held = holds?.(sql.raw("turns.sources"));
+  const held = holds?.(sourcesColumn("turns.sources"));
   if (missing(held)) return;
   const rows = rowsOf<{ id: string; sources: unknown }>(
     await tx.execute(sql`

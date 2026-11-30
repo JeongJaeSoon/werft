@@ -18,6 +18,7 @@ import {
   type Join,
   missing,
   type Order,
+  type SessionAlias,
 } from "./session-fragments.ts";
 
 // A command whose caller's condition is missing writes and holds nothing.
@@ -55,7 +56,7 @@ export const turnSince = (session: SQL, since: SQL) =>
  * and not ended.
  */
 export const standaloneSession = (
-  session: SQL,
+  session: SessionAlias,
   input: { workspaceId: string; personUserId: string },
 ) =>
   condition(sql`${session}.workspace_id = ${input.workspaceId}::uuid

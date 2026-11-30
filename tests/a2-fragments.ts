@@ -139,9 +139,8 @@ function returned(node: ts.Node): ts.Expression[] {
 }
 
 /**
- * What a name stands for where it is used: the nearest const or function of
- * that name in the blocks around it, or the file's; undefined for a
- * parameter or a name with none.
+ * What a name stands for where it is used: the nearest parameter, const or
+ * function of that name in the blocks around it, or the file's.
  */
 function declared(
   scope: Scope,
@@ -152,7 +151,7 @@ function declared(
     if (ts.isFunctionLike(node) && node !== at)
       for (const parameter of node.parameters)
         if (ts.isIdentifier(parameter.name) && parameter.name.text === name)
-          return undefined;
+          return parameter;
     if (ts.isBlock(node) || ts.isSourceFile(node))
       for (const statement of node.statements) {
         if (
@@ -173,7 +172,8 @@ function declared(
 }
 
 /**
- * The SQL text a fragment's template holds, its own and that of the
+ * The SQL text a fragment's template holds (`fragment`: an SQL-typed
+ * parameter in it is a problem too), its own and that of the
  * templates, conditionals, sql.raw literals and same-file consts and
  * functions it is made of; `problems` gets each part that is SQL from
  * another file of the fragment's domains, or that cannot be read.
@@ -183,6 +183,7 @@ function textOf(
   node: ts.Expression,
   problems: string[],
   seen: Set<ts.Node>,
+  fragment: boolean,
 ): string {
   const inner = unwrap(node);
   if (seen.has(inner)) return "";
@@ -193,11 +194,11 @@ function textOf(
     if (ts.isNoSubstitutionTemplateLiteral(template)) return template.text;
     let text = template.head.text;
     for (const span of template.templateSpans)
-      text += ` ${textOf(scope, span.expression, problems, seen)} ${span.literal.text}`;
+      text += ` ${textOf(scope, span.expression, problems, seen, fragment)} ${span.literal.text}`;
     return text;
   }
   if (ts.isConditionalExpression(inner))
-    return `${textOf(scope, inner.whenTrue, problems, seen)} ${textOf(scope, inner.whenFalse, problems, seen)}`;
+    return `${textOf(scope, inner.whenTrue, problems, seen, fragment)} ${textOf(scope, inner.whenFalse, problems, seen, fragment)}`;
   if (isSqlCall(scope, inner, "raw") || isSqlCall(scope, inner, "identifier")) {
     const [argument] = (inner as ts.CallExpression).arguments;
     if (argument && ts.isStringLiteralLike(argument)) return argument.text;
@@ -211,7 +212,7 @@ function textOf(
       return "";
     }
     return [...list.elements, ...(separator ? [separator] : [])]
-      .map((element) => textOf(scope, element, problems, seen))
+      .map((element) => textOf(scope, element, problems, seen, fragment))
       .join(" ");
   }
   // A name, a call of one, or a member of one, down to its first name.
@@ -239,9 +240,23 @@ function textOf(
       return "";
     }
     const local = direct ? declared(scope, inner, name) : undefined;
+    // A parameter typed SQL carries text its caller wrote, unchecked here.
+    if (local !== undefined && ts.isParameter(local)) {
+      if (
+        fragment &&
+        local.type &&
+        ts.isTypeReferenceNode(local.type) &&
+        ts.isIdentifier(local.type.typeName) &&
+        local.type.typeName.text === "SQL"
+      )
+        problems.push(
+          `${at}: ${name} is an SQL parameter: take a kind the sessions domain makes`,
+        );
+      return "";
+    }
     if (local !== undefined)
       return returned(local)
-        .map((part) => textOf(scope, part, problems, seen))
+        .map((part) => textOf(scope, part, problems, seen, fragment))
         .join(" ");
   }
   // A parameter, a member or a literal: a bound value.
@@ -252,9 +267,11 @@ function textOf(
 export function fragmentFileProblems(file: string, text: string): string[] {
   const scope = scopeOf(file, text);
   const problems: string[] = [];
-  const check = (node: ts.Expression, what: string) => {
+  const check = (node: ts.Expression, what: string, fragment: boolean) => {
     const sqlProblems: string[] = [];
-    const found = sqlText(textOf(scope, node, sqlProblems, new Set()));
+    const found = sqlText(
+      textOf(scope, node, sqlProblems, new Set(), fragment),
+    );
     problems.push(...sqlProblems);
     const word = lockOrWrite.exec(found)?.[0];
     if (word !== undefined)
@@ -285,7 +302,7 @@ export function fragmentFileProblems(file: string, text: string): string[] {
           problems.push(
             `${file}:${lineOf(scope, node)}: ${maker} takes a sql template written in its call`,
           );
-        else check(argument, `the ${maker} fragment`);
+        else check(argument, `the ${maker} fragment`, true);
       } else if (from?.startsWith(kielFolder)) {
         // SQL written here for a sessions function: the names it refers to.
         const inline = (child: ts.Node) => {
@@ -293,6 +310,7 @@ export function fragmentFileProblems(file: string, text: string): string[] {
             check(
               child,
               `SQL given to ${node.expression.getText(scope.source)}`,
+              false,
             );
             return;
           }

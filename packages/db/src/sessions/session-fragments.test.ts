@@ -10,6 +10,10 @@ import {
   missing,
   type Order,
   orderBy,
+  type SessionAlias,
+  type SourcesColumn,
+  sessionAlias,
+  sourcesColumn,
 } from "./session-fragments.ts";
 
 describe("session fragments", () => {
@@ -30,6 +34,14 @@ describe("session fragments", () => {
     const order: Order = columns(sql`s.id`);
     // @ts-expect-error plain SQL is no kind at all
     const plain: Condition = sql`true`;
+    // An alias or a column is one this domain lists, never SQL a caller wrote.
+    const alias: SessionAlias = sessionAlias("s");
+    const column: SourcesColumn = sourcesColumn("turns.sources");
+    // @ts-expect-error a caller's SQL is no alias
+    const written: SessionAlias = sql.raw("s");
+    // @ts-expect-error a name this domain does not list
+    const other: SourcesColumn = sourcesColumn("t.anything");
+    expect([alias, column, written, other]).toHaveLength(4);
     expect([join, guard, selected, order, plain]).toHaveLength(5);
     expect(fragments).toHaveLength(4);
   });

@@ -42,6 +42,10 @@ export {
   joinOn,
   type Order,
   orderBy,
+  type SessionAlias,
+  type SourcesColumn,
+  sessionAlias,
+  sourcesColumn,
 } from "./session-fragments.ts";
 export { sessionMadeUnderKey, turnOfOrigin } from "./session-lookups.ts";
 export {

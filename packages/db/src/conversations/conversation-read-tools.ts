@@ -20,6 +20,7 @@ import {
 import { sql } from "drizzle-orm";
 import { channelKindOf, sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
+import { sessionAlias } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
@@ -375,11 +376,14 @@ export function createPostgresConversationReadToolStore(
       const mine =
         person === null
           ? ofConversation
-          : sql`(${ofConversation} OR ${standaloneTaskOf(sql.raw("sessions"), {
-              workspaceId: turn.workspaceId,
-              agentId: turn.agentId,
-              personUserId: person,
-            })})`;
+          : sql`(${ofConversation} OR ${standaloneTaskOf(
+              sessionAlias("sessions"),
+              {
+                workspaceId: turn.workspaceId,
+                agentId: turn.agentId,
+                personUserId: person,
+              },
+            )})`;
       const rows = rowsOf<{
         id: string;
         title: string | null;

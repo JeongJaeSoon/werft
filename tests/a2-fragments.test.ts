@@ -45,7 +45,7 @@ describe("A2 fragments", () => {
       fragmentProblems({
         "packages/db/src/surface/dirty.ts": fileOf(
           "const locking = () => sql`FOR SHARE`;",
-          "export const of = (text: string, made: ReturnType<typeof sql>) => [",
+          "export const of = (text: string, made: SQL) => [",
           "  orderBy(sql`ORDER BY s.id FOR UPDATE OF s`),",
           "  condition(sql`pg_try_advisory_xact_lock(1) AND true`),",
           "  condition(sql`EXISTS (SELECT 1 FROM t ${locking()})`),",
@@ -57,6 +57,7 @@ describe("A2 fragments", () => {
           "  sql`true` as Condition,",
           "  turnSince(sql`sl.session_id FOR UPDATE`, sql`now()`),",
           "  condition(sql`${wache.dmTaskHere(sql.raw(text), null, null)}`),",
+          "  condition(sql`${made} AND ${text}`),",
           "];",
         ),
       }),
@@ -72,6 +73,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/dirty.ts:15: a cast to Condition; make it with its function",
       "packages/db/src/surface/dirty.ts:16: SQL given to turnSince locks or writes (FOR UPDATE)",
       "packages/db/src/surface/dirty.ts:17: wache from packages/db/src/conversations/index.ts is SQL not written here",
+      "packages/db/src/surface/dirty.ts:18: made is an SQL parameter: take a kind the sessions domain makes",
     ]);
   });
 
