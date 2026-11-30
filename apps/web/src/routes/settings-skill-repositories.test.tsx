@@ -4212,6 +4212,8 @@ describe("같은 화면의 제거와 사라지는 링크", () => {
     "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
   const REMOVED_SAID =
     "anthropics/skills 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.";
+  const UNANSWERED =
+    "요청이 끝까지 처리됐는지 알 수 없습니다. 적용됐을 수 있으니, 화면에 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.";
 
   test.each([
     ["제거의 답이 먼저", true],
@@ -4330,59 +4332,95 @@ describe("같은 화면의 제거와 사라지는 링크", () => {
     expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
   });
 
-  test("제거 대화상자를 연 사이 다른 관리자가 제거해 확인함이 거절되고 이 화면의 제거가 실패해도, 거절을 보인다", async () => {
-    let state: SkillRepositoryView["state"] = "active";
-    const current = () =>
-      detail(
-        [noticed(1, "pdf")],
-        state === "removed"
-          ? { state, removed_by: USER_ID, removed_at: AT }
-          : {},
+  test.each([
+    ["확인함의 거절이 먼저", true],
+    ["제거의 실패가 먼저", false],
+  ] as const)(
+    "제거 대화상자를 연 사이 다른 관리자가 제거해 확인함이 거절되고 이 화면의 제거가 실패하면, %s 와도 거절과 실패를 함께 보인다",
+    async (_order, refusalFirst) => {
+      let state: SkillRepositoryView["state"] = "active";
+      const current = () =>
+        detail(
+          [noticed(1, "pdf")],
+          state === "removed"
+            ? { state, removed_by: USER_ID, removed_at: AT }
+            : {},
+        );
+      let holding = false;
+      const parked: (() => void)[] = [];
+      const held: { ack?: () => void } = {};
+      const { api } = renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          holding
+            ? new Promise<Response>((resolve) => {
+                parked.push(() => resolve(json(200, current())));
+              })
+            : json(200, current()),
+        [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+          new Promise<Response>((resolve) => {
+            held.ack = () =>
+              resolve(
+                apiError(400, "BAD_REQUEST", "removed", false, {
+                  reason_code: "repository_removed",
+                }),
+              );
+          }),
+        [`DELETE ${ONE}`]: () => {
+          throw new TypeError("fetch failed");
+        },
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "pdf 알림 확인함" }),
       );
-    let holding = false;
-    const parked: (() => void)[] = [];
-    const held: { ack?: () => void } = {};
-    const { api } = renderAt(PAGE, {
+      await waitFor(() => expect(held.ack === undefined).toBe(false));
+      await user.click(screen.getByRole("button", { name: "저장소 제거" }));
+      const confirm = within(await dialog()).getByRole("button", {
+        name: "제거",
+      });
+      // Another manager removes it; this page's reads are held from here.
+      state = "removed";
+      holding = true;
+      if (refusalFirst) {
+        held.ack?.();
+        await waitFor(() => expect(parked.length > 0).toBe(true));
+      }
+      await user.click(confirm);
+      await waitFor(() =>
+        expect(api.calls.some((call) => call.method === "DELETE")).toBe(true),
+      );
+      if (!refusalFirst) {
+        await waitFor(() => expect(parked.length > 0).toBe(true));
+        held.ack?.();
+        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      }
+      holding = false;
+      for (const release of parked.splice(0)) release();
+      expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+      expect(await screen.findByText(UNANSWERED)).toBeDefined();
+    },
+  );
+
+  test("이름 링크에 초점이 있을 때 다른 관리자의 제거를 읽으면 초점은 제목으로 간다", async () => {
+    let over: Partial<SkillRepositoryView> = {};
+    const { services } = renderAt(PAGE, {
       ...asOwner,
-      [`GET ${ONE}`]: () =>
-        holding
-          ? new Promise<Response>((resolve) => {
-              parked.push(() => resolve(json(200, current())));
-            })
-          : json(200, current()),
-      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
-        new Promise<Response>((resolve) => {
-          held.ack = () =>
-            resolve(
-              apiError(400, "BAD_REQUEST", "removed", false, {
-                reason_code: "repository_removed",
-              }),
-            );
-        }),
-      [`DELETE ${ONE}`]: () => {
-        throw new TypeError("fetch failed");
-      },
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")], over)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
     });
-    const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "pdf 알림 확인함" }),
-    );
-    await waitFor(() => expect(held.ack === undefined).toBe(false));
-    await user.click(screen.getByRole("button", { name: "저장소 제거" }));
-    const confirm = within(await dialog()).getByRole("button", {
-      name: "제거",
-    });
-    state = "removed";
-    holding = true;
-    held.ack?.();
-    await waitFor(() => expect(parked.length > 0).toBe(true));
-    await user.click(confirm);
+    const row = await rowOf("pdf");
     await waitFor(() =>
-      expect(api.calls.some((call) => call.method === "DELETE")).toBe(true),
+      expect(within(row).queryByRole("link", { name: "pdf" }) === null).toBe(
+        false,
+      ),
     );
-    holding = false;
-    for (const release of parked.splice(0)) release();
-    expect(await screen.findByText(REMOVED_REFUSAL)).toBeDefined();
+    within(row).getByRole("link", { name: "pdf" }).focus();
+    over = { state: "removed", removed_by: USER_ID, removed_at: AT };
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    const title = screen.getByRole("heading", { level: 1 });
+    await waitFor(() => expect(document.activeElement === title).toBe(true));
   });
 
   test("초점이 있던 이름 링크가 다시 읽기로 사라지면 초점은 그 행의 스위치로 간다", async () => {
@@ -4579,6 +4617,68 @@ describe("다른 요청이 바꾼 행과 이름", () => {
       screen.queryByText(
         "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
       ) === null,
+    ).toBe(true);
+  });
+
+  test("사용처가 없어 바로 켜는 스위치도, 화면이 바뀌기 전 캐시에 든 읽기로 이름이 바뀌었으면 보내지 않는다", async () => {
+    const path = skill(1, "pdf").path;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([{ ...skill(1, "pdf"), current_version_id: VERSION_ID }]),
+        ),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const pdf = await toggle("pdf");
+    const query = services.queryClient
+      .getQueryCache()
+      .findAll()
+      .find((entry) => {
+        const data = entry.state.data as { skills?: unknown } | undefined;
+        return (
+          entry.queryKey.includes("skill-repositories") &&
+          !entry.queryKey.includes("usage") &&
+          data?.skills !== undefined
+        );
+      });
+    expect(query === undefined).toBe(false);
+    services.queryClient.setQueryData(
+      query?.queryKey ?? [],
+      detail([{ ...skill(1, "docx"), path, current_version_id: VERSION_ID }]),
+    );
+    fireEvent.click(pdf);
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("꺼져 라이브러리에 없는 스킬의 알림은 이름 대신 디렉터리로 부른다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            {
+              ...skill(1, "docx"),
+              path: "skills/pdf",
+              current_version_id: VERSION_ID,
+              notice: noticed(1, "pdf").notice,
+            },
+          ]),
+        ),
+      "GET /v1/workspace/skills": () => json(200, { items: [] }),
+    });
+    expect(
+      await screen.findByRole("button", { name: "skills/pdf 알림 확인함" }),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "docx 알림 확인함" }) === null,
     ).toBe(true);
   });
 

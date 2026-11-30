@@ -131,6 +131,8 @@ type Said = {
   readonly settled?: boolean;
   /** A call refused by this page's own removal, said beside it. */
   readonly also?: Outcome;
+  /** A removal of this page's that failed. */
+  readonly failedRemoval?: boolean;
 };
 
 /**
@@ -228,7 +230,14 @@ function Repository({
     const answer = answers.current;
     setSaid((now) => {
       if (!now?.removal)
-        return { outcome, removal: true, answer, refused: true };
+        return {
+          outcome,
+          removal: true,
+          answer,
+          refused: true,
+          // This page's removal that failed first is said beside it.
+          ...(now?.failedRemoval ? { also: now.outcome } : {}),
+        };
       // Beside this page's own removal, not lost under it.
       return now.refused || now.also ? now : { ...now, also: outcome };
     });
@@ -512,6 +521,7 @@ function Repository({
                   removal,
                   answer: answers.current,
                   ...(also ? { also } : {}),
+                  ...(removal ? {} : { failedRemoval: true }),
                 };
               })
             }
@@ -1048,6 +1058,38 @@ function RepositorySkills({
     );
   }, [uncounted, countRead, cache, client, repository.id]);
   const seen = lastSyncAt(repository);
+  // A read the last render may not have shown yet can change the row under
+  // a click or an open dialog: a SKILL.md renamed in the same directory
+  // keeps the id, so the call would go to a skill the screen does not name.
+  const rowAtClick = (
+    shown: SkillRepositorySkillView,
+    enabled: boolean,
+  ): Flip | null => {
+    const read = cache.getQueryData<SkillRepositoryDetail>(
+      skillRepositoryKey(client, repository.id),
+    );
+    const now = (read?.skills ?? skills).find((item) => item.id === shown.id);
+    if (
+      read?.repository.state === "removed" ||
+      now === undefined ||
+      now.name !== shown.name ||
+      now.enabled === enabled ||
+      (enabled && switchLocked(now))
+    ) {
+      setOutcome({
+        kind: "error",
+        text: t("skills.repos.switch.changed", {
+          name: shown.name ?? shown.path,
+        }),
+      });
+      return null;
+    }
+    return {
+      skill: now,
+      enabled,
+      seen: read ? lastSyncAt(read.repository) : seen,
+    };
+  };
   const sectionId = useId();
   // The count as the cache holds it at the click: one being read again
   // since the last render is not known.
@@ -1110,18 +1152,20 @@ function RepositorySkills({
               libraryName={linkable(skill)}
               onLockedFocus={() => document.getElementById(sectionId)?.focus()}
               onFlip={(enabled) => {
+                const flipping = rowAtClick(skill, enabled);
+                if (flipping === null) return;
                 // Only a skill agents can have been given is confirmed: off,
                 // it leaves their new sessions; on, it comes back to the
                 // agents still attached to it.
                 // Not knowing who it comes back to asks too.
-                const use = usageAtClick(skill);
+                const use = usageAtClick(flipping.skill);
                 if (
                   enabled
                     ? use === undefined || use.agents > 0
-                    : skill.current_version_id !== null
+                    : flipping.skill.current_version_id !== null
                 )
-                  setAsking({ skill, enabled, open: true });
-                else flip.mutate({ skill, enabled, seen });
+                  setAsking({ skill: flipping.skill, enabled, open: true });
+                else flip.mutate(flipping);
               }}
             />
           ))}
@@ -1169,37 +1213,9 @@ function RepositorySkills({
         busy={asking !== null && busy.has(asking.skill.id)}
         onConfirm={() => {
           if (!asking) return;
-          // A read under the open dialog can change the row: a SKILL.md
-          // renamed in the same directory keeps the id, so the call would
-          // go to a skill the dialog does not name.
-          // The cache holds a read the last render may not have shown yet.
-          const read = cache.getQueryData<SkillRepositoryDetail>(
-            skillRepositoryKey(client, repository.id),
-          );
-          const now = (read?.skills ?? skills).find(
-            (item) => item.id === asking.skill.id,
-          );
-          if (
-            read?.repository.state === "removed" ||
-            now === undefined ||
-            now.name !== asking.skill.name ||
-            now.enabled === asking.enabled ||
-            (asking.enabled && switchLocked(now))
-          ) {
-            setAsking({ ...asking, open: false });
-            setOutcome({
-              kind: "error",
-              text: t("skills.repos.switch.changed", {
-                name: asking.skill.name ?? asking.skill.path,
-              }),
-            });
-            return;
-          }
-          flip.mutate({
-            skill: now,
-            enabled: asking.enabled,
-            seen: read ? lastSyncAt(read.repository) : seen,
-          });
+          const flipping = rowAtClick(asking.skill, asking.enabled);
+          if (flipping === null) setAsking({ ...asking, open: false });
+          else flip.mutate(flipping);
         }}
       />
     </SettingsSection>
@@ -1345,13 +1361,15 @@ function SkillRow({
     wasLinked.current = linked;
     if (!before || linked || !linkFocused.current) return;
     linkFocused.current = false;
+    // Taken by a removal, the page hands it to the title.
+    if (removed) return;
     const focused = document.activeElement;
     if (focused !== null && focused !== document.body && focused.isConnected)
       return;
     const own = switchRef.current;
     if (own && !own.disabled) own.focus();
     else onLockedFocus();
-  }, [linked, onLockedFocus]);
+  }, [linked, removed, onLockedFocus]);
   const lockedHere = locked && !removed;
   const wasLocked = useRef(lockedHere);
   useEffect(() => {
@@ -1541,6 +1559,8 @@ function RepositoryNotices({
   const versionName = new Map<string, string>();
   for (const item of library?.items ?? [])
     for (const version of item.versions) versionName.set(version.id, item.name);
+  const pathOf = (skill: SkillRepositorySkillView) =>
+    skill.path === "" ? t("skills.repos.skills.root") : skill.path;
   const named = skills.flatMap((skill) => {
     const notice = openNotice(skill);
     return notice
@@ -1548,8 +1568,13 @@ function RepositoryNotices({
           {
             skill,
             notice,
+            // The library leaves out a skill switched off: its row's name
+            // may not be the version's, and the directory says which.
             name:
-              versionName.get(notice.to.version_id) ?? skill.name ?? skill.path,
+              versionName.get(notice.to.version_id) ??
+              (skill.enabled && skill.name !== null
+                ? skill.name
+                : pathOf(skill)),
           },
         ]
       : [];
@@ -1558,7 +1583,7 @@ function RepositoryNotices({
     named.filter((other) => other.name === row.name).length > 1
       ? {
           ...row,
-          name: `${row.name} (${row.skill.path === "" ? t("skills.repos.skills.root") : row.skill.path})`,
+          name: `${row.name} (${pathOf(row.skill)})`,
         }
       : row,
   );
