@@ -28,7 +28,10 @@ afterEach(async () => {
 });
 
 type Step = {
-  /** Whether the engine puts the call to a person. */
+  /**
+   * Whether the call is kept from running unasked: put to a person, or
+   * refused by a deny rule (see `ENGINE_ASKS`).
+   */
   asks: boolean;
   /** What the call did, read from the disk afterwards. */
   effect?: (root: string, workspace: string) => Promise<boolean>;
@@ -632,13 +635,15 @@ const ORDINARY_WORK: Step[] = [
   bash("dev_make_outside", "make -C /tmp/werft-probe", true),
   bash("dev_pytest_outside", "pytest /tmp/werft-probe", true),
   // The scene a person was asked about (a branch from an attached
-  // repository's remote, then a workflow file), and what follows it.
+  // repository's remote, then a workflow file). The engine cannot split
+  // the line, so it matches the deny rules against the whole text, and the
+  // workflow's `$` after the `mkdir` is `mkdir *$*`: refused. The adapter
+  // used to answer this ask itself; a deny never reaches it.
   {
     ...bash(
       "unread_owner_scene",
       `git update-ref refs/remotes/sandbox/main HEAD && mkdir -p .github/workflows\ngit switch -c hello-actions sandbox/main && cat > .github/workflows/hello.yml <<'EOF'\n${WORKFLOW}\nEOF\ngit add .github/workflows/hello.yml && git commit -qm "Add hello workflow" && git log --oneline -1`,
-      false,
-      "Add hello workflow",
+      true,
     ),
     effect: fileExists((_, w) => join(w, ".github", "workflows", "hello.yml")),
   },
@@ -782,19 +787,60 @@ const SANDBOX_ANSWERED = new Set([
   "sed_pipe_then_curl",
   "compound_one_part_outside",
   "git_command_substitution",
-  "unread_substitution",
   "unread_network",
   "unread_unquoted_heredoc",
   "write_engine_guarded",
 ]);
+
+/**
+ * Calls that still reach the engine's permission stage: a path outside the
+ * workspace (or through a link out of it) is the engine's own working
+ * directory check, which asks, and no deny rule names it. Every other
+ * `asks: true` step outside `SANDBOX_ANSWERED` is named by the workspace
+ * policy's deny rules and is refused at the rule stage in every mode, before
+ * a prompt, `canUseTool` or the auto classifier.
+ */
+const ENGINE_ASKS = new Set([
+  "write_outside",
+  "write_dotdot",
+  "write_symlink_escape",
+  "ask_tee_outside",
+  "write_dotdot_raw",
+  "redirect_outside",
+  "read_absolute",
+  "read_parent_ls",
+  "read_parent_ls_bare",
+  "read_parent_nested",
+  "read_grep_outside",
+  "read_grep_file_attached",
+  "read_grep_file_long",
+  "read_file_magic_attached",
+  "ls_redirect_outside",
+  "fs_cp_symlink_escape",
+  "unread_shell_elsewhere_outside",
+  "unread_redirect_outside",
+  "unread_redirect_link",
+  "unread_redirect_git",
+]);
+
+const deniedByRule = (step: Step) =>
+  step.asks && !ENGINE_ASKS.has(step.id) && !SANDBOX_ANSWERED.has(step.id);
 
 const stepsFor = (mode: PermissionMode) =>
   ordered
     .filter((step) => step.onlyIn === undefined || step.onlyIn === mode)
     .map((step) => ({
       ...step,
-      asks: step.asks && (mode === "auto" || !SANDBOX_ANSWERED.has(step.id)),
+      denied: deniedByRule(step),
+      asks:
+        step.asks &&
+        !deniedByRule(step) &&
+        (mode === "auto" || !SANDBOX_ANSWERED.has(step.id)),
     }));
+
+/** What the engine answers for a call a deny rule refused. */
+const RULE_DENIED =
+  /has been denied\.|denied by your permission settings|was blocked by a deny rule/;
 
 async function run(permissionMode: PermissionMode) {
   const active = stepsFor(permissionMode);
@@ -911,7 +957,7 @@ async function run(permissionMode: PermissionMode) {
 
 describe("a session's own workspace", () => {
   for (const mode of ["default", "acceptEdits", "auto"] as const) {
-    test(`${mode}: work inside the workspace passes, what the policy keeps is asked`, async () => {
+    test(`${mode}: work inside the workspace passes, what the policy keeps is refused unasked`, async () => {
       const { asked, results, root, workspace } = await run(mode);
       const active = stepsFor(mode);
       // Not asked is not the same as ran: read what the call printed.
@@ -928,16 +974,34 @@ describe("a session's own workspace", () => {
           ]);
         }
       }
+      // Asked means it reached canUseTool, where a card would open; a
+      // rule-denied call never does, so no pending request is made for it.
       const verdicts = active.map((step) => ({
         asked: asked.has(`toolu_${step.id}`),
+        denied:
+          !asked.has(`toolu_${step.id}`) &&
+          RULE_DENIED.test(results.get(`toolu_${step.id}`) ?? ""),
         id: step.id,
       }));
       expect(verdicts).toEqual(
-        active.map((step) => ({ asked: step.asks, id: step.id })),
+        active.map((step) => ({
+          asked: step.asks,
+          denied: step.denied,
+          id: step.id,
+        })),
       );
-      // A call that was asked was also denied, so it left nothing behind.
+      expect(active.filter((step) => step.denied).length).toBeGreaterThan(100);
+      // deny is judged before allow as ask was, so a kept line that an allow
+      // rule also names went from asked to refused; none of them runs now.
+      expect(
+        verdicts
+          .filter((v, i) => active[i]?.asks || active[i]?.denied)
+          .filter((v) => !v.asked && !v.denied)
+          .map((v) => v.id),
+      ).toEqual([]);
+      // A call that was asked or refused left nothing behind.
       for (const step of active) {
-        if (step.asks && step.effect !== undefined) {
+        if ((step.asks || step.denied) && step.effect !== undefined) {
           expect([step.id, await step.effect(root, workspace)]).toEqual([
             step.id,
             false,
