@@ -2924,7 +2924,7 @@ export interface paths {
         put?: never;
         /**
          * Release a version on a provider connection
-         * @description The release id is a hash of the card, the connection and the resolved runtime settings; releasing the same content again returns the stored release with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the release pins, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active release's pin; while the active release is a row this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. A connection of kind `openai_responses` (runtime `codex_app_server`) answers 422 `runtime_unsupported`, also for content released before. Releasing approves and activates nothing.
+         * @description The release id is a hash of the card, the connection and the resolved runtime settings; releasing the same content again returns the stored release with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the release pins, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active release's pin; while the active release is a row this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. Once the connection resolves and the checks before it pass, a connection of kind `openai_responses` (runtime `codex_app_server`) answers 422 `runtime_unsupported`, so content released on one before is not returned again either. Releasing approves and activates nothing.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -4903,7 +4903,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The provider connections an agent release may run on
+         * The enabled provider connections an agent release names
          * @description Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each, and `model_successors`: each model the connection dropped that has a later model of its series listed, which a session on the dropped one moves to. A release names one of them as `connection_id` and runs the card's model on it; an enabled `openai_responses` connection is still listed, but a release on it answers 422 `runtime_unsupported`. Never an endpoint or credential. Any member of the workspace reads it.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
@@ -5192,7 +5192,7 @@ export interface paths {
         };
         /**
          * The installation's settings as one document, without a value
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. A document holding an `openai_responses` connection is not taken back by import: remove that entry first. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -5354,7 +5354,7 @@ export interface paths {
         put?: never;
         /**
          * Disable a provider connection
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Nothing is deleted: the id stays taken and the stored value stays sealed. Releases on it stop running anything until it is enabled again. Disabling one already disabled is 409 `disabled`. Writes a `disable_connection` receipt.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Nothing is deleted: the id stays taken and the stored value stays sealed. Releases on it stop running anything until it is enabled again. Disabling one already disabled is 409 `disabled`. A disabled `openai_responses` connection is not enabled again. Writes a `disable_connection` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */

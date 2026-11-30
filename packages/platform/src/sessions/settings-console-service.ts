@@ -331,7 +331,7 @@ export function createSettingsConsoleService(deps: {
       { reason_code: "kind_unsupported" },
     );
 
-  /** A stored Codex connection takes no write but its disabling. */
+  /** Through the console and API, a stored Codex connection takes no write but its disabling. */
   async function refuseCodexRow(id: string): Promise<void> {
     const row = (await store.listRows("connection")).find(
       (listed) => listed.id === id,
