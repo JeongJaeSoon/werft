@@ -4,6 +4,7 @@ import {
   type RuntimeKind,
 } from "@werft-ai/contracts";
 import {
+  CODEX_RUNTIME_KIND,
   type CatalogConnectionView,
   connectionOf,
   runtimeKindOfProvider,
@@ -47,6 +48,13 @@ export function releaseRunOf(
     };
   }
   const kind = runtimeKindOfProvider(connection.provider.kind);
+  if (kind === CODEX_RUNTIME_KIND) {
+    return {
+      ok: false,
+      reason_code: "runtime_unsupported",
+      message: `Connection ${connectionId} is an ${connection.provider.kind} connection: a release on ${kind} is no longer accepted`,
+    };
+  }
   const version = runtimes[kind];
   if (version === undefined) {
     return {

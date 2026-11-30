@@ -9430,7 +9430,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "Add the entries of a settings document the installation lacks",
     description:
-      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. `dry_run=true` answers the same without writing.",
+      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. An `openai_responses` connection is no longer accepted: one in the document is 400 `invalid_document` and nothing changes. `dry_run=true` answers the same without writing.",
     auth: "session",
     query: "ImportSettingsQuery",
     body: "SettingsDocument",
@@ -9481,7 +9481,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createSettingsConnection",
     tag: "Installation settings",
     summary: "Make a provider connection with a key typed in",
-    description: `${SETTINGS_OWNER} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. Writes a \`create_connection\` receipt.`,
+    description: `${SETTINGS_OWNER} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. An \`openai_responses\` connection is no longer accepted: \`400\` \`kind_unsupported\`. Writes a \`create_connection\` receipt.`,
     auth: "session",
     body: "CreateSettingsConnectionRequest",
     requestExample: {
@@ -9528,7 +9528,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionCredential",
     tag: "Installation settings",
     summary: "Replace a connection's stored key",
-    description: `${SETTINGS_OWNER} ${SETTINGS_CREDENTIAL}`,
+    description: `${SETTINGS_OWNER} ${SETTINGS_CREDENTIAL} A stored \`openai_responses\` connection is 409 \`kind_unsupported\`.`,
     auth: "session",
     body: "SetSettingsCredentialRequest",
     requestExample: { value: "example-key" },
@@ -9548,7 +9548,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Set the models agents may name on a connection",
-    description: `${SETTINGS_OWNER} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`. Writes a \`set_connection_models\` receipt.`,
+    description: `${SETTINGS_OWNER} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored \`openai_responses\` one 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
@@ -9624,7 +9624,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "enableSettingsConnection",
     tag: "Installation settings",
     summary: "Enable a disabled provider connection again",
-    description: `${SETTINGS_OWNER} ${SETTINGS_ENABLE_CONNECTION}`,
+    description: `${SETTINGS_OWNER} ${SETTINGS_ENABLE_CONNECTION} A stored \`openai_responses\` connection is 409 \`kind_unsupported\`: it may only be disabled.`,
     auth: "session",
     success: {
       status: 200,

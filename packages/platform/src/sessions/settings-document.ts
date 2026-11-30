@@ -11,6 +11,7 @@ import {
   type CatalogProviderConfig,
   type CatalogRepositoryConfig,
   CONNECTION_ENDPOINT_DEFAULTS,
+  CODEX_PROVIDER_KIND,
   catalogConnectionsSchema,
   describeConfigError,
   isRegisteredGitHubApp,
@@ -252,6 +253,15 @@ export function parseSettingsDocument(input: unknown): SettingsEntries {
     throw new SettingsDocumentError(
       `The settings document is invalid: connections.${describeConfigError(connections.error)}`,
     );
+  }
+  // Every write of a connection goes through here: the console's, an import
+  // by API or CLI, and the first install's seed.
+  for (const [id, entry] of Object.entries(connections.data)) {
+    if (entry.kind === CODEX_PROVIDER_KIND) {
+      throw new SettingsDocumentError(
+        `The settings document is invalid: connections.${id}: an ${CODEX_PROVIDER_KIND} connection is no longer accepted`,
+      );
+    }
   }
   refuseCatalogMcp(Object.keys(document.mcp_servers));
   const catalog = sessionCatalogConfigSchema.safeParse({

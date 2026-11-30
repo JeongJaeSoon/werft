@@ -583,6 +583,89 @@ describe("settings console service", () => {
   });
 });
 
+describe("an openai_responses connection", () => {
+  const REFUSED = "codex: an openai_responses connection is no longer accepted";
+  const codexRow = connectionRow("codex", {
+    entry: {
+      kind: "openai_responses",
+      endpoint: "https://api.openai.com",
+      auth: { kind: "api_key", stored: "connection:codex" },
+    },
+    disabledAt: AT,
+  });
+  const { endpoint: _named, ...open } = NEW_CONNECTION;
+
+  test("is not made, nothing is resolved and nothing reaches the store; the role is asked first", async () => {
+    const { settings, writes, registered } = service();
+    const codex = { ...open, id: "codex", kind: "openai_responses" as const };
+    expect(
+      (await refusal(settings.createConnection(caller("member"), codex))).code,
+    ).toBe("FORBIDDEN");
+    expect(
+      await refusal(settings.createConnection(caller("owner"), codex)),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      details: { reason_code: "kind_unsupported" },
+      message: REFUSED,
+    });
+    expect(writes).toEqual([]);
+    expect(registered).toEqual([]);
+  });
+
+  test("anthropic, litellm and openai_decisions connections are still made", async () => {
+    const { settings, writes } = service();
+    await settings.createConnection(caller("owner"), { ...open, id: "a" });
+    await settings.createConnection(caller("owner"), {
+      ...open,
+      id: "l",
+      kind: "litellm",
+      endpoint: "https://litellm.example.invalid",
+      auth_kind: "bearer",
+    });
+    await settings.createConnection(caller("owner"), {
+      ...open,
+      id: "d",
+      kind: "openai_decisions",
+    });
+    expect(
+      writes.map((write) => (write[1] as { entry: { kind: string } }).entry.kind),
+    ).toEqual(["anthropic", "litellm", "openai_decisions"]);
+  });
+
+  test("a stored one takes no new key, models or enabling, but is still disabled", async () => {
+    const { settings, writes, rereads } = service({
+      rows: { connection: [codexRow, connectionRow("console")] },
+    });
+    const owner = caller("owner");
+    for (const write of [
+      () =>
+        settings.setCredential(owner, "connection", "codex", "example-key-5678"),
+      () => settings.setConnectionModels(owner, "codex", { models: ["gpt-5"] }),
+      () => settings.enableConnection(owner, "codex"),
+    ]) {
+      expect(await refusal(write())).toEqual({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "kind_unsupported" },
+        message: REFUSED,
+      });
+    }
+    expect(writes).toEqual([]);
+    expect(rereads()).toBe(0);
+    expect(
+      (await refusal(settings.enableConnection(caller("member"), "codex")))
+        .code,
+    ).toBe("FORBIDDEN");
+    await settings.disable(owner, "connection", "codex");
+    await settings.enableConnection(owner, "console");
+    await settings.setCredential(owner, "connection", "console", "example-key-5678");
+    expect(writes).toEqual([
+      ["disable", { kind: "connection", id: "codex" }],
+      ["enableConnection", "console"],
+      ["setValue", { kind: "connection", id: "console" }, "example-key-5678"],
+    ]);
+  });
+});
+
 describe("what disabling a connection would leave without a model", () => {
   const rows = { connection: [connectionRow("console")] };
 

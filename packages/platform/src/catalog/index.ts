@@ -6,6 +6,8 @@ export {
   type CatalogConnection,
   type CatalogConnectionView,
   CatalogCredentialError,
+  CODEX_PROVIDER_KIND,
+  CODEX_RUNTIME_KIND,
   type CatalogProvider,
   type CatalogProviderConfig,
   type CatalogRepository,

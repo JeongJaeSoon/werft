@@ -239,24 +239,49 @@ describe("parseSettingsDocument", () => {
     ).toThrow(SettingsDocumentError);
   });
 
-  test("an openai_responses entry takes OpenAI's address, an api_key and no bearer", () => {
-    const entry = (auth: Record<string, unknown>) => ({
-      version: 1,
-      connections: { c: { kind: "openai_responses", auth } },
-    });
-    const entries = parseSettingsDocument(
-      entry({ kind: "api_key", stored: true }),
+  test("an openai_responses entry is refused, the whole document with it", () => {
+    expect(() =>
+      parseSettingsDocument({
+        ...DOCUMENT,
+        connections: {
+          ...DOCUMENT.connections,
+          codex: {
+            kind: "openai_responses",
+            auth: { kind: "api_key", stored: true },
+          },
+        },
+      }),
+    ).toThrow(
+      new SettingsDocumentError(
+        "The settings document is invalid: connections.codex: an openai_responses connection is no longer accepted",
+      ),
     );
-    expect(entries.connections.c).toMatchObject({
-      kind: "openai_responses",
-      endpoint: "https://api.openai.com",
+  });
+
+  test("anthropic, litellm and openai_decisions entries are still taken", () => {
+    const entries = parseSettingsDocument({
+      version: 1,
+      connections: {
+        a: { kind: "anthropic", auth: { kind: "api_key", stored: true } },
+        l: {
+          kind: "litellm",
+          endpoint: "https://litellm.example.invalid",
+          auth: { kind: "bearer", stored: true },
+        },
+        d: {
+          kind: "openai_decisions",
+          auth: { kind: "api_key", stored: true },
+        },
+      },
     });
     expect(
-      parseSettingsDocument(settingsDocumentOf(entries)).connections,
-    ).toEqual(entries.connections);
-    expect(() =>
-      parseSettingsDocument(entry({ kind: "bearer", stored: true })),
-    ).toThrow(SettingsDocumentError);
+      Object.fromEntries(
+        Object.entries(entries.connections).map(([id, entry]) => [
+          id,
+          entry.kind,
+        ]),
+      ),
+    ).toEqual({ a: "anthropic", l: "litellm", d: "openai_decisions" });
   });
 
   test("an export without a stored value's last4 still holds no value", () => {

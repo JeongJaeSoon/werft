@@ -200,6 +200,34 @@ describe("settings document service", () => {
     expect(conflict.asked).toHaveLength(1);
   });
 
+  test("an import naming an openai_responses connection is 400, dry run too, and reaches no store", async () => {
+    const { settings, asked, rereads } = service({
+      ...PLAN,
+      outcome: "applied",
+      receipt_ids: [],
+    });
+    const document = {
+      ...DOCUMENT,
+      connections: {
+        ...DOCUMENT.connections,
+        codex: {
+          kind: "openai_responses",
+          auth: { kind: "api_key", stored: true },
+        },
+      },
+    };
+    for (const dryRun of [true, false]) {
+      expect(
+        await refusal(settings.import(caller("owner"), document, { dryRun })),
+      ).toEqual({
+        code: "BAD_REQUEST",
+        details: { reason_code: "invalid_document" },
+      });
+    }
+    expect(asked).toEqual([]);
+    expect(rereads()).toBe(0);
+  });
+
   test("an owner demoted before the write commits is refused", async () => {
     const { settings } = service({ outcome: "actor_inactive" });
     expect(
