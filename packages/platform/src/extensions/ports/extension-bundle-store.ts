@@ -174,14 +174,14 @@ export type RegisterExtensionBundleResult =
   | { outcome: "baseline_changed" };
 
 /**
- * A rejected repository version's next approved one, measured against it in
- * its notice, and the approved version before the rejected one to measure it
- * from now (null: none).
+ * A rejected repository version, whose step its notice drops; the first
+ * approved version above it, measured against it there; and the approved
+ * version before the rejected one to measure that from now (null: none).
  */
 export type NoticeRemeasure = {
   name: string;
-  version: number;
-  digest: string;
+  rejected: { id: string; version: number };
+  next: { id: string; version: number; digest: string };
   baseline: { id: string; digest: string } | null;
 };
 
@@ -194,7 +194,12 @@ export type ReviewExtensionBundleResult =
       selfReview: boolean;
       remeasure?: NoticeRemeasure;
     }
-  | { outcome: "unchanged"; bundle: ExtensionBundle }
+  /** A rejection again still measures again: the last one may not have. */
+  | {
+      outcome: "unchanged";
+      bundle: ExtensionBundle;
+      remeasure?: NoticeRemeasure;
+    }
   | { outcome: "not_found" | "actor_inactive" | "outranked" }
   /** The registrant, while another manager could review it. */
   | { outcome: "self_review" | "archived" }
@@ -300,16 +305,16 @@ export interface ExtensionBundleStore {
     managerRoles: readonly WorkspaceRole[];
   }): Promise<ReviewExtensionBundleResult>;
   /**
-   * Replaces the findings of `rules` in the notice step of `version` with
-   * `findings`, measured from `baselineId`. Writes nothing, and answers
-   * false, when that is no longer the approved version before it or the
-   * skill's directory holds no notice.
+   * Drops the rejected version's step from the skill's notice and replaces
+   * the findings of `rules` in the next version's step with `findings`,
+   * measured from the baseline, in one write. Writes nothing, and answers
+   * false, when the rejected version is no longer rejected, the next no
+   * longer approved, the baseline no longer the approved version before it,
+   * or the skill's directory holds no notice.
    */
   restepNotice(input: {
     workspaceId: string;
-    name: string;
-    version: number;
-    baselineId: string | null;
+    remeasure: NoticeRemeasure;
     rules: readonly string[];
     findings: SkillGateFindingRecord[];
   }): Promise<boolean>;

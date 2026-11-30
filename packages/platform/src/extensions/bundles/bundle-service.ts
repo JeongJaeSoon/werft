@@ -392,22 +392,29 @@ export function createExtensionBundleService(deps: {
       });
       // The version after a rejected one was measured against it: what it
       // changed is measured again from the approved one before. The gate's
-      // own warnings need the repository's files and stay as they were.
+      // own warnings need the repository's files and stay as they were. A
+      // read that fails leaves the notice as it was; the same rejection sent
+      // again measures again.
       const remeasure =
-        result.outcome === "reviewed" ? result.remeasure : undefined;
+        result.outcome === "reviewed" || result.outcome === "unchanged"
+          ? result.remeasure
+          : undefined;
       if (remeasure !== undefined) {
         const [before, after] = await Promise.all([
           remeasure.baseline === null
             ? null
             : service.read(workspaceId, remeasure.baseline.digest),
-          service.read(workspaceId, remeasure.digest),
+          service.read(workspaceId, remeasure.next.digest),
         ]);
-        if (after !== null) {
+        // Either version gone from the object store: no measure to trust,
+        // so the notice stays as it was.
+        if (
+          after !== null &&
+          (remeasure.baseline === null || before !== null)
+        ) {
           await store.restepNotice({
             workspaceId,
-            name: remeasure.name,
-            version: remeasure.version,
-            baselineId: remeasure.baseline?.id ?? null,
+            remeasure,
             rules: [...UPDATE_RULES],
             findings: updateNotices(
               before?.files ?? null,

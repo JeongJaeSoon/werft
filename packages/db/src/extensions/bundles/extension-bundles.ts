@@ -24,6 +24,7 @@ import {
   asc,
   desc,
   eq,
+  inArray,
   isNull,
   lt,
   notInArray,
@@ -123,9 +124,9 @@ async function currentOf(
 async function remeasureAfter(
   tx: Database,
   workspaceId: string,
-  name: string,
-  rejected: number,
+  rejected: { id: string; name: string; version: number },
 ): Promise<{ remeasure?: NoticeRemeasure }> {
+  const name = rejected.name;
   const approved = await tx
     .select({
       id: extensionBundles.id,
@@ -137,16 +138,22 @@ async function remeasureAfter(
       and(ofSkill(workspaceId, name), eq(extensionBundles.review, "approved")),
     )
     .orderBy(asc(extensionBundles.version));
-  const next = approved.find((row) => (row.version as number) > rejected);
+  const next = approved.find(
+    (row) => (row.version as number) > rejected.version,
+  );
   if (!next) return {};
   const baseline = approved
-    .filter((row) => (row.version as number) < rejected)
+    .filter((row) => (row.version as number) < rejected.version)
     .at(-1);
   return {
     remeasure: {
       name,
-      version: next.version as number,
-      digest: next.digest,
+      rejected: { id: rejected.id, version: rejected.version },
+      next: {
+        id: next.id,
+        version: next.version as number,
+        digest: next.digest,
+      },
       baseline: baseline ? { id: baseline.id, digest: baseline.digest } : null,
     },
   };
@@ -1239,9 +1246,10 @@ export function createPostgresExtensionBundleStore(
     },
 
     restepNotice(input) {
+      const { remeasure } = input;
       return db.transaction(async (tx) => {
         // The locks a version's write takes, in its order.
-        const source = await lockSkill(tx, input.workspaceId, input.name);
+        const source = await lockSkill(tx, input.workspaceId, remeasure.name);
         if (!source?.repositorySourceId) return false;
         await tx
           .select({ id: skillRepositories.id })
@@ -1264,40 +1272,72 @@ export function createPostgresExtensionBundleStore(
           .limit(1)
           .for("update");
         if (!directory) return false;
+        // As planned still: a later review or version had its say otherwise,
+        // and a rejected version's step never comes back.
+        const planned = await tx
+          .select()
+          .from(extensionBundles)
+          .where(
+            and(
+              ofSkill(input.workspaceId, remeasure.name),
+              inArray(extensionBundles.id, [
+                remeasure.rejected.id,
+                remeasure.next.id,
+              ]),
+            ),
+          );
+        const nextRow = planned.find((row) => row.id === remeasure.next.id);
+        if (
+          planned.find((row) => row.id === remeasure.rejected.id)?.review !==
+            "rejected" ||
+          nextRow?.review !== "approved"
+        ) {
+          return false;
+        }
         const [before] = await tx
           .select({ id: extensionBundles.id })
           .from(extensionBundles)
           .where(
             and(
-              ofSkill(input.workspaceId, input.name),
+              ofSkill(input.workspaceId, remeasure.name),
               eq(extensionBundles.review, "approved"),
-              lt(extensionBundles.version, input.version),
+              lt(extensionBundles.version, remeasure.next.version),
             ),
           )
           .orderBy(desc(extensionBundles.version))
           .limit(1);
-        if ((before?.id ?? null) !== input.baselineId) return false;
+        if ((before?.id ?? null) !== (remeasure.baseline?.id ?? null)) {
+          return false;
+        }
         const open = noticeOf(directory.notice, directory.acknowledgedAt, null);
         if (open === null) return false;
-        const steps = noticeStepsOf(directory.notice, open);
+        const steps = noticeStepsOf(directory.notice, open).filter(
+          (step) => step.version !== remeasure.rejected.version,
+        );
+        const version = remeasure.next.version;
         const findings = [
           ...(
-            steps.find((step) => step.version === input.version)?.findings ?? []
+            steps.find((step) => step.version === version)?.findings ?? []
           ).filter((finding) => !input.rules.includes(finding.rule)),
           ...input.findings,
         ];
         const next = [
-          ...steps.filter((step) => step.version !== input.version),
-          ...(findings.length > 0
-            ? [{ version: input.version, findings }]
-            : []),
+          ...steps.filter((step) => step.version !== version),
+          ...(findings.length > 0 ? [{ version, findings }] : []),
         ].sort((a, b) => a.version - b.version);
         await tx
           .update(skillRepositorySkills)
           .set({
             notice:
               open.acknowledgedAt === null
-                ? noticeEndingAt(open.from, next, open.to, open.at)
+                ? noticeEndingAt(
+                    open.from,
+                    next,
+                    open.to?.versionId === remeasure.rejected.id
+                      ? noticePoint(nextRow)
+                      : open.to,
+                    open.at,
+                  )
                 : // What was acknowledged stays as it was.
                   {
                     ...(directory.notice as Record<string, unknown>),
@@ -1377,7 +1417,19 @@ export function createPostgresExtensionBundleStore(
         const { actor, row } = locked;
         if (row.archivedAt !== null) return { outcome: "archived" };
         if (row.review === input.review) {
-          return { outcome: "unchanged", bundle: bundleOf(row) };
+          return {
+            outcome: "unchanged",
+            bundle: bundleOf(row),
+            ...(input.review === "rejected" &&
+            row.version !== null &&
+            locked.directory
+              ? await remeasureAfter(tx, input.workspaceId, {
+                  id: row.id,
+                  name: row.name,
+                  version: row.version,
+                })
+              : {}),
+          };
         }
         // Only the gate approves a registered repository's version: a person
         // could otherwise approve one it never passed (left waiting by a host
@@ -1406,6 +1458,7 @@ export function createPostgresExtensionBundleStore(
         // rejecting the current one falls back a step.
         // Undefined: no current version after this; null: unchanged.
         let after: Row | undefined | null = null;
+        let plan: { remeasure?: NoticeRemeasure } = {};
         if (row.version !== null) {
           if (
             input.review === "approved" &&
@@ -1429,6 +1482,16 @@ export function createPostgresExtensionBundleStore(
               after?.id ?? null,
             );
           }
+          // The version above a rejected one is measured again, its step
+          // dropped in the same write (restepNotice).
+          plan =
+            input.review === "rejected" && locked.directory
+              ? await remeasureAfter(tx, input.workspaceId, {
+                  id: row.id,
+                  name: row.name,
+                  version: row.version,
+                })
+              : {};
           // A rejection takes the current version back, and what that
           // version brought out of the notice's steps for good.
           const open = locked.directory
@@ -1442,7 +1505,8 @@ export function createPostgresExtensionBundleStore(
           if (
             locked.directory &&
             open !== null &&
-            input.review === "rejected"
+            input.review === "rejected" &&
+            plan.remeasure === undefined
           ) {
             const steps = noticeStepsOf(locked.directory.notice, open).filter(
               (step) => step.version !== row.version,
@@ -1508,11 +1572,7 @@ export function createPostgresExtensionBundleStore(
           bundle: bundleOf(await reread(tx, row.id)),
           receiptId: input.receiptId,
           selfReview,
-          ...(input.review === "rejected" &&
-          row.version !== null &&
-          locked.directory
-            ? await remeasureAfter(tx, input.workspaceId, row.name, row.version)
-            : {}),
+          ...plan,
         };
       });
     },
@@ -1559,6 +1619,20 @@ export function createPostgresExtensionBundleStore(
           userId = actor.userId;
         }
         if (!UUID.test(input.bundleId)) return { outcome: "bundle_not_found" };
+        // The name's lock first, as a version's write and a skill's move to
+        // another directory take it: a move never misses an attachment
+        // checked against the directory it left.
+        const [named] = await tx
+          .select({ name: extensionBundles.name })
+          .from(extensionBundles)
+          .where(
+            and(
+              eq(extensionBundles.workspaceId, input.workspaceId),
+              eq(extensionBundles.id, input.bundleId.toLowerCase()),
+            ),
+          )
+          .limit(1);
+        if (named) await lockSkillName(tx, input.workspaceId, named.name);
         // FOR SHARE: an archive of this version waits for the attach.
         const [bundle] = await tx
           .select()
