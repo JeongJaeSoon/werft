@@ -1006,19 +1006,25 @@ function namesOf(
   return undefined;
 }
 
-/** The keys an object of this file names, by its spreads too. */
-function keysOf(
+/** The functions every member of an object of this file holds, by its
+ * spreads too, whatever its name. */
+function membersOf(
   scope: Scope,
   object: ts.ObjectLiteralExpression,
   depth: number,
-): string[] {
+): Callable[] {
   if (depth > 8) return [];
-  return object.properties.flatMap((property) => {
+  return object.properties.flatMap((property): Callable[] => {
     if (ts.isSpreadAssignment(property))
       return literalsOf(scope, property.expression, depth + 1).flatMap(
-        (spread) => (spread ? keysOf(scope, spread, depth + 1) : []),
+        (spread) => (spread ? membersOf(scope, spread, depth + 1) : []),
       );
-    return (property.name && namesOf(scope, property.name)) ?? [];
+    if (ts.isMethodDeclaration(property)) return [property];
+    if (ts.isPropertyAssignment(property))
+      return functionsAt(scope, property.initializer, depth + 1);
+    if (ts.isShorthandPropertyAssignment(property))
+      return functionsAt(scope, property.name, depth + 1);
+    return [];
   });
 }
 
@@ -1061,16 +1067,16 @@ function functionsAt(
     ];
   if (ts.isPropertyAccessExpression(inner))
     return memberFunctions(scope, inner.expression, inner.name.text, depth);
-  // A member chosen by a key: each string the key can be, or else each
-  // member the objects name.
+  // A member chosen by a key: each string the key can be, or else any
+  // member the objects hold.
   if (ts.isElementAccessExpression(inner)) {
-    const keys =
-      keysAt(scope, inner.argumentExpression) ??
-      literalsOf(scope, inner.expression, depth).flatMap((object) =>
-        object ? keysOf(scope, object, depth) : [],
+    const keys = keysAt(scope, inner.argumentExpression);
+    if (keys)
+      return [...new Set(keys)].flatMap((key) =>
+        memberFunctions(scope, inner.expression, key, depth),
       );
-    return [...new Set(keys)].flatMap((key) =>
-      memberFunctions(scope, inner.expression, key, depth),
+    return literalsOf(scope, inner.expression, depth).flatMap((object) =>
+      object ? membersOf(scope, object, depth) : [],
     );
   }
   if (!ts.isIdentifier(inner)) return [];
@@ -1120,7 +1126,8 @@ const resolvingParameters = new Set<ts.ParameterDeclaration>();
 
 /** The call index of a file while it is built: none in the first pass, in
  * which a parameter is only its default; then each pass reads parameters
- * through the one before, until a pass files no new call. */
+ * through the one before, until a pass files the same calls under the same
+ * functions (or 8 passes). */
 const partialCalls = new WeakMap<
   ts.SourceFile,
   Map<ts.Node, ts.CallExpression[]> | null
@@ -1144,8 +1151,17 @@ function callIndex(
     visit(scope.source);
     return found;
   };
-  const size = (index: Map<ts.Node, ts.CallExpression[]>) =>
-    [...index.values()].reduce((sum, calls) => sum + calls.length, 0);
+  // A later pass can file a call under other functions, not only more.
+  const same = (
+    one: Map<ts.Node, ts.CallExpression[]>,
+    other: Map<ts.Node, ts.CallExpression[]>,
+  ) =>
+    one.size === other.size &&
+    [...one].every(
+      ([fn, calls]) =>
+        other.get(fn)?.length === calls.length &&
+        calls.every((call) => other.get(fn)?.includes(call)),
+    );
   // A parameter being read where the index was first asked for is read
   // afresh in it, or a call through it would be left out.
   const held = [...resolvingParameters];
@@ -1156,7 +1172,7 @@ function callIndex(
     for (let pass = 0; pass < 8; pass++) {
       partialCalls.set(scope.source, calls);
       const next = gather();
-      if (size(next) === size(calls)) break;
+      if (same(next, calls)) break;
       calls = next;
     }
     callsTo.set(scope.source, calls);

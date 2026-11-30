@@ -1847,6 +1847,31 @@ describe("module map", () => {
         "  return mode;",
         "}",
       ].join("\n"),
+      // A key and a member name both known only at run time.
+      "packages/db/src/limits/select-member-any-both.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const readBase = (h: typeof ofSession, _: typeof ofAgent) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const readers = { [String(name)]: readBase };",
+        "await readers[String(mode)](ofSession, ofAgent);",
+      ].join("\n"),
+      // An override a later pass of the call index finds, in place of the
+      // members an earlier one filed the call under.
+      "packages/db/src/limits/select-member-override-late.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const readBase = (h: typeof ofSession, _: typeof ofAgent) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const readDetailed = (_: typeof ofSession, h: typeof ofAgent) =>",
+        "  db.select({ v: h.id }).from(other);",
+        "const readOther = (h: typeof ofSession, _: typeof ofAgent) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const makeOverride = () => ({ read: readDetailed });",
+        "const build = (make: typeof makeOverride) => {",
+        "  const reader = { read: detailed ? readBase : readOther, ...make() };",
+        "  return reader.read(ofSession, ofAgent);",
+        "};",
+        "await build(makeOverride);",
+      ].join("\n"),
       "packages/db/src/limits/select-member-extras.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const readBase = (h: typeof ofSession) =>",
@@ -2199,6 +2224,7 @@ describe("module map", () => {
         "packages/db/src/limits/select-helper.ts -> sessions",
         "packages/db/src/limits/select-inner.ts -> sessions",
         "packages/db/src/limits/select-key-renamed.ts -> sessions",
+        "packages/db/src/limits/select-member-any-both.ts -> sessions",
         "packages/db/src/limits/select-member-any-key-spread.ts -> agents",
         "packages/db/src/limits/select-member-any-key-spread.ts -> sessions",
         "packages/db/src/limits/select-member-any-key.ts -> agents",
@@ -2229,6 +2255,7 @@ describe("module map", () => {
         "packages/db/src/limits/select-member-literal-key.ts -> sessions",
         "packages/db/src/limits/select-member-nested.ts -> agents",
         "packages/db/src/limits/select-member-nested.ts -> sessions",
+        "packages/db/src/limits/select-member-override-late.ts -> agents",
         "packages/db/src/limits/select-member-partial.ts -> agents",
         "packages/db/src/limits/select-member-partial.ts -> sessions",
         "packages/db/src/limits/select-member-picked.ts -> sessions",
