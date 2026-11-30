@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { environmentManager, onlineManager } from "@tanstack/react-query";
 import type {
   Skill,
@@ -1674,12 +1674,12 @@ const STEP_MS = POLL_MS / 12;
 const FAKE_CLOCK_LIMIT_MS = 10_000;
 
 /**
- * How long a fake-clock session may run in real time: the timeout CI runs
- * tests under. With the fake clock on, no timer fires in real time, the
+ * How long a test may keep the fake clock on in real time: the timeout CI
+ * runs tests under. With the fake clock on, no timer fires in real time, the
  * test's timeout included, so a wait that never ends there would never be
- * failed. A process ending is not a timer: a `sleep` the session starts
- * wakes the loop on time, and the session gives the real clock back so the
- * test's timeout fires.
+ * failed. A process ending is not a timer: a `sleep` each test starts wakes
+ * the loop on time, and the real clock is given back so the test's timeout
+ * fires.
  */
 const FAKE_CLOCK_REAL_LIMIT_MS = 15_000;
 
@@ -1701,11 +1701,7 @@ const clockMoves = Object.fromEntries(
  * clock under the next test. The hook takes the clock back, and the body
  * stops at its next step.
  */
-type Session = {
-  stale: boolean;
-  readonly server: boolean;
-  readonly watchdog: ReturnType<typeof Bun.spawn>;
-};
+type Session = { stale: boolean; readonly server: boolean };
 let polled: Session | null = null;
 const parked = new Promise<never>(() => {});
 
@@ -1713,12 +1709,48 @@ const parked = new Promise<never>(() => {});
 function giveBack(run: Session | null) {
   jest.useRealTimers();
   Object.assign(jest, clockMoves);
-  if (run === null) return;
-  run.watchdog.kill();
-  environmentManager.setIsServer(() => run.server);
+  if (run !== null) environmentManager.setIsServer(() => run.server);
 }
 
+/** This test's real-time limit on the fake clock. */
+let watch: {
+  readonly sleep: ReturnType<typeof Bun.spawn>;
+  done: boolean;
+} | null = null;
+
+function unwatch() {
+  if (watch === null) return;
+  watch.done = true;
+  watch.sleep.kill();
+  watch = null;
+}
+
+/** Gives the real clock back `limitMs` from now, whatever the test waits on. */
+function watchClock(limitMs = FAKE_CLOCK_REAL_LIMIT_MS) {
+  unwatch();
+  const sleep = Bun.spawn(["sleep", String(limitMs / 1000)], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  sleep.unref();
+  const own = { sleep, done: false };
+  watch = own;
+  void sleep.exited.then(() => {
+    if (own.done) return;
+    own.done = true;
+    const run = polled;
+    polled = null;
+    if (run !== null) run.stale = true;
+    giveBack(run);
+    // Not left to what failed to give it back.
+    jest.useRealTimers();
+  });
+}
+
+beforeEach(() => watchClock());
+
 afterEach(() => {
+  unwatch();
   const run = polled;
   polled = null;
   if (run !== null) run.stale = true;
@@ -1757,26 +1789,9 @@ async function polling(
       steps?: number,
     ) => Promise<void>,
   ) => Promise<void>,
-  realLimitMs = FAKE_CLOCK_REAL_LIMIT_MS,
 ) {
-  const watchdog = Bun.spawn(["sleep", String(realLimitMs / 1000)], {
-    stdout: "ignore",
-    stderr: "ignore",
-  });
-  watchdog.unref();
-  const own: Session = {
-    stale: false,
-    server: environmentManager.isServer(),
-    watchdog,
-  };
+  const own: Session = { stale: false, server: environmentManager.isServer() };
   polled = own;
-  // Ended or given back already, the session is not this one any more.
-  void watchdog.exited.then(() => {
-    if (polled !== own) return;
-    polled = null;
-    own.stale = true;
-    giveBack(own);
-  });
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
   for (const name of CLOCK_MOVES)
@@ -1822,6 +1837,10 @@ describe("가짜 시계 세션", () => {
     CLOCK_MOVES.every((name) => jest[name] === clockMoves[name]);
   let server = false;
 
+  test("시험마다 실제 시간 상한이 걸려 있다", () => {
+    expect(watch?.done).toBe(false);
+  });
+
   test("끝난 세션은 실제 시계와 Query의 판정을 돌려준다", async () => {
     server = environmentManager.isServer();
     await polling(async (settle) => {
@@ -1863,7 +1882,8 @@ describe("가짜 시계 세션", () => {
 
   test("실제 시간으로 상한을 넘긴 세션은 가짜 시계를 돌려주어, 시험의 timeout이 울릴 수 있다", async () => {
     server = environmentManager.isServer();
-    void polling(() => parked, 100);
+    watchClock(100);
+    void polling(() => parked);
     expect(jest.isFakeTimers()).toBe(true);
     // No timer runs in real time now; a process ending does.
     await Bun.spawn(["sleep", "0.5"]).exited;
