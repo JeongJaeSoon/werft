@@ -666,14 +666,20 @@ function handleAt(
   }
   // A call of a function of this file: the handles it returns, each
   // function's a const or a condition may name.
-  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+  const called = ts.isCallExpression(node)
+    ? functionsAt(scope, node.expression)
+    : [];
+  if (
+    ts.isCallExpression(node) &&
+    (called.length > 0 || ts.isIdentifier(node.expression))
+  ) {
     const returned: ts.Expression[] = [];
     const find = (child: ts.Node) => {
       if (ts.isReturnStatement(child) && child.expression)
         returned.push(child.expression);
       else if (!ts.isFunctionLike(child)) ts.forEachChild(child, find);
     };
-    for (const callee of functionsAt(scope, node.expression)) {
+    for (const callee of called) {
       if (!callee.body) continue;
       if (ts.isBlock(callee.body)) find(callee.body);
       else returned.push(callee.body);
@@ -955,13 +961,13 @@ function handedTo(
     const gather = (node: ts.Node) => {
       if (ts.isCallExpression(node)) {
         const callee = unwrap(node.expression);
+        // A call of anything else (a condition, say) is filed under "".
         const called = ts.isIdentifier(callee)
           ? callee.text
           : ts.isPropertyAccessExpression(callee)
             ? callee.name.text
-            : undefined;
-        if (called !== undefined)
-          found.set(called, [...(found.get(called) ?? []), node]);
+            : "";
+        found.set(called, [...(found.get(called) ?? []), node]);
       }
       ts.forEachChild(node, gather);
     };
@@ -993,6 +999,7 @@ function handedTo(
     ? [name.text]
     : [
         name.text,
+        "",
         ...choices.flatMap((choice) =>
           ts.isIdentifier(choice.name) &&
           choice.initializer &&
@@ -1009,8 +1016,7 @@ function handedTo(
       ? ts.isPropertyAccessExpression(callee) &&
         ts.isIdentifier(callee.expression) &&
         bindingOf(callee.expression) === holder
-      : ts.isIdentifier(callee) &&
-        functionsAt(scope, callee).some((each) => each === fn);
+      : functionsAt(scope, callee).some((each) => each === fn);
     if (!reaches) return [];
     const argument = call.arguments[index];
     return argument ? [argument] : [];

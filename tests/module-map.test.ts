@@ -1527,6 +1527,22 @@ describe("module map", () => {
         "const selectedFields = fields;",
         "await db.select(selectedFields()).from(other);",
       ].join("\n"),
+      // A condition called where it stands: each function's handles, and
+      // each is handed what the call hands.
+      "packages/db/src/limits/select-chosen-called.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const fullFields = () => ({ session: ofSession });",
+        "const basicFields = () => ({ agent: ofAgent });",
+        "await db.select((detailed ? fullFields : basicFields)()).from(other);",
+      ].join("\n"),
+      "packages/db/src/limits/select-chosen-handed.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const readFull = (h: typeof ofSession, _: typeof ofAgent) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const readBasic = (_: typeof ofSession, h: typeof ofAgent) =>",
+        "  db.select({ v: h.id }).from(other);",
+        "await (detailed ? readFull : readBasic)(ofSession, ofAgent);",
+      ].join("\n"),
       "packages/db/src/limits/select-returned.ts": [
         'import { ofAgent, ofSession } from "../sessions/index.ts";',
         "function fields(all: boolean) {",
@@ -1847,6 +1863,10 @@ describe("module map", () => {
         "packages/db/src/limits/renamed-list-use.ts -> sessions",
         "packages/db/src/limits/renamed-use.ts -> sessions",
         "packages/db/src/limits/select-aliased.ts -> sessions",
+        "packages/db/src/limits/select-chosen-called.ts -> agents",
+        "packages/db/src/limits/select-chosen-called.ts -> sessions",
+        "packages/db/src/limits/select-chosen-handed.ts -> agents",
+        "packages/db/src/limits/select-chosen-handed.ts -> sessions",
         "packages/db/src/limits/select-chosen.ts -> agents",
         "packages/db/src/limits/select-chosen.ts -> sessions",
         "packages/db/src/limits/select-default.ts -> sessions",
