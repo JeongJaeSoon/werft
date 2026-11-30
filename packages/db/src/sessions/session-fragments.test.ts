@@ -135,10 +135,14 @@ describe("session fragments", () => {
       (chunk): chunk is StringChunk => chunk instanceof StringChunk,
     );
     expect(strings.length).toBeGreaterThan(0);
-    for (const chunk of strings)
+    for (const chunk of strings) {
       expect(() => (chunk.value as string[]).push(" FOR UPDATE")).toThrow(
         TypeError,
       );
+      expect(() => {
+        (chunk as { value: string[] }).value = [" FOR UPDATE"];
+      }).toThrow(TypeError);
+    }
     // The caller's own SQL and lists still grow, but the fragment is a copy.
     nested.append(sql` FOR UPDATE`);
     parts.push(sql` FOR SHARE`);
