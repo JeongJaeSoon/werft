@@ -1357,8 +1357,9 @@ function fragmentFileProblems(scope: Scope): string[] {
         (value !== null &&
           ts.isParameter(value) &&
           (sqlType(scope, value.type, value) ||
-            // A sessions command's callback is handed SQL to read.
-            (value.type === undefined && givenToKiel(scope, value.parent)))),
+            // A sessions command's callback is handed SQL to read, of
+            // whatever kind it is written.
+            givenToKiel(scope, value.parent))),
     );
   const visit = (node: ts.Node) => {
     if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {

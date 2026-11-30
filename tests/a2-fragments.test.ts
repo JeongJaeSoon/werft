@@ -257,7 +257,7 @@ describe("A2 fragments", () => {
     expect(
       fragmentProblems({
         "packages/db/src/surface/handed.ts": fileOf(
-          'import { sessionOfRequestInput } from "../sessions/index.ts";',
+          'import { sessionOfRequestInput, type Expression } from "../sessions/index.ts";',
           "const extra = sql` AND EXISTS (SELECT 1 FROM t FOR UPDATE)`;",
           "export const handed = (db: Database) =>",
           '  sessionOfRequestInput(db, "c", {',
@@ -267,10 +267,19 @@ describe("A2 fragments", () => {
           "    },",
           "    matches: condition(sql`true`),",
           "  });",
+          "export const typed = (db: Database) =>",
+          '  sessionOfRequestInput(db, "c", {',
+          "    join: (id: Expression) => {",
+          "      id.append(extra);",
+          "      return joinOn(sql`JOIN t ON t.id = ${id}`);",
+          "    },",
+          "    matches: condition(sql`true`),",
+          "  });",
         ),
       }),
     ).toEqual([
       "packages/db/src/surface/handed.ts:10: SQL is written whole, not appended to",
+      "packages/db/src/surface/handed.ts:18: SQL is written whole, not appended to",
     ]);
   });
 
