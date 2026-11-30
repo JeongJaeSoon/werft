@@ -58,6 +58,7 @@ import {
 import {
   mergeFindings,
   noticeEndingAt,
+  noticeJson,
   noticeOf,
   noticePoint,
   noticeStepsOf,
@@ -1310,14 +1311,20 @@ export function createPostgresExtensionBundleStore(
               updatedAt: DB_NOW,
             })
             .where(eq(skillRepositorySkills.id, directory.id));
-        // The open notice over the range it has, with `steps`; an
-        // acknowledged one stays as it was but for them.
-        const restepped = (steps: typeof held) =>
+        // The open notice with `steps`, ending at `to`; an acknowledged one
+        // stays as it was but for them, and an end moved off a rejected
+        // version: what it told is still what was acknowledged.
+        const restepped = (
+          steps: typeof held,
+          to: ReturnType<typeof noticePoint> | null,
+        ) =>
           open === null
             ? null
             : open.acknowledgedAt === null
-              ? noticeEndingAt(open.from, steps, open.to, open.at)
-              : { ...(directory.notice as Record<string, unknown>), steps };
+              ? noticeEndingAt(open.from, steps, to, open.at)
+              : to === null || to.versionId === open.to.versionId
+                ? { ...(directory.notice as Record<string, unknown>), steps }
+                : noticeJson({ at: open.at, from: open.from, to, steps });
         const planned = await tx
           .select()
           .from(extensionBundles)
@@ -1354,22 +1361,40 @@ export function createPostgresExtensionBundleStore(
             ),
           )
           .limit(1);
+        // An end on a rejected version, or past the current one, moves to the
+        // current version; with none, the notice has no end.
+        const endFor = (to: ReturnType<typeof noticePoint> | null) =>
+          to !== null &&
+          current !== undefined &&
+          !rejected.has(to.version) &&
+          to.version <= (current.version ?? 0)
+            ? to
+            : current
+              ? noticePoint(current)
+              : null;
         // As planned still: a later review, version or archive had its say
-        // otherwise, or the current version went back below the one measured.
+        // otherwise. A current version gone back below the one measured does
+        // not void it: the end stays there, and the measured step waits past
+        // it for the content coming forward again.
         if (
           planned.find((row) => row.id === remeasure.rejected.id)?.review !==
             "rejected" ||
           nextRow?.review !== "approved" ||
           nextRow.archivedAt !== null ||
           (before?.id ?? null) !== (remeasure.baseline?.id ?? null) ||
-          current === undefined ||
-          (current.version ?? 0) < remeasure.next.version
+          current === undefined
         ) {
-          if (kept.length !== held.length) await write(restepped(kept));
+          const to = open === null ? null : endFor(open.to);
+          if (
+            open !== null &&
+            (kept.length !== held.length || to?.versionId !== open.to.versionId)
+          ) {
+            await write(restepped(kept, to));
+          }
           return false;
         }
         // A notice this measure opens or opens again ends at the current
-        // version, which may be past the one measured.
+        // version.
         const end = noticePoint(current);
         const version = remeasure.next.version;
         if (open === null) {
@@ -1403,14 +1428,7 @@ export function createPostgresExtensionBundleStore(
             ? noticePoint(before)
             : open.from;
         if (open.acknowledgedAt === null) {
-          await write(
-            noticeEndingAt(
-              from,
-              next,
-              open.to?.versionId === remeasure.rejected.id ? end : open.to,
-              open.at,
-            ),
-          );
+          await write(noticeEndingAt(from, next, endFor(open.to), open.at));
           return true;
         }
         // A rule the acknowledged notice did not tell opens it again: what
@@ -1421,7 +1439,7 @@ export function createPostgresExtensionBundleStore(
         if (shown?.findings.some((finding) => !told.has(finding.rule))) {
           await write(reopened, true);
         } else {
-          await write(restepped(next));
+          await write(restepped(next, endFor(open.to)));
         }
         return true;
       });

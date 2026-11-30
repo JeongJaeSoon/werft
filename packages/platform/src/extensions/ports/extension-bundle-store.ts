@@ -305,12 +305,16 @@ export interface ExtensionBundleStore {
     managerRoles: readonly WorkspaceRole[];
   }): Promise<ReviewExtensionBundleResult>;
   /**
-   * Drops the rejected version's step from the skill's notice and replaces
+   * Drops every rejected version's step from the skill's notice and replaces
    * the findings of `rules` in the next version's step with `findings`,
-   * measured from the baseline, in one write. Writes nothing, and answers
-   * false, when the rejected version is no longer rejected, the next no
-   * longer approved, the baseline no longer the approved version before it,
-   * or the skill's directory holds no notice.
+   * measured from the baseline, in one write; with no notice, one with
+   * findings opens one from the baseline. The notice ends at the current
+   * version when its end was rejected or is past it, and one acknowledged
+   * opens again only for a rule it did not tell. Answers false, the
+   * measure not written, when the rejected version is no longer rejected,
+   * the next is no longer approved or is archived, the baseline is no longer
+   * the approved version before it, or nothing is to be written; the
+   * rejected versions' steps and the end still move then.
    */
   restepNotice(input: {
     workspaceId: string;
