@@ -9,33 +9,53 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { sessions } from "../schema.ts";
+import { agentReleases, sessions } from "../schema.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import {
   lockSessionWhere,
+  openSessionOfConversation,
+  releaseParent,
   sessionMatches,
   syncTaskClosing,
 } from "./session-parent-commands.ts";
+import { renameTurnSources } from "./turn-source-commands.ts";
 
 describe("session parent commands", () => {
   let client: PGlite;
   let db: Database;
   const ws = randomUUID();
   let release: string;
+  let conversationId: string;
 
   beforeAll(async () => {
     client = await migratedPGlite();
     db = drizzle(client, { schema }) as unknown as Database;
     release = await makeFixtureRelease(db, { workspaceId: ws });
+    const [row] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, release));
+    if (row === undefined) throw new Error("no fixture release");
+    const conversation = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "channel",
+      workspaceId: ws,
+      agentId: row.agentId,
+      teamId: "T0CMD",
+      channelId: "C0CMD",
+    });
+    conversationId = conversation.id;
   });
 
   afterAll(async () => {
     await client.close();
   });
 
-  async function session(): Promise<SessionId> {
+  async function session(parent?: string): Promise<SessionId> {
     const id = parseSessionId(randomUUID());
     await db.insert(sessions).values({
       id,
@@ -44,15 +64,27 @@ describe("session parent commands", () => {
       repoUrl: "https://example.invalid/repo.git",
       branch: "main",
       agentReleaseId: release,
+      ...(parent === undefined ? {} : { parentConversationId: parent }),
       ...sessionPinColumns(),
     });
     return id;
   }
 
-  test("a session id is a UUID", () => {
+  const parentOf = async (id: SessionId) =>
+    (
+      await db
+        .select({ parent: sessions.parentConversationId })
+        .from(sessions)
+        .where(eq(sessions.id, id))
+    )[0]?.parent;
+
+  test("a session id is any id a uuid column holds, and nothing else", () => {
     expect(() => parseSessionId("not-a-session")).toThrow();
     const id = randomUUID();
     expect(parseSessionId(id)).toBe(id as SessionId);
+    // Not an RFC 9562 variant, which PostgreSQL stores all the same.
+    const ncs = "12345678-1234-1234-1234-123456789abc";
+    expect(parseSessionId(ncs)).toBe(ncs as SessionId);
   });
 
   test("a read or a lock without the caller's condition finds no session", async () => {
@@ -64,6 +96,39 @@ describe("session parent commands", () => {
     expect(await lockSessionWhere(db, id, sql`true`)).toEqual({
       agentReleaseId: release,
     });
+    const linked = await session(conversationId);
+    const of = { sessionId: linked, workspaceId: ws, conversationId };
+    expect(await openSessionOfConversation(db, of, missing, true)).toEqual([]);
+    expect(
+      await openSessionOfConversation<{ id: string }>(
+        db,
+        of,
+        { columns: sql`s.id`, join: sql``, order: sql`` },
+        true,
+      ),
+    ).toEqual([{ id: linked }]);
+    let renamed = 0;
+    await renameTurnSources(db, linked, missing, () => {
+      renamed += 1;
+    });
+    await renameTurnSources(
+      db,
+      linked,
+      () => missing,
+      () => {
+        renamed += 1;
+      },
+    );
+    expect(renamed).toBe(0);
+  });
+
+  test("a parent release without the caller's condition keeps the parent", async () => {
+    const id = await session(conversationId);
+    const of = { sessionId: id, conversationId };
+    await releaseParent(db, of, undefined as never);
+    expect(await parentOf(id)).toBe(conversationId);
+    await releaseParent(db, of, sql`true`);
+    expect(await parentOf(id)).toBeNull();
   });
 
   test("a closing sync without the caller's conditions changes no session", async () => {
@@ -75,6 +140,7 @@ describe("session parent commands", () => {
     const closing = sql`${JSON.stringify(TASK_CLOSING_DEFAULT)}::jsonb`;
     const missing = undefined as never;
     const options = { dryRun: false, limit: 10 };
+    const handed = await session(conversationId);
     expect(
       await syncTaskClosing(db, options, {
         handed: missing,
@@ -89,5 +155,12 @@ describe("session parent commands", () => {
         closing,
       }),
     ).toEqual({ filled: 0, cleared: 1 });
+    expect(
+      await syncTaskClosing(db, options, {
+        handed: sql`s.id = ${handed}::uuid`,
+        unlinked: missing,
+        closing,
+      }),
+    ).toEqual({ filled: 1, cleared: 0 });
   });
 });

@@ -73,11 +73,14 @@ export async function renameTurnSources(
   holds: (column: SQL) => SQL,
   rename: (stored: unknown) => unknown,
 ): Promise<void> {
+  // Without the caller's condition no turn is read, held or written.
+  const held = holds?.(sql.raw("turns.sources"));
+  if (held === undefined) return;
   const rows = rowsOf<{ id: string; sources: unknown }>(
     await tx.execute(sql`
         SELECT id::text, sources FROM turns
         WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL
-          AND ${holds(sql.raw("turns.sources"))}
+          AND ${held}
         FOR UPDATE`),
   );
   for (const row of rows) {

@@ -1,8 +1,11 @@
 import { z } from "zod";
 
 export const sessionIdSchema = z.uuid();
-/** A sessions row's id, checked once where it enters a command of its owner. */
-export const brandedSessionIdSchema = z.uuid().brand<"SessionId">();
+/**
+ * A sessions row's id, checked once where it enters a command of its owner.
+ * Any id a PostgreSQL uuid column holds passes, whatever its variant bits.
+ */
+export const brandedSessionIdSchema = z.guid().brand<"SessionId">();
 export type SessionId = z.infer<typeof brandedSessionIdSchema>;
 export const parseSessionId = (value: string): SessionId =>
   brandedSessionIdSchema.parse(value);

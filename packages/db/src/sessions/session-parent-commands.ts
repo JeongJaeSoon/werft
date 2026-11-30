@@ -52,7 +52,7 @@ export const standaloneSession = (
   AND NOT ${session}.preview
   AND ${notEnded(session)}`;
 
-/** The columns of a linked session's parent a caller reads beside its link. */
+/** The sessions columns a caller reads of a linked session beside its link. */
 export const parentOfSession = {
   table: sql`${sessions}`,
   id: sql<string>`${sessions.id}`,
@@ -114,6 +114,8 @@ export async function openSessionOfConversation<Row>(
   linked: { columns: SQL; join: SQL; order: SQL },
   hold = false,
 ): Promise<Row[]> {
+  // Without the caller's join no row of it is read, nor held.
+  if (linked?.join === undefined) return [];
   return rowsOf<Row>(
     await executor.execute(sql`
       SELECT ${linked.columns} FROM sessions s
@@ -150,8 +152,8 @@ export async function lockSessionWhere(
   tx: Database,
   sessionId: SessionId,
   guard: SQL,
-): Promise<{ agentReleaseId: string } | undefined> {
-  const [session] = rowsOf<{ agent_release_id: string }>(
+): Promise<{ agentReleaseId: string | null } | undefined> {
+  const [session] = rowsOf<{ agent_release_id: string | null }>(
     await tx.execute(sql`
               SELECT s.agent_release_id FROM sessions s
               WHERE s.id = ${sessionId}::uuid
