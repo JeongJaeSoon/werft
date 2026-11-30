@@ -52,8 +52,11 @@ const NO_LIMIT: GitHubRateLimit = {
 
 type PullState = "open" | "closed" | "merged";
 
+// Relative to now: the refresher stops reading a pull request closed over
+// 30 days ago.
+const CLOSED_AT = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+
 function answer(number: number, state: PullState) {
-  const at = "2026-10-31T00:00:00.000Z";
   const pullRequest: ForgePullRequestDetail = {
     number,
     url: `https://github.com/acme/app/pull/${number}`,
@@ -63,8 +66,8 @@ function answer(number: number, state: PullState) {
     base: "main",
     title: `${"t".repeat(200)}-${number}`,
     body: "",
-    mergedAt: state === "merged" ? at : null,
-    closedAt: state === "open" ? null : at,
+    mergedAt: state === "merged" ? CLOSED_AT : null,
+    closedAt: state === "open" ? null : CLOSED_AT,
     mergeCommitSha: state === "merged" ? "d".repeat(40) : null,
     additions: 2,
     deletions: 1,
@@ -915,7 +918,7 @@ integration("postgres session outcomes and the outcome refresher", () => {
     const [merged, closed] = await pass();
     expect(merged).toMatchObject({
       state: "merged",
-      mergedAt: new Date("2026-10-31T00:00:00.000Z"),
+      mergedAt: new Date(CLOSED_AT),
       metadata: expect.objectContaining({
         title: "t".repeat(200),
         adopted: false,
