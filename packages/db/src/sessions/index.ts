@@ -23,6 +23,7 @@ export {
   moveChannelSessionScope,
   narrowLinkedSession,
 } from "./private-channel-scope.ts";
+export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
@@ -75,6 +76,36 @@ export {
 export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
+export {
+  afterTurnEvents,
+  afterTurnResultOf,
+  afterTurnResultSays,
+  afterTurnResults,
+  answersSaid,
+  budgetRefusalOfTurn,
+  capacityWaitMark,
+  closedReasonMark,
+  firstAnswerableTurn,
+  firstAnswerableTurnRow,
+  firstTurnActor,
+  firstTurnFrom,
+  firstTurnStartedAt,
+  lastTurnSequence,
+  laterTurnEnded,
+  laterTurnLeft,
+  previousAfterTurnResult,
+  releaseOfSession,
+  requestsAskedIn,
+  sessionAwaitsRecovery,
+  sessionClosed,
+  sessionIsTask,
+  sessionLimitOfTurn,
+  sessionOpen,
+  sessionPaused,
+  type TurnAlias,
+  turnCompleted,
+  unfinishedTurnMark,
+} from "./turn-projections.ts";
 export {
   inputTurnOfSession,
   latestTurnSources,
