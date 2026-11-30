@@ -1436,11 +1436,11 @@ describe("module map", () => {
         'import { ofSession } from "../sessions/index.ts";',
         "function read(withParent: boolean) { const parent = withParent ? ofSession : undefined; if (parent) return db.select({ id: parent.id }).from(other); }",
       ].join("\n"),
-      // Two handles a branch chooses between: M5 cannot say which.
+      // Two handles of different tables a branch chooses between: M5 cannot say which.
       "packages/db/src/limits/branch-two.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         'import { agents } from "../schema.ts";',
-        "function read(fromSession: boolean) { const row = fromSession ? ofSession : agents; return db.select({ id: row.id }).from(other); }",
+        "function read(fromSession: boolean) { const row = fromSession ? { id: agents.id } : ofSession; return db.select({ id: row.id }).from(other); }",
       ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
@@ -1517,8 +1517,8 @@ describe("module map", () => {
         "packages/db/src/limits/text-write.ts -> sessions",
       ],
       reads: [
+        `packages/db/src/limits/branch-two.ts -> ${unknownTable}`,
         "packages/db/src/limits/branch-two.ts -> agents",
-        "packages/db/src/limits/branch-two.ts -> sessions",
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/deep-use.ts -> sessions",
         "packages/db/src/limits/fields-shadowed-use.ts -> sessions",
