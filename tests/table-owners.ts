@@ -734,16 +734,8 @@ function handleAt(
     root = unwrap(root.expression);
   }
   if (!ts.isIdentifier(root)) return undefined;
-  const rootBinding = bindingOf(root);
   return (
-    heldPath(
-      scope,
-      rootBinding && ts.isParameter(rootBinding.parent)
-        ? root
-        : constAt(scope, root),
-      keys,
-      depth,
-    ) ??
+    heldPath(scope, constAt(scope, root), keys, depth) ??
     (keys.length === 1 ? spaceAt(scope, root)?.handle?.(member) : undefined)
   );
 }
