@@ -30,6 +30,7 @@ import type { Database } from "../queries.ts";
 import {
   columns,
   condition,
+  expression,
   holdSessionNowait,
   joinOn,
   lockSessionWhere,
@@ -186,7 +187,7 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
           DELETE FROM session_links sl
           WHERE sl.id = ${link.id}::uuid
             AND NOT ${handedInput(route)}
-            AND NOT ${turnSince(sql`sl.session_id`, sql`sl.created_at`)}
+            AND NOT ${turnSince(expression(sql`sl.session_id`), expression(sql`sl.created_at`))}
             -- A row queued for it (its work's report): the thread is the session's.
             AND NOT EXISTS (SELECT 1 FROM slack_outbox o
               WHERE o.session_link_id = sl.id)

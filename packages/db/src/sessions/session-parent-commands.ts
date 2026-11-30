@@ -15,15 +15,13 @@ import {
   type Columns,
   type Condition,
   condition,
+  type Expression,
+  held,
   type Join,
   missing,
   type Order,
   type SessionAlias,
 } from "./session-fragments.ts";
-
-// A command whose caller's condition is missing writes and holds nothing.
-const held = (guard: Condition | undefined) =>
-  missing(guard) ? sql`false` : guard;
 
 const notEnded = (session: SQL) =>
   sql`${session}.status::text NOT IN (${sql.join(
@@ -45,7 +43,7 @@ export const turnInputHanded = (input: {
       AND key = ${input.turnId})`);
 
 /** A turn of `session` made at `since` or later. */
-export const turnSince = (session: SQL, since: SQL) =>
+export const turnSince = (session: Expression, since: Expression) =>
   condition(sql`EXISTS (SELECT 1 FROM turns t
               WHERE t.session_id = ${session}
                 AND t.created_at >= ${since})`);

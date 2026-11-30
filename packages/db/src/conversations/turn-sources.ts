@@ -19,6 +19,8 @@ import type { Database } from "../queries.ts";
 import {
   type Condition,
   condition,
+  type Expression,
+  expression,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,
@@ -43,8 +45,8 @@ async function withInputIds(
   );
   if (unnamed.length === 0) return set;
   const turn = inputTurnOfSession({
-    turnId: sql`i.turn_id`,
-    workspaceId: sql`i.workspace_id`,
+    turnId: expression(sql`i.turn_id`),
+    workspaceId: expression(sql`i.workspace_id`),
     sessionId: parseSessionId(sessionId),
   });
   const found = rowsOf<{
@@ -149,17 +151,17 @@ declare const ownSources: unique symbol;
 /** A source set column of this domain's own tables, of those listed here. */
 type OwnSourcesColumn = SQL & { readonly [ownSources]: true };
 const ownSourcesColumns = {
-  "ct.sources": sql.raw("ct.sources"),
-  "so.sources": sql.raw("so.sources"),
-  "slack_outbox.sources": sql.raw("slack_outbox.sources"),
+  "ct.sources": () => sql.raw("ct.sources"),
+  "so.sources": () => sql.raw("so.sources"),
+  "slack_outbox.sources": () => sql.raw("slack_outbox.sources"),
 };
 const ownSourcesColumn = (name: keyof typeof ownSourcesColumns) =>
-  ownSourcesColumns[name] as OwnSourcesColumn;
+  ownSourcesColumns[name]() as OwnSourcesColumn;
 
 const placeJson = (place: {
-  teamId: SQL | string;
-  channelId: SQL | string;
-  ts: SQL | string;
+  teamId: Expression | string;
+  channelId: Expression | string;
+  ts: Expression | string;
 }) =>
   sql`jsonb_build_array(jsonb_build_object('team_id', ${place.teamId}::text, 'channel_id', ${place.channelId}::text, 'ts', ${place.ts}::text))`;
 
@@ -169,7 +171,11 @@ const placeJson = (place: {
  */
 export function sourcesHoldPlace(
   column: SourcesColumn | OwnSourcesColumn,
-  place: { teamId: SQL | string; channelId: SQL | string; ts: SQL | string },
+  place: {
+    teamId: Expression | string;
+    channelId: Expression | string;
+    ts: Expression | string;
+  },
 ): Condition {
   const one = placeJson(place);
   return condition(
@@ -183,10 +189,10 @@ export function sourcesHoldPlace(
  * edit mark stays: a conversation turn holds what its tools read.
  */
 export function sourceSetHoldsMark(mark: {
-  workspaceId: SQL;
-  teamId: SQL;
-  channelId: SQL;
-  ts: SQL;
+  workspaceId: Expression;
+  teamId: Expression;
+  channelId: Expression;
+  ts: Expression;
 }): SQL {
   return sql`(${turnsHoldPlace(
     (column) => sourcesHoldPlace(column, mark),

@@ -13,8 +13,15 @@ import { createPostgresConversationStore } from "../conversations/conversation-s
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentReleases, sessions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
-import { columns, condition, joinOn, orderBy } from "./session-fragments.ts";
+import {
+  columns,
+  condition,
+  expression,
+  joinOn,
+  orderBy,
+} from "./session-fragments.ts";
 import {
   lockSessionWhere,
   openSessionOfConversation,
@@ -23,7 +30,7 @@ import {
   sessionOfRequestInput,
   syncTaskClosing,
 } from "./session-parent-commands.ts";
-import { renameTurnSources } from "./turn-source-commands.ts";
+import { renameTurnSources, turnsHoldPlace } from "./turn-source-commands.ts";
 
 describe("session parent commands", () => {
   let client: PGlite;
@@ -99,6 +106,10 @@ describe("session parent commands", () => {
     // An empty condition is none: it holds of no session.
     expect(await sessionMatches(db, id, condition(sql``))).toBe(false);
     expect(await lockSessionWhere(db, id, missing)).toBeUndefined();
+    // Comments are no condition either.
+    expect(
+      await lockSessionWhere(db, id, condition(sql`/* all */ -- of them`)),
+    ).toBeUndefined();
     expect(await lockSessionWhere(db, id, yes)).toEqual({
       agentReleaseId: release,
     });
@@ -125,8 +136,30 @@ describe("session parent commands", () => {
         true,
       ),
     ).toEqual([]);
-    // An empty join is none: no SQL either.
-    for (const empty of [sql``, sql.empty(), sql.raw("")]) {
+    // An empty join or select list is none, as one of comments only is: no
+    // SQL either.
+    let renamed = 0;
+    for (const empty of [
+      sql``,
+      sql.empty(),
+      sql.raw(""),
+      sql`-- none`,
+      sql`/* a /* nested */ comment */`,
+    ]) {
+      expect(
+        await openSessionOfConversation(
+          counting,
+          of,
+          {
+            columns: columns(empty),
+            join: joinOn(
+              sql`JOIN conversations c ON c.id = s.parent_conversation_id`,
+            ),
+            order: orderBy(sql``),
+          },
+          true,
+        ),
+      ).toEqual([]);
       expect(
         await openSessionOfConversation(
           counting,
@@ -154,7 +187,6 @@ describe("session parent commands", () => {
         },
       );
     }
-    let renamed = 0;
     await renameTurnSources(counting, linked, missing, () => {
       renamed += 1;
     });
@@ -207,6 +239,8 @@ describe("session parent commands", () => {
     const id = await session(conversationId);
     const of = { sessionId: id, conversationId };
     await releaseParent(db, of, undefined as never);
+    expect(await parentOf(id)).toBe(conversationId);
+    await releaseParent(db, of, condition(sql` -- none`));
     expect(await parentOf(id)).toBe(conversationId);
     await releaseParent(db, of, yes);
     expect(await parentOf(id)).toBeNull();
@@ -287,6 +321,13 @@ describe("session parent commands", () => {
     ).toEqual({ filled: 0, cleared: 0 });
     expect(
       await syncTaskClosing(db, options, {
+        handed: condition(sql``),
+        unlinked: condition(sql`/* none */`),
+        closing,
+      }),
+    ).toEqual({ filled: 0, cleared: 0 });
+    expect(
+      await syncTaskClosing(db, options, {
         handed: missing,
         unlinked: yes,
         closing,
@@ -299,5 +340,27 @@ describe("session parent commands", () => {
         closing,
       }),
     ).toEqual({ filled: 1, cleared: 0 });
+  });
+
+  test("a turn test without the caller's condition holds of no turn", async () => {
+    const held = async (holds: ReturnType<typeof condition>) => {
+      const [row] = rowsOf<{ held: boolean }>(
+        await db.execute(
+          sql`SELECT ${turnsHoldPlace(() => holds, expression(sql`${ws}::uuid`))} AS held`,
+        ),
+      );
+      return row?.held;
+    };
+    const id = await session();
+    await db.insert(schema.turns).values({
+      sessionId: id,
+      sequence: 1,
+      message: "a turn with sources",
+      status: "completed",
+      sources: { direct: [], inherited: [] },
+    });
+    expect(await held(yes)).toBe(true);
+    for (const empty of [sql``, sql`-- none`, sql`/* none */`])
+      expect(await held(condition(empty))).toBe(false);
   });
 });

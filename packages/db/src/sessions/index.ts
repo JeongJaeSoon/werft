@@ -38,6 +38,8 @@ export {
   type Condition,
   columns,
   condition,
+  type Expression,
+  expression,
   type Join,
   joinOn,
   type Order,

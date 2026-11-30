@@ -495,8 +495,12 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         releaseId: release,
         revokedAt,
       });
-    await expect(second(null)()).rejects.toThrow();
-    await expect(second(new Date())()).rejects.toThrow();
+    // Refused by the one-open-link index, not by any other check.
+    const unique = {
+      cause: { code: "23505", constraint: "session_links_open_session_uniq" },
+    };
+    await expect(second(null)()).rejects.toMatchObject(unique);
+    await expect(second(new Date())()).rejects.toMatchObject(unique);
     expect(await routes().openTask(r)).toEqual({
       kind: "linked",
       channelId: "D0DM3",

@@ -7,7 +7,7 @@ const root = join(import.meta.dir, "..");
 
 const header = [
   'import { sql } from "drizzle-orm";',
-  'import { columns, condition, joinOn, orderBy, turnSince, type Condition } from "../sessions/index.ts";',
+  'import { columns, condition, expression, joinOn, orderBy, turnSince, type Condition } from "../sessions/index.ts";',
   'import { handOffClosing } from "../conversations/standalone-tasks.ts";',
   'import * as wache from "../conversations/index.ts";',
 ].join("\n");
@@ -24,7 +24,7 @@ describe("A2 fragments", () => {
           "  join: joinOn(sql`JOIN session_links sl ON sl.session_id = s.id ${route.dm ? sql`AND sl.role = 'primary'` : sql``}`),",
           '  columns: columns(sql`sl.channel_id, ${sql.raw("sl.thread_id")}`),',
           "  order: orderBy(sql`ORDER BY sl.created_at DESC LIMIT 1`),",
-          "  guard: condition(sql`EXISTS (${one}) AND ${own(route.id)} AND ${turnSince(sql`sl.session_id`, sql`sl.created_at`)}`),",
+          "  guard: condition(sql`EXISTS (${one}) AND ${own(route.id)} AND ${turnSince(expression(sql`sl.session_id`), expression(sql`sl.created_at`))}`),",
           "  // An updated_at column, a quoted 'update' and a comment are no write.",
           "  quiet: condition(sql`sl.updated_at > now() AND sl.note <> 'update' -- delete`),",
           "});",
@@ -73,7 +73,64 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/dirty.ts:15: a cast to Condition; make it with its function",
       "packages/db/src/surface/dirty.ts:16: SQL given to turnSince locks or writes (FOR UPDATE)",
       "packages/db/src/surface/dirty.ts:17: wache from packages/db/src/conversations/index.ts is SQL not written here",
-      "packages/db/src/surface/dirty.ts:18: made is an SQL parameter: take a kind the sessions domain makes",
+      "packages/db/src/surface/dirty.ts:18: made is a parameter that can be SQL: take a kind the sessions domain makes",
+    ]);
+  });
+
+  test("a way around the check fails: a maker by another name, split words, a hidden branch, SQL by another type", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/around.ts": fileOf(
+          'import { condition as when } from "../sessions/index.ts";',
+          'import { expression as value } from "../conversations/index.ts";',
+          'import * as kiel from "../sessions/index.ts";',
+          "export { condition };",
+          'export * from "../sessions/index.ts";',
+          "const make = condition;",
+          "const viaSpace = kiel.condition(sql`true`);",
+          "const spread = { ...kiel };",
+          "type Text = SQL;",
+          "type Guard = Condition;",
+          "type Own = SQL & { readonly own: true };",
+          "const parts = { lock: sql`FOR UPDATE` };",
+          "const lockish = () => sql`FOR SHARE`;",
+          "const grown = sql`true`;",
+          "grown.append(sql` FOR UPDATE`);",
+          "export const around = (flag: boolean, text: Text, place: { ts: SQL | string }) => [",
+          '  condition(sql`true FOR ${sql.raw("UP")}${sql.raw("DATE")}`),',
+          "  condition(sql`${sql.join([sql`x FOR`, sql`y`], sql` UPDATE OF s, `)}`),",
+          "  condition(sql`${flag ? sql`--` : sql``} true NOWAIT`),",
+          "  condition(sql`${text}`),",
+          "  condition(sql`${place.ts}`),",
+          "  condition(sql`true ${parts.lock}`),",
+          "  condition(sql`${lockish.call(null)}`),",
+          "  sql`true` as Guard,",
+          "  sql`x FOR UPDATE` as Own,",
+          "  [1].map((x) => condition(sql`${x}`)),",
+          "];",
+          "export const generic = <T extends SQL>(t: T) => condition(sql`${t}`);",
+        ),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/around.ts:5: condition is imported by its own name",
+      "packages/db/src/surface/around.ts:6: expression comes only from the sessions domain",
+      "packages/db/src/surface/around.ts:8: condition is not passed on from here",
+      "packages/db/src/surface/around.ts:9: export * of the sessions domain passes its makers on",
+      "packages/db/src/surface/around.ts:10: condition is only called, by its own name",
+      "packages/db/src/surface/around.ts:11: condition is imported by name, not taken from kiel",
+      "packages/db/src/surface/around.ts:12: kiel is used only for its members",
+      "packages/db/src/surface/around.ts:19: SQL is written whole, not appended to",
+      "packages/db/src/surface/around.ts:21: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/around.ts:22: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/around.ts:23: the condition fragment locks or writes (NOWAIT)",
+      "packages/db/src/surface/around.ts:24: text is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/around.ts:25: place is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/around.ts:26: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/around.ts:27: lockish.call is SQL not read here: call it",
+      "packages/db/src/surface/around.ts:28: a cast to Guard, Condition by another name; make it with its function",
+      "packages/db/src/surface/around.ts:29: the Own made here locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/around.ts:30: x is a parameter with no type: give it one that is not SQL",
+      "packages/db/src/surface/around.ts:32: t is a parameter that can be SQL: take a kind the sessions domain makes",
     ]);
   });
 

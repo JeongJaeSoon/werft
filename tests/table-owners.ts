@@ -229,13 +229,20 @@ function fileScopes(
         };
   };
   const handlesFound = new Map<string, string | undefined>();
+  const handlesAsking = new Set<string>();
   const handleOf = (file: string, name: string): string | undefined => {
     const key = `${file}\0${name}`;
     if (handlesFound.has(key)) return handlesFound.get(key);
-    // A cycle finds no handle; this is no table lookup, so nothing is cut.
-    handlesFound.set(key, undefined);
+    if (handlesAsking.has(key)) {
+      cuts++;
+      return undefined;
+    }
+    const before = cuts;
+    handlesAsking.add(key);
     const table = handleIn(file, name);
-    handlesFound.set(key, table);
+    handlesAsking.delete(key);
+    // A lookup a cycle cut short may find more when asked from elsewhere.
+    if (cuts === before) handlesFound.set(key, table);
     return table;
   };
   /**
@@ -448,9 +455,19 @@ function fileScopes(
   return scopeOf;
 }
 
-/** The table of the handle an expression names, if one. */
-function handleAt(scope: Scope, node: ts.Expression): string | undefined {
-  if (ts.isIdentifier(node)) return scope.handles.get(node.text)?.();
+/** The table of the handle an expression names, if one: a local const too. */
+function handleAt(
+  scope: Scope,
+  node: ts.Expression | undefined,
+  depth = 0,
+): string | undefined {
+  if (node === undefined || depth > 8) return undefined;
+  if (node !== unwrap(node)) return handleAt(scope, unwrap(node), depth + 1);
+  if (ts.isIdentifier(node))
+    return (
+      scope.handles.get(node.text)?.() ??
+      handleAt(scope, scope.consts.get(node.text), depth + 1)
+    );
   const member = memberName(node);
   const base =
     ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)

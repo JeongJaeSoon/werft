@@ -147,7 +147,7 @@ export function createPostgresConversationTasks(
 
     requestText: (turnId) => keptTurnRequest(db, secretKey, turnId),
 
-    async madeSession(task) {
+    async madeSession(task: PendingConversationTask) {
       // Turn 1 took the mention as its input, and the request names it.
       return sessionOfRequestInput(db, task.conversationId, {
         join: (requestInputId) =>

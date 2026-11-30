@@ -1282,15 +1282,44 @@ describe("module map", () => {
         'import { mixed } from "../sessions/handles.ts";',
         "await db.select().from(mixed.a);",
       ].join("\n"),
+      // A handle under a local name is the same handle.
+      "packages/db/src/limits/local-read.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const h = ofSession;",
+        "await db.select().from(h.table);",
+      ].join("\n"),
+      "packages/db/src/limits/local-write.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "const h = kiel.ofSession;",
+        "await db.execute(sql`DELETE FROM ${h.table}`);",
+      ].join("\n"),
+      // A cycle of export * does not leave a handle out for the file read later.
+      "packages/db/src/sessions/hcycle-a.ts": [
+        'export * from "./hcycle-b.ts";',
+        'import { sessions } from "../schema.ts";',
+        "export const looped = { table: sql`${sessions}` };",
+      ].join("\n"),
+      "packages/db/src/sessions/hcycle-b.ts": 'export * from "./hcycle-a.ts";',
+      "packages/db/src/limits/hcycled.ts": [
+        'import { looped as first } from "../sessions/hcycle-a.ts";',
+        'import { looped as second } from "../sessions/hcycle-b.ts";',
+        "await db.select().from(first.table);",
+        "await db.update(second.table).set({});",
+      ].join("\n"),
     };
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
         "packages/db/src/limits/builder-write.ts -> sessions",
+        "packages/db/src/limits/hcycled.ts -> sessions",
+        "packages/db/src/limits/local-write.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
       ],
       reads: [
         "packages/db/src/limits/builder-write.ts -> sessions",
+        "packages/db/src/limits/hcycled.ts -> sessions",
+        "packages/db/src/limits/local-read.ts -> sessions",
+        "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",

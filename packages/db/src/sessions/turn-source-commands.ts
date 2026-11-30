@@ -1,11 +1,13 @@
 import type { SessionId } from "@werft-ai/contracts";
-import { and, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type Condition,
   condition,
+  type Expression,
+  held,
   joinOn,
   missing,
   type SourcesColumn,
@@ -31,8 +33,8 @@ export async function latestTurnSources(
  * `of` keeps the session's own turns, of the input's workspace.
  */
 export const inputTurnOfSession = (input: {
-  turnId: SQL;
-  workspaceId: SQL;
+  turnId: Expression;
+  workspaceId: Expression;
   sessionId: SessionId;
 }) => ({
   join: joinOn(sql`JOIN turns t ON t.id = ${input.turnId}
@@ -64,12 +66,12 @@ export async function lockSessionForSourceInput(
 /** Whether a turn of the workspace has sources `holds` tests true. */
 export const turnsHoldPlace = (
   holds: (column: SourcesColumn) => Condition,
-  workspaceId: SQL,
+  workspaceId: Expression,
 ) =>
   condition(sql`EXISTS (
     SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
     WHERE st.sources IS NOT NULL
-      AND ${holds(sourcesColumn("st.sources"))}
+      AND ${held(holds(sourcesColumn("st.sources")))}
       AND ss.workspace_id = ${workspaceId})`);
 
 /**

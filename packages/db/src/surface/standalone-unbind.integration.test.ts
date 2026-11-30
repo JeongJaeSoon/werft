@@ -220,6 +220,7 @@ integration(
   "an unhanded end with nothing held takes the bind back",
   async () => {
     const { route, routes } = await bound();
+    expect((await sessionOf(route.sessionId))?.closing).not.toBeNull();
     await routes.settle(route, "failed", null, null);
     expect(await linksOf(route.sessionId)).toBe(0);
     // The closing rules the bind wrote go with the parent.
@@ -263,10 +264,13 @@ integration(
       .update(sessions)
       .set({ parentConversationId: other })
       .where(eq(sessions.id, route.sessionId));
+    const closing = (await sessionOf(route.sessionId))?.closing ?? null;
+    expect(closing).not.toBeNull();
     await routes.settle(route, "failed", null, null);
     expect(await linksOf(route.sessionId)).toBe(0);
-    const session = await sessionOf(route.sessionId);
-    expect(session?.parent).toBe(other);
-    expect(session?.closing).not.toBeNull();
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: other,
+      closing,
+    });
   },
 );

@@ -5,6 +5,8 @@ import {
   type Condition,
   columns,
   condition,
+  type Expression,
+  expression,
   type Join,
   joinOn,
   missing,
@@ -14,7 +16,10 @@ import {
   type SourcesColumn,
   sessionAlias,
   sourcesColumn,
+  sqlPieces,
 } from "./session-fragments.ts";
+import { turnSince } from "./session-parent-commands.ts";
+import { inputTurnOfSession, turnsHoldPlace } from "./turn-source-commands.ts";
 
 describe("session fragments", () => {
   test("a kind is never taken for another, nor plain SQL for any", () => {
@@ -34,15 +39,40 @@ describe("session fragments", () => {
     const order: Order = columns(sql`s.id`);
     // @ts-expect-error plain SQL is no kind at all
     const plain: Condition = sql`true`;
+    // @ts-expect-error plain SQL is no expression
+    const value: Expression = sql`s.id`;
+    // @ts-expect-error an expression is no condition
+    const test: Condition = expression(sql`s.id`);
     // An alias or a column is one this domain lists, never SQL a caller wrote.
     const alias: SessionAlias = sessionAlias("s");
     const column: SourcesColumn = sourcesColumn("turns.sources");
     // @ts-expect-error a caller's SQL is no alias
     const written: SessionAlias = sql.raw("s");
+    // A name this domain does not list neither compiles nor runs.
     // @ts-expect-error a name this domain does not list
-    const other: SourcesColumn = sourcesColumn("t.anything");
-    expect([alias, column, written, other]).toHaveLength(4);
-    expect([join, guard, selected, order, plain]).toHaveLength(5);
+    const other = (): SourcesColumn => sourcesColumn("t.anything");
+    expect(other).toThrow(TypeError);
+    expect([alias, column, written]).toHaveLength(3);
+    expect([join, guard, selected, order, plain, value, test]).toHaveLength(7);
+    // A command's column or value is an expression, never SQL a caller wrote.
+    const commands = [
+      // @ts-expect-error plain SQL is no expression
+      () => turnSince(sql`sl.session_id`, expression(sql`sl.created_at`)),
+      () =>
+        turnsHoldPlace(
+          () => condition(sql`true`),
+          // @ts-expect-error plain SQL is no expression
+          sql`ws.id`,
+        ),
+      () =>
+        inputTurnOfSession({
+          turnId: expression(sql`i.turn_id`),
+          // @ts-expect-error plain SQL is no expression
+          workspaceId: sql`i.workspace_id`,
+          sessionId: undefined as never,
+        }),
+    ];
+    expect(commands).toHaveLength(3);
     expect(fragments).toHaveLength(4);
   });
 
@@ -53,5 +83,51 @@ describe("session fragments", () => {
     }
     expect(missing(joinOn(sql`JOIN turns t ON true`))).toBe(false);
     expect(missing(condition(sql`${false}`))).toBe(false);
+  });
+
+  test("a fragment of comments only is missing; a quoted dash or slash is text", () => {
+    for (const comments of [
+      sql`-- none`,
+      sql` /* a /* nested */ comment */ -- and a line`,
+      sql`/* unclosed`,
+    ])
+      expect(missing(joinOn(comments))).toBe(true);
+    for (const text of [
+      sql`'-- a literal'`,
+      sql`"a--column"`,
+      sql`$tag$ /* a body */ $tag$`,
+      sql`E'\\' -- still the literal'`,
+      sql`/* a */ s.id`,
+    ])
+      expect(missing(columns(text))).toBe(false);
+    expect(
+      sqlPieces("a /* b /* c */ d */ 'e''f' \"g\" $$h$$ E'i\\'j' -- k\nl").map(
+        (piece) => [piece.kind, piece.text],
+      ),
+    ).toEqual([
+      ["code", "a "],
+      ["comment", "/* b /* c */ d */"],
+      ["code", " "],
+      ["literal", "'e''f'"],
+      ["code", " "],
+      ["identifier", '"g"'],
+      ["code", " "],
+      ["literal", "$$h$$"],
+      ["code", " "],
+      ["literal", "E'i\\'j'"],
+      ["code", " "],
+      ["comment", "-- k"],
+      ["code", "\nl"],
+    ]);
+  });
+
+  test("a fragment cannot grow once made, and no two callers share an alias", () => {
+    const nested = sql`s.id = ${1}`;
+    const made = condition(sql`${nested} AND true`);
+    expect(() => made.append(sql` FOR UPDATE`)).toThrow(TypeError);
+    expect(() => nested.append(sql` FOR UPDATE`)).toThrow(TypeError);
+    expect(() => sessionAlias("s").append(sql` FOR UPDATE`)).toThrow(TypeError);
+    expect(sessionAlias("s")).not.toBe(sessionAlias("s"));
+    expect(sourcesColumn("st.sources")).not.toBe(sourcesColumn("st.sources"));
   });
 });
