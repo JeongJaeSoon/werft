@@ -38,6 +38,18 @@ for (const name of repositories) {
     "README.md": `# ${name}\n`,
   });
 }
+// A public skills repository, as a workspace adds one from the console: the
+// API reaches it through this fake only where MOCK_GITHUB_API_URL points here.
+await git.createRepository(
+  "anthropics",
+  "skills",
+  {
+    LICENSE: "Apache License, Version 2.0\n",
+    "skills/release-notes/SKILL.md":
+      "---\nname: release-notes\ndescription: Use when writing release notes\n---\nStart every note with fixture-skill-v1.\n",
+  },
+  { private: false, license: "Apache-2.0" },
+);
 console.log(
   JSON.stringify({
     msg: "Local fake GitHub App listening",

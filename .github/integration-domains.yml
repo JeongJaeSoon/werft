@@ -275,8 +275,8 @@ domains:
         test: "R1: a worker whose heartbeat stopped is fenced by the periodic pass and its turn settled unknown"
       - file: tests/d2-gate/reconciler-sweep.e2e.test.ts
         test: "R2: an interrupt its heartbeating worker cannot settle is sent to terminate and its receipt ends unknown"
-      # stop scenes (API interrupt, Slack stop word, emergency stop), on the
-      # same kept stack with mock Slack.
+      # stop scenes (API interrupt, Slack stop word, emergency stop, grant
+      # revocation), on the same kept stack with mock Slack.
       - file: tests/d2-gate/stop.e2e.test.ts
         test: "(unnamed)"
       - file: tests/d2-gate/stop.e2e.test.ts
@@ -285,6 +285,8 @@ domains:
         test: "S2: after the requester's stop word in Slack the engine starts no model call"
       - file: tests/d2-gate/stop.e2e.test.ts
         test: "S3: after an emergency stop the open call is cut within 40 s and charged, nothing new starts and the channel hears only the stop notice"
+      - file: tests/d2-gate/stop.e2e.test.ts
+        test: "S4: after a grant revocation the engine starts no model call, no gateway call is answered and nothing launches again"
       # control host roles, on the same kept stack.
       - file: tests/d2-gate/control-host-roles.e2e.test.ts
         test: "(unnamed)"

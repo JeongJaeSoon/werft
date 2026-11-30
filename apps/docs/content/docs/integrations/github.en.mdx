@@ -264,6 +264,31 @@ Turns requested from the web console, a personal API key, or Slack follow the li
 
 A GitHub account links to one person only. Linking an account someone else already linked is refused.
 
+<a id="스킬-저장소" />
+## Skill repositories
+
+Bring the skills in a public GitHub repository into the workspace and give them to agents. The repository is read with the workspace's author GitHub App. The App need not be installed on that repository; one installation that is not suspended, on any account or organization, is enough. For now only public repositories on github.com can be added. An owner or admin handles repositories and switches, and whoever can manage an agent attaches skills to it, in the console. Through the API, too, it takes a signed-in console session: an API key is refused with 403 (`reason_code` `web_session_required`).
+
+1. **Add a repository**: in the sidebar, open **Agent connections > Skill library**, go to the **Repositories** tab, choose **Add repository**, and enter `owner/name` or `https://github.com/owner/name` (for example `anthropics/skills`). Leave the ref (a branch, a tag or a 40-character commit) empty to store the default branch's name at that moment and follow it. If the default branch later changes on GitHub, the stored name is still followed; use **Change ref** to move. Adding is the approval: no person approves each version. Every skill in the repository is listed, and all start switched off.
+2. **Switch a skill on**: switch on the skill you want. Switching it on runs the automatic check on that skill, and only a version that passes shows in agent settings. The check blocks disallowed file types, Unicode control characters that reverse or hide text, and secrets. Invisible Unicode characters, instruction-like text, hosts off the allowlist in lines added to scripts (comments included), package install or network commands a change to a script makes new, and license problems are recorded as warnings and pass. Why a version was blocked, and the warnings, show in the table on the repository page.
+3. **Attach it to an agent**: on the agent's **Access** tab, under **Skills**, choose **Attach a skill** and pick the skill, a version and a mode. **Required** goes into each new session of that agent; **Optional** goes only into a session that turns it on when it starts. The version you pick goes into the agent's new sessions, and the attachment stays on it when the repository's current version changes; attach again to use a newer one. Through the API, `follow: true` gives each new session the version current when it starts; a required skill followed this way that has no current version refuses new sessions with `no_current_version`. The model uses skills through the `Skill` tool, so the agent release's tools must list `Skill`.
+4. **Use it in a session**: a session fixes the version of each skill it gets when it starts. The session's API response lists them in `extensions`. When the skill later changes or is switched off, that session keeps using the version it fixed, also after a pause and resume.
+5. **Updates**: a repository that follows a branch or a tag is checked about once a day, and **Check now** on the repository page checks it right away (when a check is already running, it reads again after that one). When a switched-on skill's content changes, it is checked again and a version that passes becomes the skill's current one. Content that matches a version a manager rejected or archived is not taken. Changes a manager should look at (a large change, scripts added, a changed description, a URL on a new host, the check's warnings) gather under **Update notices**, and **Acknowledge** closes them. An update the check blocks is not taken, and the version before it stays current. Change the ref followed with **Change ref**.
+6. **Switch it off**: a skill switched off leaves the list of skills an agent can be given, and agents it is already attached to show it as **Hidden by an admin** under **Skills**. New sessions start without it. Even when an agent requires it, the session is not refused; only the skill is left out. Sessions already started keep the version they fixed to the end. Versions and agents' attachments are not deleted, so switching it on again picks up where it was.
+7. **Remove the repository**: **Remove the repository** on the repository page withdraws all its skills. New sessions and sessions already started are as when switching off. Adding the same GitHub repository again brings it back, with every switch off.
+
+| Response when adding | Meaning |
+| --- | --- |
+| 400 `no_installation` | The author App has no installation that is not suspended. Install it on one account or organization under **Settings > Workspace > Integrations > GitHub**, then add the repository again |
+| 400 `repository_not_found` | No public repository is at that address |
+| 400 `repository_not_public` | The repository is private or internal |
+| 400 `ref_not_found` | The repository has no such ref |
+| 400 `listing_refused` | The whole listing could not be read: more than 200 skill directories, a tree GitHub cut short, and the like. `details.issues` says why |
+| 409 `repository_already_registered` | The workspace already follows the repository. Change its ref on that repository's page |
+| 502 `GITHUB_UNAVAILABLE` | GitHub could not be reached, or it refused the App |
+
+Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository), [`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch), [`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment), [`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository)
+
 ## On the local stack
 
 The local `sample-app` is registered with a GitHub App on the stack's own Git server, so an approved push becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as a rejected one, returns 409 `PUSH_NOT_PUSHED`. Check this with a request that ended as `rejected` in [Approve](/approvals/approve).
