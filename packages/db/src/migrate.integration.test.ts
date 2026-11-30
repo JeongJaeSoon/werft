@@ -272,6 +272,10 @@ integrationTest(
           "db.migrate.notice",
           "0163: 0 workspace keys deleted, 0 sessions detached from them",
         ],
+        [
+          "db.migrate.notice",
+          "agent_admins: 0 agents given their creator as admin, 0 left with no admin row",
+        ],
         ["db.migrate.applied", undefined],
         ["db.migrate.noop", undefined],
       ]);

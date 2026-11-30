@@ -60,6 +60,13 @@ export const TEAM_NOT_ALLOWED = () =>
     { reason_code: "team_not_allowed" },
   );
 
+/** Every agent keeps at least one admin, a person or a team. */
+export const LAST_AGENT_ADMIN = () =>
+  new SessionServiceError(
+    "LAST_AGENT_ADMIN",
+    "This is the agent's last admin; add another person or team first",
+  );
+
 export const TEAM_HOLDING = () =>
   new SessionServiceError(
     "FORBIDDEN",

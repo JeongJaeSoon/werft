@@ -91,6 +91,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import { emptyAdminTeam } from "@werft-ai/db/testing/empty-admin-team";
 import {
   confirmExecutionGone,
   launchSession,
@@ -1680,6 +1681,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
 
   test("an agent no one has administered past the grace period says so in the thread", async () => {
     const fixture = await agentInSlack("main");
+    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
     await db
       .delete(schema.agentAdmins)
       .where(eq(schema.agentAdmins.agentId, fixture.agentId));
@@ -9205,6 +9207,7 @@ describe.each(ENGINES)(
         .map(({ threadTs, notice }) => ({ threadTs, notice }))
         .sort((a, b) => Number(a.threadTs) - Number(b.threadTs));
     const ownerlessFor = async (fixture: Fixture, days: number) => {
+      await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
       await db
         .delete(schema.agentAdmins)
         .where(eq(schema.agentAdmins.agentId, fixture.agentId));
@@ -9982,6 +9985,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
 
   test("the requester still stops the work of an agent ownerless past its grace period", async () => {
     const { fixture, view, session, post } = await workingThread();
+    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
     await db
       .delete(schema.agentAdmins)
       .where(eq(schema.agentAdmins.agentId, fixture.agentId));
