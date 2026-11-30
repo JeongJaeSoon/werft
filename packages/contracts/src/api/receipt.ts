@@ -98,7 +98,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // Binding a credential name to an agent and taking it off.
   "bind_credential",
   "unbind_credential",
-  // Pinning an agent to its Slack app and bot, and taking that back (M8).
+  // Pinning an agent to its Slack app and bot, and taking that back.
   "link_agent_identity",
   "revoke_agent_identity",
   // Setting how an agent answers in one Slack channel or its DMs.
