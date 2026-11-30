@@ -58,8 +58,9 @@ export const handOffClosing = () =>
  * gets them: still open, its open primary link opened by the message of a DM's
  * route_to_task turn that named it and ended. Ended, whatever its effect: the
  * end takes an unused bind back in the same transaction, so a link still there
- * is a kept one (an input went in by it); a bind still in flight writes its
- * own. A session a hand-off was taken back from (no parent and no link left)
+ * is a kept one (an input went in by it, or the take-back found the link or
+ * the session locked and left it); a bind still in flight writes its own. A
+ * session a hand-off was taken back from (no parent and no link left)
  * loses them. Neither has an interpretation, which a task opened as
  * one always has; a handed one keeps rules it already has.
  */
