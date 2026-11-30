@@ -3,11 +3,14 @@
 -- Archiving a team still drops the rows it lent, in the archive's transaction:
 -- an agent that loses its last admin that way, or whose admins all leave, is
 -- left to the ownerless mark.
--- Backfill first: a live agent with no admin row gets its creator, while they
--- are still an enabled member of its workspace. One without such a creator
--- stays as it is, under the ownerless mark. It runs before the triggers take
--- their table locks, so an admin change of a running replica, which locks the
--- agent row and then agent_admins, waits on it or it on the change, not both.
+-- Locked in the order an admin change takes them, the agent row and then its
+-- admin rows: a change in flight on a running replica finishes first, and the
+-- next one waits for the triggers.
+LOCK TABLE "agents" IN EXCLUSIVE MODE;--> statement-breakpoint
+LOCK TABLE "agent_admins", "agent_admin_teams" IN SHARE ROW EXCLUSIVE MODE;--> statement-breakpoint
+-- Backfill: a live agent with no admin row gets its creator, while they are
+-- still an enabled member of its workspace. One without such a creator stays
+-- as it is, under the ownerless mark.
 DO $$
 DECLARE
   filled bigint;
