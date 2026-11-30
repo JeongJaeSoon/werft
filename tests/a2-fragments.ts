@@ -1204,19 +1204,46 @@ function valueText(reading: Reading, value: ts.Node): string[] {
     );
   }
   // An object with getSQL: drizzle renders what it gives back.
-  if (
-    ts.isObjectLiteralExpression(value) &&
-    value.properties.some(
-      (property) =>
-        property.name !== undefined && keyOf(property.name) === "getSQL",
-    )
-  )
-    return textOfValues(
-      reading,
-      calledOf(reading, memberOf(reading, [value], "getSQL", value)),
-      value,
-    );
+  if (ts.isObjectLiteralExpression(value)) {
+    const getters = gettersOf(reading, value, value, new Set());
+    if (getters.length > 0)
+      return textOfValues(reading, calledOf(reading, getters), value);
+  }
   return [bound];
+}
+
+/** The getSQL an object literal may hold, its own or one a spread of an
+ * object copies in (every one, whichever wins); a spread of anything else
+ * is not read. */
+function gettersOf(
+  reading: Reading,
+  object: ts.ObjectLiteralExpression,
+  use: ts.Node,
+  seen: Set<ts.Node>,
+): Value[] {
+  if (seen.has(object)) return [];
+  seen.add(object);
+  const own = object.properties.some(
+    (property) =>
+      property.name !== undefined && keyOf(property.name) === "getSQL",
+  )
+    ? memberOf(reading, [object], "getSQL", use)
+    : [];
+  const copied = object.properties.flatMap((property): Value[] => {
+    if (!ts.isSpreadAssignment(property)) return [];
+    return valuesOf(reading, property.expression).flatMap((spread) => {
+      if (spread === null) return [];
+      if (ts.isParameter(spread)) {
+        parameterRead(reading, spread, use);
+        return [];
+      }
+      if (ts.isObjectLiteralExpression(spread))
+        return gettersOf(reading, spread, use, seen);
+      notRead(reading, use, "a spread object");
+      return [];
+    });
+  });
+  return [...own, ...copied];
 }
 
 /** Whether a type is, or holds, unknown or any, through the names it uses. */

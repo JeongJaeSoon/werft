@@ -205,6 +205,11 @@ describe("A2 fragments", () => {
           "for (const piece of [sql`FOR UPDATE`]) condition(sql`${piece}`);",
           "type Owned = SQL & { readonly [own]: true };",
           "export const owned = (made: Owned) => condition(sql`${made}`);",
+          "const query = { getSQL: () => sql`SELECT 1 FROM t FOR UPDATE` };",
+          'const copied = { ...query, label: "copied" };',
+          "export const copiedLock = () => condition(sql`EXISTS ${copied}`);",
+          "const piecewise = { ...sql`FOR SHARE` };",
+          "export const pieces = () => condition(sql`${piecewise}`);",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
@@ -232,6 +237,8 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:27: Spare is not passed on from here",
       "packages/db/src/surface/hidden.ts:28: { text } is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/hidden.ts:29: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/hidden.ts:34: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/hidden.ts:35: a spread object is SQL not read here",
     ]);
   });
 
