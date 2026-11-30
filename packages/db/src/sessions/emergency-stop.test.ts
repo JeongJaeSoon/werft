@@ -1383,7 +1383,12 @@ describe("the stop's own line", () => {
       .where(eq(surfaceBindings.id, s.bindingId));
     const stopped = await stop(s, s.admin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
-    // Refused after the stop: its line still goes.
+    // Refused after the stop by one of the agent's admins: its line still goes.
+    await db.insert(schema.agentAdmins).values({
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      userId: s.owner.actor?.userId ?? "",
+    });
     const refused = await store().reject({
       principal: s.owner,
       workspaceId: s.workspaceId,
@@ -1391,7 +1396,7 @@ describe("the stop's own line", () => {
       bindingId: s.bindingId,
       revision: stopped.binding.revision,
     });
-    expect(refused.outcome).not.toBe("not_found");
+    expect(refused.outcome).toBe("resolved");
     const outbox = createPostgresSlackOutboxStore(db);
     const claimed = await outbox.claim({ limit: 10, leaseMs: 30_000 });
     expect(claimed.map((row) => row.kind)).toContain("emergency_stop_notice");

@@ -1603,9 +1603,10 @@ async function channelNotFound(
   });
 }
 
-// Only the agent's admins decide, read again under lock: a workspace owner
-// or admin who does not administer the agent is refused like anyone else, so
-// the check `callerHoldsRight` makes (role or agent admin) is not used.
+// Only the agent's admins decide, in person, read again under lock: a
+// workspace owner or admin who does not administer the agent is refused like
+// anyone else, so the check `callerHoldsRight` makes (role or agent admin)
+// is not used, and a key is refused even when its creator is an admin.
 async function resolve(
   db: Database,
   input: ResolveSurfaceBindingInput,
@@ -1618,7 +1619,9 @@ async function resolve(
   const agentId = input.agentId.toLowerCase();
   const bindingId = input.bindingId.toLowerCase();
   return db.transaction(async (tx) => {
-    const userId = input.principal.actor?.userId;
+    const actor = input.principal.actor;
+    if (actor?.apiKeyId) return { outcome: "outranked" };
+    const userId = actor?.userId;
     if (!userId) return { outcome: "actor_inactive" };
     const role = await lockedRole(tx, workspaceId, userId);
     if (role === null) return { outcome: "actor_inactive" };
