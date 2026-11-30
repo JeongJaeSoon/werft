@@ -1458,7 +1458,7 @@ export const slackInboundEvents = pgTable(
     index("slack_inbound_events_conversation_idx")
       .on(table.conversationKey, table.eventTime, table.receivedAt)
       .where(sql`${table.status} = 'received'`),
-    // A thread's posts by people, newest last: a task's clock.
+    // A thread's events not from a bot, newest last: a task's clock.
     index("slack_inbound_events_thread_received_idx")
       .on(table.conversationKey, table.receivedAt)
       .where(
@@ -1967,10 +1967,12 @@ export const sessions = pgTable(
       .notNull()
       .default(sql`'{}'::uuid[]`),
     // A task session's fields (sessions/task-fields.ts), null on every other
-    // session and on rows from before them. The request and the closing
-    // rules are the server's, written once when the task opens; the
-    // interpretation is the model's. The closed reason is set when the task
-    // closes, which is only ever a closing or closed session.
+    // session and on rows from before them. The request is the server's,
+    // written once when the task opens; so are the closing rules, which a
+    // standalone session also gets when a task is handed to it and loses
+    // when that is taken back. The interpretation is the model's. The closed
+    // reason is set when the task closes, which is only ever a closing or
+    // closed session.
     taskRequest: jsonb("task_request").$type<TaskRequest>(),
     taskInterpretation: jsonb(
       "task_interpretation",
@@ -6318,8 +6320,9 @@ export const conversationTurnQueue = pgTable(
     usableUntil: timestamp("usable_until", { withTimezone: true }),
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),
-    // A turn that ended on spawn_task keeps its sealed input, and only that,
-    // until its task's effect takes it or this passes.
+    // A turn that decided a task with no effect yet, or a mention's try with
+    // no decision that may be tried again, keeps its sealed input, and only
+    // that, until the effect settles or the next try takes it, or this passes.
     inputKeptUntil: timestamp("input_kept_until", { withTimezone: true }),
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
@@ -6696,8 +6699,9 @@ export const conversationJudgments = pgTable(
       sql`${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND CASE WHEN ${table.outcome} = 'voided' THEN cardinality(${table.refs}) = 0 AND ${table.sources} IS NULL AND ${table.inputId} IS NULL ELSE cardinality(${table.refs}) >= 1 END`,
     ),
     // Judged all at once, and a reason of the outcome's own set: the model's
-    // six for a judged one, which alone may speak. A voided one keeps no
-    // decision and, above, no place of what it read.
+    // six for a judged one, which alone may speak, or a target reason for a
+    // judged `quiet`. A voided one keeps no decision and, above, no place of
+    // what it read.
     check(
       "conversation_judgments_verdict_check",
       sql`CASE ${table.outcome}
@@ -6864,8 +6868,9 @@ export const conversationEngagements = pgTable(
 // One channel's summary, shared by every agent in the channel. `version`
 // goes one up on every change: a line added, folded or reverted, or one
 // removed because its source message was deleted or edited. Version 0 is
-// the empty summary a channel starts at. A fold holds the summary
-// until `fold_claimed_until`, so one runs at a time; `fold_tried_at` is when
+// the empty summary a channel starts at. A fold claims the summary and
+// releases it when done, so one runs at a time; `fold_claimed_until` lets the
+// next one in if a fold never releases it. `fold_tried_at` is when
 // the last one started, spacing them out whatever became of it.
 export const channelSummaries = pgTable(
   "channel_summaries",
@@ -6989,7 +6994,9 @@ export const channelSummaryLines = pgTable(
 );
 
 // The Slack messages a summary line came from, and who said each, as the
-// server read them off the input rows. No foreign key to the input: an
+// server read them off the input rows, else as an earlier line of the
+// channel kept them, else with an unknown speaker. No foreign key to the
+// input: an
 // input row may go before the line does. A delete or edit mark of the
 // message removes the line.
 export const channelSummaryLineSources = pgTable(
