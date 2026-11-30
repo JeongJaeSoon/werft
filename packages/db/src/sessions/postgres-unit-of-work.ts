@@ -29,7 +29,6 @@ import {
   type SessionEventPayload,
   type SessionExtension,
   type SessionStatus,
-  type SlackMessageRef,
   type SpecSource,
   SSE_SCHEMA_VERSION,
   type SseEvent,
@@ -192,6 +191,7 @@ import {
   type OriginRead,
   type SessionInputParticipation,
   type StartFrom,
+  type TurnPlace,
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
@@ -386,7 +386,7 @@ async function insertQueuedTurn(
     message: string;
     actorId: string | null;
     channel: SurfaceKind | null;
-    slackMessage: SlackMessageRef | null;
+    place: TurnPlace | null;
     traceContext?: string | null;
     usageBasis?: string | null;
     usageTeamId?: string | null;
@@ -412,7 +412,7 @@ async function insertQueuedTurn(
       createdAt: sql`clock_timestamp()`,
       actorId: input.actorId,
       channel: input.channel,
-      slackMessage: input.slackMessage,
+      slackMessage: input.place,
       traceContext: input.traceContext ?? null,
       usageBasis: input.usageBasis ?? null,
       usageTeamId: input.usageTeamId ?? null,
@@ -478,29 +478,27 @@ export async function lockedNotRunnable(
 }
 
 /**
- * The input's origin in the fields of the form it replaces, as its surface's
- * part reads it; undefined when it gives none. One the acceptance does not
- * take throws inside its transaction, which then commits nothing: a surface
- * this build does not know, another than the request's, one its part cannot
- * read, one given beside the old form's fields, or what a conversation turn
- * read for a new session that opens no task (`handedOn` false). An append
- * takes that as the old form's `carriedSources`, with or without a turn
- * that hands it on: a Slack reply carries the posts its turn takes together
- * with none.
+ * The input's origin as its surface's part reads it; undefined when it gives
+ * none. One the acceptance does not take throws inside its transaction,
+ * which then commits nothing: a surface this build does not know, another
+ * than the request's, one its part cannot read, or one that carries what
+ * was read before it into a new session that opens no task (`handedOn`
+ * false). An append takes that with or without a turn that hands it on: a
+ * reply carries the posts its turn takes together with none.
  */
 function originOf(
   participation: SessionInputParticipation,
   input: { origin?: SessionInputOrigin; channel?: SurfaceKind },
-  given: { oldForm: boolean; handedOn: boolean },
+  given: { handedOn: boolean },
 ): OriginRead | undefined {
   const origin = input.origin;
   if (origin === undefined) return undefined;
   const surface = knownSurface(origin.surface);
   const read =
-    !given.oldForm && surface !== null && surface === input.channel
+    surface !== null && surface === input.channel
       ? participation.readOrigin(origin)
       : null;
-  if (read === null || (!given.handedOn && read.sources !== undefined)) {
+  if (read === null || (!given.handedOn && read.carriesSources)) {
     throw new Error(
       `the acceptance takes no input of this origin (${surface ?? "a surface this build does not know"})`,
     );
@@ -541,25 +539,9 @@ export function createPostgresSessionUnitOfWork(
         }
         // What the input brought from its surface, read once: every use
         // below is of these values (see SessionInputParticipation).
-        const origin = originOf(participation, input, {
-          oldForm:
-            input.slackMessage !== undefined ||
-            input.slackInput !== undefined ||
-            input.task?.sources !== undefined,
+        const from: StartFrom = originOf(participation, input, {
           handedOn: input.task !== undefined,
         });
-        const from: StartFrom =
-          origin === undefined
-            ? {
-                slackMessage: input.slackMessage,
-                slackInput: input.slackInput,
-                taskSources: input.task?.sources,
-              }
-            : {
-                slackMessage: origin.slackMessage,
-                slackInput: origin.slackInput,
-                taskSources: origin.sources,
-              };
         const unbound = async (releaseId: string) => {
           const { receiptId } = await recordUnboundRefusal(tx, {
             ownerId: scope.principal,
@@ -850,7 +832,7 @@ export function createPostgresSessionUnitOfWork(
           message: input.message,
           actorId: actor?.userId ?? null,
           channel: input.channel ?? null,
-          slackMessage: from.slackMessage ?? null,
+          place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
           ...usageRecord(usage, requester),
           requesterAuth: requesterAuthOf(actor, requester),
@@ -964,20 +946,8 @@ export function createPostgresSessionUnitOfWork(
         }
         // What the input brought from its surface, read once: every use
         // below is of these values (see SessionInputParticipation).
-        const origin = originOf(participation, input, {
-          oldForm:
-            input.slackMessage !== undefined ||
-            input.slackInput !== undefined ||
-            input.carriedSources !== undefined,
-          handedOn: true,
-        });
         const from: InputFrom = {
-          slackMessage:
-            origin === undefined ? input.slackMessage : origin.slackMessage,
-          slackInput:
-            origin === undefined ? input.slackInput : origin.slackInput,
-          carriedSources:
-            origin === undefined ? input.carriedSources : origin.sources,
+          origin: originOf(participation, input, { handedOn: true }),
           conversationTurnId,
         };
         // What handed the input on may have ended otherwise since: it then
@@ -1255,7 +1225,7 @@ export function createPostgresSessionUnitOfWork(
             ? {
                 actorId: input.principal.actor?.userId ?? null,
                 channel: input.channel ?? null,
-                slackMessage: from.slackMessage ?? null,
+                place: from.origin?.place ?? null,
                 ...usageRecord(usage, requester),
                 requesterAuth: requesterAuthOf(
                   input.principal.actor,
@@ -1267,7 +1237,7 @@ export function createPostgresSessionUnitOfWork(
                 // The agent's turn: no person, no surface, no usage basis.
                 actorId: null,
                 channel: null,
-                slackMessage: null,
+                place: null,
                 ...(await pushFollowUpRequester(tx, {
                   agentReleaseId: session.agentReleaseId,
                   pushRequestId: platform.pushRequestId,
@@ -1283,7 +1253,7 @@ export function createPostgresSessionUnitOfWork(
               releaseId === null ? null : agentOfRelease(tx, releaseId),
             sessionId,
             sequence,
-            from,
+            from: from.origin,
           });
         }
         await tx

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
   type AgentAdminsView,
   agentAdminsViewSchema,
@@ -31,6 +31,8 @@ const { ADMINISTERED_LIST_LIMIT } = await import(
 const TEAM_ID = "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
 const MATE_ID = "2c7e1d4a-5b6f-4a8e-9d0c-1e2f3a4b5c6d";
 const AT = "2026-10-11T00:00:00.000Z";
+// A clock in the year of AT: a date of another year is written with its year.
+const SAME_YEAR = new Date("2026-10-31T00:00:00.000Z");
 const TEAMS_INTRO =
   "팀은 사람 묶음입니다. 에이전트의 담당 팀이나 관리자로 지정해 함께 관리하고 씁니다.";
 const MEMBERS_DESCRIPTION = "워크스페이스에 속한 사람과 역할입니다.";
@@ -226,6 +228,10 @@ function teamServer({
 }
 
 describe("팀 화면", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     expect(teamDetailSchema.safeParse(teamServer().team).success).toBe(true);
   });
@@ -791,6 +797,7 @@ describe("팀 화면", () => {
   });
 
   test("구성원이 연 자기 팀 상세는 읽기 전용이고 구성원 목록을 묻지 않는다", async () => {
+    setSystemTime(SAME_YEAR);
     const detail: TeamDetail = {
       id: TEAM_ID,
       workspace_id: WORKSPACE_ID,
@@ -994,6 +1001,7 @@ describe("팀 화면", () => {
   });
 
   test("관리자는 이름이나 이메일로 찾아 여러 명을 고른 뒤 한 번에 추가하고, 표에서 팀 역할과 함께 본다", async () => {
+    setSystemTime(SAME_YEAR);
     const server = teamServer();
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
