@@ -346,6 +346,21 @@ function sqlType(
               sqlType(scope, parameter.default, at, seen)
             );
   }
+  // An interface it extends.
+  if (
+    ts.isExpressionWithTypeArguments(type) &&
+    ts.isIdentifier(type.expression)
+  ) {
+    const name = type.expression.text;
+    if (
+      sqlTypes.has(name) ||
+      scope.imports.get(name)?.startsWith("drizzle-orm")
+    )
+      return true;
+    const named = typeNamed(scope, name);
+    if (named && sqlType(named.scope, named.node, named.node, seen))
+      return true;
+  }
   let found = false;
   ts.forEachChild(type, (child) => {
     found ||= sqlType(scope, child, at, seen);
@@ -506,6 +521,7 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
       ...valuesOf(reading, inner.left),
       ...valuesOf(reading, inner.right),
     ];
+  if (ts.isAwaitExpression(inner)) return valuesOf(reading, inner.expression);
   if (ts.isIdentifier(inner)) return namedValues(reading, inner);
   if (inner.kind === ts.SyntaxKind.ThisKeyword) return thisValues(inner);
   if (ts.isPropertyAccessExpression(inner))
@@ -924,8 +940,16 @@ function loose(
     type.kind === ts.SyntaxKind.AnyKeyword
   )
     return true;
-  if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
-    const named = typeNamed(scope, type.typeName.text);
+  // A name it uses, an interface it extends included.
+  const name =
+    ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)
+      ? type.typeName
+      : ts.isExpressionWithTypeArguments(type) &&
+          ts.isIdentifier(type.expression)
+        ? type.expression
+        : undefined;
+  if (name) {
+    const named = typeNamed(scope, name.text);
     if (named && loose(named.scope, named.node, seen)) return true;
   }
   let found = false;
