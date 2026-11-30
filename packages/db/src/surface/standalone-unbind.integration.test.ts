@@ -19,6 +19,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
+  conversationTurns,
   memberships,
   sessionShares,
   sessions,
@@ -139,10 +140,33 @@ async function bound() {
     sources: null,
     dm: { personUserId: person, surfaceBindingId: dmBinding },
   };
+  // The route_to_task turn the hand-off is for, its effect not yet written.
+  await db.insert(conversationTurns).values({
+    id: route.turnId,
+    workspaceId: ws,
+    agentId,
+    conversationId: route.conversationId,
+    origin: "m2",
+    state: "decided",
+    requesterKind: "user",
+    requesterId: person,
+    decision: "route_to_task",
+    routedSessionId: sessionId,
+    slackInstallationId: installationId,
+    endedAt: new Date(),
+  });
   const routes = createPostgresConversationRoutes(db, SECRET);
   expect(await routes.bindStandalone(route)).toBe("bound");
   return { route, routes };
 }
+
+const effectOf = async (turnId: string) =>
+  (
+    await db
+      .select({ effect: conversationTurns.taskEffect })
+      .from(conversationTurns)
+      .where(eq(conversationTurns.id, turnId as ConversationTurnId))
+  )[0]?.effect;
 
 const linksOf = async (sessionId: string) =>
   rowsOf<{ n: number }>(
@@ -243,7 +267,8 @@ integration(
       status: "completed",
       createdAt: new Date(Date.now() - 60_000),
     });
-    await routes.settle(route, "failed", null, null);
+    expect(await routes.settle(route, "failed", null, null)).toBe(true);
+    expect(await effectOf(route.turnId)).toBe("failed");
     expect(await linksOf(route.sessionId)).toBe(0);
     // The closing rules the bind wrote go with the parent.
     expect(await sessionOf(route.sessionId)).toEqual({
@@ -265,7 +290,8 @@ integration(
         message: "a reply in the DM thread",
         status,
       });
-      await routes.settle(route, "failed", null, null);
+      expect(await routes.settle(route, "failed", null, null)).toBe(true);
+      expect(await effectOf(route.turnId)).toBe("failed");
       expect(await liveLinksOf(route.sessionId)).toBe(1);
       expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
       // Still the task's thread, read with other timestamps in the same DM.
@@ -307,7 +333,8 @@ integration(
       .where(eq(sessions.id, route.sessionId));
     const closing = (await sessionOf(route.sessionId))?.closing ?? null;
     expect(closing).not.toBeNull();
-    await routes.settle(route, "failed", null, null);
+    expect(await routes.settle(route, "failed", null, null)).toBe(true);
+    expect(await effectOf(route.turnId)).toBe("failed");
     expect(await linksOf(route.sessionId)).toBe(0);
     expect(await sessionOf(route.sessionId)).toEqual({
       parent: other,
