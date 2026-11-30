@@ -77,7 +77,7 @@ OpenAPI: [`createSession`](/reference/http-api/sessions/createSession)、[`getSe
 
 **目標.** エージェントのリリースとリポジトリを指定して、セッションと最初の turn を永続的に受け付けさせます。
 
-**手順.** セッションは常にエージェントのリリースから作ります([作成](/agents/create))。`agent_release_id`、`repository_id`、最初の `message` を送り、レスポンスの `session_id` と `turn_id` を保存します。この例は、次の節で権限リクエストを見せるために、ファイルを書くツールを呼ぶ偽の台本を使います。実際の Claude スタック(`scripts/local.sh up`)では、実際の Anthropic 接続で作ったリリースを使い、`message` は自由なテキストです。任意の `model` フィールドで、リリースの接続が提供するモデルのひとつを選べます。省くとリリースのカードのモデルで動き、選んだモデルは `GET /v1/sessions/{id}` の `runtime.model` に出ます。
+**手順.** セッションは常にエージェントのリリースから作ります([作成](/agents/create))。`agent_release_id`、`repository_id`、最初の `message` を送り、レスポンスの `session_id` と `turn_id` を保存します。この例の偽の台本は、作業スペースのルールが禁じるファイル書き込み(`sed` の `w`)を呼びます。この呼び出しは誰にも尋ねずに拒否され、turn は保留中のリクエストなしで終わります(次の節)。実際の Claude スタック(`scripts/local.sh up`)では、実際の Anthropic 接続で作ったリリースを使い、`message` は自由なテキストです。任意の `model` フィールドで、リリースの接続が提供するモデルのひとつを選べます。省くとリリースのカードのモデルで動き、選んだモデルは `GET /v1/sessions/{id}` の `runtime.model` に出ます。
 
 
 `repository_id` は任意です。送るなら、ワークスペースの上限とエージェントの GitHub 設定の範囲内でなければなりません。開始リポジトリのないセッションは空の作業ディレクトリから始まり、セッション取得の `repository_id` は `null` です。リポジトリがないので push リクエストは 409 `PUSH_SOURCE_MISSING` になり、リポジトリの CLAUDE.md も読みません。`repository_id` を省くと、GitHub 設定があるエージェントはリポジトリなしで始まり、必要なリポジトリだけを付けます(設定がない古いエージェントはリリースのリポジトリで始まります。[リポジトリのないセッション](/sessions/without-repository))。リポジトリなしで作るときの作成 body は次のとおりです。
@@ -118,23 +118,11 @@ OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendin
 
 **目標.** worker が待っているツールの承認と `AskUserQuestion` を、同じ pending-requests の流れで処理します。
 
-**手順.** 欲しい種類の保留中リクエストが一覧に現れるまで待ち、その `request_id` を読みます。権限リクエストには `action`(`allow` か `deny`)で、質問リクエストには `question_id` ごとの `selected_option_ids` か `free_text` で答えます。レスポンスは 202 の receipt なので、receipt と turn を読み直します。
+**手順.** Claude エンジンのセッションは権限リクエストを作りません。エンジンが権限を尋ねると、worker は常に同じ拒否の文言で答えます。そのため 2 節の turn 1 はリクエストなしで終わり、この流れには質問だけが来ます。欲しい種類の保留中リクエストが一覧に現れるまで待ち、その `request_id` を読みます。質問リクエストには `question_id` ごとの `selected_option_ids` か `free_text` で答えます。権限リクエスト(古い worker で始まったセッションなど)には `action`(`allow` か `deny`)で答えます。レスポンスは 202 の receipt なので、receipt と turn を読み直します。
 
 ```bash
-wait_for_pending permission
-echo "$pending" | jq -e '.items[0].kind == "permission"'
-PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
-
-permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
-    '{request_id:$request_id, kind:"permission", action:"allow"}')")
-echo "$permission_answer" | jq -e '.receipt_status == "accepted"'
-echo "$permission_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/1" .status completed
-wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded approver
-curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
-  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
+curl -sS "$API/v1/sessions/$SID/pending-requests" "${AUTH[@]}" | jq -e '.items == []'
 
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
@@ -151,8 +139,11 @@ question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
 echo "$question_answer" | jq -e '.receipt_status == "accepted"'
+echo "$question_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
 wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded approver
+curl -sS "$API/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" \
+  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 ```
 
 **期待するレスポンス.** 一覧の `items` には `kind: "permission"` か `kind: "question"` と有効期限があります。回答レスポンスの `approval` には、誰が答えたか(`answered_by`: プリンシパルとその背後の人)、画面(`surface`: `web`、`api`、`slack`)、回答を許した `session.approve` 判断の `decision_id` があります。同じ値は承認の行(`pending_requests`)にも残り、同じ Idempotency-Key で再送すると同じ `approval` が返ります。拒否(`action: "deny"`)の `reason` は任意で、空なら worker は理由なしの拒否としてモデルに伝えます。回答は `receipt_status: "accepted"` で受け付けられ、worker がそれを消費すると receipt は `succeeded`、turn は `completed` になります。worker は次のポーリングで回答の消費を報告するので、turn が先に `completed` になることがあります。receipt を 1 回だけ読まず、`succeeded` を待ってください。

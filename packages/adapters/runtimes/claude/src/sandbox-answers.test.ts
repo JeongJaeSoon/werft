@@ -104,7 +104,10 @@ describe("the permission callback", () => {
     ["a network call", (mode) => bash("curl -s https://example.test", mode)],
     ["a part an ask rule named", (mode) => bash(FORCED, mode)],
     ["a secret path written", (mode) => bash("echo x > .env.local", mode)],
-    ["a path outside the workspace", (mode) => bash("echo x > ../out.txt", mode)],
+    [
+      "a path outside the workspace",
+      (mode) => bash("echo x > ../out.txt", mode),
+    ],
     ["a call the gate never saw", (mode) => bash(TEE, mode, null)],
     [
       "a call that asks to leave the sandbox",
@@ -115,14 +118,21 @@ describe("the permission callback", () => {
       (mode) =>
         call(
           "Write",
-          { file_path: join(workspace, ".vscode", "settings.json"), content: "x" },
+          {
+            file_path: join(workspace, ".vscode", "settings.json"),
+            content: "x",
+          },
           mode,
         ),
     ],
     [
       "a file written outside the workspace",
       (mode) =>
-        call("Write", { file_path: join(root, "outside.txt"), content: "x" }, mode),
+        call(
+          "Write",
+          { file_path: join(root, "outside.txt"), content: "x" },
+          mode,
+        ),
     ],
     [
       "a question with nothing to show",
@@ -151,7 +161,9 @@ describe("the permission callback", () => {
       const result = await call(
         "AskUserQuestion",
         {
-          questions: [{ question: "Which branch?", options: [{ label: "main" }] }],
+          questions: [
+            { question: "Which branch?", options: [{ label: "main" }] },
+          ],
         },
         { permissionMode },
       );

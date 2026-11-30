@@ -201,8 +201,8 @@ describe("finished", () => {
     ["stopped", false, { status: "idle" }, false],
     ["approve-then-idle", false, { outputs: 1 }, true],
     ["approve-then-idle", false, { outputs: 0 }, false],
-    ["permission", true, { scope: "private" }, true],
-    ["permission", true, { scope: "workspace" }, false],
+    ["idle", true, { scope: "private" }, true],
+    ["idle", true, { scope: "workspace" }, false],
     // Changes on its own once seeded, so a rerun does not judge it.
     ["question", false, { status: "failed" }, true],
   ] as const)(

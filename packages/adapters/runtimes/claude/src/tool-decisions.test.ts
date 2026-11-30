@@ -240,14 +240,14 @@ describe("an approver's note", () => {
   test("reaches the model when the approved call fails", async () => {
     const { hook, ask } = noted();
     await ask(QUESTION, ASKED, "toolu_noted");
-    expect(await hook("PostToolUseFailure", QUESTION, {}, "toolu_noted")).toEqual(
-      {
-        hookSpecificOutput: {
-          hookEventName: "PostToolUseFailure",
-          additionalContext: expect.stringContaining(NOTE),
-        },
+    expect(
+      await hook("PostToolUseFailure", QUESTION, {}, "toolu_noted"),
+    ).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PostToolUseFailure",
+        additionalContext: expect.stringContaining(NOTE),
       },
-    );
+    });
   });
 
   test("tells the run whether each note was delivered, and a refused call's was not", async () => {
@@ -259,9 +259,9 @@ describe("an approver's note", () => {
     await ask(QUESTION, ASKED, "toolu_ran");
     await ask(QUESTION, ASKED, "toolu_refused");
     await hook("PostToolUse", QUESTION, {}, "toolu_ran");
-    expect(await hook("PermissionDenied", QUESTION, {}, "toolu_refused")).toEqual(
-      {},
-    );
+    expect(
+      await hook("PermissionDenied", QUESTION, {}, "toolu_refused"),
+    ).toEqual({});
     expect(
       await hook("PostToolUseFailure", QUESTION, {}, "toolu_refused"),
     ).toEqual({});

@@ -383,12 +383,20 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
       const { home, workspace } = isolated;
       server = startFakeAnthropicServer(async (request, index) => {
         if (moment === "tool" && index === 0) {
-          return toolReply("Bash", {
-            // A redirect out of the workspace is the engine's own ask, so
-            // the call waits for a person (the workspace policy's lines are
-            // refused unasked).
-            command: "echo x > ../interrupted.txt",
-            description: "Create a file",
+          // A question is the one call that waits for a person: a
+          // permission prompt is refused before it is registered.
+          return toolReply("AskUserQuestion", {
+            questions: [
+              {
+                question: "Which file should I create?",
+                header: "File",
+                options: [
+                  { label: "a.txt", description: "the first" },
+                  { label: "b.txt", description: "the second" },
+                ],
+                multiSelect: false,
+              },
+            ],
           });
         }
         // Held open: only the interrupt ends this response.
@@ -399,7 +407,7 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
       const gateway = new FakeWorkerGateway({
         runtimeConfig: {
           model: MODEL,
-          tools: moment === "tool" ? ["Bash"] : [],
+          tools: moment === "tool" ? ["AskUserQuestion"] : [],
           permission_mode: "default",
           provider: {
             kind: "anthropic",
@@ -426,10 +434,7 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
 
       const loop = host.runLoop();
       if (moment === "tool") {
-        await waitFor(
-          () => gateway.registrations.length === 1,
-          "the permission request",
-        );
+        await waitFor(() => gateway.registrations.length === 1, "the question");
       } else {
         await waitFor(() => server?.requests.length === 1, "the model call");
       }
@@ -463,10 +468,6 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
         expect(finalized?.checkpoint).toBeNull();
         expect(summary.outcome).toBe("drained");
       }
-      // The tool never ran: its permission was voided by the interrupt.
-      expect(await Bun.file(`${workspace}/interrupted.txt`).exists()).toBe(
-        false,
-      );
     },
     90_000,
   );

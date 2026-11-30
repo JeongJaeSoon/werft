@@ -5,8 +5,10 @@ import {
   type ErrorBody,
   e2eStack,
   poll,
+  question,
   scripted,
   type Turn,
+  write,
 } from "./client.ts";
 
 /**
@@ -51,13 +53,17 @@ describe("alpha path over public HTTP", () => {
   test(
     "create → events → pending → answer → message → interrupt → pause → resume → terminate → recovery → resume",
     async () => {
-      // 1. create: the first turn writes a file through sed's `w`, which an
-      // ask rule sends to a person in auto mode too. `tee` or a redirect
-      // would not ask: the fake model's safety check allows every call.
+      // 1. create: the first turn writes a file with `tee` (the fake model's
+      // safety check allows it), tries sed's `w`, which a deny rule refuses
+      // without asking anyone, and asks a question, the one call that waits.
       const created = await api.createSession(
         scripted(
           "q1",
-          [bash('echo alpha | sed -n "w hello.txt"')],
+          [
+            bash("echo alpha | tee hello.txt"),
+            bash('echo alpha | sed -n "w refused.txt"'),
+            question("Which branch should hello.txt go on?"),
+          ],
           "wrote hello.txt",
         ),
       );
@@ -65,27 +71,44 @@ describe("alpha path over public HTTP", () => {
       const sessionId = created.body.session_id;
       expect(created.body).toMatchObject({ turn_id: "1", status: "queued" });
 
-      // 2. events: the permission question arrives on the stream.
+      // 2. events: the question arrives on the stream.
       const events = await api.events(
         sessionId,
         (event) => event.event === "question",
       );
-      const question = events.at(-1);
-      expect(question?.data.turn_id).toBe("1");
+      const asked = events.at(-1);
+      expect(asked?.data.turn_id).toBe("1");
 
-      // 3. pending-requests: the same request, typed.
+      // 3. pending-requests: the same request, typed, and the only one: the
+      // refused write made none.
       const [request] = await api.pendingUntil(sessionId, 1);
       expect(request).toMatchObject({
-        kind: "permission",
-        tool: "Bash",
+        kind: "question",
+        tool: "AskUserQuestion",
         turn_id: "1",
-        request_id: question?.data.data.request_id,
+        request_id: asked?.data.data.request_id,
       });
+      expect(await api.pending(sessionId)).toHaveLength(1);
       expect((await api.session(sessionId)).status).toBe("needs_input");
 
-      // 4. answers: allow, and the turn completes.
-      const answer = await api.allow(sessionId, must(request).request_id);
+      // 4. answers: the question's answer, and the turn completes.
+      const answer = await api.answerQuestion(
+        sessionId,
+        must(request).request_id,
+      );
       expect((await api.settledTurn(sessionId, "1")).status).toBe("completed");
+      const results = (
+        await api.events(
+          sessionId,
+          (event) => event.event === "result" && event.data.turn_id === "1",
+        )
+      ).filter(
+        (event) => event.event === "tool_result" && event.data.turn_id === "1",
+      );
+      expect(results.map((event) => event.data.data.is_error === true)).toEqual(
+        [false, true, false],
+      );
+      expect(JSON.stringify(results[1]?.data.data)).toContain("denied");
       expect(
         (
           await api.receiptUntil(
@@ -491,16 +514,12 @@ describe("concurrency regressions", () => {
   );
 
   test(
-    "approvals answered in reverse order each reach their own request",
+    "answers given in reverse order each reach their own request",
     async () => {
       const sessions = await Promise.all(
         ["a1", "a2"].map(async (id) => {
           const created = await api.createSession(
-            scripted(
-              id,
-              [bash(`echo ${id} | sed -n "w ${id}.txt"`)],
-              `${id} done`,
-            ),
+            scripted(id, [question(`Where does ${id} go?`)], `${id} done`),
           );
           return created.body.session_id;
         }),
@@ -514,14 +533,14 @@ describe("concurrency regressions", () => {
         `/v1/sessions/${sessions[0]}/answers`,
         {
           request_id: must(requests[1]).request_id,
-          kind: "permission",
-          action: "allow",
+          kind: "question",
+          answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
         },
       );
       expect(crossed.status).toBeGreaterThanOrEqual(400);
       expect(crossed.status).toBeLessThan(500);
       for (const index of [1, 0]) {
-        await api.allow(
+        await api.answerQuestion(
           must(sessions[index]),
           must(requests[index]).request_id,
         );
@@ -536,22 +555,18 @@ describe("concurrency regressions", () => {
   test(
     "two requests of one turn are each answered by their own id",
     async () => {
-      // Claude Code asks for one tool at a time, even for tool calls the
-      // model sent together, so one turn never holds two open requests; what
-      // can go wrong is an answer landing on the next one.
+      // Claude Code asks one question at a time, so one turn never holds two
+      // open requests; what can go wrong is an answer landing on the next one.
       const created = await api.createSession(
         scripted(
           "t1",
-          [
-            bash('echo one | sed -n "w one.txt"'),
-            bash('echo two | sed -n "w two.txt"'),
-          ],
-          "both written",
+          [question("First of two?"), question("Second of two?")],
+          "both answered",
         ),
       );
       const sessionId = created.body.session_id;
       const [first] = await api.pendingUntil(sessionId, 1);
-      await api.allow(sessionId, must(first).request_id);
+      await api.answerQuestion(sessionId, must(first).request_id);
       const second = await poll("the second request", 180_000, async () => {
         const items = await api.pending(sessionId);
         const next = items.find(
@@ -564,14 +579,51 @@ describe("concurrency regressions", () => {
         `/v1/sessions/${sessionId}/answers`,
         {
           request_id: must(first).request_id,
-          kind: "permission",
-          action: "allow",
+          kind: "question",
+          answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
         },
       );
       expect(again.status).toBe(409);
       expect(again.body.error.code).toBe("REQUEST_EXPIRED");
-      await api.allow(sessionId, second.request_id);
+      await api.answerQuestion(sessionId, second.request_id);
       expect((await api.settledTurn(sessionId, "1")).status).toBe("completed");
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a permission prompt the engine raises is refused at once, with no pending request",
+    async () => {
+      // A link out of the workspace is a check the engine makes before the
+      // auto classifier, so the write through it prompts; the worker refuses
+      // the prompt with its one constant answer and registers nothing.
+      const created = await api.createSession(
+        scripted(
+          "p1",
+          [
+            bash("ln -s /tmp outlink"),
+            write("/workspace/outlink/werft-e2e-refused.txt", "x\n"),
+          ],
+          "refused",
+        ),
+      );
+      const sessionId = created.body.session_id;
+      const turn = await settleUnasked(sessionId, "1");
+      expect(turn.status).toBe("completed");
+      expect(await api.pending(sessionId)).toEqual([]);
+      const results = (
+        await api.events(
+          sessionId,
+          (event) => event.event === "result" && event.data.turn_id === "1",
+        )
+      ).filter(
+        (event) => event.event === "tool_result" && event.data.turn_id === "1",
+      );
+      expect(results).toHaveLength(2);
+      expect(results[1]?.data.data.is_error).toBe(true);
+      expect(JSON.stringify(results[1]?.data.data)).toContain(
+        "This installation does not take permission requests",
+      );
     },
     TIMEOUT,
   );

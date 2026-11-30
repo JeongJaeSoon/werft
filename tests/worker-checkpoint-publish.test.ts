@@ -146,17 +146,25 @@ function memoryPointerStore(): CheckpointStore & {
   };
 }
 
-/** Approves every tool the engine asks for, the way a user answering would. */
+/** Answers every request the engine raises, the way a user answering would. */
 class ApprovingGateway extends FakeWorkerGateway {
   override async registerPending(
     request: RegisterPendingRequest,
   ): Promise<RegisterPendingResponse> {
     const registered = await super.registerPending(request);
-    this.answer({
-      request_id: request.request_id,
-      kind: "permission",
-      decision: "allow",
-    });
+    this.answer(
+      request.request.kind === "question"
+        ? {
+            request_id: request.request_id,
+            kind: "question",
+            answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
+          }
+        : {
+            request_id: request.request_id,
+            kind: "permission",
+            decision: "allow",
+          },
+    );
     return registered;
   }
 }
@@ -641,12 +649,23 @@ describe("the worker's checkpoints against the control plane's service", () => {
     server = startFakeAnthropicServer((_request, index) =>
       index === 0
         ? toolReply(
-            "Bash",
-            // A redirect out of the workspace is the engine's own ask: one
-            // into the workspace runs unasked, and the workspace policy's
-            // lines are refused unasked, but this test needs the approval
-            // wait that the capture before it hangs on.
-            { command: "printf 'edited\\n' > ../outside.txt" },
+            "AskUserQuestion",
+            // This test needs the approval wait that the capture before it
+            // hangs on, and a question is the one call that waits: a
+            // permission prompt is refused unregistered.
+            {
+              questions: [
+                {
+                  question: "Which file should I create?",
+                  header: "File",
+                  options: [
+                    { label: "a.txt", description: "the first" },
+                    { label: "b.txt", description: "the second" },
+                  ],
+                  multiSelect: false,
+                },
+              ],
+            },
             "toolu_edit",
           )
         : textReply("done"),
@@ -665,7 +684,7 @@ describe("the worker's checkpoints against the control plane's service", () => {
       ),
       runtimeConfig: {
         model: MODEL,
-        tools: ["Bash"],
+        tools: ["AskUserQuestion"],
         permission_mode: "default",
         provider: {
           kind: "anthropic",
