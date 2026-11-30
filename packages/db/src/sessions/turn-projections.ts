@@ -19,21 +19,25 @@ import type { Expression, SessionAlias } from "./session-fragments.ts";
 // snapshot, its plan as it was. A fragment reads the row an alias of that
 // statement names; what it says of it is this domain's to say.
 
-/** An alias of the outer statement's turns row a fragment reads. */
-export type TurnAlias = '"turns"' | "ot" | "t";
+/** The alias of the outer statement's turns row whose wait a fragment reads. */
+export type WaitingTurnAlias = '"turns"' | "ot";
+/** The alias of the outer statement's turns row a later turn passed. */
+export type PassedTurnAlias = "t";
+/** The alias of the outer statement's after-turn result row. */
+export type AfterTurnResultAlias = "e";
 
 // A turn stopped before it had anything to post.
 const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
 
 /** Whether `turn` completed. */
-export const turnCompleted = (turn: TurnAlias) =>
+export const turnCompleted = (turn: WaitingTurnAlias | PassedTurnAlias) =>
   sql`${sql.raw(turn)}.status = 'completed'`;
 
 /**
  * Whether a later turn of `turn`'s session, not stopped, is still to end or
  * ended. A later outcome_unknown does not count: recovery may yet cancel it.
  */
-export const laterTurnLeft = (turn: TurnAlias) => {
+export const laterTurnLeft = (turn: WaitingTurnAlias) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns wt
@@ -46,7 +50,7 @@ export const laterTurnLeft = (turn: TurnAlias) => {
  * Whether the work went on past `turn` for good: a later turn completed or
  * failed. Those stay ended, so this holds once true.
  */
-export const laterTurnEnded = (turn: TurnAlias) => {
+export const laterTurnEnded = (turn: PassedTurnAlias) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns pt
@@ -320,7 +324,8 @@ const isToolCall = (x: SQL) => {
 // After-turn result `e` has something to say: as finalReplyText reads its
 // events, text after the last tool call since the turn's previous such
 // result.
-const afterTurnSays = (e: SQL) => {
+const afterTurnSays = (result: AfterTurnResultAlias) => {
+  const e = sql.raw(result);
   const w = sql.raw("w");
   const z = sql.raw("z");
   const text = readField(w, "text");
@@ -370,32 +375,44 @@ const afterTurnSays = (e: SQL) => {
  * A FROM clause of the after-turn results of a session, each `e` with `et`
  * its turn: the events the engine ended a run after a turn with.
  */
-export const afterTurnResults = () =>
-  sql`FROM events e
-          JOIN turns et ON et.id = e.turn_id AND et.attempt_id = e.attempt_id`;
+export const afterTurnResults = (result: AfterTurnResultAlias, turn: "et") => {
+  const e = sql.raw(result);
+  const et = sql.raw(turn);
+  return sql`FROM events ${e}
+          JOIN turns ${et} ON ${et}.id = ${e}.turn_id AND ${et}.attempt_id = ${e}.attempt_id`;
+};
 
 /** Of result `e`, its turn's previous after-turn result. */
-export const previousAfterTurnResult = () =>
-  sql`(
+export const previousAfterTurnResult = (result: AfterTurnResultAlias) => {
+  const e = sql.raw(result);
+  return sql`(
               SELECT max(p.id) FROM events p
-              WHERE p.session_id = e.session_id
+              WHERE p.session_id = ${e}.session_id
                 AND p.type = 'result'
                 AND (p.neutral ->> 'after_turn') IS NOT NULL
-                AND p.turn_id = e.turn_id
-                AND p.attempt_id = e.attempt_id
-                AND p.id < e.id
+                AND p.turn_id = ${e}.turn_id
+                AND p.attempt_id = ${e}.attempt_id
+                AND p.id < ${e}.id
             )`;
+};
 
 /** Whether `e` is an after-turn result of `session` past result `after`. */
-export const afterTurnResultOf = (session: Expression, after: string) =>
-  sql`e.session_id = ${session}
-            AND e.type = 'result'
-            AND (e.neutral ->> 'after_turn') IS NOT NULL
-            AND e.source_sequence IS NOT NULL
-            AND e.id > ${after}::bigint`;
+export const afterTurnResultOf = (
+  result: AfterTurnResultAlias,
+  session: Expression,
+  after: string,
+) => {
+  const e = sql.raw(result);
+  return sql`${e}.session_id = ${session}
+            AND ${e}.type = 'result'
+            AND (${e}.neutral ->> 'after_turn') IS NOT NULL
+            AND ${e}.source_sequence IS NOT NULL
+            AND ${e}.id > ${after}::bigint`;
+};
 
 /** Whether after-turn result `e` has something to say (afterTurnSays). */
-export const afterTurnResultSays = () => afterTurnSays(sql.raw("e"));
+export const afterTurnResultSays = (result: AfterTurnResultAlias) =>
+  afterTurnSays(result);
 
 /**
  * What the engine said after a turn, since its previous such result and

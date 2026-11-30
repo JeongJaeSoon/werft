@@ -37,6 +37,8 @@ type EventSeed = {
   type: string;
   payload: Record<string, unknown>;
   neutral?: Record<string, unknown>;
+  /** Written by an attempt of the turn before its last. */
+  earlierAttempt?: boolean;
 };
 
 type TurnSeed = {
@@ -45,6 +47,8 @@ type TurnSeed = {
   terminalReason?: string;
   /** Asked by the scene's person. */
   byPerson?: boolean;
+  /** Asked by the scene's other person. */
+  byOther?: boolean;
   sources?: Record<string, unknown>;
   /** What the turn's attempt wrote. */
   events?: EventSeed[];
@@ -64,6 +68,8 @@ type Scene = {
   pinBroken?: boolean;
   /** A person with a Werft language and a linked Slack account. */
   person?: { locale: "ko" | "ja" | "en"; slackUserId: string };
+  /** Another person, with a language of their own, who asks a later turn. */
+  other?: { locale: "ko" | "ja" | "en"; slackUserId: string };
   /** The session's own release, which fixes the language its agent answers in. */
   releaseLanguage?: "ko" | "ja" | "en";
   /** The session's checkpoint pointer, and the turn its row covers. */
@@ -181,6 +187,11 @@ const SCENES: Record<string, Scene> = {
           inherited: [],
         },
         events: [
+          {
+            type: "assistant",
+            payload: { text: "an earlier attempt's" },
+            earlierAttempt: true,
+          },
           { type: "assistant", payload: { text: "looking" } },
           { type: "tool_use", payload: { name: "Read" } },
           {
@@ -251,6 +262,15 @@ const SCENES: Record<string, Scene> = {
           },
         ],
       },
+    ],
+  },
+  "a later turn by another person keeps the starter's language": {
+    admission: "active",
+    person: { locale: "ja", slackUserId: "U0A2STARTER" },
+    other: { locale: "en", slackUserId: "U0A2LATER" },
+    turns: [
+      { status: "completed", ran: true, byPerson: true },
+      { status: "completed", ran: true, byOther: true },
     ],
   },
 };
@@ -343,6 +363,18 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
               'slack', 'T0A2', ${`${scene.person.slackUserId}REVOKED`},
               'slack_oidc', now(), 'revoked', 'unlinked', now())`);
       }
+      const otherId = scene.other ? randomUUID() : null;
+      if (scene.other) {
+        await db.execute(sql`
+          INSERT INTO users (id, email, display_name, locale)
+          VALUES (${otherId}::uuid, ${`${otherId}@example.invalid`},
+            'A2 other', ${scene.other.locale})`);
+        await db.execute(sql`
+          INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+            external_tenant, external_user_id, verified_via, verified_at)
+          VALUES (gen_random_uuid(), ${WORKSPACE}::uuid, ${otherId}::uuid,
+            'slack', 'T0A2', ${scene.other.slackUserId}, 'slack_oidc', now())`);
+      }
       thread += 1;
       const ts = `700.${String(thread).padStart(6, "0")}`;
       // The thread first: a turn before the link is not its thread's.
@@ -366,7 +398,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
             VALUES (${sessionId}::uuid, ${sequence}, ${`turn ${sequence}`},
               ${turn.status}, ${turn.ran ? new Date() : null},
               ${turn.terminalReason ?? null}, now(), ${attemptId},
-              ${turn.byPerson ? personId : null}::uuid,
+              ${turn.byPerson ? personId : turn.byOther ? otherId : null}::uuid,
               ${turn.sources ? JSON.stringify(turn.sources) : null}::jsonb)
             RETURNING id::text AS id`),
         );
@@ -379,7 +411,9 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
             VALUES (${sessionId}::uuid, ${event.type},
               ${JSON.stringify(event.payload)}::jsonb,
               ${event.neutral ? JSON.stringify(event.neutral) : null}::jsonb,
-              ${row?.id}::bigint, ${attemptId}, ${said})`);
+              ${row?.id}::bigint,
+              ${event.earlierAttempt ? `${attemptId}-earlier` : attemptId},
+              ${said})`);
         }
         if (scene.checkpoint?.covers === sequence) {
           await db.execute(sql`
@@ -442,6 +476,10 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       "a cancelled turn": [],
       "an unknown turn, then a failed one": [true, false],
       "a person's completed turn, its sources and what it said": [false],
+      "a later turn by another person keeps the starter's language": [
+        false,
+        false,
+      ],
       "a release that fixes its language": [false],
       "a budget refused twice": [false, false],
       "the session's own limit": [false],
@@ -491,7 +529,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
     ).toBe(false);
   });
 
-  test("scene by scene, the offer on each owed turn and whether startFreshPlan would rerun", async () => {
+  test("scene by scene, the offer on each owed turn and whether a start_fresh decision would be taken", async () => {
     const table: Record<string, { offered: unknown[]; plan: boolean }> = {};
     for (const [name, sessionId] of sessionOf) {
       table[name] = {
@@ -555,6 +593,13 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       },
       "a person's completed turn, its sources and what it said": {
         offered: [[1, false]],
+        plan: false,
+      },
+      "a later turn by another person keeps the starter's language": {
+        offered: [
+          [1, false],
+          [2, false],
+        ],
         plan: false,
       },
       "a release that fixes its language": {

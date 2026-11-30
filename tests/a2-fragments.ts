@@ -1790,31 +1790,62 @@ export function fragmentProblems(files: Record<string, string>): string[] {
     }
     return undefined;
   };
-  // Whether a module exports a maker or a kind: by its own declaration, by
-  // name from another module, or passing another on whole. A module not in
-  // `files` may.
-  const passesMakers = (from: string, depth = 0): boolean => {
+  const moduleScope = (from: string) => {
     const file = [from, `${from}.ts`, `${from}/index.ts`].find(
       (path) => path in files,
     );
-    const scope = file === undefined ? undefined : scopeAt(file);
+    return file === undefined ? undefined : scopeAt(file);
+  };
+  const passed = (name: string) => kindMakers.has(name) || kinds.has(name);
+  const exportTarget = (scope: Scope, statement: ts.ExportDeclaration) =>
+    statement.moduleSpecifier !== undefined &&
+    ts.isStringLiteral(statement.moduleSpecifier)
+      ? resolved(scope.file, statement.moduleSpecifier.text)
+      : undefined;
+  // Whether module `from` exports `name` as a maker or a kind: by that
+  // name, or as another name it takes from a module, renamed or passed on
+  // whole. A name from a module not in `files` is not one by another name.
+  const namePasses = (from: string, name: string, depth: number): boolean => {
+    if (passed(name)) return true;
+    const scope = moduleScope(from);
+    if (!scope || depth > 8) return false;
+    return scope.source.statements.some((statement) => {
+      if (!ts.isExportDeclaration(statement)) return false;
+      const target = exportTarget(scope, statement);
+      if (target === undefined) return false;
+      const clause = statement.exportClause;
+      if (clause && ts.isNamedExports(clause))
+        return clause.elements.some(
+          (element) =>
+            element.name.text === name &&
+            namePasses(
+              target,
+              (element.propertyName ?? element.name).text,
+              depth + 1,
+            ),
+        );
+      return clause === undefined && namePasses(target, name, depth + 1);
+    });
+  };
+  // Whether a module exports a maker or a kind: by its own declaration, by
+  // name from another module (renamed on the way or not), or passing
+  // another on whole. A module not in `files` may.
+  const passesMakers = (from: string, depth = 0): boolean => {
+    const scope = moduleScope(from);
     if (!scope || depth > 8) return true;
-    const passed = (name: string) => kindMakers.has(name) || kinds.has(name);
     return scope.source.statements.some((statement) => {
       if (ts.isExportDeclaration(statement)) {
+        const target = exportTarget(scope, statement);
         const clause = statement.exportClause;
         if (clause && ts.isNamedExports(clause))
-          return clause.elements.some((element) =>
-            passed((element.propertyName ?? element.name).text),
-          );
-        return (
-          statement.moduleSpecifier !== undefined &&
-          ts.isStringLiteral(statement.moduleSpecifier) &&
-          passesMakers(
-            resolved(scope.file, statement.moduleSpecifier.text),
-            depth + 1,
-          )
-        );
+          return clause.elements.some((element) => {
+            const name = (element.propertyName ?? element.name).text;
+            return (
+              passed(name) ||
+              (target !== undefined && namePasses(target, name, depth + 1))
+            );
+          });
+        return target !== undefined && passesMakers(target, depth + 1);
       }
       const exported = ts.canHaveModifiers(statement)
         ? (ts.getModifiers(statement) ?? []).some(

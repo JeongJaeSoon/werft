@@ -741,7 +741,17 @@ describe("A2 fragments", () => {
           'export * from "./sessions/own-function.ts";',
           'export * from "./sessions/own-type.ts";',
           'export * from "./sessions/hidden-name.ts";',
+          'export * from "./sessions/projections.ts";',
+          'export * from "./sessions/renamed-plain.ts";',
         ].join("\n"),
+        "packages/db/src/sessions/index.ts":
+          'export { condition } from "./session-fragments.ts";',
+        "packages/db/src/sessions/conditions.ts":
+          'export { condition as when } from "./session-fragments.ts";',
+        "packages/db/src/sessions/projections.ts":
+          'export { when } from "./conditions.ts";',
+        "packages/db/src/sessions/renamed-plain.ts":
+          'export { plain as count } from "./plain.ts";',
         "packages/db/src/sessions/plain.ts": "export const plain = 1;",
         "packages/db/src/sessions/passing.ts":
           'export { condition as when } from "./index.ts";',
@@ -766,6 +776,7 @@ describe("A2 fragments", () => {
       "packages/db/src/root-file.ts:8: an export of the whole sessions domain passes its makers on",
       "packages/db/src/root-file.ts:9: an export of the whole sessions domain passes its makers on",
       "packages/db/src/root-file.ts:10: an export of the whole sessions domain passes its makers on",
+      "packages/db/src/root-file.ts:12: an export of the whole sessions domain passes its makers on",
       "packages/db/src/scheduler/outside.ts:5: the condition fragment locks or writes (pg_advisory_xact_lock)",
       "packages/db/src/surface/builtins.ts:6: the condition fragment locks or writes (lo_create)",
       "packages/db/src/surface/builtins.ts:7: the condition fragment locks or writes (lo_unlink)",

@@ -77,6 +77,7 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
 export {
+  type AfterTurnResultAlias,
   afterTurnEvents,
   afterTurnResultOf,
   afterTurnResultSays,
@@ -93,6 +94,7 @@ export {
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
+  type PassedTurnAlias,
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
@@ -102,9 +104,9 @@ export {
   sessionLimitOfTurn,
   sessionOpen,
   sessionPaused,
-  type TurnAlias,
   turnCompleted,
   unfinishedTurnMark,
+  type WaitingTurnAlias,
 } from "./turn-projections.ts";
 export {
   inputTurnOfSession,

@@ -669,5 +669,49 @@
       "state": "failed",
       "events": []
     }
+  ],
+  "a later turn by another person keeps the starter's language": [
+    {
+      "sessionLinkId": "<id 29>",
+      "sessionId": "<session: a later turn by another person keeps the starter's language>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000026",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": "U0A2STARTER",
+      "locale": "ja",
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "completed",
+      "events": []
+    },
+    {
+      "sessionLinkId": "<id 29>",
+      "sessionId": "<session: a later turn by another person keeps the starter's language>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000026",
+      "turnId": 2,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": false,
+      "requesterSlackUserId": "U0A2LATER",
+      "locale": "ja",
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "completed",
+      "events": []
+    }
   ]
 }

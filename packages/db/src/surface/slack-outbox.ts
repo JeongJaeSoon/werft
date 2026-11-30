@@ -116,6 +116,7 @@ import {
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
+  type PassedTurnAlias,
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
@@ -128,9 +129,9 @@ import {
   sessionOpen,
   sessionPaused,
   startFreshOffered,
-  type TurnAlias,
   turnCompleted,
   unfinishedTurnMark,
+  type WaitingTurnAlias,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -197,11 +198,11 @@ const ENDED_WITH_POST_TURNS = sqlLiterals(ENDED_WITH_POST);
 // The reply goes once nothing is left to run and it is the last to end.
 // A later outcome_unknown does not hold it: recovery may yet cancel that
 // turn, and this one would then be the last.
-const completedWaits = (turn: TurnAlias, link: SQL) => sql`(
+const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
   ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(turn)})`;
 // One the work went on past for good: a later turn completed or failed, so
 // it never owes its reply. Those stay ended, so this holds once true.
-const completedPassed = (turn: TurnAlias, link: SQL) => sql`(
+const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
   ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn)})`;
 
 const entry = {
@@ -1746,9 +1747,9 @@ export function createPostgresSlackOutboxStore(
         -- Per live link, from the index of after-turn results alone.
         CROSS JOIN LATERAL (
           SELECT e.id, e.turn_id, e.source_sequence,
-            ${previousAfterTurnResult()} AS previous_id
-          ${afterTurnResults()}
-          WHERE ${afterTurnResultOf(expression(sql`l.session_id`), after ?? "0")}
+            ${previousAfterTurnResult("e")} AS previous_id
+          ${afterTurnResults("e", "et")}
+          WHERE ${afterTurnResultOf("e", expression(sql`l.session_id`), after ?? "0")}
             -- A turn from before the thread is not the thread's to answer,
             -- nor an answer from after it closed.
             AND et.created_at >= l.created_at
@@ -1776,7 +1777,7 @@ export function createPostgresSlackOutboxStore(
               WHERE f.dedupe_key = 'after_turn:' || l.id || ':' || et.sequence
                 || ':' || e.source_sequence)
             -- One with nothing to say leaves no row: never a candidate.
-            AND ${afterTurnResultSays()}
+            AND ${afterTurnResultSays("e")}
           ORDER BY e.id
           LIMIT ${limit}
         ) r
