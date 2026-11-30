@@ -1133,7 +1133,7 @@ describe("the daily conformance run", () => {
     jobs: Record<string, Job>;
   };
   const dispatch = daily.jobs.dispatch;
-  const step = dispatch?.steps.find((s) => s.run?.includes("conformance"));
+  const step = dispatch?.steps.at(-1);
 
   test("runs once a day and by hand, with only the permission it uses", () => {
     expect(daily.on).toEqual({
@@ -1150,6 +1150,13 @@ describe("the daily conformance run", () => {
       actions: "write",
       contents: "read",
     });
+    // After the checkout: the D2 gate's dispatch, which the pass lookup cannot
+    // starve of time, then conformance whatever that dispatch ended as.
+    expect(dispatch?.steps.map((s) => s.if)).toEqual([
+      undefined,
+      "!cancelled()",
+      "!cancelled()",
+    ]);
     // A dispatch that failed leaves no CI run to report, so this job does.
     const report = daily.jobs["report-failure"];
     expect(report?.needs).toBe("dispatch");

@@ -36,7 +36,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Ahead of the conformance step: its pass lookup may use up the job's
+      # time, and the two share only the clock.
+      - name: Run the D2 gate on main's head
+        if: '!cancelled()'
+        run: gh workflow run d2-gate.yml --ref main
       - name: Run ci.yml's conformance suite on main's head
+        if: '!cancelled()'
         # A pass lookup that fails reads as "not passed": running again is the
         # safe side. Failing to read main's head or to dispatch fails the job.
         run: |
@@ -51,11 +57,6 @@ jobs:
           # cancelled by it.
           gh workflow run ci.yml --ref main -f only=conformance -f allow_parallel=true
           echo "started ci.yml only=conformance on main (${sha} or newer)"
-      - name: Run the D2 gate on main's head
-        # Also when the step above ended early or failed: the two share only
-        # the clock.
-        if: '!cancelled()'
-        run: gh workflow run d2-gate.yml --ref main
 
   # A dispatch job that did not succeed (main's head not read, a dispatch
   # refused, or the job cut short) may have left no CI run for main-failure.yml

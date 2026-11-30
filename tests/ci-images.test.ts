@@ -576,11 +576,10 @@ describe("the D2 gate workflow", () => {
     expect(daily.on.schedule).toEqual([
       { cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) },
     ]);
-    expect(
-      daily.jobs.dispatch.steps.filter(
-        (step) => step.run === "gh workflow run d2-gate.yml --ref main",
-      ),
-    ).toEqual([expect.objectContaining({ if: "!cancelled()" })]);
+    expect(daily.jobs.dispatch.steps[1]).toMatchObject({
+      if: "!cancelled()",
+      run: "gh workflow run d2-gate.yml --ref main",
+    });
     // A dispatched run shares no group, so none is replaced.
     expect(concurrency).toEqual({
       group:
