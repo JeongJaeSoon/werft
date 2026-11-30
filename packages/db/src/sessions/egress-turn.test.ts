@@ -237,6 +237,53 @@ describe("the egress check on a stopped turn (PGlite)", () => {
     expect(await check("repository")).toBe("ok");
   });
 
+  test("an accepted interrupt still refuses once the turn's worker finalized it failed, until the next turn", async () => {
+    const worker = await claimed();
+    const firstTurn = await nextTurn(worker);
+    const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: worker.owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: firstTurn,
+    });
+    expect(accepted.outcome).toBe("accepted");
+    // The worker never saw the stop and ended the turn on the refusal.
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: firstTurn,
+      finalize_key: `${worker.scope.attempt_id}:${firstTurn}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "failed",
+        reason: "api_error",
+        result: null,
+        usage: null,
+      },
+    });
+    const [ended] = await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(ended?.status).toBe("failed");
+    expect(await worker.check("provider")).toBe("turn_stopped");
+    expect(await worker.check("repository")).toBe("turn_stopped");
+
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: worker.owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "go on",
+      limits: LIMITS,
+    });
+    expect(appended.outcome).toBe("accepted");
+    expect(await nextTurn(worker)).toBe("2");
+    expect(await worker.check("provider")).toBe("ok");
+  });
+
   test("an emergency stop's turn refuses, a turn that failed on its own does not", async () => {
     const worker = await claimedForTurn();
     const stop = (terminalReason: string) =>

@@ -6,8 +6,9 @@ import { controlIntents, turns } from "../schema.ts";
 /**
  * What the egress check reads of the turn an attempt was handed last (its
  * highest sequence): null before its first. `stopAccepted` is an interrupt
- * of it accepted and not yet settled, which a turn still `running` carries
- * until its worker finalizes it.
+ * of it accepted at all, settled or not: one is accepted only while the turn
+ * is open, so it is a person's stop even when the turn's worker went on to
+ * finalize it some other way.
  */
 export type LastHandedTurn = {
   status: string;
@@ -18,8 +19,8 @@ export type LastHandedTurn = {
 /**
  * The last turn `attemptId` was handed, as one scalar subquery: read in the
  * statement that reads the attempt's fence, so both come from one snapshot.
- * The session's sequence index is walked from the newest turn, and an
- * attempt's turns are the session's newest.
+ * The attempt's own index walks its turns from the newest; the intent check
+ * reads the index of interrupts by turn.
  */
 export function lastHandedTurn(
   sessionId: AnyColumn | string,
@@ -34,8 +35,7 @@ export function lastHandedTurn(
       'stop_accepted', EXISTS (
         SELECT 1 FROM ${controlIntents} stop
         WHERE stop.target_turn_id = last_turn.id
-          AND stop.kind = 'interrupt'
-          AND stop.settled_at IS NULL))
+          AND stop.kind = 'interrupt'))
     FROM ${turns} last_turn
     WHERE last_turn.session_id = ${sessionId}
       AND last_turn.attempt_id = ${attemptId}

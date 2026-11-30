@@ -2248,6 +2248,13 @@
       "when": 1795966310892,
       "tag": "0411_installation_component_stopped",
       "breakpoints": true
+    },
+    {
+      "idx": 412,
+      "version": "7",
+      "when": 1796054441337,
+      "tag": "0412_egress_stopped_turn_indexes",
+      "breakpoints": true
     }
   ]
 }
