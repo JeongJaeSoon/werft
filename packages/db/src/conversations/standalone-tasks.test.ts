@@ -384,6 +384,20 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     await routes().settle(u, "failed", null, null);
     expect(await openLinks(used)).toHaveLength(1);
 
+    // A turn that already ran by it keeps it too, whatever its status.
+    const ran = await session();
+    const n = route(ran);
+    expect(await routes().bindStandalone(n)).toBe("bound");
+    await db.insert(turns).values({
+      sessionId: ran,
+      sequence: 1,
+      message: "a reply in the DM thread",
+      status: "completed",
+    });
+    await routes().settle(n, "failed", null, null);
+    expect(await openLinks(ran)).toHaveLength(1);
+    expect(await parentOf(ran)).toBe(dm);
+
     const handed = await session();
     const h = route(handed);
     expect(await routes().bindStandalone(h)).toBe("bound");
@@ -506,6 +520,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     await expect(second(null)()).rejects.toMatchObject(unique);
     await expect(second(new Date())()).rejects.toMatchObject(unique);
     await expect(second(null, "mirror")()).rejects.toMatchObject(unique);
+    await expect(second(new Date(), "mirror")()).rejects.toMatchObject(unique);
     expect(await routes().openTask(r)).toEqual({
       kind: "linked",
       channelId: "D0DM3",

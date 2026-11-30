@@ -1503,6 +1503,14 @@ describe("module map", () => {
         "const { inner: { parent } } = tables;",
         "await db.select({ id: parent.id }).from(other);",
       ].join("\n"),
+      "packages/db/src/limits/select-handle.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "await db.select(ofSession).from(other);",
+      ].join("\n"),
+      "packages/db/src/limits/select-space.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "await db.selectDistinct(kiel.ofSession).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/held-chain.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const tables = { inner: { parent: ofSession } };",
@@ -1623,6 +1631,8 @@ describe("module map", () => {
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/renamed-list-use.ts -> sessions",
         "packages/db/src/limits/renamed-use.ts -> sessions",
+        "packages/db/src/limits/select-handle.ts -> sessions",
+        "packages/db/src/limits/select-space.ts -> sessions",
         "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/space-picked.ts -> sessions",

@@ -238,16 +238,19 @@ integration(
 integration(
   "an unhanded end keeps a bind the session ran a turn by",
   async () => {
-    const { route, routes } = await bound();
-    await db.insert(turns).values({
-      sessionId: route.sessionId,
-      sequence: 1,
-      message: "a reply in the DM thread",
-      status: "queued",
-    });
-    await routes.settle(route, "failed", null, null);
-    expect(await linksOf(route.sessionId)).toBe(1);
-    expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
+    // Waiting or run: any turn of it keeps the bind.
+    for (const status of ["queued", "completed"] as const) {
+      const { route, routes } = await bound();
+      await db.insert(turns).values({
+        sessionId: route.sessionId,
+        sequence: 1,
+        message: "a reply in the DM thread",
+        status,
+      });
+      await routes.settle(route, "failed", null, null);
+      expect(await linksOf(route.sessionId)).toBe(1);
+      expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
+    }
   },
 );
 

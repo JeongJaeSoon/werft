@@ -855,6 +855,35 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
   const known = changed.get(source);
   if (known) return known;
   const found = new Set<ts.Node>();
+  const calls: ts.CallExpression[] = [];
+  const gather = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) calls.push(node);
+    ts.forEachChild(node, gather);
+  };
+  gather(source);
+  // A parameter of a function of this file: what its calls here hand it.
+  const handed = new Set<ts.Node>();
+  const handedTo = (parameter: ts.ParameterDeclaration): ts.Expression[] => {
+    if (handed.has(parameter)) return [];
+    handed.add(parameter);
+    const fn = parameter.parent;
+    const index = fn.parameters.indexOf(parameter);
+    const holder = ts.isFunctionDeclaration(fn)
+      ? fn
+      : ts.isVariableDeclaration(fn.parent)
+        ? fn.parent
+        : undefined;
+    const name = holder?.name;
+    if (!name || !ts.isIdentifier(name)) return [];
+    return calls.flatMap((call) => {
+      const callee = unwrap(call.expression);
+      if (!ts.isIdentifier(callee) || callee.text !== name.text) return [];
+      const target = declared(callee, callee.text);
+      if (target !== fn && target !== holder) return [];
+      const argument = call.arguments[index];
+      return argument ? [argument] : [];
+    });
+  };
   // What a value is made with, nested objects and arrays too, and the
   // values of this file's names it holds.
   const marked = new Set<ts.Node>();
@@ -887,6 +916,10 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
     for (let depth = 0; ts.isIdentifier(root) && depth < 8; depth++) {
       let local = declared(root, root.text);
       if (local === undefined || local === root) return;
+      if (ts.isParameter(local)) {
+        for (const argument of handedTo(local)) mark(argument);
+        return;
+      }
       found.add(local);
       // A name taken apart: all of what it is taken from.
       if (ts.isBindingElement(local)) {

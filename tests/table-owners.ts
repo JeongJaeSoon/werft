@@ -1338,6 +1338,16 @@ function fileTableTouches(
       const [first, options] = node.arguments;
       if (verb === "insert" || verb === "update" || verb === "delete")
         for (const table of tablesIn(scope, first)) touch(table, true);
+      // A handle handed whole as the select list is read whole, as spread.
+      const fields =
+        verb === "selectDistinctOn"
+          ? node.arguments[1]
+          : verb === "select" || verb === "selectDistinct"
+            ? first
+            : undefined;
+      if (fields)
+        for (const table of tablesSpread(handleAt(scope, fields)))
+          if (table !== unknownTable) touch(table, false);
       if (
         verb === "for" &&
         // A mode M5 cannot read may be a write lock.
