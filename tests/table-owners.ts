@@ -960,8 +960,10 @@ const memberFunctions = (
   key: string,
   depth: number,
 ): Callable[] => {
-  const object = literalOf(scope, holder);
-  return object ? memberLookup(scope, object, key, depth).found : [];
+  // Each object the holder may be (a condition may choose between them).
+  return literalsOf(scope, holder, 0).flatMap((object) =>
+    object ? memberLookup(scope, object, key, depth).found : [],
+  );
 };
 
 /** The functions of this file an expression names: a function's own name,

@@ -1670,6 +1670,16 @@ describe("module map", () => {
         "const reader = { read: readBase, ...overrides };",
         "await reader.read(ofSession, ofAgent);",
       ].join("\n"),
+      // The object itself chosen by a condition.
+      "packages/db/src/limits/select-member-ternary.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const readBase = (h: typeof ofSession, _: typeof ofAgent) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const readDetailed = (_: typeof ofSession, h: typeof ofAgent) =>",
+        "  db.select({ v: h.id }).from(other);",
+        "const reader = detailed ? { read: readDetailed } : { read: readBase };",
+        "await reader.read(ofSession, ofAgent);",
+      ].join("\n"),
       "packages/db/src/limits/select-member-extras.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const readBase = (h: typeof ofSession) =>",
@@ -2036,6 +2046,8 @@ describe("module map", () => {
         "packages/db/src/limits/select-member-renamed.ts -> sessions",
         "packages/db/src/limits/select-member-spread.ts -> agents",
         "packages/db/src/limits/select-member-spread.ts -> sessions",
+        "packages/db/src/limits/select-member-ternary.ts -> agents",
+        "packages/db/src/limits/select-member-ternary.ts -> sessions",
         "packages/db/src/limits/select-method-arrow.ts -> sessions",
         "packages/db/src/limits/select-method-const.ts -> sessions",
         "packages/db/src/limits/select-method-fallback.ts -> agents",
