@@ -767,12 +767,23 @@ function heldPath(
   if (!ts.isObjectLiteralExpression(object))
     return handleAt(scope, object, depth + 1);
   const [key, ...rest] = keys;
-  const property = object.properties.find(
-    (property) =>
-      property.name !== undefined &&
-      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-      property.name.text === key,
-  );
+  // The last that names the key wins, a spread of this file's object too.
+  let property: ts.ObjectLiteralElementLike | undefined;
+  for (const each of [...object.properties].reverse()) {
+    if (ts.isSpreadAssignment(each)) {
+      const spread = heldPath(scope, each.expression, keys, depth + 1);
+      if (spread) return spread;
+      continue;
+    }
+    if (
+      each.name !== undefined &&
+      (ts.isIdentifier(each.name) || ts.isStringLiteral(each.name)) &&
+      each.name.text === key
+    ) {
+      property = each;
+      break;
+    }
+  }
   const value =
     property && ts.isPropertyAssignment(property)
       ? property.initializer
@@ -831,13 +842,25 @@ function handedTo(
       ? fn.parent
       : undefined;
   const object = member?.parent;
+  // The const it is declared by, through `as const` and the like.
+  let declaration: ts.Node | undefined = object?.parent;
+  while (
+    declaration &&
+    (ts.isAsExpression(declaration) ||
+      ts.isSatisfiesExpression(declaration) ||
+      ts.isParenthesizedExpression(declaration))
+  )
+    declaration = declaration.parent;
   const holder =
     member &&
     object &&
     ts.isObjectLiteralExpression(object) &&
-    ts.isVariableDeclaration(object.parent) &&
-    ts.isIdentifier(object.parent.name)
-      ? object.parent.name
+    declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer &&
+    unwrap(declaration.initializer) === object &&
+    ts.isIdentifier(declaration.name)
+      ? declaration.name
       : undefined;
   const name = ts.isFunctionDeclaration(fn)
     ? fn.name
@@ -897,7 +920,11 @@ function throughParameter(
   if (readingParameters.has(parameter)) return undefined;
   readingParameters.add(parameter);
   try {
-    return handlesOf(parameterValues(scope, parameter).map(read));
+    // One value per call: a member of each is that value's table.
+    const tables = new Set<string>();
+    for (const handle of parameterValues(scope, parameter).map(read))
+      if (handle !== undefined) tables.add(plainTable(handle));
+    return tables.size <= 1 ? [...tables][0] : anyTables(tables);
   } finally {
     readingParameters.delete(parameter);
   }
@@ -925,10 +952,18 @@ function handlesOf(handles: (string | undefined)[]): string | undefined {
  */
 const mixedTables = (tables: Set<string>) =>
   [unknownTable, ...[...tables].sort()].join("\0");
+/**
+ * Handles a parameter is handed, one per call: any one of their tables
+ * where a member is used, so each is counted, and each where spread.
+ */
+const anyOf = "(any of)";
+const anyTables = (tables: Set<string>) =>
+  [anyOf, ...[...tables].sort()].join("\0");
+const isAnyOf = (table: string) => table.startsWith(`${anyOf}\0`);
 const tablesSpread = (table: string | undefined): string[] =>
   table === undefined
     ? []
-    : table.startsWith(`${unknownTable}\0`)
+    : table.startsWith(`${unknownTable}\0`) || isAnyOf(table)
       ? table.split("\0").slice(1)
       : [table];
 const plainTable = (table: string) =>
@@ -1256,14 +1291,18 @@ function fileTableTouches(
   const names = new Set(tables.values());
   const touched = new Map<string, boolean>();
   const touch = (handle: string, write: boolean) => {
-    const table = plainTable(handle);
-    touched.set(table, write || touched.get(table) === true);
+    for (const table of isAnyOf(handle)
+      ? tablesSpread(handle)
+      : [plainTable(handle)])
+      touched.set(table, write || touched.get(table) === true);
   };
   const tableOf = (node: ts.Expression | undefined) => tableIn(scope, node);
   // In SQL text, a table M5 cannot name is the word readSql knows.
   const textTable = (node: ts.Expression | undefined) => {
     const table = tableOf(node);
-    return table === unknownTable ? unknownWord : table;
+    return table === unknownTable || (table && isAnyOf(table))
+      ? unknownWord
+      : table;
   };
   const isSqlTag = (node: ts.Node): node is ts.TaggedTemplateExpression =>
     ts.isTaggedTemplateExpression(node) &&
