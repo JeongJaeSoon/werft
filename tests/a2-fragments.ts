@@ -647,13 +647,16 @@ function rootOf(node: ts.Node): ts.Node {
  * `for` change the builder in place and give it back, so a lock or a
  * condition added after it is made (`if (hold) q.for("share")`) is in its
  * text. A name taken apart (`const { candidate } = queries()`) is followed the
- * same way. Every call on it is read.
+ * same way, and so is a parameter it is handed to in a function of this file
+ * (`configure(q)`). Every call on it is read.
  */
 function laterCalls(
   reading: Reading,
-  value: ts.Expression | ts.BindingElement,
+  value: ts.Expression | ts.BindingElement | ts.ParameterDeclaration,
 ): Value[] {
-  if (ts.isBindingElement(value)) {
+  if (ts.isParameter(value)) {
+    if (!ts.isIdentifier(value.name)) return [];
+  } else if (ts.isBindingElement(value)) {
     let top: ts.Node = value;
     while (
       ts.isBindingElement(top) ||
@@ -667,10 +670,16 @@ function laterCalls(
     value.parent.initializer !== value
   )
     return [];
-  const declaration = ts.isBindingElement(value) ? value : value.parent;
+  const declaration = ts.isExpression(value) ? value.parent : value;
   if (reading.path.has(declaration)) return [];
-  let block: ts.Node = declaration;
-  while (!ts.isBlock(block) && !ts.isSourceFile(block)) block = block.parent;
+  // A parameter's calls are in its function.
+  let block: ts.Node = ts.isParameter(value) ? value.parent : declaration;
+  while (
+    !ts.isBlock(block) &&
+    !ts.isSourceFile(block) &&
+    !ts.isFunctionLike(block)
+  )
+    block = block.parent;
   // Whether an expression can be the const's value: through names, chains
   // and either branch.
   const holds = (start: ts.Node) => {
@@ -702,6 +711,17 @@ function laterCalls(
         found.push(...valuesOf(reading, node));
         return;
       }
+      // Handed to a function of this file: what it calls on its parameter.
+      node.arguments.forEach((argument, index) => {
+        if (!holds(rootOf(argument))) return;
+        for (const callee of valuesOf(reading, node.expression)) {
+          const parameter =
+            callee !== null && isReturning(callee)
+              ? callee.parameters[index]
+              : undefined;
+          if (parameter) found.push(...laterCalls(reading, parameter));
+        }
+      });
     }
     ts.forEachChild(node, visit);
   };

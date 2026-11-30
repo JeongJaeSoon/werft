@@ -433,7 +433,18 @@ function fileScopes(
             if (!top) continue;
             scope.bound.set(element.name.text, taken.table);
             scope.handles.set(element.name.text, taken.handle);
-          }
+          } else if (
+            ts.isObjectBindingPattern(element.name) &&
+            (ts.isIdentifier(key) || ts.isStringLiteral(key))
+          )
+            // A member taken apart from a handle the module exports is its
+            // table.
+            for (const inner of element.name.elements) {
+              if (!ts.isIdentifier(inner.name)) continue;
+              const table = () => from.handle?.(key.text);
+              scope.taken.set(inner.name, { table, handle: () => undefined });
+              if (top) scope.bound.set(inner.name.text, table);
+            }
         }
     };
     for (const statement of scope.source.statements) {

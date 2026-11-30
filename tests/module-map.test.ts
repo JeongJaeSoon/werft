@@ -1380,6 +1380,12 @@ describe("module map", () => {
         'import { namedTable } from "../sessions/re-named.ts";',
         "await db.delete(namedTable);",
       ].join("\n"),
+      // A member taken apart from a handle taken apart from a module.
+      "packages/db/src/limits/nested-picked.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "const { ofSession: { table } } = kiel;",
+        "await db.select().from(table);",
+      ].join("\n"),
       // A handle passed on by a module that took it apart.
       "packages/db/src/limits/passed.ts": [
         'import * as kiel from "../sessions/index.ts";',
@@ -1455,6 +1461,7 @@ describe("module map", () => {
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
+        "packages/db/src/limits/nested-picked.ts -> sessions",
         "packages/db/src/limits/passed-use.ts -> sessions",
         "packages/db/src/limits/picked-near.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> agents",
