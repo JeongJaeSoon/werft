@@ -303,6 +303,31 @@ describe("A2 fragments", () => {
     ]);
   });
 
+  test("a builder changed by a statement of its own, by its name or another, is read", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/later.ts": fileOf(
+          'import { exists } from "drizzle-orm";',
+          "export function held(hold: boolean) {",
+          "  const q = db.select({ id: sql`1` }).from(sql`links`);",
+          '  if (hold) q.for("share");',
+          "  const r = q;",
+          '  hold && r.where(sql`x`).for("update");',
+          "  return condition(sql`${exists(q)}`);",
+          "}",
+          "export function plain() {",
+          "  const q = db.select({ id: sql`1` }).from(sql`links`);",
+          "  q.where(sql`y`);",
+          "  return condition(sql`${exists(q)}`);",
+          "}",
+        ),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/later.ts:8: a query builder locks (.for)",
+      "packages/db/src/surface/later.ts:10: a query builder locks (.for)",
+    ]);
+  });
+
   test("SQL read through too many branches stops at a limit and says so", () => {
     const levels = Array.from(
       { length: 20 },

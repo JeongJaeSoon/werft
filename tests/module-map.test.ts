@@ -1314,6 +1314,16 @@ describe("module map", () => {
         "const { table: t } = kiel.ofSession;",
         "await db.execute(sql`UPDATE ${t} SET title = ''`);",
       ].join("\n"),
+      // A handle taken apart from a module, imported whole or loaded later.
+      "packages/db/src/limits/space-picked.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "const { ofSession } = kiel;",
+        "await db.select({ id: ofSession.id }).from(other);",
+      ].join("\n"),
+      "packages/db/src/limits/loaded-picked.ts": [
+        'const { ofSession: held } = await import("../sessions/index.ts");',
+        "await db.update(held.table).set({});",
+      ].join("\n"),
       // A name is the binding nearest its use: another function's binding
       // of the same name, taken from a handle or not, is not it.
       "packages/db/src/limits/picked-near.ts": [
@@ -1357,6 +1367,7 @@ describe("module map", () => {
       writes: [
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
+        "packages/db/src/limits/loaded-picked.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
@@ -1368,6 +1379,7 @@ describe("module map", () => {
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",
+        "packages/db/src/limits/loaded-picked.ts -> sessions",
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
@@ -1378,6 +1390,7 @@ describe("module map", () => {
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
+        "packages/db/src/limits/space-picked.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
         "packages/db/src/sessions/handles.ts -> agents",

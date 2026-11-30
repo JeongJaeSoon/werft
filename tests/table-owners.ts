@@ -389,8 +389,10 @@ function fileScopes(
           if (
             ts.isIdentifier(element.name) &&
             (ts.isIdentifier(key) || ts.isStringLiteral(key))
-          )
+          ) {
             scope.bound.set(element.name.text, () => from.get(key.text));
+            scope.handles.set(element.name.text, () => from.handle?.(key.text));
+          }
         }
     };
     for (const statement of scope.source.statements) {

@@ -7,7 +7,9 @@ declare const fragmentKind: unique symbol;
  * A piece of SQL another domain hands a sessions command, of one kind of a
  * closed list. A kind is never taken for another: each has its own type,
  * made by its function below, which keeps its own frozen copy of the text:
- * it cannot grow once made, by its own reference or the caller's.
+ * that text cannot grow once made, by its own reference or the caller's. A
+ * query builder or another object with getSQL inside it is kept as it is, and
+ * renders as it stands when the statement is built.
  */
 type Fragment<Kind extends string> = SQL & {
   readonly [fragmentKind]: Kind;

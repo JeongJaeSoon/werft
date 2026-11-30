@@ -619,8 +619,62 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
       ? memberOf(reading, valuesOf(reading, loop.expression), undefined, name)
       : [null];
   }
-  if (ts.isExpression(local)) return valuesOf(reading, local);
+  if (ts.isExpression(local))
+    return unique([...valuesOf(reading, local), ...laterCalls(reading, local)]);
   return [local];
+}
+
+/**
+ * What calls on a const's value, or on a name bound to it, add from
+ * statements of their own (`if (hold) q.for("share")`): a drizzle builder's
+ * methods change the builder in place, so a later lock or condition is in
+ * its text.
+ */
+function laterCalls(reading: Reading, value: ts.Expression): Value[] {
+  const declaration = value.parent;
+  if (
+    !ts.isVariableDeclaration(declaration) ||
+    declaration.initializer !== value ||
+    reading.path.has(declaration)
+  )
+    return [];
+  let block: ts.Node = declaration;
+  while (!ts.isBlock(block) && !ts.isSourceFile(block)) block = block.parent;
+  const holds = (name: ts.Identifier) => {
+    let at: ts.Node | undefined = declared(name, name.text);
+    for (let steps = 0; at !== undefined && steps < 64; steps += 1) {
+      if (at === value) return true;
+      const next: ts.Node = ts.isExpression(at) ? unwrap(at) : at;
+      at = ts.isIdentifier(next) ? declared(next, next.text) : undefined;
+    }
+    return false;
+  };
+  const found: Value[] = [];
+  const visit = (node: ts.Node, alone: boolean) => {
+    if (alone && ts.isCallExpression(node)) {
+      let root = unwrap(node.expression);
+      while (
+        ts.isCallExpression(root) ||
+        ts.isPropertyAccessExpression(root) ||
+        ts.isElementAccessExpression(root)
+      )
+        root = unwrap(root.expression);
+      if (ts.isIdentifier(root) && holds(root)) {
+        found.push(...valuesOf(reading, node));
+        return;
+      }
+    }
+    ts.forEachChild(node, (child) =>
+      visit(child, alone || ts.isExpressionStatement(node)),
+    );
+  };
+  reading.path.add(declaration);
+  try {
+    visit(block, false);
+  } finally {
+    reading.path.delete(declaration);
+  }
+  return found;
 }
 
 /**
