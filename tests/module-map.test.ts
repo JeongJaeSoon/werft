@@ -1557,6 +1557,25 @@ describe("module map", () => {
         "const read = override || readDefault;",
         "await read(ofSession);",
       ].join("\n"),
+      // A method of an object of this file chosen by a default, and one
+      // called where it is: each is handed what the call hands.
+      "packages/db/src/limits/select-method-fallback.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const reader = {",
+        "  read(h: typeof ofSession) {",
+        "    return db.select({ id: h.id }).from(other);",
+        "  },",
+        "  readAgent: (h: typeof ofAgent) => db.select({ v: h.id }).from(other),",
+        "};",
+        "await (override ?? reader.read)(ofSession);",
+        "await reader.readAgent(ofAgent);",
+      ].join("\n"),
+      "packages/db/src/limits/select-shorthand.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const read = (h: typeof ofSession) => db.select({ id: h.id }).from(other);",
+        "const reader = { read };",
+        "await reader.read(ofSession);",
+      ].join("\n"),
       "packages/db/src/limits/select-returned.ts": [
         'import { ofAgent, ofSession } from "../sessions/index.ts";',
         "function fields(all: boolean) {",
@@ -1896,6 +1915,8 @@ describe("module map", () => {
         "packages/db/src/limits/select-inner.ts -> sessions",
         "packages/db/src/limits/select-method-arrow.ts -> sessions",
         "packages/db/src/limits/select-method-const.ts -> sessions",
+        "packages/db/src/limits/select-method-fallback.ts -> agents",
+        "packages/db/src/limits/select-method-fallback.ts -> sessions",
         "packages/db/src/limits/select-method.ts -> sessions",
         "packages/db/src/limits/select-nested.ts -> sessions",
         "packages/db/src/limits/select-on.ts -> sessions",
@@ -1903,6 +1924,7 @@ describe("module map", () => {
         "packages/db/src/limits/select-returned.ts -> agents",
         "packages/db/src/limits/select-returned.ts -> sessions",
         "packages/db/src/limits/select-satisfies.ts -> sessions",
+        "packages/db/src/limits/select-shorthand.ts -> sessions",
         "packages/db/src/limits/select-space.ts -> sessions",
         "packages/db/src/limits/select-taken-space.ts -> sessions",
         "packages/db/src/limits/select-taken.ts -> sessions",

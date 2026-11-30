@@ -875,7 +875,8 @@ const fallbackTokens = new Set<ts.SyntaxKind>([
 type Callable =
   | ts.ArrowFunction
   | ts.FunctionExpression
-  | ts.FunctionDeclaration;
+  | ts.FunctionDeclaration
+  | ts.MethodDeclaration;
 
 /** The functions of this file an expression names: a function's own name,
  * through consts and either branch of a condition. */
@@ -902,6 +903,25 @@ function functionsAt(
       ...functionsAt(scope, inner.left, depth + 1),
       ...functionsAt(scope, inner.right, depth + 1),
     ];
+  // A member of an object of this file: the last property of its name.
+  if (ts.isPropertyAccessExpression(inner)) {
+    const object = literalOf(scope, inner.expression);
+    const property = object?.properties
+      .filter(
+        (each) =>
+          each.name !== undefined &&
+          (ts.isIdentifier(each.name) || ts.isStringLiteral(each.name)) &&
+          each.name.text === inner.name.text,
+      )
+      .at(-1);
+    if (property === undefined) return [];
+    if (ts.isMethodDeclaration(property)) return [property];
+    if (ts.isPropertyAssignment(property))
+      return functionsAt(scope, property.initializer, depth + 1);
+    if (ts.isShorthandPropertyAssignment(property))
+      return functionsAt(scope, property.name, depth + 1);
+    return [];
+  }
   if (!ts.isIdentifier(inner)) return [];
   // A function declared where the name is used, at the top or nearer.
   const binding = bindingOf(inner);
@@ -1014,29 +1034,22 @@ function handedTo(
     choicesIn.set(scope.source, found);
     choices = found;
   }
-  const names = holder
-    ? [name.text]
-    : [
-        name.text,
-        "",
-        ...choices.flatMap((choice) =>
-          ts.isIdentifier(choice.name) &&
-          choice.initializer &&
-          functionsAt(scope, choice.initializer).some((each) => each === fn)
-            ? [choice.name.text]
-            : [],
-        ),
-      ];
+  const names = [
+    name.text,
+    "",
+    ...choices.flatMap((choice) =>
+      ts.isIdentifier(choice.name) &&
+      choice.initializer &&
+      functionsAt(scope, choice.initializer).some((each) => each === fn)
+        ? [choice.name.text]
+        : [],
+    ),
+  ];
   const handed = [
     ...new Set(names.flatMap((called) => calls.get(called) ?? [])),
   ].flatMap((call) => {
     const callee = unwrap(call.expression);
-    const reaches = holder
-      ? ts.isPropertyAccessExpression(callee) &&
-        ts.isIdentifier(callee.expression) &&
-        bindingOf(callee.expression) === holder
-      : functionsAt(scope, callee).some((each) => each === fn);
-    if (!reaches) return [];
+    if (!functionsAt(scope, callee).some((each) => each === fn)) return [];
     const argument = call.arguments[index];
     return argument ? [argument] : [];
   });
