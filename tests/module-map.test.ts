@@ -1348,6 +1348,22 @@ describe("module map", () => {
         "function count() { const { plain: h } = kiel; return h.n; }",
         "await db.select().from(h.table);",
       ].join("\n"),
+      // A module bound in a function is that function's: the file's import
+      // of the same name stays what it was.
+      "packages/db/src/limits/space-shadow.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        'async function other() { const kiel = await import("../schema.ts"); return kiel; }',
+        "function read() { const { ofSession } = kiel; return db.select({ id: ofSession.id }).from(other); }",
+      ].join("\n"),
+      // A table a sessions module took apart from a handle and passed on.
+      "packages/db/src/sessions/re-picked.ts": [
+        'import { ofSession } from "./handles.ts";',
+        "export const { table: sessionTable } = ofSession;",
+      ].join("\n"),
+      "packages/db/src/limits/re-picked-use.ts": [
+        'import { sessionTable } from "../sessions/re-picked.ts";',
+        "await db.delete(sessionTable);",
+      ].join("\n"),
       // A handle passed on by a module that took it apart.
       "packages/db/src/limits/passed.ts": [
         'import * as kiel from "../sessions/index.ts";',
@@ -1405,6 +1421,7 @@ describe("module map", () => {
         "packages/db/src/limits/passed-use.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
+        "packages/db/src/limits/re-picked-use.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/taken-write.ts -> sessions",
@@ -1424,10 +1441,12 @@ describe("module map", () => {
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-read.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
+        "packages/db/src/limits/re-picked-use.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/space-picked.ts -> sessions",
+        "packages/db/src/limits/space-shadow.ts -> sessions",
         "packages/db/src/limits/space-two.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/taken-write.ts -> sessions",

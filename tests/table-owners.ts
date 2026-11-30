@@ -143,8 +143,11 @@ type Scope = {
   source: ts.SourceFile;
   /** Imported names, each looked up (to a table's SQL name) when used. */
   bound: Map<string, () => string | undefined>;
-  /** Local names of modules (namespace or dynamic import) with tables. */
+  /** Local names of modules (namespace or dynamic import) with tables: the
+   * file's, at its top. */
   spaces: Map<string, Exports>;
+  /** The same, by the name's own node, in a function too. */
+  spaceOf: Map<ts.Node, Exports>;
   /** Imported handles, each looked up (to its table's SQL name) when used. */
   handles: Map<string, () => string | undefined>;
   consts: Map<string, ts.Expression>;
@@ -355,25 +358,30 @@ function fileScopes(
           (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
         )
       ) {
-        for (const declaration of statement.declarationList.declarations)
-          if (
-            !ts.isIdentifier(declaration.name) &&
-            declaration.name.elements.some(
-              (element) =>
-                ts.isBindingElement(element) &&
-                ts.isIdentifier(element.name) &&
-                element.name.text === name,
-            )
-          )
+        for (const declaration of statement.declarationList.declarations) {
+          const element = ts.isIdentifier(declaration.name)
+            ? undefined
+            : declaration.name.elements.find(
+                (element) =>
+                  ts.isBindingElement(element) &&
+                  ts.isIdentifier(element.name) &&
+                  element.name.text === name,
+              );
+          // One taken apart from a module, from a handle, or from another
+          // object.
+          if (element && ts.isBindingElement(element))
             return (
+              scope.taken.get(element.name)?.table() ??
+              handleAt(scope, scope.picked.get(element.name)) ??
               scope.bound.get(name)?.() ??
               tableIn(scope, scope.consts.get(name))
             );
-          else if (
+          if (
             ts.isIdentifier(declaration.name) &&
             declaration.name.text === name
           )
             return tableIn(scope, declaration.initializer);
+        }
       } else if (
         ts.isExportAssignment(statement) &&
         !statement.isExportEquals &&
@@ -395,6 +403,7 @@ function fileScopes(
       ),
       bound: new Map(),
       spaces: new Map(),
+      spaceOf: new Map(),
       handles: new Map(),
       consts: new Map(),
       picked: new Map(),
@@ -403,11 +412,14 @@ function fileScopes(
       sqlTags: new Set(["sql"]),
     };
     scopes.set(file, scope);
-    // A name taken apart in a function is that binding's alone; one at the
-    // top is also the file's, as an export reads it.
+    // A name bound in a function (a module, or a name taken apart from one)
+    // is that binding's alone; one at the top is also the file's, as an
+    // export reads it.
     const bind = (name: ts.BindingName, from: Exports, top = true) => {
-      if (ts.isIdentifier(name)) scope.spaces.set(name.text, from);
-      else if (ts.isObjectBindingPattern(name))
+      if (ts.isIdentifier(name)) {
+        scope.spaceOf.set(name, from);
+        if (top) scope.spaces.set(name.text, from);
+      } else if (ts.isObjectBindingPattern(name))
         for (const element of name.elements) {
           const key = element.propertyName ?? element.name;
           if (
@@ -462,7 +474,7 @@ function fileScopes(
           specifier !== undefined
             ? moduleTables(file, specifier)
             : ts.isIdentifier(initializer)
-              ? scope.spaces.get(initializer.text)
+              ? spaceAt(scope, initializer)
               : undefined;
         if (from)
           bind(node.name, from, ts.isSourceFile(node.parent.parent.parent));
@@ -562,6 +574,12 @@ const pickedAt = (scope: Scope, use: ts.Identifier) => {
   return binding && scope.picked.get(binding);
 };
 
+/** The module a name stands for where used: its binding's, or the file's import. */
+const spaceAt = (scope: Scope, use: ts.Identifier) => {
+  const binding = bindingOf(use);
+  return binding ? scope.spaceOf.get(binding) : scope.spaces.get(use.text);
+};
+
 /** What a name taken apart from a module is, if its binding where used is one. */
 const takenAt = (scope: Scope, use: ts.Identifier) => {
   const binding = bindingOf(use);
@@ -594,7 +612,7 @@ function handleAt(
       ? node.expression
       : undefined;
   return member !== undefined && base && ts.isIdentifier(base)
-    ? scope.spaces.get(base.text)?.handle?.(member)
+    ? spaceAt(scope, base)?.handle?.(member)
     : undefined;
 }
 
@@ -657,7 +675,7 @@ function tableIn(
   const handle = base && handleAt(scope, base);
   if (member !== undefined && handle) return handle;
   if (member !== undefined && base && ts.isIdentifier(base)) {
-    const space = scope.spaces.get(base.text);
+    const space = spaceAt(scope, base);
     if (space) return space.get(member);
     // A table kept in an object literal const.
     const holder = scope.consts.get(base.text);
@@ -1230,7 +1248,7 @@ function fileTableTouches(
       const table =
         handleAt(scope, base) ??
         (ts.isIdentifier(base)
-          ? scope.spaces.get(base.text)?.get(member)
+          ? spaceAt(scope, base)?.get(member)
           : memberName(base) === "query"
             ? tables.get(member)
             : undefined);

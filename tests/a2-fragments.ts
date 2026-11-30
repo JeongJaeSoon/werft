@@ -624,13 +624,6 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
   return [local];
 }
 
-/**
- * What the calls in its block on a const's value add, by its name or another
- * bound to it (`const r = q`, `const r = q.where(…)`): a drizzle builder's
- * methods change the builder in place and give it back, so a lock or a
- * condition added after it is made (`if (hold) q.for("share")`) is in its
- * text.
- */
 /** What a chain of calls and members starts from (`q` in `q.where(…).for(…)`). */
 function rootOf(node: ts.Node): ts.Node {
   let root = ts.isExpression(node) ? unwrap(node) : node;
@@ -643,6 +636,13 @@ function rootOf(node: ts.Node): ts.Node {
   return root;
 }
 
+/**
+ * What the calls in its block on a const's value add, by its name or another
+ * bound to it (`const r = q`, `const r = q.where(…)`, `const r = f ? q.where(f)
+ * : q`): a drizzle builder's methods change the builder in place and give it
+ * back, so a lock or a condition added after it is made
+ * (`if (hold) q.for("share")`) is in its text.
+ */
 function laterCalls(reading: Reading, value: ts.Expression): Value[] {
   const declaration = value.parent;
   if (
@@ -653,14 +653,29 @@ function laterCalls(reading: Reading, value: ts.Expression): Value[] {
     return [];
   let block: ts.Node = declaration;
   while (!ts.isBlock(block) && !ts.isSourceFile(block)) block = block.parent;
+  // Whether a name's value can be the const's: through names, chains and
+  // either branch.
   const holds = (name: ts.Identifier) => {
-    let at: ts.Node | undefined = declared(name, name.text);
-    for (let steps = 0; at !== undefined && steps < 64; steps += 1) {
+    const seen = new Set<ts.Node>();
+    const reaches = (at: ts.Node | undefined): boolean => {
+      if (at === undefined || seen.has(at) || seen.size > 64) return false;
+      seen.add(at);
       if (at === value) return true;
       const next = rootOf(at);
-      at = ts.isIdentifier(next) ? declared(next, next.text) : undefined;
-    }
-    return false;
+      if (ts.isConditionalExpression(next))
+        return reaches(next.whenTrue) || reaches(next.whenFalse);
+      if (
+        ts.isBinaryExpression(next) &&
+        [
+          ts.SyntaxKind.QuestionQuestionToken,
+          ts.SyntaxKind.BarBarToken,
+          ts.SyntaxKind.AmpersandAmpersandToken,
+        ].includes(next.operatorToken.kind)
+      )
+        return reaches(next.left) || reaches(next.right);
+      return ts.isIdentifier(next) && reaches(declared(next, next.text));
+    };
+    return reaches(declared(name, name.text));
   };
   const found: Value[] = [];
   const visit = (node: ts.Node) => {
