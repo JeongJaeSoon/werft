@@ -27,6 +27,8 @@ describe("A2 fragments", () => {
           "  guard: condition(sql`EXISTS (${one}) AND ${own(route.id)} AND ${turnSince(expression(sql`sl.session_id`), expression(sql`sl.created_at`))}`),",
           "  // An updated_at column, a quoted 'update' and a comment are no write.",
           "  quiet: condition(sql`sl.updated_at > now() AND sl.note <> 'update' -- delete`),",
+          "  // A list's items are comma separated: no two words of one lock.",
+          "  listed: condition(sql`s.mode IN ${[sql`'a' SKIP`, sql`LOCKED`]}`),",
           "});",
           'new URLSearchParams().append("a", "b");',
         ),
@@ -227,6 +229,48 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:27: Spare is not passed on from here",
       "packages/db/src/surface/hidden.ts:28: { text } is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/hidden.ts:29: the condition fragment locks or writes (FOR UPDATE)",
+    ]);
+  });
+
+  test("a branch with no SQL, a nested default, a package's helper, this in getSQL, an encoder, SQL by another name and a passed-on kind are read", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/branches.ts": fileOf(
+          'import { exists } from "drizzle-orm";',
+          'import type { SQL as Sql } from "drizzle-orm";',
+          'import type { Kept } from "../limits/relay.ts";',
+          "const fallback = { filter: sql`FOR UPDATE` };",
+          "const options = { group: undefined };",
+          "const { group: { filter } = fallback } = options;",
+          "const shown = { text: sql`FOR SHARE`, getSQL() { return this.text; } };",
+          "const made = () => sql`true`;",
+          "made().append(sql` FOR UPDATE`);",
+          "export const branches = (flag: boolean, raw: Sql) => [",
+          "  condition(sql`${flag ? sql`-- ` : undefined} FOR SHARE`),",
+          "  condition(sql`${sql`-- `.if(flag)?.getSQL()} FOR SHARE`),",
+          "  condition(sql`${filter}`),",
+          "  condition(sql`${exists(sql`(SELECT 1 FROM t FOR SHARE)`)}`),",
+          "  condition(sql`${shown}`),",
+          "  condition(sql`${sql.param(1, encoder)}`),",
+          "  condition(sql`${raw}`),",
+          "];",
+          "export type { Kept };",
+        ),
+        "packages/db/src/limits/relay.ts": [
+          'import type { Condition as Guard } from "../sessions/index.ts";',
+          "export type { Guard as Kept };",
+        ].join("\n"),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/branches.ts:13: SQL is written whole, not appended to",
+      "packages/db/src/surface/branches.ts:15: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/branches.ts:16: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/branches.ts:17: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/branches.ts:18: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/branches.ts:19: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/branches.ts:20: sql.param with an encoder is SQL not read here",
+      "packages/db/src/surface/branches.ts:21: raw is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/branches.ts:23: Kept is not passed on from here",
     ]);
   });
 

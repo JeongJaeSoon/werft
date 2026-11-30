@@ -1,4 +1,4 @@
-import { SQL, type SQLChunk, StringChunk, sql } from "drizzle-orm";
+import { Param, SQL, type SQLChunk, StringChunk, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 declare const fragmentKind: unique symbol;
@@ -29,11 +29,11 @@ export type SessionAlias = Fragment<"session alias">;
 /** A source set column of a turns row a fragment tests, of those listed here. */
 export type SourcesColumn = Fragment<"sources column">;
 
-// A copy of the text, down through nested SQL, lists and string chunks,
-// each frozen with how it renders (its decoder, whether it inlines params):
-// an append, an inlineParams or a mapWith on it throws, and a change to the
-// caller's text does not reach it. Other wrappers (a table, a column, a
-// param) are kept as they are.
+// A copy of the text, down through nested SQL, lists, string chunks and
+// params of SQL, each frozen with how it renders (its decoder, whether it
+// inlines params): an append, an inlineParams or a mapWith on it throws, and
+// a change to the caller's text does not reach it. Other chunks (a table, a
+// column, a value, an object with getSQL of its own) are kept as they are.
 function frozen(text: SQL): SQL {
   const own = (chunk: unknown): unknown =>
     chunk instanceof SQL
@@ -42,9 +42,11 @@ function frozen(text: SQL): SQL {
         ? Object.freeze(
             new StringChunk(Object.freeze([...chunk.value]) as string[]),
           )
-        : Array.isArray(chunk)
-          ? Object.freeze(chunk.map(own))
-          : chunk;
+        : chunk instanceof Param && chunk.value instanceof SQL
+          ? Object.freeze(new Param(frozen(chunk.value), chunk.encoder))
+          : Array.isArray(chunk)
+            ? Object.freeze(chunk.map(own))
+            : chunk;
   const copy = new SQL(
     Object.freeze(text.queryChunks.map(own)) as SQLChunk[],
   ).mapWith(Reflect.get(text, "decoder"));
@@ -101,18 +103,28 @@ export function sqlPieces(text: string): SqlPiece[] {
     }
     return text.length;
   };
-  // An E'' string goes on in a quote after white space with a line break;
-  // a line comment counts as white space there.
+  // The quote a string goes on in, past white space with a line break and
+  // line comments (each to its line's end), or -1.
+  const goesOn = (from: number) => {
+    let broken = false;
+    let at = from;
+    while (at < text.length) {
+      const char = text[at] ?? "";
+      if (char === "\n" || char === "\r") broken = true;
+      else if (text.startsWith("--", at)) {
+        while (at < text.length && text[at] !== "\n" && text[at] !== "\r") at++;
+        continue;
+      } else if (!" \t\f\v".includes(char)) break;
+      at++;
+    }
+    return broken && text[at] === "'" ? at : -1;
+  };
+  // An E'' string goes on, escapes and all, in such a quote.
   const escaped = (from: number) => {
     let end = closing(from, "'", true);
-    for (;;) {
-      const gap =
-        /^(?:[ \t\f\v]|--[^\n\r]*)*[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*'/.exec(
-          text.slice(end),
-        );
-      if (gap === null) return end;
-      end = closing(end + gap[0].length, "'", true);
-    }
+    for (let quote = goesOn(end); quote >= 0; quote = goesOn(end))
+      end = closing(quote + 1, "'", true);
+    return end;
   };
   let code = 0;
   let at = 0;

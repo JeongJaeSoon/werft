@@ -536,13 +536,16 @@ function handleAt(
 ): string | undefined {
   if (node === undefined || depth > 8) return undefined;
   if (node !== unwrap(node)) return handleAt(scope, unwrap(node), depth + 1);
-  if (ts.isIdentifier(node))
+  if (ts.isIdentifier(node)) {
+    // A member taken apart from a handle is its table too; a name bound
+    // nearest that way is no other name.
+    const picked = handleAt(scope, pickedAt(scope, node), depth + 1);
+    if (picked) return picked;
     return (
       scope.handles.get(node.text)?.() ??
-      handleAt(scope, scope.consts.get(node.text), depth + 1) ??
-      // A member taken apart from a handle is its table too.
-      handleAt(scope, pickedAt(scope, node), depth + 1)
+      handleAt(scope, scope.consts.get(node.text), depth + 1)
     );
+  }
   const member = memberName(node);
   const base =
     ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
@@ -591,12 +594,15 @@ function tableIn(
     ts.isNonNullExpression(node)
   )
     return tableIn(scope, node.expression, depth + 1);
-  if (ts.isIdentifier(node))
+  if (ts.isIdentifier(node)) {
+    // A member taken apart from a handle, bound nearest, comes first.
+    const picked = handleAt(scope, pickedAt(scope, node));
+    if (picked) return picked;
     return (
       scope.bound.get(node.text)?.() ??
-      tableIn(scope, scope.consts.get(node.text), depth + 1) ??
-      handleAt(scope, pickedAt(scope, node))
+      tableIn(scope, scope.consts.get(node.text), depth + 1)
     );
+  }
   const member = memberName(node);
   const base =
     ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)

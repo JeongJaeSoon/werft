@@ -167,6 +167,12 @@ describe("session fragments", () => {
       sql: "s.id = 1",
       params: [],
     });
+    // A param of SQL renders that SQL: it is copied too.
+    const inner = sql`s.id = 1`;
+    const viaParam = condition(sql`${sql.param(inner)}`);
+    const paramBefore = text(viaParam);
+    inner.append(sql` FOR UPDATE`);
+    expect(text(viaParam)).toEqual(paramBefore);
     expect(() => sessionAlias("s").append(sql` FOR UPDATE`)).toThrow(TypeError);
     expect(sessionAlias("s")).not.toBe(sessionAlias("s"));
     expect(sourcesColumn("st.sources")).not.toBe(sourcesColumn("st.sources"));
@@ -190,6 +196,14 @@ describe("session fragments", () => {
     expect(kinds("E'a' -- note\n'\\'' FROM t FOR SHARE")).toEqual([
       ["literal", "E'a' -- note\n'\\''"],
       ["code", " FROM t FOR SHARE"],
+    ]);
+    // A long line of dashes and no quote after it ends the string at once.
+    const dashes = "-".repeat(4000);
+    expect(kinds(`E'a' ${dashes}\nx`)).toEqual([
+      ["literal", "E'a'"],
+      ["code", " "],
+      ["comment", dashes],
+      ["code", "\nx"],
     ]);
     // A quote in that comment is the comment's.
     expect(kinds("E'a'\n-- it's\nx")).toEqual([

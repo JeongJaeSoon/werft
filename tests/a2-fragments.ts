@@ -326,7 +326,11 @@ function sqlType(
     const name = ts.isIdentifier(type.typeName)
       ? type.typeName.text
       : type.typeName.right.text;
-    if (sqlTypes.has(name)) return true;
+    // SQL, also under a name it was imported by.
+    const original = scope.imports.get(name)?.startsWith("drizzle-orm")
+      ? scope.imported.get(name)
+      : undefined;
+    if (sqlTypes.has(name) || sqlTypes.has(original ?? "")) return true;
     const named = typeNamed(scope, name);
     if (named) return sqlType(named.scope, named.node, named.node, seen);
     for (let node: ts.Node | undefined = at; node; node = node.parent)
@@ -392,28 +396,39 @@ type Reading = {
   path: Set<ts.Node>;
   /** A fragment's text, where a parameter that is SQL is a problem. */
   fragment: boolean;
+  /** The values read so far, against readingSteps. */
+  steps: number;
 };
 
 function product(reading: Reading, parts: string[][], at: ts.Node): string[] {
   let texts = [""];
   for (const part of parts) {
-    texts = texts.flatMap((text) => part.map((next) => text + next));
-    if (texts.length > spellings) {
+    const next: string[] = [];
+    for (const text of texts) {
+      for (const piece of part) next.push(text + piece);
+      if (next.length > spellings) break;
+    }
+    if (next.length > spellings) {
       reading.problems.push(
         `${reading.scope.file}:${lineOf(reading.scope, at)}: more than ${spellings} spellings; write fewer branches`,
       );
-      return texts.slice(0, spellings);
+      return next.slice(0, spellings);
     }
+    texts = next;
   }
   return texts;
 }
 
-/** What an expression can be, read through names: a node or no text. */
+/** What an expression can be, read through names: a node, or null for no SQL. */
 type Value = ts.Node | null;
+// Past this many steps reading one piece of SQL, the check stops and says so.
+const readingSteps = 20_000;
 
 const isSqlValue = (scope: Scope, value: Value): boolean =>
   value !== null &&
   (isSqlTemplate(scope, value) || sqlCall(scope, value) !== undefined);
+
+const unique = (values: Value[]) => [...new Set(values)];
 
 /** A member's name, or undefined for a key computed at run time. */
 const keyOf = (name: ts.Node) =>
@@ -435,23 +450,32 @@ const notRead = (reading: Reading, at: ts.Node, what: string): Value[] => {
   reading.problems.push(
     `${reading.scope.file}:${lineOf(reading.scope, at)}: ${what} is SQL not read here`,
   );
-  return [];
+  return [null];
 };
 
 /**
  * The values an expression can be, followed through the file's names
- * (consts, names taken apart from them, loop variables, functions), branches,
- * members of object and array literals, and calls of the file's functions
- * and of SQL's methods that give back its own text. A parameter is a value
- * of its own, whose type is read; a name from a package or the sessions
- * domain, or a member of a plain value, is no SQL.
+ * (consts, names taken apart from them with their defaults, loop variables,
+ * functions), branches, members of object and array literals, `this` in an
+ * object's method, calls of the file's functions and of SQL's methods that
+ * give back its own text, and the arguments of a package's function (which
+ * drizzle's helpers render). A parameter is a value of its own, whose type
+ * is read; a name from the sessions domain, or a plain value, is no SQL.
  */
 function valuesOf(reading: Reading, node: ts.Expression): Value[] {
   const inner = unwrap(node);
-  if (reading.path.has(inner)) return [];
+  if (reading.path.has(inner)) return [null];
+  reading.steps += 1;
+  if (reading.steps > readingSteps) {
+    if (reading.steps === readingSteps + 1)
+      reading.problems.push(
+        `${reading.scope.file}:${lineOf(reading.scope, inner)}: more than ${readingSteps} steps to read; write fewer branches`,
+      );
+    return [null];
+  }
   reading.path.add(inner);
   try {
-    return valuesAt(reading, inner);
+    return unique(valuesAt(reading, inner));
   } finally {
     reading.path.delete(inner);
   }
@@ -478,6 +502,7 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
       ...valuesOf(reading, inner.right),
     ];
   if (ts.isIdentifier(inner)) return namedValues(reading, inner);
+  if (inner.kind === ts.SyntaxKind.ThisKeyword) return thisValues(inner);
   if (ts.isPropertyAccessExpression(inner))
     return memberOf(
       reading,
@@ -507,9 +532,30 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
               inner,
             ),
       );
+    // A package's function: what it renders is made of its arguments.
+    const from = calleeFrom(scope, callee);
+    if (from !== undefined && !from.startsWith("packages/"))
+      return [
+        null,
+        ...inner.arguments.flatMap((argument) =>
+          ts.isSpreadElement(argument)
+            ? notRead(reading, argument, spelled(reading, argument))
+            : valuesOf(reading, argument),
+        ),
+      ];
     return calledOf(reading, valuesOf(reading, callee), inner);
   }
   return [inner];
+}
+
+/** The object `this` is in a method of an object literal, if it is one. */
+function thisValues(node: ts.Node): Value[] {
+  for (let at = node.parent; at; at = at.parent) {
+    if (!ts.isFunctionLike(at) || ts.isArrowFunction(at)) continue;
+    const holder = ts.isMethodDeclaration(at) ? at.parent : at.parent?.parent;
+    return holder && ts.isObjectLiteralExpression(holder) ? [holder] : [null];
+  }
+  return [null];
 }
 
 function namedValues(reading: Reading, name: ts.Identifier): Value[] {
@@ -517,45 +563,44 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
   const from = scope.imports.get(name.text);
   if (from !== undefined) {
     // The sessions domain's own SQL; a value from a package.
-    if (from.startsWith(kielFolder) || !from.startsWith("packages/")) return [];
+    if (from.startsWith(kielFolder) || !from.startsWith("packages/"))
+      return [null];
     problems.push(
       `${scope.file}:${lineOf(scope, name)}: ${name.text} from ${from} is SQL not written here`,
     );
-    return [];
+    return [null];
   }
   const local = declared(name, name.text);
-  if (local === undefined) return [];
+  if (local === undefined) return [null];
   if (ts.isBindingElement(local)) return takenApart(reading, local);
   if (ts.isVariableDeclaration(local)) {
     // A loop's variable: an element of what it walks.
     const loop = local.parent.parent;
     return ts.isForOfStatement(loop)
       ? memberOf(reading, valuesOf(reading, loop.expression), undefined, name)
-      : [];
+      : [null];
   }
   if (ts.isExpression(local)) return valuesOf(reading, local);
   return [local];
 }
 
-/** The values a name taken apart (`const { a } = x`) can be. */
+/**
+ * The values a name taken apart (`const { a: { b } = c } = x`) can be: the
+ * member at each step, or that step's default.
+ */
 function takenApart(reading: Reading, element: ts.BindingElement): Value[] {
-  const keys: (string | undefined)[] = [];
+  const steps: ts.BindingElement[] = [];
   let node: ts.Node = element;
   while (ts.isBindingElement(node)) {
-    const pattern: ts.BindingPattern = node.parent;
     if (node.dotDotDotToken)
       return notRead(reading, element, `...${spelled(reading, node.name)}`);
-    keys.unshift(
-      ts.isObjectBindingPattern(pattern)
-        ? keyOf(node.propertyName ?? node.name)
-        : String(pattern.elements.indexOf(node)),
-    );
-    node = pattern.parent;
+    steps.unshift(node);
+    node = node.parent.parent;
   }
   // A parameter's: its type is read.
-  if (ts.isParameter(node)) return [node];
-  let values: Value[] = [];
-  if (ts.isVariableDeclaration(node)) {
+  let values: Value[] = [null];
+  if (ts.isParameter(node)) values = [node];
+  else if (ts.isVariableDeclaration(node)) {
     const loop = node.parent.parent;
     if (node.initializer) values = valuesOf(reading, node.initializer);
     else if (ts.isForOfStatement(loop))
@@ -566,10 +611,20 @@ function takenApart(reading: Reading, element: ts.BindingElement): Value[] {
         element,
       );
   }
-  for (const key of keys) values = memberOf(reading, values, key, element);
-  return element.initializer
-    ? [...values, ...valuesOf(reading, element.initializer)]
-    : values;
+  for (const step of steps) {
+    const pattern = step.parent;
+    values = memberOf(
+      reading,
+      values,
+      ts.isObjectBindingPattern(pattern)
+        ? keyOf(step.propertyName ?? step.name)
+        : String(pattern.elements.indexOf(step)),
+      element,
+    );
+    if (step.initializer)
+      values = unique([...values, ...valuesOf(reading, step.initializer)]);
+  }
+  return values;
 }
 
 /** The values of a member of each value; `key` undefined is any member. */
@@ -581,7 +636,7 @@ function memberOf(
 ): Value[] {
   const { scope } = reading;
   return values.flatMap((value): Value[] => {
-    if (value === null) return [];
+    if (value === null) return [null];
     if (ts.isParameter(value)) return [value];
     if (ts.isObjectLiteralExpression(value)) {
       const found = value.properties.filter(
@@ -607,7 +662,7 @@ function memberOf(
         key === undefined ? value.elements : [value.elements[Number(key)]];
       return elements.flatMap((element) =>
         element === undefined
-          ? []
+          ? [null]
           : ts.isSpreadElement(element)
             ? notRead(reading, at, spelled(reading, element))
             : valuesOf(reading, element),
@@ -615,24 +670,28 @@ function memberOf(
     }
     if (isReturning(value) || isSqlValue(scope, value))
       return notRead(reading, at, spelled(reading, at));
-    return [];
+    return [null];
   });
 }
 
 /** The values a call of each value gives back. */
 function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
   return callees.flatMap((value): Value[] => {
-    if (value === null) return [];
+    if (value === null) return [null];
     if (ts.isParameter(value)) return [value];
-    if (isReturning(value))
-      return returned(value).flatMap((part) => valuesOf(reading, part));
+    if (isReturning(value)) {
+      const parts = returned(value);
+      return parts.length === 0
+        ? [null]
+        : parts.flatMap((part) => valuesOf(reading, part));
+    }
     if (isSqlValue(reading.scope, value))
       return notRead(
         reading,
         at,
         `${spelled(reading, ts.isCallExpression(at) ? at.expression : at)}, called,`,
       );
-    return [];
+    return [null];
   });
 }
 
@@ -646,13 +705,14 @@ function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
  * SQL.
  */
 function textOf(reading: Reading, node: ts.Expression): string[] {
-  const values = valuesOf(reading, node);
-  // Nothing known to be SQL: a bound value.
-  if (values.length === 0) return [bound];
-  return values.flatMap((value) => {
-    if (value === null) return [""];
+  return textOfValues(reading, valuesOf(reading, node), node);
+}
+
+function textOfValues(reading: Reading, values: Value[], use: ts.Node) {
+  const texts = values.flatMap((value) => {
+    if (value === null) return [bound];
     if (ts.isParameter(value)) {
-      parameterRead(reading, value, node);
+      parameterRead(reading, value, use);
       return [bound];
     }
     if (reading.path.has(value)) return [bound];
@@ -663,6 +723,7 @@ function textOf(reading: Reading, node: ts.Expression): string[] {
       reading.path.delete(value);
     }
   });
+  return product(reading, [[...new Set(texts)]], use);
 }
 
 function valueText(reading: Reading, value: ts.Node): string[] {
@@ -696,8 +757,15 @@ function valueText(reading: Reading, value: ts.Node): string[] {
       ];
     }
     if (call === "empty" || call === "placeholder") return [bound];
-    // A param's value is bound, unless it is SQL, which drizzle renders.
-    if (call === "param") return first ? textOf(reading, first) : [bound];
+    // A param's value is bound, unless it is SQL, which drizzle renders; an
+    // encoder of its own may make SQL of any value.
+    if (call === "param") {
+      if (second !== undefined) {
+        problems.push(`${at}: sql.param with an encoder is SQL not read here`);
+        return [""];
+      }
+      return first ? textOf(reading, first) : [bound];
+    }
     if (call === "join") {
       if (
         !first ||
@@ -747,12 +815,10 @@ function valueText(reading: Reading, value: ts.Node): string[] {
         property.name !== undefined && keyOf(property.name) === "getSQL",
     )
   )
-    return calledOf(
+    return textOfValues(
       reading,
-      memberOf(reading, [value], "getSQL", value),
+      calledOf(reading, memberOf(reading, [value], "getSQL", value), value),
       value,
-    ).flatMap((part) =>
-      part === null ? [""] : textOf(reading, part as ts.Expression),
     );
   return [bound];
 }
@@ -785,7 +851,13 @@ function fragmentFileProblems(scope: Scope): string[] {
   const { file } = scope;
   const problems: string[] = [];
   const check = (node: ts.Expression, what: string, fragment: boolean) => {
-    const reading: Reading = { scope, problems, path: new Set(), fragment };
+    const reading: Reading = {
+      scope,
+      problems,
+      path: new Set(),
+      fragment,
+      steps: 0,
+    };
     for (const spelling of textOf(reading, node)) {
       const word = lockOrWrite.exec(sqlCode(spelling))?.[0];
       if (word !== undefined) {
@@ -803,7 +875,7 @@ function fragmentFileProblems(scope: Scope): string[] {
   // Whether an expression can be SQL as written here (to append to).
   const sqlHere = (node: ts.Expression): boolean =>
     valuesOf(
-      { scope, problems: [], path: new Set(), fragment: false },
+      { scope, problems: [], path: new Set(), fragment: false, steps: 0 },
       node,
     ).some(
       (value) =>
@@ -857,8 +929,8 @@ function fragmentFileProblems(scope: Scope): string[] {
       if (
         kindMakers.has(exported) ||
         kinds.has(exported) ||
-        scope.kinds.has(exported) ||
-        scope.kindMakers.has(exported)
+        scope.kindMakers.has(exported) ||
+        kindOf(scope, exported) !== undefined
       )
         problems.push(
           `${file}:${lineOf(scope, node)}: ${exported} is not passed on from here`,

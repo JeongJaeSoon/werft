@@ -1316,6 +1316,14 @@ describe("module map", () => {
         "function other(options) { const { table } = options; return db.select().from(table); }",
         "function take() { const { table } = ofSession; }",
       ].join("\n"),
+      // A member taken apart from a handle, bound nearest, is its table even
+      // where another function binds the name to another table.
+      "packages/db/src/limits/picked-over-const.ts": [
+        'import { agents } from "../schema.ts";',
+        'import { ofSession } from "../sessions/index.ts";',
+        "function other() { const table = agents; return table; }",
+        "function drop() { const { table } = ofSession; return db.execute(sql`DELETE FROM ${table}`); }",
+      ].join("\n"),
       // Taking a member apart is no use of it.
       "packages/db/src/limits/picked-only.ts": [
         'import { ofSession } from "../sessions/index.ts";',
@@ -1340,6 +1348,7 @@ describe("module map", () => {
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
+        "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
@@ -1351,6 +1360,8 @@ describe("module map", () => {
         "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/picked-near.ts -> sessions",
+        "packages/db/src/limits/picked-over-const.ts -> agents",
+        "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-read.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
