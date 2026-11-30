@@ -347,6 +347,10 @@ import {
   proxyAddressesEndpoint,
   reportingHostNames,
 } from "./installation-hosts.ts";
+import {
+  createInstallationHostsHealth,
+  INSTALLATION_HOSTS_FIX,
+} from "./installation-hosts-health.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
 import {
   createInstallationStatusReader,
@@ -929,6 +933,8 @@ const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
 const installationStatusReader = createInstallationStatusReader({
   authorization,
   status: { profile: installationProfile, no_disk_quota: noDiskQuota },
+  // Declared with the hosts below; read only once a request comes.
+  installationHosts: () => hostsHealth.state(),
 });
 const slackActiveReleaseWarning: SlackServicesStageDeps["activeReleaseWarning"] =
   async (workspaceId, agentId) => {
@@ -1099,6 +1105,28 @@ if (databaseHost === null) {
     { component: databaseHost },
   );
 }
+// Since when the hosts cannot be told, and why: past a restart's window an
+// error says what to fix, as every public model call waits on them too.
+const hostsHealth = createInstallationHostsHealth({
+  stuck: (cause, forMs) =>
+    logger.error(
+      "The installation's own addresses have not been told for longer than a restart takes: every public model call, model list read and workspace MCP request waits on them, and a model call fails once the egress proxy stops holding it",
+      {
+        reason_code: "installation_hosts_pending",
+        cause: cause ?? "untold",
+        for_ms: forMs,
+        fix:
+          cause === null
+            ? "the warnings before this line name what did not answer"
+            : INSTALLATION_HOSTS_FIX[cause],
+      },
+    ),
+  recovered: (forMs) =>
+    logger.info("The installation's own addresses are told again", {
+      for_ms: forMs,
+    }),
+});
+setInterval(() => hostsHealth.tick(), 5_000).unref();
 const databaseAddresses =
   databaseHost === null
     ? null
@@ -1108,13 +1136,19 @@ const databaseAddresses =
           logger.info("The database server's addresses, as it lists them", {
             addresses,
           }),
-        failed: (problem) =>
+        failed: (problem) => {
+          hostsHealth.noted(
+            problem === "refused"
+              ? "database_function_refused"
+              : "database_addresses_unreadable",
+          );
           logger.warn(
             "The database server's addresses could not be read; nothing private is registered or granted until they are",
             { problem },
-          ),
+          );
+        },
       });
-const installationHosts = createInstallationHosts({
+const askInstallationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
   reporting: reportingHosts,
@@ -1132,26 +1166,33 @@ const installationHosts = createInstallationHosts({
             ask: createProxyAddressReader({
               port: proxyAddresses.port,
               token: egressAuthorizer.token,
-              unsaid: (reason) =>
+              unsaid: (reason) => {
+                hostsHealth.noted("egress_proxy_silent");
                 logger.warn(
                   "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
                   { reason },
-                ),
+                );
+              },
             }),
           }),
         ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
-  unreported: (host) =>
+  unreported: (host) => {
+    hostsHealth.noted("address_unreported");
     logger.warn(
       "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
       { host },
-    ),
-  unanswered: (host, reason) =>
+    );
+  },
+  overflowed: () => hostsHealth.noted("too_many_hosts"),
+  unanswered: (host, reason) => {
+    hostsHealth.noted("component_unresolved");
     logger.warn(
       "An installation host did not answer; nothing private is registered or granted until it does",
       { host, reason },
-    ),
+    );
+  },
   names: [
     ...new Set([
       ...installationHostNames(process.env),
@@ -1164,6 +1205,19 @@ const installationHosts = createInstallationHosts({
     ]),
   ],
 });
+// Every ask is watched for how long the hosts go untold. A throw is an
+// untold list too.
+const installationHosts: typeof askInstallationHosts = async (watch) => {
+  let list: readonly string[] | null = null;
+  try {
+    list = await askInstallationHosts(watch);
+    return list;
+  } finally {
+    hostsHealth.listed(list);
+  }
+};
+// Asked once now, so a list that never comes is timed from the start.
+void installationHosts().catch(() => {});
 // Asked on a timer too, not only when a private grant is: a replica that
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.

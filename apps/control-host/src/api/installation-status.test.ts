@@ -64,6 +64,36 @@ test("owners and admins read the status; a member and an API key do not", async 
   expect(await outcome(reader.read(apiKey))).toBe("FORBIDDEN");
 });
 
+test("the installation's own addresses are read afresh on every read, as the watch tells them now", async () => {
+  let hosts: "known" | "pending" = "pending";
+  const watching = createInstallationStatusReader({
+    authorization: createAuthorizationPolicy({
+      agents: { agentOf: async () => null, isAdmin: async () => false },
+      decisions: { record: async () => {} },
+    }),
+    status: { profile: "production", no_disk_quota: false },
+    installationHosts: () =>
+      hosts === "known"
+        ? { state: "known" }
+        : {
+            state: "pending",
+            reason_code: "installation_hosts_pending",
+            cause: "egress_proxy_silent",
+            since: "2026-11-30T00:00:00.000Z",
+          },
+  });
+  expect((await watching.read(person("owner"))).installation_hosts).toEqual({
+    state: "pending",
+    reason_code: "installation_hosts_pending",
+    cause: "egress_proxy_silent",
+    since: "2026-11-30T00:00:00.000Z",
+  });
+  hosts = "known";
+  expect((await watching.read(person("owner"))).installation_hosts).toEqual({
+    state: "known",
+  });
+});
+
 test("only the exact off the scheduler accepts means no disk quota", () => {
   expect(noDiskQuotaFromEnv({ EXECUTION_WORKSPACE_QUOTA: "off" })).toBe(true);
   for (const value of [undefined, "on", "", "OFF"])

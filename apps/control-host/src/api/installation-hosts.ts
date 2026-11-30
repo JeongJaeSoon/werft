@@ -336,8 +336,15 @@ export function createInstallationHosts(deps: {
   now?: () => number;
   /** Told once each time a name stops answering, with why. */
   unanswered?: (host: string, reason: string) => void;
+  /** Told each time a list would hold more than MAX_DENIED_HOSTS hosts. */
+  overflowed?: (count: number) => void;
 }): (watch?: InstallationHostsWatch) => Promise<readonly string[] | null> {
   const lookup = deps.lookup ?? freshLookup;
+  const capped = (hosts: ReadonlySet<string>): string[] | null => {
+    if (hosts.size <= MAX_DENIED_HOSTS) return [...hosts];
+    deps.overflowed?.(hosts.size);
+    return null;
+  };
   const now = deps.now ?? (() => performance.now());
   const interfaces =
     deps.interfaces ??
@@ -569,7 +576,7 @@ export function createInstallationHosts(deps: {
     if (unreported()) return null;
     const asks = deps.direct ?? [];
     if (asks.length === 0) {
-      return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
+      return capped(hosts);
     }
     const answersOf = (host: string): readonly string[] => {
       const key = hostKey(host);
@@ -644,7 +651,7 @@ export function createInstallationHosts(deps: {
         return null;
       }
     }
-    return hosts.size > MAX_DENIED_HOSTS ? null : [...hosts];
+    return capped(hosts);
   }
 
   // The first question of each call still running: an answer to a question
