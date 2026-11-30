@@ -29,6 +29,10 @@ export {
 } from "./private-channel-scope.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
+  CLOSED_WORK_ADMISSION_STATES,
+  sessionWorkClosed,
+} from "./session-work.ts";
+export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
   restoreRetryDue,
