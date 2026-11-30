@@ -168,6 +168,35 @@ const isSqlTemplate = (
   ts.isIdentifier(node.tag) &&
   scope.sqlTags.has(node.tag.text);
 
+/** Whether a name of the sql tag is used as one: a template's tag, the
+ * object of a method called where it stands, a type, or no use at all (an
+ * import, a declaration, a property's name). */
+function sqlUsedInPlace(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isTaggedTemplateExpression(parent) && parent.tag === node) return true;
+  if (
+    ts.isPropertyAccessExpression(parent) &&
+    parent.expression === node &&
+    ts.isCallExpression(parent.parent) &&
+    parent.parent.expression === parent
+  )
+    return true;
+  if (
+    ts.isImportSpecifier(parent) ||
+    ((ts.isPropertyAccessExpression(parent) ||
+      ts.isPropertyAssignment(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isBindingElement(parent)) &&
+      parent.name === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node)
+  )
+    return true;
+  for (let at: ts.Node = parent; !ts.isSourceFile(at); at = at.parent)
+    if (ts.isTypeNode(at)) return true;
+  return false;
+}
+
 /** The name of `sql.<name>(…)`, if the node is a call of one. */
 const sqlCall = (scope: Scope, node: ts.Node) =>
   ts.isCallExpression(node) &&
@@ -1460,6 +1489,16 @@ function fragmentFileProblems(scope: Scope): string[] {
     )
       problems.push(
         `${file}:${lineOf(scope, node)}: an export of the whole sessions domain passes its makers on`,
+      );
+    // The sql tag is read as a tag and as its methods called where they
+    // stand; taken apart, held or passed, what it makes is not read.
+    if (
+      ts.isIdentifier(node) &&
+      scope.sqlTags.has(node.text) &&
+      !sqlUsedInPlace(node)
+    )
+      problems.push(
+        `${file}:${lineOf(scope, node)}: sql is used other than as a tag or a method called where it stands`,
       );
     // Only a sql tag imported by name is read as one.
     if (

@@ -220,6 +220,9 @@ describe("A2 fragments", () => {
           "export const sharedVaried = () => condition(sql`EXISTS ${sharedVariant}`);",
           "export const json = (value: object) => condition(sql`s.task_request @> ${value}::jsonb`);",
           "export const empty = (value: {}) => condition(sql`s.task_request @> ${value}::jsonb`);",
+          "const { raw } = sql;",
+          'export const rawLock = () => condition(sql`EXISTS (${raw("SELECT 1 FROM session_links FOR UPDATE")})`);',
+          "const rawOf = sql.raw;",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
@@ -254,6 +257,8 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:43: this in a copied getSQL is SQL not read here",
       "packages/db/src/surface/hidden.ts:45: value is a parameter that can be anything (unknown, any, object): give it a type that is not SQL",
       "packages/db/src/surface/hidden.ts:46: value is a parameter that can be anything (unknown, any, object): give it a type that is not SQL",
+      "packages/db/src/surface/hidden.ts:47: sql is used other than as a tag or a method called where it stands",
+      "packages/db/src/surface/hidden.ts:49: sql is used other than as a tag or a method called where it stands",
     ]);
   });
 
