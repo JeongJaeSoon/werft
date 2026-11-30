@@ -28,18 +28,18 @@ const SLACK_NOTICE_MESSAGES_KO = {
   progressClosed: "작업을 마쳤어요",
   // Its task closed as cancelled, by its requester or its pull request.
   progressCancelled: "작업을 취소했어요",
-  // Its task closed as abandoned on its time rules (v1-b/C2).
+  // Its task closed as abandoned on its time rules.
   progressAbandoned:
     "오래 답이 없어 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
   // Its task closed by its own rules while it waited on a recovery decision.
   progressUndecided:
     "복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
-  // The progress message's buttons that close its task (v1-b/C1).
+  // The progress message's buttons that close its task.
   taskCloseComplete: "완료",
   taskCloseCancel: "취소",
   // A notify_only thread's one start line, never edited.
   workStarted: "작업을 시작했어요",
-  // A person needed where no card asks (v1-b/P2): a request the thread
+  // A person needed where no card asks: a request the thread
   // shows no card for, and a recovery decision.
   needsPersonInput: "답이 필요한 요청이 있어요. 세션에서 답해 주세요",
   needsPersonRecovery:
@@ -132,7 +132,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 세션의 단가를 모르는 모델 토큰이 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도의 '단가 미상 토큰 한도'를 올리면 풀려요",
   sessionLimitSpend:
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 실행 한도에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
-  // A task a conversation turn would start (v1-b/E3). The three refusals
+  // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
   taskConnect: "작업을 시작하려면 웹 콘솔에서 Slack 계정을 연결해 주세요.",
@@ -163,7 +163,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트에 열린 작업이 10개라 새 작업을 시작하지 않았어요. 열린 작업이 끝나면 다시 요청해 주세요",
   taskRepository:
     "고른 저장소는 이 에이전트가 쓸 수 없어서 작업을 시작하지 않았어요",
-  // A message a conversation turn hands to an open task (v1-b/E4). The two
+  // A message a conversation turn hands to an open task. The two
   // refusals go to the requester alone and name no permission; the failure
   // and the pointer to the task's thread are the thread's.
   routeConnect:
@@ -171,9 +171,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routeNoRight: "이 작업에 이어서 맡길 권한이 없어요",
   routeFailed: "작업에 넘기지 못했어요.",
   routeMirror: "원래 스레드에서 이어서 할게요 ↗",
-  // A DM's message handed to its person's standalone session (v1-b/DM3).
+  // A DM's message handed to its person's standalone session.
   routeStandalone: "작업으로 시작했어요",
-  // A mention's turn that ended with no decision (v1-b/F1): said once as it
+  // A mention's turn that ended with no decision: said once as it
   // is tried again, and once when its last try ends with none either.
   mentionRetrying: "지금 답하지 못했어요. 다시 해 볼게요",
   mentionFailed: "세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
