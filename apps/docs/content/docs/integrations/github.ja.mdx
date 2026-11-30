@@ -1,9 +1,9 @@
 ---
 title: "GitHub"
-description: GitHub リポジトリでセッションを動かし、承認した結果をブランチへ push し、そのブランチで PR を開く
+description: GitHub リポジトリでセッションを動かし、ポリシーが許可した結果をブランチへ push し、そのブランチで PR を開く
 ---
 
-GitHub との間でやることは三つある。開始リポジトリがあるセッションは開始時に、ないセッションはエージェントが attach したときにリポジトリを clone する。人が承認した commit を `agent/<session-id>` ブランチへ push する。そのブランチで PR を開き、コメントを付ける。clone は worker が API のプロキシ経由で行い、push と PR はプラットフォーム(API)が直接行う。どちらの場合も、リポジトリの認証情報は worker に渡らない。
+GitHub との間でやることは三つある。開始リポジトリがあるセッションは開始時に、ないセッションはエージェントが attach したときにリポジトリを clone する。エージェントの push ポリシーが許可した commit を `agent/<session-id>` ブランチへ push する。そのブランチで PR を開き、コメントを付ける。clone は worker が API のプロキシ経由で行い、push と PR はプラットフォーム(API)が直接行う。どちらの場合も、リポジトリの認証情報は worker に渡らない。
 
 ## 運用者がやること
 
@@ -124,11 +124,11 @@ clone・push・PR は、API が App キーで受け取った installation token 
 
 ## ユーザーがやること
 
-GitHub を使うには、まず管理者がエージェントの GitHub タブでリポジトリをオンにする。スイッチは切り替えるとすぐ保存される。新しいエージェント(リリースにも GitHub 設定がないエージェント)は、このタブで最初に保存するまでセッションに GitHub ツールがなく、ふつうはリポジトリをオンにすることが最初の保存になる。リポジトリをオンにすることが最初の保存なら、push 承認の既定値(push 前の人の承認はオフ、追加リポジトリへの push は許可)も一緒に保存されるため、その後に始まるセッションからエージェントは人の承認なしで push する。承認を求めるには、同じタブの push 承認の項目を変えて保存バーで保存する。
+GitHub を使うには、まず管理者がエージェントの GitHub タブでリポジトリをオンにする。スイッチは切り替えるとすぐ保存される。新しいエージェント(リリースにも GitHub 設定がないエージェント)は、このタブで最初に保存するまでセッションに GitHub ツールがなく、ふつうはリポジトリをオンにすることが最初の保存になる。リポジトリをオンにすることが最初の保存なら、push のルールの既定値(**追加リポジトリへの push** は許可)も一緒に保存されるため、その後に始まるセッションからエージェントは push できる。push に人の承認はない。push を止めるには、同じタブの **push のルール** の項目で **追加リポジトリへの push** を **許可しない** に変えて保存バーで保存する。
 
 1. そのリポジトリの `repository_id` でセッションを作る([開始](/sessions/start))。
-2. 結果を[リクエスト](/approvals/request)し、[承認](/approvals/approve)する。リクエストが `pushed` になると、リポジトリに `agent/<session-id>` ブランチができる。
-3. PR を開く。`sessions:approve` が必要である。下の例は[リクエスト](/approvals/request)と[承認](/approvals/approve)の `sessionId` と `push`(HTTP API は `SID`、`PUSH_ID`)を使う。
+2. 結果の [push をリクエスト](/approvals/request)する。ポリシーが許可すれば、リクエストは作られた時点で承認される。リクエストが `pushed` になると、リポジトリに `agent/<session-id>` ブランチができる。
+3. PR を開く。`sessions:approve` が必要である。下の例は [push のリクエスト](/approvals/request)の `sessionId` と `push`(HTTP API は `SID`、`PUSH_ID`)を使う。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -206,7 +206,7 @@ PR 本文の末尾には、プラットフォームが書く末尾ブロック�
 | `target_refused` | `FORBIDDEN` | ブランチが `agent/<session-id>` でも `agent/<session-id>-<suffix>` でもない |
 | `default_branch` | `FORBIDDEN` | カタログのブランチか、リモートのデフォルトブランチである |
 | `no_push_credential` | `FORBIDDEN` | そのリポジトリに push する資格情報がない |
-| `catalog_changed` | `CATALOG_MISMATCH` | リクエストの後にリポジトリの URL か認証が変わったか、項目が削除された。リモートには何も送らない。新しくリクエストして承認を受け直す |
+| `catalog_changed` | `CATALOG_MISMATCH` | リクエストの後にリポジトリの URL か認証が変わったか、項目が削除された。リモートには何も送らない。新しくリクエストする |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 固定した checkpoint を読めないか、検証できなかった |
 | `lease_expired` | `LEASE_EXPIRED` | push が終わらないまま lease を何度も超えた。新しくリクエストできる |
 | `push_failed` | `BACKEND_UNAVAILABLE` | トークン発行の失敗、リモートの拒否、ネットワーク。`Workflows` 権限なしで workflow ファイルを変える push もここに入る |
@@ -237,7 +237,7 @@ PR の段階は push リクエストごとに 1 つで、状態は次のよう�
 
 ## セッションの途中でリポジトリを付ける
 
-GitHub 設定があるエージェントのセッションはリポジトリなしで始まる(GitHub 設定がないエージェントはリリースのリポジトリで始まる)。エージェントは作業の途中で、タスクが読むか変更するリポジトリだけを、内蔵 MCP ツール `attach_repository({ repository_id })` で付ける。付けられるのは、エージェントのリリースの GitHub 設定（`github.repositories`）にあり、ワークスペースの上限が許可するリポジトリだけだ。人の承認は受けない。そのリポジトリへの書き込みは push 要求の承認を通り、付けたリポジトリへの push が人の承認なしで進むのは、push 承認を切り、付けたリポジトリの push ポリシーも `allow` にしたエージェントだけである(どのリポジトリにも同じルール)。付けられるリポジトリはエージェントが `list_repositories` で見る(付けたもの `attached`、取得中か失敗したもの `pending`・`failed`、まだ付けていないもの `not_attached`。セッションを作るときに `repository_id` で指定したリポジトリは `attached` と表示される)。セッションは始めたときのリリースを使い続ける。そのため、あとで有効なリリースにだけ加えたリポジトリは `allowed_in_newer_release` として別に表示され、`attach_repository` も `repository_not_allowed` ではなく `allowed_in_newer_release` で拒否する。もう一度許可する必要はなく、新しいセッション(Slack では新しいスレッド)で付けられる。エージェントの設定で動き、付けたリポジトリの一覧を持つセッションは異なる。開始後にエージェントが一覧でオンにしたリポジトリはすぐに付けられ、一覧から外すか GitHub をオフにすると、付けていたリポジトリ(セッションを作るときに指定したリポジトリを含む)は `revoked` と表示され、プラットフォームはエージェントによるそのリポジトリへの GitHub 操作と、他のリポジトリの新しい attach を拒否する。セッションを作るときに指定したリポジトリへの attach は何もせず、すでに付いているものとして答え、プラットフォームが記録済みの PR を読む処理は続く。作業領域のコピーは削除せず、再びオンにすればそのまま使える。
+GitHub 設定があるエージェントのセッションはリポジトリなしで始まる(GitHub 設定がないエージェントはリリースのリポジトリで始まる)。エージェントは作業の途中で、タスクが読むか変更するリポジトリだけを、内蔵 MCP ツール `attach_repository({ repository_id })` で付ける。付けられるのは、エージェントのリリースの GitHub 設定（`github.repositories`）にあり、ワークスペースの上限が許可するリポジトリだけだ。人の承認は受けない。そのリポジトリへの書き込みは push 要求を通り、push できるのは、付けたリポジトリの push ポリシーが `allow` のエージェントだけである(どのリポジトリにも同じルール)。この push にも人の承認はない。付けられるリポジトリはエージェントが `list_repositories` で見る(付けたもの `attached`、取得中か失敗したもの `pending`・`failed`、まだ付けていないもの `not_attached`。セッションを作るときに `repository_id` で指定したリポジトリは `attached` と表示される)。セッションは始めたときのリリースを使い続ける。そのため、あとで有効なリリースにだけ加えたリポジトリは `allowed_in_newer_release` として別に表示され、`attach_repository` も `repository_not_allowed` ではなく `allowed_in_newer_release` で拒否する。もう一度許可する必要はなく、新しいセッション(Slack では新しいスレッド)で付けられる。エージェントの設定で動き、付けたリポジトリの一覧を持つセッションは異なる。開始後にエージェントが一覧でオンにしたリポジトリはすぐに付けられ、一覧から外すか GitHub をオフにすると、付けていたリポジトリ(セッションを作るときに指定したリポジトリを含む)は `revoked` と表示され、プラットフォームはエージェントによるそのリポジトリへの GitHub 操作と、他のリポジトリの新しい attach を拒否する。セッションを作るときに指定したリポジトリへの attach は何もせず、すでに付いているものとして答え、プラットフォームが記録済みの PR を読む処理は続く。作業領域のコピーは削除せず、再びオンにすればそのまま使える。
 
 セッションを作るときに `attached_repository_ids` を送らなければ、何も付けずに始まる(`repository_id` を送ったセッションにはそのリポジトリだけがある)。最初から必要なリポジトリはその一覧に入れ、残りはエージェントが必要なときに付ける。push 要求は 1 つのリポジトリを送り出すので、リポジトリが複数あるときはリポジトリごとに 1 回ずつ出す。
 
@@ -291,7 +291,7 @@ GitHub の公開リポジトリにあるスキルをワークスペースに取�
 
 ## ローカルスタックでは
 
-ローカルの `sample-app` はスタック内の Git サーバーに GitHub App として登録されているため、承認した push は `pushed` になり、PR も開ける。push されていないリクエスト(拒否したものなど)に PR を要求すると 409 `PUSH_NOT_PUSHED` になる。[承認](/approvals/approve)で `rejected` として終わったリクエストで確認する。
+ローカルの `sample-app` はスタック内の Git サーバーに GitHub App として登録されているため、ポリシーが許可した push は `pushed` になり、PR も開ける。push されていないリクエスト(push が失敗したものなど)に PR を要求すると 409 `PUSH_NOT_PUSHED` になる。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
