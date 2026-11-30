@@ -309,6 +309,7 @@ function Repository({
   // Read removed, an answer to a call from before has nothing to say over
   // it, nor once the repository is back.
   const readRemoved = useRef(false);
+  const heldChanged = useRef<Said | undefined>(undefined);
   // Generations only rise: a read that shows none, from a host before them,
   // does not bring back what a later one put away.
   const highest = useRef<number | undefined>(undefined);
@@ -330,6 +331,17 @@ function Repository({
       if (outcome !== null && (overtaken || outgrown(highest.current, upTo)))
         return;
       const by = speaking.current;
+      // Read removed, a 412 for a generation past that read is about the
+      // registration to come: said once the page reads it back.
+      if (
+        outcome !== null &&
+        changed &&
+        readRemoved.current &&
+        outgrown(upTo, highest.current)
+      ) {
+        heldChanged.current = { outcome, removal: false, upTo, changed, by };
+        return;
+      }
       setSaid((now) =>
         readRemoved.current ||
         // A removal stays said over what was sent before it, not over what
@@ -367,6 +379,8 @@ function Repository({
     // update, another answer may have been counted.
     const answer = answers.current;
     setSaid((now) => {
+      // A 412 for a later generation: the repository is back past this.
+      if (now?.changed && outgrown(now.upTo, upTo)) return now;
       if (!now?.removal)
         return {
           outcome,
@@ -462,12 +476,16 @@ function Repository({
     const back = sawRemoved.current;
     sawRemoved.current = false;
     if (back) revivals.current += 1;
+    const held = heldChanged.current;
+    heldChanged.current = undefined;
     setSaid((now) =>
-      back && now?.failedRemoval
-        ? null
-        : now?.removal && now.settled
-          ? removalOver(now, highest.current)
-          : now,
+      back && held && !outgrown(highest.current, held.upTo)
+        ? held
+        : back && now?.failedRemoval
+          ? null
+          : now?.removal && now.settled
+            ? removalOver(now, highest.current)
+            : now,
     );
   }, [state, readAt]);
   readRemoved.current = state === "removed";
@@ -490,6 +508,7 @@ function Repository({
       answered: () => ++answers.current,
       generation: () => highest.current,
       started: () => {
+        heldChanged.current = undefined;
         setSaid((now) => (now?.changed ? null : now));
         starts.current += 1;
         return starts.current;
@@ -808,6 +827,8 @@ function useRepositoryWrite<V, A>(
     ) => void;
     /** After the page has read again. */
     readonly onEnd?: (variables: V) => void;
+    /** Applied, it leaves the repository a generation on. */
+    readonly moves?: boolean;
   },
 ) {
   const { t } = useI18n();
@@ -836,7 +857,11 @@ function useRepositoryWrite<V, A>(
         // Read after a later change, the answer speaks only for its own.
         writes.answeredFor(
           run.started,
-          answeredUpTo(typeof shown === "number" ? shown : undefined, run.sent),
+          answeredUpTo(
+            typeof shown === "number" ? shown : undefined,
+            run.sent,
+            handlers.moves,
+          ),
         );
       }
       handlers.onDone(answer, variables);
@@ -1023,6 +1048,7 @@ function RepositoryInfo({
         }),
       ) as Promise<PutSkillRepositoryRefResponse>,
     {
+      moves: true,
       onStart: () => setRefError(null),
       onDone: (answer, { seen, generation }) => {
         const upTo = answeredUpTo(
@@ -2384,6 +2410,7 @@ function RemoveRepository({
         }),
       ) as Promise<RemoveSkillRepositoryResponse>,
     {
+      moves: true,
       onStart: () => onOutcome(null),
       onDone: (answer, { generation, revived }) =>
         onOutcome(
