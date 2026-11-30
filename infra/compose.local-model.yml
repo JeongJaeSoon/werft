@@ -23,9 +23,9 @@ services:
       SETTINGS_DOCUMENT: /settings/local-model.json
   api:
     environment:
-      # The proxy's list below, the same value: the API grants a settings
-      # connection with no network mark only when its host:port is on it,
-      # and refuses one off it whose address is internal.
+      # The proxy's list below, the same value: a settings connection with
+      # no network mark skips the API's public judgment only when its
+      # host:port is on it; off it, an internal address is refused.
       # Fixed, not interpolated: a value in the shell or an .env (say the
       # default stack's, without the model routes) would get every model
       # call a 403. No fake-messages:4010: the local settings never call it.
