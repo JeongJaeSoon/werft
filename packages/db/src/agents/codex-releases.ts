@@ -6,7 +6,7 @@ const CODEX_RUNTIME_KIND = "codex_app_server";
 
 /**
  * A runtime spec (a release's or a session's) whose stored engine is Codex,
- * read as migration 0413's triggers read it: by its runtime kind alone.
+ * read as migration 0414's triggers read it: by its runtime kind alone.
  */
 export function codexSpec(runtimeSpec: SQL): SQL {
   return sql`(${runtimeSpec}->'runtime'->>'kind' = ${CODEX_RUNTIME_KIND})`;
