@@ -333,16 +333,27 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     ).toMatchObject({ outcome: "accepted" });
   });
 
-  test("a paused agent with no admin answers agent_inactive", async () => {
-    const w = await world();
-    await noAdminRows(w);
-    await markedAgo(w.agentId, "30 days");
-    await db
-      .update(agents)
-      .set({ status: "paused" })
-      .where(eq(agents.id, w.agentId));
-    expect(await create(w.owner, w.releaseId)).toEqual(INACTIVE);
-  });
+  test.each([
+    ["paused", "paused", false],
+    ["archived", "archived", true],
+    // The admin trigger counts this row as alive; the start check must not.
+    ["archived with no deleted_at", "archived", false],
+  ] as const)(
+    "a %s agent with no admin answers agent_inactive",
+    async (_, status, deleted) => {
+      const w = await world();
+      await noAdminRows(w);
+      await markedAgo(w.agentId, "30 days");
+      const by = deleted
+        ? { deletedAt: new Date(), deletedBy: idOf(w.owner) }
+        : {};
+      await db
+        .update(agents)
+        .set({ status, ...by })
+        .where(eq(agents.id, w.agentId));
+      expect(await create(w.owner, w.releaseId)).toEqual(INACTIVE);
+    },
+  );
 
   test("the state is read after a pause that committed while the lock waited", async () => {
     // A start takes the agent row first in its usage check, so the judgement
