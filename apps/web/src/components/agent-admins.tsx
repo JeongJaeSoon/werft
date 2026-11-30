@@ -168,11 +168,18 @@ function AdminList({
         queryClient.invalidateQueries(agentListsFilter(client)),
       ]);
     },
-    onError: (error) =>
+    onError: (error) => {
       onOutcome({
         kind: "error",
         text: refusalText(t, error, "agent.admin.manage", role),
-      }),
+      });
+      // Another admin left meanwhile: show the list as it stands now.
+      if (isApiError(error, "LAST_AGENT_ADMIN")) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeysOf(client).agentAdmins(agentId),
+        });
+      }
+    },
   });
 
   // The picker is locked while a change runs, and a disabled input drops focus

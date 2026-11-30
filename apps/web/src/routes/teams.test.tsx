@@ -2432,12 +2432,17 @@ describe("에이전트 관리자", () => {
     expect(screen.queryByText(/관리자가 한 명 이상/)).toBeNull();
   });
 
-  test("다른 곳에서 먼저 빠져 서버가 마지막 관리자(409 LAST_AGENT_ADMIN)로 거절하면 그 이유를 보인다", async () => {
+  test("다른 곳에서 먼저 빠져 서버가 마지막 관리자(409 LAST_AGENT_ADMIN)로 거절하면 그 이유를 보이고 목록을 다시 읽는다", async () => {
+    // The team leaves elsewhere after the first read.
+    let reads = 0;
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
       [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(200, admins({ teams: [PAYMENTS_ADMIN] })),
+        json(
+          200,
+          reads++ === 0 ? admins({ teams: [PAYMENTS_ADMIN] }) : admins(),
+        ),
       [`DELETE /v1/agents/${AGENT_ID}/admins/users/${MATE_ID}`]: () =>
         apiError(409, "LAST_AGENT_ADMIN", "last admin"),
     });
@@ -2452,6 +2457,11 @@ describe("에이전트 관리자", () => {
         "마지막 에이전트 관리자는 뺄 수 없습니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
       ),
     ).toBeDefined();
+    await screen.findByText(/관리자가 한 명 이상/);
+    const remove = screen.getByRole("button", {
+      name: "Mate을(를) 관리자에서 빼기",
+    }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
   });
 
   test("관리 목록 상한은 서버의 상한과 같다", () => {
