@@ -637,11 +637,12 @@ function rootOf(node: ts.Node): ts.Node {
 }
 
 /**
- * What the calls in its block on a const's value add, by its name or another
+ * What the calls in its block on a const's value add, by its name, by another
  * bound to it (`const r = q`, `const r = q.where(…)`, `const r = f ? q.where(f)
- * : q`): a drizzle builder's methods change the builder in place and give it
- * back, so a lock or a condition added after it is made
- * (`if (hold) q.for("share")`) is in its text.
+ * : q`) or by a branch of it: drizzle's builder methods such as `where` and
+ * `for` change the builder in place and give it back, so a lock or a
+ * condition added after it is made (`if (hold) q.for("share")`) is in its
+ * text. Every call on it is read.
  */
 function laterCalls(reading: Reading, value: ts.Expression): Value[] {
   const declaration = value.parent;
@@ -653,9 +654,9 @@ function laterCalls(reading: Reading, value: ts.Expression): Value[] {
     return [];
   let block: ts.Node = declaration;
   while (!ts.isBlock(block) && !ts.isSourceFile(block)) block = block.parent;
-  // Whether a name's value can be the const's: through names, chains and
-  // either branch.
-  const holds = (name: ts.Identifier) => {
+  // Whether an expression can be the const's value: through names, chains
+  // and either branch.
+  const holds = (start: ts.Node) => {
     const seen = new Set<ts.Node>();
     const reaches = (at: ts.Node | undefined): boolean => {
       if (at === undefined || seen.has(at) || seen.size > 64) return false;
@@ -675,13 +676,12 @@ function laterCalls(reading: Reading, value: ts.Expression): Value[] {
         return reaches(next.left) || reaches(next.right);
       return ts.isIdentifier(next) && reaches(declared(next, next.text));
     };
-    return reaches(declared(name, name.text));
+    return reaches(start);
   };
   const found: Value[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) {
-      const root = rootOf(node);
-      if (ts.isIdentifier(root) && holds(root)) {
+      if (holds(rootOf(node))) {
         found.push(...valuesOf(reading, node));
         return;
       }

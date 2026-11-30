@@ -347,10 +347,10 @@ function fileScopes(
           for (const element of clause.elements)
             if (element.name.text === name) {
               const local = (element.propertyName ?? element.name).text;
+              const named = element.propertyName ?? element.name;
               return specifier
                 ? from?.get(local)
-                : (scope.bound.get(local)?.() ??
-                    tableIn(scope, scope.consts.get(local)));
+                : tableIn(scope, ts.isIdentifier(named) ? named : undefined);
             }
       } else if (
         ts.isVariableStatement(statement) &&
@@ -368,13 +368,13 @@ function fileScopes(
                   element.name.text === name,
               );
           // One taken apart from a module, from a handle, or from another
-          // object.
-          if (element && ts.isBindingElement(element))
-            return (
-              handleAt(scope, scope.picked.get(element.name)) ??
-              scope.bound.get(name)?.() ??
-              tableIn(scope, scope.consts.get(name))
-            );
+          // object: what its name is where it is bound.
+          if (
+            element &&
+            ts.isBindingElement(element) &&
+            ts.isIdentifier(element.name)
+          )
+            return tableIn(scope, element.name);
           if (
             ts.isIdentifier(declaration.name) &&
             declaration.name.text === name
@@ -502,6 +502,23 @@ function fileScopes(
             scope.loops.set(name.text, node.expression);
       ts.forEachChild(node, collect);
     };
+    // Names bound to a module first, so a use above its binding (in a
+    // function called later) reads it.
+    const modules = (node: ts.Node) => {
+      if (
+        ts.isVariableDeclaration(node) &&
+        node.initializer &&
+        ts.isIdentifier(node.name)
+      ) {
+        const specifier = dynamicImport(node.initializer);
+        const from =
+          specifier === undefined ? undefined : moduleTables(file, specifier);
+        if (from)
+          bind(node.name, from, ts.isSourceFile(node.parent.parent.parent));
+      }
+      ts.forEachChild(node, modules);
+    };
+    modules(scope.source);
     collect(scope.source);
     return scope;
   };

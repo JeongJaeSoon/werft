@@ -1364,6 +1364,22 @@ describe("module map", () => {
         'import { sessionTable } from "../sessions/re-picked.ts";',
         "await db.delete(sessionTable);",
       ].join("\n"),
+      // A module bound below the function that takes it apart, called later.
+      "packages/db/src/limits/late-module.ts": [
+        "function drop() { const { sessions } = schema; return db.delete(sessions); }",
+        'const schema = await import("../schema.ts");',
+        "await drop();",
+      ].join("\n"),
+      // A table taken apart from a handle, passed on by a name of its own.
+      "packages/db/src/sessions/re-named.ts": [
+        'import { ofSession } from "./handles.ts";',
+        "const { table: namedTable } = ofSession;",
+        "export { namedTable };",
+      ].join("\n"),
+      "packages/db/src/limits/re-named-use.ts": [
+        'import { namedTable } from "../sessions/re-named.ts";',
+        "await db.delete(namedTable);",
+      ].join("\n"),
       // A handle passed on by a module that took it apart.
       "packages/db/src/limits/passed.ts": [
         'import * as kiel from "../sessions/index.ts";',
@@ -1416,11 +1432,13 @@ describe("module map", () => {
       writes: [
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
+        "packages/db/src/limits/late-module.ts -> sessions",
         "packages/db/src/limits/loaded-picked.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         "packages/db/src/limits/passed-use.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
+        "packages/db/src/limits/re-named-use.ts -> sessions",
         "packages/db/src/limits/re-picked-use.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/space-shadow.ts -> agents",
@@ -1432,6 +1450,7 @@ describe("module map", () => {
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",
+        "packages/db/src/limits/late-module.ts -> sessions",
         "packages/db/src/limits/loaded-picked.ts -> sessions",
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
@@ -1442,6 +1461,7 @@ describe("module map", () => {
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-read.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
+        "packages/db/src/limits/re-named-use.ts -> sessions",
         "packages/db/src/limits/re-picked-use.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
         "packages/db/src/limits/shadow-top.ts -> sessions",

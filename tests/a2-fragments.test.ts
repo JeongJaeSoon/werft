@@ -332,6 +332,11 @@ describe("A2 fragments", () => {
           '  const r = q.for("share");',
           "  return condition(sql`${exists(q)}`);",
           "}",
+          "export function direct(filter: boolean) {",
+          "  const q = db.select({ id: sql`1` }).from(sql`links`);",
+          '  (filter ? q.where(sql`x`) : q).for("share");',
+          "  return condition(sql`${exists(q)}`);",
+          "}",
           "export function plain() {",
           "  const q = db.select({ id: sql`1` }).from(sql`links`);",
           "  q.where(sql`y`);",
@@ -345,6 +350,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/later.ts:16: a query builder locks (.for)",
       "packages/db/src/surface/later.ts:22: a query builder locks (.for)",
       "packages/db/src/surface/later.ts:27: a query builder locks (.for)",
+      "packages/db/src/surface/later.ts:32: a query builder locks (.for)",
     ]);
   });
 
