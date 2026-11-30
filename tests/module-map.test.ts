@@ -1584,6 +1584,14 @@ describe("module map", () => {
         "}",
         "await drop({ target: ofSession });",
       ].join("\n"),
+      // One helper handed two handles: counted, as an unknown table.
+      "packages/db/src/limits/select-handed-two.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const read = (h: typeof ofSession | typeof ofAgent) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "await read(ofSession);",
+        "await read(ofAgent);",
+      ].join("\n"),
       "packages/db/src/limits/select-method.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const reader = {",
@@ -1731,6 +1739,7 @@ describe("module map", () => {
         "packages/db/src/limits/renamed-use.ts -> sessions",
         "packages/db/src/limits/select-default.ts -> sessions",
         "packages/db/src/limits/select-handed-plain.ts -> sessions",
+        "packages/db/src/limits/select-handed-two.ts -> (unknown table)",
         "packages/db/src/limits/select-handed.ts -> sessions",
         "packages/db/src/limits/select-handle.ts -> sessions",
         "packages/db/src/limits/select-helper.ts -> sessions",
