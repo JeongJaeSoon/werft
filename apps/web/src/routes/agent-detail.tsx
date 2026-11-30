@@ -26,8 +26,10 @@ import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
+  AdministersAgentProvider,
   ManagesAgentProvider,
   useAgentAccess,
+  useAgentAdmin,
 } from "../components/agent-access.tsx";
 import { AgentAvatar } from "../components/agent-avatar.tsx";
 import { OwnerlessAlert } from "../components/agent-ownerless.tsx";
@@ -152,6 +154,7 @@ function AgentView({
   };
   const { agent } = detail;
   const access = useAgentAccess(agent);
+  const administers = useAgentAdmin(agent) === "admin";
   const manages = access === "manage";
   const releaseTab = useRef<HTMLButtonElement>(null);
   const credentialsTitle = useRef<HTMLHeadingElement>(null);
@@ -355,7 +358,11 @@ function AgentView({
           <AlertDescription>{t("agent.readOnly")}</AlertDescription>
         </Alert>
       ) : null}
-      <ManagesAgentProvider value={manages}>{body}</ManagesAgentProvider>
+      <ManagesAgentProvider value={manages}>
+        <AdministersAgentProvider value={administers}>
+          {body}
+        </AdministersAgentProvider>
+      </ManagesAgentProvider>
     </Page>
   );
 }

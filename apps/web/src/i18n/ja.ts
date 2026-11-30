@@ -348,7 +348,7 @@ export const slackJa = {
   "slack.privateInvite": "/invite が必要",
   "slack.pendingApproval": "承認待ち",
   "slack.pendingApprovalHint":
-    "オーナーまたはアドミンが承認するまで、このチャンネルのメッセージには返信しません。",
+    "エージェントの管理者が承認するまで、このチャンネルのメッセージには返信しません。",
   "slack.approve": "承認",
   "slack.approveChannel": "チャンネルを承認: {channel}",
   "slack.approved": "チャンネルを承認しました。",
