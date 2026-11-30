@@ -890,6 +890,9 @@ export type SlackPost = {
   ts: string;
 };
 
+/** A chat.update the mock took. */
+export type SlackUpdate = { channelId: string; ts: string; text: string };
+
 /** The gate agent in one Slack channel, set up as an owner would. */
 export type SlackPlace = {
   agentId: string;
@@ -1104,14 +1107,14 @@ export class Slack {
   }
 
   /** Every chat.postMessage and chat.postEphemeral the mock took, and every chat.update. */
-  async posts(): Promise<{ messages: SlackPost[]; updates: unknown[] }> {
+  async posts(): Promise<{ messages: SlackPost[]; updates: SlackUpdate[] }> {
     const [{ messages }, { updates }] = await Promise.all([
       this.mock("/fake/messages"),
       this.mock("/fake/updates"),
     ]);
     return {
       messages: messages as SlackPost[],
-      updates: updates as unknown[],
+      updates: updates as SlackUpdate[],
     };
   }
 }
