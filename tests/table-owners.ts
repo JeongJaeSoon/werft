@@ -951,18 +951,16 @@ function memberLookup(
       if (always) return { found, always };
       continue;
     }
-    if (
-      each.name === undefined ||
-      !(ts.isIdentifier(each.name) || ts.isStringLiteral(each.name)) ||
-      each.name.text !== key
-    )
+    // A name known only at run time may be the key: read, and go on.
+    const names = each.name && namesOf(scope, each.name);
+    if (names === undefined || (names !== null && !names.includes(key)))
       continue;
     if (ts.isMethodDeclaration(each)) found.push(each);
     else if (ts.isPropertyAssignment(each))
       found.push(...functionsAt(scope, each.initializer, depth + 1));
     else if (ts.isShorthandPropertyAssignment(each))
       found.push(...functionsAt(scope, each.name, depth + 1));
-    return { found, always: true };
+    if (names !== null && names.length === 1) return { found, always: true };
   }
   return { found, always: false };
 }
@@ -982,8 +980,30 @@ function keysAt(
     const no = keysAt(scope, inner.whenFalse, depth + 1);
     return yes && no ? [...yes, ...no] : undefined;
   }
-  const value = ts.isIdentifier(inner) ? constAt(scope, inner) : undefined;
-  return value ? keysAt(scope, value, depth + 1) : undefined;
+  if (!ts.isIdentifier(inner)) return undefined;
+  // Only a const bound where it is used holds one value: a let, an import
+  // or a name of no binding here is not known.
+  const binding = bindingOf(inner);
+  const declaration = binding?.parent;
+  return declaration &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.name === binding &&
+    declaration.initializer &&
+    ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const
+    ? keysAt(scope, declaration.initializer, depth + 1)
+    : undefined;
+}
+
+/** The names a property name can be: one written out, or each a computed
+ * one's key can be; null when that is known only at run time. */
+function namesOf(
+  scope: Scope,
+  name: ts.PropertyName,
+): string[] | null | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return [name.text];
+  if (ts.isComputedPropertyName(name))
+    return keysAt(scope, name.expression) ?? null;
+  return undefined;
 }
 
 /** The keys an object of this file names, by its spreads too. */
@@ -998,10 +1018,7 @@ function keysOf(
       return literalsOf(scope, property.expression, depth + 1).flatMap(
         (spread) => (spread ? keysOf(scope, spread, depth + 1) : []),
       );
-    return property.name &&
-      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
-      ? [property.name.text]
-      : [];
+    return (property.name && namesOf(scope, property.name)) ?? [];
   });
 }
 
@@ -1101,9 +1118,9 @@ const handedCache = new WeakMap<ts.ParameterDeclaration, ts.Expression[]>();
 /** Parameters whose functions are being read, so a cycle stops. */
 const resolvingParameters = new Set<ts.ParameterDeclaration>();
 
-/** The call index of a file while it is built: none in the first pass,
- * which reads no parameter's functions; the first pass's in the second,
- * which reads them through it. */
+/** The call index of a file while it is built: none in the first pass, in
+ * which a parameter is only its default; then each pass reads parameters
+ * through the one before, until a pass files no new call. */
 const partialCalls = new WeakMap<
   ts.SourceFile,
   Map<ts.Node, ts.CallExpression[]> | null
@@ -1127,12 +1144,27 @@ function callIndex(
     visit(scope.source);
     return found;
   };
-  partialCalls.set(scope.source, null);
-  partialCalls.set(scope.source, gather());
-  const calls = gather();
-  callsTo.set(scope.source, calls);
-  partialCalls.delete(scope.source);
-  return calls;
+  const size = (index: Map<ts.Node, ts.CallExpression[]>) =>
+    [...index.values()].reduce((sum, calls) => sum + calls.length, 0);
+  // A parameter being read where the index was first asked for is read
+  // afresh in it, or a call through it would be left out.
+  const held = [...resolvingParameters];
+  resolvingParameters.clear();
+  try {
+    partialCalls.set(scope.source, null);
+    let calls = gather();
+    for (let pass = 0; pass < 8; pass++) {
+      partialCalls.set(scope.source, calls);
+      const next = gather();
+      if (size(next) === size(calls)) break;
+      calls = next;
+    }
+    callsTo.set(scope.source, calls);
+    return calls;
+  } finally {
+    partialCalls.delete(scope.source);
+    for (const parameter of held) resolvingParameters.add(parameter);
+  }
 }
 
 /** What the calls of this file hand a parameter of a function of it: each
