@@ -844,11 +844,13 @@ function tablesOf(
         named.add(table);
         return;
       }
-      // A handle as a value (a nested select list, say): all its tables.
+      // A handle as a value (a nested select list, say), or what a function
+      // of this file returns: all its tables.
       const held =
         ts.isIdentifier(child) ||
         ts.isPropertyAccessExpression(child) ||
-        ts.isElementAccessExpression(child)
+        ts.isElementAccessExpression(child) ||
+        ts.isCallExpression(child)
           ? handleAt(scope, child)
           : undefined;
       if (held) {

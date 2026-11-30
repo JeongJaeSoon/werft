@@ -235,6 +235,14 @@ integration(
       parent: dm,
       closing: TASK_CLOSING_DEFAULT,
     });
+    // A turn from before the bind (asked on the web first) keeps nothing.
+    await db.insert(turns).values({
+      sessionId: route.sessionId,
+      sequence: 1,
+      message: "asked on the web before the DM",
+      status: "completed",
+      createdAt: new Date(Date.now() - 60_000),
+    });
     await routes.settle(route, "failed", null, null);
     expect(await linksOf(route.sessionId)).toBe(0);
     // The closing rules the bind wrote go with the parent.
