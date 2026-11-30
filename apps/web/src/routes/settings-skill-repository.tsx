@@ -624,12 +624,13 @@ function Repository({
             usage={usage}
             enabled={skills.filter((skill) => skill.enabled).length}
             read={generation}
-            onOutcome={(outcome, upTo) => {
+            onOutcome={(outcome, upTo, guessed) => {
               // Read back registered again since, this removal is over; read
-              // removed, its answer is what the page shows.
+              // removed, one that cannot say which it removed is what the
+              // page shows.
               if (
                 outcome !== null &&
-                !(outcome.kind === "notice" && readRemoved.current) &&
+                !(guessed && readRemoved.current) &&
                 outgrown(highest.current, upTo)
               )
                 return;
@@ -2104,7 +2105,12 @@ function RemoveRepository({
   readonly repository: SkillRepositoryView;
   readonly usage: Usage;
   readonly enabled: number;
-  readonly onOutcome: (outcome: Outcome | null, upTo?: number) => void;
+  /** `guessed`: an answer that shows no generation, taken as one past. */
+  readonly onOutcome: (
+    outcome: Outcome | null,
+    upTo?: number,
+    guessed?: boolean,
+  ) => void;
   /** The latest generation the page has read. */
   readonly read: number | undefined;
 }) {
@@ -2129,7 +2135,10 @@ function RemoveRepository({
               repository: answer.repository.repository,
             }),
           },
-          answeredUpTo(answer.repository.generation, generation, true),
+          // Sent without If-Match, it removes whatever generation is there
+          // by then.
+          answer.repository.generation ?? removedUpTo(generation),
+          answer.repository.generation === undefined,
         ),
       onRefused: (text, error, { generation }) =>
         onOutcome(
