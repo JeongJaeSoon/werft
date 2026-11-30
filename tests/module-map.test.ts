@@ -1470,6 +1470,12 @@ describe("module map", () => {
         'import { mixed } from "../sessions/index.ts";',
         "await db.execute(sql`SELECT * FROM ${mixed.a}`);",
       ].join("\n"),
+      // Written through a member of a handle of several tables: an unknown table.
+      "packages/db/src/limits/mixed-update.ts": [
+        'import { sql } from "drizzle-orm";',
+        'import { mixed } from "../sessions/index.ts";',
+        "await db.execute(sql`UPDATE ${mixed.a} SET n = 1`);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1533,6 +1539,7 @@ describe("module map", () => {
         "packages/db/src/limits/late-module.ts -> sessions",
         "packages/db/src/limits/loaded-picked.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
+        `packages/db/src/limits/mixed-update.ts -> ${unknownTable}`,
         "packages/db/src/limits/passed-use.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
@@ -1562,6 +1569,7 @@ describe("module map", () => {
         "packages/db/src/limits/mixed-spread.ts -> agents",
         "packages/db/src/limits/mixed-spread.ts -> sessions",
         `packages/db/src/limits/mixed-sql.ts -> ${unknownTable}`,
+        `packages/db/src/limits/mixed-update.ts -> ${unknownTable}`,
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/nested-picked.ts -> sessions",
         "packages/db/src/limits/optional-parent.ts -> sessions",

@@ -347,6 +347,21 @@ function typeNamed(scope: Scope, name: string): TypeFound | undefined {
   return scope.typeIn(from, scope.imported.get(name) ?? name);
 }
 
+/** The type a value's declaration spells, if any. */
+function annotated(value: ts.Node | undefined): ts.TypeNode | undefined {
+  const declaration =
+    value &&
+    (ts.isVariableDeclaration(value) || ts.isParameter(value)
+      ? value
+      : value.parent &&
+          (ts.isVariableDeclaration(value.parent) ||
+            ts.isParameter(value.parent)) &&
+          value.parent.initializer === value
+        ? value.parent
+        : undefined);
+  return declaration?.type;
+}
+
 /** Whether a value names the sql tag or anything of drizzle's, or calls
  * anything (a query builder, say), itself or through the names of this file
  * it holds: only plain values give a type by typeof. */
@@ -415,8 +430,9 @@ function sqlType(
     let root: ts.EntityName = type.exprName;
     while (ts.isQualifiedName(root)) root = root.left;
     if (scope.imports.get(root.text)?.startsWith("drizzle-orm")) return true;
-    // typeof a value of this file made with SQL or drizzle.
+    // typeof a value of this file: its declared type, or what made it.
     const value = declared(type, root.text);
+    if (sqlType(scope, annotated(value), at, seen)) return true;
     if (value && madeWithSql(scope, value)) return true;
   }
   // A name it uses, an interface it extends included.
@@ -1021,6 +1037,13 @@ function loose(
     type.kind === ts.SyntaxKind.AnyKeyword
   )
     return true;
+  // typeof a value of this file: its declared type.
+  if (ts.isTypeQueryNode(type)) {
+    let root: ts.EntityName = type.exprName;
+    while (ts.isQualifiedName(root)) root = root.left;
+    const declaredType = annotated(declared(type, root.text));
+    if (declaredType && loose(scope, declaredType, seen)) return true;
+  }
   // A name it uses, an interface it extends included.
   const ref = typeRef(type);
   const named = ref && typeOfRef(scope, ref);

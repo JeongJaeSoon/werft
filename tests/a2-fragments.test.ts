@@ -454,6 +454,15 @@ describe("A2 fragments", () => {
           "  const existsPicked = (query: typeof pickedQuery = pickedQuery) => sql`EXISTS ${query}`;",
           "  return condition(sql`${existsPicked()}`);",
           "}",
+          "const optional: { query: SQL | undefined } = { query: undefined };",
+          "const guardOptional = (query: typeof optional.query = optional.query) => sql`EXISTS (${query})`;",
+          "export const optionalGuard = condition(sql`${guardOptional()}`);",
+          "const looseOptional: { query: unknown } = { query: undefined };",
+          "const guardLoose = (query: typeof looseOptional.query) => sql`EXISTS (${query})`;",
+          "export const looseGuard = condition(sql`${guardLoose(undefined)}`);",
+          "const named = { sql: 'label' } as const;",
+          "const wrapNamed = (label: typeof named.sql) => sql`${label}`;",
+          "export const namedLabel = condition(sql`s.kind = ${wrapNamed('label')}`);",
           "export function defaultBuilder() {",
           '  const defaultQuery = db.select().from(links).for("update");',
           "  const existsOr = (query: typeof defaultQuery = defaultQuery) => sql`EXISTS ${query}`;",
@@ -490,8 +499,10 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:66: the condition fragment locks or writes (nextval)",
       "packages/db/src/surface/helper.ts:70: query is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:77: query is a parameter that can be SQL: take a kind the sessions domain makes",
-      "packages/db/src/surface/helper.ts:82: query is a parameter that can be SQL: take a kind the sessions domain makes",
-      "packages/db/src/surface/helper.ts:85: the condition fragment locks or writes (setval)",
+      "packages/db/src/surface/helper.ts:81: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:84: query is a parameter that can be anything (unknown, any): give it a type that is not SQL",
+      "packages/db/src/surface/helper.ts:91: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:94: the condition fragment locks or writes (setval)",
     ]);
   });
 

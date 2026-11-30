@@ -1012,6 +1012,11 @@ function fileTableTouches(
     touched.set(table, write || touched.get(table) === true);
   };
   const tableOf = (node: ts.Expression | undefined) => tableIn(scope, node);
+  // In SQL text, a table M5 cannot name is the word readSql knows.
+  const textTable = (node: ts.Expression | undefined) => {
+    const table = tableOf(node);
+    return table === unknownTable ? unknownWord : table;
+  };
   const isSqlTag = (node: ts.Node): node is ts.TaggedTemplateExpression =>
     ts.isTaggedTemplateExpression(node) &&
     ts.isIdentifier(node.tag) &&
@@ -1139,7 +1144,7 @@ function fileTableTouches(
     const parts: string[][] = [[template.head.text]];
     let before = template.head.text;
     for (const span of template.templateSpans) {
-      const table = tableOf(span.expression);
+      const table = textTable(span.expression);
       const strings = table
         ? [table]
         : tagged
@@ -1210,15 +1215,17 @@ function fileTableTouches(
     const parts: string[][] = [];
     list.forEach((chunk, at) => {
       if (at > 0) parts.push(between);
-      const table = tableOf(chunk);
+      const table = textTable(chunk);
       const before = parts
         .slice(-2)
         .map((part) => part[0] ?? "")
         .join("");
       parts.push(
-        table
-          ? [`"${table}"`]
-          : (fragmentTexts(chunk, depth) ?? [unread(before)]),
+        table === unknownWord
+          ? [` ${unknownWord} `]
+          : table
+            ? [`"${table}"`]
+            : (fragmentTexts(chunk, depth) ?? [unread(before)]),
       );
     });
     return product(parts);
