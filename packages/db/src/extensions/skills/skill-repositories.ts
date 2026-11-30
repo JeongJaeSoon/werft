@@ -8,7 +8,6 @@ import {
   type SkillRepositoryTriggerKind,
 } from "@werft-ai/contracts";
 import type {
-  SetSkillRepositorySwitchResult,
   SkillGateFindingRecord,
   SkillListingEntry,
   SkillRepository,
@@ -1091,251 +1090,233 @@ export function createPostgresSkillRepositoryStore(
       });
     },
 
-    async setSwitch(input) {
-      // The name is read before its lock: a listing that renames the row in
-      // between sends the call round again with the name it reads then.
-      for (let round = 1; ; round++) {
-        const result = await db.transaction<
-          | SetSkillRepositorySwitchResult
-          | { outcome: "renamed"; current: number }
-        >(async (tx) => {
-          const manager = await managerOf(tx, input);
-          if ("outcome" in manager) return manager;
-          // Turning one on may move the name to it, so the name's lock comes
-          // first, then the name's source row, the repository row shared and
-          // the directory's row: the order a version's write and a check's
-          // record take them in, so none cross. A removal, a restore, a ref
-          // change and a listing's write wait behind the shared lock.
-          const [named] = input.enabled
-            ? await tx
-                .select({ name: skillRepositorySkills.name })
-                .from(skillRepositorySkills)
-                .where(
-                  and(
-                    eq(skillRepositorySkills.skillRepositoryId, input.id),
-                    eq(skillRepositorySkills.id, input.skillId),
-                  ),
-                )
-                .limit(1)
-            : [];
-          if (named?.name) {
-            await lockSkillName(tx, input.workspaceId, named.name);
+    setSwitch(input) {
+      return db.transaction(async (tx) => {
+        const manager = await managerOf(tx, input);
+        if ("outcome" in manager) return manager;
+        // Turning one on may move the name to it, so the name's lock comes
+        // first, then the name's source row, the repository row shared and
+        // the directory's row: the order a version's write and a check's
+        // record take them in, so none cross. A removal, a restore, a ref
+        // change and a listing's write wait behind the shared lock.
+        const [named] = input.enabled
+          ? await tx
+              .select({ name: skillRepositorySkills.name })
+              .from(skillRepositorySkills)
+              .where(
+                and(
+                  eq(skillRepositorySkills.skillRepositoryId, input.id),
+                  eq(skillRepositorySkills.id, input.skillId),
+                ),
+              )
+              .limit(1)
+          : [];
+        if (named?.name) {
+          await lockSkillName(tx, input.workspaceId, named.name);
+        }
+        const [source] = named?.name
+          ? await tx
+              .select({
+                repositorySourceId: skillGitSources.repositorySourceId,
+                path: skillGitSources.path,
+              })
+              .from(skillGitSources)
+              .where(
+                and(
+                  eq(skillGitSources.workspaceId, input.workspaceId),
+                  eq(skillGitSources.name, named.name),
+                ),
+              )
+              .limit(1)
+              .for("update")
+          : [];
+        const repository = await lockedShared(tx, input.workspaceId, input.id);
+        if (!repository) return { outcome: "not_found" };
+        if (repository.removedAt !== null) return { outcome: "removed" };
+        if (
+          input.ifMatch !== undefined &&
+          repository.generation !== input.ifMatch
+        ) {
+          return { outcome: "mismatch", current: repository.generation };
+        }
+        const [skill] = await tx
+          .select()
+          .from(skillRepositorySkills)
+          .where(
+            and(
+              eq(skillRepositorySkills.skillRepositoryId, repository.id),
+              eq(skillRepositorySkills.id, input.skillId),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!skill) return { outcome: "not_found" };
+        if (skill.enabled === input.enabled) return { outcome: "unchanged" };
+        // The directory that held the name, when turning this one on moves it.
+        let moved: typeof skill | undefined;
+        if (input.enabled) {
+          // Its name changed before the lock: the call read another row.
+          if (skill.name !== (named?.name ?? null)) {
+            return { outcome: "mismatch", current: repository.generation };
           }
-          const [source] = named?.name
-            ? await tx
-                .select({
-                  repositorySourceId: skillGitSources.repositorySourceId,
-                  path: skillGitSources.path,
-                })
+          if (!skill.present) return { outcome: "missing" };
+          const name = skill.name;
+          if (name === null || issuesOf(skill.listingIssues).length > 0) {
+            return { outcome: "unavailable" };
+          }
+          if (source) {
+            if (
+              source.repositorySourceId !== repository.id ||
+              source.path !== skill.path
+            ) {
+              // A directory gone from this repository lets go of its name:
+              // the skill moved, and this directory takes it on. Gone or
+              // listed stays so under the shared lock, so only a gone one is
+              // locked: two listed ones never wait on each other.
+              const heldAt = and(
+                eq(skillRepositorySkills.skillRepositoryId, repository.id),
+                eq(skillRepositorySkills.path, source.path),
+              );
+              const [held] =
+                source.repositorySourceId === repository.id
+                  ? await tx
+                      .select({ present: skillRepositorySkills.present })
+                      .from(skillRepositorySkills)
+                      .where(heldAt)
+                      .limit(1)
+                  : [];
+              if (!held || held.present) {
+                return { outcome: "name_conflict", owner: "github" };
+              }
+              // A directory that is another skill already keeps that one.
+              const [other] = await tx
+                .select({ name: skillGitSources.name })
                 .from(skillGitSources)
                 .where(
                   and(
                     eq(skillGitSources.workspaceId, input.workspaceId),
-                    eq(skillGitSources.name, named.name),
-                  ),
-                )
-                .limit(1)
-                .for("update")
-            : [];
-          const repository = await lockedShared(
-            tx,
-            input.workspaceId,
-            input.id,
-          );
-          if (!repository) return { outcome: "not_found" };
-          if (repository.removedAt !== null) return { outcome: "removed" };
-          if (
-            input.ifMatch !== undefined &&
-            repository.generation !== input.ifMatch
-          ) {
-            return { outcome: "mismatch", current: repository.generation };
-          }
-          const [skill] = await tx
-            .select()
-            .from(skillRepositorySkills)
-            .where(
-              and(
-                eq(skillRepositorySkills.skillRepositoryId, repository.id),
-                eq(skillRepositorySkills.id, input.skillId),
-              ),
-            )
-            .limit(1)
-            .for("update");
-          if (!skill) return { outcome: "not_found" };
-          if (skill.enabled === input.enabled) return { outcome: "unchanged" };
-          // The directory that held the name, when turning this one on moves it.
-          let moved: typeof skill | undefined;
-          if (input.enabled) {
-            if (skill.name !== (named?.name ?? null)) {
-              return { outcome: "renamed", current: repository.generation };
-            }
-            if (!skill.present) return { outcome: "missing" };
-            const name = skill.name;
-            if (name === null || issuesOf(skill.listingIssues).length > 0) {
-              return { outcome: "unavailable" };
-            }
-            if (source) {
-              if (
-                source.repositorySourceId !== repository.id ||
-                source.path !== skill.path
-              ) {
-                // A directory gone from this repository lets go of its name:
-                // the skill moved, and this directory takes it on. Gone or
-                // listed stays so under the shared lock, so only a gone one is
-                // locked: two listed ones never wait on each other.
-                const heldAt = and(
-                  eq(skillRepositorySkills.skillRepositoryId, repository.id),
-                  eq(skillRepositorySkills.path, source.path),
-                );
-                const [held] =
-                  source.repositorySourceId === repository.id
-                    ? await tx
-                        .select({ present: skillRepositorySkills.present })
-                        .from(skillRepositorySkills)
-                        .where(heldAt)
-                        .limit(1)
-                    : [];
-                if (!held || held.present) {
-                  return { outcome: "name_conflict", owner: "github" };
-                }
-                // A directory that is another skill already keeps that one.
-                const [other] = await tx
-                  .select({ name: skillGitSources.name })
-                  .from(skillGitSources)
-                  .where(
-                    and(
-                      eq(skillGitSources.workspaceId, input.workspaceId),
-                      eq(skillGitSources.repositorySourceId, repository.id),
-                      eq(skillGitSources.path, skill.path),
-                    ),
-                  )
-                  .limit(1);
-                if (other) return { outcome: "name_conflict", owner: "github" };
-                [moved] = await tx
-                  .select()
-                  .from(skillRepositorySkills)
-                  .where(heldAt)
-                  .limit(1)
-                  .for("update");
-              }
-            } else {
-              const [held] = await tx
-                .select({ source: extensionBundles.source })
-                .from(extensionBundles)
-                .where(
-                  and(
-                    eq(extensionBundles.workspaceId, input.workspaceId),
-                    eq(extensionBundles.name, name),
+                    eq(skillGitSources.repositorySourceId, repository.id),
+                    eq(skillGitSources.path, skill.path),
                   ),
                 )
                 .limit(1);
-              if (held) {
-                return {
-                  outcome: "name_conflict",
-                  owner: held.source === "github" ? "github" : "upload",
-                };
-              }
+              if (other) return { outcome: "name_conflict", owner: "github" };
+              [moved] = await tx
+                .select()
+                .from(skillRepositorySkills)
+                .where(heldAt)
+                .limit(1)
+                .for("update");
             }
-          }
-          await tx
-            .update(skillRepositorySkills)
-            .set(
-              input.enabled
-                ? {
-                    enabled: true,
-                    enabledBy: manager.userId,
-                    enabledAt: DB_NOW,
-                    // The receipt is the grant: a check that read the switch
-                    // under another writes nothing.
-                    enableGrantId: input.receiptId,
-                    lastGate: null,
-                    updatedAt: DB_NOW,
-                  }
-                : { ...SWITCH_OFF, updatedAt: DB_NOW },
-            )
-            .where(eq(skillRepositorySkills.id, skill.id));
-          // The skill moves here: its versions and name come along, the
-          // directory it left stays off, and no agent is given it unasked.
-          let detached: { agentId: string; mode: "required" | "optional" }[] =
-            [];
-          if (moved && skill.name !== null) {
-            await tx
-              .update(skillGitSources)
-              .set({ path: skill.path, updatedAt: DB_NOW })
+          } else {
+            const [held] = await tx
+              .select({ source: extensionBundles.source })
+              .from(extensionBundles)
               .where(
                 and(
-                  eq(skillGitSources.workspaceId, input.workspaceId),
-                  eq(skillGitSources.name, skill.name),
+                  eq(extensionBundles.workspaceId, input.workspaceId),
+                  eq(extensionBundles.name, name),
                 ),
-              );
-            // Its notice comes along, acknowledged or not, where the console
-            // and a review look for it.
-            await tx
-              .update(skillRepositorySkills)
-              .set({
-                notice: moved.notice,
-                acknowledgedAt: moved.acknowledgedAt,
-                acknowledgedBy: moved.acknowledgedBy,
-              })
-              .where(eq(skillRepositorySkills.id, skill.id));
-            await tx
-              .update(skillRepositorySkills)
-              .set({
-                ...SWITCH_OFF,
-                notice: null,
-                acknowledgedAt: null,
-                acknowledgedBy: null,
-                updatedAt: DB_NOW,
-              })
-              .where(eq(skillRepositorySkills.id, moved.id));
-            detached = await detachMovedSkill(
-              tx,
-              input.workspaceId,
-              skill.name,
-            );
+              )
+              .limit(1);
+            if (held) {
+              return {
+                outcome: "name_conflict",
+                owner: held.source === "github" ? "github" : "upload",
+              };
+            }
           }
-          await writeSucceededReceipt(tx, input.principal, {
-            id: input.receiptId,
-            operation: "set_skill_repository_switch",
-            resource: { kind: "workspace", id: input.workspaceId },
-            workspaceId: input.workspaceId,
-            result: {
-              action: input.enabled ? "on" : "off",
-              skill_repository_id: repository.id,
-              repository_id: repository.repositoryId,
-              repository: repository.repository,
-              generation: repository.generation,
-              skill_id: skill.id,
-              path: skill.path,
-              name: skill.name,
-              ...(input.enabled
-                ? {
-                    ref: repository.ref,
-                    commit: repository.lastCommit,
-                    tree_sha: skill.treeSha,
-                    license: {
-                      repository: repository.license,
-                      skill: skill.license,
-                    },
-                  }
-                : {}),
-              ...(moved
-                ? {
-                    moved_from: { skill_id: moved.id, path: moved.path },
-                    detached: detached.map((one) => ({
-                      agent_id: one.agentId,
-                      mode: one.mode,
-                    })),
-                  }
-                : {}),
-            },
-          });
-          return { outcome: "updated", receiptId: input.receiptId, detached };
+        }
+        await tx
+          .update(skillRepositorySkills)
+          .set(
+            input.enabled
+              ? {
+                  enabled: true,
+                  enabledBy: manager.userId,
+                  enabledAt: DB_NOW,
+                  // The receipt is the grant: a check that read the switch
+                  // under another writes nothing.
+                  enableGrantId: input.receiptId,
+                  lastGate: null,
+                  updatedAt: DB_NOW,
+                }
+              : { ...SWITCH_OFF, updatedAt: DB_NOW },
+          )
+          .where(eq(skillRepositorySkills.id, skill.id));
+        // The skill moves here: its versions and name come along, the
+        // directory it left stays off, and no agent is given it unasked.
+        let detached: { agentId: string; mode: "required" | "optional" }[] = [];
+        if (moved && skill.name !== null) {
+          await tx
+            .update(skillGitSources)
+            .set({ path: skill.path, updatedAt: DB_NOW })
+            .where(
+              and(
+                eq(skillGitSources.workspaceId, input.workspaceId),
+                eq(skillGitSources.name, skill.name),
+              ),
+            );
+          // Its notice comes along, acknowledged or not, where the console
+          // and a review look for it.
+          await tx
+            .update(skillRepositorySkills)
+            .set({
+              notice: moved.notice,
+              acknowledgedAt: moved.acknowledgedAt,
+              acknowledgedBy: moved.acknowledgedBy,
+            })
+            .where(eq(skillRepositorySkills.id, skill.id));
+          await tx
+            .update(skillRepositorySkills)
+            .set({
+              ...SWITCH_OFF,
+              notice: null,
+              acknowledgedAt: null,
+              acknowledgedBy: null,
+              updatedAt: DB_NOW,
+            })
+            .where(eq(skillRepositorySkills.id, moved.id));
+          detached = await detachMovedSkill(tx, input.workspaceId, skill.name);
+        }
+        await writeSucceededReceipt(tx, input.principal, {
+          id: input.receiptId,
+          operation: "set_skill_repository_switch",
+          resource: { kind: "workspace", id: input.workspaceId },
+          workspaceId: input.workspaceId,
+          result: {
+            action: input.enabled ? "on" : "off",
+            skill_repository_id: repository.id,
+            repository_id: repository.repositoryId,
+            repository: repository.repository,
+            generation: repository.generation,
+            skill_id: skill.id,
+            path: skill.path,
+            name: skill.name,
+            ...(input.enabled
+              ? {
+                  ref: repository.ref,
+                  commit: repository.lastCommit,
+                  tree_sha: skill.treeSha,
+                  license: {
+                    repository: repository.license,
+                    skill: skill.license,
+                  },
+                }
+              : {}),
+            ...(moved
+              ? {
+                  moved_from: { skill_id: moved.id, path: moved.path },
+                  detached: detached.map((one) => ({
+                    agent_id: one.agentId,
+                    mode: one.mode,
+                  })),
+                }
+              : {}),
+          },
         });
-        if (result.outcome !== "renamed") return result;
-        if (round === 3)
-          return { outcome: "mismatch", current: result.current };
-      }
+        return { outcome: "updated", receiptId: input.receiptId, detached };
+      });
     },
 
     recordSkillCheck(input) {

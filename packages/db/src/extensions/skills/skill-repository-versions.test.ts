@@ -2247,8 +2247,7 @@ describe("an update's notice", () => {
         bundleId: two.bundle.id,
         review: "rejected",
       });
-    expect(reject()).rejects.toThrow("object store down");
-    await Bun.sleep(50);
+    await expect(reject()).rejects.toThrow("object store down");
     expect((await ws.skill()).notice?.findings.map((f) => f.rule)).toEqual([
       "description_changed",
     ]);
@@ -2304,6 +2303,158 @@ describe("an update's notice", () => {
       }),
     ).toBe(false);
     expect((await ws.skill()).notice).toEqual(notice);
+  });
+
+  test("a second rejection takes out the step of a first one whose measure it made void", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", {
+      commit: COMMIT_C,
+      description: "Use for something else",
+    });
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    // Version 3 is rejected before version 2's measure is written, which
+    // makes that measure void.
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    // Against version 1, version 4 has the same description, and version 2's
+    // changed one is told no more.
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("a rule measured again after the notice was acknowledged opens it again; one it told keeps it acknowledged", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.\nSee https://a.example/x.", {
+      commit: COMMIT_C,
+      description: "Use for something else",
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    // The manager acknowledges before the measure is written.
+    expect(await acknowledge(ws, three.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    const url = {
+      rule: "new_url",
+      paths: ["skills/pdf/SKILL.md"],
+      samples: ["a.example"],
+    };
+    const restep = (findings: (typeof url)[]) =>
+      ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: planned.remeasure as NonNullable<typeof planned.remeasure>,
+        rules: [
+          "large_change",
+          "scripts_added",
+          "description_changed",
+          "new_url",
+        ],
+        findings,
+      });
+    expect(await restep([url])).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      acknowledgedAt: expect.any(Date),
+    });
+    const large = { rule: "large_change", paths: [], samples: [] };
+    expect(await restep([url, large as typeof url])).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+      findings: expect.arrayContaining([
+        expect.objectContaining({ rule: "large_change" }),
+      ]),
+    });
+  });
+
+  test("an archived version is not the one a rejection measures again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect(
+      (
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: three.bundle.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        })
+      ).outcome,
+    ).toBe("archived");
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: four.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).currentVersionId).toBe(two.bundle.id);
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected).toMatchObject({ outcome: "reviewed" });
+    expect(rejected).not.toHaveProperty("remeasure");
   });
 
   test("a rejection that lands while the next version is judged leaves that version to be judged again, and its notice holds none of the rejected one's findings", async () => {

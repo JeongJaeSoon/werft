@@ -135,7 +135,11 @@ async function remeasureAfter(
     })
     .from(extensionBundles)
     .where(
-      and(ofSkill(workspaceId, name), eq(extensionBundles.review, "approved")),
+      and(
+        ofSkill(workspaceId, name),
+        eq(extensionBundles.review, "approved"),
+        isNull(extensionBundles.archivedAt),
+      ),
     )
     .orderBy(asc(extensionBundles.version));
   const next = approved.find(
@@ -1301,6 +1305,7 @@ export function createPostgresExtensionBundleStore(
             and(
               ofSkill(input.workspaceId, remeasure.name),
               eq(extensionBundles.review, "approved"),
+              isNull(extensionBundles.archivedAt),
               lt(extensionBundles.version, remeasure.next.version),
             ),
           )
@@ -1311,9 +1316,31 @@ export function createPostgresExtensionBundleStore(
         }
         const open = noticeOf(directory.notice, directory.acknowledgedAt, null);
         if (open === null) return false;
-        const steps = noticeStepsOf(directory.notice, open).filter(
-          (step) => step.version !== remeasure.rejected.version,
+        const held = noticeStepsOf(directory.notice, open);
+        // Every rejected version's step goes, also one a plan a later review
+        // made void left behind.
+        const rejected = new Set(
+          (
+            await tx
+              .select({ version: extensionBundles.version })
+              .from(extensionBundles)
+              .where(
+                and(
+                  ofSkill(input.workspaceId, remeasure.name),
+                  eq(extensionBundles.review, "rejected"),
+                ),
+              )
+          ).map((row) => row.version as number),
         );
+        const steps = held.filter((step) => !rejected.has(step.version));
+        // A rule the acknowledged notice did not tell opens it again: what
+        // the manager closed did not say it.
+        const told = new Set(
+          held.flatMap((step) => step.findings.map((finding) => finding.rule)),
+        );
+        const reopen =
+          open.acknowledgedAt !== null &&
+          input.findings.some((finding) => !told.has(finding.rule));
         const version = remeasure.next.version;
         const findings = [
           ...(
@@ -1329,7 +1356,7 @@ export function createPostgresExtensionBundleStore(
           .update(skillRepositorySkills)
           .set({
             notice:
-              open.acknowledgedAt === null
+              open.acknowledgedAt === null || reopen
                 ? noticeEndingAt(
                     open.from,
                     next,
@@ -1343,6 +1370,7 @@ export function createPostgresExtensionBundleStore(
                     ...(directory.notice as Record<string, unknown>),
                     steps: next,
                   },
+            ...(reopen ? { acknowledgedAt: null, acknowledgedBy: null } : {}),
             updatedAt: DB_NOW,
           })
           .where(eq(skillRepositorySkills.id, directory.id));
