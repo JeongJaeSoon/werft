@@ -867,6 +867,11 @@ function heldTaken(
 const callsIn = new WeakMap<ts.SourceFile, Map<string, ts.CallExpression[]>>();
 const choicesIn = new WeakMap<ts.SourceFile, ts.VariableDeclaration[]>();
 
+const fallbackTokens = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+]);
+
 type Callable =
   | ts.ArrowFunction
   | ts.FunctionExpression
@@ -887,6 +892,15 @@ function functionsAt(
     return [
       ...functionsAt(scope, inner.whenTrue, depth + 1),
       ...functionsAt(scope, inner.whenFalse, depth + 1),
+    ];
+  // A default for a function that may be missing: either one.
+  if (
+    ts.isBinaryExpression(inner) &&
+    fallbackTokens.has(inner.operatorToken.kind)
+  )
+    return [
+      ...functionsAt(scope, inner.left, depth + 1),
+      ...functionsAt(scope, inner.right, depth + 1),
     ];
   if (!ts.isIdentifier(inner)) return [];
   // A function declared where the name is used, at the top or nearer.
@@ -976,7 +990,7 @@ function handedTo(
     calls = found;
   }
   // Consts of this file that name a function by another name or choose
-  // one by a condition: a call by such a name reaches it too.
+  // one by a condition or a default: a call by such a name reaches it too.
   let choices = choicesIn.get(scope.source);
   if (!choices) {
     const found: ts.VariableDeclaration[] = [];
@@ -986,7 +1000,12 @@ function handedTo(
         ts.isIdentifier(node.name) &&
         node.initializer &&
         (ts.isIdentifier(unwrap(node.initializer)) ||
-          ts.isConditionalExpression(unwrap(node.initializer)))
+          ts.isConditionalExpression(unwrap(node.initializer)) ||
+          (ts.isBinaryExpression(unwrap(node.initializer)) &&
+            fallbackTokens.has(
+              (unwrap(node.initializer) as ts.BinaryExpression).operatorToken
+                .kind,
+            )))
       )
         found.push(node);
       ts.forEachChild(node, gather);

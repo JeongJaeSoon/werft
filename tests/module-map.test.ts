@@ -1543,6 +1543,20 @@ describe("module map", () => {
         "  db.select({ v: h.id }).from(other);",
         "await (detailed ? readFull : readBasic)(ofSession, ofAgent);",
       ].join("\n"),
+      // A function given a default where it may be missing: either one.
+      "packages/db/src/limits/select-fallback.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const readDefault = (h: typeof ofSession) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "await (override ?? readDefault)(ofSession);",
+      ].join("\n"),
+      "packages/db/src/limits/select-fallback-named.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const readDefault = (h: typeof ofSession) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const read = override || readDefault;",
+        "await read(ofSession);",
+      ].join("\n"),
       "packages/db/src/limits/select-returned.ts": [
         'import { ofAgent, ofSession } from "../sessions/index.ts";',
         "function fields(all: boolean) {",
@@ -1870,6 +1884,8 @@ describe("module map", () => {
         "packages/db/src/limits/select-chosen.ts -> agents",
         "packages/db/src/limits/select-chosen.ts -> sessions",
         "packages/db/src/limits/select-default.ts -> sessions",
+        "packages/db/src/limits/select-fallback-named.ts -> sessions",
+        "packages/db/src/limits/select-fallback.ts -> sessions",
         "packages/db/src/limits/select-handed-plain.ts -> sessions",
         "packages/db/src/limits/select-handed-two.ts -> agents",
         "packages/db/src/limits/select-handed-two.ts -> sessions",
