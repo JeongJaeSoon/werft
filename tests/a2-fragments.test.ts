@@ -302,6 +302,9 @@ describe("A2 fragments", () => {
           "export const grow = (piece: Expression) => {",
           "  piece.append(extra);",
           "};",
+          "export const tagged = (params: URLSearchParams) => {",
+          '  params.append("a", "b");',
+          "};",
         ),
       }),
     ).toEqual([
@@ -311,6 +314,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/handed.ts:30: SQL is written whole, not appended to",
       "packages/db/src/surface/handed.ts:36: SQL is written whole, not appended to",
       "packages/db/src/surface/handed.ts:44: SQL is written whole, not appended to",
+      "packages/db/src/surface/handed.ts:47: SQL is written whole, not appended to",
     ]);
   });
 
