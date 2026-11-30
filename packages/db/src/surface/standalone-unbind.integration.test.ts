@@ -211,7 +211,7 @@ const settleWithin = async (
   route: PendingConversationRoute,
 ) => {
   const started = Date.now();
-  await routes.settle(route, "failed", null, null);
+  expect(await routes.settle(route, "failed", null, null)).toBe(true);
   return Date.now() - started;
 };
 
@@ -230,6 +230,7 @@ integration(
       await release();
     }
     expect(await linksOf(route.sessionId)).toBe(1);
+    expect(await effectOf(route.turnId)).toBe("failed");
   },
 );
 
@@ -248,6 +249,7 @@ integration(
       await release();
     }
     expect(await linksOf(route.sessionId)).toBe(1);
+    expect(await effectOf(route.turnId)).toBe("failed");
   },
 );
 
