@@ -90,7 +90,7 @@ Before upgrading, read every [changelog](https://github.com/JeongJaeSoon/werft/b
 
 The current rollback floor is `v0.2.0`. Its migration `0270` deletes the profile data, so do not go back to older images ([Rollback floor of profile removal](#프로필-제거의-롤백-하한)). If the changelog marks a later release as irreversible, that release is the floor. To go back further than the floor, restore the database from the backup taken before the upgrade. Before considering a rollback, count the affected sessions with read-only SQL and decide first whether you can roll forward without losing data.
 
-**Notice for the next release.** `v0.7.0` no longer supports upgrading directly from `v0.3.0` or earlier, or restoring checkpoints of sessions created before `v0.4.0`.
+**Upgrade floor.** Upgrading directly from `v0.3.0` or earlier is no longer supported. Some checkpoints taken by images from before `v0.4.0` (mostly those of sessions created before `v0.4.0`) are no longer restored, and their sessions go to `recovery_required` ([changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)). From a release before `v0.6.0`, first upgrade to a release from `v0.6.0` to `v0.6.2` and follow [Release that removes the start passes](#시작-때-정리를-지운-릴리스).
 
 From the release that adds the `access` column to GitHub skill sources: if a source has `access = 'public'` (a skill read from a public repository the App is not installed on), remove it before going back to an image older than that release. Older images read it without checking that the repository is still public.
 
