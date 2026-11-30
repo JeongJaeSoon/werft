@@ -47,7 +47,7 @@ import {
   lockIdempotencyScope,
   UUID,
 } from "../control-shared.ts";
-import { directSourceDeletedAt } from "../conversations/index.ts";
+import { directSourceDeletedAt, servedTitle } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -484,7 +484,9 @@ function openRows(db: Database, where: SQL | undefined, limit?: number) {
   const query = db
     .select({
       sessionId: pendingRequests.sessionId,
-      sessionTitle: sessions.title,
+      // As the session's own reads serve it: withheld once Slack deleted
+      // the message it was made from.
+      sessionTitle: sql<string | null>`${servedTitle("sessions")}`,
       agentName: agents.name,
       requestId: pendingRequests.requestId,
       turnSequence: turns.sequence,

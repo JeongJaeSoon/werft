@@ -284,6 +284,8 @@ export type InvalidateApprovalCheckpointResult =
 export type SessionAllowInput = {
   fence: WorkerFence;
   grantRequestId: string;
+  /** The turn whose call the allow would cover: only its requester's. */
+  turnId: string;
 };
 
 // `grant` is null when the request is not a session allow of this session

@@ -48,6 +48,7 @@ type PlaceRow = {
   turnKind: string | null;
   turnRequester: string | null;
   turnKeyCreator: string | null;
+  rootKeyCreator: string | null;
   turnAuth: unknown;
 };
 
@@ -86,6 +87,8 @@ export function requesterOfPlace(row: {
   turnKind: string | null;
   turnRequester: string | null;
   turnKeyCreator: string | null;
+  /** The creator of the key a push follow-up's root turn was asked with. */
+  rootKeyCreator?: string | null;
   turnAuth: unknown;
   creatorUserId: string | null;
   creatorKeyCreator: string | null;
@@ -97,14 +100,38 @@ export function requesterOfPlace(row: {
       ? [root.requester_kind, root.requester_id]
       : [row.turnKind, row.turnRequester];
   if (kind === "user" && typeof id === "string") return id;
-  if (kind === "api_key" && root === null && row.turnKeyCreator !== null) {
-    return row.turnKeyCreator;
+  if (kind === "api_key") {
+    const keyCreator =
+      root === null ? row.turnKeyCreator : (row.rootKeyCreator ?? null);
+    if (keyCreator !== null) return keyCreator;
   }
   return row.creatorUserId ?? row.creatorKeyCreator;
 }
 
+/**
+ * Whether an allow kept for the session, given on the request `granted` was
+ * asked in, covers a call of the turn asked at `asked`: only a turn of the
+ * same place and requester, whose approvers are the ones the allow was
+ * judged against. Another person's turn asks again.
+ */
+export function sessionAllowCovers(
+  granted: RequestPlace | null,
+  asked: RequestPlace | null,
+): boolean {
+  if (granted === null || asked === null) return false;
+  if (granted.workspaceId === null) return true;
+  return (
+    granted.place === asked.place &&
+    granted.requesterUserId !== null &&
+    asked.requesterUserId !== null &&
+    granted.requesterUserId.toLowerCase() ===
+      asked.requesterUserId.toLowerCase()
+  );
+}
+
 const sessionKey = alias(apiKeys, "session_key");
 const turnKey = alias(apiKeys, "turn_key");
+const rootKey = alias(apiKeys, "root_key");
 
 function placeRows(db: Database, where: SQL) {
   return db
@@ -122,6 +149,7 @@ function placeRows(db: Database, where: SQL) {
       turnKind: turns.requesterKind,
       turnRequester: turns.requesterId,
       turnKeyCreator: turnKey.createdByUserId,
+      rootKeyCreator: rootKey.createdByUserId,
       turnAuth: turns.requesterAuth,
     })
     .from(turns)
@@ -133,6 +161,12 @@ function placeRows(db: Database, where: SQL) {
         eq(turns.requesterKind, "api_key"),
         eq(sql`${turnKey.id}::text`, turns.requesterId),
       ),
+    )
+    .leftJoin(
+      rootKey,
+      sql`${turns.requesterAuth}->>'method' = 'push_decision'
+        AND ${turns.requesterAuth}->'root'->>'requester_kind' = 'api_key'
+        AND ${rootKey.id}::text = ${turns.requesterAuth}->'root'->>'requester_id'`,
     )
     .leftJoin(
       conversations,

@@ -1,0 +1,82 @@
+import { describe, expect, test } from "bun:test";
+import type { RequestPlace } from "@werft-ai/platform";
+import { requesterOfPlace, sessionAllowCovers } from "./request-places.ts";
+
+const KEY_MAKER = "019a0000-0000-7000-8000-0000000000b1";
+const STARTER = "019a0000-0000-7000-8000-0000000000b2";
+const OTHER = "019a0000-0000-7000-8000-0000000000b3";
+
+describe("requesterOfPlace", () => {
+  const followUp = (rootKeyCreator: string | null) =>
+    requesterOfPlace({
+      turnKind: "system",
+      turnRequester: null,
+      turnKeyCreator: null,
+      rootKeyCreator,
+      turnAuth: {
+        method: "push_decision",
+        root: { requester_kind: "api_key", requester_id: "key-1" },
+      },
+      creatorUserId: STARTER,
+      creatorKeyCreator: null,
+    });
+
+  test("a push follow-up of a key's turn is that key's maker's, not the session starter's", () => {
+    expect(followUp(KEY_MAKER)).toBe(KEY_MAKER);
+  });
+
+  test("a push follow-up whose key is gone falls back to the session starter", () => {
+    expect(followUp(null)).toBe(STARTER);
+  });
+
+  test("a key's own turn is its maker's", () => {
+    expect(
+      requesterOfPlace({
+        turnKind: "api_key",
+        turnRequester: "key-1",
+        turnKeyCreator: KEY_MAKER,
+        turnAuth: null,
+        creatorUserId: STARTER,
+        creatorKeyCreator: null,
+      }),
+    ).toBe(KEY_MAKER);
+  });
+});
+
+describe("sessionAllowCovers", () => {
+  const at = (
+    requesterUserId: string | null,
+    place: RequestPlace["place"] = "public_channel",
+    workspaceId: string | null = "w",
+  ): RequestPlace => ({
+    workspaceId,
+    agentId: null,
+    place,
+    requesterUserId,
+    channels: [],
+  });
+
+  test("covers a later turn of the same requester in the same place", () => {
+    expect(sessionAllowCovers(at(STARTER), at(STARTER.toUpperCase()))).toBe(
+      true,
+    );
+  });
+
+  test("another person's turn asks again", () => {
+    expect(sessionAllowCovers(at(STARTER), at(OTHER))).toBe(false);
+  });
+
+  test("the same person in another place asks again", () => {
+    expect(sessionAllowCovers(at(STARTER), at(STARTER, "dm"))).toBe(false);
+  });
+
+  test("a turn no one asked for, or one it cannot place, asks again", () => {
+    expect(sessionAllowCovers(at(null), at(null))).toBe(false);
+    expect(sessionAllowCovers(at(STARTER), null)).toBe(false);
+    expect(sessionAllowCovers(null, at(STARTER))).toBe(false);
+  });
+
+  test("a session from before workspaces keeps its allow", () => {
+    expect(sessionAllowCovers(at(null, "console", null), at(OTHER))).toBe(true);
+  });
+});

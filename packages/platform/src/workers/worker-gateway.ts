@@ -3319,6 +3319,7 @@ export function createWorkerGateway(deps: {
       const read = await requirePending().sessionAllowAtomic({
         fence,
         grantRequestId: request.grant_request_id,
+        turnId: request.turn_id,
       });
       if (read.outcome !== "ok") return rejected(read);
       const subject = authorizationSubjectSchema.safeParse(read.grant?.subject);
@@ -3362,6 +3363,7 @@ export function createWorkerGateway(deps: {
       const after = await requirePending().sessionAllowAtomic({
         fence,
         grantRequestId: request.grant_request_id,
+        turnId: request.turn_id,
       });
       if (after.outcome !== "ok") return rejected(after);
       return { allowed: after.grant !== null };

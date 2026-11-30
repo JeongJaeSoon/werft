@@ -25,6 +25,11 @@ import type {
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  requestPlace,
+  sessionAllowCovers,
+  turnPlace,
+} from "../access-control/request-places.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -426,7 +431,23 @@ export function createPostgresWorkerPendingStore(
           answer.success &&
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
-          answer.data.remember === "session";
+          answer.data.remember === "session" &&
+          sessionAllowCovers(
+            await requestPlace(
+              tx,
+              async () => [],
+              fenced.session.ownerId,
+              fence.sessionId,
+              input.grantRequestId,
+            ),
+            await turnPlace(
+              tx,
+              async () => [],
+              fence.sessionId,
+              fence.attemptId,
+              input.turnId,
+            ),
+          );
         return {
           outcome: "ok",
           grant: allows
