@@ -166,7 +166,9 @@ const ownBindOf = (route: PendingConversationRoute) => sql`
  * Takes back what a DM hand-off bound for a turn that ends unhanded: the
  * link and, with no link left, the parent and the closing rules it wrote.
  * Kept once any input went in by that link, this turn's or another
- * message's, or once a Slack row was queued for it.
+ * message's, once the session has a turn made since the bind, or once a
+ * Slack row was queued for it; kept too when the link or the session is
+ * locked.
  */
 async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
   const sessionId = parseSessionId(route.sessionId);
