@@ -9,19 +9,27 @@
 \set ON_ERROR_STOP 1
 BEGIN;
 
+-- The template agent has an admin row, which every copy takes.
+CREATE TEMP TABLE scale_agent ON COMMIT DROP AS
+SELECT id, workspace_id FROM agents a
+WHERE slug NOT LIKE 'scale-%' AND deleted_at IS NULL
+  AND (EXISTS (SELECT 1 FROM agent_admins x WHERE x.agent_id = a.id)
+    OR EXISTS (SELECT 1 FROM agent_admin_teams x WHERE x.agent_id = a.id))
+ORDER BY created_at LIMIT 1;
+
 CREATE TEMP TABLE scale_ctx ON COMMIT DROP AS
 SELECT
   (SELECT id FROM sessions WHERE title NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS session_id,
-  (SELECT id FROM agents WHERE slug NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS agent_id,
+  (SELECT id FROM scale_agent) AS agent_id,
   (SELECT id FROM member_teams WHERE name NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS team_id,
   (SELECT id FROM api_keys WHERE kind = 'personal' AND coalesce(name, '') NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS key_id,
-  (SELECT workspace_id FROM agents WHERE slug NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS workspace_id,
+  (SELECT workspace_id FROM scale_agent) AS workspace_id,
   NOT EXISTS (SELECT 1 FROM users WHERE email LIKE 'scale-%') AS fresh;
 
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM scale_ctx WHERE session_id IS NULL OR agent_id IS NULL OR team_id IS NULL OR key_id IS NULL) THEN
-    RAISE EXCEPTION 'seed-scale: create one session, agent, team and personal key through the API first';
+    RAISE EXCEPTION 'seed-scale: create one session, agent (with an admin), team and personal key through the API first';
   END IF;
 END $$;
 
