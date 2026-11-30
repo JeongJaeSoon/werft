@@ -995,7 +995,7 @@ describe("a session's own workspace", () => {
       // rule also names went from asked to refused; none of them runs now.
       expect(
         verdicts
-          .filter((v, i) => active[i]?.asks || active[i]?.denied)
+          .filter((_, i) => active[i]?.asks || active[i]?.denied)
           .filter((v) => !v.asked && !v.denied)
           .map((v) => v.id),
       ).toEqual([]);

@@ -384,9 +384,10 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
       server = startFakeAnthropicServer(async (request, index) => {
         if (moment === "tool" && index === 0) {
           return toolReply("Bash", {
-            // sed's `w` is on the workspace ask list, so the call waits for
-            // a person.
-            command: 'echo x | sed -n "w interrupted.txt"',
+            // A redirect out of the workspace is the engine's own ask, so
+            // the call waits for a person (the workspace policy's lines are
+            // refused unasked).
+            command: "echo x > ../interrupted.txt",
             description: "Create a file",
           });
         }
