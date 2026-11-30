@@ -12,7 +12,7 @@ export const getSlackNoticeResponseSchema = z
 
 export const setConversationRolloutRequestSchema = z
   .object({
-    /** `on` parses but is refused: it is not open yet. No approval is asked. */
+    /** `on` only from `shadow`; from `off` it is refused. No approval is asked. */
     rollout: conversationRolloutSchema,
   })
   .strict();

@@ -22,7 +22,7 @@ describe("slack-notice arguments", () => {
         "shadow",
       ]),
     ).toEqual({ command: "set-rollout", agentId: id, rollout: "shadow" });
-    // Parsed, to be refused by name: on is not open yet.
+    // Parsed; the switch takes it from shadow only.
     expect(
       parseSlackNoticeCommand([
         "set-rollout",
