@@ -1281,6 +1281,66 @@ describe("화면이 읽은 저장소 세대", () => {
     await waitFor(() => expect(reads).toBeGreaterThan(1));
     expect(before).toBeGreaterThan(0);
   });
+
+  test("ref 대화상자는 연 때의 세대를 보낸다. 그사이 화면이 새 세대를 읽어도 같다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads += 1;
+        return json(200, detail(ANTHROPIC, { generation }));
+      },
+      [`PUT ${ONE}/ref`]: () =>
+        apiError(412, "VERSION_MISMATCH", "Changed", false, {
+          reason_code: "repository_changed",
+          current_generation: 4,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(dialog).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "v2");
+    // Another manager moves the repository on while the dialog is open.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+  });
+
+  test("스위치 확인창은 연 때의 세대를 보낸다. 그사이 화면이 새 세대를 읽어도 같다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads += 1;
+        return json(200, detail([on(1, "pdf")], { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        apiError(412, "VERSION_MISMATCH", "Changed", false, {
+          reason_code: "repository_changed",
+          current_generation: 4,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    const dialog = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    generation = skillRepositoryGenerationSchema.parse(4);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+  });
 });
 
 describe("저장소 확인과 ref", () => {

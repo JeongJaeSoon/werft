@@ -665,6 +665,8 @@ function RepositoryInfo({
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const [changing, setChanging] = useState(false);
+  // The generation the dialog opened on, whatever the page reads meanwhile.
+  const [refFrom, setRefFrom] = useState(repository.generation);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [refError, setRefError] = useState<string | null>(null);
   const path = { id: repository.id };
@@ -705,10 +707,17 @@ function RepositoryInfo({
     },
   );
   const setRef = useRepositoryWrite(
-    ({ ref }: { readonly ref: string; readonly seen: string | null }) =>
+    ({
+      ref,
+      generation,
+    }: {
+      readonly ref: string;
+      readonly seen: string | null;
+      readonly generation: SkillRepositoryView["generation"];
+    }) =>
       unwrap(
         client.PUT("/v1/workspace/skill-repositories/{id}/ref", {
-          params: { path, header: sentGeneration(repository) },
+          params: { path, header: sentGeneration({ generation }) },
           body: { ref },
         }),
       ) as Promise<PutSkillRepositoryRefResponse>,
@@ -776,6 +785,7 @@ function RepositoryInfo({
                     if (setRef.isPending) return;
                     setRefError(null);
                     setOpener(event.currentTarget);
+                    setRefFrom(repository.generation);
                     setChanging(true);
                   }}
                 >
@@ -882,7 +892,12 @@ function RepositoryInfo({
           const ref = String(form.get("ref")).trim();
           // The field's pattern says so before this; the API refuses the
           // empty ref that spaces trim to.
-          if (ref !== "") setRef.mutate({ ref, seen: lastSyncAt(repository) });
+          if (ref !== "")
+            setRef.mutate({
+              ref,
+              seen: lastSyncAt(repository),
+              generation: refFrom,
+            });
         }}
       >
         <Field>
@@ -909,6 +924,8 @@ type Flip = {
   readonly skill: SkillRepositorySkillView;
   readonly enabled: boolean;
   readonly seen: string | null;
+  /** The one the person decided on, kept while a dialog asks. */
+  readonly generation: SkillRepositoryView["generation"];
 };
 
 function RepositorySkills({
@@ -939,16 +956,17 @@ function RepositorySkills({
     readonly skill: SkillRepositorySkillView;
     readonly enabled: boolean;
     readonly open: boolean;
+    readonly generation: SkillRepositoryView["generation"];
   } | null>(null);
   const flip = useRepositoryWrite(
-    ({ skill, enabled }: Flip) =>
+    ({ skill, enabled, generation }: Flip) =>
       unwrap(
         client.PUT(
           "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
           {
             params: {
               path: { id: repository.id, skill_id: skill.id },
-              header: sentGeneration(repository),
+              header: sentGeneration({ generation }),
             },
             body: { enabled },
           },
@@ -1088,6 +1106,7 @@ function RepositorySkills({
   const rowAtClick = (
     shown: SkillRepositorySkillView,
     enabled: boolean,
+    generation: SkillRepositoryView["generation"],
   ): Flip | null => {
     const read = cache.getQueryData<SkillRepositoryDetail>(
       skillRepositoryKey(client, repository.id),
@@ -1112,6 +1131,7 @@ function RepositorySkills({
       skill: now,
       enabled,
       seen: read ? lastSyncAt(read.repository) : seen,
+      generation,
     };
   };
   const sectionId = useId();
@@ -1176,7 +1196,11 @@ function RepositorySkills({
               libraryName={linkable(skill)}
               onLockedFocus={() => document.getElementById(sectionId)?.focus()}
               onFlip={(enabled) => {
-                const flipping = rowAtClick(skill, enabled);
+                const flipping = rowAtClick(
+                  skill,
+                  enabled,
+                  repository.generation,
+                );
                 if (flipping === null) return;
                 // Only a skill agents can have been given is confirmed: off,
                 // it leaves their new sessions; on, it comes back to the
@@ -1188,7 +1212,12 @@ function RepositorySkills({
                     ? use === undefined || use.agents > 0
                     : flipping.skill.current_version_id !== null
                 )
-                  setAsking({ skill: flipping.skill, enabled, open: true });
+                  setAsking({
+                    skill: flipping.skill,
+                    enabled,
+                    open: true,
+                    generation: flipping.generation,
+                  });
                 else flip.mutate(flipping);
               }}
             />
@@ -1237,7 +1266,11 @@ function RepositorySkills({
         busy={asking !== null && busy.has(asking.skill.id)}
         onConfirm={() => {
           if (!asking) return;
-          const flipping = rowAtClick(asking.skill, asking.enabled);
+          const flipping = rowAtClick(
+            asking.skill,
+            asking.enabled,
+            asking.generation,
+          );
           if (flipping === null) setAsking({ ...asking, open: false });
           else flip.mutate(flipping);
         }}
