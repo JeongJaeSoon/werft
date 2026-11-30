@@ -750,11 +750,15 @@ function handleAt(
 function literalOf(
   scope: Scope,
   node: ts.Expression,
+  depth = 0,
 ): ts.ObjectLiteralExpression | undefined {
   const inner = unwrap(node);
-  const value = ts.isIdentifier(inner) ? constAt(scope, inner) : inner;
-  const object = value && unwrap(value);
-  return object && ts.isObjectLiteralExpression(object) ? object : undefined;
+  if (ts.isIdentifier(inner)) {
+    // A const may name another: follow it to the object.
+    const value = constAt(scope, inner);
+    return value && depth < 8 ? literalOf(scope, value, depth + 1) : undefined;
+  }
+  return ts.isObjectLiteralExpression(inner) ? inner : undefined;
 }
 
 /** Whether an object of this file names a key, by a spread of one too. */
@@ -866,6 +870,28 @@ function heldTaken(
 }
 
 const callsIn = new WeakMap<ts.SourceFile, Map<string, ts.CallExpression[]>>();
+const choicesIn = new WeakMap<ts.SourceFile, ts.VariableDeclaration[]>();
+
+/** Whether an expression names a function by its binding, through consts
+ * of this file and either branch of a condition. */
+function namesFunction(
+  scope: Scope,
+  expression: ts.Expression,
+  target: ts.Identifier,
+  depth: number,
+): boolean {
+  const inner = unwrap(expression);
+  if (depth > 8) return false;
+  if (ts.isConditionalExpression(inner))
+    return (
+      namesFunction(scope, inner.whenTrue, target, depth + 1) ||
+      namesFunction(scope, inner.whenFalse, target, depth + 1)
+    );
+  if (!ts.isIdentifier(inner)) return false;
+  if (bindingOf(inner) === target) return true;
+  const value = constAt(scope, inner);
+  return value !== undefined && namesFunction(scope, value, target, depth + 1);
+}
 const handedCache = new WeakMap<ts.ParameterDeclaration, ts.Expression[]>();
 
 /** What the calls of this file hand a parameter of a function of it. */
@@ -945,13 +971,47 @@ function handedTo(
     callsIn.set(scope.source, found);
     calls = found;
   }
-  const handed = (calls.get(name.text) ?? []).flatMap((call) => {
+  // Consts of this file that name a function by another name or choose
+  // one by a condition: a call by such a name reaches it too.
+  let choices = choicesIn.get(scope.source);
+  if (!choices) {
+    const found: ts.VariableDeclaration[] = [];
+    const gather = (node: ts.Node) => {
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer &&
+        (ts.isIdentifier(unwrap(node.initializer)) ||
+          ts.isConditionalExpression(unwrap(node.initializer)))
+      )
+        found.push(node);
+      ts.forEachChild(node, gather);
+    };
+    gather(scope.source);
+    choicesIn.set(scope.source, found);
+    choices = found;
+  }
+  const names = holder
+    ? [name.text]
+    : [
+        name.text,
+        ...choices.flatMap((choice) =>
+          ts.isIdentifier(choice.name) &&
+          choice.initializer &&
+          namesFunction(scope, choice.initializer, name, 0)
+            ? [choice.name.text]
+            : [],
+        ),
+      ];
+  const handed = [
+    ...new Set(names.flatMap((called) => calls.get(called) ?? [])),
+  ].flatMap((call) => {
     const callee = unwrap(call.expression);
     const reaches = holder
       ? ts.isPropertyAccessExpression(callee) &&
         ts.isIdentifier(callee.expression) &&
         bindingOf(callee.expression) === holder
-      : ts.isIdentifier(callee) && bindingOf(callee) === name;
+      : ts.isIdentifier(callee) && namesFunction(scope, callee, name, 0);
     if (!reaches) return [];
     const argument = call.arguments[index];
     return argument ? [argument] : [];
