@@ -210,6 +210,7 @@ describe("A2 fragments", () => {
           "export const copiedLock = () => condition(sql`EXISTS ${copied}`);",
           "const piecewise = { ...sql`FOR SHARE` };",
           "export const pieces = () => condition(sql`${piecewise}`);",
+          "export const spreadParam = (labelled: Labelled) => condition(sql`${{ ...labelled }}`);",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
@@ -239,6 +240,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/hidden.ts:29: the condition fragment locks or writes (FOR UPDATE)",
       "packages/db/src/surface/hidden.ts:34: the condition fragment locks or writes (FOR UPDATE)",
       "packages/db/src/surface/hidden.ts:35: a spread object is SQL not read here",
+      "packages/db/src/surface/hidden.ts:37: labelled is a parameter that can be SQL: take a kind the sessions domain makes",
     ]);
   });
 
