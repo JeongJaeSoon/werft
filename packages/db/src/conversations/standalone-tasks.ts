@@ -61,7 +61,7 @@ export const handOffClosing = () =>
  * is a kept one (an input went in by it); a bind still in flight writes its
  * own. A session a hand-off was taken back from without them (no parent and no
  * link left) loses them. Neither has an interpretation, which a task opened as
- * one always has, and rules already there stay.
+ * one always has; a handed one keeps rules it already has.
  */
 export async function syncHandOffClosing(
   db: Database,

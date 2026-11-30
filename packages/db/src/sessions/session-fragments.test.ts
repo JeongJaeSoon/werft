@@ -144,6 +144,25 @@ describe("session fragments", () => {
     parts.push(sql` FOR SHARE`);
     (parts[0] as SQL).append(sql` NOWAIT`);
     expect(text(made)).toEqual(before);
+    // How it renders is frozen too: no inlining, no other decoder.
+    const valued = condition(sql`s.id = ${1}`);
+    const rendered = text(valued);
+    expect(rendered).toMatchObject({ sql: "s.id = $1", params: [1] });
+    expect(() => valued.inlineParams()).toThrow(TypeError);
+    expect(() => valued.mapWith(Number)).toThrow(TypeError);
+    expect(text(valued)).toEqual(rendered);
+    // The caller's decoder and inlining, set before it is made, are kept.
+    const decoder = { mapFromDriverValue: (value: unknown) => String(value) };
+    expect(Reflect.get(columns(sql`s.id`.mapWith(decoder)), "decoder")).toBe(
+      decoder,
+    );
+    expect(Reflect.get(columns(sql`s.id`), "decoder")).toBe(
+      Reflect.get(sql`s.id`, "decoder"),
+    );
+    expect(text(condition(sql`s.id = ${1}`.inlineParams()))).toEqual({
+      sql: "s.id = 1",
+      params: [],
+    });
     expect(() => sessionAlias("s").append(sql` FOR UPDATE`)).toThrow(TypeError);
     expect(sessionAlias("s")).not.toBe(sessionAlias("s"));
     expect(sourcesColumn("st.sources")).not.toBe(sourcesColumn("st.sources"));
@@ -162,6 +181,18 @@ describe("session fragments", () => {
     expect(kinds("E'a'\n'\\' FOR SHARE --' x")).toEqual([
       ["literal", "E'a'\n'\\' FOR SHARE --'"],
       ["code", " x"],
+    ]);
+    // A line comment between the quotes is white space there too.
+    expect(kinds("E'a' -- note\n'\\'' FROM t FOR SHARE")).toEqual([
+      ["literal", "E'a' -- note\n'\\''"],
+      ["code", " FROM t FOR SHARE"],
+    ]);
+    // A quote in that comment is the comment's.
+    expect(kinds("E'a'\n-- it's\nx")).toEqual([
+      ["literal", "E'a'"],
+      ["code", "\n"],
+      ["comment", "-- it's"],
+      ["code", "\nx"],
     ]);
     // A plain one does not take backslash escapes.
     expect(kinds("'a\\' FOR SHARE")).toEqual([

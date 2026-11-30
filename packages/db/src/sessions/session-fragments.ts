@@ -30,24 +30,27 @@ export type SessionAlias = Fragment<"session alias">;
 export type SourcesColumn = Fragment<"sources column">;
 
 // A copy of the text, down through nested SQL, lists and string chunks,
-// each frozen: an append to it throws, and one to the caller's text does
-// not reach it. Other wrappers (a table, a column, a param) are kept as they
-// are.
+// each frozen with how it renders (its decoder, whether it inlines params):
+// an append, an inlineParams or a mapWith on it throws, and a change to the
+// caller's text does not reach it. Other wrappers (a table, a column, a
+// param) are kept as they are.
 function frozen(text: SQL): SQL {
   const own = (chunk: unknown): unknown =>
     chunk instanceof SQL
       ? frozen(chunk)
       : chunk instanceof StringChunk
-        ? new StringChunk(Object.freeze([...chunk.value]) as string[])
+        ? Object.freeze(
+            new StringChunk(Object.freeze([...chunk.value]) as string[]),
+          )
         : Array.isArray(chunk)
           ? Object.freeze(chunk.map(own))
           : chunk;
   const copy = new SQL(
     Object.freeze(text.queryChunks.map(own)) as SQLChunk[],
   ).mapWith(Reflect.get(text, "decoder"));
-  return Reflect.get(text, "shouldInlineParams") === true
-    ? copy.inlineParams()
-    : copy;
+  if (Reflect.get(text, "shouldInlineParams") === true) copy.inlineParams();
+  Object.freeze(copy);
+  return copy;
 }
 
 export const condition = (text: SQL) => frozen(text) as Condition;
@@ -79,7 +82,7 @@ export type SqlPiece = {
  * SQL text cut where PostgreSQL reads a comment (block comments nest; a
  * line comment ends at a line feed or a carriage return), a quoted literal
  * (E'' strings take backslash escapes, also in a continuation on a later
- * line; dollar quotes their tag), a quoted identifier, and the code between
+ * line, past white space and line comments; dollar quotes their tag), a quoted identifier, and the code between
  * them. An unclosed one, an error to PostgreSQL, runs to the end.
  */
 export function sqlPieces(text: string): SqlPiece[] {
@@ -98,11 +101,15 @@ export function sqlPieces(text: string): SqlPiece[] {
     }
     return text.length;
   };
-  // An E'' string goes on in a quote after white space with a line break.
+  // An E'' string goes on in a quote after white space with a line break;
+  // a line comment counts as white space there.
   const escaped = (from: number) => {
     let end = closing(from, "'", true);
     for (;;) {
-      const gap = /^[ \t\f\v]*[\n\r][ \t\n\r\f\v]*'/.exec(text.slice(end));
+      const gap =
+        /^(?:[ \t\f\v]|--[^\n\r]*)*[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*'/.exec(
+          text.slice(end),
+        );
       if (gap === null) return end;
       end = closing(end + gap[0].length, "'", true);
     }

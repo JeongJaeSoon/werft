@@ -1304,6 +1304,23 @@ describe("module map", () => {
         "const { table: t } = kiel.ofSession;",
         "await db.execute(sql`UPDATE ${t} SET title = ''`);",
       ].join("\n"),
+      // A name is the binding nearest its use: another function's binding
+      // of the same name, taken from a handle or not, is not it.
+      "packages/db/src/limits/picked-near.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "function read() { const { table } = ofSession; return db.select().from(table); }",
+        "function other(options) { const { table } = options; return table; }",
+      ].join("\n"),
+      "packages/db/src/limits/picked-plain.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "function other(options) { const { table } = options; return db.select().from(table); }",
+        "function take() { const { table } = ofSession; }",
+      ].join("\n"),
+      // Taking a member apart is no use of it.
+      "packages/db/src/limits/picked-only.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "const { table, id: key } = ofSession;",
+      ].join("\n"),
       // A cycle of export * does not leave a handle out for the file read later.
       "packages/db/src/sessions/hcycle-a.ts": [
         'export * from "./hcycle-b.ts";',
@@ -1333,6 +1350,7 @@ describe("module map", () => {
         "packages/db/src/limits/local-read.ts -> sessions",
         "packages/db/src/limits/local-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
+        "packages/db/src/limits/picked-near.ts -> sessions",
         "packages/db/src/limits/picked-read.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",

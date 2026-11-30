@@ -43,17 +43,17 @@ const bound = "";
 
 const lockOrWrite =
   /\b(?:for\s+(?:no\s+key\s+)?update|for\s+(?:key\s+)?share|nowait|skip\s+locked|pg_(?:try_)?advisory\w*|insert|update|delete|merge|truncate|lock)\b/i;
-// Comments, quoted literals and quoted identifiers are no keyword; what is
-// left may not lock or write.
+// Comments, quoted literals and quoted identifiers are no keyword, except
+// an advisory lock function's name, quoted; what is left may not lock or
+// write.
 const sqlCode = (text: string) =>
   sqlPieces(text)
-    .map((piece) =>
-      piece.kind === "code"
-        ? piece.text
-        : piece.kind === "identifier"
-          ? '"_"'
-          : " ",
-    )
+    .map((piece) => {
+      if (piece.kind === "code") return piece.text;
+      if (piece.kind !== "identifier") return " ";
+      const name = piece.text.slice(1, -1).replaceAll('""', '"');
+      return /^pg_(?:try_)?advisory/i.test(name) ? ` ${name} ` : '"_"';
+    })
     .join("");
 
 export const isFragmentFile = (file: string) =>
@@ -83,7 +83,8 @@ type Scope = {
   typeIn: (from: string, name: string) => TypeFound | undefined;
 };
 
-type TypeFound = { scope: Scope; node: ts.Node };
+/** A type found, or (`kind`) a kind another file passes on by a name. */
+type TypeFound = { scope: Scope; node: ts.Node; kind?: string };
 
 const resolved = (file: string, specifier: string) =>
   specifier.startsWith(".")
@@ -209,15 +210,49 @@ function returned(node: Returning): ts.Expression[] {
 }
 
 /**
- * What a name stands for where it is used: the nearest parameter, const or
+ * What a name stands for where it is used: the nearest parameter, const,
+ * loop variable, name taken apart from either (its binding element), or
  * function of that name in the blocks around it, or the file's.
  */
 function declared(at: ts.Node, name: string): ts.Node | undefined {
+  const within = (target: ts.BindingName): ts.Node | undefined => {
+    if (ts.isIdentifier(target))
+      return target.text === name ? target : undefined;
+    for (const element of target.elements) {
+      if (ts.isOmittedExpression(element)) continue;
+      const found = within(element.name);
+      if (found) return ts.isIdentifier(found) ? element : found;
+    }
+    return undefined;
+  };
+  // A declaration's own name stands for its value; one taken apart, for its
+  // binding element.
+  const of = (
+    declaration: ts.VariableDeclaration | ts.ParameterDeclaration,
+  ) => {
+    const found = within(declaration.name);
+    if (found === undefined || !ts.isIdentifier(found)) return found;
+    return ts.isVariableDeclaration(declaration)
+      ? (declaration.initializer ?? declaration)
+      : declaration;
+  };
   for (let node: ts.Node | undefined = at; node; node = node.parent) {
     if (ts.isFunctionLike(node) && node !== at)
-      for (const parameter of node.parameters)
-        if (ts.isIdentifier(parameter.name) && parameter.name.text === name)
-          return parameter;
+      for (const parameter of node.parameters) {
+        const found = of(parameter);
+        if (found) return found;
+      }
+    if (
+      (ts.isForOfStatement(node) ||
+        ts.isForInStatement(node) ||
+        ts.isForStatement(node)) &&
+      node.initializer !== undefined &&
+      ts.isVariableDeclarationList(node.initializer)
+    )
+      for (const declaration of node.initializer.declarations) {
+        const found = of(declaration);
+        if (found) return found;
+      }
     if (ts.isBlock(node) || ts.isSourceFile(node))
       for (const statement of node.statements) {
         if (
@@ -226,15 +261,27 @@ function declared(at: ts.Node, name: string): ts.Node | undefined {
         )
           return statement;
         if (ts.isVariableStatement(statement))
-          for (const declaration of statement.declarationList.declarations)
-            if (
-              ts.isIdentifier(declaration.name) &&
-              declaration.name.text === name
-            )
-              return declaration.initializer ?? declaration;
+          for (const declaration of statement.declarationList.declarations) {
+            const found = of(declaration);
+            if (found) return found;
+          }
       }
   }
   return undefined;
+}
+
+/** Whether a name is, where it is used, a unique symbol the file declares. */
+function uniqueSymbol(name: ts.Identifier): boolean {
+  const found = declared(name, name.text);
+  const declaration =
+    found && (ts.isVariableDeclaration(found) ? found : found.parent);
+  return (
+    declaration !== undefined &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.type !== undefined &&
+    ts.isTypeOperatorNode(declaration.type) &&
+    declaration.type.operator === ts.SyntaxKind.UniqueKeyword
+  );
 }
 
 /**
@@ -248,7 +295,10 @@ const isBrand = (node: ts.Node) =>
       ts.isTypeLiteralNode(part) &&
       part.members.some(
         (member) =>
-          member.name !== undefined && ts.isComputedPropertyName(member.name),
+          member.name !== undefined &&
+          ts.isComputedPropertyName(member.name) &&
+          ts.isIdentifier(member.name.expression) &&
+          uniqueSymbol(member.name.expression),
       ),
   );
 
@@ -305,6 +355,7 @@ function kindOf(scope: Scope, name: string): string | undefined {
     if (kinds.has(current) && at.scope.types.get(current) === undefined)
       return current;
     at = typeNamed(at.scope, current);
+    if (at?.kind !== undefined) return at.kind;
     const node = at?.node;
     if (
       !node ||
@@ -357,36 +408,268 @@ function product(reading: Reading, parts: string[][], at: ts.Node): string[] {
   return texts;
 }
 
+/** What an expression can be, read through names: a node or no text. */
+type Value = ts.Node | null;
+
+const isSqlValue = (scope: Scope, value: Value): boolean =>
+  value !== null &&
+  (isSqlTemplate(scope, value) || sqlCall(scope, value) !== undefined);
+
+/** A member's name, or undefined for a key computed at run time. */
+const keyOf = (name: ts.Node) =>
+  ts.isIdentifier(name) ||
+  ts.isPrivateIdentifier(name) ||
+  ts.isStringLiteralLike(name) ||
+  ts.isNumericLiteral(name)
+    ? name.text
+    : undefined;
+const literalKey = (key: ts.Expression) =>
+  ts.isStringLiteralLike(key) || ts.isNumericLiteral(key)
+    ? key.text
+    : undefined;
+
+const spelled = (reading: Reading, node: ts.Node) =>
+  node.getText(reading.scope.source).replace(/\s+/g, " ");
+
+const notRead = (reading: Reading, at: ts.Node, what: string): Value[] => {
+  reading.problems.push(
+    `${reading.scope.file}:${lineOf(reading.scope, at)}: ${what} is SQL not read here`,
+  );
+  return [];
+};
+
+/**
+ * The values an expression can be, followed through the file's names
+ * (consts, names taken apart from them, loop variables, functions), branches,
+ * members of object and array literals, and calls of the file's functions
+ * and of SQL's methods that give back its own text. A parameter is a value
+ * of its own, whose type is read; a name from a package or the sessions
+ * domain, or a member of a plain value, is no SQL.
+ */
+function valuesOf(reading: Reading, node: ts.Expression): Value[] {
+  const inner = unwrap(node);
+  if (reading.path.has(inner)) return [];
+  reading.path.add(inner);
+  try {
+    return valuesAt(reading, inner);
+  } finally {
+    reading.path.delete(inner);
+  }
+}
+
+function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
+  const { scope } = reading;
+  if (isSqlValue(scope, inner)) return [inner];
+  if (ts.isConditionalExpression(inner))
+    return [
+      ...valuesOf(reading, inner.whenTrue),
+      ...valuesOf(reading, inner.whenFalse),
+    ];
+  if (
+    ts.isBinaryExpression(inner) &&
+    [
+      ts.SyntaxKind.QuestionQuestionToken,
+      ts.SyntaxKind.BarBarToken,
+      ts.SyntaxKind.AmpersandAmpersandToken,
+    ].includes(inner.operatorToken.kind)
+  )
+    return [
+      ...valuesOf(reading, inner.left),
+      ...valuesOf(reading, inner.right),
+    ];
+  if (ts.isIdentifier(inner)) return namedValues(reading, inner);
+  if (ts.isPropertyAccessExpression(inner))
+    return memberOf(
+      reading,
+      valuesOf(reading, inner.expression),
+      inner.name.text,
+      inner,
+    );
+  if (ts.isElementAccessExpression(inner))
+    return memberOf(
+      reading,
+      valuesOf(reading, inner.expression),
+      literalKey(inner.argumentExpression),
+      inner,
+    );
+  if (ts.isCallExpression(inner)) {
+    const callee = unwrap(inner.expression);
+    // A method of SQL that gives back its text, or (`if`) none.
+    if (ts.isPropertyAccessExpression(callee) && sameText.has(callee.name.text))
+      return valuesOf(reading, callee.expression).flatMap((value) =>
+        isSqlValue(scope, value)
+          ? callee.name.text === "if"
+            ? [value, null]
+            : [value]
+          : calledOf(
+              reading,
+              memberOf(reading, [value], callee.name.text, inner),
+              inner,
+            ),
+      );
+    return calledOf(reading, valuesOf(reading, callee), inner);
+  }
+  return [inner];
+}
+
+function namedValues(reading: Reading, name: ts.Identifier): Value[] {
+  const { scope, problems } = reading;
+  const from = scope.imports.get(name.text);
+  if (from !== undefined) {
+    // The sessions domain's own SQL; a value from a package.
+    if (from.startsWith(kielFolder) || !from.startsWith("packages/")) return [];
+    problems.push(
+      `${scope.file}:${lineOf(scope, name)}: ${name.text} from ${from} is SQL not written here`,
+    );
+    return [];
+  }
+  const local = declared(name, name.text);
+  if (local === undefined) return [];
+  if (ts.isBindingElement(local)) return takenApart(reading, local);
+  if (ts.isVariableDeclaration(local)) {
+    // A loop's variable: an element of what it walks.
+    const loop = local.parent.parent;
+    return ts.isForOfStatement(loop)
+      ? memberOf(reading, valuesOf(reading, loop.expression), undefined, name)
+      : [];
+  }
+  if (ts.isExpression(local)) return valuesOf(reading, local);
+  return [local];
+}
+
+/** The values a name taken apart (`const { a } = x`) can be. */
+function takenApart(reading: Reading, element: ts.BindingElement): Value[] {
+  const keys: (string | undefined)[] = [];
+  let node: ts.Node = element;
+  while (ts.isBindingElement(node)) {
+    const pattern: ts.BindingPattern = node.parent;
+    if (node.dotDotDotToken)
+      return notRead(reading, element, `...${spelled(reading, node.name)}`);
+    keys.unshift(
+      ts.isObjectBindingPattern(pattern)
+        ? keyOf(node.propertyName ?? node.name)
+        : String(pattern.elements.indexOf(node)),
+    );
+    node = pattern.parent;
+  }
+  // A parameter's: its type is read.
+  if (ts.isParameter(node)) return [node];
+  let values: Value[] = [];
+  if (ts.isVariableDeclaration(node)) {
+    const loop = node.parent.parent;
+    if (node.initializer) values = valuesOf(reading, node.initializer);
+    else if (ts.isForOfStatement(loop))
+      values = memberOf(
+        reading,
+        valuesOf(reading, loop.expression),
+        undefined,
+        element,
+      );
+  }
+  for (const key of keys) values = memberOf(reading, values, key, element);
+  return element.initializer
+    ? [...values, ...valuesOf(reading, element.initializer)]
+    : values;
+}
+
+/** The values of a member of each value; `key` undefined is any member. */
+function memberOf(
+  reading: Reading,
+  values: Value[],
+  key: string | undefined,
+  at: ts.Node,
+): Value[] {
+  const { scope } = reading;
+  return values.flatMap((value): Value[] => {
+    if (value === null) return [];
+    if (ts.isParameter(value)) return [value];
+    if (ts.isObjectLiteralExpression(value)) {
+      const found = value.properties.filter(
+        (property) =>
+          key === undefined ||
+          (property.name !== undefined && keyOf(property.name) === key),
+      );
+      if (found.length === 0) return notRead(reading, at, spelled(reading, at));
+      return found.flatMap((property) =>
+        ts.isPropertyAssignment(property)
+          ? valuesOf(reading, property.initializer)
+          : ts.isShorthandPropertyAssignment(property)
+            ? valuesOf(reading, property.name)
+            : ts.isMethodDeclaration(property)
+              ? [property]
+              : notRead(reading, at, spelled(reading, at)),
+      );
+    }
+    if (ts.isArrayLiteralExpression(value)) {
+      if (key !== undefined && !/^\d+$/.test(key))
+        return notRead(reading, at, spelled(reading, at));
+      const elements =
+        key === undefined ? value.elements : [value.elements[Number(key)]];
+      return elements.flatMap((element) =>
+        element === undefined
+          ? []
+          : ts.isSpreadElement(element)
+            ? notRead(reading, at, spelled(reading, element))
+            : valuesOf(reading, element),
+      );
+    }
+    if (isReturning(value) || isSqlValue(scope, value))
+      return notRead(reading, at, spelled(reading, at));
+    return [];
+  });
+}
+
+/** The values a call of each value gives back. */
+function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
+  return callees.flatMap((value): Value[] => {
+    if (value === null) return [];
+    if (ts.isParameter(value)) return [value];
+    if (isReturning(value))
+      return returned(value).flatMap((part) => valuesOf(reading, part));
+    if (isSqlValue(reading.scope, value))
+      return notRead(
+        reading,
+        at,
+        `${spelled(reading, ts.isCallExpression(at) ? at.expression : at)}, called,`,
+      );
+    return [];
+  });
+}
+
 /**
  * Every spelling a piece of SQL renders to, as PostgreSQL gets it: its
- * template's text and that of the templates, branches, sql.raw literals,
- * sql.join lists and same-file consts, functions and object members it is
- * made of, joined as drizzle joins them; a bound value is no text.
+ * template's text and that of the values it is made of (see valuesOf), with
+ * sql.raw and sql.identifier literals, sql.join lists, lists and objects
+ * with getSQL, joined as drizzle joins them; a bound value is no text.
  * `problems` gets each part that is SQL from another file of the fragment
  * domains, that cannot be read, or (in a fragment) a parameter that can be
  * SQL.
  */
 function textOf(reading: Reading, node: ts.Expression): string[] {
-  const { path } = reading;
-  const inner = unwrap(node);
-  if (path.has(inner)) return [bound];
-  path.add(inner);
-  try {
-    return readText(reading, inner);
-  } finally {
-    path.delete(inner);
-  }
+  const values = valuesOf(reading, node);
+  // Nothing known to be SQL: a bound value.
+  if (values.length === 0) return [bound];
+  return values.flatMap((value) => {
+    if (value === null) return [""];
+    if (ts.isParameter(value)) {
+      parameterRead(reading, value, node);
+      return [bound];
+    }
+    if (reading.path.has(value)) return [bound];
+    reading.path.add(value);
+    try {
+      return valueText(reading, value);
+    } finally {
+      reading.path.delete(value);
+    }
+  });
 }
 
-function readText(reading: Reading, inner: ts.Expression): string[] {
+function valueText(reading: Reading, value: ts.Node): string[] {
   const { scope, problems } = reading;
-  const at = `${scope.file}:${lineOf(scope, inner)}`;
-  const notRead = (what: string) => {
-    problems.push(`${at}: ${what} is SQL not read here`);
-    return [""];
-  };
-  if (isSqlTemplate(scope, inner)) {
-    const template = inner.template;
+  const at = `${scope.file}:${lineOf(scope, value)}`;
+  if (isSqlTemplate(scope, value)) {
+    const template = value.template;
     if (ts.isNoSubstitutionTemplateLiteral(template)) return [template.text];
     return product(
       reading,
@@ -397,26 +680,12 @@ function readText(reading: Reading, inner: ts.Expression): string[] {
           [span.literal.text],
         ]),
       ],
-      inner,
+      value,
     );
   }
-  if (ts.isConditionalExpression(inner))
-    return [
-      ...textOf(reading, inner.whenTrue),
-      ...textOf(reading, inner.whenFalse),
-    ];
-  if (
-    ts.isBinaryExpression(inner) &&
-    [
-      ts.SyntaxKind.QuestionQuestionToken,
-      ts.SyntaxKind.BarBarToken,
-      ts.SyntaxKind.AmpersandAmpersandToken,
-    ].includes(inner.operatorToken.kind)
-  )
-    return [...textOf(reading, inner.left), ...textOf(reading, inner.right)];
-  const call = sqlCall(scope, inner);
+  const call = sqlCall(scope, value);
   if (call !== undefined) {
-    const [first, second] = (inner as ts.CallExpression).arguments;
+    const [first, second] = (value as ts.CallExpression).arguments;
     if (call === "raw" || call === "identifier") {
       if (!first || !ts.isStringLiteralLike(first)) {
         problems.push(`${at}: sql.${call} of text not written here`);
@@ -426,8 +695,9 @@ function readText(reading: Reading, inner: ts.Expression): string[] {
         call === "raw" ? first.text : `"${first.text.replaceAll('"', '""')}"`,
       ];
     }
-    if (call === "empty") return [""];
-    if (call === "param" || call === "placeholder") return [bound];
+    if (call === "empty" || call === "placeholder") return [bound];
+    // A param's value is bound, unless it is SQL, which drizzle renders.
+    if (call === "param") return first ? textOf(reading, first) : [bound];
     if (call === "join") {
       if (
         !first ||
@@ -444,132 +714,70 @@ function readText(reading: Reading, inner: ts.Expression): string[] {
           ...(index > 0 ? [between] : []),
           textOf(reading, element),
         ]),
-        inner,
+        value,
       );
     }
-    return notRead(`sql.${call}`);
-  }
-  // A method of SQL that gives back its text, or (`if`) none.
-  if (
-    ts.isCallExpression(inner) &&
-    ts.isPropertyAccessExpression(inner.expression) &&
-    sameText.has(inner.expression.name.text)
-  ) {
-    const text = textOf(reading, inner.expression.expression);
-    return inner.expression.name.text === "if" ? [...text, ""] : text;
-  }
-  // Down a chain of calls and members to its first name.
-  const steps: (
-    | ts.CallExpression
-    | ts.PropertyAccessExpression
-    | ts.ElementAccessExpression
-  )[] = [];
-  let root: ts.Expression = inner;
-  for (;;) {
-    const bare = unwrap(root);
-    if (
-      ts.isCallExpression(bare) ||
-      ts.isPropertyAccessExpression(bare) ||
-      ts.isElementAccessExpression(bare)
-    ) {
-      steps.unshift(bare);
-      root = bare.expression;
-    } else {
-      root = bare;
-      break;
-    }
-  }
-  if (!ts.isIdentifier(root)) return [bound];
-  const name = root.text;
-  const from = scope.imports.get(name);
-  if (from !== undefined) {
-    // The sessions domain's own SQL; a value from a package.
-    if (from.startsWith(kielFolder) || !from.startsWith("packages/"))
-      return [bound];
-    problems.push(`${at}: ${name} from ${from} is SQL not written here`);
+    problems.push(`${at}: sql.${call} is SQL not read here`);
     return [""];
   }
-  const local = declared(root, name);
-  if (local === undefined) return [bound];
-  if (ts.isParameter(local)) {
-    if (reading.fragment) {
-      if (sqlType(scope, local.type, local))
-        problems.push(
-          `${at}: ${name} is a parameter that can be SQL: take a kind the sessions domain makes`,
-        );
-      else if (local.type === undefined && !givenToKiel(scope, local.parent))
-        problems.push(
-          `${at}: ${name} is a parameter with no type: give it one that is not SQL`,
-        );
+  // A list: drizzle renders it in parentheses, its items comma separated.
+  if (ts.isArrayLiteralExpression(value)) {
+    if (value.elements.some(ts.isSpreadElement)) {
+      problems.push(`${at}: a spread list is SQL not read here`);
+      return [""];
     }
-    return [bound];
+    return product(
+      reading,
+      [
+        ["("],
+        ...value.elements.flatMap((element, index) => [
+          ...(index > 0 ? [[", "]] : []),
+          textOf(reading, element),
+        ]),
+        [")"],
+      ],
+      value,
+    );
   }
-  // Follow the chain through the file's functions, objects and lists.
-  let current: ts.Node[] = [local];
-  for (const step of steps) {
-    const next: ts.Node[] = [];
-    for (const node of current) {
-      const value = ts.isExpression(node) ? unwrap(node) : node;
-      if (ts.isCallExpression(step)) {
-        if (isReturning(value)) next.push(...returned(value));
-        else if (
-          isSqlTemplate(scope, value) ||
-          sqlCall(scope, value) !== undefined
-        )
-          return notRead(`${name}, called,`);
-        else return [bound];
-        continue;
-      }
-      const member = ts.isPropertyAccessExpression(step)
-        ? step.name.text
-        : ts.isStringLiteralLike(step.argumentExpression) ||
-            ts.isNumericLiteral(step.argumentExpression)
-          ? step.argumentExpression.text
-          : undefined;
-      if (ts.isObjectLiteralExpression(value)) {
-        const found = value.properties.filter(
-          (property) =>
-            member === undefined ||
-            (property.name !== undefined &&
-              (ts.isIdentifier(property.name) ||
-                ts.isStringLiteralLike(property.name)) &&
-              property.name.text === member),
-        );
-        if (found.length === 0) return notRead(`${name}.${member}`);
-        for (const property of found)
-          if (ts.isPropertyAssignment(property))
-            next.push(property.initializer);
-          else if (ts.isShorthandPropertyAssignment(property))
-            next.push(property.name);
-          else if (ts.isMethodDeclaration(property)) next.push(property);
-          else return notRead(`${name}.${member}`);
-      } else if (ts.isArrayLiteralExpression(value))
-        next.push(
-          ...(member !== undefined && /^\d+$/.test(member)
-            ? [value.elements[Number(member)]].filter(
-                (element): element is ts.Expression => element !== undefined,
-              )
-            : value.elements),
-        );
-      else if (isReturning(value)) {
-        return notRead(`${name}.${member}`);
-      } else if (
-        isSqlTemplate(scope, value) ||
-        sqlCall(scope, value) !== undefined
-      )
-        return notRead(`${name}.${member}`);
-      else return [bound];
-    }
-    if (next.length === 0) return notRead(name);
-    current = next;
-  }
-  return current.flatMap((node) =>
-    ts.isExpression(node)
-      ? textOf(reading, node)
-      : isReturning(node)
-        ? returned(node).flatMap((part) => textOf(reading, part))
-        : [bound],
-  );
+  // An object with getSQL: drizzle renders what it gives back.
+  if (
+    ts.isObjectLiteralExpression(value) &&
+    value.properties.some(
+      (property) =>
+        property.name !== undefined && keyOf(property.name) === "getSQL",
+    )
+  )
+    return calledOf(
+      reading,
+      memberOf(reading, [value], "getSQL", value),
+      value,
+    ).flatMap((part) =>
+      part === null ? [""] : textOf(reading, part as ts.Expression),
+    );
+  return [bound];
+}
+
+/** In a fragment, a parameter read at `use` may not be SQL, nor untyped. */
+function parameterRead(
+  reading: Reading,
+  parameter: ts.ParameterDeclaration,
+  use: ts.Node,
+) {
+  const { scope, problems } = reading;
+  if (!reading.fragment) return;
+  const at = `${scope.file}:${lineOf(scope, use)}`;
+  const name = spelled(reading, parameter.name);
+  if (sqlType(scope, parameter.type, parameter))
+    problems.push(
+      `${at}: ${name} is a parameter that can be SQL: take a kind the sessions domain makes`,
+    );
+  else if (
+    parameter.type === undefined &&
+    !givenToKiel(scope, parameter.parent)
+  )
+    problems.push(
+      `${at}: ${name} is a parameter with no type: give it one that is not SQL`,
+    );
 }
 
 /** The ways a file of the fragment domains breaks the rules above. */
@@ -592,17 +800,18 @@ function fragmentFileProblems(scope: Scope): string[] {
     node !== undefined &&
     ts.isStringLiteralLike(node) &&
     resolved(file, node.text).startsWith(kielFolder);
-  // Whether an expression is SQL as written here (to append to).
-  const sqlHere = (node: ts.Expression): boolean => {
-    const bare = unwrap(node);
-    if (isSqlTemplate(scope, bare) || sqlCall(scope, bare) !== undefined)
-      return true;
-    if (!ts.isIdentifier(bare)) return false;
-    const local = declared(bare, bare.text);
-    if (local === undefined) return false;
-    if (ts.isParameter(local)) return sqlType(scope, local.type, local);
-    return ts.isExpression(local) && sqlHere(local);
-  };
+  // Whether an expression can be SQL as written here (to append to).
+  const sqlHere = (node: ts.Expression): boolean =>
+    valuesOf(
+      { scope, problems: [], path: new Set(), fragment: false },
+      node,
+    ).some(
+      (value) =>
+        isSqlValue(scope, value) ||
+        (value !== null &&
+          ts.isParameter(value) &&
+          sqlType(scope, value.type, value)),
+    );
   const visit = (node: ts.Node) => {
     if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
       const name =
@@ -645,7 +854,12 @@ function fragmentFileProblems(scope: Scope): string[] {
     }
     if (ts.isExportSpecifier(node)) {
       const exported = (node.propertyName ?? node.name).text;
-      if (kindMakers.has(exported) || kinds.has(exported))
+      if (
+        kindMakers.has(exported) ||
+        kinds.has(exported) ||
+        scope.kinds.has(exported) ||
+        scope.kindMakers.has(exported)
+      )
         problems.push(
           `${file}:${lineOf(scope, node)}: ${exported} is not passed on from here`,
         );
@@ -780,25 +994,47 @@ export function fragmentProblems(files: Record<string, string>): string[] {
     if (!scope || depth > 8) return undefined;
     const own = scope.types.get(name);
     if (own) return { scope, node: own };
+    // A kind of the sessions domain, by whatever name it is passed on.
+    const kindFrom = (node: ts.Node, kind: string) =>
+      kinds.has(kind) ? { scope, node, kind } : undefined;
     for (const statement of scope.source.statements) {
-      if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier)
+      if (!ts.isExportDeclaration(statement)) continue;
+      const clause = statement.exportClause;
+      if (!statement.moduleSpecifier) {
+        // One of the module's own names, imported from another.
+        if (clause && ts.isNamedExports(clause))
+          for (const element of clause.elements) {
+            if (element.name.text !== name) continue;
+            const local = (element.propertyName ?? element.name).text;
+            const mine = scope.types.get(local);
+            if (mine) return { scope, node: mine };
+            const from = scope.imports.get(local);
+            const imported = scope.imported.get(local) ?? local;
+            if (from === undefined) return undefined;
+            return from.startsWith(kielFolder)
+              ? kindFrom(element, imported)
+              : typeIn(from, imported, depth + 1);
+          }
         continue;
+      }
       if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
       const next = resolved(scope.file, statement.moduleSpecifier.text);
-      // The sessions domain's types are its kinds.
-      if (next.startsWith(kielFolder)) continue;
-      const clause = statement.exportClause;
       if (!clause) {
+        if (next.startsWith(kielFolder)) {
+          const found = kindFrom(statement, name);
+          if (found) return found;
+          continue;
+        }
         const found = typeIn(next, name, depth + 1);
         if (found) return found;
       } else if (ts.isNamedExports(clause))
         for (const element of clause.elements)
-          if (element.name.text === name)
-            return typeIn(
-              next,
-              (element.propertyName ?? element.name).text,
-              depth + 1,
-            );
+          if (element.name.text === name) {
+            const imported = (element.propertyName ?? element.name).text;
+            return next.startsWith(kielFolder)
+              ? kindFrom(element, imported)
+              : typeIn(next, imported, depth + 1);
+          }
     }
     return undefined;
   };

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  conversationInputIdSchema,
   parseSessionId,
   type SessionId,
   TASK_CLOSING_DEFAULT,
@@ -223,16 +224,23 @@ describe("session parent commands", () => {
         true,
       ),
     ).toEqual([{ id: linked }]);
-    expect(
-      await sessionOfRequestInput(db, conversationId, {
+    // The join gets the input the session's request came from.
+    const inputId = conversationInputIdSchema.parse(randomUUID());
+    await db
+      .update(sessions)
+      .set({ taskRequest: { inputId, text: "a request" } })
+      .where(eq(sessions.id, linked));
+    const ofInput = (wanted: string) =>
+      sessionOfRequestInput(db, conversationId, {
         join: (requestInputId) =>
           joinOn(
             sql`JOIN conversations c ON c.id = s.parent_conversation_id
-              AND ${requestInputId} IS NULL`,
+              AND ${requestInputId} = ${wanted}`,
           ),
         matches: yes,
-      }),
-    ).toBe(linked);
+      });
+    expect(await ofInput(inputId)).toBe(linked);
+    expect(await ofInput(randomUUID())).toBeNull();
   });
 
   test("a parent release without the caller's condition keeps the parent", async () => {

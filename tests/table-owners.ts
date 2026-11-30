@@ -143,8 +143,9 @@ type Scope = {
   /** Imported handles, each looked up (to its table's SQL name) when used. */
   handles: Map<string, () => string | undefined>;
   consts: Map<string, ts.Expression>;
-  /** Names taken apart from an object (`const { a } = x`): x. */
-  picked: Map<string, ts.Expression>;
+  /** Names taken apart from an object (`const { a } = x`), by the name's
+   * own node: x. */
+  picked: Map<ts.Node, ts.Expression>;
   /** for-of variables and the list they walk. */
   loops: Map<string, ts.Expression>;
   /** Local names of drizzle's sql tag. */
@@ -437,7 +438,7 @@ function fileScopes(
         else if (ts.isObjectBindingPattern(node.name))
           for (const element of node.name.elements)
             if (ts.isIdentifier(element.name) && !element.dotDotDotToken)
-              scope.picked.set(element.name.text, node.initializer);
+              scope.picked.set(element.name, node.initializer);
       }
       // A destructured name's default, as a const.
       if (
@@ -462,6 +463,71 @@ function fileScopes(
   return scopeOf;
 }
 
+/** The node that binds a name where it is used: the nearest declaration. */
+function bindingOf(use: ts.Identifier): ts.Identifier | undefined {
+  const name = use.text;
+  const within = (target: ts.BindingName): ts.Identifier | undefined => {
+    if (ts.isIdentifier(target))
+      return target.text === name ? target : undefined;
+    for (const element of target.elements) {
+      const found = ts.isOmittedExpression(element)
+        ? undefined
+        : within(element.name);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  for (let node = use.parent; node; node = node.parent) {
+    const lists: ts.VariableDeclarationList[] = [];
+    if (ts.isFunctionLike(node))
+      for (const parameter of node.parameters) {
+        const found = within(parameter.name);
+        if (found) return found;
+      }
+    if (
+      ts.isBlock(node) ||
+      ts.isSourceFile(node) ||
+      ts.isModuleBlock(node) ||
+      ts.isCaseClause(node) ||
+      ts.isDefaultClause(node)
+    )
+      for (const statement of node.statements) {
+        if (ts.isVariableStatement(statement))
+          lists.push(statement.declarationList);
+        else if (
+          (ts.isFunctionDeclaration(statement) ||
+            ts.isClassDeclaration(statement)) &&
+          statement.name?.text === name
+        )
+          return statement.name;
+      }
+    if (
+      (ts.isForStatement(node) ||
+        ts.isForOfStatement(node) ||
+        ts.isForInStatement(node)) &&
+      node.initializer !== undefined &&
+      ts.isVariableDeclarationList(node.initializer)
+    )
+      lists.push(node.initializer);
+    if (ts.isCatchClause(node) && node.variableDeclaration) {
+      const found = within(node.variableDeclaration.name);
+      if (found) return found;
+    }
+    for (const list of lists)
+      for (const declaration of list.declarations) {
+        const found = within(declaration.name);
+        if (found) return found;
+      }
+  }
+  return undefined;
+}
+
+/** What a name was taken apart from, if its binding where used is one. */
+const pickedAt = (scope: Scope, use: ts.Identifier) => {
+  const binding = bindingOf(use);
+  return binding && scope.picked.get(binding);
+};
+
 /** The table of the handle an expression names, if one: a local const too. */
 function handleAt(
   scope: Scope,
@@ -475,7 +541,7 @@ function handleAt(
       scope.handles.get(node.text)?.() ??
       handleAt(scope, scope.consts.get(node.text), depth + 1) ??
       // A member taken apart from a handle is its table too.
-      handleAt(scope, scope.picked.get(node.text), depth + 1)
+      handleAt(scope, pickedAt(scope, node), depth + 1)
     );
   const member = memberName(node);
   const base =
@@ -529,7 +595,7 @@ function tableIn(
     return (
       scope.bound.get(node.text)?.() ??
       tableIn(scope, scope.consts.get(node.text), depth + 1) ??
-      handleAt(scope, scope.picked.get(node.text))
+      handleAt(scope, pickedAt(scope, node))
     );
   const member = memberName(node);
   const base =
@@ -1085,7 +1151,7 @@ function fileTableTouches(
     if (ts.isIdentifier(node)) {
       const table =
         scope.bound.get(node.text)?.() ??
-        handleAt(scope, scope.picked.get(node.text));
+        handleAt(scope, pickedAt(scope, node));
       const parent = node.parent;
       const named =
         ts.isImportSpecifier(parent) ||

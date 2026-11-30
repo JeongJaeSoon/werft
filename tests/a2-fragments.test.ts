@@ -169,6 +169,67 @@ describe("A2 fragments", () => {
     ]);
   });
 
+  test("SQL taken apart, in a list, a param, an object with getSQL or a loop is read; a brand needs a symbol; a kind passed on by another name is one", () => {
+    expect(
+      fragmentProblems({
+        "packages/db/src/surface/hidden.ts": fileOf(
+          'import type { Kept, Relayed } from "../limits/relay.ts";',
+          "declare const own: unique symbol;",
+          'type Labelled = SQL & { readonly ["label"]: string };',
+          "const { extra } = { extra: sql`EXISTS (SELECT 1 FROM t FOR SHARE)` };",
+          "const [first] = [sql`FOR UPDATE`];",
+          "const parts = { extra: sql`true` };",
+          "parts.extra.append(sql` FOR UPDATE`);",
+          "const wrapped = { getSQL: () => sql`FOR UPDATE` };",
+          "export const hidden = (labelled: Labelled, relayed: Relayed) => [",
+          "  condition(sql`${extra}`),",
+          "  condition(sql`${first}`),",
+          "  condition(sql`s.id IN ${[sql`1`, sql`2 FOR UPDATE`]}`),",
+          "  condition(sql`${sql.param(sql`FOR SHARE`)}`),",
+          "  condition(sql`${wrapped}`),",
+          "  condition(sql`${labelled}`),",
+          "  condition(sql`${relayed}`),",
+          '  condition(sql`pg_catalog."pg_try_advisory_xact_lock"(42)`),',
+          '  condition(sql`${sql.identifier("pg_advisory_lock")}(1)`),',
+          "  condition(sql`E'a' -- note\\n'\\\\'' FROM t FOR SHARE`),",
+          "  sql`true` as Kept,",
+          "];",
+          'import type { Condition as Spare } from "../sessions/index.ts";',
+          "export type { Spare };",
+          "export const taken = ({ text }: { text: SQL }) => condition(sql`${text}`);",
+          "for (const piece of [sql`FOR UPDATE`]) condition(sql`${piece}`);",
+          "type Owned = SQL & { readonly [own]: true };",
+          "export const owned = (made: Owned) => condition(sql`${made}`);",
+        ),
+        "packages/db/src/limits/relay.ts": [
+          'import type { Plain } from "./plain.ts";',
+          'import type { Condition as Guard } from "../sessions/index.ts";',
+          "export type { Guard as Kept, Plain as Relayed };",
+        ].join("\n"),
+        "packages/db/src/limits/plain.ts": [
+          'import type { SQL } from "drizzle-orm";',
+          "export type Plain = SQL;",
+        ].join("\n"),
+      }),
+    ).toEqual([
+      "packages/db/src/surface/hidden.ts:11: SQL is written whole, not appended to",
+      "packages/db/src/surface/hidden.ts:14: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/hidden.ts:15: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/hidden.ts:16: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/hidden.ts:17: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/hidden.ts:18: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/hidden.ts:19: labelled is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/hidden.ts:20: relayed is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/hidden.ts:21: the condition fragment locks or writes (pg_try_advisory_xact_lock)",
+      "packages/db/src/surface/hidden.ts:22: the condition fragment locks or writes (pg_advisory_lock)",
+      "packages/db/src/surface/hidden.ts:23: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/hidden.ts:24: a cast to Kept, Condition by another name; make it with its function",
+      "packages/db/src/surface/hidden.ts:27: Spare is not passed on from here",
+      "packages/db/src/surface/hidden.ts:28: { text } is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/hidden.ts:29: the condition fragment locks or writes (FOR UPDATE)",
+    ]);
+  });
+
   test("the fragment domains' files build every fragment of SQL written there, and none locks or writes", () => {
     const files: Record<string, string> = {};
     // Every file, so a fragment file's imported types are read too.
