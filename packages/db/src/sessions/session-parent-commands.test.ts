@@ -145,6 +145,14 @@ describe("session parent commands", () => {
           matches: yes,
         }),
       ).toBeNull();
+      await renameTurnSources(
+        counting,
+        linked,
+        () => condition(empty),
+        () => {
+          renamed += 1;
+        },
+      );
     }
     let renamed = 0;
     await renameTurnSources(counting, linked, missing, () => {
