@@ -674,7 +674,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       return { ws, owner, creator, agentId, sessionId, requestId };
     }
 
-    test("a key of the session's agent answers; a key of another agent, or a revoked one, does not (GA-8)", async () => {
+    test("no workspace key answers: another agent's, a revoked one, nor the session's agent's own (GA-8)", async () => {
       const { ws, owner, agentId, sessionId, requestId } = await answerable();
       const other = await key(ws, {});
       expect(await answer(other.caller, sessionId, requestId)).toEqual({
@@ -687,10 +687,10 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       });
       expect(await answeredAt(requestId)).toBeNull();
       const team = await key(ws, { agentId });
-      expect(await answer(team.caller, sessionId, requestId)).toMatchObject({
-        outcome: "accepted",
+      expect(await answer(team.caller, sessionId, requestId)).toEqual({
+        outcome: "role",
       });
-      expect(await answeredAt(requestId)).not.toBeNull();
+      expect(await answeredAt(requestId)).toBeNull();
     });
 
     test("an agent admin removed after the decision answers nothing", async () => {

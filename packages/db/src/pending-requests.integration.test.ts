@@ -711,17 +711,21 @@ integration("pending requests and answers on PostgreSQL", () => {
       expect(plain.receipt_status).toBe("accepted");
     });
 
-    test("reaches a worker that said the request takes one", async () => {
+    test("is refused even for a worker that said the request takes one, and nothing reaches it", async () => {
       const { owner, sessionId, worker } = await runningSession();
       const { requestId } = await register(worker, {
         ...permission("ls"),
         accepts_note: true,
       } as RegisterPendingRequest["request"]);
-      await answer(owner, sessionId, noted(requestId));
+      const refused = await answer(owner, sessionId, noted(requestId)).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect((refused as SessionServiceError).details).toEqual({
+        reason_code: "note_not_accepted",
+      });
       const polled = await poll(worker);
-      expect(polled.answers.map((item) => item.answer)).toEqual([
-        noted(requestId),
-      ]);
+      expect(polled.answers).toEqual([]);
     });
 
     test("leaves a denial's reason as it was, whatever the worker said", async () => {
