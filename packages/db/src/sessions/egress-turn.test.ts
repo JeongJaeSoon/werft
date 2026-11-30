@@ -260,6 +260,7 @@ describe("the egress check on a stopped turn (PGlite)", () => {
         result: null,
         usage: null,
       },
+      checkpoint: null,
     });
     const [ended] = await db
       .select({ status: turns.status })
