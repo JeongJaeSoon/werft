@@ -943,7 +943,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 1. `priced_by`가 있으면 그것이 `unknown`인지로 읽는다.
 2. 없고 `reserve_priced_by`도 없거나 `unmetered`이면 미상이 아니다(옛 image가 발급한 행, 과금 없음).
 3. 없고 `reserve_priced_by`가 `unknown`이면 미상이다.
-4. 없고 `reserve_priced_by`가 단가를 아는 출처이면(새 image가 발급하고 옛 image가 정산하거나 조정한 행), 정산 금액(`cost_usd`)이나 늦은 보고의 금액(`budget_adjustments.reported_cost_usd`)이 0일 때 미상으로 센다. 옛 image도 미상 답에는 금액을 붙이지 않으므로, 섞여 도는 동안 답이 미상 모델을 댄 호출을 놓치지 않는다. 금액 0인 단가 아는 호출을 미상으로 더 셀 수는 있다(안전한 쪽).
+4. 없고 `reserve_priced_by`가 단가를 아는 출처이면(새 image가 발급하고 옛 image가 정산하거나 조정한 행), 정산 금액(`cost_usd`)이나 늦은 보고의 금액(`budget_adjustments.reported_cost_usd`)이 0이고 보고한 토큰이 있을 때 미상으로 센다. 토큰 없는 보고(실패한 호출이 남기는 것)는 미상 답의 흔적이 아니므로 세지 않는다. 옛 image도 미상 답에는 금액을 붙이지 않으므로, 섞여 도는 동안 답이 미상 모델을 댄 호출을 놓치지 않는다. 금액 0인 단가 아는 호출을 미상으로 더 셀 수는 있다(안전한 쪽).
 
 계정이 있는 호출은 그 계정(한 달의 행)에 잡힌 호출을 모두 센다. 만든 시각으로 자르지 않으므로, 자정 직전에 고른 지난달 계정으로 자정 뒤에 판정해도 그 계정의 한 달을 다 본다. 계정 없는 호출은 판정할 때 `clock_timestamp()`를 한 번 읽어 그 시각이 든 UTC 월에 만든 호출을 세고, 새 호출의 `created_at`도 그 시각으로 적는다. 그래서 자정이 잠금 대기, 합산, insert 사이 어디에 떨어져도 그 호출은 판정한 달에 든다(트랜잭션 시작 시각 `now()`로 적으면 자정을 넘겨 기다린 발급이 지난달에 적혀 다음 발급의 합에서 빠진다).
 
@@ -970,7 +970,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | CR4 | 과금 없음 호출이 세어지거나 막히는 것 | `an unmetered connection (billing: none) calls a model nothing prices as before, again and again`, CR3의 첫 시험 |
 | CR5 | 계정 없이 잡히는 호출이 상한 밖에 남는 것 | `a call held on no account counts against its agent alone, by month` |
 | CR6 | 옛 image가 발급한 행(두 표시 NULL)이 미상으로 세어지는 것, 옛 image가 미상 모델로 잡아 둔 호출이 빠지는 것 | `a reserve an older image held for a model nothing prices refuses the next call, and a row it wrote with no mark is read as priced` |
-| CR7 | 새 image가 발급하고 옛 image가 정산한 호출(답이 미상 모델)이 세기에서 빠지는 것 | `a call an older image settled stores no label: issued for a priced model, it counts when the report came to no amount, and not when it came to one` |
+| CR7 | 새 image가 발급하고 옛 image가 정산한 호출(답이 미상 모델)이 세기에서 빠지는 것 | `a call an older image settled stores no label: issued for a priced model, it counts when the report came to no amount, and not when it came to one`, `a call an older image settled at no amount with no tokens, as a failed call leaves, is not counted` |
 
 지킬 성질:
 

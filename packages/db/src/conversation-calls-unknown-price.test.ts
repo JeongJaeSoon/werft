@@ -335,6 +335,22 @@ describe("a conversation call and a model of unknown price, by account and month
     );
   });
 
+  test("a call an older image settled at no amount with no tokens, as a failed call leaves, is not counted", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    const failed = await issued(agentId, person(userId), PRICED);
+    await used(failed, { ...usageOf(PRICED, 0), outputTokens: 0 });
+    // As an older image's settlement leaves it.
+    await db
+      .update(conversationCalls)
+      .set({ pricedBy: null })
+      .where(eq(conversationCalls.id, failed.callId));
+    expect((await issue(agentId, person(userId), PRICED)).outcome).toBe(
+      "issued",
+    );
+  });
+
   test("an account counts all its calls, however long ago in its month they were made: one judged after midnight on last month's account sums last month", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();

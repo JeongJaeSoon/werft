@@ -227,14 +227,17 @@ const monthStartOf = (at: Date) =>
  * older image settled writes no label: then a call issued for a priced model
  * counts when the report came to no amount, as one nothing prices does, so
  * a mixed rollout drops none of them. A row an older image issued has no
- * label at all and does not count.
+ * label at all and does not count. Unlabelled, a report of no tokens, as a
+ * failed call leaves, is no sign of an unpriced answer and does not count
+ * either.
  */
 const UNKNOWN_PRICED = sql<boolean>`CASE
   WHEN ${conversationCalls.pricedBy} IS NOT NULL THEN ${conversationCalls.pricedBy} = 'unknown'
   WHEN ${conversationCalls.reservePricedBy} IS NULL OR ${conversationCalls.reservePricedBy} = 'unmetered' THEN false
   WHEN ${conversationCalls.reservePricedBy} = 'unknown' THEN true
-  ELSE (${conversationCalls.state} = 'settled' AND ${conversationCalls.costUsd} = 0)
-    OR ${budgetAdjustments.reportedCostUsd} = 0
+  ELSE ((${conversationCalls.state} = 'settled' AND ${conversationCalls.costUsd} = 0)
+    OR ${budgetAdjustments.reportedCostUsd} = 0)
+    AND COALESCE(${budgetAdjustments.reportedTokens}, ${budgetReservations.settledTokens}, 0) > 0
   END`;
 
 /**
