@@ -135,14 +135,18 @@ type Said = {
   readonly also?: Outcome;
   /** A removal of this page's that failed. */
   readonly failedRemoval?: boolean;
-  /** The repository moved on under a call: said until the next write starts. */
-  readonly changed?: boolean;
-  /** The write whose 412 said it, by its start count. */
-  readonly by?: number | undefined;
   /** The generation the call that said it left the repository at. */
   readonly upTo?: number | undefined;
   /** A refusal as removed: the generation its removal reached, at least. */
   readonly removedUpTo?: number | undefined;
+};
+
+/** That the repository moved on under a write, and which write said it. */
+type Moved = {
+  readonly outcome: Outcome;
+  readonly upTo: number | undefined;
+  /** The write whose 412 said it, by its start count. */
+  readonly by: number | undefined;
 };
 
 /** What a section says, and the generation its call left the repository at. */
@@ -309,7 +313,6 @@ function Repository({
   // Read removed, an answer to a call from before has nothing to say over
   // it, nor once the repository is back.
   const readRemoved = useRef(false);
-  const heldChanged = useRef<Said | undefined>(undefined);
   // Generations only rise: a read that shows none, from a host before them,
   // does not bring back what a later one put away.
   const highest = useRef<number | undefined>(undefined);
@@ -318,51 +321,34 @@ function Repository({
     return highest.current;
   };
   // An answer for a generation the page has read past says nothing, nor
-  // takes the place of what a later call said, or of a 412 for a later
-  // generation. `overtaken`: a write sent after it has answered for as late
-  // a generation, and that answer speaks for the page.
-  const say = useCallback(
-    (
-      outcome: Outcome | null,
-      upTo?: number,
-      changed?: boolean,
-      overtaken?: boolean,
-    ) => {
-      if (outcome !== null && (overtaken || outgrown(highest.current, upTo)))
-        return;
+  // takes the place of what a later call said.
+  const say = useCallback((outcome: Outcome | null, upTo?: number) => {
+    if (outcome !== null && outgrown(highest.current, upTo)) return;
+    setSaid((now) =>
+      readRemoved.current ||
+      // A removal stays said over what was sent before it, not over what
+      // the repository registered again answered.
+      (now?.removal && !outgrown(upTo, now.removedUpTo))
+        ? now
+        : outcome && { outcome, removal: false, upTo },
+    );
+  }, []);
+  // That the repository moved on under a call, said in one place of its own:
+  // until the next write starts, or a later write answers for as late a
+  // generation, and shown while the page has not read past it.
+  const [moved, setMoved] = useState<Moved | null>(null);
+  // `overtaken`: a write sent after it has answered for as late a
+  // generation, and that answer speaks for the page.
+  const sayChanged = useCallback(
+    (outcome: Outcome, upTo?: number, overtaken?: boolean) => {
+      if (overtaken || outgrown(highest.current, upTo)) return;
       const by = speaking.current;
-      // Read removed, a 412 for a generation past that read is about the
-      // registration to come: said once the page reads it back.
-      if (
-        outcome !== null &&
-        changed &&
-        readRemoved.current &&
-        outgrown(upTo, highest.current)
-      ) {
-        heldChanged.current = { outcome, removal: false, upTo, changed, by };
-        return;
-      }
-      setSaid((now) =>
-        readRemoved.current ||
-        // A removal stays said over what was sent before it, not over what
-        // the repository registered again answered.
-        (now?.removal && !outgrown(upTo, now.removedUpTo)) ||
-        (outcome !== null && now?.changed === true && outgrown(now.upTo, upTo))
-          ? now
-          : outcome && {
-              outcome,
-              removal: false,
-              upTo,
-              ...(changed ? { changed, by } : {}),
-            },
+      // One for a later generation stays.
+      setMoved((now) =>
+        now && outgrown(now.upTo, upTo) ? now : { outcome, upTo, by },
       );
     },
     [],
-  );
-  const sayChanged = useCallback(
-    (outcome: Outcome, upTo?: number, overtaken?: boolean) =>
-      say(outcome, upTo, true, overtaken),
-    [say],
   );
   const answers = useRef(0);
   const starts = useRef(0);
@@ -379,8 +365,6 @@ function Repository({
     // update, another answer may have been counted.
     const answer = answers.current;
     setSaid((now) => {
-      // A 412 for a later generation: the repository is back past this.
-      if (now?.changed && outgrown(now.upTo, upTo)) return now;
       if (!now?.removal)
         return {
           outcome,
@@ -476,16 +460,12 @@ function Repository({
     const back = sawRemoved.current;
     sawRemoved.current = false;
     if (back) revivals.current += 1;
-    const held = heldChanged.current;
-    heldChanged.current = undefined;
     setSaid((now) =>
-      back && held && !outgrown(highest.current, held.upTo)
-        ? held
-        : back && now?.failedRemoval
-          ? null
-          : now?.removal && now.settled
-            ? removalOver(now, highest.current)
-            : now,
+      back && now?.failedRemoval
+        ? null
+        : now?.removal && now.settled
+          ? removalOver(now, highest.current)
+          : now,
     );
   }, [state, readAt]);
   readRemoved.current = state === "removed";
@@ -508,8 +488,7 @@ function Repository({
       answered: () => ++answers.current,
       generation: () => highest.current,
       started: () => {
-        heldChanged.current = undefined;
-        setSaid((now) => (now?.changed ? null : now));
+        setMoved(null);
         starts.current += 1;
         return starts.current;
       },
@@ -517,9 +496,8 @@ function Repository({
         if (generation === undefined) return;
         spoken.current.push({ started, generation });
         // What a write sent before it was refused for is over.
-        setSaid((now) =>
-          now?.changed &&
-          now.by !== undefined &&
+        setMoved((now) =>
+          now?.by !== undefined &&
           now.by < started &&
           !outgrown(now.upTo, generation)
             ? null
@@ -704,6 +682,11 @@ function Repository({
               : null
           }
           also={removed && said?.removal ? (said.also ?? null) : null}
+          moved={
+            moved && !removed && !outgrown(generation, moved.upTo)
+              ? moved.outcome
+              : null
+          }
           onOutcome={say}
           onChanged={sayChanged}
           onRemoved={sayRemoved}
@@ -757,13 +740,6 @@ function Repository({
               )
                 return;
               setSaid((now) => {
-                // A 412 for a later generation is not this removal's to end.
-                if (
-                  outcome !== null &&
-                  now?.changed === true &&
-                  outgrown(now.upTo, upTo)
-                )
-                  return now;
                 // A refusal for a registration the page has read past is
                 // not said beside this one.
                 const refused =
@@ -944,6 +920,7 @@ function RepositoryInfo({
   readAt,
   outcome,
   also,
+  moved,
   onOutcome,
   onChanged,
   onRemoved,
@@ -957,6 +934,8 @@ function RepositoryInfo({
   readonly outcome: Outcome | null;
   /** A call the removal refused, said beside it. */
   readonly also: Outcome | null;
+  /** That the repository moved on under a write, in one place for the page. */
+  readonly moved: Outcome | null;
   readonly onOutcome: (outcome: Outcome | null, upTo?: number) => void;
   /** The repository moved on: said once for the page, whichever call saw it. */
   readonly onChanged: (
@@ -1217,6 +1196,7 @@ function RepositoryInfo({
     >
       <OutcomeLine outcome={outcome} live />
       <OutcomeLine outcome={also} />
+      <OutcomeLine outcome={moved} live />
       {removed ? (
         <Alert variant="amber" role="status">
           <AlertDescription>{t("skills.repos.removedNotice")}</AlertDescription>

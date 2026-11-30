@@ -8106,4 +8106,165 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     expect(screen.queryByText(CHANGED) === null).toBe(true);
     expect(screen.queryByText(changed) === null).toBe(false);
   });
+
+  test("스위치가 나중 세대의 412를 받은 뒤 먼저 나간 읽기가 제거를 보여도, 되살아난 저장소를 읽으면 그 412가 보인다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { refuse?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () => json(200, detail(ANTHROPIC, read));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () =>
+            resolve(
+              apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                reason_code: "repository_changed",
+                current_generation: 5,
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle(ANTHROPIC[0]?.name ?? ""));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    // A read goes out while the repository is removed at 4.
+    holdReads = true;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    // Registered again at 5; the switch's 412 lands before that read.
+    held.refuse?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    read = {
+      state: "removed",
+      removed_by: USER_ID,
+      removed_at: AT,
+      generation: skillRepositoryGenerationSchema.parse(4),
+    };
+    for (const answer of reads.splice(0)) answer();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    holdReads = false;
+    read = { generation: skillRepositoryGenerationSchema.parse(5) };
+    for (const answer of reads.splice(0)) answer();
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    expect(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    ).toBeDefined();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+  });
+
+  test("제거를 읽은 화면에 412가 둘 오면, 늦게 온 이른 세대의 것이 나중 세대의 것을 덮지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { a?: () => void; b?: () => void } = {};
+    const refusedAt = (at: number) =>
+      apiError(412, "VERSION_MISMATCH", "Changed", false, {
+        reason_code: "repository_changed",
+        current_generation: at,
+      });
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () =>
+          json(200, detail([skill(1, "pdf"), skill(2, "docx")], read));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.a = () => resolve(refusedAt(6));
+        }),
+      [`PUT ${ONE}/skills/${skillId(2)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.b = () => resolve(refusedAt(5));
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(await toggle("docx"));
+    await waitFor(() => expect(held.b === undefined).toBe(false));
+    read = {
+      state: "removed",
+      removed_by: USER_ID,
+      removed_at: AT,
+      generation: skillRepositoryGenerationSchema.parse(4),
+    };
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    // Registered again at 5 and its ref changed at 6; the reads are out.
+    holdReads = true;
+    read = { generation: skillRepositoryGenerationSchema.parse(6) };
+    held.a?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    held.b?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    holdReads = false;
+    for (const answer of reads.splice(0)) answer();
+    expect(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    ).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("다시 읽기를 멈췄다는 안내가 나와도, 스위치가 받은 412의 까닭은 남는다", async () => {
+    const STOPPED =
+      "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.";
+    const said = (text: string) => screen.queryByText(text) !== null;
+    let generation = GENERATION;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          json(
+            200,
+            detail(
+              [
+                skill(1, "pdf"),
+                skill(2, "docx", { status: "checking", enabled: true }),
+              ],
+              { generation },
+            ),
+          ),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+          generation = skillRepositoryGenerationSchema.parse(4);
+          return mismatch4();
+        },
+      });
+      await settle(
+        () => said("지정된 에이전트 0개 · 끝나지 않은 세션 0개"),
+        STEP_MS,
+      );
+      const pdf = screen.getByRole("switch", { name: "pdf" });
+      fireEvent.click(pdf);
+      await settle(() => said(CHANGED), STEP_MS);
+      expect(said(CHANGED)).toBe(true);
+      await settle(
+        () => said(STOPPED),
+        POLL_MS,
+        Math.ceil(WINDOW_MS / POLL_MS) + 4,
+      );
+      expect(said(STOPPED)).toBe(true);
+      expect(said(CHANGED)).toBe(true);
+    });
+  });
 });
