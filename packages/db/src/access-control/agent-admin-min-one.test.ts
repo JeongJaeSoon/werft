@@ -165,6 +165,25 @@ describe("every agent keeps an admin row", () => {
     expect(await rowsOf(agentId)).toEqual({ users: [], teams: [] });
   });
 
+  test("a team's archive lets its rows' deletes through, not a row moved to another agent", async () => {
+    const teamId = await team();
+    const from = await agent({ teams: [teamId] });
+    const to = await agent({ teams: [await team()] });
+    await expect(
+      client.transaction(async (tx) => {
+        await tx.query(
+          "UPDATE member_teams SET archived_at = now() WHERE id = $1",
+          [teamId],
+        );
+        await tx.query(
+          "UPDATE agent_admin_teams SET agent_id = $2 WHERE agent_id = $1 AND team_id = $3",
+          [from, to, teamId],
+        );
+      }),
+    ).rejects.toThrow(REFUSED);
+    expect(await rowsOf(from)).toEqual({ users: [], teams: [teamId] });
+  });
+
   test("checked at commit: a transaction may swap the last admin, and one of two may go", async () => {
     const first = await person();
     const second = await person();

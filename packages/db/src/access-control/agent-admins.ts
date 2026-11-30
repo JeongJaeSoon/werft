@@ -8,7 +8,7 @@ import type {
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { agentOf, managingTeamName, ownerlessNow } from "../agents/agents.ts";
-import { lockPeople, UUID } from "../control-shared.ts";
+import { findPgError, lockPeople, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -386,6 +386,8 @@ async function adminRowKeys(
   ];
 }
 
+const KEEP_ONE = ["agent_admins_keep_one", "agent_admin_teams_keep_one"];
+
 async function change(
   db: Database,
   input: Parameters<AgentAdminStore["add"]>[0],
@@ -526,7 +528,16 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
       return listAdmins(db, workspaceId, id);
     },
     add: (input) => change(db, input, true),
-    remove: (input) => change(db, input, false),
+    // A team archive does not take the agent row, so it can commit between
+    // the count in change and the commit; the trigger then refuses there.
+    remove: (input) =>
+      change(db, input, false).catch((error: unknown) => {
+        const constraint = findPgError(error, "23514")?.constraint;
+        if (KEEP_ONE.includes(String(constraint))) {
+          return { outcome: "last_admin" as const };
+        }
+        throw error;
+      }),
     setManagingTeam: (input) => setManagingTeam(db, input),
     async listAdministered(workspaceId, userId, limit) {
       if (!UUID.test(workspaceId) || !UUID.test(userId)) return [];

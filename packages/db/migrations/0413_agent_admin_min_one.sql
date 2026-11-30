@@ -4,8 +4,9 @@
 -- admin that way, or whose admins all leave, is left to the ownerless mark.
 CREATE OR REPLACE FUNCTION "agent_admins_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  -- Nested: OLD of agent_admins has no team_id to read.
-  IF TG_TABLE_NAME = 'agent_admin_teams' THEN
+  -- Only a delete rides on its team's archive; a row moved to another agent
+  -- is checked. Nested: OLD of agent_admins has no team_id to read.
+  IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'agent_admin_teams' THEN
     IF EXISTS (
       SELECT 1 FROM "member_teams"
       WHERE "id" = OLD."team_id" AND "archived_at" IS NOT NULL
@@ -13,10 +14,12 @@ BEGIN
       RETURN NULL;
     END IF;
   END IF;
-  IF EXISTS (
-    SELECT 1 FROM "agents"
-    WHERE "id" = OLD."agent_id" AND "deleted_at" IS NULL
-  ) AND NOT EXISTS (
+  -- Locked before the rows are read: two transactions taking the agent's last
+  -- two rows queue here, and the second reads the first one's commit.
+  PERFORM 1 FROM "agents"
+  WHERE "id" = OLD."agent_id" AND "deleted_at" IS NULL
+  FOR NO KEY UPDATE;
+  IF FOUND AND NOT EXISTS (
     SELECT 1 FROM "agent_admins" WHERE "agent_id" = OLD."agent_id"
   ) AND NOT EXISTS (
     SELECT 1 FROM "agent_admin_teams" WHERE "agent_id" = OLD."agent_id"
