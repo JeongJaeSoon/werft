@@ -243,6 +243,20 @@ export type SkillRepositoryNoticeView = z.infer<
   typeof skillRepositoryNoticeSchema
 >;
 
+/**
+ * Rises when the repository is removed, registered again or pointed at
+ * another ref. A write sends the one it read as `If-Match`.
+ */
+export const skillRepositoryGenerationSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(Number.MAX_SAFE_INTEGER)
+  .brand<"SkillRepositoryGeneration">();
+export type SkillRepositoryGeneration = z.infer<
+  typeof skillRepositoryGenerationSchema
+>;
+
 export const skillRepositorySchema = z
   .object({
     id: z.uuid(),
@@ -250,6 +264,10 @@ export const skillRepositorySchema = z
     /** `owner/name` when it was registered; the id is what is matched. */
     repository: z.string(),
     ref: z.string(),
+    generation: skillRepositoryGenerationSchema.meta({
+      description:
+        "Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused.",
+    }),
     access: z.enum(SKILL_REPOSITORY_ACCESS_VALUES),
     /** The workspace's author App connection that reads it. */
     connection_id: z.uuid(),

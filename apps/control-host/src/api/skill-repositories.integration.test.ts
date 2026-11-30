@@ -530,6 +530,113 @@ integration("skill repositories against fake GitHub", () => {
     ]);
   });
 
+  /** A refusal's code and details; nulls for a call that went through. */
+  const told = async (run: Promise<unknown>) => {
+    const error = (await run.then(
+      () => null,
+      (caught: unknown) => caught,
+    )) as { code?: string; details?: unknown } | null;
+    return [error?.code ?? null, error?.details ?? null];
+  };
+  const changedTo = (generation: number) => [
+    "VERSION_MISMATCH",
+    { reason_code: "repository_changed", current_generation: generation },
+  ];
+
+  test("every write read before a removal and a restore is refused at the generation now and changes nothing; read again, it goes through", async () => {
+    const { caller } = await workspace();
+    const repo = await publicRepository();
+    const { repository, skills } = await service.register(caller, {
+      url: repo.url,
+    });
+    const pdf = skills.find((skill) => skill.path === "skills/pdf");
+    if (!pdf) throw new Error("no skill listed");
+    const read = String(repository.generation);
+    await github.setRef(
+      "anthropics",
+      repo.name,
+      "refs/tags/v1",
+      await repo.head(),
+    );
+    await service.remove(caller, repository.id);
+    await service.register(caller, { url: repo.url });
+    const before = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(eq(receipts.ownerId, caller.ownerId));
+
+    for (const write of [
+      () => service.setSwitch(caller, repository.id, pdf.id, true, read),
+      () => service.setRef(caller, repository.id, "v1", read),
+      () => service.checkNow(caller, repository.id, read),
+      () =>
+        service.acknowledge(caller, repository.id, pdf.id, randomUUID(), read),
+    ]) {
+      expect(await told(write())).toEqual(changedTo(3));
+    }
+    const [row] = await db
+      .select()
+      .from(skillRepositories)
+      .where(eq(skillRepositories.id, repository.id));
+    expect(row).toMatchObject({
+      generation: 3,
+      ref: "main",
+      checkingToken: null,
+    });
+    const now = await service.get(caller, repository.id);
+    expect(now.skills.map((skill) => skill.enabled)).toEqual([false, false]);
+    expect(
+      await db
+        .select({ id: receipts.id })
+        .from(receipts)
+        .where(eq(receipts.ownerId, caller.ownerId)),
+    ).toEqual(before);
+
+    const on = await service.setSwitch(
+      caller,
+      repository.id,
+      pdf.id,
+      true,
+      String(now.repository.generation),
+    );
+    expect(on.receipt_id).not.toBeNull();
+  });
+
+  test("a ref change that waits on GitHub while the repository is removed and restored writes nothing", async () => {
+    const { caller } = await workspace();
+    const repo = await publicRepository();
+    const { repository } = await service.register(caller, { url: repo.url });
+    await github.setRef(
+      "anthropics",
+      repo.name,
+      "refs/tags/v9",
+      await repo.head(),
+    );
+    const hold = github.holdRest(/\/commits\/v9/);
+    let changing: Promise<unknown[]> | undefined;
+    try {
+      changing = told(
+        service.setRef(
+          caller,
+          repository.id,
+          "v9",
+          String(repository.generation),
+        ),
+      );
+      await waitFor(hold);
+      await service.remove(caller, repository.id);
+      await service.register(caller, { url: repo.url });
+    } finally {
+      hold.release();
+    }
+    expect(await changing).toEqual(changedTo(3));
+    const [row] = await db
+      .select()
+      .from(skillRepositories)
+      .where(eq(skillRepositories.id, repository.id));
+    expect(row).toMatchObject({ generation: 3, ref: "main" });
+  });
+
   test("a ref change follows a tag once GitHub resolves it; one that names nothing changes nothing", async () => {
     const { caller } = await workspace();
     const repo = await publicRepository();

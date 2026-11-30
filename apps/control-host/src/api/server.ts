@@ -1860,6 +1860,11 @@ const skillRepositories =
             "A skill repository check skipped skills whose tree already passed",
             fields,
           ),
+        unguarded: (fields) =>
+          logger.info(
+            "A skill repository write came without If-Match, so no generation was checked",
+            fields,
+          ),
       });
 if (skillRepositories !== undefined) {
   // Beside the per-skill pass above: a repository's listing and every skill
