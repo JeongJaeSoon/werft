@@ -56,9 +56,10 @@ export const handOffClosing = () =>
  * Brings the closing rules of DM hand-offs in line with them, at most `limit`
  * sessions each way. A session handed to by an image that did not write them
  * gets them: still open, its open primary link opened by the message of a DM's
- * route_to_task turn that named it and ended. Ended, whatever its effect: the
- * end takes an unused bind back in the same transaction, so a link still there
- * is one it kept (an input or a later turn went in by it, a report is queued
+ * route_to_task turn that named it and ended. Ended, whatever its effect: an
+ * end that did not route takes an unused bind back in the same transaction,
+ * so a link still there is a routed one or one that end kept (an input went
+ * in by it, the session has a turn made since the bind, a report is queued
  * for it, or the link or the session was locked); a bind still in flight
  * writes its own. A session a hand-off was taken back from (no parent and no link left)
  * loses them. Neither has an interpretation, which a task opened as
