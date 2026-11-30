@@ -107,6 +107,7 @@ import {
   moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
+  purgeStoredCodex,
   readSettingsGeneration,
   recordBudgetAccountRefusal,
   recordEgressDenial,
@@ -688,6 +689,36 @@ moveSummaryLinks(db).then(
     );
   },
 );
+// The Codex engine is gone: each start and every ten minutes after delete
+// its stored releases, sessions and connections, and what an older replica
+// still writes during a rolling upgrade. The line carries counts only.
+const CODEX_PURGE_INTERVAL_MS = 10 * 60_000;
+const purgeCodex = () =>
+  purgeStoredCodex(db).then(
+    (purged) => {
+      if (Object.values(purged).every((count) => count === 0)) return;
+      const counts = {
+        agents: purged.agents,
+        releases: purged.releases,
+        sessions: purged.sessions,
+        activation_events: purged.activationEvents,
+        connections: purged.connections,
+        credentials: purged.credentials,
+        child_rows: purged.childRows,
+        failed: purged.failed,
+      };
+      if (purged.failed > 0) logger.warn("Stored Codex rows deleted", counts);
+      else logger.info("Stored Codex rows deleted", counts);
+    },
+    (error: unknown) => {
+      logger.warn(
+        "Stored Codex rows could not be deleted; the next run tries again",
+        { error_name: error instanceof Error ? error.name : typeof error },
+      );
+    },
+  );
+void purgeCodex();
+setInterval(() => void purgeCodex(), CODEX_PURGE_INTERVAL_MS).unref();
 // Linked sessions from before their parent conversation was kept; each start
 // fills what is left, so one that failed or had no person is tried again.
 fillSessionParents(db).then(

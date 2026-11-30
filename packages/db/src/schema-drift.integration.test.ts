@@ -53,8 +53,10 @@ const MIGRATIONS_ONLY = [
   "constraint turns.turns_slack_thread_status_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
-  "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 db737d5f3eaabc9ffd18e671ab6bd4da",
-  "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 f434237a3126c21bab918af2558fbc88",
+  // 0413: the Codex purge pass alone deletes a Codex release and the
+  // activation events naming one.
+  "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 ef322d35879ae69ab3a27feb4b5e4a6b",
+  "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 529cc71a734f6a0a371f86b7f8c96601",
   // 0255: a restore names only checkpoints it verified.
   "function assert_checkpoint_restore_verified(retained text[]) void language plpgsql volatility=v parallel=u body md5 64da19d35e4bc31cabef612fb0cf91cf",
   "function authz_decisions_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 f3f5febb7e684f1ec6da6675a5dc196c",

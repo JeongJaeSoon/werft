@@ -1516,8 +1516,16 @@ export function createWorkerGateway(deps: {
     // The claiming worker announced `werft_mcp`.
     werft: boolean,
   ): EgressBindings {
+    // The catalog can lose the connection after the claim read it (a
+    // removed connection): refused as `connection_unavailable` is, and the
+    // claim's transaction rolls back with nothing spent.
     if (connectionOf(catalog, session.connectionId) === undefined) {
-      throw new Error("A claimed session has no runnable connection");
+      throw new WorkerGatewayError(
+        503,
+        "BACKEND_UNAVAILABLE",
+        "The session's connection, model or repository is not in this host's catalog",
+        true,
+      );
     }
     // The provider token is held to the session's spec: a session whose spec
     // was rewritten (its model moved) gets a token for the new one.
