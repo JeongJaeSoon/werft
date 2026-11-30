@@ -1436,10 +1436,13 @@ describe("a skill moved to another directory of its repository", () => {
       outcome: "updated",
       detached: [{ agentId: ws.agentId, mode: "required" }],
     });
+    // Gone from the source, not a conflict: the name went with it.
     expect(await ws.skill()).toMatchObject({
       present: false,
       enabled: false,
       grantId: null,
+      nameOwner: null,
+      nameShared: false,
     });
     expect(await ws.skill("skills/pdf-moved")).toMatchObject({
       enabled: true,
