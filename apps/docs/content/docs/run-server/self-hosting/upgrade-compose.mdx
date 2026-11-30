@@ -111,12 +111,12 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 **깨지는 업그레이드 안내.** 이 릴리스부터 API는 저장된 공개 모델 연결을 쓸 때마다 다시 판정한다. 세션의 모델 호출(제목·성과 판정 호출 포함)과 control-host의 모델 목록 읽기가 그 대상이다. 이름이 설치 자신의 주소로 풀리면 거절되고(`address_not_allowed`), 설치 주소 목록을 받기 전과 egress proxy가 답하지 않는 동안에는 공개 모델 호출도 기다린다(503 `installation_hosts_pending`). migration `0410`이 DB 서버의 주소를 읽는 함수를 만든다. env 기본값은 바뀌지 않는다.
 
-1. **egress proxy를 API보다 먼저, 또는 함께 올린다.** 목록에는 API가 egress proxy에 물어 얻는 proxy 자신의 주소가 든다. `v0.6.2`까지의 릴리스의 proxy는 그 물음(`GET /own-addresses`)에 답하지 않는다. 그래서 그 proxy가 새 API와 함께 도는 동안에는 목록이 서지 않고, 공개 모델 호출이 모두 기다리다 실패한다(원인 `egress_proxy_silent`. 주소를 알리지도 않는 `v0.6.1`까지의 proxy면 `address_unreported`). 사설 표시를 읽는 proxy(`v0.6.2`가 그렇다)에서는 사설 모델 호출도 실패한다. proxy만 앞선 판으로 되돌려도 같다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 이 구간이 생기지 않는다.
+1. **egress proxy를 API보다 먼저, 또는 함께 올린다.** 목록에는 API가 egress proxy에 물어 얻는 proxy 자신의 주소가 든다. `v0.6.2`까지의 릴리스의 proxy는 그 물음(`GET /own-addresses`)에 답하지 않는다. 그래서 그 proxy가 새 API와 함께 도는 동안에는 목록이 서지 않고, 공개 모델 호출이 모두 기다리다 실패한다(원인 `egress_proxy_silent`. 주소를 알리지도 않는 `v0.6.1`까지의 proxy면 `address_unreported`일 수도 있다). 사설 표시를 읽는 proxy(`v0.6.2`가 그렇다)에서는 사설 모델 호출도 실패한다. proxy만 앞선 판으로 되돌려도 같다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 이 구간이 생기지 않는다.
 2. **migrate role이 superuser가 아니면 올리기 전에 확인한다.** [DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)의 읽기 전용 SQL로, migrate role이 `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 가졌는지 본다. 하나라도 없으면 함수가 거절되어 목록이 서지 않는다(원인 `database_function_refused`). 같은 절의 GRANT 두 줄이나 함수 주인 바꾸기로 푼다. 넓은 권한은 migrate role에만 주고 API role에는 주지 않는다.
 
 **다시 띄운 직후.** API가 뜬 뒤 목록이 서기까지 보통 1초 남짓 걸린다. egress proxy는 그동안 세션의 모델 호출을 20초까지 붙들었다가 목록이 서면 보낸다. 그래서 올리거나 다시 띄운 직후의 세션 호출은 늦어질 뿐 실패하지 않는다. 다만 제목 호출은 토큰을 한 번만 쓰므로 이 창에 걸리면 실패하고(세션은 첫 메시지에서 자른 제목을 쓴다), 성과 판정 호출은 붙들리지 않고 큐에서 다시 시도된다.
 
-**목록이 서지 않을 때.** 목록이 20초 넘게 서지 않으면 API가 오류 로그 `The installation's own addresses have not been told for longer than a restart takes`를 한 번 남긴다. 필드는 `reason_code`(`installation_hosts_pending`), `cause`, `for_ms`, `fix`다. 운영자 상태(`GET /v1/installation-status`의 `installation_hosts`)는 `state` `pending`과 같은 `cause`, 처음 서지 않은 시각 `since`를 보여 준다. 목록이 다시 서면 로그 `The installation's own addresses are told again`이 남고 상태는 `known`으로 돌아온다. 그 사이 모든 공개 모델 호출, 모델 목록 읽기, 워크스페이스 MCP 요청이 기다린다.
+**목록이 서지 않을 때.** 목록이 20초 넘게 서지 않으면 API가 오류 로그 `The installation's own addresses have not been told for longer than a restart takes`를 한 번 남긴다. 필드는 `reason_code`(`installation_hosts_pending`), `cause`, `for_ms`, `fix`다. 운영자 상태(`GET /v1/installation-status`의 `installation_hosts`)는 `state` `pending`과 읽은 때의 `cause`, 처음 서지 않은 시각 `since`를 보여 준다. 로그의 `cause`는 20초가 된 때의 원인이므로, 그 뒤 상태의 `cause`가 바뀌거나 `null`이 될 수 있다. 목록이 다시 서면 로그 `The installation's own addresses are told again`이 남고 상태는 `known`으로 돌아온다. 그 사이 모든 공개 모델 호출, 모델 목록 읽기, 워크스페이스 MCP 요청이 기다린다.
 
 | `cause` | 뜻 | 할 일 |
 |---|---|---|
@@ -131,7 +131,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 **사용자에게 보이는 것.**
 
-- 목록이 20초 넘게 서지 않은 뒤 grant가 거절된 세션의 대화 모델 호출은 세션에 `error` 이벤트 `INSTALLATION_HOSTS_PENDING`을 남긴다. `reason_code`는 공개 연결이면 `installation_hosts_pending`, 사설 연결이면 `installation_hosts_unavailable`이고, `cause`가 원인이다. 이 이벤트는 거절을 적은 것이다. proxy가 그 호출을 붙든 사이에 목록이 서면 호출은 이어서 나간다. 끝내 서지 않으면 턴은 그 뒤 엔진의 `server_error` 이벤트로도 끝난다. provider의 실패(`provider_unreachable`, `server_error`)만으로는 이 이벤트가 남지 않는다. 이 이벤트가 있으면 먼저 설치 쪽을 본다(목록이 선 뒤 다시 나간 호출이 provider에서 실패할 수도 있다). 제목·성과 판정 호출은 이 이벤트를 남기지 않는다. 20초 안에 목록이 서면 이벤트는 남지 않는다.
+- 목록이 20초 넘게 서지 않은 뒤 grant가 거절된 세션의 대화 모델 호출은 세션에 `error` 이벤트 `INSTALLATION_HOSTS_PENDING`을 남긴다. `reason_code`는 공개 연결이면 `installation_hosts_pending`, 사설 연결이면 `installation_hosts_unavailable`이다. 그때 원인을 알면 `cause`에 적고, 모르면 `cause`가 없다. 이 이벤트는 거절을 적은 것이다. proxy가 그 호출을 붙든 사이에 목록이 서면 호출은 이어서 나간다. 끝내 서지 않으면 턴은 그 뒤 엔진의 `server_error` 이벤트로도 끝난다. provider의 실패(`provider_unreachable`, `server_error`)만으로는 이 이벤트가 남지 않는다. 이 이벤트가 있으면 먼저 설치 쪽을 본다(목록이 선 뒤 다시 나간 호출이 provider에서 실패할 수도 있다). 제목·성과 판정 호출은 이 이벤트를 남기지 않는다. 20초 안에 목록이 서면 이벤트는 남지 않는다.
 - 첫 턴 뒤의 제목 호출이 이렇게 실패하면 세션은 첫 메시지에서 자른 제목을 그대로 쓴다. 성과 판정은 다시 시도하고, 시도를 다 쓰면 `failed`로 끝난다.
 - 이름이 설치 자신의 주소로 풀리는 저장된 연결은 모델 목록 읽기가 400 `address_not_allowed`이고, 세션의 호출은 grant가 거절되어 턴이 `authentication_failed`로 끝난다. 그 연결의 endpoint 이름이 무엇으로 풀리는지 확인한다.
 
