@@ -879,14 +879,15 @@ type Callable =
   | ts.MethodDeclaration;
 
 /** The object literals of this file an expression can be: through consts,
- * either branch of a condition and either side of a default. */
+ * either branch of a condition and either side of a default; undefined for
+ * a value that is no such literal (undefined itself, say). */
 function literalsOf(
   scope: Scope,
   node: ts.Expression,
   depth: number,
-): ts.ObjectLiteralExpression[] {
+): (ts.ObjectLiteralExpression | undefined)[] {
   const inner = unwrap(node);
-  if (depth > 8) return [];
+  if (depth > 8) return [undefined];
   if (ts.isObjectLiteralExpression(inner)) return [inner];
   if (ts.isConditionalExpression(inner))
     return [
@@ -901,9 +902,8 @@ function literalsOf(
       ...literalsOf(scope, inner.left, depth + 1),
       ...literalsOf(scope, inner.right, depth + 1),
     ];
-  if (!ts.isIdentifier(inner)) return [];
-  const value = constAt(scope, inner);
-  return value ? literalsOf(scope, value, depth + 1) : [];
+  const value = ts.isIdentifier(inner) ? constAt(scope, inner) : undefined;
+  return value ? literalsOf(scope, value, depth + 1) : [undefined];
 }
 
 /** The functions a member of an object of this file holds: the last
@@ -922,8 +922,9 @@ function memberFunctions(
   for (const each of [...object.properties].reverse()) {
     if (ts.isSpreadAssignment(each)) {
       const spreads = literalsOf(scope, each.expression, depth + 1);
-      const naming = spreads.filter((spread) =>
-        namesKey(scope, spread, key, depth + 1),
+      const naming = spreads.filter(
+        (spread): spread is ts.ObjectLiteralExpression =>
+          spread !== undefined && namesKey(scope, spread, key, depth + 1),
       );
       for (const spread of naming)
         found.push(...memberFunctions(scope, spread, key, depth + 1));

@@ -1641,7 +1641,7 @@ describe("module map", () => {
         "  db.select({ v: h.id }).from(other);",
         "const reader = {",
         "  read: readBase,",
-        "  ...(detailed ? { read: readDetailed } : {}),",
+        "  ...(detailed ? { read: readDetailed } : undefined),",
         "};",
         "await reader.read(ofSession, ofAgent);",
       ].join("\n"),
