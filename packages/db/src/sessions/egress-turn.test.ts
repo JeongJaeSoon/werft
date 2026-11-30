@@ -335,6 +335,12 @@ describe("the egress check on a stopped turn (PGlite)", () => {
         ),
       );
     expect(await worker.check("provider")).toBe("turn_stopped");
+    // The claim replay is closed as before, the refusal notwithstanding.
+    const [locked] = await db
+      .select({ state: attempts.state })
+      .from(attempts)
+      .where(eq(attempts.id, worker.scope.attempt_id));
+    expect(locked?.state).toBe("starting");
     expect(await worker.check("object_store")).toBe("ok");
   });
 });
