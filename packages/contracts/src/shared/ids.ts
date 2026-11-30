@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 export const sessionIdSchema = z.uuid();
+/** A sessions row's id, checked once where it enters a command of its owner. */
+export const brandedSessionIdSchema = z.uuid().brand<"SessionId">();
+export type SessionId = z.infer<typeof brandedSessionIdSchema>;
+export const parseSessionId = (value: string): SessionId =>
+  brandedSessionIdSchema.parse(value);
 export const turnIdSchema = z.string().min(1);
 export const attemptIdSchema = z.string().min(1);
 export const executionIdSchema = z.string().min(1);

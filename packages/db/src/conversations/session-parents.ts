@@ -1,13 +1,14 @@
+import { parseSessionId } from "@werft-ai/contracts";
 import type { ConversationKey } from "@werft-ai/platform";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   memberships,
   sessionLinks,
-  sessions,
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
+import { adoptParent, parentOfSession } from "../sessions/index.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 
 /**
@@ -39,19 +40,7 @@ export async function adoptSessionParent(
 ): Promise<"set" | "kept" | "other"> {
   const conversation =
     await createPostgresConversationStore(db).findOrCreateConversation(key);
-  const filled = await db
-    .update(sessions)
-    .set({ parentConversationId: conversation.id })
-    .where(
-      and(eq(sessions.id, sessionId), isNull(sessions.parentConversationId)),
-    )
-    .returning({ id: sessions.id });
-  if (filled.length > 0) return "set";
-  const [row] = await db
-    .select({ parent: sessions.parentConversationId })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId));
-  return row?.parent === conversation.id ? "kept" : "other";
+  return adoptParent(db, parseSessionId(sessionId), conversation.id);
 }
 
 /**
@@ -80,7 +69,7 @@ export async function fillSessionParents(
   for (;;) {
     const rows = await db
       .select({
-        sessionId: sessions.id,
+        sessionId: parentOfSession.id,
         workspaceId: sessionLinks.workspaceId,
         agentId: sessionLinks.agentId,
         channelId: sessionLinks.channelId,
@@ -91,14 +80,17 @@ export async function fillSessionParents(
           sessionLinks.workspaceId,
           sessionLinks.createdBy,
         ),
-        sessionCreator: sessions.createdByUserId,
+        sessionCreator: parentOfSession.createdByUserId,
         sessionCreatorMember: isMember(
           sessionLinks.workspaceId,
-          sessions.createdByUserId,
+          parentOfSession.createdByUserId,
         ),
       })
       .from(sessionLinks)
-      .innerJoin(sessions, eq(sessions.id, sessionLinks.sessionId))
+      .innerJoin(
+        parentOfSession.table,
+        eq(parentOfSession.id, sessionLinks.sessionId),
+      )
       .innerJoin(
         surfaceBindings,
         eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
@@ -109,7 +101,7 @@ export async function fillSessionParents(
       )
       .where(
         and(
-          isNull(sessions.parentConversationId),
+          isNull(parentOfSession.parentConversationId),
           after === null ? undefined : gt(sessionLinks.sessionId, after),
         ),
       )

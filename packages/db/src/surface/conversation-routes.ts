@@ -1,7 +1,7 @@
 import {
   type ConversationRouteEffect,
   DEFAULT_USER_LOCALE,
-  ENDED_SESSION_STATUSES,
+  parseSessionId,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMessageUrl,
@@ -28,12 +28,20 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
-  APPEND_MESSAGE,
-  conversationTurnInputScope,
-  lockConversationTurnInput,
-} from "../sessions/postgres-unit-of-work.ts";
+  holdSessionNowait,
+  lockSessionWhere,
+  openSessionOfConversation,
+  parentIs,
+  releaseParent,
+  sessionMatches,
+  setTaskClosingIfNone,
+  turnInputHanded,
+  turnSince,
+} from "../sessions/index.ts";
+import { lockConversationTurnInput } from "../sessions/postgres-unit-of-work.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { sessionLinkReservationKey } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -77,12 +85,12 @@ export const taskMirrorDedupeKey = (mirror: { id: string; rev: number }) =>
   `task_mirror:${mirror.id}:${mirror.rev}`;
 
 /** The turn's input is in its task: its own receipt, whoever wrote it. */
-const handedInput = (route: PendingConversationRoute) => sql`
-  EXISTS (SELECT 1 FROM idempotency_keys
-    WHERE principal = ${route.workspaceId}
-      AND operation = ${APPEND_MESSAGE}
-      AND resource = ${conversationTurnInputScope(route.sessionId)}
-      AND key = ${route.turnId})`;
+const handedInput = (route: PendingConversationRoute) =>
+  turnInputHanded({
+    workspaceId: route.workspaceId,
+    sessionId: parseSessionId(route.sessionId),
+    turnId: route.turnId,
+  });
 
 /**
  * The task's thread while it is an open task of the turn's own conversation;
@@ -94,26 +102,26 @@ async function openTaskThread(
   route: PendingConversationRoute,
   hold = false,
 ): Promise<(ConversationRouteTaskThread & { openedByTs: string }) | null> {
-  const [task] = rowsOf<{
+  const [task] = await openSessionOfConversation<{
     channel_id: string;
     thread_id: string;
     opened_by_ts: string;
   }>(
-    await executor.execute(sql`
-      SELECT sl.channel_id, sl.thread_id, sl.opened_by_ts FROM sessions s
-      JOIN session_links sl ON sl.session_id = s.id
+    executor,
+    {
+      sessionId: parseSessionId(route.sessionId),
+      workspaceId: route.workspaceId,
+      conversationId: route.conversationId,
+    },
+    {
+      columns: sql`sl.channel_id, sl.thread_id, sl.opened_by_ts`,
+      join: sql`JOIN session_links sl ON sl.session_id = s.id
         AND sl.role = 'primary'
         AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
-        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}
-      WHERE s.id = ${route.sessionId}::uuid
-        AND s.workspace_id = ${route.workspaceId}::uuid
-        AND s.parent_conversation_id = ${route.conversationId}::uuid
-        AND s.status::text NOT IN (${sql.join(
-          ENDED_SESSION_STATUSES.map((status) => sql`${status}`),
-          sql`, `,
-        )})
-      ORDER BY sl.created_at DESC LIMIT 1
-      ${hold ? sql`FOR SHARE OF s` : sql``}`),
+        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}`,
+      order: sql`ORDER BY sl.created_at DESC LIMIT 1`,
+    },
+    hold,
   );
   return task === undefined
     ? null
@@ -155,6 +163,7 @@ const ownBindOf = (route: PendingConversationRoute) => sql`
  * message's, or once a Slack row was queued for it.
  */
 async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
+  const sessionId = parseSessionId(route.sessionId);
   try {
     // A savepoint, and no waiting: writers take the link and the session in
     // either order (the outbox link first, a notice the session first), so
@@ -166,17 +175,13 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
           FOR NO KEY UPDATE OF sl NOWAIT`),
       );
       if (link === undefined) return;
-      await sp.execute(sql`
-        SELECT 1 FROM sessions WHERE id = ${route.sessionId}::uuid
-        FOR UPDATE NOWAIT`);
+      await holdSessionNowait(sp, sessionId);
       const dropped = rowsOf(
         await sp.execute(sql`
           DELETE FROM session_links sl
           WHERE sl.id = ${link.id}::uuid
             AND NOT ${handedInput(route)}
-            AND NOT EXISTS (SELECT 1 FROM turns t
-              WHERE t.session_id = sl.session_id
-                AND t.created_at >= sl.created_at)
+            AND NOT ${turnSince(sql`sl.session_id`, sql`sl.created_at`)}
             -- A row queued for it (its work's report): the thread is the session's.
             AND NOT EXISTS (SELECT 1 FROM slack_outbox o
               WHERE o.session_link_id = sl.id)
@@ -185,14 +190,12 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
       if (dropped.length === 0) return;
       // The closing rules go with it: a hand-off's session has no
       // interpretation, which a task opened as one always has.
-      await sp.execute(sql`
-        UPDATE sessions SET parent_conversation_id = NULL,
-          task_closing = CASE WHEN task_interpretation IS NULL THEN NULL
-            ELSE task_closing END
-        WHERE id = ${route.sessionId}::uuid
-          AND parent_conversation_id = ${route.conversationId}::uuid
-          AND NOT EXISTS (SELECT 1 FROM session_links
-            WHERE session_id = ${route.sessionId}::uuid)`);
+      await releaseParent(
+        sp,
+        { sessionId, conversationId: route.conversationId },
+        sql`NOT EXISTS (SELECT 1 FROM session_links
+            WHERE session_id = ${route.sessionId}::uuid)`,
+      );
     });
   } catch (error) {
     if (findPgError(error, LOCK_NOT_AVAILABLE) === undefined) throw error;
@@ -334,13 +337,15 @@ export function createPostgresConversationRoutes(
       if (linked !== null) return { kind: "linked", ...linked };
       const person = dmPersonOf(route);
       if (person === null) return null;
-      const [row] = rowsOf<{ id: string }>(
-        await db.execute(sql`
-          SELECT s.id FROM sessions s
-          WHERE s.id = ${route.sessionId}::uuid
-            AND ${standaloneOf(route, person)}`),
-      );
-      if (row !== undefined) return { kind: "standalone" };
+      if (
+        await sessionMatches(
+          db,
+          parseSessionId(route.sessionId),
+          standaloneOf(route, person),
+        )
+      ) {
+        return { kind: "standalone" };
+      }
       // Bound since the first read, by a run beside this one: a bind is the
       // one way from standalone to linked, and it commits both at once.
       const bound = await openTaskThread(db, route);
@@ -351,13 +356,14 @@ export function createPostgresConversationRoutes(
       const person = dmPersonOf(route);
       const bindingId = route.dm?.surfaceBindingId ?? null;
       if (person === null || bindingId === null) return "gone";
+      const sessionId = parseSessionId(route.sessionId);
       const installationId = route.thread.installationId.toLowerCase();
       const surfaceRef = threadRefOf(route);
       try {
         return await db.transaction(async (tx) => {
           // The thread's reservation lock, first and alone, as a mention's.
           await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_links:${installationId}:${surfaceRef}`}, 0))`,
+            sql`SELECT pg_advisory_xact_lock(hashtextextended(${sessionLinkReservationKey(installationId, surfaceRef)}, 0))`,
           );
           // Then settle's: a bind and the turn's end never cross.
           await lockConversationTurnInput(tx, {
@@ -378,12 +384,10 @@ export function createPostgresConversationRoutes(
           if (state?.ended === true) throw new BindRefused("gone");
           // Bound by a run beside this one, or before a crash.
           if (state?.mine === true) return "bound" as const;
-          const [session] = rowsOf<{ agent_release_id: string }>(
-            await tx.execute(sql`
-              SELECT s.agent_release_id FROM sessions s
-              WHERE s.id = ${route.sessionId}::uuid
-                AND ${standaloneOf(route, person)}
-              FOR UPDATE OF s`),
+          const session = await lockSessionWhere(
+            tx,
+            sessionId,
+            standaloneOf(route, person),
           );
           if (session === undefined) throw new BindRefused("gone");
           const adopted = await adoptSessionParent(tx, route.sessionId, {
@@ -392,13 +396,9 @@ export function createPostgresConversationRoutes(
             agentId: route.agentId,
             personUserId: person,
           });
-          const [parent] = rowsOf<{ ok: boolean }>(
-            await tx.execute(sql`
-              SELECT parent_conversation_id = ${route.conversationId}::uuid AS ok
-              FROM sessions WHERE id = ${route.sessionId}::uuid`),
-          );
+          const parent = await parentIs(tx, sessionId, route.conversationId);
           // Never another conversation's, whatever wrote it.
-          if (adopted === "other" || parent?.ok !== true) {
+          if (adopted === "other" || !parent) {
             throw new BindRefused("other_parent");
           }
           const inserted = rowsOf<{ id: string }>(
@@ -412,7 +412,7 @@ export function createPostgresConversationRoutes(
                 ${installationId}::uuid, ${bindingId}::uuid, ${surfaceRef},
                 ${route.thread.channelId}, ${route.thread.threadTs},
                 ${route.thread.messageTs}, ${route.agentId}::uuid,
-                ${session.agent_release_id}, ${route.requesterUserId}::uuid,
+                ${session.agentReleaseId}, ${route.requesterUserId}::uuid,
                 -- After any input that went in while this waited for the row.
                 clock_timestamp())
               ON CONFLICT DO NOTHING
@@ -421,10 +421,7 @@ export function createPostgresConversationRoutes(
           if (inserted.length === 0) throw new BindRefused("thread_taken");
           // A task of the DM from here on, under the closing rules a task
           // the DM opens gets; rules already there stay.
-          await tx.execute(sql`
-            UPDATE sessions
-            SET task_closing = ${handOffClosing()}
-            WHERE id = ${route.sessionId}::uuid AND task_closing IS NULL`);
+          await setTaskClosingIfNone(tx, sessionId, handOffClosing());
           return "bound" as const;
         });
       } catch (error) {

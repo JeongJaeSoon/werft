@@ -45,6 +45,15 @@ const openByKey = (installationId: string, surfaceRef: string) =>
     isNull(t.closedAt),
   );
 
+/**
+ * The advisory lock one reservation of a thread at a time holds, a mention's
+ * and a DM hand-off's bind alike. The installation id is lowercased first.
+ */
+export const sessionLinkReservationKey = (
+  installationId: string,
+  surfaceRef: string,
+) => `session_links:${installationId}:${surfaceRef}`;
+
 export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
   return {
     async find(installationId, surfaceRef) {
@@ -82,7 +91,7 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         // reservation of the thread at a time look and insert. Taken first,
         // with nothing else held, so it orders after no other lock.
         await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`session_links:${installationId}:${input.surfaceRef}`}, 0))`,
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${sessionLinkReservationKey(installationId, input.surfaceRef)}, 0))`,
         );
         const open = () =>
           tx
