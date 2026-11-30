@@ -270,5 +270,28 @@
       "state": "failed",
       "events": []
     }
+  ],
+  "a workspace being reclaimed": [
+    {
+      "sessionLinkId": "<id 15>",
+      "sessionId": "<session: a workspace being reclaimed>",
+      "workspaceId": "<id 2>",
+      "agentId": "<id 3>",
+      "slackAppId": "<id 4>",
+      "installationId": "<id 5>",
+      "channelId": "C0A2",
+      "threadTs": "700.000011",
+      "turnId": 1,
+      "sources": null,
+      "terminalReason": null,
+      "sessionPaused": false,
+      "startFreshOffered": true,
+      "requesterSlackUserId": null,
+      "locale": null,
+      "budgetRefusal": null,
+      "sessionLimit": null,
+      "state": "failed",
+      "events": []
+    }
   ]
 }

@@ -380,11 +380,12 @@ describe("a task's time rules", () => {
   /**
    * The task's Slack thread, open or closed, with its topic, and a post of
    * it `days` ago: an input taken into the topic, or a message the inbox
-   * took in, a person's or a bot's.
+   * took in, a person's, a bot's, or one kept from before the inbox marked
+   * bots (no mark).
    */
   async function threadPost(
     sessionId: string,
-    post: "input" | "person" | "bot",
+    post: "input" | "person" | "bot" | "unmarked",
     options: { days: number; closed?: boolean },
   ) {
     // Only the rows the clock reads; their foreign keys are not under test.
@@ -434,7 +435,7 @@ describe("a task's time rules", () => {
           slack_app_id, app_id, event_id, event_type, status, from_bot, conversation_key,
           received_at)
         VALUES (gen_random_uuid(), ${workspaceId}::uuid, ${agentId}::uuid, 'T0CLOCK',
-          ${appRow}::uuid, 'A0CLOCK', ${`Ev${randomUUID()}`}, 'message', 'processed', ${post === "bot"},
+          ${appRow}::uuid, 'A0CLOCK', ${`Ev${randomUUID()}`}, 'message', 'processed', ${post === "unmarked" ? null : post === "bot"},
           ${`${appRow}:C0CLOCK:800.000001`}, ${at})`);
     }
     // The close itself runs under every trigger and key.
@@ -450,6 +451,12 @@ describe("a task's time rules", () => {
       {},
     ],
     ["a bot's message in its open thread", "closed", "bot", {}],
+    [
+      "a message kept from before the inbox marked bots",
+      "open",
+      "unmarked",
+      {},
+    ],
     [
       "an input taken into a closed thread's topic",
       "closed",

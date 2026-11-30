@@ -15,12 +15,14 @@ import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // What the outbox reads of the work behind a thread: each ended turn it owes
-// an answer, with its state, its refusals and whether the answer offers a
-// start_fresh. That offer is recovery-control's startFreshPlan (revoke,
-// source and checkpoint checks) spelled in SQL for an unknown turn, so for
-// one of a session waiting on a recovery decision it answers as
-// startFreshAvailable does. The rows are
-// main's, from before these reads moved behind Kiel's projections.
+// an answer, with its state and whether the answer offers a start_fresh.
+// That offer is the revoke, source and checkpoint checks of
+// recovery-control's startFreshPlan, spelled in SQL for an unknown turn. The
+// plan refuses more (a workspace being reclaimed, a live execution, pins),
+// which the offer does not read, so the two agree for an unknown turn of a
+// session waiting on a recovery decision only where none of those holds.
+// The rows are main's, from before these reads moved behind Kiel's
+// projections.
 
 const GOLDEN = join(
   import.meta.dir,
@@ -41,6 +43,7 @@ type Scene = {
   reset?: { revision: number; after: number };
   revoked?: boolean;
   sourceDeleted?: boolean;
+  reclaiming?: boolean;
   turns: TurnSeed[];
 };
 
@@ -97,6 +100,10 @@ const SCENES: Record<string, Scene> = {
     turns: [{ status: "outcome_unknown" }],
   },
   "a failed turn": { turns: [{ status: "failed", ran: true }] },
+  "a workspace being reclaimed": {
+    reclaiming: true,
+    turns: [{ status: "outcome_unknown" }],
+  },
 };
 
 const WORKSPACE = "00000000-0000-4000-8000-0000000000a2";
@@ -144,6 +151,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
         executionRevokedAt: scene.revoked ? new Date() : null,
         executionRevokedReason: scene.revoked ? "agent_archived" : null,
         sourceDeletedAt: scene.sourceDeleted ? new Date() : null,
+        workspaceReclaimId: scene.reclaiming ? "reclaim-a2" : null,
         ...sessionPinColumns(),
       });
       thread += 1;
@@ -218,27 +226,48 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       "source deleted": [false],
       "closed session": [false],
       "a failed turn": [false],
+      "a workspace being reclaimed": [true],
     });
   });
 
   test("for an unknown turn of a session waiting on a recovery decision, the offer is startFreshAvailable's answer", async () => {
+    let compared = 0;
     for (const [name, scene] of Object.entries(SCENES)) {
       if (
         (scene.admission ?? "recovery_required") !== "recovery_required" ||
-        scene.turns.at(-1)?.status !== "outcome_unknown"
+        scene.turns.at(-1)?.status !== "outcome_unknown" ||
+        scene.reclaiming === true
       ) {
         continue;
       }
-      const last = (owed[name] as { startFreshOffered?: boolean }[]).at(-1);
+      const unknown = (
+        owed[name] as { turnId: number; startFreshOffered?: unknown }[]
+      ).find((row) => row.turnId === scene.turns.length);
+      expect({ name, offered: typeof unknown?.startFreshOffered }).toEqual({
+        name,
+        offered: "boolean",
+      });
       const available = await startFreshAvailable(
         db,
         sessionOf.get(name) as string,
       );
-      expect({ name, offered: last?.startFreshOffered ?? false }).toEqual({
+      expect({ name, offered: unknown?.startFreshOffered }).toEqual({
         name,
         offered: available,
       });
+      compared += 1;
     }
+    expect(compared).toBe(8);
+  });
+
+  test("a workspace being reclaimed keeps the offer, which the plan refuses", async () => {
+    expect(offered("a workspace being reclaimed")).toEqual([true]);
+    expect(
+      await startFreshAvailable(
+        db,
+        sessionOf.get("a workspace being reclaimed") as string,
+      ),
+    ).toBe(false);
   });
 
   test("the rows main owed, column by column (golden)", async () => {

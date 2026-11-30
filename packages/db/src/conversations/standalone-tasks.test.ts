@@ -480,9 +480,8 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         client_id, redirect_url)
       VALUES (${app}::uuid, ${ws}::uuid, 'agent', ${agentId}::uuid, 'created',
         ${`A${app.slice(0, 8).toUpperCase()}`}, ${`1.${app.slice(0, 8)}`},
-        'https://example.invalid/slack/callback')
-      ON CONFLICT DO NOTHING`);
-    await db.execute(sql`
+        'https://example.invalid/slack/callback')`);
+    const queued = await db.execute(sql`
       INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
         installation_id, kind, channel_id, thread_ts, session_id,
         session_link_id, body, dedupe_key)
@@ -490,7 +489,9 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         l.installation_id, 'reply', l.channel_id, l.thread_id,
         l.session_id, l.id, '{"text":"done"}'::jsonb, 'reply:' || l.id || ':1'
       FROM session_links l
-      WHERE l.session_id = ${sessionId}::uuid AND l.closed_at IS NULL`);
+      WHERE l.session_id = ${sessionId}::uuid AND l.closed_at IS NULL
+      RETURNING id`);
+    expect(rowsOf(queued)).toHaveLength(1);
   }
 
   test("an unhanded end keeps a bind a Slack row was queued for", async () => {

@@ -1,9 +1,12 @@
-// Test fixtures only: the statements the paths A2 moves send today, in order,
-// as their SQL text (no values). A path that moves behind another folder's
+// Test fixtures only: the statements the paths A2 moves send today, in the
+// order sent, as their SQL text. A path that moves behind another folder's
 // entrance sends the same text in the same order, which is what
 // tests/fixtures/golden/db/a2-statements.json holds. Comments and runs of
 // white space are dropped, so moving a fragment to another file does not
-// change it; a reordered lock or a dropped condition does.
+// change it; a dropped condition or a reordered statement does. Values are
+// parameters and are not kept, nor is BEGIN or COMMIT (savepoints are): a
+// change carried by a value alone (a lock's key, a bound status) or by the
+// transaction a statement runs in leaves the text as it is.
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -11,6 +14,8 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   conversationIdSchema,
+  TASK_CLOSING_DEFAULT,
+  TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
 import type { PendingConversationRoute } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
@@ -34,6 +39,7 @@ import {
   sessions,
   slackInstallations,
   surfaceBindings,
+  turns,
   users,
 } from "../schema.ts";
 import {
@@ -185,6 +191,24 @@ export async function a2Statements(
     });
     return id;
   };
+  // An open thread of the session, as a mention or a bind leaves it.
+  const linkOf = async (
+    sessionId: string,
+    bindingId: string,
+    channelId: string,
+    ts: string,
+  ) => {
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+        installation_id, surface_binding_id, surface_ref, channel_id,
+        thread_id, opened_by_ts, agent_id, release_id, created_by)
+      VALUES (${id}::uuid, ${ws}::uuid, ${ws}, ${sessionId}::uuid,
+        ${installationId}::uuid, ${bindingId}::uuid, ${`${channelId}:${ts}`},
+        ${channelId}, ${ts}, ${ts}, ${agentId}::uuid, ${release},
+        ${person}::uuid)`);
+    return id;
+  };
   let thread = 0;
   const route = (sessionId: string): PendingConversationRoute => {
     thread += 1;
@@ -228,8 +252,9 @@ export async function a2Statements(
   await path("routes.openTask (standalone)", () => routes.openTask(r));
   await path("routes.bindStandalone (bound)", () => routes.bindStandalone(r));
   await path("routes.openTask (linked)", () => routes.openTask(r));
-  await path("routes.bindStandalone (thread taken)", async () =>
-    routes.bindStandalone({ ...r, sessionId: await standalone() }),
+  const other = await standalone();
+  await path("routes.bindStandalone (thread taken)", () =>
+    routes.bindStandalone({ ...r, sessionId: other }),
   );
   await path("routes.settle (unhanded, bind taken back)", () =>
     routes.settle(r, "failed", null, null),
@@ -253,14 +278,17 @@ export async function a2Statements(
   );
 
   // Parents and closing rules.
-  await path("adoptSessionParent", async () =>
-    adoptSessionParent(db, await standalone(), {
+  const adopting = await standalone();
+  await path("adoptSessionParent", () =>
+    adoptSessionParent(db, adopting, {
       kind: "dm",
       workspaceId: ws,
       agentId,
       personUserId: person,
     }),
   );
+  // A DM thread's session with no parent yet: the fill adopts the DM.
+  await linkOf(await standalone(), dmBinding, DM_CHANNEL, "600.800001");
   await path("fillSessionParents", () => fillSessionParents(db));
   await path("syncHandOffClosing (dry run)", () =>
     syncHandOffClosing(db, { dryRun: true, limit: 10 }),
@@ -268,6 +296,15 @@ export async function a2Statements(
   await path("syncHandOffClosing", () =>
     syncHandOffClosing(db, { dryRun: false, limit: 10 }),
   );
+  await db
+    .update(turns)
+    .set({
+      sources: {
+        direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.000002" }],
+        inherited: [],
+      },
+    } as never)
+    .where(eq(turns.sessionId, kept));
   await path("turn sources: lock and record", () =>
     db.transaction(async (tx) => {
       await lockSessionForSources(tx, kept);
@@ -281,6 +318,13 @@ export async function a2Statements(
 
   // What the outbox reads of the work behind its threads.
   await path("outbox.advanceAnswered", () => outbox.advanceAnswered());
+  // A closed session whose thread is still open: the pass closes it.
+  const finished = await standalone();
+  await linkOf(finished, dmBinding, DM_CHANNEL, "600.800002");
+  await db
+    .update(sessions)
+    .set({ admissionState: "closed" })
+    .where(eq(sessions.id, finished));
   await path("outbox.closeFinishedLinks", () => outbox.closeFinishedLinks(10));
   await path("outbox.unpostedInstructions", () =>
     outbox.unpostedInstructions(10),
@@ -311,9 +355,48 @@ export async function a2Statements(
   await path("taskCloses.closeOnPullRequests", () =>
     closes.closeOnPullRequests(10),
   );
+  // A task 20 days idle: the pass chooses it, and its close reads it again.
+  const idle = await standalone();
+  const longAgo = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000);
+  await db
+    .update(sessions)
+    .set({
+      taskClosing: TASK_CLOSING_DEFAULT,
+      taskInterpretation: {
+        goal: "Fix the flaky test",
+        doneWhen: "It passes ten times",
+        limits: { ...TASK_LIMITS_DEFAULT },
+      },
+      admissionState: "paused",
+      status: "idle",
+      createdAt: new Date(longAgo.getTime() - 60_000),
+      lastTurnAt: longAgo,
+    })
+    .where(eq(sessions.id, idle));
+  await db.insert(turns).values({
+    sessionId: idle,
+    sequence: 1,
+    message: "the task",
+    status: "completed",
+    createdAt: longAgo,
+    startedAt: longAgo,
+    endedAt: longAgo,
+  });
   await path("taskCloses.closeOnTimeRules", () => closes.closeOnTimeRules(10));
 
   // A channel's scope and its emergency stop.
+  // Shared with the workspace: a private channel's link narrows it.
+  const inChannel = await standalone();
+  await db
+    .update(sessionShares)
+    .set({ scope: "workspace" })
+    .where(eq(sessionShares.sessionId, inChannel));
+  const channelLink = await linkOf(
+    inChannel,
+    channelBinding,
+    "C0A2STMT",
+    "600.900001",
+  );
   const place = {
     workspaceId: ws,
     agentId,
@@ -330,7 +413,7 @@ export async function a2Statements(
     db.transaction((tx) => lockChannelSessions(tx, place)),
   );
   await path("narrowLinkedSession", () =>
-    db.transaction((tx) => narrowLinkedSession(tx, randomUUID(), kept)),
+    db.transaction((tx) => narrowLinkedSession(tx, channelLink, inChannel)),
   );
   await path("lockStopScope", () =>
     db.transaction((tx) => lockStopScope(tx, place, { kinds: true })),
