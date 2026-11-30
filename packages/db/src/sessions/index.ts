@@ -2,7 +2,11 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
-export { markCutTurnsTold, stopJoiningSession } from "./emergency-stop.ts";
+export {
+  endUnstartedAgentTurns,
+  markCutTurnsTold,
+  stopJoiningSession,
+} from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { hasRestorePoint } from "./pause-policy.ts";

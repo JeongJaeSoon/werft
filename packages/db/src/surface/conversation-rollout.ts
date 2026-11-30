@@ -10,6 +10,7 @@ import { lockedRole } from "../access-control/index.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
+import { endUnstartedAgentTurns } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -138,7 +139,7 @@ export async function setConversationRollout(
       input.rollout,
     );
     const cancelledTurns = lowersFromOn(before, input.rollout)
-      ? await cancelUnstartedTurns(tx, input.agentId)
+      ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
       : 0;
     // After the queue, as a channel's emergency stop takes the queue before
     // the same buffer rows.
@@ -225,68 +226,6 @@ async function keepReportModes(
         AND (b.surface_kind = 'dm' OR b.report_mode IS NULL)
       RETURNING l.id::text AS id`),
   ).length;
-}
-
-/**
- * The agent's Slack turns not started yet end with no decision as
- * `rollout_lowered`: one queued, and one written but not queued yet (the
- * queue then finds it ended and never queues it). A turn a runtime leased
- * goes on to its answer, as a task session does. The queue's lock first, as
- * every queue change takes it, then each turn's permit before the turn, as a
- * turn's end takes them.
- */
-async function cancelUnstartedTurns(
-  tx: Database,
-  agentId: string,
-): Promise<number> {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
-  );
-  const unstarted = rowsOf<{ id: string }>(
-    await tx.execute(sql`
-      SELECT ct.id::text AS id FROM conversation_turns ct
-      LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
-      WHERE ct.agent_id = ${agentId}::uuid
-        AND ct.origin = 'm2'
-        -- A Slack turn's, not an operator's, which the rollout does not gate.
-        AND ct.slack_installation_id IS NOT NULL
-        AND ct.state = 'running'
-        AND (q.turn_id IS NULL OR q.state = 'queued')
-      ORDER BY ct.id`),
-  ).map((row) => row.id);
-  if (unstarted.length === 0) return 0;
-  const ids = sql.join(
-    unstarted.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  );
-  await tx.execute(sql`
-    SELECT 1 FROM conversation_turn_permits
-    WHERE turn_id IN (${ids}) ORDER BY turn_id FOR UPDATE`);
-  const ended = rowsOf<{ id: string }>(
-    await tx.execute(sql`
-      UPDATE conversation_turns SET state = 'no_decision',
-        ended_at = clock_timestamp()
-      WHERE id IN (${ids}) AND state = 'running'
-      RETURNING id::text AS id`),
-  ).map((row) => row.id);
-  if (ended.length === 0) return 0;
-  const endedIds = sql.join(
-    ended.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  );
-  await tx.execute(sql`
-    UPDATE conversation_turn_permits
-    SET expires_at = LEAST(expires_at, clock_timestamp())
-    WHERE turn_id IN (${endedIds})`);
-  await tx.execute(sql`
-    UPDATE conversation_turn_queue
-    SET state = 'ended',
-      outcome = ${JSON.stringify({ outcome: "failed", reason: ROLLOUT_LOWERED })}::jsonb,
-      ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL,
-      input_kept_until = NULL
-    WHERE turn_id IN (${endedIds}) AND state = 'queued'
-    RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
-  return ended.length;
 }
 
 /**
