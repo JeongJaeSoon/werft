@@ -391,6 +391,14 @@ describe("A2 fragments", () => {
           "export const wrapped = condition(sql`EXISTS ${parens(sql`SELECT 1 FROM links FOR UPDATE`)}`);",
           "const wrap = (o: { query: unknown }) => sql`EXISTS (${o.query})`;",
           "export const opted = condition(sql`${wrap({ query: sql`SELECT 1 FROM links FOR UPDATE` })}`);",
+          "type Options = { query: unknown };",
+          "const wrapAll = (o: Options) => sql`EXISTS (${o.query})`;",
+          "export const aliased = condition(sql`${wrapAll({ query: sql`SELECT 1` })}`);",
+          "export function swappedFn(hold: boolean) {",
+          "  let render = () => sql`SELECT 1 FROM links`;",
+          "  if (hold) render = () => sql`SELECT 1 FROM links FOR UPDATE`;",
+          "  return condition(sql`EXISTS (${render()})`);",
+          "}",
           "export function swapped(hold: boolean) {",
           "  let q = sql`SELECT 1 FROM links`;",
           "  if (hold) q = sql`SELECT 1 FROM links FOR UPDATE`;",
@@ -407,7 +415,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:14: value is a parameter that can be anything (unknown, any): give it a type that is not SQL",
       "packages/db/src/surface/helper.ts:15: the condition fragment locks or writes (FOR UPDATE)",
       "packages/db/src/surface/helper.ts:16: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
-      "packages/db/src/surface/helper.ts:21: q is not a const: write it once, with const",
+      "packages/db/src/surface/helper.ts:19: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
+      "packages/db/src/surface/helper.ts:24: render is not a const: write it once, with const",
+      "packages/db/src/surface/helper.ts:29: q is not a const: write it once, with const",
     ]);
   });
 

@@ -627,17 +627,16 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
   const local = declared(name, name.text);
   if (local === undefined) return [null];
   // A let can hold something else by the time it is read.
-  let list: ts.Node = local;
+  let declaration: ts.Node = ts.isExpression(local) ? local.parent : local;
   while (
-    !ts.isVariableDeclarationList(list) &&
-    !ts.isBlock(list) &&
-    !ts.isSourceFile(list) &&
-    !ts.isFunctionLike(list)
+    ts.isBindingElement(declaration) ||
+    ts.isObjectBindingPattern(declaration) ||
+    ts.isArrayBindingPattern(declaration)
   )
-    list = list.parent;
+    declaration = declaration.parent;
   if (
-    ts.isVariableDeclarationList(list) &&
-    (list.flags & ts.NodeFlags.Const) === 0
+    ts.isVariableDeclaration(declaration) &&
+    (declaration.parent.flags & ts.NodeFlags.Const) === 0
   )
     problems.push(
       `${scope.file}:${lineOf(scope, name)}: ${name.text} is not a const: write it once, with const`,
@@ -912,16 +911,26 @@ function valueText(reading: Reading, value: ts.Node): string[] {
   return [bound];
 }
 
-/** Whether a type is, or holds, unknown or any. */
-function loose(type: ts.Node): boolean {
+/** Whether a type is, or holds, unknown or any, through the names it uses. */
+function loose(
+  scope: Scope,
+  type: ts.Node,
+  seen = new Set<ts.Node>(),
+): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
   if (
     type.kind === ts.SyntaxKind.UnknownKeyword ||
     type.kind === ts.SyntaxKind.AnyKeyword
   )
     return true;
+  if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
+    const named = typeNamed(scope, type.typeName.text);
+    if (named && loose(named.scope, named.node, seen)) return true;
+  }
   let found = false;
   ts.forEachChild(type, (child) => {
-    found ||= loose(child);
+    found ||= loose(scope, child, seen);
   });
   return found;
 }
@@ -948,7 +957,7 @@ function parameterRead(
     problems.push(
       `${at}: ${name} is a parameter with no type: give it one that is not SQL`,
     );
-  else if (parameter.type !== undefined && loose(parameter.type))
+  else if (parameter.type !== undefined && loose(scope, parameter.type))
     problems.push(
       `${at}: ${name} is a parameter that can be anything (unknown, any): give it a type that is not SQL`,
     );

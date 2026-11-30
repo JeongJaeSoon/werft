@@ -22,8 +22,33 @@ import {
 import { turnSince } from "./session-parent-commands.ts";
 import { inputTurnOfSession, turnsHoldPlace } from "./turn-source-commands.ts";
 
+// Every kind is told from every other, and plain SQL from each: a pair that
+// is taken for the other names itself here and fails to compile below.
+type Kinds = {
+  Condition: Condition;
+  Join: Join;
+  Columns: Columns;
+  Order: Order;
+  Expression: Expression;
+  SessionAlias: SessionAlias;
+  SourcesColumn: SourcesColumn;
+};
+type Taken =
+  | {
+      [A in keyof Kinds]: {
+        [B in Exclude<keyof Kinds, A>]: [Kinds[A]] extends [Kinds[B]]
+          ? `${A} as ${B}`
+          : never;
+      }[Exclude<keyof Kinds, A>];
+    }[keyof Kinds]
+  | {
+      [B in keyof Kinds]: [SQL] extends [Kinds[B]] ? `SQL as ${B}` : never;
+    }[keyof Kinds];
+
 describe("session fragments", () => {
   test("a kind is never taken for another, nor plain SQL for any", () => {
+    const taken: [Taken] extends [never] ? "none" : Taken = "none";
+    expect(taken).toBe("none");
     const fragments: [Condition, Join, Columns, Order] = [
       condition(sql`true`),
       joinOn(sql`JOIN turns t ON t.session_id = s.id`),

@@ -1414,6 +1414,23 @@ describe("module map", () => {
         "const fieldsOut = fields;",
         "export { fieldsOut };",
       ].join("\n"),
+      // Another function's const of the same name is not the module's.
+      "packages/db/src/sessions/fields-shadowed.ts": [
+        'import { sessions } from "../schema.ts";',
+        "const fields = { id: sessions.id };",
+        "const shadowedOut = fields;",
+        "export { shadowedOut };",
+        'function label() { const fields = { label: "x" }; return fields; }',
+      ].join("\n"),
+      "packages/db/src/limits/fields-shadowed-use.ts": [
+        'import { shadowedOut } from "../sessions/fields-shadowed.ts";',
+        "await db.select({ id: shadowedOut.id }).from(other);",
+      ].join("\n"),
+      // An object whose function values name the object itself.
+      "packages/db/src/limits/self-ref.ts": [
+        "const routes = { a: () => routes.b(), b: () => 1 };",
+        "await routes.a();",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1491,6 +1508,7 @@ describe("module map", () => {
       reads: [
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/deep-use.ts -> sessions",
+        "packages/db/src/limits/fields-shadowed-use.ts -> sessions",
         "packages/db/src/limits/fields-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",

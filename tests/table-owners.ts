@@ -151,6 +151,8 @@ type Scope = {
   /** Imported handles, each looked up (to its table's SQL name) when used. */
   handles: Map<string, () => string | undefined>;
   consts: Map<string, ts.Expression>;
+  /** The same, by the name's own node. */
+  constOf: Map<ts.Node, ts.Expression>;
   /** Names taken apart from an object (`const { a } = x`), by the name's
    * own node: x. */
   picked: Map<ts.Node, ts.Expression>;
@@ -401,6 +403,7 @@ function fileScopes(
       spaceOf: new Map(),
       handles: new Map(),
       consts: new Map(),
+      constOf: new Map(),
       picked: new Map(),
       taken: new Map(),
       loops: new Map(),
@@ -483,9 +486,10 @@ function fileScopes(
               : undefined;
         if (from)
           bind(node.name, from, ts.isSourceFile(node.parent.parent.parent));
-        else if (ts.isIdentifier(node.name))
+        else if (ts.isIdentifier(node.name)) {
           scope.consts.set(node.name.text, node.initializer);
-        else if (ts.isObjectBindingPattern(node.name))
+          scope.constOf.set(node.name, node.initializer);
+        } else if (ts.isObjectBindingPattern(node.name))
           for (const element of node.name.elements)
             if (ts.isIdentifier(element.name) && !element.dotDotDotToken)
               scope.picked.set(element.name, node.initializer);
@@ -497,8 +501,10 @@ function fileScopes(
         ts.isIdentifier(node.name) &&
         !scope.bound.has(node.name.text) &&
         !scope.taken.has(node.name)
-      )
+      ) {
         scope.consts.set(node.name.text, node.initializer);
+        scope.constOf.set(node.name, node.initializer);
+      }
       if (
         ts.isForOfStatement(node) &&
         ts.isVariableDeclarationList(node.initializer)
@@ -613,6 +619,12 @@ const pickedAt = (scope: Scope, use: ts.Identifier) => {
   return binding && scope.picked.get(binding);
 };
 
+/** The value a const name holds where used: its binding's, or by name. */
+const constAt = (scope: Scope, use: ts.Identifier) => {
+  const binding = bindingOf(use);
+  return binding ? scope.constOf.get(binding) : scope.consts.get(use.text);
+};
+
 /** The module a name stands for where used: its binding's, or the file's import. */
 const spaceAt = (scope: Scope, use: ts.Identifier) => {
   const binding = bindingOf(use);
@@ -643,7 +655,7 @@ function handleAt(
     if (picked) return picked;
     return (
       scope.handles.get(node.text)?.() ??
-      handleAt(scope, scope.consts.get(node.text), depth + 1)
+      handleAt(scope, constAt(scope, node), depth + 1)
     );
   }
   const member = memberName(node);
@@ -656,13 +668,29 @@ function handleAt(
     : undefined;
 }
 
+/** The object literals being read, so one whose values name it stops. */
+const handling = new Set<ts.Node>();
+
 /** The table an object literal's values name, if it is a handle's. */
 function handleTables(
   scope: Scope,
   node: ts.Expression | undefined,
 ): string | undefined {
   const object = node && unwrap(node);
-  if (!object || !ts.isObjectLiteralExpression(object)) return undefined;
+  if (!object || !ts.isObjectLiteralExpression(object) || handling.has(object))
+    return undefined;
+  handling.add(object);
+  try {
+    return tablesOf(scope, object);
+  } finally {
+    handling.delete(object);
+  }
+}
+
+function tablesOf(
+  scope: Scope,
+  object: ts.ObjectLiteralExpression,
+): string | undefined {
   const named = new Set<string>();
   const walk = (child: ts.Node) => {
     if (ts.isExpression(child)) {
@@ -703,7 +731,7 @@ function tableIn(
     if (picked) return picked;
     return (
       scope.bound.get(node.text)?.() ??
-      tableIn(scope, scope.consts.get(node.text), depth + 1)
+      tableIn(scope, constAt(scope, node), depth + 1)
     );
   }
   const member = memberName(node);
