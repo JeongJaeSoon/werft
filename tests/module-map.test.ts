@@ -1258,10 +1258,11 @@ describe("module map", () => {
         "export const ofSession = { table: sql`${sessions}`, id: sql`${sessions.id}` };",
         "export const mixed = { a: sql`${sessions}`, b: sql`${agents}` };",
         "export const plain = { n: 1 };",
+        "export const short = { sessions };",
         "await db.select().from(ofSession.table);",
       ].join("\n"),
       "packages/db/src/sessions/index.ts":
-        'export { mixed, ofSession, plain } from "./handles.ts";',
+        'export { mixed, ofSession, plain, short } from "./handles.ts";',
       "packages/db/src/limits/reader.ts": [
         'import { ofSession, plain } from "../sessions/index.ts";',
         "await db.select({ id: ofSession.id, n: plain.n }).from(other).innerJoin(ofSession.table, on);",
@@ -1281,6 +1282,11 @@ describe("module map", () => {
       "packages/db/src/limits/mixed-use.ts": [
         'import { mixed } from "../sessions/handles.ts";',
         "await db.select().from(mixed.a);",
+      ].join("\n"),
+      // A handle's table named by a shorthand property.
+      "packages/db/src/limits/short-write.ts": [
+        'import { short } from "../sessions/index.ts";',
+        "await db.update(short.sessions).set({});",
       ].join("\n"),
       // A handle under a local name is the same handle.
       "packages/db/src/limits/local-read.ts": [
@@ -1350,6 +1356,7 @@ describe("module map", () => {
         "packages/db/src/limits/local-write.ts -> sessions",
         "packages/db/src/limits/picked-over-const.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
+        "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
       ],
@@ -1365,6 +1372,7 @@ describe("module map", () => {
         "packages/db/src/limits/picked-read.ts -> sessions",
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
+        "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
         "packages/db/src/sessions/handles.ts -> agents",

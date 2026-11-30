@@ -682,6 +682,23 @@ function memberOf(
   });
 }
 
+/** Whether a block can end with no value: no closing return or throw, or a bare return. */
+function fallsThrough(block: ts.Block): boolean {
+  const last = block.statements.at(-1);
+  if (
+    last === undefined ||
+    !(ts.isReturnStatement(last) || ts.isThrowStatement(last))
+  )
+    return true;
+  let bare = false;
+  const walk = (child: ts.Node) => {
+    if (ts.isReturnStatement(child) && !child.expression) bare = true;
+    if (!ts.isFunctionLike(child)) ts.forEachChild(child, walk);
+  };
+  ts.forEachChild(block, walk);
+  return bare;
+}
+
 /** The values a call of each value gives back. */
 function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
   return callees.flatMap((value): Value[] => {
@@ -689,7 +706,10 @@ function calledOf(reading: Reading, callees: Value[], at: ts.Node): Value[] {
     if (ts.isParameter(value)) return [value];
     if (isReturning(value)) {
       // A block may end, or return, with no value.
-      const ends = value.body !== undefined && ts.isBlock(value.body);
+      const ends =
+        value.body !== undefined &&
+        ts.isBlock(value.body) &&
+        fallsThrough(value.body);
       return [
         ...(ends || returned(value).length === 0 ? [null] : []),
         ...returned(value).flatMap((part) => valuesOf(reading, part)),
@@ -961,7 +981,7 @@ function fragmentFileProblems(scope: Scope): string[] {
       node.parent.parent.moduleSpecifier.text.startsWith("drizzle-orm")
     )
       problems.push(
-        `${file}:${lineOf(scope, node)}: drizzle-orm is imported by name here, so its sql tag is read`,
+        `${file}:${lineOf(scope, node)}: import sql from drizzle-orm by its name, so the fragment check reads it`,
       );
     if (
       ts.isCallExpression(node) &&

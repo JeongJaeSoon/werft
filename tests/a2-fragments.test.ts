@@ -284,13 +284,15 @@ describe("A2 fragments", () => {
           "export const ends = (flag: boolean) => [",
           "  condition(sql`EXISTS (SELECT 1 FROM t ${prefix(flag)} FOR SHARE\\n)`),",
           '  condition(sql`${exists(db.select().from(t).for("share"))}`),',
+          '  condition(sql`${exists(db.select().from(t).for("share").limit(1))}`),',
           "];",
         ),
       }),
     ).toEqual([
-      "packages/db/src/surface/ends.ts:6: drizzle-orm is imported by name here, so its sql tag is read",
+      "packages/db/src/surface/ends.ts:6: import sql from drizzle-orm by its name, so the fragment check reads it",
       "packages/db/src/surface/ends.ts:9: the condition fragment locks or writes (FOR SHARE)",
       "packages/db/src/surface/ends.ts:10: a query builder locks (.for)",
+      "packages/db/src/surface/ends.ts:11: a query builder locks (.for)",
     ]);
   });
 

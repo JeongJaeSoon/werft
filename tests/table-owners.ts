@@ -576,6 +576,7 @@ function handleTables(
   };
   for (const property of object.properties)
     if (ts.isPropertyAssignment(property)) walk(property.initializer);
+    else if (ts.isShorthandPropertyAssignment(property)) walk(property.name);
   if (named.size === 0) return undefined;
   return named.size === 1 ? [...named][0] : unknownTable;
 }
