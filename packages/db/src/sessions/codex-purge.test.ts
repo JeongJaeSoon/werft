@@ -1180,6 +1180,7 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
       sessions: 0,
       activationEvents: 0,
       connections: 1,
+      credentials: 1,
       drafts: 1,
       childRows: 0,
       failed: 1,
