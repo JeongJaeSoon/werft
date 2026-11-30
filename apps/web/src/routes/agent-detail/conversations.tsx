@@ -131,7 +131,7 @@ function turnPagesQuery(
 }
 
 /**
- * The agent's conversation turns (v1-b/V3), newest first: when, for whom,
+ * The agent's conversation turns, newest first: when, for whom,
  * how each ended and what it cost. Metadata only; nothing anyone wrote.
  */
 export function ConversationsTab({

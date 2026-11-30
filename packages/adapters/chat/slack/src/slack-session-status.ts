@@ -39,8 +39,8 @@ export type SlackSessionLifecycle =
   | "closed";
 
 /**
- * A push intent (L4) or a pull request stage (L5) of the session. No source
- * fills it yet; those tickets decide what each state contributes.
+ * A push intent or a pull request stage of the session. The database fills
+ * these; slackSessionStatus does not read them yet.
  */
 export type SlackStatusActionStage = {
   kind: "push_intent" | "pull_request";
@@ -130,7 +130,7 @@ export function slackProgressMessage(input: {
   state: string;
   startedAt: number | null;
   linkUrl?: string;
-  /** A task's: the buttons that close it, shown until it closes (v1-b/C1). */
+  /** A task's: the buttons that close it, shown until it closes. */
   closes?: { sessionId: string; sessionLinkId: string };
 }): { text: string; blocks: unknown[] } {
   const stage = slackProgressStage(input.state);
