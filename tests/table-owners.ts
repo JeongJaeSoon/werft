@@ -879,8 +879,9 @@ type Callable =
   | ts.MethodDeclaration;
 
 /** The object literals of this file an expression can be: through consts,
- * either branch of a condition and either side of a default; undefined for
- * a value that is no such literal (undefined itself, say). */
+ * either branch of a condition, either side of a default and the right of
+ * an `&&` (whose left, when falsy, is no object); undefined for a value that
+ * is no such literal (undefined itself, say). */
 function literalsOf(
   scope: Scope,
   node: ts.Expression,
@@ -902,6 +903,11 @@ function literalsOf(
       ...literalsOf(scope, inner.left, depth + 1),
       ...literalsOf(scope, inner.right, depth + 1),
     ];
+  if (
+    ts.isBinaryExpression(inner) &&
+    inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+  )
+    return [undefined, ...literalsOf(scope, inner.right, depth + 1)];
   const value = ts.isIdentifier(inner) ? constAt(scope, inner) : undefined;
   return value ? literalsOf(scope, value, depth + 1) : [undefined];
 }

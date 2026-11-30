@@ -1659,6 +1659,17 @@ describe("module map", () => {
         "const reader = { read: readBase, ...overrides };",
         "await reader.read(ofSession, ofAgent);",
       ].join("\n"),
+      // The same with the choice written as an `&&`.
+      "packages/db/src/limits/select-member-guarded.ts": [
+        'import { ofAgent, ofSession } from "../sessions/index.ts";',
+        "const readBase = (h: typeof ofSession, _: typeof ofAgent) =>",
+        "  db.select({ id: h.id }).from(other);",
+        "const readDetailed = (_: typeof ofSession, h: typeof ofAgent) =>",
+        "  db.select({ v: h.id }).from(other);",
+        "const overrides = { ...(detailed && { read: readDetailed }) };",
+        "const reader = { read: readBase, ...overrides };",
+        "await reader.read(ofSession, ofAgent);",
+      ].join("\n"),
       "packages/db/src/limits/select-member-extras.ts": [
         'import { ofSession } from "../sessions/index.ts";',
         "const readBase = (h: typeof ofSession) =>",
@@ -2015,6 +2026,8 @@ describe("module map", () => {
         "packages/db/src/limits/select-member-chosen.ts -> sessions",
         "packages/db/src/limits/select-member-default.ts -> sessions",
         "packages/db/src/limits/select-member-extras.ts -> sessions",
+        "packages/db/src/limits/select-member-guarded.ts -> agents",
+        "packages/db/src/limits/select-member-guarded.ts -> sessions",
         "packages/db/src/limits/select-member-nested.ts -> agents",
         "packages/db/src/limits/select-member-nested.ts -> sessions",
         "packages/db/src/limits/select-member-partial.ts -> agents",
