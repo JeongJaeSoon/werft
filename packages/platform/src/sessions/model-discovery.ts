@@ -19,6 +19,7 @@ export type ProviderModelList = {
 
 export type ModelDiscoveryReason =
   | "address_not_allowed"
+  | "installation_hosts_pending"
   | "provider_unauthorized"
   | "provider_answered"
   | "provider_unreachable"
@@ -62,6 +63,12 @@ async function get(
     response = await http({ url, method: "GET", headers });
   } catch (error) {
     if (error instanceof OutboundRefusedError) {
+      if (error.reason === "installation_hosts_pending") {
+        throw new ModelDiscoveryError(
+          "installation_hosts_pending",
+          "The installation's own addresses could not be told, and until they can a public endpoint waits too, as it may be one of them; try again",
+        );
+      }
       throw error.reason === "address_not_allowed"
         ? new ModelDiscoveryError(
             "address_not_allowed",

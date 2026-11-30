@@ -1450,6 +1450,14 @@ export function isCutOffTurnReason(reason: string | null | undefined) {
  */
 export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
 
+/**
+ * `details.reason_code` of the egress authorizer's refusal of an attempt's
+ * call once the turn it was handed last was stopped, or a stop of it was
+ * accepted: nothing more goes out for that turn. A person's stop, not a
+ * failure of the worker or the platform.
+ */
+export const EGRESS_TURN_STOPPED_REASON = "turn_stopped";
+
 export const finalizeRequestSchema = workerScopeSchema
   .extend({
     turn_id: turnIdSchema,

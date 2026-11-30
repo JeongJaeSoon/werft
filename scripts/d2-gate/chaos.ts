@@ -94,7 +94,7 @@ const rules: Rule[] = [];
 const gates = new Map<string, () => void>();
 const released = new Map<string, Promise<void>>();
 const log: Entry[] = [];
-// A soak runs for a day, so it keeps only the newest entries; `index` still
+// A long run can cap it to the newest entries; `index` still
 // counts every request, which keeps a `since` cursor valid.
 const LOG_MAX = Number(process.env.CHAOS_LOG_MAX ?? "0");
 let received = 0;

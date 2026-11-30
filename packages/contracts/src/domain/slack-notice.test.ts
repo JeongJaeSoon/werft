@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { slackNoticeTextSchema } from "../access-control/slack-notice-approval.ts";
 import {
   SLACK_NOTICE_LOCALE_VALUES,
   SLACK_NOTICE_VERSIONS,
@@ -90,12 +89,15 @@ describe("SLACK_NOTICE_VERSIONS", () => {
     for (const published of SLACK_NOTICE_VERSIONS) {
       for (const locale of SLACK_NOTICE_LOCALE_VALUES) {
         const text = published.text[locale];
-        expect(
-          slackNoticeTextSchema.safeParse({
-            body: [...text.body],
-            policy_link: text.policyLink,
-          }).success,
-        ).toBe(true);
+        expect(text.body.length).toBeGreaterThan(0);
+        for (const paragraph of text.body) {
+          expect(typeof paragraph).toBe("string");
+          expect(paragraph).not.toBe("");
+        }
+        expect(Object.keys(text.policyLink).sort()).toEqual(["href", "label"]);
+        expect(typeof text.policyLink.label).toBe("string");
+        expect(text.policyLink.label).not.toBe("");
+        expect(new URL(text.policyLink.href).protocol).toBe("https:");
       }
     }
   });

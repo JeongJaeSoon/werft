@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type {
-  ConversationTopicId,
-  ConversationTurnId,
+import {
+  type ConversationTopicId,
+  type ConversationTurnId,
+  TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
 import type { PendingConversationRoute } from "@werft-ai/platform";
 import {
@@ -18,11 +19,13 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
+  conversationTurns,
   memberships,
   sessionShares,
   sessions,
   slackInstallations,
   surfaceBindings,
+  turns,
   users,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -129,17 +132,41 @@ async function bound() {
       teamId: "T0DM3U",
       channelId: "D0DM3U",
       threadTs,
-      messageTs: threadTs,
+      // A reply in the thread: its own ts.
+      messageTs: `${threadTs}1`,
     },
     requesterUserId: person,
     subject: null,
     sources: null,
     dm: { personUserId: person, surfaceBindingId: dmBinding },
   };
+  // The route_to_task turn the hand-off is for, its effect not yet written.
+  await db.insert(conversationTurns).values({
+    id: route.turnId,
+    workspaceId: ws,
+    agentId,
+    conversationId: route.conversationId,
+    origin: "m2",
+    state: "decided",
+    requesterKind: "user",
+    requesterId: person,
+    decision: "route_to_task",
+    routedSessionId: sessionId,
+    slackInstallationId: installationId,
+    endedAt: new Date(),
+  });
   const routes = createPostgresConversationRoutes(db, SECRET);
   expect(await routes.bindStandalone(route)).toBe("bound");
   return { route, routes };
 }
+
+const effectOf = async (turnId: string) =>
+  (
+    await db
+      .select({ effect: conversationTurns.taskEffect })
+      .from(conversationTurns)
+      .where(eq(conversationTurns.id, turnId as ConversationTurnId))
+  )[0]?.effect;
 
 const linksOf = async (sessionId: string) =>
   rowsOf<{ n: number }>(
@@ -147,6 +174,26 @@ const linksOf = async (sessionId: string) =>
       SELECT count(*)::int AS n FROM session_links
       WHERE session_id = ${sessionId}::uuid`),
   )[0]?.n;
+
+// Links open and not revoked.
+const liveLinksOf = async (sessionId: string) =>
+  rowsOf<{ n: number }>(
+    await db.execute(sql`
+      SELECT count(*)::int AS n FROM session_links
+      WHERE session_id = ${sessionId}::uuid AND closed_at IS NULL
+        AND revoked_at IS NULL`),
+  )[0]?.n;
+
+const sessionOf = async (sessionId: string) =>
+  (
+    await db
+      .select({
+        parent: sessions.parentConversationId,
+        closing: sessions.taskClosing,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+  )[0];
 
 /** Holds `statement`'s row lock in a transaction of its own until released. */
 async function holding(statement: string, id: string) {
@@ -164,7 +211,7 @@ const settleWithin = async (
   route: PendingConversationRoute,
 ) => {
   const started = Date.now();
-  await routes.settle(route, "failed", null, null);
+  expect(await routes.settle(route, "failed", null, null)).toBe(true);
   return Date.now() - started;
 };
 
@@ -182,7 +229,12 @@ integration(
     } finally {
       await release();
     }
-    expect(await linksOf(route.sessionId)).toBe(1);
+    expect(await liveLinksOf(route.sessionId)).toBe(1);
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: dm,
+      closing: TASK_CLOSING_DEFAULT,
+    });
+    expect(await effectOf(route.turnId)).toBe("failed");
   },
 );
 
@@ -200,7 +252,12 @@ integration(
     } finally {
       await release();
     }
-    expect(await linksOf(route.sessionId)).toBe(1);
+    expect(await liveLinksOf(route.sessionId)).toBe(1);
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: dm,
+      closing: TASK_CLOSING_DEFAULT,
+    });
+    expect(await effectOf(route.turnId)).toBe("failed");
   },
 );
 
@@ -208,12 +265,90 @@ integration(
   "an unhanded end with nothing held takes the bind back",
   async () => {
     const { route, routes } = await bound();
-    await routes.settle(route, "failed", null, null);
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: dm,
+      closing: TASK_CLOSING_DEFAULT,
+    });
+    // A turn from before the bind (asked on the web first) keeps nothing.
+    await db.insert(turns).values({
+      sessionId: route.sessionId,
+      sequence: 1,
+      message: "asked on the web before the DM",
+      status: "completed",
+      createdAt: new Date(Date.now() - 60_000),
+    });
+    expect(await routes.settle(route, "failed", null, null)).toBe(true);
+    expect(await effectOf(route.turnId)).toBe("failed");
     expect(await linksOf(route.sessionId)).toBe(0);
-    const [session] = await db
-      .select({ parent: sessions.parentConversationId })
-      .from(sessions)
+    // The closing rules the bind wrote go with the parent.
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: null,
+      closing: null,
+    });
+  },
+);
+
+integration(
+  "an unhanded end keeps a bind the session ran a turn by",
+  async () => {
+    // Waiting or run: a turn made since the bind keeps it.
+    for (const status of ["queued", "completed"] as const) {
+      const { route, routes } = await bound();
+      await db.insert(turns).values({
+        sessionId: route.sessionId,
+        sequence: 1,
+        message: "a reply in the DM thread",
+        status,
+      });
+      expect(await routes.settle(route, "failed", null, null)).toBe(true);
+      expect(await effectOf(route.turnId)).toBe("failed");
+      expect(await liveLinksOf(route.sessionId)).toBe(1);
+      expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
+      // Still the task's thread, read with other timestamps in the same DM.
+      const later = {
+        ...route,
+        turnId: randomUUID() as ConversationTurnId,
+        thread: {
+          ...route.thread,
+          threadTs: "700.000001",
+          messageTs: "700.000002",
+        },
+      };
+      expect(await routes.openTask(later)).toEqual({
+        kind: "linked",
+        channelId: "D0DM3U",
+        threadTs: route.thread.threadTs,
+        openedByTs: route.thread.messageTs,
+      });
+    }
+  },
+);
+
+integration(
+  "an unhanded end leaves a parent that is another conversation, and its closing rules",
+  async () => {
+    const { route, routes } = await bound();
+    const other = (
+      await createPostgresConversationStore(db).findOrCreateConversation({
+        kind: "channel",
+        workspaceId: ws,
+        agentId,
+        teamId: "T0DM3U",
+        channelId: "C0DM3U",
+      })
+    ).id;
+    await db
+      .update(sessions)
+      .set({ parentConversationId: other })
       .where(eq(sessions.id, route.sessionId));
-    expect(session?.parent).toBe(null);
+    const closing = (await sessionOf(route.sessionId))?.closing ?? null;
+    expect(closing).not.toBeNull();
+    expect(await routes.settle(route, "failed", null, null)).toBe(true);
+    expect(await effectOf(route.turnId)).toBe("failed");
+    expect(await linksOf(route.sessionId)).toBe(0);
+    expect(await sessionOf(route.sessionId)).toEqual({
+      parent: other,
+      closing,
+    });
   },
 );

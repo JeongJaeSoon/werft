@@ -1,6 +1,6 @@
 name: D2 gate
 
-# The D2 gate (A–E, R1–R2, H1–H5) needs the whole compose stack on
+# The D2 gate (A–E, R1–R2, S1–S4, H1–H5) needs the whole compose stack on
 # images built from the checkout, so CI's integration domains
 # (.github/integration-domains.yml) declare its tests skipped and
 # only scripts/d2-gate/run.sh runs them. Run by hand alone, the harness went
@@ -19,8 +19,7 @@ name: D2 gate
 #
 # Deliberately NOT a required status check: it does not run on most pull
 # requests, so a required context would leave them waiting forever. A failure
-# on main lands in an issue instead. scripts/soak/rc.sh runs the same gate
-# before a release candidate's campaigns.
+# on main lands in an issue instead.
 on:
   schedule:
     - cron: '11 7 * * *'
@@ -41,8 +40,8 @@ on:
       - tests/e2e/compose.ci-mirror.yml
       - scripts/d2-gate/**
       - tests/d2-gate/**
-      # What gate D, R1–R2 and H1–H5 settle: who ends a worker, and what its
-      # turn becomes. A change here that moved gate D's outcome was first seen
+      # What gate D, R1–R2, S4 and H1–H5 settle: who ends a worker, and what
+      # its turn becomes. A change here that moved gate D's outcome was first seen
       # only after it merged.
       # The scheduler, the reconciler's sweep and the loops both run in:
       - apps/control-host/src/main.ts
@@ -57,6 +56,8 @@ on:
       - packages/db/src/sessions/**
       - packages/platform/src/workers/**
       - apps/control-host/src/api/routes/workers/**
+      # The operator's grant command S4 revokes with:
+      - apps/control-host/src/api/grants.ts
       - packages/platform/src/ports/worker-unit-of-work.ts
       - packages/db/src/sessions/worker-unit-of-work.ts
       - packages/db/src/sessions/postgres-unit-of-work.ts
@@ -76,7 +77,7 @@ concurrency:
 jobs:
   d2-gate:
     runs-on: ubuntu-24.04
-    # Image builds as in ci.yml's e2e, then the three suites one after
+    # Image builds as in ci.yml's e2e, then the four suites one after
     # another on one stack: about 10 minutes ('s first runs).
     timeout-minutes: 60
     steps:

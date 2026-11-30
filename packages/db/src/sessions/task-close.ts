@@ -75,7 +75,7 @@ async function pullRequestReason(
 /**
  * Whether pull request `o` of session `s` settled as its task's: any of a
  * task opened as one (it has an interpretation); of a standalone session
- * handed to from a DM (v1-b/DM3), one merged or closed on GitHub at or
+ * handed to from a DM, one merged or closed on GitHub at or
  * after its first primary link, the hand-off; with no link, any. An open
  * one still holds a cancel back, whenever it was opened.
  */
@@ -124,7 +124,7 @@ const TIME_RULE_STATES = sql`s.admission_state IN
   ('active', 'paused', 'stopped', 'recovery_required')`;
 
 /**
- * A task's time rules (v1-b/C2), on the database clock, over sessions `s`
+ * A task's time rules, on the database clock, over sessions `s`
  * joined to their turns as `a` (`TURN_CLOCK`): no activity for the idle
  * days of its closing rules, or for the quiet days once its turns or their
  * working hours reached its limits; only the idle days for one waiting on a

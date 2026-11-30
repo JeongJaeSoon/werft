@@ -8,7 +8,7 @@ import {
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
 } from "../domain/conversation.ts";
-import { costUsdSchema } from "../domain/digest.ts";
+import { costUsdSchema } from "../domain/cost.ts";
 import {
   pageSchema,
   paginationQuerySchema,
@@ -18,7 +18,7 @@ import {
 import { timestampSchema } from "../shared/index.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
 
-// An agent's conversation turns as its admins read them (v1-b/V2): when,
+// An agent's conversation turns as its admins read them: when,
 // for whom, how each ended and what it cost, never what anyone wrote.
 
 const slackIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -50,7 +50,7 @@ const knownConversationTurnRequesterSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("slack_user") }).strict(),
   z.object({ kind: z.literal("slack_bot") }).strict(),
   z.object({ kind: z.literal("operator") }).strict(),
-  // The agent's own turn of an unasked message it stepped in for (v1-b/U1).
+  // The agent's own turn of an unasked message it stepped in for.
   z
     .object({ kind: z.literal("agent") })
     .strict(),
@@ -112,7 +112,7 @@ export const conversationTurnItemSchema = z
       .strict()
       .nullable(),
     /**
-     * The task a turn that handed its message on went to (v1-b/E4); for any
+     * The task a turn that handed its message on went to; for any
      * other turn, the task session open in the turn's thread now.
      */
     thread_task_session_id: sessionIdSchema.nullable(),

@@ -20,6 +20,7 @@ import {
   releaseKeptTurnRequest,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -146,20 +147,18 @@ export function createPostgresConversationTasks(
 
     requestText: (turnId) => keptTurnRequest(db, secretKey, turnId),
 
-    async madeSession(task) {
+    async madeSession(task: PendingConversationTask) {
       // Turn 1 took the mention as its input, and the request names it.
-      const [made] = rowsOf<{ id: string }>(
-        await db.execute(sql`
-          SELECT s.id FROM sessions s
-          JOIN conversation_inputs i ON i.id::text = s.task_request->>'inputId'
-          WHERE s.parent_conversation_id = ${task.conversationId}::uuid
-            AND i.agent_id = ${task.agentId}::uuid
+      return sessionOfRequestInput(db, task.conversationId, {
+        join: (requestInputId) =>
+          joinOn(
+            sql`JOIN conversation_inputs i ON i.id::text = ${requestInputId}`,
+          ),
+        matches: condition(sql`i.agent_id = ${task.agentId}::uuid
             AND i.slack_team_id = ${task.thread.teamId}
             AND i.slack_channel_id = ${task.thread.channelId}
-            AND i.slack_ts = ${task.thread.messageTs}
-          LIMIT 1`),
-      );
-      return made?.id ?? null;
+            AND i.slack_ts = ${task.thread.messageTs}`),
+      });
     },
 
     async settle(task, effect: ConversationTaskEffect, line) {

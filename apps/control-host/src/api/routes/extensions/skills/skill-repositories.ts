@@ -55,7 +55,7 @@ export function listingBeyondRequest<
   return {
     store: {
       ...store,
-      begin: ((workspaceId, id, trigger, leaseMs) =>
+      begin: ((workspaceId, id, trigger, leaseMs, ifMatch) =>
         (trigger.kind === "ref" || trigger.kind === "enable"
           ? beyondRequest(store.begin)
           : store.begin)(
@@ -63,6 +63,7 @@ export function listingBeyondRequest<
           id,
           trigger,
           leaseMs,
+          ifMatch,
         )) as SkillRepositoryStore["begin"],
       find: beyondRequest(store.find),
       record: beyondRequest(store.record),
@@ -134,7 +135,11 @@ export function registerSkillRepositoryRoutes(
   apiRoute(router, "checkSkillRepository", async (context) => {
     const params = requireParams(context, skillRepositoryParamsSchema);
     const checked = await mapped(() =>
-      service.checkNow(context.get("caller"), params.id),
+      service.checkNow(
+        context.get("caller"),
+        params.id,
+        context.req.header("If-Match"),
+      ),
     );
     return jsonWithSchema(context, checkSkillRepositoryResponseSchema, checked);
   });
@@ -146,7 +151,12 @@ export function registerSkillRepositoryRoutes(
       putSkillRepositoryRefRequestSchema,
     );
     const changed = await mapped(() =>
-      service.setRef(context.get("caller"), params.id, body.ref),
+      service.setRef(
+        context.get("caller"),
+        params.id,
+        body.ref,
+        context.req.header("If-Match"),
+      ),
     );
     return jsonWithSchema(
       context,
@@ -167,6 +177,7 @@ export function registerSkillRepositoryRoutes(
         params.id,
         params.skill_id,
         body.enabled,
+        context.req.header("If-Match"),
       ),
     );
     return jsonWithSchema(
@@ -188,6 +199,7 @@ export function registerSkillRepositoryRoutes(
         params.id,
         params.skill_id,
         body.version_id,
+        context.req.header("If-Match"),
       ),
     );
     return jsonWithSchema(

@@ -33,7 +33,39 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export {
+  type Columns,
+  type Condition,
+  columns,
+  condition,
+  type Expression,
+  expression,
+  type Join,
+  joinOn,
+  type Order,
+  orderBy,
+  type SessionAlias,
+  type SourcesColumn,
+  sessionAlias,
+  sourcesColumn,
+} from "./session-fragments.ts";
 export { sessionMadeUnderKey, turnOfOrigin } from "./session-lookups.ts";
+export {
+  adoptParent,
+  holdSessionNowait,
+  lockSessionWhere,
+  openSessionOfConversation,
+  parentIs,
+  parentOfSession,
+  releaseParent,
+  sessionMatches,
+  sessionOfRequestInput,
+  setTaskClosingIfNone,
+  standaloneSession,
+  syncTaskClosing,
+  turnInputHanded,
+  turnSince,
+} from "./session-parent-commands.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
 export {
   lastTurnOf,
@@ -43,3 +75,11 @@ export {
 export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
+export {
+  inputTurnOfSession,
+  latestTurnSources,
+  lockSessionForSourceInput,
+  renameTurnSources,
+  shareSessionForSources,
+  turnsHoldPlace,
+} from "./turn-source-commands.ts";

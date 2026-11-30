@@ -12,7 +12,7 @@ const unmovedSummary = (link: SQL) =>
 /**
  * The report mode a link's thread hears of its work by: the link's own, else
  * its channel's, else the default of its agent's conversation rollout
- * (`defaultReportMode`). A DM has no report mode to choose (v1-b/DM2): its
+ * (`defaultReportMode`). A DM has no report mode to choose: its
  * binding's value is never read. Read on every pass while the link is open:
  * a channel picking a mode, or an agent's rollout moving, changes the open
  * threads that pick none. A closing link keeps the mode it closed under

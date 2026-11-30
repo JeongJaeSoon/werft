@@ -49,7 +49,7 @@ export async function openTaskLimit(
 }
 
 /**
- * Writes a task session's request (G6): the requester's text, attached by
+ * Writes a task session's request: the requester's text, attached by
  * the server, and the input turn 1 took its message as. In the acceptance's
  * transaction, after that input is taken.
  */

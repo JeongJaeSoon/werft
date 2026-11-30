@@ -32,7 +32,7 @@
 # (the restored project's three loopback ports, default 24320), RR_KEEP=1
 # leaves both projects' images and the backup behind. RR_IMAGES_FROM=<p>
 # builds nothing and runs the images project <p> already has (a stack from
-# scripts/soak/stack.sh or scripts/d2-gate/run.sh), retagged for both projects:
+# scripts/d2-gate/run.sh), retagged for both projects:
 # a release candidate is tested on its own images, not on this checkout's.
 #
 # Needs what tests/e2e/run.sh and scripts/restore.sh need: Docker Engine 28+,

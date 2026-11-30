@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import {
+  scopesForRole,
+  skillRepositoryGenerationSchema,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   callerFor,
   EXTENSION_MANAGER_ROLES,
@@ -479,6 +483,129 @@ describe("the ref", () => {
     expect(await store.setRef({ ...at(3), ref: "v3" })).toEqual({
       outcome: "not_found",
     });
+  });
+});
+
+describe("a write sent with the generation it was read at", () => {
+  const generation = (n: number) => skillRepositoryGenerationSchema.parse(n);
+  const manual = { kind: "manual", userId: null } as const;
+
+  /** Read at generation 1, then removed (2) and registered again (3). */
+  async function crossed() {
+    const setup = await registered();
+    await store.remove(setup.managed());
+    const restored = await setup.register();
+    if (restored.outcome !== "restored") throw new Error(restored.outcome);
+    const [skill] = await store.skills(setup.workspaceId, setup.id);
+    if (!skill) throw new Error("no skill listed");
+    return { ...setup, skillId: skill.id };
+  }
+
+  test("one read before a removal and a restore writes nothing, even where nothing would change", async () => {
+    const { workspaceId, id, managed, skillId } = await crossed();
+    const before = await receiptsOf(workspaceId);
+    const stale = { ...managed(), ifMatch: generation(1) };
+    const told = { outcome: "mismatch", current: 3 } as const;
+    expect(await store.setSwitch({ ...stale, skillId, enabled: true })).toEqual(
+      told,
+    );
+    expect(
+      await store.setSwitch({ ...stale, skillId, enabled: false }),
+    ).toEqual(told);
+    expect(await store.setRef({ ...stale, ref: "v2", generation: 1 })).toEqual(
+      told,
+    );
+    expect(
+      await store.setRef({ ...stale, ref: "main", generation: 1 }),
+    ).toEqual(told);
+    expect(
+      await store.acknowledge({ ...stale, skillId, versionId: randomUUID() }),
+    ).toEqual(told);
+    expect(
+      await store.begin(workspaceId, id, manual, 60_000, generation(1)),
+    ).toEqual(told);
+
+    expect(await store.find(workspaceId, id)).toMatchObject({
+      ref: "main",
+      generation: 3,
+    });
+    expect(
+      (await store.skills(workspaceId, id)).map((skill) => skill.enabled),
+    ).toEqual([false]);
+    expect(await receiptsOf(workspaceId)).toEqual(before);
+    // The refused check took no lease.
+    expect((await store.begin(workspaceId, id, manual, 60_000)).outcome).toBe(
+      "started",
+    );
+  });
+
+  test("one read at the generation now goes through", async () => {
+    const { workspaceId, id, managed, skillId } = await crossed();
+    expect(
+      await store.setSwitch({
+        ...managed(),
+        ifMatch: generation(3),
+        skillId,
+        enabled: true,
+      }),
+    ).toMatchObject({ outcome: "updated" });
+    expect(
+      await store.setRef({
+        ...managed(),
+        ifMatch: generation(3),
+        ref: "v2",
+        generation: 3,
+      }),
+    ).toMatchObject({ outcome: "updated", repository: { generation: 4 } });
+    // Past the generation, on to what the call itself is about.
+    expect(
+      await store.acknowledge({
+        ...managed(),
+        ifMatch: generation(4),
+        skillId,
+        versionId: randomUUID(),
+      }),
+    ).toEqual({ outcome: "no_notice" });
+    expect(
+      (await store.begin(workspaceId, id, manual, 60_000, generation(4)))
+        .outcome,
+    ).toBe("started");
+  });
+
+  test("one sent without a generation is not checked against one", async () => {
+    const { workspaceId, id, managed, skillId } = await crossed();
+    expect(
+      await store.setSwitch({ ...managed(), skillId, enabled: true }),
+    ).toMatchObject({ outcome: "updated" });
+    expect(
+      (await store.skills(workspaceId, id)).map((skill) => skill.enabled),
+    ).toEqual([true]);
+    expect(
+      await store.setRef({ ...managed(), ref: "v2", generation: 3 }),
+    ).toMatchObject({ outcome: "updated" });
+    expect((await store.begin(workspaceId, id, manual, 60_000)).outcome).toBe(
+      "started",
+    );
+  });
+
+  test("a removed repository answers as removed, whatever the generation", async () => {
+    const { workspaceId, id, managed } = await registered();
+    const [skill] = await store.skills(workspaceId, id);
+    await store.remove(managed());
+    const stale = { ...managed(), ifMatch: generation(1) };
+    const skillId = skill?.id ?? "";
+    expect(await store.setSwitch({ ...stale, skillId, enabled: true })).toEqual(
+      { outcome: "removed" },
+    );
+    expect(
+      await store.acknowledge({ ...stale, skillId, versionId: randomUUID() }),
+    ).toEqual({ outcome: "removed" });
+    expect(await store.setRef({ ...stale, ref: "v2", generation: 1 })).toEqual({
+      outcome: "not_found",
+    });
+    expect(
+      await store.begin(workspaceId, id, manual, 60_000, generation(1)),
+    ).toEqual({ outcome: "not_found" });
   });
 });
 

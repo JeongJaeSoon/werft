@@ -359,6 +359,8 @@ const NOT_SETTINGS: Record<string, string> = {
   // whenever any proxy is set (s3.ts).
   ALL_PROXY: "a standard proxy variable, not one of ours",
   DOCKER_BACKEND_TEST_HELPER_IMAGE: "tests only",
+  MOCK_GITHUB_API_URL:
+    "the fake GitHub test stack's override, documented beside MOCK_SLACK_API_URL in the verify skill",
   WORKER_WORKSPACE_MOUNT_DIR:
     "derived by the execution backend, not an operator setting",
   WORKER_WORKSPACE_QUOTA_BYTES:

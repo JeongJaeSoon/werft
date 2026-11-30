@@ -42,6 +42,7 @@ import { createPostgresTaskCloses } from "../sessions/task-close.ts";
 import { openTaskLimit } from "../sessions/task-open.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
+import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
@@ -198,6 +199,8 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
   ): PendingConversationRoute => {
     thread += 1;
     const threadTs = `500.${String(thread).padStart(6, "0")}`;
+    // A reply in the thread: its own ts, so nothing keys on one for the other.
+    const messageTs = `501.${String(thread).padStart(6, "0")}`;
     return {
       turnId: randomUUID() as ConversationTurnId,
       workspaceId: ws,
@@ -211,7 +214,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         teamId: TEAM,
         channelId: options.dm === false ? "C0DM3" : "D0DM3",
         threadTs,
-        messageTs: threadTs,
+        messageTs,
       },
       requesterUserId: options.requester ?? person,
       subject: null,
@@ -237,6 +240,15 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         SELECT channel_id, thread_id, opened_by_ts FROM session_links
         WHERE session_id = ${id}::uuid AND closed_at IS NULL`),
     );
+
+  // Links open and not revoked.
+  const liveLinks = async (id: string) =>
+    rowsOf<{ n: number }>(
+      await db.execute(sql`
+        SELECT count(*)::int AS n FROM session_links
+        WHERE session_id = ${id}::uuid AND closed_at IS NULL
+          AND revoked_at IS NULL`),
+    )[0]?.n;
 
   test("G1: the person's DM lists their standalone sessions; another person's, a channel's, a key's, a preview's and another agent's are not", async () => {
     const mine = await session();
@@ -379,7 +391,35 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
       status: "queued",
     });
     await routes().settle(u, "failed", null, null);
-    expect(await openLinks(used)).toHaveLength(1);
+    expect(await liveLinks(used)).toBe(1);
+    expect(await parentOf(used)).toBe(dm);
+    // Read with other timestamps in the same DM: the bind's own thread.
+    expect(await routes().openTask(route(used))).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: u.thread.threadTs,
+      openedByTs: u.thread.messageTs,
+    });
+
+    // A turn that already ran by it keeps it too, whatever its status.
+    const ran = await session();
+    const n = route(ran);
+    expect(await routes().bindStandalone(n)).toBe("bound");
+    await db.insert(turns).values({
+      sessionId: ran,
+      sequence: 1,
+      message: "a reply in the DM thread",
+      status: "completed",
+    });
+    await routes().settle(n, "failed", null, null);
+    expect(await liveLinks(ran)).toBe(1);
+    expect(await routes().openTask(route(ran))).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: n.thread.threadTs,
+      openedByTs: n.thread.messageTs,
+    });
+    expect(await parentOf(ran)).toBe(dm);
 
     const handed = await session();
     const h = route(handed);
@@ -402,6 +442,115 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     await routes().settle({ ...c, dm: null }, "failed", null, null);
     expect(await openLinks(channelLinked)).toHaveLength(1);
     expect(await parentOf(handed)).toBe(dm);
+  });
+
+  test("an unhanded end keeps the parent while the session has any other link, a closed one too", async () => {
+    const mine = await session();
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    // An older thread of the session, closed since: no bind adds one, so
+    // it is written here.
+    await db.insert(sessionLinks).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      ownerId: ws,
+      sessionId: mine,
+      installationId,
+      surfaceBindingId: dmBinding,
+      surfaceRef: `D0DM3:${mine}`,
+      channelId: "D0DM3",
+      threadId: "9.0",
+      openedByTs: "9.0",
+      agentId,
+      releaseId: release,
+      closedAt: new Date(),
+      closedReason: "completed",
+    });
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await parentOf(mine)).toBe(dm);
+    expect(await closingOf(mine)).toEqual(TASK_CLOSING_DEFAULT);
+  });
+
+  test("a bind takes the thread's reservation lock under the key a mention's reservation takes", async () => {
+    const keys: unknown[][] = [];
+    const recording = drizzle(client, {
+      schema,
+      logger: {
+        logQuery(query: string, params: unknown[]) {
+          if (query.includes("pg_advisory_xact_lock")) keys.push(params);
+        },
+      },
+    }) as unknown as Database;
+    const mine = await session();
+    const r = route(mine);
+    // Either side may name the installation in capitals; the key does not.
+    const upper = {
+      ...r,
+      thread: { ...r.thread, installationId: installationId.toUpperCase() },
+    };
+    expect(
+      await createPostgresConversationRoutes(recording, SECRET).bindStandalone(
+        upper,
+      ),
+    ).toBe("bound");
+    const bound = keys.splice(0);
+    await createPostgresSessionLinkStore(recording).reserve({
+      workspaceId: ws,
+      installationId: installationId.toUpperCase(),
+      surfaceBindingId: dmBinding,
+      surfaceRef: `${r.thread.channelId}:${r.thread.threadTs}`,
+      channelId: r.thread.channelId,
+      threadId: r.thread.threadTs,
+      openedByTs: r.thread.messageTs,
+      agentId,
+      releaseId: release,
+      createdBy: person,
+    });
+    const key = `session_links:${installationId.toLowerCase()}:${r.thread.channelId}:${r.thread.threadTs}`;
+    expect(bound[0]).toEqual([key]);
+    expect(keys).toEqual([[key]]);
+  });
+
+  test("a session has one open link, revoked or not, so its task's thread is that link's", async () => {
+    const mine = await session();
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    const second =
+      (revokedAt: Date | null, role: "primary" | "mirror" = "primary") =>
+      async () =>
+        await db.insert(sessionLinks).values({
+          id: randomUUID(),
+          workspaceId: ws,
+          ownerId: ws,
+          sessionId: mine,
+          installationId,
+          surfaceBindingId: dmBinding,
+          surfaceRef: `D0DM3:${randomUUID()}`,
+          channelId: "D0DM3",
+          threadId: "9.1",
+          openedByTs: "9.1",
+          agentId,
+          releaseId: release,
+          revokedAt,
+          role,
+        });
+    // Refused by the one-open-link index, not by any other check, whatever
+    // the link's role.
+    const unique = {
+      cause: { code: "23505", constraint: "session_links_open_session_uniq" },
+    };
+    await expect(second(null)()).rejects.toMatchObject(unique);
+    await expect(second(new Date())()).rejects.toMatchObject(unique);
+    await expect(second(null, "mirror")()).rejects.toMatchObject(unique);
+    await expect(second(new Date(), "mirror")()).rejects.toMatchObject(unique);
+    // Read with other timestamps in the same DM: the link's own thread.
+    expect(await routes().openTask(route(mine))).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: r.thread.threadTs,
+      openedByTs: r.thread.messageTs,
+    });
   });
 
   test("a parent is adopted once: the same one is kept, another is never overwritten", async () => {
@@ -471,6 +620,102 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
       VALUES (${ws}::uuid, ${agentId}::uuid, ${TEAM}, ${r.thread.channelId},
         ${r.thread.messageTs}, 'mention', ${r.turnId}::uuid)`);
   }
+
+  /** A Slack row queued for the session's open link, as its work's report is. */
+  async function queuedForLink(sessionId: string) {
+    const app = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+        client_id, redirect_url)
+      VALUES (${app}::uuid, ${ws}::uuid, 'agent', ${agentId}::uuid, 'created',
+        ${`A${app.slice(0, 8).toUpperCase()}`}, ${`1.${app.slice(0, 8)}`},
+        'https://example.invalid/slack/callback')`);
+    const queued = await db.execute(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, thread_ts, session_id,
+        session_link_id, body, dedupe_key)
+      SELECT gen_random_uuid(), ${ws}::uuid, ${agentId}::uuid, ${app}::uuid,
+        l.installation_id, 'reply', l.channel_id, l.thread_id,
+        l.session_id, l.id, '{"text":"done"}'::jsonb, 'reply:' || l.id || ':1'
+      FROM session_links l
+      WHERE l.session_id = ${sessionId}::uuid AND l.closed_at IS NULL
+      RETURNING id`);
+    expect(rowsOf(queued)).toHaveLength(1);
+  }
+
+  test("an unhanded end keeps a bind a Slack row was queued for", async () => {
+    const mine = await session();
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    await queuedForLink(mine);
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(mine)).toHaveLength(1);
+    expect(await parentOf(mine)).toBe(dm);
+    expect(await closingOf(mine)).toEqual(TASK_CLOSING_DEFAULT);
+  });
+
+  test("an unhanded end takes the bind back past turns the session ran before it", async () => {
+    const mine = await session();
+    await db.insert(turns).values({
+      sessionId: mine,
+      sequence: 1,
+      message: "asked on the web before the DM",
+      status: "completed",
+      createdAt: new Date(Date.now() - 60_000),
+    });
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await parentOf(mine)).toBe(null);
+    expect(await closingOf(mine)).toBe(null);
+  });
+
+  test("a task opened as one keeps its closing rules when a hand-off bind is taken back", async () => {
+    const own: TaskClosing = {
+      eventRules: false,
+      idleDays: 9,
+      quietAfterLimitDays: 9,
+    };
+    const opened = await session();
+    await db
+      .update(sessions)
+      .set({
+        taskClosing: own,
+        taskInterpretation: {
+          goal: "g",
+          doneWhen: "d",
+          limits: { ...TASK_LIMITS_DEFAULT },
+        },
+      })
+      .where(eq(sessions.id, opened));
+    const r = route(opened);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    await routes().settle(r, "failed", null, null);
+    expect(await openLinks(opened)).toEqual([]);
+    expect(await parentOf(opened)).toBe(null);
+    expect(await closingOf(opened)).toEqual(own);
+  });
+
+  test("a bind that would adopt a conversation other than its turn's is refused, and nothing of it stays", async () => {
+    const mine = await session();
+    // The turn names the other person's DM; the bind adopts this person's.
+    const r = { ...route(mine), conversationId: otherDm };
+    expect(await routes().bindStandalone(r)).toBe("other_parent");
+    expect(await parentOf(mine)).toBe(null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await closingOf(mine)).toBe(null);
+  });
+
+  test("a bind for a turn that has already ended binds nothing", async () => {
+    const mine = await session();
+    const r = route(mine);
+    await routedTurn(r, "voided");
+    expect(await routes().bindStandalone(r)).toBe("gone");
+    expect(await parentOf(mine)).toBe(null);
+    expect(await openLinks(mine)).toEqual([]);
+    expect(await closingOf(mine)).toBe(null);
+  });
 
   test("a bind gives the session the closing rules of the DM's tasks, and keeps rules already there", async () => {
     const mine = await session();

@@ -35,6 +35,8 @@ export type CallSpec = {
 
 export type GateStep = {
   delayMs?: number;
+  /** Streams the call's head at once and the rest this much later (FakeReply.holdMs). */
+  holdMs?: number;
   input: Record<string, unknown>;
   tool: string;
 };
@@ -72,6 +74,8 @@ export type GateRequest = {
   system: unknown;
   /** Names of the tools the request offered. */
   tools: string[];
+  /** When the client left before the answer ended: the engine was stopped, or the proxy cut the call. */
+  cutAt?: string;
   /**
    * Names a tool search loaded: the `tool_reference` blocks the conversation's
    * tool results carry. A deferred tool is in front of the model only so.
@@ -288,6 +292,14 @@ export function replyFor(
     }),
     found: toolReferencesIn(messages),
   });
+  const entry = recorded[recorded.length - 1];
+  request.signal.addEventListener(
+    "abort",
+    () => {
+      if (entry) entry.cutAt = new Date().toISOString();
+    },
+    { once: true },
+  );
   if (call !== null) {
     const next = call.spec.steps?.[call.step];
     const reply =
@@ -315,8 +327,11 @@ export function replyFor(
           next.input,
           unusedId(`toolu_gate_${spec.id}_${step}`, toolUseIdsIn(messages)),
         );
-  const reply =
-    spec.usage === undefined ? scripted : { ...scripted, usage: spec.usage };
+  const reply = {
+    ...scripted,
+    ...(spec.usage === undefined ? {} : { usage: spec.usage }),
+    ...(next?.holdMs === undefined ? {} : { holdMs: next.holdMs }),
+  };
   const delayMs = next === undefined ? spec.finalDelayMs : next.delayMs;
   return delayMs === undefined ? reply : Bun.sleep(delayMs).then(() => reply);
 }

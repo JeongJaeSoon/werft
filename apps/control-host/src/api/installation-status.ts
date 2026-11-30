@@ -31,7 +31,11 @@ export function noDiskQuotaWarning(profile: InstallationProfile): string {
  */
 export function createInstallationStatusReader(deps: {
   authorization: AuthorizationPolicy;
-  status: InstallationStatus;
+  status: Omit<InstallationStatus, "installation_hosts">;
+  /** Whether the installation's own addresses can be told, read each time. */
+  installationHosts?: () => NonNullable<
+    InstallationStatus["installation_hosts"]
+  >;
 }) {
   return {
     async read(caller: Caller): Promise<InstallationStatus> {
@@ -47,7 +51,9 @@ export function createInstallationStatusReader(deps: {
           { reason_code: "role" },
         );
       }
-      return deps.status;
+      return deps.installationHosts === undefined
+        ? deps.status
+        : { ...deps.status, installation_hosts: deps.installationHosts() };
     },
   };
 }

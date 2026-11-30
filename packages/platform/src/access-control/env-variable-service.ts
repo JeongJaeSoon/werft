@@ -75,6 +75,11 @@ export function ifMatchOf(ifMatch: string | undefined): number {
   return versionOf(ifMatch);
 }
 
+/** The version a write was read at, where one that names none is not checked. */
+export function sentIfMatchOf(ifMatch: string | undefined): number | undefined {
+  return ifMatch === undefined ? undefined : versionOf(ifMatch);
+}
+
 const mismatch = (current: number | null) =>
   new SessionServiceError(
     "VERSION_MISMATCH",

@@ -17,11 +17,8 @@ const AGENT = "019a0000-0000-7000-8000-0000000000b1";
 const PATH = `/v1/agents/${AGENT}/slack/notice`;
 
 const VIEW: GetSlackNoticeResponse = getSlackNoticeResponseSchema.parse({
-  notice: null,
-  state: "no_notice",
   rollout: "off",
   can_approve: true,
-  approvals: [],
 });
 
 type Notices = Pick<SlackNoticeService, "read" | "setRollout">;

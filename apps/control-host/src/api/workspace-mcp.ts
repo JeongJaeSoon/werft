@@ -55,7 +55,8 @@ export function connectionEndpointProblem(
  * A model connection's model list: the private allowlist's hosts may be plain
  * http and private, under the address rules every request keeps. With
  * `own`, such a host may be none of the installation's own, as for a
- * workspace server below: a connection from before its network was written
+ * workspace server below, and any other host is held as a connection
+ * registered as public is: a connection from before its network was written
  * down is asked under this policy, with its stored key.
  */
 export function connectionModelsOutbound(
@@ -63,12 +64,37 @@ export function connectionModelsOutbound(
   request: PinnedRequest = createProviderRequest(),
   own?: () => Promise<ReadonlySet<string> | null>,
 ): OutboundHttp {
-  return outboundUnder(
+  const listed = outboundUnder(
     {
       plainHttp: "refuse",
       privateHosts: hosts?.private ?? [],
       ...(own === undefined ? {} : { privateHostsOwn: own }),
     },
+    request,
+  );
+  if (own === undefined) return listed;
+  const outside = publicConnectionOutbound(own, request);
+  return (outbound) => {
+    const url = URL.parse(outbound.url);
+    return url !== null && hosts?.private.includes(hostPortOf(url))
+      ? listed(outbound)
+      : outside(outbound);
+  };
+}
+
+/**
+ * Requests control-host itself sends a model connection registered as
+ * public (its model list): https, public addresses, and none of the
+ * installation's `own` hosts, judged on every request; while those cannot be
+ * told nothing is sent (`installation_hosts_pending`), as a public answer may
+ * be one of them.
+ */
+export function publicConnectionOutbound(
+  own: () => Promise<ReadonlySet<string> | null>,
+  request: PinnedRequest = createProviderRequest(),
+): OutboundHttp {
+  return outboundUnder(
+    { plainHttp: "refuse", privateHosts: [], registeredPublic: { own } },
     request,
   );
 }

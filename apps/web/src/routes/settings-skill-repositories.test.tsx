@@ -1,5 +1,13 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
-import { environmentManager } from "@tanstack/react-query";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  test,
+  vi,
+} from "bun:test";
+import { environmentManager, onlineManager } from "@tanstack/react-query";
 import type {
   Skill,
   SkillRepositoryDetail,
@@ -7,6 +15,7 @@ import type {
   SkillRepositorySkillView,
   SkillRepositoryView,
 } from "@werft-ai/contracts";
+import { skillRepositoryGenerationSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AUTHOR_CONNECTION,
@@ -43,6 +52,7 @@ const PAGE = `/settings/workspace/skills/repositories/${REPOSITORY_ID}`;
 const VERSION_ID = "9a8b7c6d-0000-4000-8000-000000000001";
 const AT = "2026-11-28T09:00:00.000Z";
 const sha = (char: string) => char.repeat(40);
+const GENERATION = skillRepositoryGenerationSchema.parse(3);
 const skillId = (n: number) => `7c8d9e0f-0000-4000-8000-00000000000${n}`;
 
 function repository(
@@ -53,6 +63,7 @@ function repository(
     repository_id: 778899,
     repository: "anthropics/skills",
     ref: "main",
+    generation: GENERATION,
     access: "public",
     connection_id: AUTHOR_CONNECTION,
     installation_id: 42,
@@ -207,6 +218,11 @@ const writes = (calls: readonly Recorded[]) =>
   calls
     .filter((call) => call.method !== "GET")
     .map((call) => [call.method, call.path, call.body] as const);
+/** The `If-Match` each write sent; null for none. */
+const sentGenerations = (calls: readonly Recorded[]) =>
+  calls
+    .filter((call) => call.method !== "GET")
+    .map((call) => call.headers.get("If-Match"));
 
 // No agent uses a skill unless a test says so: switching one on asks first
 // when agents are attached, and when the page cannot say.
@@ -220,8 +236,18 @@ const nobody = () =>
       sessions: 0,
     })),
   });
+// The library reads, empty, unless a test says otherwise: unread, it would
+// name every skill with a version by its directory.
 const renderAt: typeof renderWith = (path, routes, ...rest) =>
-  renderWith(path, { [`GET ${ONE}/usage`]: nobody, ...routes }, ...rest);
+  renderWith(
+    path,
+    {
+      [`GET ${ONE}/usage`]: nobody,
+      "GET /v1/workspace/skills": () => json(200, { items: [] }),
+      ...routes,
+    },
+    ...rest,
+  );
 
 /** The library's entry of a version, under the name it was registered by. */
 const librarySkill = (name: string, versionId = VERSION_ID): Skill => ({
@@ -829,6 +855,7 @@ describe("스킬 스위치", () => {
     expect(writes(api.calls)).toEqual([
       ["PUT", `${ONE}/skills/${skillId(1)}/switch`, { enabled: true }],
     ]);
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
     await waitFor(async () =>
       expect((await toggle("pdf")).getAttribute("aria-checked")).toBe("true"),
     );
@@ -1223,6 +1250,213 @@ describe("대화상자를 닫은 뒤의 초점", () => {
   });
 });
 
+describe("화면이 읽은 저장소 세대", () => {
+  test("세대를 보이지 않는 서버에는 If-Match를 싣지 않는다", async () => {
+    const { generation: _left, ...older } = repository();
+    // A host from before the field answers outside today's contract, which
+    // the console only warns about.
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, { ...detail(), repository: older }),
+        [`POST ${ONE}/check`]: () =>
+          json(200, { ...detail(), repository: older, outcome: "checked" }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
+    ).toBeDefined();
+    expect(sentGenerations(api.calls)).toEqual([null]);
+  });
+
+  test("읽은 뒤 세대가 바뀌어 거절되면 그렇게 말하고 저장소를 다시 읽는다", async () => {
+    let reads = 0;
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads += 1;
+        return json(200, detail());
+      },
+      [`POST ${ONE}/check`]: () =>
+        apiError(412, "VERSION_MISMATCH", "Changed", false, {
+          reason_code: "repository_changed",
+          current_generation: 5,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText(
+        "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.",
+      ),
+    ).toBeDefined();
+    const before = reads;
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    expect(before).toBeGreaterThan(0);
+  });
+
+  test("ref 대화상자는 연 때의 세대를 보낸다. 그사이 화면이 새 세대를 읽어도 같고, 거절되면 닫혀 다시 열 때의 세대로 보낸다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads += 1;
+        return json(200, detail(ANTHROPIC, { generation }));
+      },
+      [`PUT ${ONE}/ref`]: (request) =>
+        request.headers.get("If-Match") === String(generation)
+          ? json(200, {
+              ...detail(ANTHROPIC, { generation, ref: "v2" }),
+              receipt_id: RECEIPT_ID,
+              check: "checked",
+            })
+          : apiError(412, "VERSION_MISMATCH", "Changed", false, {
+              reason_code: "repository_changed",
+              current_generation: generation,
+            }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(dialog).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "v2");
+    // Another manager moves the repository on while the dialog is open.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+    // Refused: the page says why, and the dialog does not send 3 again.
+    expect(
+      await screen.findByText(
+        "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    await user.click(screen.getByRole("button", { name: "ref 바꾸기" }));
+    const again = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const field = within(again).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(field);
+    await user.type(field, "v2");
+    await user.click(within(again).getByRole("button", { name: "바꾸기" }));
+    expect(
+      await screen.findByText("따라가는 ref를 바꿨습니다: v2"),
+    ).toBeDefined();
+    expect(sentGenerations(api.calls)).toEqual(["3", "4"]);
+  });
+
+  // A call held while offline is sent with the generation it was pressed at,
+  // even when the page has read a newer one by the time it goes.
+  const pressedThenMovedOn = async (
+    services: { queryClient: import("@tanstack/react-query").QueryClient },
+    calls: readonly Recorded[],
+    press: () => Promise<void>,
+  ) => {
+    onlineManager.setOnline(false);
+    try {
+      await press();
+      // Held, not sent.
+      expect(writes(calls)).toEqual([]);
+      const read = services.queryClient
+        .getQueryCache()
+        .findAll()
+        .find(
+          (query) =>
+            (query.state.data as SkillRepositoryDetail | undefined)?.repository
+              ?.id === REPOSITORY_ID,
+        );
+      if (!read) throw new Error("the repository was not read");
+      const data = read.state.data as SkillRepositoryDetail;
+      act(() => {
+        services.queryClient.setQueryData(read.queryKey, {
+          ...data,
+          repository: {
+            ...data.repository,
+            generation: skillRepositoryGenerationSchema.parse(4),
+          },
+        });
+      });
+      // The page renders what it read before the held call goes.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  };
+
+  test("지금 확인은 누른 때의 세대를 보낸다. 보내기 전에 화면이 새 세대를 읽어도 같다", async () => {
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail()),
+      [`POST ${ONE}/check`]: () =>
+        json(200, { ...detail(), outcome: "checked" }),
+    });
+    const user = await setupUser();
+    const button = await screen.findByRole("button", { name: "지금 확인" });
+    await pressedThenMovedOn(services, api.calls, () => user.click(button));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+  });
+
+  test("알림 확인은 누른 때의 세대를 보낸다. 보내기 전에 화면이 새 세대를 읽어도 같다", async () => {
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([noticed(1, "pdf")])),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+        json(200, {
+          ...detail([acknowledged(noticed(1, "pdf"))]),
+          receipt_id: RECEIPT_ID,
+        }),
+    });
+    const user = await setupUser();
+    const button = await screen.findByRole("button", {
+      name: "pdf 알림 확인함",
+    });
+    await pressedThenMovedOn(services, api.calls, () => user.click(button));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+  });
+
+  test("스위치 확인창은 연 때의 세대를 보낸다. 그사이 화면이 새 세대를 읽어도 같다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads += 1;
+        return json(200, detail([on(1, "pdf")], { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        apiError(412, "VERSION_MISMATCH", "Changed", false, {
+          reason_code: "repository_changed",
+          current_generation: 4,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    const dialog = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    generation = skillRepositoryGenerationSchema.parse(4);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+    await waitFor(() => expect(writes(api.calls).length).toBe(1));
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
+  });
+});
+
 describe("저장소 확인과 ref", () => {
   test("지금 확인은 목록을 다시 읽은 결과를 말한다", async () => {
     const { api } = renderAt(PAGE, {
@@ -1237,6 +1471,7 @@ describe("저장소 확인과 ref", () => {
       await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
     ).toBeDefined();
     expect(writes(api.calls)).toEqual([["POST", `${ONE}/check`, null]]);
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
   });
 
   test("지금 확인을 누른 단추는 확인하는 동안과 끝난 뒤에도 초점을 지키고, 그사이 다시 눌러도 보내지 않는다", async () => {
@@ -1332,6 +1567,7 @@ describe("저장소 확인과 ref", () => {
       ["PUT", `${ONE}/ref`, { ref: "gone" }],
       ["PUT", `${ONE}/ref`, { ref: "v2" }],
     ]);
+    expect(sentGenerations(api.calls)).toEqual(["3", "3"]);
     // The dialog closes while the page still reads the change; the button
     // that opened it takes the focus back all the same.
     await waitFor(() =>
@@ -1449,10 +1685,41 @@ const STEP_MS = POLL_MS / 12;
  * test's timeout among them, with the fake clock while it is on, and that
  * clock starts at zero. Moved past the timeout's deadline (the machine's
  * uptime plus the timeout), the runner fires that timer over and over until
- * the real deadline and fails the test as timed out. A CI machine boots for
- * its job; under the timeout alone no machine has a deadline that early.
+ * the real deadline and fails the test as timed out, and the tests after it
+ * for as long again. A CI machine boots for its job; under the timeout alone
+ * no machine has a deadline that early.
  */
 const FAKE_CLOCK_LIMIT_MS = 10_000;
+
+/**
+ * How long a test may keep the fake clock on in real time: the timeout CI
+ * runs tests under. With the fake clock on, no timer fires in real time, the
+ * test's timeout included, so a wait that never ends there would never be
+ * failed. A process ending is not a timer: a `sleep` each test starts wakes
+ * the loop on time, and the real clock is given back so the test's timeout
+ * fires.
+ */
+const FAKE_CLOCK_REAL_LIMIT_MS = 15_000;
+
+/** What moves the fake clock. In a session only `settle` does, by these. */
+const CLOCK_MOVES = [
+  "advanceTimersByTime",
+  "advanceTimersToNextTimer",
+  "runAllTimers",
+  "runOnlyPendingTimers",
+  "setSystemTime",
+] as const;
+const clockMoves = Object.fromEntries(
+  CLOCK_MOVES.map((name) => [name, jest[name]]),
+) as Pick<typeof jest, (typeof CLOCK_MOVES)[number]>;
+// vi moves the same clock under its own names: those it has are held too.
+const viClock = vi as unknown as Record<string, unknown>;
+const VI_MOVES = CLOCK_MOVES.filter(
+  (name) => typeof viClock[name] === "function",
+);
+const viMoves = Object.fromEntries(
+  VI_MOVES.map((name) => [name, viClock[name]]),
+);
 
 /**
  * The polling run of the test now running. A test that runs out of time is
@@ -1460,17 +1727,80 @@ const FAKE_CLOCK_LIMIT_MS = 10_000;
  * clock under the next test. The hook takes the clock back, and the body
  * stops at its next step.
  */
-let polled: { stale: boolean; readonly server: boolean } | null = null;
+type Session = { stale: boolean; readonly server: boolean };
+let polled: Session | null = null;
 const parked = new Promise<never>(() => {});
 
-afterEach(() => {
-  if (polled === null) return;
-  const { server } = polled;
-  polled.stale = true;
-  polled = null;
+/** The real clock, its jest calls and Query's answer, as before a session. */
+function giveBack(run: Session | null) {
   jest.useRealTimers();
-  environmentManager.setIsServer(() => server);
+  Object.assign(jest, clockMoves);
+  Object.assign(vi, viMoves);
+  if (run !== null) environmentManager.setIsServer(() => run.server);
+}
+
+/** This test's real-time limit on the fake clock. */
+let watch: {
+  readonly sleep: ReturnType<typeof Bun.spawn>;
+  done: boolean;
+} | null = null;
+/** The limit ran out in this test: it fails, whatever its body did after. */
+let ranOut = false;
+
+function unwatch() {
+  if (watch === null) return;
+  watch.done = true;
+  watch.sleep.kill();
+  watch = null;
+}
+
+/** Gives the real clock back `limitMs` from now, whatever the test waits on. */
+function watchClock(limitMs = FAKE_CLOCK_REAL_LIMIT_MS) {
+  unwatch();
+  const sleep = Bun.spawn(["sleep", String(limitMs / 1000)], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  sleep.unref();
+  const own = { sleep, done: false };
+  watch = own;
+  void sleep.exited.then(() => {
+    if (own.done) return;
+    own.done = true;
+    const run = polled;
+    polled = null;
+    if (run !== null) run.stale = true;
+    giveBack(run);
+    // Not left to what failed to give it back.
+    jest.useRealTimers();
+    ranOut = true;
+    // A body that takes the fake clock again is watched again.
+    watchClock();
+  });
+}
+
+beforeEach(() => {
+  ranOut = false;
+  watchClock();
 });
+
+/** What every test ends with: the clock given back, and why it fails. */
+function endTest() {
+  unwatch();
+  const run = polled;
+  polled = null;
+  if (run !== null) run.stale = true;
+  // On with no session running, the clock was not given back where it was
+  // taken: it goes back here, and the test says so.
+  const left = run === null && jest.isFakeTimers();
+  giveBack(run);
+  if (left) throw new Error("the fake clock was left on after the test");
+  if (ranOut)
+    throw new Error(
+      "the real-time limit on the fake clock ran out in the test",
+    );
+}
+afterEach(endTest);
 
 /**
  * Moves the fake clock to `at` a read at a time, so each read the page
@@ -1501,11 +1831,22 @@ async function polling(
     ) => Promise<void>,
   ) => Promise<void>,
 ) {
-  const own = { stale: false, server: environmentManager.isServer() };
+  const own: Session = { stale: false, server: environmentManager.isServer() };
   polled = own;
   environmentManager.setIsServer(() => false);
   jest.useFakeTimers();
-  let moved = 0;
+  for (const name of CLOCK_MOVES)
+    Object.assign(jest, {
+      [name]: () => {
+        throw new Error(`move the fake clock with settle(), not jest.${name}`);
+      },
+    });
+  for (const name of VI_MOVES)
+    Object.assign(vi, {
+      [name]: () => {
+        throw new Error(`move the fake clock with settle(), not vi.${name}`);
+      },
+    });
   try {
     await run(async (until, stepMs = STEP_MS, steps = 40) => {
       // Stale before anything else: the DOM it would read is gone, or the
@@ -1513,14 +1854,15 @@ async function polling(
       for (let step = 0; ; step++) {
         if (own.stale) return parked;
         if (step >= steps || until()) return;
-        moved += stepMs;
-        if (moved > FAKE_CLOCK_LIMIT_MS)
+        // The fake clock itself, which started at zero with the session.
+        const to = performance.now() + stepMs;
+        if (to > FAKE_CLOCK_LIMIT_MS)
           throw new Error(
-            `the fake clock would move ${moved} ms, past ${FAKE_CLOCK_LIMIT_MS} ms`,
+            `the fake clock would move to ${to} ms, past ${FAKE_CLOCK_LIMIT_MS} ms`,
           );
         try {
           await act(async () => {
-            jest.advanceTimersByTime(stepMs);
+            clockMoves.advanceTimersByTime.call(jest, stepMs);
           });
         } catch (error) {
           if (own.stale) return parked;
@@ -1531,11 +1873,101 @@ async function polling(
   } finally {
     if (polled === own) {
       polled = null;
-      jest.useRealTimers();
-      environmentManager.setIsServer(() => own.server);
+      giveBack(own);
     }
   }
 }
+
+describe("가짜 시계 세션", () => {
+  const real = () =>
+    !jest.isFakeTimers() &&
+    CLOCK_MOVES.every((name) => jest[name] === clockMoves[name]) &&
+    VI_MOVES.every((name) => viClock[name] === viMoves[name]);
+  let server = false;
+
+  test("시험마다 실제 시간 상한이 걸려 있다", () => {
+    expect(watch?.done).toBe(false);
+  });
+
+  test("끝난 세션은 실제 시계와 Query의 판정을 돌려준다", async () => {
+    server = environmentManager.isServer();
+    await polling(async (settle) => {
+      expect(jest.isFakeTimers()).toBe(true);
+      expect(environmentManager.isServer()).toBe(false);
+      await settle(() => false, STEP_MS, 2);
+    });
+    expect(real()).toBe(true);
+    expect(environmentManager.isServer()).toBe(server);
+  });
+
+  test("세션 안에서는 settle만 가짜 시계를 옮기고, 한도를 넘겨 옮기지 않는다", async () => {
+    await polling(async (settle) => {
+      for (const name of CLOCK_MOVES)
+        expect(() => (jest[name] as (ms?: number) => void)(60_000)).toThrow(
+          "move the fake clock with settle()",
+        );
+      // vi.advanceTimersByTime among them, which moves the same clock.
+      expect(VI_MOVES).toContain("advanceTimersByTime");
+      for (const name of VI_MOVES)
+        expect(() => (viClock[name] as (ms?: number) => void)(60_000)).toThrow(
+          "move the fake clock with settle()",
+        );
+      await expect(
+        settle(() => false, FAKE_CLOCK_LIMIT_MS + 1, 1),
+      ).rejects.toThrow(`past ${FAKE_CLOCK_LIMIT_MS} ms`);
+      expect(performance.now()).toBe(0);
+      await settle(() => false, STEP_MS, 2);
+      expect(performance.now()).toBe(2 * STEP_MS);
+    });
+  });
+
+  test("시험이 끝난 뒤에도 도는 세션을 남긴다", () => {
+    server = environmentManager.isServer();
+    // As a body a timed-out test leaves running.
+    void polling(() => parked);
+    expect(jest.isFakeTimers()).toBe(true);
+  });
+
+  test("그 세션의 시계와 판정은 다음 시험 전에 돌아와 있다", async () => {
+    expect(real()).toBe(true);
+    expect(environmentManager.isServer()).toBe(server);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  });
+
+  test("실제 시간으로 상한을 넘긴 세션은 가짜 시계를 돌려주어, 시험의 timeout이 울릴 수 있다", async () => {
+    server = environmentManager.isServer();
+    watchClock(100);
+    void polling(() => parked);
+    expect(jest.isFakeTimers()).toBe(true);
+    // No timer runs in real time now; a process ending does.
+    await Bun.spawn(["sleep", "0.5"]).exited;
+    expect(real()).toBe(true);
+    expect(environmentManager.isServer()).toBe(server);
+    // Watched again, and the test told so; this one ran out on purpose.
+    expect(watch?.done).toBe(false);
+    expect(ranOut).toBe(true);
+    ranOut = false;
+  });
+
+  test("상한이 다한 시험과 가짜 시계를 켜 둔 시험은, 몸체가 통과해도 끝에서 실패한다", () => {
+    try {
+      ranOut = true;
+      expect(() => endTest()).toThrow(
+        "the real-time limit on the fake clock ran out in the test",
+      );
+      ranOut = false;
+      jest.useFakeTimers();
+      expect(() => endTest()).toThrow(
+        "the fake clock was left on after the test",
+      );
+      expect(jest.isFakeTimers()).toBe(false);
+    } finally {
+      ranOut = false;
+      jest.useRealTimers();
+      watchClock();
+    }
+  });
+});
 
 describe("스킬을 켠 결과", () => {
   const before = skill(1, "pdf", {
@@ -1617,9 +2049,10 @@ describe("스킬을 켠 결과", () => {
     });
     const user = await setupUser();
     await user.click(await toggle("pdf"));
+    // Said under the name it was switched on as; the row reads the new one.
     expect(
       await screen.findByText(
-        "pdf-tools 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
+        "pdf 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
       ),
     ).toBeDefined();
     const row = await rowOf("pdf-tools");
@@ -1706,7 +2139,7 @@ describe("스킬을 켠 결과", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "docx 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
+        "pdf 스킬의 스위치가 다시 꺼졌습니다. 검사가 껐으면 그 이유가 표에 보입니다.",
       ),
     ).toBeDefined();
     const row = await rowOf("docx");
@@ -1926,6 +2359,36 @@ describe("서버가 읽기를 거절한 저장소 화면", () => {
     );
     expect(screen.queryByText("anthropics/skills") === null).toBe(true);
     expect(screen.queryByRole("switch") === null).toBe(true);
+  });
+
+  test("권한으로 거절된 저장소 화면은 다시 읽어도 사용처를 묻지 않는다", async () => {
+    let allowed = true;
+    let usageReads = 0;
+    const refusal = () => apiError(403, "FORBIDDEN", "Not a manager");
+    const { container, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => (allowed ? json(200, detail()) : refusal()),
+      [USAGE]: () => {
+        usageReads++;
+        return allowed ? nobody() : refusal();
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        allowed = false;
+        return refusal();
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-status="forbidden"]') === null,
+      ).toBe(false),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const before = usageReads;
+    await act(() => services.queryClient.invalidateQueries({ queryKey: [] }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(usageReads).toBe(before);
   });
 
   test("권한으로 거절된 저장소 화면을 다시 열어도 메뉴의 수를 다시 읽지 않는다", async () => {
@@ -2922,6 +3385,7 @@ describe("업데이트 알림", () => {
         { version_id: NEXT_VERSION_ID },
       ],
     ]);
+    expect(sentGenerations(api.calls)).toEqual(["3"]);
     await waitFor(() =>
       expect(screen.queryByText("pdf v3 → v4 반영됨") === null).toBe(true),
     );
@@ -3118,7 +3582,7 @@ describe("켜기 확인과 라이브러리 링크", () => {
     },
   );
 
-  test("이름 링크는 현재 버전을 가진 라이브러리 항목의 이름으로 걸고, 라이브러리에 없는 스킬에는 걸지 않는다", async () => {
+  test("이름 링크는 현재 버전을 가진 라이브러리 항목으로 걸고 그 이름으로 읽히며, SKILL.md의 이름이 다르면 곁에 보인다. 라이브러리에 없는 스킬에는 걸지 않는다", async () => {
     renderAt(PAGE, {
       ...asOwner,
       [`GET ${ONE}`]: () =>
@@ -3140,14 +3604,16 @@ describe("켜기 확인과 라이브러리 링크", () => {
         }),
     });
     const renamed = await rowOf("docx");
+    // Read as where it goes: the library's pdf.
     await waitFor(() =>
       expect(
-        within(renamed).queryByRole("link", { name: "docx" }) === null,
+        within(renamed).queryByRole("link", { name: "pdf" }) === null,
       ).toBe(false),
     );
     expect(
-      within(renamed).getByRole("link", { name: "docx" }).getAttribute("href"),
+      within(renamed).getByRole("link", { name: "pdf" }).getAttribute("href"),
     ).toBe("/settings/workspace/skills/pdf");
+    expect(renamed.textContent).toContain("SKILL.md의 이름: docx");
     expect(within(await rowOf("xlsx")).queryByRole("link") === null).toBe(true);
   });
 });
@@ -4707,7 +5173,7 @@ describe("다른 요청이 바꾼 행과 이름", () => {
     expect(writes(api.calls)).toEqual([]);
   });
 
-  test("꺼져 라이브러리에 없는 스킬의 알림은 이름 대신 디렉터리로 부른다", async () => {
+  test("꺼진 스킬의 알림은 업데이트 알림에 보이지 않는다", async () => {
     renderAt(PAGE, {
       ...asOwner,
       [`GET ${ONE}`]: () =>
@@ -4724,11 +5190,11 @@ describe("다른 요청이 바꾼 행과 이름", () => {
         ),
       "GET /v1/workspace/skills": () => json(200, { items: [] }),
     });
+    // Switched off, it is in no new session: nothing to acknowledge.
+    expect(await toggle("docx")).toBeDefined();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(
-      await screen.findByRole("button", { name: "skills/pdf 알림 확인함" }),
-    ).toBeDefined();
-    expect(
-      screen.queryByRole("button", { name: "docx 알림 확인함" }) === null,
+      screen.queryByRole("heading", { name: "업데이트 알림" }) === null,
     ).toBe(true);
   });
 
@@ -4848,5 +5314,3092 @@ describe("다른 요청이 바꾼 행과 이름", () => {
     expect(
       screen.queryByRole("button", { name: "docx 알림 확인함" }) === null,
     ).toBe(true);
+  });
+});
+
+describe("제거와 되살리기를 지난 쓰기", () => {
+  // Removed (4) and registered again (5) elsewhere: two generations on from
+  // the one the page read.
+  const BACK = skillRepositoryGenerationSchema.parse(5);
+  const ON =
+    "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.";
+  const OFF = "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.";
+  const QUEUED = "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.";
+  const UNANSWERED =
+    "요청이 끝까지 처리됐는지 알 수 없습니다. 적용됐을 수 있으니, 화면에 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.";
+  const MOVED_ON =
+    "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.";
+  const said = (text: string) => screen.queryByText(text) !== null;
+  const heldBy = (element: Element | null) =>
+    element?.getAttribute("aria-disabled") === "true";
+  const landed = () =>
+    act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+  test("제거 전에 보낸 켜기는, 되살아난 저장소를 읽으면 스위치를 잡아 두지 않고 늦게 온 답도 말하지 않는다", async () => {
+    let generation = GENERATION;
+    const held: (() => void)[] = [];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf")], { generation })),
+      // The first was applied before the removal; each answers when told.
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          const at = held.length === 0 ? GENERATION : BACK;
+          held.push(() =>
+            resolve(
+              json(200, {
+                ...detail([on(1, "pdf")], { generation: at }),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+              }),
+            ),
+          );
+        }),
+    });
+    const pdf = () => screen.getByRole("switch", { name: "pdf" });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.length).toBe(1));
+    expect(heldBy(pdf())).toBe(true);
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(heldBy(pdf())).toBe(false));
+    // Pressed again on the restored repository: that call holds the switch,
+    // and the first one's answer does not let it go.
+    await user.click(pdf());
+    await waitFor(() => expect(held.length).toBe(2));
+    expect(sentGenerations(api.calls)).toEqual(["3", "5"]);
+    held[0]?.();
+    await landed();
+    await landed();
+    expect(said(ON)).toBe(false);
+    expect(heldBy(pdf())).toBe(true);
+    held[1]?.();
+    expect(await screen.findByText(ON)).toBeDefined();
+  });
+
+  test("제거 전에 보낸 켜기의 결과는, 되살아난 저장소를 읽으면 지워진다", async () => {
+    let generation = GENERATION;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        json(200, {
+          ...detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+          receipt_id: RECEIPT_ID,
+          check: null,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    // Off is confirmed first: this one has a version.
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "끄기",
+      }),
+    );
+    expect(await screen.findByText(OFF)).toBeDefined();
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(said(OFF)).toBe(false));
+  });
+
+  test("제거 전에 보낸 지금 확인이 밀렸다는 답은, 되살아난 저장소를 읽은 뒤 오면 말하지 않고 그 확인을 기다리지 않는다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const held: { answer?: () => void } = {};
+    // Registered again, the repository was checked anew.
+    const restored = () =>
+      detail([on(1, "pdf")], {
+        generation: BACK,
+        last_sync: {
+          at: "2026-11-28T09:05:00.000Z",
+          trigger: { kind: "register", user_id: USER_ID },
+          commit: sha("e"),
+          result: "listed",
+          issues: [],
+        },
+      });
+    // "확인하는 중…" while its call is out.
+    const checkNow = () =>
+      screen.queryByRole("button", { name: /^(지금 확인|확인하는 중…)$/ });
+    await polling(async (settle) => {
+      const { services } = renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          return json(
+            200,
+            generation === GENERATION ? detail([on(1, "pdf")]) : restored(),
+          );
+        },
+        [`POST ${ONE}/check`]: () =>
+          new Promise<Response>((resolve) => {
+            held.answer = () =>
+              resolve(
+                json(200, { ...detail([on(1, "pdf")]), outcome: "queued" }),
+              );
+          }),
+      });
+      await settle(() => checkNow() !== null);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => held.answer !== undefined && heldBy(checkNow()));
+      expect(heldBy(checkNow())).toBe(true);
+      generation = BACK;
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      // The restored page itself, its button free: not a page that failed
+      // to read, which has no button to hold.
+      await settle(
+        () => checkNow()?.textContent === "지금 확인" && !heldBy(checkNow()),
+      );
+      expect(checkNow()?.textContent).toBe("지금 확인");
+      expect(heldBy(checkNow())).toBe(false);
+      held.answer?.();
+      await settle(() => false, STEP_MS, 24);
+      expect(said(QUEUED)).toBe(false);
+      // What the restored repository's own check wrote is not that call's.
+      expect(said("마지막 확인이 새로 기록됐습니다. 결과: 목록을 읽음")).toBe(
+        false,
+      );
+      const after = reads;
+      await clockTo(settle, Date.now() + 8 * POLL_MS, () => true);
+      expect(reads).toBe(after);
+    });
+  });
+
+  test("제거 전에 보낸 알림 확인함은, 되살아난 저장소를 읽으면 다른 알림을 잡아 두지 않고 늦게 온 답도 말하지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([noticed(1, "pdf"), noticed(2, "docx")], { generation }),
+        ),
+      [`POST ${ONE}/skills/${skillId(1)}/acknowledge`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              json(200, {
+                ...detail([
+                  acknowledged(noticed(1, "pdf")),
+                  noticed(2, "docx"),
+                ]),
+                receipt_id: RECEIPT_ID,
+              }),
+            );
+        }),
+      [`POST ${ONE}/skills/${skillId(2)}/acknowledge`]: () =>
+        json(200, {
+          ...detail([noticed(1, "pdf"), acknowledged(noticed(2, "docx"))], {
+            generation: BACK,
+          }),
+          receipt_id: RECEIPT_ID,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "pdf 알림 확인함" }),
+    );
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    const docx = () => screen.getByRole("button", { name: "docx 알림 확인함" });
+    expect(heldBy(docx())).toBe(true);
+    // Read back without the page reading it removed: the section stays.
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(heldBy(docx())).toBe(false));
+    await user.click(docx());
+    expect(
+      await screen.findByText("docx 스킬의 업데이트 알림을 확인했습니다."),
+    ).toBeDefined();
+    expect(sentGenerations(api.calls)).toEqual(["3", "5"]);
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said("pdf 스킬의 업데이트 알림을 확인했습니다.")).toBe(false);
+    // Nor takes the place of what the restored repository's call said.
+    expect(said("docx 스킬의 업데이트 알림을 확인했습니다.")).toBe(true);
+  });
+
+  test("세대가 바뀌어 거절된 쓰기는, 다시 읽은 새 세대에서도 그 이유를 말한다", async () => {
+    let generation = GENERATION;
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation })),
+      [`POST ${ONE}/check`]: () => {
+        generation = BACK;
+        return apiError(412, "VERSION_MISMATCH", "Changed", false, {
+          reason_code: "repository_changed",
+          current_generation: BACK,
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(MOVED_ON)).toBeDefined();
+    await landed();
+    await landed();
+    expect(said(MOVED_ON)).toBe(true);
+  });
+
+  test("이 화면이 바꾼 ref는 세대를 하나 올리지만, 그 결과는 다시 읽은 뒤에도 남는다", async () => {
+    let generation = GENERATION;
+    let ref = "main";
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation, ref })),
+      [`PUT ${ONE}/ref`]: () => {
+        generation = skillRepositoryGenerationSchema.parse(4);
+        ref = "v2";
+        return json(200, {
+          ...detail(ANTHROPIC, { generation, ref }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(dialog).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "v2");
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    expect(
+      await screen.findByText("따라가는 ref를 바꿨습니다: v2"),
+    ).toBeDefined();
+    await landed();
+    await landed();
+    expect(said("따라가는 ref를 바꿨습니다: v2")).toBe(true);
+  });
+
+  test("답이 오지 않은 ref 변경이 적용돼 세대가 하나 올라도, 그렇게 말한 것은 남는다", async () => {
+    let generation = GENERATION;
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation })),
+      [`PUT ${ONE}/ref`]: () => {
+        generation = skillRepositoryGenerationSchema.parse(4);
+        return apiError(503, "BACKEND_UNAVAILABLE", "Ran out of time", true);
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    expect(await screen.findByText(UNANSWERED)).toBeDefined();
+    await landed();
+    await landed();
+    expect(said(UNANSWERED)).toBe(true);
+  });
+
+  test("제거 전에 보낸 지금 확인이 되살아난 저장소를 읽은 채 답해도, 그 답은 말하지 않는다", async () => {
+    const LEASE_LOST =
+      "다른 확인이 이 저장소를 넘겨받았습니다. 그 확인이 결과를 기록하면 마지막 확인에 보입니다.";
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation })),
+      // Its lease taken by the restore's check, the call reads the
+      // repository again: the restored one.
+      [`POST ${ONE}/check`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              json(200, {
+                ...detail(ANTHROPIC, { generation: BACK }),
+                outcome: "lease_lost",
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    expect(
+      await screen.findByRole("button", { name: "지금 확인" }),
+    ).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(LEASE_LOST)).toBe(false);
+  });
+
+  test("제거 전에 보낸 지금 확인의 늦은 답은, 되살아난 저장소에서 보낸 확인이 말한 것을 덮지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    let checks = 0;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation })),
+      [`POST ${ONE}/check`]: () => {
+        checks++;
+        if (checks > 1)
+          return json(200, {
+            ...detail(ANTHROPIC, { generation: BACK }),
+            outcome: "queued",
+          });
+        return new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(json(200, { ...detail(ANTHROPIC), outcome: "queued" }));
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test.each([
+    ["세대를 보이는 답", true],
+    ["세대 없는 답", false],
+  ] as const)(
+    "이 화면의 제거가 다른 곳의 ref 변경 뒤 저장소를 제거하면, 늦게 온 %s도 제거를 말한다",
+    async (_, numbered) => {
+      let state: SkillRepositoryView["state"] = "active";
+      let generation = GENERATION;
+      const held: { answer?: () => void } = {};
+      const current = () =>
+        detail(
+          ANTHROPIC,
+          state === "removed"
+            ? { state, removed_by: USER_ID, removed_at: AT, generation }
+            : { generation },
+        );
+      const { services } = renderAt(
+        PAGE,
+        {
+          ...asOwner,
+          [`GET ${ONE}`]: () => json(200, current()),
+          [`DELETE ${ONE}`]: () => {
+            // Pointed at another ref elsewhere first: the removal is the
+            // generation after that.
+            state = "removed";
+            generation = BACK;
+            const repository = current().repository;
+            if (!numbered)
+              delete (repository as { generation?: unknown }).generation;
+            return new Promise<Response>((resolve) => {
+              held.answer = () =>
+                resolve(json(200, { repository, receipt_id: RECEIPT_ID }));
+            });
+          },
+        },
+        "ko",
+        "warn",
+      );
+      const user = await setupUser();
+      const zone = (
+        await screen.findByRole("heading", { name: "위험 구역" })
+      ).closest("section") as HTMLElement;
+      await user.click(
+        within(zone).getByRole("button", { name: "저장소 제거" }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+      await user.click(within(dialog).getByRole("button", { name: "제거" }));
+      await waitFor(() => expect(held.answer === undefined).toBe(false));
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull(),
+      );
+      held.answer?.();
+      expect(await screen.findByText(/저장소를 제거했습니다/)).toBeDefined();
+    },
+  );
+
+  test("다른 곳에서 ref가 두 번 바뀐 뒤 한 제거의 답은, 화면이 그 세대를 읽기 전에 와도 제거를 말한다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    const current = () =>
+      detail(
+        ANTHROPIC,
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT, generation }
+          : { generation },
+      );
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, current()),
+      [`DELETE ${ONE}`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () => {
+            state = "removed";
+            generation = skillRepositoryGenerationSchema.parse(6);
+            resolve(
+              json(200, {
+                repository: current().repository,
+                receipt_id: RECEIPT_ID,
+              }),
+            );
+          };
+        }),
+    });
+    const user = await setupUser();
+    const zone = (
+      await screen.findByRole("heading", { name: "위험 구역" })
+    ).closest("section") as HTMLElement;
+    await user.click(within(zone).getByRole("button", { name: "저장소 제거" }));
+    const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+    await user.click(within(dialog).getByRole("button", { name: "제거" }));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    // Pointed at other refs twice elsewhere; this page reads that.
+    generation = BACK;
+    const before = services.queryClient.getQueryCache().find({
+      queryKey: [],
+      exact: false,
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    })?.state.dataUpdatedAt;
+    void services.queryClient.invalidateQueries({
+      queryKey: [],
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    });
+    await waitFor(() =>
+      expect(
+        services.queryClient.getQueryCache().find({
+          queryKey: [],
+          exact: false,
+          predicate: (query) =>
+            JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+        })?.state.dataUpdatedAt,
+      ).not.toBe(before),
+    );
+    await landed();
+    // The removal removed the generation after those, and answers first.
+    held.answer?.();
+    expect(await screen.findByText(/저장소를 제거했습니다/)).toBeDefined();
+  });
+
+  test("되살아난 뒤 다시 한 제거 옆의 거절은, 처음 제거의 늦은 답이 지우지 않는다", async () => {
+    const REFUSED =
+      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+    let state: SkillRepositoryView["state"] = "active";
+    let generation = GENERATION;
+    let removals = 0;
+    const held: { answer?: () => void; check?: () => void } = {};
+    const current = () =>
+      detail(
+        ANTHROPIC,
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT, generation }
+          : { generation },
+      );
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, current()),
+      [`DELETE ${ONE}`]: () => {
+        removals++;
+        state = "removed";
+        generation = skillRepositoryGenerationSchema.parse(
+          removals === 1 ? 4 : 6,
+        );
+        const answer = json(200, {
+          repository: current().repository,
+          receipt_id: RECEIPT_ID,
+        });
+        if (removals > 1) return answer;
+        return new Promise<Response>((resolve) => {
+          held.answer = () => resolve(answer);
+        });
+      },
+      [`POST ${ONE}/check`]: () =>
+        new Promise<Response>((resolve) => {
+          held.check = () =>
+            resolve(
+              apiError(400, "BAD_REQUEST", "removed", false, {
+                reason_code: "repository_removed",
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    const removeHere = async () => {
+      const zone = (
+        await screen.findByRole("heading", { name: "위험 구역" })
+      ).closest("section") as HTMLElement;
+      await user.click(
+        within(zone).getByRole("button", { name: "저장소 제거" }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+      await user.click(within(dialog).getByRole("button", { name: "제거" }));
+    };
+    await removeHere();
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull(),
+    );
+    // Registered again elsewhere; a check goes out from here.
+    state = "active";
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.check === undefined).toBe(false));
+    // Removed here again before the check answers.
+    await removeHere();
+    expect(await screen.findByText(/저장소를 제거했습니다/)).toBeDefined();
+    held.check?.();
+    expect(await screen.findByText(REFUSED)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(REFUSED)).toBe(true);
+  });
+
+  test("제거 전에 보낸 끄기의 늦은 답은, 되살아난 저장소에서 다시 연 끄기 확인창을 닫지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              json(200, {
+                ...detail([
+                  skill(1, "pdf", { current_version_id: VERSION_ID }),
+                ]),
+                receipt_id: RECEIPT_ID,
+                check: null,
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    const pdf = () => screen.getByRole("switch", { name: "pdf" });
+    await user.click(await toggle("pdf"));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "끄기",
+      }),
+    );
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    // Behind the dialog still open, the switch is let go.
+    await waitFor(() =>
+      expect(
+        heldBy(screen.getByRole("switch", { name: "pdf", hidden: true })),
+      ).toBe(false),
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "취소" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(pdf());
+    expect(await screen.findByRole("dialog")).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+  });
+
+  test.each([
+    [
+      "답",
+      () =>
+        json(200, {
+          ...detail(ANTHROPIC, {
+            generation: skillRepositoryGenerationSchema.parse(4),
+            ref: "v2",
+          }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        }),
+      "따라가는 ref를 바꿨습니다: v2",
+    ],
+    [
+      "거절",
+      () =>
+        apiError(400, "BAD_REQUEST", "No commit", false, {
+          reason_code: "ref_not_found",
+        }),
+      "저장소에서 그 ref를 찾지 못했습니다.",
+    ],
+    // Refused at the generation the restore left: said on the page, which
+    // that read is about, but not by closing the dialog opened since.
+    [
+      "412 거절",
+      () =>
+        apiError(412, "VERSION_MISMATCH", "Changed", false, {
+          reason_code: "repository_changed",
+          current_generation: BACK,
+        }),
+      null,
+    ],
+  ] as const)(
+    "제거 전에 보낸 ref 바꾸기의 늦은 %s은, 되살아난 저장소에서 다시 연 대화상자를 닫거나 그 안에서 말하지 않는다",
+    async (_, answer, text) => {
+      let generation = GENERATION;
+      const held: { answer?: () => void } = {};
+      const { services } = renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation })),
+        // Sent before the removal, answered after the restore.
+        [`PUT ${ONE}/ref`]: () =>
+          new Promise<Response>((resolve) => {
+            held.answer = () => resolve(answer());
+          }),
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "ref 바꾸기" }),
+      );
+      const first = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+      const input = within(first).getByLabelText("ref") as HTMLInputElement;
+      await user.clear(input);
+      await user.type(input, "v2");
+      await user.click(within(first).getByRole("button", { name: "바꾸기" }));
+      await waitFor(() => expect(held.answer === undefined).toBe(false));
+      generation = BACK;
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await waitFor(() =>
+        expect(
+          within(first)
+            .getByRole("button", { name: "취소" })
+            .hasAttribute("disabled"),
+        ).toBe(false),
+      );
+      await user.click(within(first).getByRole("button", { name: "취소" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await user.click(screen.getByRole("button", { name: "ref 바꾸기" }));
+      expect(
+        await screen.findByRole("dialog", { name: "ref 바꾸기" }),
+      ).toBeDefined();
+      held.answer?.();
+      await landed();
+      await landed();
+      expect(
+        screen.queryByRole("dialog", { name: "ref 바꾸기" }),
+      ).not.toBeNull();
+      if (text !== null) expect(said(text)).toBe(false);
+    },
+  );
+
+  test("제거 전에 보낸 켜기의 늦은 답은, 되살아난 저장소에서 켠 결과를 덮지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    let flips = 0;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        flips++;
+        const answer = (at: typeof GENERATION) =>
+          json(200, {
+            ...detail([on(1, "pdf")], { generation: at }),
+            receipt_id: RECEIPT_ID,
+            check: "checked",
+          });
+        if (flips > 1) return answer(BACK);
+        return new Promise<Response>((resolve) => {
+          held.answer = () => resolve(answer(GENERATION));
+        });
+      },
+    });
+    const pdf = () => screen.getByRole("switch", { name: "pdf" });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(heldBy(pdf())).toBe(false));
+    await user.click(pdf());
+    expect(await screen.findByText(ON)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(ON)).toBe(true);
+  });
+
+  test("제거 전에 보낸 지금 확인의 늦은 답은, 되살아난 저장소에서 보낸 확인의 기다림을 끝내지 않는다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    let checks = 0;
+    const held: { answer?: () => void } = {};
+    const checkNow = () =>
+      screen.queryByRole("button", { name: /^(지금 확인|확인하는 중…)$/ });
+    await polling(async (settle) => {
+      const { services } = renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          return json(200, detail(ANTHROPIC, { generation }));
+        },
+        [`POST ${ONE}/check`]: () => {
+          checks++;
+          if (checks > 1)
+            return json(200, {
+              ...detail(ANTHROPIC, { generation: BACK }),
+              outcome: "queued",
+            });
+          return new Promise<Response>((resolve) => {
+            held.answer = () =>
+              resolve(json(200, { ...detail(ANTHROPIC), outcome: "queued" }));
+          });
+        },
+      });
+      await settle(() => checkNow() !== null);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => held.answer !== undefined && heldBy(checkNow()));
+      generation = BACK;
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await settle(
+        () => checkNow()?.textContent === "지금 확인" && !heldBy(checkNow()),
+      );
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => said(QUEUED));
+      expect(said(QUEUED)).toBe(true);
+      held.answer?.();
+      await settle(() => false, STEP_MS, 24);
+      // The restored repository's check is still waited on.
+      const after = reads;
+      await clockTo(settle, Date.now() + 3 * POLL_MS, () => true);
+      expect(reads).toBeGreaterThan(after);
+    });
+  });
+
+  test("끄기 확인창에서 보낸 끄기가 나가 있는 동안 세대가 올라도, 그 확인창은 다시 보내지 않는다", async () => {
+    let generation = GENERATION;
+    const held: (() => void)[] = [];
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.push(() =>
+            resolve(
+              json(200, {
+                ...detail([
+                  skill(1, "pdf", { current_version_id: VERSION_ID }),
+                ]),
+                receipt_id: RECEIPT_ID,
+                check: null,
+              }),
+            ),
+          );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = () =>
+      within(dialog).getByRole("button", { name: "끄기" }) as HTMLButtonElement;
+    await user.click(confirm());
+    await waitFor(() => expect(held.length).toBe(1));
+    // Another manager points it at another ref meanwhile.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        heldBy(screen.getByRole("switch", { name: "pdf", hidden: true })),
+      ).toBe(false),
+    );
+    expect(confirm().disabled).toBe(true);
+    await user.click(confirm());
+    await landed();
+    expect(held.length).toBe(1);
+    held[0]?.();
+    await landed();
+  });
+
+  test("제거 전에 보낸 지금 확인의 늦은 답이 세대를 보이지 않아도, 되살아난 저장소에서 보낸 확인이 말한 것을 덮지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    let checks = 0;
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation })),
+        [`POST ${ONE}/check`]: () => {
+          checks++;
+          if (checks > 1)
+            return json(200, {
+              ...detail(ANTHROPIC, { generation: BACK }),
+              outcome: "queued",
+            });
+          // From a host before generations, saying something else.
+          const answer = { ...detail(ANTHROPIC), outcome: "lease_lost" };
+          delete (answer.repository as { generation?: unknown }).generation;
+          return new Promise<Response>((resolve) => {
+            held.answer = () => resolve(json(200, answer));
+          });
+        },
+      },
+      "ko",
+      // As production takes it: an answer without one is warned of, not
+      // refused.
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test("제거 전에 보낸 지금 확인이 제거로 거절된 답은, 되살아난 저장소에서 보낸 확인이 말한 것을 지우지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    let checks = 0;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { generation })),
+      [`POST ${ONE}/check`]: () => {
+        checks++;
+        if (checks > 1)
+          return json(200, {
+            ...detail(ANTHROPIC, { generation: BACK }),
+            outcome: "queued",
+          });
+        return new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              apiError(400, "BAD_REQUEST", "removed", false, {
+                reason_code: "repository_removed",
+              }),
+            );
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test("제거로 거절된 스위치는, 그 답보다 먼저 ref 변경과 제거로 오른 세대를 읽은 화면에서도 그 이유를 말한다", async () => {
+    let removed = false;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          removed
+            ? detail([skill(1, "pdf")], {
+                state: "removed",
+                removed_by: USER_ID,
+                removed_at: AT,
+                generation: BACK,
+              })
+            : detail([skill(1, "pdf")]),
+        ),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              apiError(400, "BAD_REQUEST", "removed", false, {
+                reason_code: "repository_removed",
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    // Pointed elsewhere (4) and removed (5) elsewhere; this page reads it
+    // before the answer lands.
+    removed = true;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    expect(await screen.findByText("제거됨")).toBeDefined();
+    held.answer?.();
+    expect(
+      await screen.findByText(
+        "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("세대를 보이지 않는 저장소에서도 끄기 확인창은 처음부터 보낼 수 있다", async () => {
+    const legacy = <T extends { repository: object }>(answer: T) => {
+      delete (answer.repository as { generation?: unknown }).generation;
+      return answer;
+    };
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, legacy(detail([on(1, "pdf")]))),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+          json(
+            200,
+            legacy({
+              ...detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+              receipt_id: RECEIPT_ID,
+              check: null,
+            }),
+          ),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    const confirm = within(await screen.findByRole("dialog")).getByRole(
+      "button",
+      { name: "끄기" },
+    ) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    await user.click(confirm);
+    expect(await screen.findByText(OFF)).toBeDefined();
+    expect(sentGenerations(api.calls)).toEqual([null]);
+  });
+
+  test("제거로 거절됐다고 말한 뒤 저장소가 되살아나면, 되살아난 저장소에서 보낸 확인이 말한 것은 보인다", async () => {
+    let generation = GENERATION;
+    let removed = false;
+    let checks = 0;
+    let holdLibrary = false;
+    const library: (() => void)[] = [];
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          removed
+            ? detail(ANTHROPIC, {
+                state: "removed",
+                removed_by: USER_ID,
+                removed_at: AT,
+                generation: skillRepositoryGenerationSchema.parse(4),
+              })
+            : detail(ANTHROPIC, { generation }),
+        ),
+      // The refused call's reads are still out when the restored page checks.
+      "GET /v1/workspace/skills": () =>
+        holdLibrary
+          ? new Promise<Response>((resolve) => {
+              library.push(() => resolve(json(200, { items: [] })));
+            })
+          : json(200, { items: [] }),
+      [`POST ${ONE}/check`]: () => {
+        checks++;
+        if (checks > 1)
+          return json(200, {
+            ...detail(ANTHROPIC, { generation: BACK }),
+            outcome: "queued",
+          });
+        removed = true;
+        holdLibrary = true;
+        return apiError(400, "BAD_REQUEST", "removed", false, {
+          reason_code: "repository_removed",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText(
+        "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
+      ),
+    ).toBeDefined();
+    // Registered again elsewhere; this page reads it back.
+    removed = false;
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    for (const answer of library.splice(0)) answer();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test("제거 전에 보낸 켜기가 세대 없이 제거됐다고 답해도, 되살아난 저장소에서 보낸 확인이 말한 것을 지우지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          json(200, detail([skill(1, "pdf")], { generation })),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+          new Promise<Response>((resolve) => {
+            // From a host before generations, read after the removal.
+            const answer = {
+              ...detail([on(1, "pdf")], {
+                state: "removed",
+                removed_by: USER_ID,
+                removed_at: AT,
+              }),
+              receipt_id: RECEIPT_ID,
+              check: "checked",
+            };
+            delete (answer.repository as { generation?: unknown }).generation;
+            held.answer = () => resolve(json(200, answer));
+          }),
+        [`POST ${ONE}/check`]: () =>
+          json(200, {
+            ...detail([skill(1, "pdf")], { generation: BACK }),
+            outcome: "queued",
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test("이 화면이 제거한 뒤 다른 곳에서 되살아나면, 되살아난 저장소에서 보낸 확인이 말한 것은 보인다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    let generation = GENERATION;
+    let holdLibrary = false;
+    const library: (() => void)[] = [];
+    const current = () =>
+      detail(
+        ANTHROPIC,
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT, generation }
+          : { generation },
+      );
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, current()),
+      // The removal's reads are still out when the restored page checks.
+      "GET /v1/workspace/skills": () =>
+        holdLibrary
+          ? new Promise<Response>((resolve) => {
+              library.push(() => resolve(json(200, { items: [] })));
+            })
+          : json(200, { items: [] }),
+      [`DELETE ${ONE}`]: () => {
+        state = "removed";
+        generation = skillRepositoryGenerationSchema.parse(4);
+        holdLibrary = true;
+        return json(200, {
+          repository: current().repository,
+          receipt_id: RECEIPT_ID,
+        });
+      },
+      [`POST ${ONE}/check`]: () =>
+        json(200, {
+          ...detail(ANTHROPIC, { generation: BACK }),
+          outcome: "queued",
+        }),
+    });
+    const user = await setupUser();
+    const zone = (
+      await screen.findByRole("heading", { name: "위험 구역" })
+    ).closest("section") as HTMLElement;
+    await user.click(within(zone).getByRole("button", { name: "저장소 제거" }));
+    const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+    await user.click(within(dialog).getByRole("button", { name: "제거" }));
+    expect(await screen.findByText("제거됨")).toBeDefined();
+    // Registered again elsewhere; this page reads it back.
+    state = "active";
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    for (const answer of library.splice(0)) answer();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test("되살아난 뒤에야 읽은 제거 거절은 그 저장소에서 말하고, 그 뒤 세대가 오르면 지운다", async () => {
+    const REFUSED =
+      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+    let generation = GENERATION;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf")], { generation })),
+      // Removed and registered again elsewhere before this page reads it.
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        generation = BACK;
+        return apiError(400, "BAD_REQUEST", "removed", false, {
+          reason_code: "repository_removed",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(await screen.findByText(REFUSED)).toBeDefined();
+    // Pointed at another ref elsewhere.
+    generation = skillRepositoryGenerationSchema.parse(6);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(said(REFUSED)).toBe(false));
+  });
+
+  test.each([
+    ["답", true],
+    ["세대 없는 답", false],
+    ["거절", null],
+  ] as const)(
+    "이 화면의 제거 %s이 제거된 것과 되살아난 저장소를 읽은 뒤 오면, 되살아난 저장소에서 보낸 확인이 말한 것을 지우지 않는다",
+    async (_, numbered) => {
+      let state: SkillRepositoryView["state"] = "active";
+      let generation = GENERATION;
+      const held: { answer?: () => void } = {};
+      const current = () =>
+        detail(
+          ANTHROPIC,
+          state === "removed"
+            ? { state, removed_by: USER_ID, removed_at: AT, generation }
+            : { generation },
+        );
+      const { services } = renderAt(
+        PAGE,
+        {
+          ...asOwner,
+          [`GET ${ONE}`]: () => json(200, current()),
+          [`DELETE ${ONE}`]: () => {
+            state = "removed";
+            generation = skillRepositoryGenerationSchema.parse(4);
+            const repository = current().repository;
+            if (numbered === false)
+              delete (repository as { generation?: unknown }).generation;
+            return new Promise<Response>((resolve) => {
+              held.answer = () =>
+                resolve(
+                  numbered === null
+                    ? apiError(
+                        503,
+                        "BACKEND_UNAVAILABLE",
+                        "Ran out of time",
+                        true,
+                      )
+                    : json(200, { repository, receipt_id: RECEIPT_ID }),
+                );
+            });
+          },
+          [`POST ${ONE}/check`]: () =>
+            json(200, {
+              ...detail(ANTHROPIC, { generation: BACK }),
+              outcome: "queued",
+            }),
+        },
+        "ko",
+        // As production takes it: an answer without one is warned of, not
+        // refused.
+        "warn",
+      );
+      const user = await setupUser();
+      const zone = (
+        await screen.findByRole("heading", { name: "위험 구역" })
+      ).closest("section") as HTMLElement;
+      await user.click(
+        within(zone).getByRole("button", { name: "저장소 제거" }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+      await user.click(within(dialog).getByRole("button", { name: "제거" }));
+      await waitFor(() => expect(held.answer === undefined).toBe(false));
+      // This page reads it removed, and its removal goes from the page.
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull(),
+      );
+      // Registered again elsewhere; this page reads it back.
+      state = "active";
+      generation = BACK;
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await user.click(
+        await screen.findByRole("button", { name: "지금 확인" }),
+      );
+      expect(await screen.findByText(QUEUED)).toBeDefined();
+      held.answer?.();
+      await landed();
+      await landed();
+      expect(said(QUEUED)).toBe(true);
+    },
+  );
+
+  test("세대를 보이지 않는 응답으로 되살아남을 읽은 제거 거절도, 이미 읽은 세대까지만 말한다", async () => {
+    const REFUSED =
+      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+    let generation: typeof GENERATION | undefined = GENERATION;
+    let reads = 0;
+    let holdLibrary = false;
+    const library: (() => void)[] = [];
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          const read = detail([skill(1, "pdf")], {
+            generation: generation ?? GENERATION,
+          });
+          if (generation === undefined)
+            delete (read.repository as { generation?: unknown }).generation;
+          return json(200, read);
+        },
+        // The refused call's reads are still out meanwhile.
+        "GET /v1/workspace/skills": () =>
+          holdLibrary
+            ? new Promise<Response>((resolve) => {
+                library.push(() => resolve(json(200, { items: [] })));
+              })
+            : json(200, { items: [] }),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+          holdLibrary = true;
+          return apiError(400, "BAD_REQUEST", "removed", false, {
+            reason_code: "repository_removed",
+          });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(library.length).toBeGreaterThan(0));
+    // Removed and registered again elsewhere: read back at 5.
+    generation = BACK;
+    let before = reads;
+    // The page alone: the refused call's own reads stay out.
+    void services.queryClient.invalidateQueries({
+      queryKey: [],
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await landed();
+    // Then a host from before generations answers.
+    generation = undefined;
+    before = reads;
+    // The page alone: the refused call's own reads stay out.
+    void services.queryClient.invalidateQueries({
+      queryKey: [],
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await landed();
+    holdLibrary = false;
+    for (const answer of library.splice(0)) answer();
+    expect(await screen.findByText(REFUSED)).toBeDefined();
+    // Pointed at another ref elsewhere.
+    generation = skillRepositoryGenerationSchema.parse(6);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(said(REFUSED)).toBe(false));
+  });
+
+  test("되살아난 저장소를 읽은 뒤 세대를 보이지 않는 응답을 읽어도, 지운 결과는 돌아오지 않는다", async () => {
+    let generation: typeof GENERATION | undefined = GENERATION;
+    let reads = 0;
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          const read = detail([on(1, "pdf")], {
+            generation: generation ?? GENERATION,
+          });
+          if (generation === undefined)
+            delete (read.repository as { generation?: unknown }).generation;
+          return json(200, read);
+        },
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+          json(200, {
+            ...detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+            receipt_id: RECEIPT_ID,
+            check: null,
+          }),
+      },
+      "ko",
+      // As production takes it: an answer without one is warned of, not
+      // refused.
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "끄기",
+      }),
+    );
+    expect(await screen.findByText(OFF)).toBeDefined();
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(said(OFF)).toBe(false));
+    // A replica from before generations answers the next read.
+    generation = undefined;
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await landed();
+    await landed();
+    expect(said(OFF)).toBe(false);
+  });
+});
+
+describe("한 곳에서 정한 이름과 남는 초점", () => {
+  const CHANGED =
+    "그사이 저장소가 바뀌었습니다(제거, 되살리기, ref 변경). 화면을 다시 읽은 뒤 다시 시도합니다.";
+  const UNANSWERED =
+    "요청이 끝까지 처리됐는지 알 수 없습니다. 적용됐을 수 있으니, 화면에 보이는 상태를 확인한 뒤 필요하면 다시 시도합니다.";
+  const mismatch = () =>
+    apiError(412, "VERSION_MISMATCH", "Changed", false, {
+      reason_code: "repository_changed",
+      current_generation: GENERATION,
+    });
+  const mismatch4 = () =>
+    apiError(412, "VERSION_MISMATCH", "Changed", false, {
+      reason_code: "repository_changed",
+      current_generation: 4,
+    });
+  const offAnswer = (skills: SkillRepositorySkillView[]) =>
+    json(200, { ...detail(skills), receipt_id: RECEIPT_ID, check: null });
+
+  test("라이브러리를 읽지 못하면, 이름이 바뀐 디렉터리의 알림·대화상자·결과는 새 이름 대신 디렉터리로 부른다", async () => {
+    const unread = "skills/pdf 디렉터리(등록 이름 확인 전)";
+    let skills: SkillRepositorySkillView[] = [
+      { ...noticed(1, "pdf"), name: "docx" },
+    ];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        apiError(403, "FORBIDDEN", "Not for this test"),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [
+          {
+            ...skill(1, "docx"),
+            path: "skills/pdf",
+            current_version_id: VERSION_ID,
+          },
+        ];
+        return offAnswer(skills);
+      },
+    });
+    expect(
+      await screen.findByRole("button", { name: `${unread} 알림 확인함` }),
+    ).toBeDefined();
+    const user = await setupUser();
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes(unread)).toBe(true);
+    expect(open.textContent?.includes("docx")).toBe(false);
+    await user.click(within(open).getByRole("button", { name: "끄기" }));
+    expect(
+      await screen.findByText(
+        `${unread} 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.`,
+      ),
+    ).toBeDefined();
+  });
+
+  test("이 화면의 제거가 답 없이 실패하고 다시 읽기가 제거를 보면, 제거된 화면에도 그 실패를 보인다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail(
+            ANTHROPIC,
+            state === "removed"
+              ? { state, removed_by: USER_ID, removed_at: AT }
+              : {},
+          ),
+        ),
+      // It landed; its answer did not.
+      [`DELETE ${ONE}`]: () => {
+        state = "removed";
+        throw new TypeError("fetch failed");
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.method === "DELETE")).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    expect(await screen.findByText(UNANSWERED)).toBeDefined();
+  });
+
+  test("끄기를 확인한 뒤 그 버전이 거절되어 라이브러리에서 빠져도, 결과는 대화상자의 이름으로 부른다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: skills[0]?.current_version_id ? [librarySkill("pdf")] : [],
+        }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        // Another manager rejected its last approved version meanwhile.
+        skills = [{ ...skill(1, "docx"), path: "skills/pdf" }];
+        return offAnswer(skills);
+      },
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    await user.click(within(open).getByRole("button", { name: "끄기" }));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("포커스할 수 없는 곳을 눌러 스위치에서 초점을 뺀 뒤 그 스위치가 잠겨도, 초점을 스킬 섹션으로 옮기지 않는다", async () => {
+    let skills = [skill(1, "pdf")];
+    const held: { answer?: () => void } = {};
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () => {
+            // Another repository's skill took the name meanwhile.
+            skills = [skill(1, "pdf", { status: "conflict" })];
+            resolve(
+              json(200, {
+                ...detail(skills),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+              }),
+            );
+          };
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    (await toggle("pdf")).focus();
+    await user.keyboard(" ");
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    // As a click on what takes no focus: the switch blurs with nowhere to go.
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.activeElement === document.body).toBe(true);
+    held.answer?.();
+    await waitFor(async () =>
+      expect((await toggle("pdf")).hasAttribute("disabled")).toBe(true),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const section = screen
+      .getByRole("heading", { name: "스킬" })
+      .closest("section");
+    expect(document.activeElement === section).toBe(false);
+  });
+
+  const five = () => [
+    noticed(1, "pdf"),
+    noticed(2, "docx"),
+    noticed(3, "xlsx"),
+    noticed(4, "pptx"),
+    noticed(5, "csv"),
+  ];
+  const acknowledgedOf = (skills: SkillRepositorySkillView[], n: number) =>
+    skills.map((s) => (s.id === skillId(n) ? acknowledged(s) : s));
+
+  test("알림 목록이 거듭 바뀌어도, 초점이 있던 알림이 사라지면 바로 다음 알림으로 간다", async () => {
+    // md has no notice yet; it gets one after the page first reads.
+    let skills: SkillRepositorySkillView[] = five();
+    skills.splice(3, 0, on(6, "md"));
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+    });
+    (await screen.findByRole("button", { name: "xlsx 알림 확인함" })).focus();
+    const readWithout = async (gone: string) => {
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await waitFor(() =>
+        expect(screen.queryByText(`${gone} v3 → v4 반영됨`) === null).toBe(
+          true,
+        ),
+      );
+    };
+    // Another manager acknowledges one before it while md gets a notice
+    // after it, then acknowledges the one in focus.
+    skills = acknowledgedOf(skills, 1).map((s) =>
+      s.id === skillId(6) ? noticed(6, "md") : s,
+    );
+    await readWithout("pdf");
+    expect(screen.getByText("md v3 → v4 반영됨")).toBeDefined();
+    skills = acknowledgedOf(skills, 3);
+    await readWithout("xlsx");
+    await waitFor(() =>
+      expect(
+        document.activeElement ===
+          screen.getByRole("button", { name: "md 알림 확인함" }),
+      ).toBe(true),
+    );
+  });
+
+  test("확인함을 누른 사이 앞의 알림이 사라져도, 답 뒤 초점은 바로 다음 알림으로 간다", async () => {
+    let skills: SkillRepositorySkillView[] = five();
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`POST ${ONE}/skills/${skillId(3)}/acknowledge`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () => {
+            skills = acknowledgedOf(skills, 3);
+            resolve(json(200, { ...detail(skills), receipt_id: RECEIPT_ID }));
+          };
+        }),
+    });
+    const user = await setupUser();
+    (await screen.findByRole("button", { name: "xlsx 알림 확인함" })).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    skills = acknowledgedOf(skills, 1);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryByText("pdf v3 → v4 반영됨") === null).toBe(true),
+    );
+    held.answer?.();
+    expect(
+      await screen.findByText("xlsx 스킬의 업데이트 알림을 확인했습니다."),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(
+        document.activeElement ===
+          screen.getByRole("button", { name: "pptx 알림 확인함" }),
+      ).toBe(true),
+    );
+  });
+
+  test("알림이 있는 스킬을 끄면 그 알림은 업데이트 알림에서 사라진다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      noticed(1, "pdf"),
+      noticed(2, "docx"),
+    ];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        // Off, its notice stays unacknowledged on the server.
+        skills = [
+          { ...noticed(1, "pdf"), status: "off", enabled: false },
+          noticed(2, "docx"),
+        ];
+        return offAnswer(skills);
+      },
+    });
+    expect(await screen.findByText("pdf v3 → v4 반영됨")).toBeDefined();
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(
+      within(
+        await screen.findByRole("dialog", { name: "스킬 끄기" }),
+      ).getByRole("button", { name: "끄기" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("pdf v3 → v4 반영됨") === null).toBe(true),
+    );
+    expect(screen.getByText("docx v3 → v4 반영됨")).toBeDefined();
+  });
+
+  test("ref 대화상자는 그사이 화면이 더 새 세대를 읽었어도, 제 요청의 답이 오면 닫힌다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads += 1;
+        return json(200, detail(ANTHROPIC, { generation }));
+      },
+      [`PUT ${ONE}/ref`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              json(200, {
+                ...detail(ANTHROPIC, {
+                  generation: skillRepositoryGenerationSchema.parse(4),
+                  ref: "v2",
+                }),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const open = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(open).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "v2");
+    await user.click(within(open).getByRole("button", { name: "바꾸기" }));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    // Another change after this one: the page reads past the answer.
+    generation = skillRepositoryGenerationSchema.parse(5);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    held.answer?.();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+  });
+
+  test("다른 변경을 읽은 뒤 온 ref의 답은 대화상자만 닫고, 끝난 다시 읽기를 새로 열지 않는다", async () => {
+    await polling(async (settle) => {
+      let generation = GENERATION;
+      let checking = false;
+      let reads = 0;
+      const held: { answer?: () => void } = {};
+      const { services } = renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads += 1;
+          return json(
+            200,
+            detail(
+              [
+                checking
+                  ? skill(1, "pdf", { status: "checking", enabled: true })
+                  : on(1, "pdf"),
+              ],
+              { generation },
+            ),
+          );
+        },
+        [`PUT ${ONE}/ref`]: () =>
+          new Promise<Response>((resolve) => {
+            held.answer = () =>
+              resolve(
+                json(200, {
+                  ...detail([on(1, "pdf")], {
+                    generation: skillRepositoryGenerationSchema.parse(4),
+                    ref: "v2",
+                  }),
+                  receipt_id: RECEIPT_ID,
+                  check: "checked",
+                }),
+              );
+          }),
+      });
+      const opener = () => screen.queryByRole("button", { name: "ref 바꾸기" });
+      const open = () => screen.queryByRole("dialog", { name: "ref 바꾸기" });
+      await settle(() => opener() !== null);
+      // The reading the page opened with is over.
+      await settle(() => false, POLL_MS, Math.ceil(WINDOW_MS / POLL_MS) + 1);
+      fireEvent.click(opener() as HTMLElement);
+      await settle(() => open() !== null);
+      fireEvent.change(within(open() as HTMLElement).getByLabelText("ref"), {
+        target: { value: "v2" },
+      });
+      fireEvent.click(
+        within(open() as HTMLElement).getByRole("button", { name: "바꾸기" }),
+      );
+      await settle(() => held.answer !== undefined);
+      // Another manager's change is read first; a check of its runs.
+      generation = skillRepositoryGenerationSchema.parse(5);
+      checking = true;
+      const before = reads;
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await settle(
+        () => reads > before && services.queryClient.isFetching() === 0,
+      );
+      held.answer?.();
+      await settle(() => open() === null);
+      expect(open() === null).toBe(true);
+      await settle(() => services.queryClient.isFetching() === 0);
+      const answered = reads;
+      // Not this page's to wait on: it reads no more for the late answer.
+      await settle(() => false, POLL_MS, 5);
+      expect(reads).toBe(answered);
+    });
+  });
+
+  test.each([
+    ["초점이 없던", false],
+    ["다른 단추에 초점이 있던", true],
+  ] as const)(
+    "누를 때 초점을 받지 않은 스위치도, %s 화면에서 끄기 대화상자가 세대로 거절되면 초점은 그 스위치로 돌아간다",
+    async (_where, elsewhere) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+      });
+      const pdf = await toggle("pdf");
+      if (elsewhere) screen.getByRole("button", { name: "지금 확인" }).focus();
+      // Safari's click, and a script's, do not focus what they press.
+      fireEvent.click(pdf);
+      const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+      const user = await setupUser();
+      await user.click(within(open).getByRole("button", { name: "끄기" }));
+      expect(await screen.findByText(CHANGED)).toBeDefined();
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
+      await waitFor(async () =>
+        expect(document.activeElement === (await toggle("pdf"))).toBe(true),
+      );
+    },
+  );
+
+  test("다른 관리자가 ref를 바꾼 뒤 이 화면의 제거가 적용되고, 화면이 제거를 먼저 읽은 다음에 연결 오류가 와도 그 실패를 보인다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    const held: { fail?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, read)),
+      // Sent at 3; the ref moved to 4 meanwhile and the removal made 5.
+      [`DELETE ${ONE}`]: () =>
+        new Promise<Response>((_resolve, reject) => {
+          read = {
+            state: "removed",
+            removed_by: USER_ID,
+            removed_at: AT,
+            generation: skillRepositoryGenerationSchema.parse(5),
+          };
+          held.fail = () => reject(new TypeError("fetch failed"));
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.fail === undefined).toBe(false));
+    // Another read shows it removed before the connection error lands.
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    held.fail?.();
+    expect(await screen.findByText(UNANSWERED)).toBeDefined();
+    // Registered again elsewhere: that removal is over.
+    read = { generation: skillRepositoryGenerationSchema.parse(6) };
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryByText(UNANSWERED) === null).toBe(true),
+    );
+  });
+
+  test("세대로 거절된 스위치를 다시 읽은 뒤 켜면, 거절의 까닭은 지워지고 켠 결과만 보인다", async () => {
+    let skills = [skill(1, "pdf")];
+    let refused = false;
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        if (!refused) {
+          refused = true;
+          return mismatch();
+        }
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await waitFor(async () =>
+      expect((await toggle("pdf")).getAttribute("aria-disabled")).toBe(null),
+    );
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
+  });
+
+  test("스위치의 412가 그 뒤에 보낸 지금 확인의 결과보다 늦게 와도, 그 결과를 덮지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { refuse?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () => resolve(mismatch4());
+        }),
+      [`POST ${ONE}/check`]: () =>
+        json(200, {
+          ...detail([skill(1, "pdf")], { generation }),
+          outcome: "checked",
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    // The ref moved elsewhere; the page reads 4 and checks there.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    expect(
+      await screen.findByText("확인이 끝났습니다. 결과: 목록을 읽음"),
+    ).toBeDefined();
+    held.refuse?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(
+      screen.queryByText("확인이 끝났습니다. 결과: 목록을 읽음") === null,
+    ).toBe(false);
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
+  });
+
+  test("지금 확인의 412도 다음 쓰기가 시작되면 지워진다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`POST ${ONE}/check`]: mismatch,
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
+  });
+
+  test("끄기 대화상자가 열린 사이 그 버전이 거절되면, 대화상자와 결과는 같은 이름으로 부른다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, {
+          items: skills[0]?.current_version_id ? [librarySkill("pdf")] : [],
+        }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [{ ...skill(1, "docx"), path: "skills/pdf" }];
+        return offAnswer(skills);
+      },
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    // Another manager rejects its last approved version; the page reads the
+    // repository again before the library.
+    skills = [
+      {
+        ...skill(1, "docx"),
+        path: "skills/pdf",
+        status: "failed",
+        enabled: true,
+      },
+    ];
+    void services.queryClient.invalidateQueries({
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    });
+    await waitFor(() =>
+      expect(within(open).queryByText("docx") === null).toBe(false),
+    );
+    await user.click(within(open).getByRole("button", { name: "끄기" }));
+    expect(await screen.findByText(/^docx 스킬을 껐습니다/)).toBeDefined();
+  });
+
+  test("세대로 거절된 쓰기가 잇따라도 그 까닭은 화면 한 곳에만 보인다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf"), noticed(2, "docx")])),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+      [`POST ${ONE}/check`]: mismatch,
+      [`POST ${ONE}/skills/${skillId(2)}/acknowledge`]: mismatch,
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(writes(api.calls).length).toBe(2));
+    await user.click(
+      await screen.findByRole("button", { name: "docx 알림 확인함" }),
+    );
+    await waitFor(() => expect(writes(api.calls).length).toBe(3));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("앞서 보낸 스위치의 412가 더 나중 세대로 늦게 오면, 뒤에 보낸 스위치의 412가 지나간 뒤에도 그 까닭이 남는다", async () => {
+    let generation = GENERATION;
+    const held: { refuse?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf"), skill(2, "docx")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () =>
+            resolve(
+              apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                reason_code: "repository_changed",
+                current_generation: 5,
+              }),
+            );
+        }),
+      [`PUT ${ONE}/skills/${skillId(2)}/switch`]: mismatch4,
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    // The ref moved elsewhere; the switch sent after it is refused at 4.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    await user.click(await toggle("docx"));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    // Moved again; the first switch is refused at 5 and the page reads 5.
+    generation = skillRepositoryGenerationSchema.parse(5);
+    held.refuse?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("켜는 대화상자가 열린 사이 SKILL.md 이름이 바뀌면, 대화상자도 결과도 누른 때의 이름으로 부른다", async () => {
+    const path = skill(1, "pdf").path;
+    let skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${ONE}/usage`]: () =>
+        json(200, {
+          agents: 2,
+          sessions: 0,
+          skills: [{ skill_id: skillId(1), agents: 2, sessions: 0 }],
+        }),
+    });
+    const user = await setupUser();
+    await screen.findByText("지정된 에이전트 2개 · 끝나지 않은 세션 0개");
+    await user.click(await toggle("pdf"));
+    const open = await dialog();
+    skills = [{ ...skill(1, "docx"), path, current_version_id: VERSION_ID }];
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryAllByText("docx").length > 0).toBe(true),
+    );
+    expect(open.textContent?.includes("docx")).toBe(false);
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    await user.click(within(open).getByRole("button", { name: "켜기" }));
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("끄는 대화상자가 열린 사이 SKILL.md 이름이 바뀌면, 보내지 않았다는 결과는 대화상자의 등록 이름으로 부른다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    skills = [{ ...on(1, "pdf"), name: "docx2" }];
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(screen.queryAllByText(/docx2/).length > 0).toBe(true),
+    );
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    await user.click(within(open).getByRole("button", { name: "끄기" }));
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("세대를 보이지 않는 화면의 제거가 답 없이 실패해도, 그 전에 제거와 되살아남을 읽었으면 그 실패를 보이지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let reads = 0;
+    const held: { fail?: () => void } = {};
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          const body = detail(ANTHROPIC, read);
+          delete (body.repository as { generation?: unknown }).generation;
+          return json(200, body);
+        },
+        [`DELETE ${ONE}`]: () =>
+          new Promise<Response>((_resolve, reject) => {
+            read = { state: "removed", removed_by: USER_ID, removed_at: AT };
+            held.fail = () => reject(new TypeError("fetch failed"));
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.fail === undefined).toBe(false));
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    // Registered again elsewhere before the connection error lands.
+    read = {};
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    held.fail?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByText(UNANSWERED) === null).toBe(true);
+  });
+
+  test("뒤에 보낸 스위치의 412가 더 이른 세대로 늦게 와도, 앞서 온 더 나중 세대의 412를 덮지 않는다", async () => {
+    let generation = GENERATION;
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { a?: () => void; b?: () => void } = {};
+    const refusedAt = (at: number) =>
+      apiError(412, "VERSION_MISMATCH", "Changed", false, {
+        reason_code: "repository_changed",
+        current_generation: at,
+      });
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () =>
+          json(
+            200,
+            detail([skill(1, "pdf"), skill(2, "docx")], { generation }),
+          );
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.a = () => resolve(refusedAt(5));
+        }),
+      [`PUT ${ONE}/skills/${skillId(2)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.b = () => resolve(refusedAt(4));
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(await toggle("docx"));
+    await waitFor(() => expect(held.b === undefined).toBe(false));
+    // The first is refused at 5; the page's read of it is still out when
+    // the second is refused at 4.
+    holdReads = true;
+    held.a?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    held.b?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    generation = skillRepositoryGenerationSchema.parse(5);
+    holdReads = false;
+    for (const read of reads.splice(0)) read();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("끄는 대화상자가 열린 사이 그 버전이 거절되고 꺼지면, 보내지 않았다는 결과는 대화상자와 같은 이름으로 부른다", async () => {
+    let skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    // Another manager rejects the version and switches the skill off; the
+    // page reads the repository again before the library.
+    skills = [{ ...skill(1, "docx"), path: "skills/pdf" }];
+    void services.queryClient.invalidateQueries({
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    });
+    await waitFor(() =>
+      expect(within(open).queryByText("docx") === null).toBe(false),
+    );
+    await user.click(within(open).getByRole("button", { name: "끄기" }));
+    expect(
+      await screen.findByText(
+        "그사이 docx 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("세대를 보이지 않는 화면에서 되살아난 뒤 다시 보낸 제거가 남아 있어도, 앞선 제거의 실패는 보이지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let reads = 0;
+    let deletes = 0;
+    const held: { fail?: () => void } = {};
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          const body = detail(ANTHROPIC, read);
+          delete (body.repository as { generation?: unknown }).generation;
+          return json(200, body);
+        },
+        [`DELETE ${ONE}`]: () => {
+          deletes++;
+          if (deletes > 1) return new Promise<Response>(() => {});
+          return new Promise<Response>((_resolve, reject) => {
+            read = { state: "removed", removed_by: USER_ID, removed_at: AT };
+            held.fail = () => reject(new TypeError("fetch failed"));
+          });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.fail === undefined).toBe(false));
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    // Registered again elsewhere; this page removes it again.
+    read = {};
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(deletes).toBe(2));
+    held.fail?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByText(UNANSWERED) === null).toBe(true);
+  });
+
+  test("스위치가 412를 받은 뒤 같은 읽기에서 보낸 지금 확인이 이른 세대로 성공해도, 그 412의 까닭이 남는다", async () => {
+    let generation = GENERATION;
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { a?: () => void; b?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () =>
+          json(200, detail([skill(1, "pdf")], { generation }));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.a = () => resolve(mismatch4());
+        }),
+      [`POST ${ONE}/check`]: () =>
+        new Promise<Response>((resolve) => {
+          held.b = () =>
+            resolve(
+              json(200, {
+                ...detail([skill(1, "pdf")], { generation: GENERATION }),
+                outcome: "checked",
+              }),
+            );
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.b === undefined).toBe(false));
+    // The ref moved elsewhere: the switch is refused at 4 and the page's read
+    // of it is still out when the check answers from 3.
+    holdReads = true;
+    held.a?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    held.b?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    generation = skillRepositoryGenerationSchema.parse(4);
+    holdReads = false;
+    for (const read of reads.splice(0)) read();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("다시 읽은 뒤 같은 스위치를 다시 눌러 켰으면, 처음 누른 것의 늦은 412는 말하지 않는다", async () => {
+    let generation = GENERATION;
+    let skills = [skill(1, "pdf")];
+    let switches = 0;
+    const held: { refuse?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills, { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        switches++;
+        if (switches === 1)
+          return new Promise<Response>((resolve) => {
+            held.refuse = () => resolve(mismatch4());
+          });
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills, { generation }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    // The ref moved elsewhere; the page reads 4 and lets go of the switch.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(async () =>
+      expect((await toggle("pdf")).getAttribute("aria-disabled")).toBe(null),
+    );
+    await user.click(await toggle("pdf"));
+    const done =
+      "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.";
+    expect(await screen.findByText(done)).toBeDefined();
+    held.refuse?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
+    expect(screen.queryByText(done) === null).toBe(false);
+  });
+
+  test("끄는 대화상자를 확인하기 전, 캐시에만 든 읽기에서 그 행이 꺼져 있어도 결과는 대화상자가 보인 이름으로 부른다", async () => {
+    const skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    const confirm = within(open).getByRole("button", { name: "끄기" });
+    const query = services.queryClient
+      .getQueryCache()
+      .findAll()
+      .find((entry) => {
+        const data = entry.state.data as { skills?: unknown } | undefined;
+        return (
+          entry.queryKey.includes("skill-repositories") &&
+          !entry.queryKey.includes("usage") &&
+          data?.skills !== undefined
+        );
+      });
+    expect(query === undefined).toBe(false);
+    // Withdrawn and switched off: in the cache, not yet rendered.
+    services.queryClient.setQueryData(
+      query?.queryKey ?? [],
+      detail([{ ...skill(1, "docx"), path: "skills/pdf" }]),
+    );
+    fireEvent.click(confirm);
+    expect(
+      await screen.findByText(
+        "그사이 pdf 스킬이 바뀌어 스위치를 바꾸지 않았습니다. 지금의 행을 확인한 뒤 다시 고릅니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("세대를 보이지 않는 화면에서 되살아난 뒤 다시 한 제거가 실패하면, 앞선 제거의 늦은 성공이 그 실패를 덮지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let reads = 0;
+    let deletes = 0;
+    const held: { done?: () => void } = {};
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          const body = detail(ANTHROPIC, read);
+          delete (body.repository as { generation?: unknown }).generation;
+          return json(200, body);
+        },
+        [`DELETE ${ONE}`]: () => {
+          deletes++;
+          if (deletes > 1) return Promise.reject(new TypeError("fetch failed"));
+          read = { state: "removed", removed_by: USER_ID, removed_at: AT };
+          const body = detail(ANTHROPIC, read);
+          delete (body.repository as { generation?: unknown }).generation;
+          return new Promise<Response>((resolve) => {
+            held.done = () =>
+              resolve(
+                json(200, {
+                  repository: body.repository,
+                  receipt_id: RECEIPT_ID,
+                }),
+              );
+          });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.done === undefined).toBe(false));
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    // Registered again elsewhere; this page removes it again and that fails.
+    read = {};
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    expect(await screen.findByText(UNANSWERED)).toBeDefined();
+    held.done?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText(UNANSWERED) === null).toBe(false);
+  });
+
+  test("뒤에 보낸 지금 확인이 바뀐 뒤의 목록으로 답해도, 그 답이 말할 수 없는 세대의 스위치 412는 숨기지 않는다", async () => {
+    let generation = GENERATION;
+    const held: { a?: () => void; b?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf")], { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.a = () => resolve(mismatch4());
+        }),
+      [`POST ${ONE}/check`]: () =>
+        new Promise<Response>((resolve) => {
+          held.b = () =>
+            resolve(
+              json(200, {
+                ...detail([skill(1, "pdf")], { generation }),
+                outcome: "checked",
+              }),
+            );
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.b === undefined).toBe(false));
+    // The ref moved elsewhere; the page reads 4, then the check answers
+    // from a list read after the move.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    held.b?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    held.a?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("다시 누른 스위치가 아직 답하지 않았을 때 처음 것의 412가 보여도, 다시 누른 것이 켜지면 그 412는 거둔다", async () => {
+    let generation = GENERATION;
+    let skills = [skill(1, "pdf")];
+    let switches = 0;
+    const held: { refuse?: () => void; turn?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills, { generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        switches++;
+        if (switches === 1)
+          return new Promise<Response>((resolve) => {
+            held.refuse = () => resolve(mismatch4());
+          });
+        return new Promise<Response>((resolve) => {
+          held.turn = () => {
+            skills = [on(1, "pdf")];
+            resolve(
+              json(200, {
+                ...detail(skills, { generation }),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+              }),
+            );
+          };
+        });
+      },
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    generation = skillRepositoryGenerationSchema.parse(4);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(async () =>
+      expect((await toggle("pdf")).getAttribute("aria-disabled")).toBe(null),
+    );
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.turn === undefined).toBe(false));
+    held.refuse?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    held.turn?.();
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByText(CHANGED) === null).toBe(true),
+    );
+  });
+
+  test("스위치가 나중 세대의 412를 받은 뒤 온 이른 세대의 제거 성공은, 그 412를 지우지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { refuse?: () => void; removed?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () => json(200, detail(ANTHROPIC, read));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () =>
+            resolve(
+              apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                reason_code: "repository_changed",
+                current_generation: 5,
+              }),
+            );
+        }),
+      [`DELETE ${ONE}`]: () =>
+        new Promise<Response>((resolve) => {
+          held.removed = () =>
+            resolve(
+              json(200, {
+                repository: detail(ANTHROPIC, {
+                  state: "removed",
+                  removed_by: USER_ID,
+                  removed_at: AT,
+                  generation: skillRepositoryGenerationSchema.parse(4),
+                }).repository,
+                receipt_id: RECEIPT_ID,
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle(ANTHROPIC[0]?.name ?? ""));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.removed === undefined).toBe(false));
+    // Removed at 4 and registered again elsewhere at 5; the page's reads
+    // are still out when the switch is refused at 5 and the removal answers.
+    holdReads = true;
+    read = { generation: skillRepositoryGenerationSchema.parse(5) };
+    held.refuse?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    held.removed?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    holdReads = false;
+    for (const answer of reads.splice(0)) answer();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(CHANGED) === null).toBe(false);
+  });
+
+  test("스위치가 나중 세대의 412를 받은 뒤 온 지금 확인의 제거 거절은, 화면이 되살아난 저장소를 읽으면 그 412를 남긴다", async () => {
+    let generation = GENERATION;
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { a?: () => void; b?: () => void } = {};
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          const answer = () =>
+            json(200, detail([skill(1, "pdf")], { generation }));
+          if (!holdReads) return answer();
+          return new Promise<Response>((resolve) => {
+            reads.push(() => resolve(answer()));
+          });
+        },
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+          new Promise<Response>((resolve) => {
+            held.a = () =>
+              resolve(
+                apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                  reason_code: "repository_changed",
+                  current_generation: 5,
+                }),
+              );
+          }),
+        [`POST ${ONE}/check`]: () =>
+          new Promise<Response>((resolve) => {
+            held.b = () =>
+              resolve(
+                apiError(400, "BAD_REQUEST", "removed", false, {
+                  reason_code: "repository_removed",
+                }),
+              );
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    await waitFor(() => expect(held.b === undefined).toBe(false));
+    // Removed at 4 and registered again at 5 elsewhere; the page's reads are
+    // out when the switch's 412 and then the check's refusal land.
+    holdReads = true;
+    generation = skillRepositoryGenerationSchema.parse(5);
+    held.a?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    held.b?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    holdReads = false;
+    for (const read of reads.splice(0)) read();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(CHANGED) === null).toBe(false);
+  });
+
+  test("제거를 읽은 화면에 온 더 나중 세대의 412는, 화면이 되살아난 저장소를 읽으면 보인다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { refuse?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () => json(200, detail(ANTHROPIC, read));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () =>
+            resolve(
+              apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                reason_code: "repository_changed",
+                current_generation: 5,
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle(ANTHROPIC[0]?.name ?? ""));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    // Removed elsewhere at 4; the page reads it.
+    read = {
+      state: "removed",
+      removed_by: USER_ID,
+      removed_at: AT,
+      generation: skillRepositoryGenerationSchema.parse(4),
+    };
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    // Registered again at 5; the switch's 412 lands before the page reads it.
+    holdReads = true;
+    read = { generation: skillRepositoryGenerationSchema.parse(5) };
+    held.refuse?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    holdReads = false;
+    for (const answer of reads.splice(0)) answer();
+    expect(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    ).toBeDefined();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+  });
+
+  test("이 화면이 ref를 바꿔 올린 세대에서 그 앞의 스위치가 412를 받으면, ref를 바꿨다는 결과를 덮지 않는다", async () => {
+    let ref = "main";
+    let generation = GENERATION;
+    const held: { refuse?: () => void } = {};
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, { ref, generation })),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () => resolve(mismatch4());
+        }),
+      [`PUT ${ONE}/ref`]: async (request) => {
+        ref = ((await request.json()) as { ref: string }).ref;
+        generation = skillRepositoryGenerationSchema.parse(4);
+        return json(200, {
+          ...detail(ANTHROPIC, { ref, generation }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle(ANTHROPIC[0]?.name ?? ""));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    await user.click(await screen.findByRole("button", { name: "ref 바꾸기" }));
+    const open = await screen.findByRole("dialog", { name: "ref 바꾸기" });
+    const input = within(open).getByLabelText("ref") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "v2");
+    await user.click(within(open).getByRole("button", { name: "바꾸기" }));
+    const changed = "따라가는 ref를 바꿨습니다: v2";
+    expect(await screen.findByText(changed)).toBeDefined();
+    held.refuse?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
+    expect(screen.queryByText(changed) === null).toBe(false);
+  });
+
+  test("스위치가 나중 세대의 412를 받은 뒤 먼저 나간 읽기가 제거를 보여도, 되살아난 저장소를 읽으면 그 412가 보인다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { refuse?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () => json(200, detail(ANTHROPIC, read));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.refuse = () =>
+            resolve(
+              apiError(412, "VERSION_MISMATCH", "Changed", false, {
+                reason_code: "repository_changed",
+                current_generation: 5,
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle(ANTHROPIC[0]?.name ?? ""));
+    await waitFor(() => expect(held.refuse === undefined).toBe(false));
+    // A read goes out while the repository is removed at 4.
+    holdReads = true;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    // Registered again at 5; the switch's 412 lands before that read.
+    held.refuse?.();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    read = {
+      state: "removed",
+      removed_by: USER_ID,
+      removed_at: AT,
+      generation: skillRepositoryGenerationSchema.parse(4),
+    };
+    for (const answer of reads.splice(0)) answer();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    holdReads = false;
+    read = { generation: skillRepositoryGenerationSchema.parse(5) };
+    for (const answer of reads.splice(0)) answer();
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    expect(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    ).toBeDefined();
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+  });
+
+  test("제거를 읽은 화면에 412가 둘 오면, 늦게 온 이른 세대의 것이 나중 세대의 것을 덮지 않는다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    let holdReads = false;
+    const reads: (() => void)[] = [];
+    const held: { a?: () => void; b?: () => void } = {};
+    const refusedAt = (at: number) =>
+      apiError(412, "VERSION_MISMATCH", "Changed", false, {
+        reason_code: "repository_changed",
+        current_generation: at,
+      });
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        const answer = () =>
+          json(200, detail([skill(1, "pdf"), skill(2, "docx")], read));
+        if (!holdReads) return answer();
+        return new Promise<Response>((resolve) => {
+          reads.push(() => resolve(answer()));
+        });
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.a = () => resolve(refusedAt(6));
+        }),
+      [`PUT ${ONE}/skills/${skillId(2)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.b = () => resolve(refusedAt(5));
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await user.click(await toggle("docx"));
+    await waitFor(() => expect(held.b === undefined).toBe(false));
+    read = {
+      state: "removed",
+      removed_by: USER_ID,
+      removed_at: AT,
+      generation: skillRepositoryGenerationSchema.parse(4),
+    };
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    // Registered again at 5 and its ref changed at 6; the reads are out.
+    holdReads = true;
+    read = { generation: skillRepositoryGenerationSchema.parse(6) };
+    held.a?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    held.b?.();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    holdReads = false;
+    for (const answer of reads.splice(0)) answer();
+    expect(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    ).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("다시 읽기를 멈췄다는 안내가 나와도, 스위치가 받은 412의 까닭은 남는다", async () => {
+    const STOPPED =
+      "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.";
+    const said = (text: string) => screen.queryByText(text) !== null;
+    let generation = GENERATION;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          json(
+            200,
+            detail(
+              [
+                skill(1, "pdf"),
+                skill(2, "docx", { status: "checking", enabled: true }),
+              ],
+              { generation },
+            ),
+          ),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+          generation = skillRepositoryGenerationSchema.parse(4);
+          return mismatch4();
+        },
+      });
+      await settle(
+        () => said("지정된 에이전트 0개 · 끝나지 않은 세션 0개"),
+        STEP_MS,
+      );
+      const pdf = screen.getByRole("switch", { name: "pdf" });
+      fireEvent.click(pdf);
+      await settle(() => said(CHANGED), STEP_MS);
+      expect(said(CHANGED)).toBe(true);
+      await settle(
+        () => said(STOPPED),
+        POLL_MS,
+        Math.ceil(WINDOW_MS / POLL_MS) + 4,
+      );
+      expect(said(STOPPED)).toBe(true);
+      expect(said(CHANGED)).toBe(true);
+    });
+  });
+
+  test("지금 확인의 412는 다음 쓰기를 보내는 즉시 지워지고, 그 답을 기다리지 않는다", async () => {
+    const held: { answer?: () => void } = {};
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`POST ${ONE}/check`]: mismatch,
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () => {
+            skills = [on(1, "pdf")];
+            resolve(
+              json(200, {
+                ...detail(skills),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+              }),
+            );
+          };
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    await waitFor(() =>
+      expect(screen.queryByText(CHANGED) === null).toBe(true),
+    );
+    held.answer?.();
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("알림 확인함의 412 뒤에 보낸 스위치도 412를 받으면, 그 까닭은 화면 한 곳에만 보인다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf"), noticed(2, "docx")])),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+      [`POST ${ONE}/skills/${skillId(2)}/acknowledge`]: mismatch,
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "docx 알림 확인함" }),
+    );
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(writes(api.calls).length).toBe(2));
+    await waitFor(() => expect(screen.getAllByText(CHANGED)).toHaveLength(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("끄는 대화상자를 확인하기 전, 캐시에만 든 읽기에서 그 행의 버전이 빠져 있어도 끈 결과는 대화상자가 보인 이름으로 부른다", async () => {
+    const skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        offAnswer([{ ...skill(1, "docx"), path: "skills/pdf" }]),
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    const confirm = within(open).getByRole("button", { name: "끄기" });
+    const query = services.queryClient
+      .getQueryCache()
+      .findAll()
+      .find((entry) => {
+        const data = entry.state.data as { skills?: unknown } | undefined;
+        return (
+          entry.queryKey.includes("skill-repositories") &&
+          !entry.queryKey.includes("usage") &&
+          data?.skills !== undefined
+        );
+      });
+    expect(query === undefined).toBe(false);
+    // Its version withdrawn but still on: in the cache, not yet rendered.
+    services.queryClient.setQueryData(
+      query?.queryKey ?? [],
+      detail([{ ...on(1, "pdf"), name: "docx", current_version_id: null }]),
+    );
+    fireEvent.click(confirm);
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toHaveLength(1);
+  });
+
+  test("저장소가 바뀌었다는 412가 보이는 사이 제거를 읽으면, 그 까닭은 감추고 제거만 말한다", async () => {
+    let removed = false;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail(
+            [skill(1, "pdf")],
+            removed
+              ? { state: "removed", removed_by: USER_ID, removed_at: AT }
+              : {},
+          ),
+        ),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    removed = true;
+    await act(() => services.queryClient.invalidateQueries({ queryKey: [] }));
+    expect(
+      await screen.findByText(/제거된 저장소입니다\. 스킬은 모두 회수되어/),
+    ).toBeDefined();
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
   });
 });

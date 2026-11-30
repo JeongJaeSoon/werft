@@ -895,6 +895,11 @@ export function createPostgresSkillRepositoryStore(
         if ("outcome" in manager) return manager;
         const row = await locked(tx, input.workspaceId, input.id);
         if (!row || row.removedAt !== null) return { outcome: "not_found" };
+        // Ahead of `unchanged`: a call made from an older read is told so,
+        // whatever the ref now is.
+        if (input.ifMatch !== undefined && row.generation !== input.ifMatch) {
+          return { outcome: "mismatch", current: row.generation };
+        }
         if (row.ref === input.ref) {
           return { outcome: "unchanged", repository: await withCount(tx, row) };
         }
@@ -931,11 +936,12 @@ export function createPostgresSkillRepositoryStore(
       });
     },
 
-    begin(workspaceId, id, trigger, leaseMs) {
+    begin(workspaceId, id, trigger, leaseMs, ifMatch) {
       return db.transaction(async (tx) => {
         const [row] = await tx
           .select({
             removedAt: skillRepositories.removedAt,
+            generation: skillRepositories.generation,
             busy: sql<boolean>`${skillRepositories.checkingUntil} IS NOT NULL AND ${skillRepositories.checkingUntil} > clock_timestamp()`,
             again: skillRepositories.checkAgain,
           })
@@ -945,6 +951,9 @@ export function createPostgresSkillRepositoryStore(
           .for("update");
         if (!row || row.removedAt !== null) {
           return { outcome: "not_found" as const };
+        }
+        if (ifMatch !== undefined && row.generation !== ifMatch) {
+          return { outcome: "mismatch" as const, current: row.generation };
         }
         if (row.busy) {
           const kept =
@@ -1033,6 +1042,12 @@ export function createPostgresSkillRepositoryStore(
         const repository = await lockedShared(tx, input.workspaceId, input.id);
         if (!repository) return { outcome: "not_found" };
         if (repository.removedAt !== null) return { outcome: "removed" };
+        if (
+          input.ifMatch !== undefined &&
+          repository.generation !== input.ifMatch
+        ) {
+          return { outcome: "mismatch", current: repository.generation };
+        }
         const [skill] = await tx
           .select()
           .from(skillRepositorySkills)
@@ -1213,6 +1228,12 @@ export function createPostgresSkillRepositoryStore(
         const repository = await lockedShared(tx, input.workspaceId, input.id);
         if (!repository) return { outcome: "not_found" };
         if (repository.removedAt !== null) return { outcome: "removed" };
+        if (
+          input.ifMatch !== undefined &&
+          repository.generation !== input.ifMatch
+        ) {
+          return { outcome: "mismatch", current: repository.generation };
+        }
         const [skill] = await tx
           .select()
           .from(skillRepositorySkills)

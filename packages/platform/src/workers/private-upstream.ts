@@ -22,6 +22,12 @@ export type PrivateUpstreamGate = {
  */
 export type PublicUpstreamGate = {
   judge: (url: string) => Promise<"public" | PublicUpstreamRefusal>;
+  /**
+   * Set while the installation's own addresses have gone untold for longer
+   * than a restart takes, with what the API saw as the cause; null within
+   * that window or once they are told.
+   */
+  stuck?: () => { cause: string | null } | null;
 };
 
 export type PublicUpstreamRefusal =

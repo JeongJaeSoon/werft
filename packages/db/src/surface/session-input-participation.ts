@@ -138,7 +138,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
         );
       }
       // M1's judgment is asked for only past the whole gate, in the turn's own
-      // transaction under the agent's lock (a1/J5).
+      // transaction under the agent's lock.
       const judgment =
         slackInput.judgment !== undefined &&
         (await m1GateOpenForWrite(tx, {

@@ -1,4 +1,8 @@
-import type { ConversationInputId, SlackMessageRef } from "@werft-ai/contracts";
+import {
+  type ConversationInputId,
+  parseSessionId,
+  type SlackMessageRef,
+} from "@werft-ai/contracts";
 import {
   placeSource,
   type SourceKey,
@@ -10,9 +14,21 @@ import {
   storedSourceSet,
   turnSources,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { turns } from "../schema.ts";
+import {
+  type Condition,
+  condition,
+  type Expression,
+  expression,
+  inputTurnOfSession,
+  latestTurnSources,
+  lockSessionForSourceInput,
+  renameTurnSources,
+  type SourcesColumn,
+  shareSessionForSources,
+  turnsHoldPlace,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -28,6 +44,11 @@ async function withInputIds(
     (key) => key.inputId === null && key.slack !== null,
   );
   if (unnamed.length === 0) return set;
+  const turn = inputTurnOfSession({
+    turnId: expression(sql`i.turn_id`),
+    workspaceId: expression(sql`i.workspace_id`),
+    sessionId: parseSessionId(sessionId),
+  });
   const found = rowsOf<{
     id: ConversationInputId;
     slack_team_id: string;
@@ -37,10 +58,8 @@ async function withInputIds(
     await tx.execute(sql`
       SELECT i.id, i.slack_team_id, i.slack_channel_id, i.slack_ts
       FROM conversation_inputs i
-      JOIN turns t ON t.id = i.turn_id
-      JOIN sessions s ON s.id = t.session_id
-      WHERE t.session_id = ${sessionId}::uuid
-        AND i.workspace_id = s.workspace_id
+      ${turn.join}
+      WHERE ${turn.of}
         AND (i.slack_team_id, i.slack_channel_id, i.slack_ts) IN (${sql.join(
           unnamed.map(
             (key) =>
@@ -90,12 +109,7 @@ export async function newTurnSources(
     carried?: StoredSourceSet | null;
   },
 ): Promise<StoredSourceSet | null> {
-  const [latest] = await tx
-    .select({ sources: turns.sources })
-    .from(turns)
-    .where(and(eq(turns.sessionId, input.sessionId), isNotNull(turns.sources)))
-    .orderBy(desc(turns.sequence))
-    .limit(1);
+  const latest = await latestTurnSources(tx, parseSessionId(input.sessionId));
   const direct =
     input.slackMessage === null
       ? []
@@ -111,7 +125,7 @@ export async function newTurnSources(
     direct: [...direct, ...(carried?.direct ?? [])],
     earlier: [
       ...(carried === null ? [] : [{ ...carried, direct: [] }]),
-      ...(latest === undefined ? [] : [sourceSetOf(latest.sources)]),
+      ...(latest === undefined ? [] : [sourceSetOf(latest)]),
     ],
   });
   return storedSourceSet(await withInputIds(tx, input.sessionId, set));
@@ -127,18 +141,27 @@ export async function outboxSources(
   sessionId: string,
   stored: StoredSourceSet,
 ): Promise<StoredSourceSet | null> {
-  await tx.execute(
-    sql`SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid FOR SHARE`,
-  );
+  await shareSessionForSources(tx, parseSessionId(sessionId));
   return storedSourceSet(
     await withInputIds(tx, sessionId, sourceSetOf(stored)),
   );
 }
 
+declare const ownSources: unique symbol;
+/** A source set column of this domain's own tables, of those listed here. */
+type OwnSourcesColumn = SQL & { readonly [ownSources]: true };
+const ownSourcesColumns = {
+  "ct.sources": () => sql.raw("ct.sources"),
+  "so.sources": () => sql.raw("so.sources"),
+  "slack_outbox.sources": () => sql.raw("slack_outbox.sources"),
+};
+const ownSourcesColumn = (name: keyof typeof ownSourcesColumns) =>
+  ownSourcesColumns[name]() as OwnSourcesColumn;
+
 const placeJson = (place: {
-  teamId: SQL | string;
-  channelId: SQL | string;
-  ts: SQL | string;
+  teamId: Expression | string;
+  channelId: Expression | string;
+  ts: Expression | string;
 }) =>
   sql`jsonb_build_array(jsonb_build_object('team_id', ${place.teamId}::text, 'channel_id', ${place.channelId}::text, 'ts', ${place.ts}::text))`;
 
@@ -147,11 +170,17 @@ const placeJson = (place: {
  * containment tests, the only shape a jsonb_path_ops index answers.
  */
 export function sourcesHoldPlace(
-  column: SQL,
-  place: { teamId: SQL | string; channelId: SQL | string; ts: SQL | string },
-): SQL {
+  column: SourcesColumn | OwnSourcesColumn,
+  place: {
+    teamId: Expression | string;
+    channelId: Expression | string;
+    ts: Expression | string;
+  },
+): Condition {
   const one = placeJson(place);
-  return sql`(${column} @> jsonb_build_object('direct', ${one}) OR ${column} @> jsonb_build_object('inherited', ${one}))`;
+  return condition(
+    sql`(${column} @> jsonb_build_object('direct', ${one}) OR ${column} @> jsonb_build_object('inherited', ${one}))`,
+  );
 }
 
 /**
@@ -160,25 +189,24 @@ export function sourcesHoldPlace(
  * edit mark stays: a conversation turn holds what its tools read.
  */
 export function sourceSetHoldsMark(mark: {
-  workspaceId: SQL;
-  teamId: SQL;
-  channelId: SQL;
-  ts: SQL;
+  workspaceId: Expression;
+  teamId: Expression;
+  channelId: Expression;
+  ts: Expression;
 }): SQL {
-  return sql`(EXISTS (
-    SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
-    WHERE st.sources IS NOT NULL
-      AND ${sourcesHoldPlace(sql.raw("st.sources"), mark)}
-      AND ss.workspace_id = ${mark.workspaceId})
+  return sql`(${turnsHoldPlace(
+    (column) => sourcesHoldPlace(column, mark),
+    mark.workspaceId,
+  )}
   OR EXISTS (
     SELECT 1 FROM conversation_turns ct
     WHERE ct.sources IS NOT NULL
-      AND ${sourcesHoldPlace(sql.raw("ct.sources"), mark)}
+      AND ${sourcesHoldPlace(ownSourcesColumn("ct.sources"), mark)}
       AND ct.workspace_id = ${mark.workspaceId})
   OR EXISTS (
     SELECT 1 FROM slack_outbox so
     WHERE so.sources IS NOT NULL
-      AND ${sourcesHoldPlace(sql.raw("so.sources"), mark)}
+      AND ${sourcesHoldPlace(ownSourcesColumn("so.sources"), mark)}
       AND so.workspace_id = ${mark.workspaceId}))`;
 }
 
@@ -192,9 +220,7 @@ export async function lockSessionForSources(
   tx: Database,
   sessionId: string,
 ): Promise<void> {
-  await tx.execute(
-    sql`SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid FOR UPDATE`,
-  );
+  await lockSessionForSourceInput(tx, parseSessionId(sessionId));
 }
 
 /**
@@ -222,19 +248,19 @@ export async function recordSourceInput(
       inherited: set.inherited.map(fill),
     });
   };
-  for (const table of ["turns", "slack_outbox"] as const) {
-    const t = sql.raw(table);
-    const rows = rowsOf<{ id: string; sources: unknown }>(
-      await tx.execute(sql`
-        SELECT id::text, sources FROM ${t}
+  const holds = (column: SourcesColumn | OwnSourcesColumn) =>
+    sourcesHoldPlace(column, input.place);
+  await renameTurnSources(tx, parseSessionId(input.sessionId), holds, name);
+  const rows = rowsOf<{ id: string; sources: unknown }>(
+    await tx.execute(sql`
+        SELECT id::text, sources FROM slack_outbox
         WHERE session_id = ${input.sessionId}::uuid AND sources IS NOT NULL
-          AND ${sourcesHoldPlace(sql.raw(`${table}.sources`), input.place)}
+          AND ${holds(ownSourcesColumn("slack_outbox.sources"))}
         FOR UPDATE`),
-    );
-    for (const row of rows) {
-      await tx.execute(sql`
-        UPDATE ${t} SET sources = ${JSON.stringify(name(row.sources))}::jsonb
-        WHERE id = ${row.id}::${sql.raw(table === "turns" ? "bigint" : "uuid")}`);
-    }
+  );
+  for (const row of rows) {
+    await tx.execute(sql`
+        UPDATE slack_outbox SET sources = ${JSON.stringify(name(row.sources))}::jsonb
+        WHERE id = ${row.id}::uuid`);
   }
 }

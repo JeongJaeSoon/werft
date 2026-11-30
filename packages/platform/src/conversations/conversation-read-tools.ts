@@ -112,7 +112,7 @@ export function createConversationReadTools(deps: {
   store: ConversationReadToolStore;
   threads: ConversationThreadReader;
   door: ConversationChannelDoor;
-  /** The channel summary, read through the context assembler (G1). */
+  /** The channel summary, read through the context assembler. */
   contexts: Pick<TopicTurnContexts, "channelSummary">;
   now?: () => Date;
 }) {

@@ -289,11 +289,15 @@ describe("createInstallationHosts", () => {
       interfaces: () => many(MAX_DENIED_HOSTS),
     });
     expect(await at()).toHaveLength(MAX_DENIED_HOSTS);
+    const overflowed: number[] = [];
     const over = createInstallationHosts({
       names: [],
       interfaces: () => many(MAX_DENIED_HOSTS + 1),
+      overflowed: (count) => overflowed.push(count),
     });
     expect(await over()).toBeNull();
+    // Said, so the operator is told why the list is not there.
+    expect(overflowed).toEqual([MAX_DENIED_HOSTS + 1]);
   });
 
   test("a name is asked on every call, and an address it moved off stays denied for five minutes", async () => {

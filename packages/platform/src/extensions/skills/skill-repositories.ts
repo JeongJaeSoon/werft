@@ -8,10 +8,12 @@ import {
   type RemoveSkillRepositoryResponse,
   SKILL_REPOSITORY_URL,
   type SkillRepositoryDetail,
+  type SkillRepositoryGeneration,
   type SkillRepositoryList,
   type SkillRepositorySkillView,
   type SkillRepositoryUsage as SkillRepositoryUsageView,
   type SkillRepositoryView,
+  skillRepositoryGenerationSchema,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -21,6 +23,7 @@ import {
   OUTRANKED,
   requirePermitted,
   SessionServiceError,
+  sentIfMatchOf,
 } from "../../access-control/index.ts";
 import type { GitHubAppCredential } from "../../github/ports/github-app-store.ts";
 import { GitHubAppCheckError } from "../../github/ports/github-app-store.ts";
@@ -85,6 +88,8 @@ export type SkillRepositoryServiceDeps = {
   failed?: (error: unknown, fields: Record<string, unknown>) => void;
   /** Skills a check left unread because their tree is the one that passed. */
   skipped?: (fields: Record<string, unknown>) => void;
+  /** A write sent without `If-Match`, so no generation was checked. */
+  unguarded?: (fields: Record<string, unknown>) => void;
   now?: () => Date;
   /** How long a listing holds its repository; a replica that died lets go then. */
   leaseMs?: number;
@@ -215,6 +220,14 @@ export function needsAttention(skill: SkillRepositorySkill): boolean {
   return result === "blocked" || result === "rejected" || result === "withheld";
 }
 
+const MISMATCH = (current: number) =>
+  new SessionServiceError(
+    "VERSION_MISMATCH",
+    "The repository was removed, registered again or pointed at another ref since it was read; read it again",
+    undefined,
+    { reason_code: "repository_changed", current_generation: current },
+  );
+
 /** The skills it is given are the repository's: `attention_count` counts them. */
 export function skillRepositoryView(
   repository: SkillRepository,
@@ -226,6 +239,7 @@ export function skillRepositoryView(
     repository_id: repository.repositoryId,
     repository: repository.repository,
     ref: repository.ref,
+    generation: skillRepositoryGenerationSchema.parse(repository.generation),
     access: repository.access,
     connection_id: repository.connectionId,
     installation_id: repository.installationId,
@@ -361,6 +375,35 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       kind: "workspace",
       id: caller.ownerId,
     });
+
+  /**
+   * The generation a write names in `If-Match`. A write that names none is
+   * not checked; each one is logged, as the ground for requiring it later.
+   */
+  function sentGeneration(
+    header: string | undefined,
+    operation: string,
+    caller: Caller,
+    id: string,
+  ): SkillRepositoryGeneration | undefined {
+    const sent = sentIfMatchOf(header);
+    if (sent === undefined) {
+      deps.unguarded?.({
+        operation,
+        workspace_id: caller.ownerId,
+        skill_repository_id: id,
+      });
+      return undefined;
+    }
+    const generation = skillRepositoryGenerationSchema.safeParse(sent);
+    if (!generation.success) {
+      throw new SessionServiceError(
+        "BAD_REQUEST",
+        "If-Match must be a generation the repository showed",
+      );
+    }
+    return generation.data;
+  }
 
   async function detail(
     repository: SkillRepository,
@@ -706,8 +749,10 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     id: string,
     trigger: SkillRepositoryTrigger,
     only: string | null = null,
+    ifMatch?: SkillRepositoryGeneration,
   ): Promise<"checked" | "queued" | "not_found" | "lease_lost"> {
-    const begun = await store.begin(workspaceId, id, trigger, leaseMs);
+    const begun = await store.begin(workspaceId, id, trigger, leaseMs, ifMatch);
+    if (begun.outcome === "mismatch") throw MISMATCH(begun.current);
     if (begun.outcome !== "started") return begun.outcome;
     const token = begun.token;
     let next: SkillRepositoryTrigger | null = trigger;
@@ -767,13 +812,21 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       id: string,
       skillId: string,
       enabled: boolean,
+      ifMatch?: string,
     ): Promise<PutSkillRepositorySkillSwitchResponse> {
       const userId = await manager(caller);
+      const sent = sentGeneration(
+        ifMatch,
+        "putSkillRepositorySkillSwitch",
+        caller,
+        id,
+      );
       const result = await store.setSwitch({
         workspaceId: caller.ownerId,
         id,
         skillId,
         enabled,
+        ifMatch: sent,
         receiptId: newId(),
         principal: caller,
         managerRoles: EXTENSION_MANAGER_ROLES,
@@ -790,6 +843,8 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             "repository_removed",
             "The repository is removed; register it again to bring it back",
           );
+        case "mismatch":
+          throw MISMATCH(result.current);
         case "unavailable":
           throw refused(
             "skill_listing_refused",
@@ -838,13 +893,21 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       id: string,
       skillId: string,
       versionId: string,
+      ifMatch?: string,
     ): Promise<AcknowledgeSkillRepositoryNoticeResponse> {
       await manager(caller);
+      const sent = sentGeneration(
+        ifMatch,
+        "acknowledgeSkillRepositoryNotice",
+        caller,
+        id,
+      );
       const result = await store.acknowledge({
         workspaceId: caller.ownerId,
         id,
         skillId,
         versionId,
+        ifMatch: sent,
         receiptId: newId(),
         principal: caller,
         managerRoles: EXTENSION_MANAGER_ROLES,
@@ -861,6 +924,8 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             "repository_removed",
             "The repository is removed; register it again to bring it back",
           );
+        case "mismatch":
+          throw MISMATCH(result.current);
         case "no_notice":
           throw refused("no_notice", "The skill has no notice to acknowledge");
         case "changed":
@@ -1081,13 +1146,18 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     async checkNow(
       caller: Caller,
       id: string,
+      ifMatch?: string,
     ): Promise<CheckSkillRepositoryResponse> {
       const userId = await manager(caller);
       await active(caller, id);
-      const outcome = await check(caller.ownerId, id, {
-        kind: "manual",
-        userId,
-      });
+      const sent = sentGeneration(ifMatch, "checkSkillRepository", caller, id);
+      const outcome = await check(
+        caller.ownerId,
+        id,
+        { kind: "manual", userId },
+        null,
+        sent,
+      );
       const repository = await store.find(caller.ownerId, id);
       if (outcome === "not_found" || repository === null) throw NOT_FOUND();
       return { outcome, ...(await detail(repository)) };
@@ -1101,9 +1171,15 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       caller: Caller,
       id: string,
       ref: string,
+      ifMatch?: string,
     ): Promise<PutSkillRepositoryRefResponse> {
       const userId = await manager(caller);
       const before = await active(caller, id);
+      const sent = sentGeneration(ifMatch, "putSkillRepositoryRef", caller, id);
+      // Told before GitHub is asked; the store decides again under its lock.
+      if (sent !== undefined && before.generation !== sent) {
+        throw MISMATCH(before.generation);
+      }
       // Nothing to follow, and nothing written: every ref the store takes
       // below is one this call resolved.
       if (before.ref === ref) {
@@ -1149,11 +1225,14 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         id,
         ref,
         generation: before.generation,
+        ifMatch: sent,
         receiptId: newId(),
         principal: caller,
         managerRoles: EXTENSION_MANAGER_ROLES,
       });
       switch (result.outcome) {
+        case "mismatch":
+          throw MISMATCH(result.current);
         case "changed":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
