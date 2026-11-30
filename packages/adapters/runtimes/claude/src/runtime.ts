@@ -43,7 +43,9 @@ const SETTINGS_SCHEMA =
  * Where a start's merged settings go: beside the engine's own state, outside
  * the checkout, so neither the repository nor its history carries them.
  */
-export function engineSettingsPath(config: ClaudeRuntimeConfig): string {
+export function engineSettingsPath(
+  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir">,
+): string {
   return join(config.claudeConfigDir, "launcher-settings.json");
 }
 
@@ -69,7 +71,7 @@ export function settingsFileDenyRules(path: string, home: string): string[] {
  * followed.
  */
 export function writeEngineSettings(
-  config: ClaudeRuntimeConfig,
+  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "home">,
   settings: Record<string, unknown>,
 ): string {
   const path = engineSettingsPath(config);

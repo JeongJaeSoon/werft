@@ -18,7 +18,11 @@ import {
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
 import { InputStream } from "./run.ts";
-import { buildSdkOptions, ClaudeSdkRuntime } from "./runtime.ts";
+import {
+  buildSdkOptions,
+  ClaudeSdkRuntime,
+  writeEngineSettings,
+} from "./runtime.ts";
 
 // auto mode is on for this model; for claude-sonnet-4-5 the engine runs no
 // classifier and prompts as in default.
@@ -314,7 +318,16 @@ test("auto: a classifier block reaches the PermissionDenied hook with its input 
   };
   const input = new InputStream();
   const consume = (async () => {
-    for await (const message of query({ prompt: input, options })) {
+    // A file, as `start` gives the engine: inline, the rules outgrow one
+    // argument on Linux.
+    const settings = writeEngineSettings(
+      { claudeConfigDir: home, home },
+      options.settings as Record<string, unknown>,
+    );
+    for await (const message of query({
+      prompt: input,
+      options: { ...options, settings },
+    })) {
       if (message.type === "result") input.finish();
     }
   })();

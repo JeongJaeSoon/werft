@@ -21,7 +21,7 @@ import {
 } from "@werft-ai/testkit/workspace";
 import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { InputStream } from "./run.ts";
-import { buildSdkOptions } from "./runtime.ts";
+import { buildSdkOptions, writeEngineSettings } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
 /**
@@ -541,7 +541,18 @@ async function runScenario(options: RunOptions): Promise<{
 
   const input = new InputStream();
   const consume = (async () => {
-    for await (const message of query({ prompt: input, options: sdkOptions })) {
+    for await (const message of query({
+      prompt: input,
+      // A file, as `start` gives the engine: inline, the rules outgrow one
+      // argument on Linux.
+      options: {
+        ...sdkOptions,
+        settings: writeEngineSettings(
+          config,
+          sdkOptions.settings as Record<string, unknown>,
+        ),
+      },
+    })) {
       if (options.scenario !== "under_lease") ledger.observe(message as never);
       if (message.type === "result") input.finish();
     }

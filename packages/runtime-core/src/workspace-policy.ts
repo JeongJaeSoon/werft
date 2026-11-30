@@ -136,9 +136,9 @@ export type WorkspacePolicy = {
    * entry here is also in the list above it, which other engines read whole.
    */
   refused: {
-    /** Taken from `git.ask`. */
+    /** A subset of `git.ask`. */
     gitShapes: string[];
-    /** Taken from `sensitiveEditPaths`. */
+    /** A subset of `sensitiveEditPaths`. */
     editPaths: string[];
     /**
      * The one secret name part whose sample files (`.env.example`) share

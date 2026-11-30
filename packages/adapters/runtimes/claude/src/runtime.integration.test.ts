@@ -17,7 +17,11 @@ import {
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { AgentFrame } from "./driver.ts";
 import { InputStream } from "./run.ts";
-import { buildSdkOptions, ClaudeSdkRuntime } from "./runtime.ts";
+import {
+  buildSdkOptions,
+  ClaudeSdkRuntime,
+  writeEngineSettings,
+} from "./runtime.ts";
 import { ClaudeSessionStore } from "./session-store.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
@@ -1509,8 +1513,9 @@ describe("checkpoint quiescence against the actual SDK", () => {
     const input = new InputStream();
     const abortController = new AbortController();
     let permissionAsked = false;
+    const config = bashConfig(workspace, home, server.url);
     const options: Options = buildSdkOptions(
-      bashConfig(workspace, home, server.url),
+      config,
       {
         onPermission: async () => {
           permissionAsked = true;
@@ -1519,6 +1524,12 @@ describe("checkpoint quiescence against the actual SDK", () => {
       },
       ledger,
       abortController,
+    );
+    // A file, as `start` gives the engine: inline, the rules outgrow one
+    // argument on Linux.
+    options.settings = writeEngineSettings(
+      config,
+      options.settings as Record<string, unknown>,
     );
     const sdkQuery = query({ prompt: input, options });
     const results: unknown[] = [];
