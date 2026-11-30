@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SLACK_EMERGENCY_STOP_TEXT } from "@werft-ai/contracts";
 import type { Pool } from "pg";
 import {
   database,
@@ -135,6 +136,18 @@ const startedAfter = (
   open: ModelRequest | undefined,
 ) => calls.filter((call) => call !== open && new Date(call.at) >= acceptedAt);
 
+/**
+ * Every recorded call of the turn: its scripted ones, and any other that
+ * carries its prompt (a call without tools is matched to a script only by a
+ * marker of its own).
+ */
+async function turnCalls(specId: string): Promise<ModelRequest[]> {
+  return (await messages.requests()).filter(
+    (call) =>
+      call.specId === specId || JSON.stringify(call.messages).includes(specId),
+  );
+}
+
 function summary(calls: ModelRequest[]) {
   return calls.map(({ at, cutAt, step }) => ({ at, cutAt, step }));
 }
@@ -237,7 +250,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const acceptedAt = await interruptAcceptedAt(sessionId);
     await afterStop(spec.id, sessionId);
     const turn = await api.turn(sessionId, "1");
-    const calls = await messages.requests(spec.id);
+    const calls = await turnCalls(spec.id);
     const open = openAtStop(calls, acceptedAt, seen);
     evidence.s1 = {
       session: sessionId,
@@ -272,7 +285,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       const acceptedAt = await interruptAcceptedAt(sessionId);
       await afterStop(spec.id, sessionId);
       const turn = await api.turn(sessionId, "1");
-      const calls = await messages.requests(spec.id);
+      const calls = await turnCalls(spec.id);
       const open = openAtStop(calls, acceptedAt, seen);
       evidence.s2 = {
         session: sessionId,
@@ -316,7 +329,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const acceptedAt = binding?.emergency_stopped_at;
     if (!acceptedAt) throw new Error("the binding holds no stop");
     await afterStop(spec.id, sessionId);
-    const calls = await messages.requests(spec.id);
+    const calls = await turnCalls(spec.id);
     const open = openAtStop(calls, acceptedAt, seen);
     const openMs =
       open?.cutAt === undefined
@@ -388,8 +401,18 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     // The channel hears that the agent was stopped, at the top level, and
     // nothing of the turn: no post in its thread, no card updated.
     expect(
-      channelPosts.map(({ method, threadTs }) => ({ method, threadTs })),
-    ).toEqual([{ method: "chat.postMessage", threadTs: null }]);
+      channelPosts.map(({ method, threadTs, text }) => ({
+        method,
+        threadTs,
+        text,
+      })),
+    ).toEqual([
+      {
+        method: "chat.postMessage",
+        threadTs: null,
+        text: SLACK_EMERGENCY_STOP_TEXT,
+      },
+    ]);
     expect(channelUpdates).toEqual([]);
   }, 600_000);
 });
