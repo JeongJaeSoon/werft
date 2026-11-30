@@ -16,6 +16,9 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { createPostgresAuditLogReader } from "../access-control/audit-events.ts";
 import { createPostgresAgentStore } from "../agents/agents.ts";
+import { createBudgetLedger } from "../limits/budget-accounts.ts";
+import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
+import { reconcileProviderExchanges } from "../limits/provider-exchanges.ts";
 import * as schema from "../schema.ts";
 import {
   agentActivationEvents,
@@ -33,6 +36,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { launchSession } from "../testing/launches.ts";
+import { person } from "../testing/people.ts";
 import {
   makeFixtureRelease,
   TEST_CONNECTION_ID,
@@ -333,6 +337,53 @@ describe("the release and activation event triggers", () => {
     expect(await db.select().from(agentActivationEvents)).toEqual([]);
   });
 
+  test("with the setting a release whose connection alone says Codex stays, and so do its events", async () => {
+    const workspaceId = randomUUID();
+    const mixed = await makeFixtureRelease(db, {
+      workspaceId,
+      spec: {
+        connection: CODEX_SPEC.connection,
+      } as unknown as Partial<SpecSource>,
+    });
+    const [row] = await db
+      .select({ spec: agentReleases.runtimeSpec })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, mixed));
+    expect(row?.spec).toMatchObject({
+      runtime: { kind: expect.not.stringMatching("codex_app_server") },
+      connection: { kind: "openai_responses" },
+    });
+    const agentId = await agentOf(mixed);
+    const event = await activation({ workspaceId, agentId, releaseId: mixed });
+    await db
+      .update(agents)
+      .set({ activeReleaseId: null, activationRevision: -1 })
+      .where(eq(agents.id, agentId));
+    expect(
+      await refusal(
+        inPurge((tx) =>
+          tx.delete(agentReleases).where(eq(agentReleases.id, mixed)),
+        ),
+      ),
+    ).toContain("agent_releases rows are insert-only");
+    expect(
+      await refusal(
+        inPurge((tx) =>
+          tx
+            .delete(agentActivationEvents)
+            .where(eq(agentActivationEvents.id, event)),
+        ),
+      ),
+    ).toContain("agent_activation_events rows are insert-only");
+    expect((await purgeStoredCodex(db)).releases).toBe(0);
+    expect(
+      await db
+        .select({ id: agentReleases.id })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, mixed)),
+    ).toHaveLength(1);
+  });
+
   test("agent versions stay insert-only under the setting", async () => {
     await codexRelease(randomUUID());
     expect(
@@ -595,14 +646,16 @@ describe("purgeStoredCodex", () => {
     const purged = await purgeStoredCodex(db);
 
     expect(purged).toEqual({
-      agents: 3,
+      agents: 2,
       releases: 2,
       sessions: 2,
       activationEvents: 2,
       connections: 1,
       credentials: 1,
+      drafts: 1,
       childRows: expect.any(Number),
       failed: 0,
+      failures: {},
     });
     const codexSessions = [w.codexSession, w.movedSession];
     expect(await rowsNaming(sessionFks(), codexSessions)).toEqual({});
@@ -726,8 +779,10 @@ describe("purgeStoredCodex", () => {
       activationEvents: 0,
       connections: 0,
       credentials: 0,
+      drafts: 0,
       childRows: 0,
       failed: 0,
+      failures: {},
     });
   });
 
@@ -741,6 +796,206 @@ describe("purgeStoredCodex", () => {
     expect((await purgeStoredCodex(db)).agents).toBe(0);
     expect(await rowsNaming(sessionFks(), [session])).toEqual(before);
     expect(await db.select().from(providerConnections)).toHaveLength(1);
+  });
+});
+
+describe("purgeStoredCodex, by stored markers and in batches", () => {
+  test("a connection id a deleted Codex connection had names no Codex row since", async () => {
+    const workspaceId = randomUUID();
+    const claude = await makeFixtureRelease(db, { workspaceId });
+    // The Codex connection was deleted and its id given to another kind.
+    await connection(CODEX_CONNECTION, "anthropic", workspaceId);
+    const session = await startSession(workspaceId, claude, "claude-sonnet-5");
+    await db
+      .update(sessions)
+      .set({
+        runtimeSpec: sql`jsonb_set(${sessions.runtimeSpec}, '{connection,id}', to_jsonb(${CODEX_CONNECTION}::text))`,
+      })
+      .where(eq(sessions.id, session));
+    const agentId = await agentOf(claude);
+    const [version] = await db
+      .select({ id: schema.agentVersions.id })
+      .from(schema.agentVersions)
+      .where(eq(schema.agentVersions.agentId, agentId));
+    await db
+      .update(agents)
+      .set({ draftVersionId: version?.id, draftConnectionId: CODEX_CONNECTION })
+      .where(eq(agents.id, agentId));
+
+    expect(await purgeStoredCodex(db)).toMatchObject({
+      sessions: 0,
+      releases: 0,
+      connections: 0,
+      drafts: 0,
+      failed: 0,
+    });
+    expect(await db.select({ id: sessions.id }).from(sessions)).toEqual([
+      { id: session },
+    ]);
+    const [agent] = await db
+      .select({ draft: agents.draftConnectionId })
+      .from(agents)
+      .where(eq(agents.id, agentId));
+    expect(agent?.draft).toBe(CODEX_CONNECTION);
+  });
+
+  test("an agent's Codex sessions go a batch per transaction, its releases in the last", async () => {
+    const workspaceId = randomUUID();
+    const codex = await codexRelease(workspaceId);
+    const agentId = await agentOf(codex);
+    for (let n = 0; n < 3; n++) {
+      await startSession(workspaceId, codex, CODEX_MODEL);
+    }
+    let transactions = 0;
+    let failAt = 2;
+    const counted = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key !== "transaction") return Reflect.get(target, key, receiver);
+        return (...args: Parameters<typeof db.transaction>) => {
+          transactions += 1;
+          if (transactions === failAt) {
+            return Promise.reject(new Error("the second batch fails"));
+          }
+          return target.transaction(...args);
+        };
+      },
+    });
+
+    // The first batch commits; the second fails before the releases' turn.
+    const first = await purgeStoredCodex(counted, { batchSize: 1 });
+    expect(first).toMatchObject({
+      agents: 1,
+      sessions: 1,
+      releases: 0,
+      failed: 1,
+      failures: { Error: 1 },
+    });
+    expect(await db.select({ id: sessions.id }).from(sessions)).toHaveLength(2);
+    const [still] = await db
+      .select({ active: agents.activeReleaseId })
+      .from(agents)
+      .where(eq(agents.id, agentId));
+    expect(still?.active).toBe(codex);
+
+    transactions = 0;
+    failAt = 0;
+    const rest = await purgeStoredCodex(counted, { batchSize: 1 });
+    expect(rest).toMatchObject({
+      agents: 1,
+      sessions: 2,
+      releases: 1,
+      failed: 0,
+    });
+    // Two batches for the agent, the releaseless pass, the connections.
+    expect(transactions).toBe(4);
+    expect(await db.select().from(sessions)).toEqual([]);
+    expect(await rowsNaming(releaseFks(), [codex])).toEqual({});
+  });
+
+  test("tool descriptions go; an exchange still holding budget stays until the reconciler and an operator end it", async () => {
+    const w = await world();
+    for (const session of [w.codexSession, w.claudeSession]) {
+      await db.insert(schema.toolDescriptions).values({
+        sessionId: session,
+        name: "Bash",
+        description: "Runs a command",
+        eventId: 1,
+      });
+    }
+    const operator = await person(db, w.workspaceId, "owner");
+    const [attempt] = await db
+      .select({ id: schema.attempts.id })
+      .from(schema.attempts)
+      .where(eq(schema.attempts.sessionId, w.codexSession));
+    const exchange = async (
+      budget: boolean,
+      released: boolean,
+    ): Promise<string> => {
+      const exchangeId = `exch-${randomUUID()}`;
+      let account: string | null = null;
+      if (budget) {
+        await createBudgetLedger(db).reserve({
+          callId: exchangeId,
+          workspaceId: w.workspaceId,
+          choice: {
+            rootKind: "user",
+            owner: { kind: "user", userId: operator.actor?.userId ?? "" },
+          },
+          reserve: { costUsd: 2, tokens: 200 },
+          unmetered: false,
+        });
+        const [held] = await db
+          .select({ accountId: schema.budgetReservations.accountId })
+          .from(schema.budgetReservations)
+          .where(eq(schema.budgetReservations.callId, exchangeId));
+        account = held?.accountId ?? null;
+      }
+      await db.insert(schema.providerExchanges).values({
+        exchangeId,
+        sessionId: w.codexSession,
+        attemptId: attempt?.id ?? "",
+        reserve: { model: CODEX_MODEL } as never,
+        leaseExpiresAt: new Date(Date.now() - 60_000),
+        releasedAt: released ? new Date() : null,
+        ...(budget
+          ? {
+              budgetRootKind: "user" as const,
+              budgetAccountId: account as never,
+            }
+          : {}),
+      });
+      return exchangeId;
+    };
+    const held = await exchange(true, false);
+    await exchange(false, false);
+    await exchange(false, true);
+    const reserved = async () => {
+      const [account] = await db
+        .select({
+          costUsd: schema.budgetAccounts.reservedCostUsd,
+          tokens: schema.budgetAccounts.reservedTokens,
+        })
+        .from(schema.budgetAccounts);
+      return account;
+    };
+    expect(await reserved()).toEqual({ costUsd: 2, tokens: 200 });
+
+    await purgeStoredCodex(db);
+
+    expect(
+      (
+        await db
+          .select({ sessionId: schema.toolDescriptions.sessionId })
+          .from(schema.toolDescriptions)
+      ).map(({ sessionId }) => sessionId),
+    ).toEqual([w.claudeSession]);
+    expect(
+      (
+        await db
+          .select({ id: schema.providerExchanges.exchangeId })
+          .from(schema.providerExchanges)
+      ).map(({ id }) => id),
+    ).toEqual([held]);
+    expect(await reserved()).toEqual({ costUsd: 2, tokens: 200 });
+
+    // Past its lease the reconciler marks the hold's end unknown, its
+    // session gone or not, and an operator's resolve takes it off.
+    expect(
+      await reconcileProviderExchanges(db, { limit: 10, dryRun: false }),
+    ).toMatchObject({ unknown: 1 });
+    const resolved = await resolveUnknownBudget(db, {
+      callIds: [held],
+      by: `${operator.actor?.userId}@example.invalid`,
+      resolution: "refunded",
+      reason: "its Codex session was deleted",
+      dryRun: false,
+      runId: randomUUID(),
+    });
+    expect(resolved).toMatchObject({
+      outcome: "resolved",
+      lines: [{ callId: held, outcome: "resolved" }],
+    });
+    expect(await reserved()).toEqual({ costUsd: 0, tokens: 0 });
   });
 });
 

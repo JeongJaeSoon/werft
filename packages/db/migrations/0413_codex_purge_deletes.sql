@@ -3,13 +3,13 @@
 -- writer but the purge pass, which sets werft.codex_purge for its own
 -- transaction only. Even then a DELETE goes through only for a row that is
 -- itself a Codex release, or an event naming one; the engine is read from
--- the stored row, never from the caller. UPDATE is as before. An image from
+-- the stored row's runtime kind, never from the caller or its connection.
+-- UPDATE is as before. An image from
 -- before never sets the setting, so nothing changes for it.
 CREATE OR REPLACE FUNCTION "agent_releases_approve_once"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' AND current_setting('werft.codex_purge', true) = 'on'
-     AND (OLD."runtime_spec"->'runtime'->>'kind' = 'codex_app_server'
-       OR OLD."runtime_spec"->'connection'->>'kind' = 'openai_responses') THEN
+     AND OLD."runtime_spec"->'runtime'->>'kind' = 'codex_app_server' THEN
     RETURN OLD;
   END IF;
   IF TG_OP = 'UPDATE' AND OLD."approved_by" IS NULL
@@ -33,8 +33,7 @@ BEGIN
     IF EXISTS (
       SELECT 1 FROM "agent_releases" r
       WHERE r."id" IN (OLD."release_id", OLD."previous_release_id")
-        AND (r."runtime_spec"->'runtime'->>'kind' = 'codex_app_server'
-          OR r."runtime_spec"->'connection'->>'kind' = 'openai_responses')
+        AND r."runtime_spec"->'runtime'->>'kind' = 'codex_app_server'
     ) THEN
       RETURN OLD;
     END IF;

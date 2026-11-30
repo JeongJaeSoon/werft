@@ -15,7 +15,7 @@ import {
   reservationCostUsd,
   reservationTokens,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -489,6 +489,33 @@ export function createProviderExchangeLedger(
       });
     },
   };
+}
+
+/**
+ * Deletes the exchange rows of sessions about to be deleted, but for one
+ * whose budget reservation is still held: with its session gone no report
+ * or release of the proxy's can end it, so the row stays for the
+ * reconciler, which marks the reservation's end unknown once the lease runs
+ * out, and an operator's resolve takes the hold off its account.
+ */
+export async function deleteExchangesOfSessions(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<number> {
+  if (sessionIds.length === 0) return 0;
+  const deleted = await tx
+    .delete(providerExchanges)
+    .where(
+      and(
+        inArray(providerExchanges.sessionId, [...sessionIds]),
+        sql`NOT EXISTS (
+          SELECT 1 FROM ${budgetReservations}
+          WHERE ${budgetReservations.callId} = ${providerExchanges.exchangeId}
+            AND ${budgetReservations.state} = 'reserved')`,
+      ),
+    )
+    .returning({ exchangeId: providerExchanges.exchangeId });
+  return deleted.length;
 }
 
 export type ExpiredProviderExchange = {

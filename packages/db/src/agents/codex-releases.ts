@@ -3,16 +3,17 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 const CODEX_RUNTIME_KIND = "codex_app_server";
-const CODEX_PROVIDER_KIND = "openai_responses";
 
-/** A runtime spec (a release's or a session's) that runs the Codex engine. */
+/**
+ * A runtime spec (a release's or a session's) whose stored engine is Codex,
+ * read as migration 0413's triggers read it: by its runtime kind alone.
+ */
 export function codexSpec(runtimeSpec: SQL): SQL {
-  return sql`(${runtimeSpec}->'runtime'->>'kind' = ${CODEX_RUNTIME_KIND}
-    OR ${runtimeSpec}->'connection'->>'kind' = ${CODEX_PROVIDER_KIND})`;
+  return sql`(${runtimeSpec}->'runtime'->>'kind' = ${CODEX_RUNTIME_KIND})`;
 }
 
 /** What a provider connection's definition names when it is a Codex one. */
-export const CODEX_CONNECTION_KIND = CODEX_PROVIDER_KIND;
+export const CODEX_CONNECTION_KIND = "openai_responses";
 
 const textList = (values: readonly string[]) =>
   sql.join(
@@ -25,22 +26,18 @@ async function idsOf(db: Database, query: SQL): Promise<string[]> {
 }
 
 /**
- * The agents a Codex purge has work on: those with a Codex release, those
- * of the releases given (sessions of theirs ran Codex), and those whose
- * draft is on one of the connections given.
+ * The agents a Codex purge has work on: those with a Codex release, and
+ * those of the releases given (sessions of theirs ran Codex).
  */
 export function agentsTouchedByCodex(
   db: Database,
-  input: { releaseIds: readonly string[]; connectionIds: readonly string[] },
+  input: { releaseIds: readonly string[] },
 ): Promise<string[]> {
   return idsOf(
     db,
-    sql`SELECT r."agent_id" AS "id" FROM "agent_releases" r
-        WHERE ${codexSpec(sql`r."runtime_spec"`)}
+    sql`SELECT DISTINCT r."agent_id" AS "id" FROM "agent_releases" r
+      WHERE ${codexSpec(sql`r."runtime_spec"`)}
         ${input.releaseIds.length === 0 ? sql`` : sql`OR r."id" IN (${textList(input.releaseIds)})`}
-      UNION
-      SELECT a."id" FROM "agents" a
-        WHERE ${input.connectionIds.length === 0 ? sql`false` : sql`a."draft_connection_id" IN (${textList(input.connectionIds)})`}
       ORDER BY 1`,
   );
 }
@@ -69,39 +66,50 @@ export async function lockAgentForCodexPurge(
 }
 
 /**
- * Takes the agent off the releases about to go, and its draft off the
- * connections about to go, then deletes those releases; the caller has
- * deleted every other row naming them. agents_activation_check: no active
- * release is activation revision -1. agents_draft_check: the draft's version
- * and connection go together.
+ * Takes the agent off the releases about to go, then deletes them; the
+ * caller holds the agent's row and has deleted every other row naming them.
+ * agents_activation_check: no active release is activation revision -1.
  */
 export async function deleteCodexReleases(
   tx: Database,
   agentId: string,
-  input: { releaseIds: readonly string[]; connectionIds: readonly string[] },
+  releaseIds: readonly string[],
 ): Promise<number> {
-  await clearCodexPointers(tx, agentId, input);
-  if (input.releaseIds.length === 0) return 0;
+  if (releaseIds.length === 0) return 0;
+  await tx.execute(sql`UPDATE "agents"
+    SET "active_release_id" = NULL, "activation_revision" = -1
+    WHERE "id" = ${agentId} AND "active_release_id" IN (${textList(releaseIds)})`);
   return rowsOf(
     await tx.execute(sql`DELETE FROM "agent_releases"
-      WHERE "agent_id" = ${agentId} AND "id" IN (${textList(input.releaseIds)})
+      WHERE "agent_id" = ${agentId} AND "id" IN (${textList(releaseIds)})
       RETURNING 1`),
   ).length;
 }
 
-async function clearCodexPointers(
+/**
+ * Clears every agent draft saved on one of the connections given, which the
+ * caller holds locked and is about to delete. agents_draft_check: the
+ * draft's version and connection go together. The agent rows are taken in
+ * id order, after the caller's settings and connection locks; no agent
+ * writer waits on either while it holds its agent row.
+ */
+export async function clearDraftsOnConnections(
   tx: Database,
-  agentId: string,
-  input: { releaseIds: readonly string[]; connectionIds: readonly string[] },
-): Promise<void> {
-  if (input.releaseIds.length > 0) {
-    await tx.execute(sql`UPDATE "agents"
-      SET "active_release_id" = NULL, "activation_revision" = -1
-      WHERE "id" = ${agentId} AND "active_release_id" IN (${textList(input.releaseIds)})`);
-  }
-  if (input.connectionIds.length > 0) {
+  connectionIds: readonly string[],
+): Promise<number> {
+  if (connectionIds.length === 0) return 0;
+  const drafted = await idsOf(
+    tx,
+    sql`SELECT "id" FROM "agents"
+      WHERE "draft_connection_id" IN (${textList(connectionIds)})
+      ORDER BY "id" FOR UPDATE`,
+  );
+  if (drafted.length === 0) return 0;
+  return rowsOf(
     await tx.execute(sql`UPDATE "agents"
       SET "draft_version_id" = NULL, "draft_connection_id" = NULL, "draft_failure" = NULL
-      WHERE "id" = ${agentId} AND "draft_connection_id" IN (${textList(input.connectionIds)})`);
-  }
+      WHERE "id" IN (${textList(drafted)})
+        AND "draft_connection_id" IN (${textList(connectionIds)})
+      RETURNING 1`),
+  ).length;
 }

@@ -55,8 +55,8 @@ const MIGRATIONS_ONLY = [
   // insert-only; a release takes its first approval and its first spec.
   // 0413: the Codex purge pass alone deletes a Codex release and the
   // activation events naming one.
-  "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 ef322d35879ae69ab3a27feb4b5e4a6b",
-  "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 529cc71a734f6a0a371f86b7f8c96601",
+  "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 c34abd8ed0fd35add6c094f0a3cbfaa3",
+  "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 7add215661caea2fd338fff2ea18d091",
   // 0255: a restore names only checkpoints it verified.
   "function assert_checkpoint_restore_verified(retained text[]) void language plpgsql volatility=v parallel=u body md5 64da19d35e4bc31cabef612fb0cf91cf",
   "function authz_decisions_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 f3f5febb7e684f1ec6da6675a5dc196c",
