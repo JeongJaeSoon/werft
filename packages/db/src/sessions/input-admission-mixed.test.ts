@@ -31,9 +31,10 @@ import {
 // The rows the acceptance of a Slack input writes, against the build before
 // the session contract lost its Slack fields: during a rolling deploy both
 // builds work one database, each reading what the other wrote. The "earlier
-// build" queries below are that build's SQL, written out. That both builds
-// write the same rows for the same input is the golden rows' to show
-// (input-admission-order.test.ts).
+// build" lookups below keep that build's conditions (tables, key scope,
+// containment), not its whole functions. That both builds write the same
+// rows for the same input, and go on from the rows the earlier build wrote
+// for a Slack input, is the golden rows' to show (input-admission-order.test.ts).
 
 let client: PGlite;
 let db: Database;
@@ -95,8 +96,9 @@ async function earlierReplay(scope: {
   )[0];
 }
 
-// What the earlier build's acceptance recorded for an input it took: the
-// receipt, then the key that names it.
+// The part of an earlier acceptance a replay reads: the receipt's result and
+// the key that names it. Not its turn, nor the receipt's actor and request id,
+// which a replay does not read.
 async function earlierAcceptance(
   s: Stage,
   input: {

@@ -140,8 +140,9 @@ export type AcceptSessionInput = {
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
-  // The conversation the session belongs to, kept and never read here;
-  // left out, none (a standalone session).
+  // The conversation the session belongs to, kept with it; a task's open
+  // tasks are counted per conversation. Left out, none (a standalone
+  // session).
   parentConversationId?: ConversationId;
   // A preview: the write refuses it unless the requester, a person, still
   // manages the release's agent over the locked rows.
