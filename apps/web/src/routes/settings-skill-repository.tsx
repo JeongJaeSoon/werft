@@ -135,6 +135,8 @@ type Said = {
   readonly also?: Outcome;
   /** A removal of this page's that failed. */
   readonly failedRemoval?: boolean;
+  /** The repository moved on under a call: said until the next write starts. */
+  readonly changed?: boolean;
   /** The generation the call that said it left the repository at. */
   readonly upTo?: number | undefined;
   /** A refusal as removed: the generation its removal reached, at least. */
@@ -210,7 +212,14 @@ const RepositoryWrites = createContext<{
   readonly reread: (answer: number) => void;
   /** The latest generation the page has read, for an answer as it lands. */
   readonly generation: () => number | undefined;
-}>({ answered: () => 0, reread: () => {}, generation: () => undefined });
+  /** A write is sent: why the last one was refused is over. */
+  readonly started: () => void;
+}>({
+  answered: () => 0,
+  reread: () => {},
+  generation: () => undefined,
+  started: () => {},
+});
 
 /**
  * What a removal said, once a later read finds the repository back: over,
@@ -292,17 +301,29 @@ function Repository({
   };
   // An answer for a generation the page has read past says nothing, nor
   // takes the place of what a later call said.
-  const say = useCallback((outcome: Outcome | null, upTo?: number) => {
-    if (outcome !== null && outgrown(highest.current, upTo)) return;
-    setSaid((now) =>
-      readRemoved.current ||
-      // A removal stays said over what was sent before it, not over what
-      // the repository registered again answered.
-      (now?.removal && !outgrown(upTo, now.removedUpTo))
-        ? now
-        : outcome && { outcome, removal: false, upTo },
-    );
-  }, []);
+  const say = useCallback(
+    (outcome: Outcome | null, upTo?: number, changed?: boolean) => {
+      if (outcome !== null && outgrown(highest.current, upTo)) return;
+      setSaid((now) =>
+        readRemoved.current ||
+        // A removal stays said over what was sent before it, not over what
+        // the repository registered again answered.
+        (now?.removal && !outgrown(upTo, now.removedUpTo))
+          ? now
+          : outcome && {
+              outcome,
+              removal: false,
+              upTo,
+              ...(changed ? { changed } : {}),
+            },
+      );
+    },
+    [],
+  );
+  const sayChanged = useCallback(
+    (outcome: Outcome, upTo?: number) => say(outcome, upTo, true),
+    [say],
+  );
   const answers = useRef(0);
   // A call refused because the repository went meanwhile is said with the
   // removal, which is all the page shows once it reads it gone.
@@ -422,6 +443,7 @@ function Repository({
     () => ({
       answered: () => ++answers.current,
       generation: () => highest.current,
+      started: () => setSaid((now) => (now?.changed ? null : now)),
       reread: (answer: number) => {
         const read = cache.getQueryState<SkillRepositoryDetail>(
           skillRepositoryKey(client, repositoryId),
@@ -605,7 +627,7 @@ function Repository({
           usage={usage}
           titleRef={titleRef}
           onRemoved={sayRemoved}
-          onChanged={say}
+          onChanged={sayChanged}
           onRead={() => setWaiting(reading(waitMs))}
           onLeft={leave}
           read={generation}
@@ -617,7 +639,7 @@ function Repository({
             skills={skills}
             titleRef={titleRef}
             onRemoved={sayRemoved}
-            onChanged={say}
+            onChanged={sayChanged}
           />
         )}
         {removed ? null : (
@@ -705,6 +727,7 @@ function useRepositoryWrite<V, A>(
   return useMutation<A, ApiError, V, { answer: number }>({
     mutationFn: write,
     onMutate: (variables) => {
+      writes.started();
       handlers.onStart?.(variables);
       return { answer: 0 };
     },
@@ -1519,17 +1542,9 @@ function RepositorySkills({
         cancelLabel={t("common.cancel")}
         // A switch its write locked cannot take the keyboard back; a removal
         // that closed the dialog hands it to the title, as the page does.
-        fallbackFocus={() => {
-          if (removed) return titleRef.current;
-          const own = asking
-            ? document.querySelector<HTMLButtonElement>(
-                `[data-skill-switch="${asking.skill.id}"]`,
-              )
-            : null;
-          return own && !own.disabled
-            ? own
-            : document.getElementById(sectionId);
-        }}
+        fallbackFocus={() =>
+          removed ? titleRef.current : document.getElementById(sectionId)
+        }
         // Its own call out, the dialog that sent it does not send again,
         // whatever the page has read since.
         busy={
@@ -1836,7 +1851,6 @@ function SkillRow({
       <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
         <Switch
           ref={switchRef}
-          data-skill-switch={skill.id}
           aria-label={ambiguous ? `${name} (${path})` : name}
           aria-describedby={reasons.length > 0 ? reasonsId : undefined}
           aria-disabled={busy || undefined}
@@ -1852,6 +1866,9 @@ function SkillRow({
               switchHeld.current = false;
           }}
           onCheckedChange={(next) => {
+            // A click that leaves the focus where it was (Safari's, a
+            // script's) still makes this the switch a dialog hands it back to.
+            switchRef.current?.focus();
             if (!busy) onFlip(next);
           }}
         />
@@ -2181,7 +2198,10 @@ function RemoveRepository({
   readonly repository: SkillRepositoryView;
   readonly usage: Usage;
   readonly enabled: number;
-  /** `guessed`: an answer that shows no generation, taken as one past. */
+  /**
+   * `guessed`: an answer that shows no generation, taken as one past, or
+   * none at all: which generation it removed is not known.
+   */
   readonly onOutcome: (
     outcome: Outcome | null,
     upTo?: number,
@@ -2220,6 +2240,7 @@ function RemoveRepository({
         onOutcome(
           { kind: "error", text },
           refusedUpTo(error, generation, true),
+          unanswered(error),
         ),
       // Refused or done, the answer is on the page behind the dialog.
       onEnd: () => setConfirming(false),

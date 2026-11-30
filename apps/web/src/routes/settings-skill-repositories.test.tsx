@@ -7053,24 +7053,104 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     });
   });
 
-  test("누를 때 초점을 받지 않은 스위치도, 끄기 대화상자가 세대로 거절되면 초점은 그 스위치로 돌아간다", async () => {
+  test.each([
+    ["초점이 없던", false],
+    ["다른 단추에 초점이 있던", true],
+  ] as const)(
+    "누를 때 초점을 받지 않은 스위치도, %s 화면에서 끄기 대화상자가 세대로 거절되면 초점은 그 스위치로 돌아간다",
+    async (_where, elsewhere) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+      });
+      const pdf = await toggle("pdf");
+      if (elsewhere) screen.getByRole("button", { name: "지금 확인" }).focus();
+      // Safari's click, and a script's, do not focus what they press.
+      fireEvent.click(pdf);
+      const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+      const user = await setupUser();
+      await user.click(within(open).getByRole("button", { name: "끄기" }));
+      expect(await screen.findByText(CHANGED)).toBeDefined();
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
+      await waitFor(async () =>
+        expect(document.activeElement === (await toggle("pdf"))).toBe(true),
+      );
+    },
+  );
+
+  test("다른 관리자가 ref를 바꾼 뒤 이 화면의 제거가 적용되고, 화면이 제거를 먼저 읽은 다음에 연결 오류가 와도 그 실패를 보인다", async () => {
+    let read: Partial<SkillRepositoryView> = {};
+    const held: { fail?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(ANTHROPIC, read)),
+      // Sent at 3; the ref moved to 4 meanwhile and the removal made 5.
+      [`DELETE ${ONE}`]: () =>
+        new Promise<Response>((_resolve, reject) => {
+          read = {
+            state: "removed",
+            removed_by: USER_ID,
+            removed_at: AT,
+            generation: skillRepositoryGenerationSchema.parse(5),
+          };
+          held.fail = () => reject(new TypeError("fetch failed"));
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "저장소 제거" }),
+    );
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "제거" }),
+    );
+    await waitFor(() => expect(held.fail === undefined).toBe(false));
+    // Another read shows it removed before the connection error lands.
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "저장소 제거" }) === null,
+      ).toBe(true),
+    );
+    held.fail?.();
+    expect(await screen.findByText(UNANSWERED)).toBeDefined();
+  });
+
+  test("세대로 거절된 스위치를 다시 읽은 뒤 켜면, 거절의 까닭은 지워지고 켠 결과만 보인다", async () => {
+    let skills = [skill(1, "pdf")];
+    let refused = false;
     renderAt(PAGE, {
       ...asOwner,
-      [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
-      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        if (!refused) {
+          refused = true;
+          return mismatch();
+        }
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
     });
-    // Safari's click, and a script's, do not focus what they press.
-    fireEvent.click(await toggle("pdf"));
-    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
     const user = await setupUser();
-    await user.click(within(open).getByRole("button", { name: "끄기" }));
+    await user.click(await toggle("pdf"));
     expect(await screen.findByText(CHANGED)).toBeDefined();
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog") === null).toBe(true),
-    );
     await waitFor(async () =>
-      expect(document.activeElement === (await toggle("pdf"))).toBe(true),
+      expect((await toggle("pdf")).getAttribute("aria-disabled")).toBe(null),
     );
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
   });
 
   test("세대로 거절된 쓰기가 잇따라도 그 까닭은 화면 한 곳에만 보인다", async () => {
