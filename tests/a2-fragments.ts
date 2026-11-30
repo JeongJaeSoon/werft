@@ -547,13 +547,15 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
     // builder's method, a global) may render its arguments: they are read.
     const callees = valuesOf(reading, callee);
     const called = calledOf(reading, callees);
-    if (callees.some((value) => value !== null && isReturning(value))) {
-      // What it gives back may hold its arguments, under its parameters'
-      // names: they are read for what they hold.
-      for (const argument of inner.arguments)
-        if (!ts.isSpreadElement(argument)) valuesOf(reading, argument);
-      return called;
-    }
+    // Its arguments are read too: what it gives back may hold them, under
+    // its parameters' names.
+    const handed = inner.arguments.flatMap((argument) =>
+      ts.isSpreadElement(argument)
+        ? notRead(reading, argument, spelled(reading, argument))
+        : valuesOf(reading, argument),
+    );
+    if (callees.some((value) => value !== null && isReturning(value)))
+      return [...called, ...handed];
     // A method of anything else is refused: it may be a query builder's,
     // which drizzle renders as the builder stands when the statement is
     // built, after any change made to it in place (a `.for` anywhere), and
@@ -565,14 +567,7 @@ function valuesAt(reading: Reading, inner: ts.Expression): Value[] {
       reading.problems.push(
         `${scope.file}:${lineOf(scope, inner)}: a method call is no SQL written here (a query builder's, say)`,
       );
-    return [
-      ...called,
-      ...inner.arguments.flatMap((argument) =>
-        ts.isSpreadElement(argument)
-          ? notRead(reading, argument, spelled(reading, argument))
-          : handedOn(reading, valuesOf(reading, argument), inner),
-      ),
-    ];
+    return [...called, ...handedOn(reading, handed, inner)];
   }
   return [inner];
 }

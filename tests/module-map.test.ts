@@ -1399,6 +1399,15 @@ describe("module map", () => {
         'import { ofSession } from "./handles.ts";',
         "export const linkedSession = ofSession;",
       ].join("\n"),
+      "packages/db/src/sessions/renamed-list.ts": [
+        'import { ofSession } from "./handles.ts";',
+        "const listedSession = ofSession;",
+        "export { listedSession };",
+      ].join("\n"),
+      "packages/db/src/limits/renamed-list-use.ts": [
+        'import { listedSession } from "../sessions/renamed-list.ts";',
+        "await db.select({ id: listedSession.id }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/renamed-use.ts": [
         'import { linkedSession } from "../sessions/renamed.ts";',
         "await db.select({ id: linkedSession.id }).from(other);",
@@ -1489,6 +1498,7 @@ describe("module map", () => {
         "packages/db/src/limits/re-named-use.ts -> sessions",
         "packages/db/src/limits/re-picked-use.ts -> sessions",
         "packages/db/src/limits/reader.ts -> sessions",
+        "packages/db/src/limits/renamed-list-use.ts -> sessions",
         "packages/db/src/limits/renamed-use.ts -> sessions",
         "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",

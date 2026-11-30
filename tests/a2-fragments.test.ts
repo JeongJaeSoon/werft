@@ -380,13 +380,15 @@ describe("A2 fragments", () => {
         "packages/db/src/surface/helper.ts": fileOf(
           'import { exists } from "drizzle-orm";',
           'import type { PgSelect } from "drizzle-orm/pg-core";',
-          "const hasRows = (q: unknown) => exists(q);",
+          "const hasRows = (q: unknown) => sql`EXISTS ${q}`;",
           "export function viaHelper() {",
           '  const q = db.select().from(sql`links`).for("update").$dynamic();',
           "  return condition(sql`${hasRows(q)}`);",
           "}",
           "export const taking = (q: PgSelect) => condition(sql`${exists(q)}`);",
           'export const bracketed = () => condition(sql`${exists(db["select"]()["from"](sql`links`))}`);',
+          "const parens = (value: unknown) => sql`(${value})`;",
+          "export const wrapped = condition(sql`EXISTS ${parens(sql`SELECT 1 FROM links FOR UPDATE`)}`);",
         ),
       }),
     ).toEqual([
@@ -394,6 +396,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:9: a query builder locks (.for)",
       "packages/db/src/surface/helper.ts:12: q is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:13: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/helper.ts:15: the condition fragment locks or writes (FOR UPDATE)",
     ]);
   });
 

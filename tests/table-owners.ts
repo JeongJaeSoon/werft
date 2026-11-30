@@ -280,10 +280,13 @@ function fileScopes(
           for (const element of clause.elements)
             if (element.name.text === name) {
               const local = (element.propertyName ?? element.name).text;
+              const named = element.propertyName ?? element.name;
               return specifier
                 ? from?.handle?.(local)
-                : (scope.handles.get(local)?.() ??
-                    handleTables(scope, scope.consts.get(local)));
+                : ts.isIdentifier(named)
+                  ? (handleAt(scope, named) ??
+                    handleTables(scope, scope.consts.get(local)))
+                  : undefined;
             }
       } else if (
         ts.isVariableStatement(statement) &&
