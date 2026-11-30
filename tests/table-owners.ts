@@ -448,6 +448,19 @@ function fileScopes(
   return scopeOf;
 }
 
+/** The table of the handle an expression names, if one. */
+function handleAt(scope: Scope, node: ts.Expression): string | undefined {
+  if (ts.isIdentifier(node)) return scope.handles.get(node.text)?.();
+  const member = memberName(node);
+  const base =
+    ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
+      ? node.expression
+      : undefined;
+  return member !== undefined && base && ts.isIdentifier(base)
+    ? scope.spaces.get(base.text)?.handle?.(member)
+    : undefined;
+}
+
 /** The table an object literal's values name, if it is a handle's. */
 function handleTables(
   scope: Scope,
@@ -496,10 +509,10 @@ function tableIn(
     ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
       ? node.expression
       : undefined;
+  // Any member of a handle is its table, imported by name or in a namespace.
+  const handle = base && handleAt(scope, base);
+  if (member !== undefined && handle) return handle;
   if (member !== undefined && base && ts.isIdentifier(base)) {
-    // Any member of a handle is its table.
-    const handle = scope.handles.get(base.text)?.();
-    if (handle) return handle;
     const space = scope.spaces.get(base.text);
     if (space) return space.get(member);
     // A table kept in an object literal const.
@@ -1063,12 +1076,13 @@ function fileTableTouches(
         ts.isElementAccessExpression(node))
     ) {
       const base = node.expression;
-      const table = ts.isIdentifier(base)
-        ? (scope.handles.get(base.text)?.() ??
-          scope.spaces.get(base.text)?.get(member))
-        : memberName(base) === "query"
-          ? tables.get(member)
-          : undefined;
+      const table =
+        handleAt(scope, base) ??
+        (ts.isIdentifier(base)
+          ? scope.spaces.get(base.text)?.get(member)
+          : memberName(base) === "query"
+            ? tables.get(member)
+            : undefined);
       if (table) touch(table, false);
     }
     ts.forEachChild(node, visit);

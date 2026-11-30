@@ -1274,6 +1274,10 @@ describe("module map", () => {
         'import { ofSession as held } from "../sessions/index.ts";',
         "await db.execute(sql`UPDATE ${held.table} SET title = ''`);",
       ].join("\n"),
+      "packages/db/src/limits/spaced-write.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "await db.delete(kiel.ofSession.table);",
+      ].join("\n"),
       "packages/db/src/limits/mixed-use.ts": [
         'import { mixed } from "../sessions/handles.ts";',
         "await db.select().from(mixed.a);",
@@ -1282,12 +1286,14 @@ describe("module map", () => {
     expect(nonOwnerTouches(files, schema, owners)).toEqual({
       writes: [
         "packages/db/src/limits/builder-write.ts -> sessions",
+        "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
       ],
       reads: [
         "packages/db/src/limits/builder-write.ts -> sessions",
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/reader.ts -> sessions",
+        "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
         "packages/db/src/sessions/handles.ts -> agents",
       ],

@@ -9,6 +9,7 @@ const header = [
   'import { sql } from "drizzle-orm";',
   'import { columns, condition, joinOn, orderBy, turnSince, type Condition } from "../sessions/index.ts";',
   'import { handOffClosing } from "../conversations/standalone-tasks.ts";',
+  'import * as wache from "../conversations/index.ts";',
 ].join("\n");
 const fileOf = (...body: string[]) => [header, ...body].join("\n");
 
@@ -55,20 +56,22 @@ describe("A2 fragments", () => {
           "  condition(sql`${sql.raw(text)}`),",
           "  sql`true` as Condition,",
           "  turnSince(sql`sl.session_id FOR UPDATE`, sql`now()`),",
+          "  condition(sql`${wache.dmTaskHere(sql.raw(text), null, null)}`),",
           "];",
         ),
       }),
     ).toEqual([
-      "packages/db/src/surface/dirty.ts:6: the orderBy fragment locks or writes (FOR UPDATE)",
-      "packages/db/src/surface/dirty.ts:7: the condition fragment locks or writes (pg_try_advisory_xact_lock)",
-      "packages/db/src/surface/dirty.ts:8: the condition fragment locks or writes (FOR SHARE)",
-      "packages/db/src/surface/dirty.ts:9: the condition fragment locks or writes (NOWAIT)",
-      "packages/db/src/surface/dirty.ts:10: the joinOn fragment locks or writes (DELETE)",
-      "packages/db/src/surface/dirty.ts:11: condition takes a sql template written in its call",
-      "packages/db/src/surface/dirty.ts:12: handOffClosing from packages/db/src/conversations/standalone-tasks.ts is SQL not written here",
-      "packages/db/src/surface/dirty.ts:13: sql.raw of text not written here",
-      "packages/db/src/surface/dirty.ts:14: a cast to Condition; make it with its function",
-      "packages/db/src/surface/dirty.ts:15: SQL given to turnSince locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/dirty.ts:7: the orderBy fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/dirty.ts:8: the condition fragment locks or writes (pg_try_advisory_xact_lock)",
+      "packages/db/src/surface/dirty.ts:9: the condition fragment locks or writes (FOR SHARE)",
+      "packages/db/src/surface/dirty.ts:10: the condition fragment locks or writes (NOWAIT)",
+      "packages/db/src/surface/dirty.ts:11: the joinOn fragment locks or writes (DELETE)",
+      "packages/db/src/surface/dirty.ts:12: condition takes a sql template written in its call",
+      "packages/db/src/surface/dirty.ts:13: handOffClosing from packages/db/src/conversations/standalone-tasks.ts is SQL not written here",
+      "packages/db/src/surface/dirty.ts:14: sql.raw of text not written here",
+      "packages/db/src/surface/dirty.ts:15: a cast to Condition; make it with its function",
+      "packages/db/src/surface/dirty.ts:16: SQL given to turnSince locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/dirty.ts:17: wache from packages/db/src/conversations/index.ts is SQL not written here",
     ]);
   });
 

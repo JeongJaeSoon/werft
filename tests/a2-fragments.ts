@@ -214,11 +214,21 @@ function textOf(
       .map((element) => textOf(scope, element, problems, seen))
       .join(" ");
   }
-  const name = ts.isIdentifier(inner)
-    ? inner.text
-    : ts.isCallExpression(inner) && ts.isIdentifier(inner.expression)
-      ? inner.expression.text
-      : undefined;
+  // A name, a call of one, or a member of one, down to its first name.
+  let root: ts.Expression = inner;
+  for (;;) {
+    if (ts.isCallExpression(root)) root = root.expression;
+    else if (
+      ts.isPropertyAccessExpression(root) ||
+      ts.isElementAccessExpression(root)
+    )
+      root = root.expression;
+    else break;
+  }
+  const name = ts.isIdentifier(root) ? root.text : undefined;
+  const direct =
+    ts.isIdentifier(inner) ||
+    (ts.isCallExpression(inner) && ts.isIdentifier(inner.expression));
   if (name !== undefined) {
     const from = scope.imports.get(name);
     if (from !== undefined) {
@@ -228,7 +238,7 @@ function textOf(
       problems.push(`${at}: ${name} from ${from} is SQL not written here`);
       return "";
     }
-    const local = declared(scope, inner, name);
+    const local = direct ? declared(scope, inner, name) : undefined;
     if (local !== undefined)
       return returned(local)
         .map((part) => textOf(scope, part, problems, seen))
