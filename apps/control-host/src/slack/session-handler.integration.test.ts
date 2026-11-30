@@ -91,6 +91,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import { emptyAdminTeam } from "@werft-ai/db/testing/empty-admin-team";
 import {
   confirmExecutionGone,
   launchSession,
@@ -1680,6 +1681,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
 
   test("an agent no one has administered past the grace period says so in the thread", async () => {
     const fixture = await agentInSlack("main");
+    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
     await db
       .delete(schema.agentAdmins)
       .where(eq(schema.agentAdmins.agentId, fixture.agentId));
@@ -2111,7 +2113,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     const { handle, notices } = handler();
     await deliver(fixture, {
@@ -2233,7 +2234,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
 
@@ -2267,7 +2267,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     const fresh = `${Math.floor(Date.now() / 1000) + 60}.000100`;
@@ -2342,7 +2341,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
         agentId: fixture.agentId,
         bindingId: fixture.bindingId,
         revision,
-        approverRoles: ["owner", "admin"],
       });
     expect((await approveAt(1)).outcome).toBe("resolved");
     const stateOf = async () => {
@@ -2425,7 +2423,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     const [bound] = await db.select().from(surfaceBindings);
@@ -2464,7 +2461,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     await createPostgresSurfaceBindingStore(db).setMembership(
@@ -2542,7 +2538,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     await deliver(
@@ -2571,7 +2566,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       bindingId: fixture.bindingId,
       revision: 1,
-      approverRoles: ["owner", "admin"],
     });
     expect(approved.outcome).toBe("resolved");
     await deliver(
@@ -9211,6 +9205,7 @@ describe.each(ENGINES)(
         .map(({ threadTs, notice }) => ({ threadTs, notice }))
         .sort((a, b) => Number(a.threadTs) - Number(b.threadTs));
     const ownerlessFor = async (fixture: Fixture, days: number) => {
+      await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
       await db
         .delete(schema.agentAdmins)
         .where(eq(schema.agentAdmins.agentId, fixture.agentId));
@@ -9987,6 +9982,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
 
   test("the requester still stops the work of an agent ownerless past its grace period", async () => {
     const { fixture, view, session, post } = await workingThread();
+    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
     await db
       .delete(schema.agentAdmins)
       .where(eq(schema.agentAdmins.agentId, fixture.agentId));

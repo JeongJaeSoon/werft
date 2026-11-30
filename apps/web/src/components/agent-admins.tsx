@@ -129,6 +129,7 @@ function AdminList({
     !everywhere && removing?.kind === "users" && removing.id === me?.user?.id;
   const pickerId = useId();
   const hintId = useId();
+  const lastId = useId();
 
   const change = useMutation<
     AgentAdminChangeResponse,
@@ -167,11 +168,18 @@ function AdminList({
         queryClient.invalidateQueries(agentListsFilter(client)),
       ]);
     },
-    onError: (error) =>
+    onError: (error) => {
       onOutcome({
         kind: "error",
         text: refusalText(t, error, "agent.admin.manage", role),
-      }),
+      });
+      // Another admin left meanwhile: show the list as it stands now.
+      if (isApiError(error, "LAST_AGENT_ADMIN")) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeysOf(client).agentAdmins(agentId),
+        });
+      }
+    },
   });
 
   // The picker is locked while a change runs, and a disabled input drops focus
@@ -277,12 +285,15 @@ function AdminList({
       date: `${parts.get("month")}/${parts.get("day")}`,
     });
   };
+  // Every agent keeps an admin; the server refuses the last one's removal too.
+  const onlyOne = admins.data.users.length + admins.data.teams.length === 1;
   // A quiet action like the repository and channel lists use; the confirm
   // dialog still stands between it and the change.
   const removeButton = (kind: AgentAdminKind, id: string, name: string) =>
     manages ? (
       <RowAction
-        disabled={change.isPending}
+        disabled={change.isPending || onlyOne}
+        aria-describedby={onlyOne ? lastId : undefined}
         aria-label={t("agentAdmins.removeFor", { name })}
         onClick={() => setRemoving({ kind, id, name })}
       >
@@ -332,6 +343,11 @@ function AdminList({
           ))}
         </RowList>
       )}
+      {manages && onlyOne ? (
+        <Text id={lastId} variant="meta">
+          {t("agentAdmins.lastAdmin")}
+        </Text>
+      ) : null}
       {manages ? (
         // A form so the pointer and focus listeners sit on an element that may
         // carry them; Enter never submits it (the picker takes the key).

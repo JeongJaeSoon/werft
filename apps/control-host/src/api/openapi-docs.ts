@@ -200,6 +200,8 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   INVITE_EXPIRED:
     "The invite was revoked, replaced by a newer one, or has expired. Ask for a new invite.",
   LAST_OWNER: "The change would leave the workspace with no live owner.",
+  LAST_AGENT_ADMIN:
+    "The change would leave the agent with no admin, person or team. Add another admin first.",
   SELF_PROTECTED:
     "A manager cannot change their own role or disable or enable themselves; another manager does it.",
   MEMBER_DISABLED:
