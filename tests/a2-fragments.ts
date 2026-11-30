@@ -357,15 +357,8 @@ function madeWithSql(
 ): boolean {
   if (seen.has(value)) return false;
   seen.add(value);
-  if (
-    ts.isCallExpression(value) ||
-    ts.isTaggedTemplateExpression(value) ||
-    (ts.isIdentifier(value) &&
-      (scope.sqlTags.has(value.text) ||
-        scope.imports.get(value.text)?.startsWith("drizzle-orm")))
-  )
-    return true;
   if (ts.isIdentifier(value)) {
+    // A property's name is no value.
     const parent = value.parent;
     if (
       (ts.isPropertyAssignment(parent) ||
@@ -373,11 +366,35 @@ function madeWithSql(
       parent.name === value
     )
       return false;
+    if (
+      scope.sqlTags.has(value.text) ||
+      scope.imports.get(value.text)?.startsWith("drizzle-orm")
+    )
+      return true;
     const local = declared(value, value.text);
     return (
       local !== undefined && local !== value && madeWithSql(scope, local, seen)
     );
   }
+  // A name taken apart: its default and the whole it is taken from.
+  if (ts.isBindingElement(value)) {
+    let whole: ts.Node = value.parent;
+    while (
+      ts.isObjectBindingPattern(whole) ||
+      ts.isArrayBindingPattern(whole) ||
+      ts.isBindingElement(whole)
+    )
+      whole = whole.parent;
+    return (
+      (value.initializer !== undefined &&
+        madeWithSql(scope, value.initializer, seen)) ||
+      (ts.isVariableDeclaration(whole) &&
+        whole.initializer !== undefined &&
+        madeWithSql(scope, whole.initializer, seen))
+    );
+  }
+  if (ts.isCallExpression(value) || ts.isTaggedTemplateExpression(value))
+    return true;
   return (
     ts.forEachChild(value, (child) => madeWithSql(scope, child, seen)) ?? false
   );

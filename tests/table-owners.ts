@@ -661,7 +661,7 @@ function handleAt(
     const first = handleAt(scope, one, depth + 1);
     const second = handleAt(scope, other, depth + 1);
     return first && second && first !== second
-      ? unknownTable
+      ? mixedTables(new Set([...tablesSpread(first), ...tablesSpread(second)]))
       : (first ?? second);
   }
   if (ts.isIdentifier(node)) {
@@ -748,11 +748,21 @@ function tablesOf(
   return named.size === 1 ? [...named][0] : mixedTables(named);
 }
 
-/** The SQL name of the table an expression stands for, if one. */
+/** The SQL name of the table an expression stands for, if one; a member
+ * of a handle of several tables is an unknown one. */
 function tableIn(
   scope: Scope,
   node: ts.Expression | undefined,
   depth = 0,
+): string | undefined {
+  const table = tableFound(scope, node, depth);
+  return table === undefined ? undefined : plainTable(table);
+}
+
+function tableFound(
+  scope: Scope,
+  node: ts.Expression | undefined,
+  depth: number,
 ): string | undefined {
   if (!node || depth > 8) return undefined;
   if (

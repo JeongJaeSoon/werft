@@ -1459,6 +1459,17 @@ describe("module map", () => {
         'import { mixed } from "../sessions/handles.ts";',
         "await db.select({ ...mixed }).from(other);",
       ].join("\n"),
+      // A handle chosen by a branch, spread whole: each table either side names.
+      "packages/db/src/limits/branch-spread.ts": [
+        'import { mixed, ofSession } from "../sessions/index.ts";',
+        "function read(withAgent: boolean) { return db.select({ ...(withAgent ? mixed : ofSession) }).from(other); }",
+      ].join("\n"),
+      // A member of a handle of several tables in SQL text: an unknown table.
+      "packages/db/src/limits/mixed-sql.ts": [
+        'import { sql } from "drizzle-orm";',
+        'import { mixed } from "../sessions/index.ts";',
+        "await db.execute(sql`SELECT * FROM ${mixed.a}`);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1534,6 +1545,8 @@ describe("module map", () => {
         "packages/db/src/limits/text-write.ts -> sessions",
       ],
       reads: [
+        "packages/db/src/limits/branch-spread.ts -> agents",
+        "packages/db/src/limits/branch-spread.ts -> sessions",
         `packages/db/src/limits/branch-two.ts -> ${unknownTable}`,
         "packages/db/src/limits/branch-two.ts -> agents",
         "packages/db/src/limits/builder-write.ts -> sessions",
@@ -1548,6 +1561,7 @@ describe("module map", () => {
         "packages/db/src/limits/local-write.ts -> sessions",
         "packages/db/src/limits/mixed-spread.ts -> agents",
         "packages/db/src/limits/mixed-spread.ts -> sessions",
+        `packages/db/src/limits/mixed-sql.ts -> ${unknownTable}`,
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/nested-picked.ts -> sessions",
         "packages/db/src/limits/optional-parent.ts -> sessions",

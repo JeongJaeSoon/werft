@@ -447,6 +447,13 @@ describe("A2 fragments", () => {
           "  const existsIn = (query: typeof defaults.query = defaults.query) => sql`EXISTS ${query}`;",
           "  return condition(sql`${existsIn()}`);",
           "}",
+          "export function pickedDefault() {",
+          '  const lockQuery = db.select().from(links).for("update");',
+          "  const defaults = { query: lockQuery };",
+          "  const { query: pickedQuery } = defaults;",
+          "  const existsPicked = (query: typeof pickedQuery = pickedQuery) => sql`EXISTS ${query}`;",
+          "  return condition(sql`${existsPicked()}`);",
+          "}",
           "export function defaultBuilder() {",
           '  const defaultQuery = db.select().from(links).for("update");',
           "  const existsOr = (query: typeof defaultQuery = defaultQuery) => sql`EXISTS ${query}`;",
@@ -482,8 +489,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:61: predicate is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:66: the condition fragment locks or writes (nextval)",
       "packages/db/src/surface/helper.ts:70: query is a parameter that can be SQL: take a kind the sessions domain makes",
-      "packages/db/src/surface/helper.ts:75: query is a parameter that can be SQL: take a kind the sessions domain makes",
-      "packages/db/src/surface/helper.ts:78: the condition fragment locks or writes (setval)",
+      "packages/db/src/surface/helper.ts:77: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:82: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:85: the condition fragment locks or writes (setval)",
     ]);
   });
 
