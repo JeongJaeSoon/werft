@@ -22,6 +22,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 
@@ -211,21 +212,25 @@ integration("agent ownership on PostgreSQL", () => {
     await flaggedAfterPass(agentId);
   });
 
-  test("removing the only direct admin flags the agent", async () => {
-    const { userId, agentId, actor } = await ownedOnce("direct");
-    const removed = await admins().remove({
-      actor,
-      receiptId: randomUUID(),
-      agentId,
-      subject: { kind: "user", id: userId },
-      managerRoles: MANAGERS,
-    });
-    expect(removed.outcome).toBe("removed");
+  test("removing the only direct admin is refused; beside an admin team no one is live in, it goes and flags the agent", async () => {
+    const { userId, agentId, actor, workspaceId } = await ownedOnce("direct");
+    const remove = () =>
+      admins().remove({
+        actor,
+        receiptId: randomUUID(),
+        agentId,
+        subject: { kind: "user", id: userId },
+        managerRoles: MANAGERS,
+      });
+    expect((await remove()).outcome).toBe("last_admin");
+    await emptyAdminTeam(db, workspaceId, agentId);
+    expect((await remove()).outcome).toBe("removed");
     await flaggedAfterPass(agentId);
   });
 
   test("removing or archiving the only admin team flags the agent", async () => {
     const removedCase = await ownedOnce("admin_team");
+    await emptyAdminTeam(db, removedCase.workspaceId, removedCase.agentId);
     const removed = await admins().remove({
       actor: removedCase.actor,
       receiptId: randomUUID(),
@@ -292,6 +297,7 @@ integration("agent ownership on PostgreSQL", () => {
   // Each starts from an agent flagged by a pass.
   async function flagged() {
     const ctx = await ownedOnce("direct");
+    await emptyAdminTeam(db, ctx.workspaceId, ctx.agentId);
     await db.delete(agentAdmins).where(eq(agentAdmins.agentId, ctx.agentId));
     await flaggedAfterPass(ctx.agentId);
     return ctx;

@@ -8,6 +8,7 @@ import {
   type ActingOwner,
   type Caller,
   callerFor,
+  createAgentAdminService,
   createAgentService,
   createAuthorizationPolicy,
   type SessionCatalog,
@@ -20,6 +21,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
@@ -191,6 +193,57 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         member.actor?.userId ?? "",
       ),
     ).toBe(false);
+  });
+
+  test("an agent keeps its last admin: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(db, workspaceId, "owner");
+    const member = await person(db, workspaceId, "member");
+    const memberId = member.actor?.userId ?? "";
+    const { agent } = await agentsService().createAgent(member, {
+      slug: "kept",
+      name: "kept",
+      managing_team_id: await team(workspaceId, member),
+      card: CARD,
+    });
+    const adminRows = async () =>
+      (
+        await db
+          .select({ userId: agentAdmins.userId })
+          .from(agentAdmins)
+          .where(eq(agentAdmins.agentId, agent.id))
+      ).map((row) => row.userId);
+    // Made with its creator as admin, never with none.
+    expect(await adminRows()).toEqual([memberId]);
+
+    const admins = createAgentAdminService({
+      authorization: policy(),
+      store: createPostgresAgentAdminStore(db),
+    });
+    await expect(
+      admins.removeAgentAdmin(member, agent.id, "users", memberId),
+    ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+    await expect(
+      admins.removeAgentAdmin(owner, agent.id, "users", memberId),
+    ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+    expect(await adminRows()).toEqual([memberId]);
+
+    // Past the service, PostgreSQL itself refuses the write at commit.
+    expect(
+      await refusal(
+        pool.query("DELETE FROM agent_admins WHERE agent_id = $1", [agent.id]),
+      ),
+    ).toContain("would be left with no admin");
+    expect(await adminRows()).toEqual([memberId]);
+
+    // With a team beside them, the person may go.
+    const teamId = await team(workspaceId, owner);
+    await admins.addAgentAdmin(owner, agent.id, "teams", teamId);
+    await admins.removeAgentAdmin(member, agent.id, "users", memberId);
+    expect(await adminRows()).toEqual([]);
+    await expect(
+      admins.removeAgentAdmin(owner, agent.id, "teams", teamId),
+    ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
   });
 
   test("an admin names no one owner and leaves owners alone", async () => {

@@ -357,6 +357,35 @@ async function actorMayManage(
     : "no";
 }
 
+async function adminRowKeys(
+  tx: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<string[]> {
+  const people = await tx
+    .select({ id: agentAdmins.userId })
+    .from(agentAdmins)
+    .where(
+      and(
+        eq(agentAdmins.workspaceId, workspaceId),
+        eq(agentAdmins.agentId, agentId),
+      ),
+    );
+  const teams = await tx
+    .select({ id: agentAdminTeams.teamId })
+    .from(agentAdminTeams)
+    .where(
+      and(
+        eq(agentAdminTeams.workspaceId, workspaceId),
+        eq(agentAdminTeams.agentId, agentId),
+      ),
+    );
+  return [
+    ...people.map((row) => `user:${row.id}`),
+    ...teams.map((row) => `team:${row.id}`),
+  ];
+}
+
 async function change(
   db: Database,
   input: Parameters<AgentAdminStore["add"]>[0],
@@ -383,6 +412,15 @@ async function change(
     );
     if (may === "no") return { outcome: "actor_inactive" };
     if (may === "no_agent") return { outcome: "not_found" };
+    // Every agent keeps an admin row. Read under the agent row lock taken
+    // above, so two removals of its last two admins queue and the second is
+    // refused here rather than by the trigger at commit.
+    if (!add) {
+      const rows = await adminRowKeys(tx, workspaceId, agentId);
+      if (rows.length === 1 && rows[0] === `${subject.kind}:${subjectId}`) {
+        return { outcome: "last_admin" };
+      }
+    }
 
     let changed: boolean;
     if (subject.kind === "user") {

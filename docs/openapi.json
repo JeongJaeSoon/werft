@@ -4701,6 +4701,7 @@
                   "INVITE_EXPIRED",
                   "INVITE_USED",
                   "LAST_OWNER",
+                  "LAST_AGENT_ADMIN",
                   "OWNER_PROTECTED",
                   "SELF_PROTECTED",
                   "MEMBER_DISABLED",
@@ -15162,6 +15163,7 @@
                       "INVITE_EXPIRED",
                       "INVITE_USED",
                       "LAST_OWNER",
+                      "LAST_AGENT_ADMIN",
                       "OWNER_PROTECTED",
                       "SELF_PROTECTED",
                       "MEMBER_DISABLED",
@@ -15519,6 +15521,7 @@
                       "INVITE_EXPIRED",
                       "INVITE_USED",
                       "LAST_OWNER",
+                      "LAST_AGENT_ADMIN",
                       "OWNER_PROTECTED",
                       "SELF_PROTECTED",
                       "MEMBER_DISABLED",
@@ -119168,7 +119171,7 @@
           "Agents"
         ],
         "summary": "Stop a person or a team administering an agent",
-        "description": "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null).\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). Every agent keeps at least one admin, a person or a team: removing the only one answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. Only the admin rows count here, not whether the people in them are still live members.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -119383,6 +119386,41 @@
                               "type": "string",
                               "enum": [
                                 "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `LAST_AGENT_ADMIN`: The change would leave the agent with no admin, person or team. Add another admin first.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "LAST_AGENT_ADMIN"
                               ]
                             }
                           }

@@ -1884,6 +1884,13 @@ const admins = (over: Partial<AgentAdminsView> = {}): AgentAdminsView => ({
   teams: [],
   ...over,
 });
+// A second admin, so the row under test may be removed.
+const PAYMENTS_ADMIN = {
+  team_id: TEAM_ID,
+  name: "결제팀",
+  created_by: USER_ID,
+  created_at: AT,
+};
 
 describe("에이전트 관리자", () => {
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
@@ -2313,7 +2320,8 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+        json(200, admins({ teams: [PAYMENTS_ADMIN] })),
       [`DELETE /v1/agents/${AGENT_ID}/admins/users/${MATE_ID}`]: () =>
         apiError(404, "NOT_FOUND", "gone"),
     });
@@ -2347,7 +2355,7 @@ describe("에이전트 관리자", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/administered-agents": () => json(200, { items: [agent] }),
       [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(200, admins({ users: [self] })),
+        json(200, admins({ users: [self], teams: [PAYMENTS_ADMIN] })),
     });
     const user = await setupUser();
     await user.click(
@@ -2377,7 +2385,7 @@ describe("에이전트 관리자", () => {
               created_at: AT,
             },
           ],
-          teams: [],
+          teams: [PAYMENTS_ADMIN],
         }),
     });
     const user = await setupUser();
@@ -2388,6 +2396,62 @@ describe("에이전트 관리자", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).not.toContain("나 자신을 빼면");
+  });
+
+  test("관리자가 하나뿐이면 빼기 버튼이 꺼지고, 왜 꺼졌는지 버튼에 이어진 말로 보인다", async () => {
+    const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
+      ...agentServer().routes,
+      ...teamServer().routes,
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
+    });
+    const remove = (await screen.findByRole("button", {
+      name: "Mate을(를) 관리자에서 빼기",
+    })) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    const describedBy = remove.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toBe(
+      "에이전트에는 관리자가 한 명 이상 있어야 합니다. 마지막 관리자를 빼려면 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
+    );
+    expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  test("둘이면 둘 다 뺄 수 있고 안내가 없다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=admins`, {
+      ...agentServer().routes,
+      ...teamServer().routes,
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+        json(200, admins({ teams: [PAYMENTS_ADMIN] })),
+    });
+    for (const name of ["Mate", "결제팀"]) {
+      const remove = (await screen.findByRole("button", {
+        name: `${name}을(를) 관리자에서 빼기`,
+      })) as HTMLButtonElement;
+      expect(remove.disabled).toBe(false);
+      expect(remove.getAttribute("aria-describedby")).toBeNull();
+    }
+    expect(screen.queryByText(/관리자가 한 명 이상/)).toBeNull();
+  });
+
+  test("다른 곳에서 먼저 빠져 서버가 마지막 관리자(409 LAST_AGENT_ADMIN)로 거절하면 그 이유를 보인다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=admins`, {
+      ...agentServer().routes,
+      ...teamServer().routes,
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+        json(200, admins({ teams: [PAYMENTS_ADMIN] })),
+      [`DELETE /v1/agents/${AGENT_ID}/admins/users/${MATE_ID}`]: () =>
+        apiError(409, "LAST_AGENT_ADMIN", "last admin"),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+    expect(
+      await screen.findByText(
+        "마지막 에이전트 관리자는 뺄 수 없습니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
+      ),
+    ).toBeDefined();
   });
 
   test("관리 목록 상한은 서버의 상한과 같다", () => {
