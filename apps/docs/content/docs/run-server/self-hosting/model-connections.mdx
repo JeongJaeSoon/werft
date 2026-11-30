@@ -35,10 +35,10 @@ owner 로그인, 사용할 모델의 key 또는 사설 모델 endpoint, 세션�
 
 키를 넣기 전에 이 연결의 release로 세션을 시작하면 `모델 연결에 쓸 수 있는 키가 없다`는 취지의 오류가 나고, 오류가 1번 화면 경로를 알려 준다. 키를 바꿀 때도 같은 화면에서 그 행의 ⋯ 메뉴에 있는 **API 키 설정**(Bearer 토큰 연결은 **Bearer 토큰 설정**)을 쓴다.
 
-Codex 엔진(종류 `openai_responses`)의 연결은 더 만들 수 없다. 이미 저장된 Codex 기록은 이 판으로 올리면 API가 시작할 때와 그 뒤 10분마다 지운다. 지우는 것은 `openai_responses` 연결과 그 키, `codex_app_server` runtime의 release, 그 release나 Codex 엔진으로 돈 세션과 거기 딸린 기록, 그 release를 가리키는 활성화 기록이다. 지운 연결에 저장해 둔 에이전트 초안은 비운다. Codex release가 활성이던 에이전트는 활성 release가 없어지니(활성 revision `-1`), 다른 연결로 release를 게시하고 활성화한다.
+Codex 엔진(종류 `openai_responses`)의 연결은 더 만들 수 없다. 이미 저장된 Codex 기록은 이 판으로 올리면 API가 시작할 때와 그 뒤 10분마다 지운다. 지우는 것은 `openai_responses` 연결과 그 키, `codex_app_server` runtime의 release, 그 release를 가리키거나 Codex runtime·엔진이 저장된 세션(돌기 전이어도)과 거기 딸린 기록, 그 release를 가리키는 활성화 기록이다. 지운 연결에 저장해 둔 에이전트 초안은 비운다. Codex release가 활성이던 에이전트는 활성 release가 없어지니(활성 revision `-1`), 다른 연결로 release를 게시하고 활성화한다.
 
-- 실행마다 지운 것이 있거나 실패가 있으면 api 로그에 `Stored Codex rows deleted` 한 줄이 건수와 함께 남는다. `failed`가 0이 아니면 남은 것이 있다는 뜻이고, 다음 실행이 다시 지운다.
-- 감사 기록(도구 호출 감사, 권한 판정)은 보존 창까지 남는다. 저장된 합계(예산 지출, 저장 사용량, 날짜별 도구 호출 수, 모델별 사용량 집계)는 그대로라 Codex 몫도 빠지지 않는다. 사용량 화면에서 세션으로 다시 세는 값(세션 수와 그 비용, 사람·key별 조회)은 지운 세션만큼 줄어든다.
+- 한 실행의 건수 가운데 하나라도 0이 아니면 api 로그에 `Stored Codex rows deleted` 한 줄이 건수와 함께 남는다. 모두 0이면 줄이 없다. `failed`는 실패한 단계 수다. 0이 아니면 남은 것이 있을 수 있고, 다음 실행이 다시 시도한다.
+- 감사 기록(도구 호출 감사, 권한 판정)은 보존 창까지 남는다. 저장된 합계(예산 지출, 저장 사용량, 날짜별 도구 호출 수, 모델별 사용량 집계)는 그대로라 Codex 몫도 빠지지 않는다. 사용량 화면에서 세션으로 다시 세는 값(세션 수와 그 비용, 사람·key·에이전트별 조회)은 지운 세션만큼 줄어든다.
 - Codex 세션의 provider 사용·checkpoint 합계는 지운 만큼 줄어든다. `/metrics`에서 지운 세션으로 세는 counter(`werft_provider_tokens_total`, `werft_provider_cost_usd_total`, `werft_turns_total`, `werft_session_no_capacity_failures_total`)는 reset으로 보일 수 있다.
 - 예산을 아직 잡고 있는 provider 호출 기록은 세션을 지운 뒤에도 남는다. reconciler가 결과를 `unknown`으로 표시하면 운영자가 보류액을 푼다.
 - receipt는 지우지 않고 계속 남는다. 지운 세션이 대상인 receipt를 읽으면 `404`다. 도구 호출 기록도 남는다.
