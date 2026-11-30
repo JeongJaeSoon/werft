@@ -308,6 +308,27 @@ export const write = (path: string, content: string): Step => ({
   input: { file_path: path, content },
 });
 
+/**
+ * A question the model asks: the one call that waits for a person, since a
+ * permission prompt is refused before any request is made.
+ */
+export const question = (prompt: string): Step => ({
+  tool: "AskUserQuestion",
+  input: {
+    questions: [
+      {
+        question: prompt,
+        header: "Pick",
+        options: [
+          { label: "First", description: "the first" },
+          { label: "Second", description: "the second" },
+        ],
+        multiSelect: false,
+      },
+    ],
+  },
+});
+
 export type ApiResponse<T> = { body: T; headers: Headers; status: number };
 
 export type ErrorBody = {
@@ -506,6 +527,20 @@ export class Api {
         kind: "permission",
         action: "deny",
         reason,
+      },
+    );
+  }
+
+  /** Picks the first option of a `question` step's one question. */
+  answerQuestion(sessionId: string, requestId: string) {
+    return this.expect<{ receipt_id: string }>(
+      202,
+      "POST",
+      `/v1/sessions/${sessionId}/answers`,
+      {
+        request_id: requestId,
+        kind: "question",
+        answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
       },
     );
   }
