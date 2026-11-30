@@ -8267,4 +8267,139 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
       expect(said(CHANGED)).toBe(true);
     });
   });
+
+  test("지금 확인의 412는 다음 쓰기를 보내는 즉시 지워지고, 그 답을 기다리지 않는다", async () => {
+    const held: { answer?: () => void } = {};
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`POST ${ONE}/check`]: mismatch,
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () => {
+            skills = [on(1, "pdf")];
+            resolve(
+              json(200, {
+                ...detail(skills),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+              }),
+            );
+          };
+        }),
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    await waitFor(() =>
+      expect(screen.queryByText(CHANGED) === null).toBe(true),
+    );
+    held.answer?.();
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("알림 확인함의 412 뒤에 보낸 스위치도 412를 받으면, 그 까닭은 화면 한 곳에만 보인다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([skill(1, "pdf"), noticed(2, "docx")])),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+      [`POST ${ONE}/skills/${skillId(2)}/acknowledge`]: mismatch,
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "docx 알림 확인함" }),
+    );
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(writes(api.calls).length).toBe(2));
+    await waitFor(() => expect(screen.getAllByText(CHANGED)).toHaveLength(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getAllByText(CHANGED)).toHaveLength(1);
+  });
+
+  test("끄는 대화상자를 확인하기 전, 캐시에만 든 읽기에서 그 행의 버전이 빠져 있어도 끈 결과는 대화상자가 보인 이름으로 부른다", async () => {
+    const skills: SkillRepositorySkillView[] = [
+      { ...on(1, "pdf"), name: "docx" },
+    ];
+    const { api, services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        offAnswer([{ ...skill(1, "docx"), path: "skills/pdf" }]),
+    });
+    const user = await setupUser();
+    const row = await rowOf("docx");
+    await waitFor(() =>
+      expect(within(row).queryByRole("link") === null).toBe(false),
+    );
+    await user.click(await toggle("docx"));
+    const open = await screen.findByRole("dialog", { name: "스킬 끄기" });
+    expect(open.textContent?.includes("pdf")).toBe(true);
+    const confirm = within(open).getByRole("button", { name: "끄기" });
+    const query = services.queryClient
+      .getQueryCache()
+      .findAll()
+      .find((entry) => {
+        const data = entry.state.data as { skills?: unknown } | undefined;
+        return (
+          entry.queryKey.includes("skill-repositories") &&
+          !entry.queryKey.includes("usage") &&
+          data?.skills !== undefined
+        );
+      });
+    expect(query === undefined).toBe(false);
+    // Its version withdrawn but still on: in the cache, not yet rendered.
+    services.queryClient.setQueryData(
+      query?.queryKey ?? [],
+      detail([{ ...on(1, "pdf"), name: "docx", current_version_id: null }]),
+    );
+    fireEvent.click(confirm);
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toHaveLength(1);
+  });
+
+  test("저장소가 바뀌었다는 412가 보이는 사이 제거를 읽으면, 그 까닭은 감추고 제거만 말한다", async () => {
+    let removed = false;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail(
+            [skill(1, "pdf")],
+            removed
+              ? { state: "removed", removed_by: USER_ID, removed_at: AT }
+              : {},
+          ),
+        ),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: mismatch,
+    });
+    await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(await screen.findByText(CHANGED)).toBeDefined();
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    removed = true;
+    await act(() => services.queryClient.invalidateQueries({ queryKey: [] }));
+    expect(
+      await screen.findByText(/제거된 저장소입니다\. 스킬은 모두 회수되어/),
+    ).toBeDefined();
+    expect(screen.queryByText(CHANGED) === null).toBe(true);
+  });
 });
