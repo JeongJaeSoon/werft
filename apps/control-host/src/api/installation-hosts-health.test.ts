@@ -170,9 +170,10 @@ describe("the watch's beat", () => {
     const first = beat();
     for (let i = 0; i < 4; i += 1) {
       pass(5_000);
-      await beat();
+      const next = beat();
+      expect(asks).toBe(1);
+      await next;
     }
-    expect(asks).toBe(1);
     expect(told).toEqual([["stuck", null, 20_000]]);
     answer(["api"]);
     await first;

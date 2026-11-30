@@ -20,9 +20,9 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
   - 목록이 오래 서지 않는 세 경우는 올리기 전에 없앤다. 그 밖의 원인과 고칠 일은 아래 20초 오류 로그 항목과 업그레이드 문서의 원인 표에 있다.
     - DB 서버의 주소를 읽는 함수가 거절된다(`database_function_refused`). `DATABASE_URL`의 host가 설치의 구성요소 이름일 때(Compose의 `postgres`)만 읽는다. 아래 두 항목대로 migrate role의 권한을 확인한다. 함수가 `public` schema 밖에 있거나 DB 서버가 주소 대역 전체에 답하면 `database_addresses_unreadable`이다.
     - `INSTALLATION_COMPONENT_HOSTS`나 `INSTALLATION_REPORTING_HOSTS`의 이름이 풀리지 않는다(`component_unresolved`). 그 구성요소를 띄우거나, 없어도 되는 이름 끝에 `?`를 붙인다.
-    - 목록이 256 host를 넘는다(`too_many_hosts`). egress proxy 하나에 붙는 worker를 줄이거나, `EGRESS_PRIVATE_DENY_HOSTS`에서 API가 스스로 모으는 host와 겹치는 항목만 뺀다. 앞단 VIP·NAT 주소처럼 스스로 모으지 않는 항목은 빼지 않는다.
-  - Compose 파일과 chart 밖에서 api를 띄우는 설치는 `INSTALLATION_COMPONENT_HOSTS`, `INSTALLATION_REPORTING_HOSTS`, `INSTALLATION_PROXY_ADDRESSES_URL`과 egress authorizer 설정을 모두 준다. 하나라도 빠지면 api는 뜨지만 목록이 늘 서지 않아 공개 모델 호출이 모두 실패한다. Compose와 chart는 이 값을 넘긴다.
-- migrate role이 superuser가 아니면, 올리기 전에 그 role이 `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 가졌는지 읽기 전용 SQL로 확인한다(JeongJaeSoon/werft#2510, `werft_migrate`는 migrate role 이름으로 바꾼다). migration `0410`의 함수 `public.installation_database_network_files()`가 migrate role의 권한으로 DB 서버의 주소를 읽는다. `rolsuper`가 `t`이거나 뒤의 두 칸이 모두 `t`면 migrate role에는 할 일이 없다.
+    - 목록이 256 host를 넘는다(`too_many_hosts`). egress proxy 하나에 붙는 동시 worker를 줄인다(Compose에서는 도는 worker마다 proxy 주소가 하나씩 는다). 한도를 맞추려고 `EGRESS_PRIVATE_DENY_HOSTS`의 항목을 빼지 않는다. 앞단 VIP·NAT 주소 같은 항목의 차단이 풀린다.
+  - Compose 파일과 chart 밖에서 api를 띄우는 설치는 `INSTALLATION_COMPONENT_HOSTS`, `INSTALLATION_REPORTING_HOSTS`, `INSTALLATION_PROXY_ADDRESSES_URL`과 egress authorizer 설정을 모두 준다. `INSTALLATION_REPORTING_HOSTS`의 이름은 `INSTALLATION_COMPONENT_HOSTS`에, `INSTALLATION_PROXY_ADDRESSES_URL`의 이름은 `INSTALLATION_REPORTING_HOSTS`에 있어야 하고, 아니면 api가 뜨지 않는다. 값이 비어 있으면 api는 뜨지만 목록이 늘 서지 않아 공개 모델 호출이 모두 실패한다. Compose와 chart는 맞는 값을 넘긴다.
+- migrate role이 superuser가 아니면, 올리기 전에 그 role이 `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 가졌는지 읽기 전용 SQL로 확인한다(JeongJaeSoon/werft#2510, `werft_migrate`는 migrate role 이름으로 바꾼다). migration `0410`의 함수 `public.installation_database_network_files()`가 migrate role의 권한으로 DB 서버의 주소를 읽는다. `rolsuper`가 `t`이거나 뒤의 두 칸이 모두 `t`면 migrate role에는 할 일이 없다. API가 DB 서버의 주소를 읽지 않는 설치(`DATABASE_URL`의 host가 설치의 구성요소 이름이 아닌 설치: 차트, 외부·관리형 DB)에는 이 확인과 아래 두 줄이 필요 없다.
   ```sql
   SELECT rolname, rolsuper,
     pg_has_role(rolname, 'pg_read_server_files', 'USAGE') AS reads_server_files,

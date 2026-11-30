@@ -22,7 +22,7 @@ export const INSTALLATION_HOSTS_FIX: Record<
   component_unresolved:
     "a name in INSTALLATION_COMPONENT_HOSTS or INSTALLATION_REPORTING_HOSTS does not resolve: start that component, or mark one the deployment may leave out with a trailing ?",
   too_many_hosts:
-    "the list passes 256 hosts: fewer workers beside one egress proxy, or drop only the EGRESS_PRIVATE_DENY_HOSTS entries the API gathers itself (never a front VIP or NAT address it does not gather)",
+    "the list passes 256 hosts: fewer workers running beside one egress proxy at once; do not drop EGRESS_PRIVATE_DENY_HOSTS entries to fit, as what they hold off would open",
   egress_proxy_silent:
     "an egress proxy does not say its own addresses: an image from before this API is running; upgrade the egress proxy",
   address_unreported:
