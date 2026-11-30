@@ -749,7 +749,7 @@ export function createSessionService(deps: {
               code: "BUDGET_EXCEEDED",
               reason:
                 session_limit_refused === "unknown_price_tokens"
-                  ? "The call's model has no known price, or an earlier answer of the session named one, so a model call was refused"
+                  ? "The call's model has no known price, or an earlier call of the session had a cost that could not be counted, so a model call was refused"
                   : "With a model call's expected usage the session would pass its cost or token limit, so the call was refused",
               session_limit: session_limit_refused,
             }),

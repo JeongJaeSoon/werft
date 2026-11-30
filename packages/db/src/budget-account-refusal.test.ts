@@ -545,7 +545,7 @@ describe("a session's own limit refusing a call at its open", () => {
         payload: {
           code: "BUDGET_EXCEEDED",
           message:
-            "The model has no known price, or an earlier answer of this session named one, so its cost cannot be counted and the model was not called",
+            "The model has no known price, or an earlier call of this session had a cost that could not be counted, so the cost cannot be counted and the model was not called",
           session_limit: "unknown_price_tokens",
         },
       },

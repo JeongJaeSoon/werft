@@ -681,7 +681,7 @@ describe("the provider exchange ledger route", () => {
     expect(await refused.json()).toMatchObject({
       code: "BUDGET_EXCEEDED",
       message:
-        "The call's model has no known price, or an earlier answer of this session named one: a session on a connection that bills calls no such model",
+        "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
     });
     expect(await ledgerRows()).toEqual([]);
     expect((await open("claude-opus-5")).status).toBe(201);
@@ -827,7 +827,7 @@ describe("the provider exchange ledger route", () => {
       expect(await refused.json()).toEqual({
         code: "BUDGET_EXCEEDED",
         message:
-          "The call's model has no known price, or an earlier answer of this session named one: a session on a connection that bills calls no such model",
+          "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
       });
     }
     expect(await ledgerRows()).toEqual([]);
@@ -1651,7 +1651,7 @@ describe("the budget account an open holds its call on", () => {
     expect(await refused.json()).toEqual({
       code: "BUDGET_EXCEEDED",
       message:
-        "The call's model has no known price, or an earlier answer of this session named one: a session on a connection that bills calls no such model",
+        "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
     });
     expect(kept).toEqual([
       {

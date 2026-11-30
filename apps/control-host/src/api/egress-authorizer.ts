@@ -651,7 +651,7 @@ export function createEgressAuthorizer(deps: {
             403,
             "BUDGET_EXCEEDED",
             called.by === "unknown_price_tokens"
-              ? "The call's model has no known price, which a connection that bills never calls; or a model with none answered a call of the turn's budget account (its agent's, with no account) this month, which refuses its calls on such a connection until the 1st of next month (UTC)"
+              ? "The call's model has no known price, which a connection that bills never calls; or a call of the turn's budget account (its agent's, with no account) this month had a cost that could not be counted, which refuses its calls on such a connection until the 1st of next month (UTC)"
               : "The turn's budget account cannot hold this call's reserve",
           )
         : new WorkerGatewayError(
@@ -883,7 +883,7 @@ export function createEgressAuthorizer(deps: {
             403,
             "BUDGET_EXCEEDED",
             opened.limit === "unknown_price_tokens"
-              ? "The call's model has no known price, or an earlier answer of this session named one: a session on a connection that bills calls no such model"
+              ? "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then"
               : "The session's spend with this call's reserve reaches its cost or token limit",
           );
         }
