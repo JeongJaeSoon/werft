@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationId,
+  type ConversationInputId,
   type ConversationTopicId,
   type ConversationTurnId,
   conversationIdSchema,
@@ -303,18 +304,30 @@ export async function a2Statements(
         direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.000002" }],
         inherited: [],
       },
-    } as never)
+    })
     .where(eq(turns.sessionId, kept));
+  const sourceInput = randomUUID() as ConversationInputId;
   await path("turn sources: lock and record", () =>
     db.transaction(async (tx) => {
       await lockSessionForSources(tx, kept);
       await recordSourceInput(tx, {
         sessionId: kept,
-        inputId: randomUUID() as never,
+        inputId: sourceInput,
         place: { teamId: TEAM, channelId: DM_CHANNEL, ts: "600.000002" },
-      } as never);
+      });
     }),
   );
+  // The source the UPDATE wrote, so its golden is of a write that happened.
+  const [sourced] = await db
+    .select({ sources: turns.sources })
+    .from(turns)
+    .where(eq(turns.sessionId, kept));
+  if (
+    (sourced?.sources as { direct?: { input_id?: string }[] } | null)
+      ?.direct?.[0]?.input_id !== sourceInput
+  ) {
+    throw new Error("the kept turn's source did not take the input");
+  }
 
   // What the outbox reads of the work behind its threads.
   await path("outbox.advanceAnswered", () => outbox.advanceAnswered());
