@@ -1045,7 +1045,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
 | `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing", "on reaches nothing but through shadow: every way to on starts there" |
-| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 거절한다(에이전트를 볼 수 없는 구성원은 404, 비공개 에이전트는 403 `agent_private`). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
 
 `rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
 
