@@ -5599,6 +5599,63 @@ describe("제거와 되살리기를 지난 쓰기", () => {
     expect(said(QUEUED)).toBe(true);
   });
 
+  test.each([
+    ["세대를 보이는 답", true],
+    ["세대 없는 답", false],
+  ] as const)(
+    "이 화면의 제거가 다른 곳의 ref 변경 뒤 저장소를 제거하면, 늦게 온 %s도 제거를 말한다",
+    async (_, numbered) => {
+      let state: SkillRepositoryView["state"] = "active";
+      let generation = GENERATION;
+      const held: { answer?: () => void } = {};
+      const current = () =>
+        detail(
+          ANTHROPIC,
+          state === "removed"
+            ? { state, removed_by: USER_ID, removed_at: AT, generation }
+            : { generation },
+        );
+      const { services } = renderAt(
+        PAGE,
+        {
+          ...asOwner,
+          [`GET ${ONE}`]: () => json(200, current()),
+          [`DELETE ${ONE}`]: () => {
+            // Pointed at another ref elsewhere first: the removal is the
+            // generation after that.
+            state = "removed";
+            generation = BACK;
+            const repository = current().repository;
+            if (!numbered)
+              delete (repository as { generation?: unknown }).generation;
+            return new Promise<Response>((resolve) => {
+              held.answer = () =>
+                resolve(json(200, { repository, receipt_id: RECEIPT_ID }));
+            });
+          },
+        },
+        "ko",
+        "warn",
+      );
+      const user = await setupUser();
+      const zone = (
+        await screen.findByRole("heading", { name: "위험 구역" })
+      ).closest("section") as HTMLElement;
+      await user.click(
+        within(zone).getByRole("button", { name: "저장소 제거" }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+      await user.click(within(dialog).getByRole("button", { name: "제거" }));
+      await waitFor(() => expect(held.answer === undefined).toBe(false));
+      void services.queryClient.invalidateQueries({ queryKey: [] });
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull(),
+      );
+      held.answer?.();
+      expect(await screen.findByText(/저장소를 제거했습니다/)).toBeDefined();
+    },
+  );
+
   test("제거 전에 보낸 끄기의 늦은 답은, 되살아난 저장소에서 다시 연 끄기 확인창을 닫지 않는다", async () => {
     let generation = GENERATION;
     const held: { answer?: () => void } = {};

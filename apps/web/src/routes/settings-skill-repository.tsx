@@ -625,8 +625,14 @@ function Repository({
             enabled={skills.filter((skill) => skill.enabled).length}
             read={generation}
             onOutcome={(outcome, upTo) => {
-              // Read back registered again since, this removal is over.
-              if (outcome !== null && outgrown(highest.current, upTo)) return;
+              // Read back registered again since, this removal is over; read
+              // removed, its answer is what the page shows.
+              if (
+                outcome !== null &&
+                !(outcome.kind === "notice" && readRemoved.current) &&
+                outgrown(highest.current, upTo)
+              )
+                return;
               setSaid((now) => {
                 // A refusal for a registration the page has read past is
                 // not said beside this one.
