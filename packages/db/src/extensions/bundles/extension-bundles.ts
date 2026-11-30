@@ -12,6 +12,7 @@ import type {
   ExtensionBundleStore,
   ExtensionMode,
   GitVersionInput,
+  NoticeRemeasure,
   Principal,
   RegisterExtensionBundleResult,
   RepositoryApprovalInput,
@@ -50,6 +51,7 @@ import {
   gitVersionOf,
   lockedManagers,
   lockedSource,
+  lockSkillName,
   recordCheckInTx,
 } from "../skills/skill-git-sources.ts";
 import {
@@ -97,9 +99,7 @@ const ofSkill = (workspaceId: string, name: string) =>
  * One change of a skill's versions at a time: its name's lock, then its Git source row's, as a registration takes.
  */
 async function lockSkill(tx: Database, workspaceId: string, name: string) {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`extension_bundles:${workspaceId}:${name}`}, 0))`,
-  );
+  await lockSkillName(tx, workspaceId, name);
   return lockedSource(tx, workspaceId, name);
 }
 
@@ -114,6 +114,42 @@ async function currentOf(
     .where(and(ofSkill(workspaceId, name), eq(extensionBundles.current, true)))
     .limit(1);
   return row;
+}
+
+/**
+ * The version a notice measured against `rejected`, the first approved one
+ * above it, and the approved one before it it is to be measured from now.
+ */
+async function remeasureAfter(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+  rejected: number,
+): Promise<{ remeasure?: NoticeRemeasure }> {
+  const approved = await tx
+    .select({
+      id: extensionBundles.id,
+      version: extensionBundles.version,
+      digest: extensionBundles.digest,
+    })
+    .from(extensionBundles)
+    .where(
+      and(ofSkill(workspaceId, name), eq(extensionBundles.review, "approved")),
+    )
+    .orderBy(asc(extensionBundles.version));
+  const next = approved.find((row) => (row.version as number) > rejected);
+  if (!next) return {};
+  const baseline = approved
+    .filter((row) => (row.version as number) < rejected)
+    .at(-1);
+  return {
+    remeasure: {
+      name,
+      version: next.version as number,
+      digest: next.digest,
+      baseline: baseline ? { id: baseline.id, digest: baseline.digest } : null,
+    },
+  };
 }
 
 /**
@@ -1202,6 +1238,73 @@ export function createPostgresExtensionBundleStore(
       });
     },
 
+    restepNotice(input) {
+      return db.transaction(async (tx) => {
+        // The locks a version's write takes, in its order.
+        const source = await lockSkill(tx, input.workspaceId, input.name);
+        if (!source?.repositorySourceId) return false;
+        await tx
+          .select({ id: skillRepositories.id })
+          .from(skillRepositories)
+          .where(eq(skillRepositories.id, source.repositorySourceId))
+          .limit(1)
+          .for("share");
+        const [directory] = await tx
+          .select()
+          .from(skillRepositorySkills)
+          .where(
+            and(
+              eq(skillRepositorySkills.skillRepositoryId, source.repositorySourceId),
+              eq(skillRepositorySkills.path, source.path),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!directory) return false;
+        const [before] = await tx
+          .select({ id: extensionBundles.id })
+          .from(extensionBundles)
+          .where(
+            and(
+              ofSkill(input.workspaceId, input.name),
+              eq(extensionBundles.review, "approved"),
+              lt(extensionBundles.version, input.version),
+            ),
+          )
+          .orderBy(desc(extensionBundles.version))
+          .limit(1);
+        if ((before?.id ?? null) !== input.baselineId) return false;
+        const open = noticeOf(directory.notice, directory.acknowledgedAt, null);
+        if (open === null) return false;
+        const steps = noticeStepsOf(directory.notice, open);
+        const findings = [
+          ...(steps.find((step) => step.version === input.version)?.findings ??
+            []
+          ).filter((finding) => !input.rules.includes(finding.rule)),
+          ...input.findings,
+        ];
+        const next = [
+          ...steps.filter((step) => step.version !== input.version),
+          ...(findings.length > 0 ? [{ version: input.version, findings }] : []),
+        ].sort((a, b) => a.version - b.version);
+        await tx
+          .update(skillRepositorySkills)
+          .set({
+            notice:
+              open.acknowledgedAt === null
+                ? noticeEndingAt(open.from, next, open.to, open.at)
+                : // What was acknowledged stays as it was.
+                  {
+                    ...(directory.notice as Record<string, unknown>),
+                    steps: next,
+                  },
+            updatedAt: DB_NOW,
+          })
+          .where(eq(skillRepositorySkills.id, directory.id));
+        return true;
+      });
+    },
+
     revert(input) {
       return db.transaction(async (tx) => {
         const actor = await managerCheck(
@@ -1330,11 +1433,11 @@ export function createPostgresExtensionBundleStore(
                 null,
               )
             : null;
+          // A rejection below the current one leaves the end where it is.
           if (
             locked.directory &&
             open !== null &&
-            input.review === "rejected" &&
-            after !== null
+            input.review === "rejected"
           ) {
             const steps = noticeStepsOf(locked.directory.notice, open).filter(
               (step) => step.version !== row.version,
@@ -1347,7 +1450,11 @@ export function createPostgresExtensionBundleStore(
                     ? noticeEndingAt(
                         open.from,
                         steps,
-                        after ? noticePoint(after) : null,
+                        after === null
+                          ? open.to
+                          : after
+                            ? noticePoint(after)
+                            : null,
                         open.at,
                       )
                     : // What was acknowledged stays as it was.
@@ -1396,6 +1503,11 @@ export function createPostgresExtensionBundleStore(
           bundle: bundleOf(await reread(tx, row.id)),
           receiptId: input.receiptId,
           selfReview,
+          ...(input.review === "rejected" &&
+          row.version !== null &&
+          locked.directory
+            ? await remeasureAfter(tx, input.workspaceId, row.name, row.version)
+            : {}),
         };
       });
     },

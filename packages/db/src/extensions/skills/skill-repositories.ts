@@ -42,7 +42,7 @@ import {
 } from "../../schema.ts";
 import { liveSessionsPinning } from "../../sessions/index.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
-import { recordCheckInTx } from "./skill-git-sources.ts";
+import { lockSkillName, recordCheckInTx } from "./skill-git-sources.ts";
 
 /** A 40-character commit never moves, so the daily pass leaves it alone. */
 const COMMIT_REF = "^[0-9a-f]{40}$";
@@ -585,6 +585,45 @@ const LEASE_FREE = {
 } as const;
 
 /** A switch off: no grant, so a check that read it on writes nothing more. */
+/**
+ * Takes a skill that moved to another directory away from the agents it was
+ * given to. An attachment names the skill, so left in place it would follow
+ * the name to a directory no manager chose for those agents; a forbidding one
+ * gives nothing and stays.
+ */
+async function detachMovedSkill(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+): Promise<{ agentId: string; mode: "required" | "optional" }[]> {
+  const removed = await tx
+    .delete(extensionAttachments)
+    .where(
+      and(
+        eq(extensionAttachments.workspaceId, workspaceId),
+        eq(extensionAttachments.name, name),
+        eq(extensionAttachments.scope, "agent"),
+        inArray(extensionAttachments.mode, ["required", "optional"]),
+      ),
+    )
+    .returning({
+      agentId: extensionAttachments.agentId,
+      mode: extensionAttachments.mode,
+    });
+  return removed
+    .flatMap((row) =>
+      row.agentId === null
+        ? []
+        : [
+            {
+              agentId: row.agentId,
+              mode: row.mode as "required" | "optional",
+            },
+          ],
+    )
+    .sort((a, b) => a.agentId.localeCompare(b.agentId));
+}
+
 export const SWITCH_OFF = {
   enabled: false,
   enabledBy: null,
@@ -1035,10 +1074,26 @@ export function createPostgresSkillRepositoryStore(
       return db.transaction(async (tx) => {
         const manager = await managerOf(tx, input);
         if ("outcome" in manager) return manager;
-        // The repository row shared, then the directory's row: the order a
-        // version's write takes them in, so the two never cross. A removal,
-        // a restore, a ref change and a listing's write wait behind the
-        // shared lock.
+        // Turning one on may move the name to it, so the name's lock comes
+        // first. Then the repository row shared and the directory's row: the
+        // order a version's write takes them in, so the two never cross. A
+        // removal, a restore, a ref change and a listing's write wait behind
+        // the shared lock.
+        const [named] = input.enabled
+          ? await tx
+              .select({ name: skillRepositorySkills.name })
+              .from(skillRepositorySkills)
+              .where(
+                and(
+                  eq(skillRepositorySkills.skillRepositoryId, input.id),
+                  eq(skillRepositorySkills.id, input.skillId),
+                ),
+              )
+              .limit(1)
+          : [];
+        if (named?.name) {
+          await lockSkillName(tx, input.workspaceId, named.name);
+        }
         const repository = await lockedShared(tx, input.workspaceId, input.id);
         if (!repository) return { outcome: "not_found" };
         if (repository.removedAt !== null) return { outcome: "removed" };
@@ -1061,7 +1116,13 @@ export function createPostgresSkillRepositoryStore(
           .for("update");
         if (!skill) return { outcome: "not_found" };
         if (skill.enabled === input.enabled) return { outcome: "unchanged" };
+        // The directory that held the name, when turning this one on moves it.
+        let moved: typeof skill | undefined;
         if (input.enabled) {
+          // Its name changed before the lock: the call read another row.
+          if (skill.name !== (named?.name ?? null)) {
+            return { outcome: "mismatch", current: repository.generation };
+          }
           if (!skill.present) return { outcome: "missing" };
           const name = skill.name;
           if (name === null || issuesOf(skill.listingIssues).length > 0) {
@@ -1087,7 +1148,29 @@ export function createPostgresSkillRepositoryStore(
               source.repositorySourceId !== repository.id ||
               source.path !== skill.path
             ) {
-              return { outcome: "name_conflict", owner: "github" };
+              // A directory gone from this repository lets go of its name:
+              // the skill moved, and this directory takes it on.
+              const [held] =
+                source.repositorySourceId === repository.id
+                  ? await tx
+                      .select()
+                      .from(skillRepositorySkills)
+                      .where(
+                        and(
+                          eq(
+                            skillRepositorySkills.skillRepositoryId,
+                            repository.id,
+                          ),
+                          eq(skillRepositorySkills.path, source.path),
+                        ),
+                      )
+                      .limit(1)
+                      .for("update")
+                  : [];
+              if (!held || held.present) {
+                return { outcome: "name_conflict", owner: "github" };
+              }
+              moved = held;
             }
           } else {
             const [held] = await tx
@@ -1125,6 +1208,26 @@ export function createPostgresSkillRepositoryStore(
               : { ...SWITCH_OFF, updatedAt: DB_NOW },
           )
           .where(eq(skillRepositorySkills.id, skill.id));
+        // The skill moves here: its versions and name come along, the
+        // directory it left stays off, and no agent is given it unasked.
+        let detached: { agentId: string; mode: "required" | "optional" }[] =
+          [];
+        if (moved && skill.name !== null) {
+          await tx
+            .update(skillGitSources)
+            .set({ path: skill.path, updatedAt: DB_NOW })
+            .where(
+              and(
+                eq(skillGitSources.workspaceId, input.workspaceId),
+                eq(skillGitSources.name, skill.name),
+              ),
+            );
+          await tx
+            .update(skillRepositorySkills)
+            .set({ ...SWITCH_OFF, updatedAt: DB_NOW })
+            .where(eq(skillRepositorySkills.id, moved.id));
+          detached = await detachMovedSkill(tx, input.workspaceId, skill.name);
+        }
         await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "set_skill_repository_switch",
@@ -1150,9 +1253,18 @@ export function createPostgresSkillRepositoryStore(
                   },
                 }
               : {}),
+            ...(moved
+              ? {
+                  moved_from: { skill_id: moved.id, path: moved.path },
+                  detached: detached.map((one) => ({
+                    agent_id: one.agentId,
+                    mode: one.mode,
+                  })),
+                }
+              : {}),
           },
         });
-        return { outcome: "updated", receiptId: input.receiptId };
+        return { outcome: "updated", receiptId: input.receiptId, detached };
       });
     },
 

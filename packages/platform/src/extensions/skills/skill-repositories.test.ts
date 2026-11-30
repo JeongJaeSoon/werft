@@ -461,7 +461,7 @@ function memoryStore() {
         operation: "set_skill_repository_switch",
         id: input.receiptId,
       });
-      return { outcome: "updated", receiptId: input.receiptId };
+      return { outcome: "updated", receiptId: input.receiptId, detached: [] };
     },
     async recordSkillCheck(input) {
       const row = rows.get(input.id);

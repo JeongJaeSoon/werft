@@ -173,6 +173,18 @@ export type RegisterExtensionBundleResult =
    */
   | { outcome: "baseline_changed" };
 
+/**
+ * A rejected repository version's next approved one, measured against it in
+ * its notice, and the approved version before the rejected one to measure it
+ * from now (null: none).
+ */
+export type NoticeRemeasure = {
+  name: string;
+  version: number;
+  digest: string;
+  baseline: { id: string; digest: string } | null;
+};
+
 export type ReviewExtensionBundleResult =
   | {
       outcome: "reviewed";
@@ -180,6 +192,7 @@ export type ReviewExtensionBundleResult =
       receiptId: string;
       /** The one manager of the workspace reviewed what they registered. */
       selfReview: boolean;
+      remeasure?: NoticeRemeasure;
     }
   | { outcome: "unchanged"; bundle: ExtensionBundle }
   | { outcome: "not_found" | "actor_inactive" | "outranked" }
@@ -286,6 +299,20 @@ export interface ExtensionBundleStore {
     principal: Principal;
     managerRoles: readonly WorkspaceRole[];
   }): Promise<ReviewExtensionBundleResult>;
+  /**
+   * Replaces the findings of `rules` in the notice step of `version` with
+   * `findings`, measured from `baselineId`. Writes nothing, and answers
+   * false, when that is no longer the approved version before it or the
+   * skill's directory holds no notice.
+   */
+  restepNotice(input: {
+    workspaceId: string;
+    name: string;
+    version: number;
+    baselineId: string | null;
+    rules: readonly string[];
+    findings: SkillGateFindingRecord[];
+  }): Promise<boolean>;
   /**
    * Moves the skill's current version one step down: to the highest
    * approved, not archived version below it. Writes `revert_extension`.

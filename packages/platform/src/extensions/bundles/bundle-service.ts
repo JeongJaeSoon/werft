@@ -376,19 +376,48 @@ export function createExtensionBundleService(deps: {
       return bundle === null ? null : packBundleTar(bundle.files);
     },
 
-    review(input: {
+    async review(input: {
       principal: Principal;
       bundleId: string;
       review: "approved" | "rejected";
     }): Promise<ReviewExtensionBundleResult> {
-      return store.review({
+      const workspaceId = input.principal.ownerId;
+      const result = await store.review({
         receiptId: newId(),
-        workspaceId: input.principal.ownerId,
+        workspaceId,
         bundleId: input.bundleId,
         review: input.review,
         principal: input.principal,
         managerRoles: EXTENSION_MANAGER_ROLES,
       });
+      // The version after a rejected one was measured against it: what it
+      // changed is measured again from the approved one before. The gate's
+      // own warnings need the repository's files and stay as they were.
+      const remeasure =
+        result.outcome === "reviewed" ? result.remeasure : undefined;
+      if (remeasure !== undefined) {
+        const [before, after] = await Promise.all([
+          remeasure.baseline === null
+            ? null
+            : service.read(workspaceId, remeasure.baseline.digest),
+          service.read(workspaceId, remeasure.digest),
+        ]);
+        if (after !== null) {
+          await store.restepNotice({
+            workspaceId,
+            name: remeasure.name,
+            version: remeasure.version,
+            baselineId: remeasure.baseline?.id ?? null,
+            rules: [...UPDATE_RULES],
+            findings: updateNotices(
+              before?.files ?? null,
+              after.files,
+              deps.hosts,
+            ),
+          });
+        }
+      }
+      return result;
     },
 
     recordAttachment(input: {

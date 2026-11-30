@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  agentIdSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
@@ -437,6 +438,19 @@ export const putSkillRepositorySkillSwitchResponseSchema =
         description:
           "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing.",
       }),
+      detached_agents: z
+        .array(
+          z
+            .object({
+              agent_id: agentIdSchema,
+              mode: z.enum(["required", "optional"]),
+            })
+            .strict(),
+        )
+        .meta({
+          description:
+            "The agents the skill was taken from because turning this directory on moved it here from one gone from the repository; empty otherwise. Give it to them again to have them use it.",
+        }),
     })
     .strict();
 export type PutSkillRepositorySkillSwitchResponse = z.infer<

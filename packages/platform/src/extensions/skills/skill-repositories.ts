@@ -879,6 +879,13 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             ...(await detail(repository)),
             receipt_id: result.outcome === "updated" ? result.receiptId : null,
             check: ran === "not_found" ? null : ran,
+            detached_agents:
+              result.outcome === "updated"
+                ? result.detached.map((one) => ({
+                    agent_id: one.agentId,
+                    mode: one.mode,
+                  }))
+                : [],
           };
         }
       }

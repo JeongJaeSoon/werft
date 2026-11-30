@@ -61,13 +61,17 @@ afterEach(async () => {
 });
 
 const text = (value: string) => new TextEncoder().encode(value);
-const files = (name: string, body: string): BundleInputFile[] => [
+const files = (
+  name: string,
+  body: string,
+  description = `Use for ${name}`,
+): BundleInputFile[] => [
   {
     path: `skills/${name}/SKILL.md`,
     kind: "file",
     mode: 0o644,
     bytes: text(
-      `---\nname: ${name}\ndescription: Use for ${name}\n---\n${body}\n`,
+      `---\nname: ${name}\ndescription: ${description}\n---\n${body}\n`,
     ),
   },
 ];
@@ -245,12 +249,14 @@ async function switchedOn() {
       grantId?: string;
       path?: string;
       checkedAt?: Date;
+      description?: string;
+      skillId?: string;
     } = {},
   ) =>
     service.register({
       principal: { ownerId: ws.workspaceId },
       slug: "pdf",
-      files: files("pdf", body),
+      files: files("pdf", body, over.description),
       label: "pdf",
       source: "github",
       skill: true,
@@ -265,7 +271,7 @@ async function switchedOn() {
         checkedAt: over.checkedAt ?? AT,
         repository: {
           skillRepositoryId: ws.id,
-          skillId,
+          skillId: over.skillId ?? skillId,
           generation: over.generation ?? 1,
           leaseToken: over.leaseToken ?? begun.token,
           grantId: over.grantId ?? on.receiptId,
@@ -1352,6 +1358,150 @@ describe("a listing that reads another name for a directory switched on", () => 
   });
 });
 
+describe("a skill moved to another directory of its repository", () => {
+  const listing = (
+    ws: Awaited<ReturnType<typeof switchedOn>>,
+    paths: string[],
+  ) =>
+    ws.repositories.record({
+      workspaceId: ws.workspaceId,
+      id: ws.id,
+      token: ws.token,
+      generation: 1,
+      sync: {
+        at: AT,
+        trigger: { kind: "daily", userId: null },
+        commit: COMMIT_B,
+        result: "listed",
+        issues: [],
+      },
+      read: {
+        commit: COMMIT_B,
+        license: "Apache-2.0",
+        entries: paths.map((path) => entry(path, { name: "pdf" })),
+      },
+    });
+
+  /** skills/pdf with a version an agent requires, then moved to skills/pdf-moved. */
+  async function moved() {
+    const ws = await switchedOn();
+    const first = await ws.check("First.");
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    await fixtureRelease(db, ws.workspaceId);
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(eq(agents.workspaceId, ws.workspaceId));
+    if (!agent) throw new Error("no fixture agent");
+    const attached = await ws.store.recordAttachment({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: first.bundle.id,
+      scope: "agent",
+      agentId: agent.id,
+      mode: "required",
+      kind: "attach",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(attached.outcome).toBe("recorded");
+    expect(await listing(ws, ["skills/pdf-moved"])).toBe(true);
+    const attachments = () =>
+      ws.store.listAttachments({
+        workspaceId: ws.workspaceId,
+        agentId: agent.id,
+      });
+    return { ...ws, first: first.bundle, agentId: agent.id, attachments };
+  }
+
+  test("the directory it left lets go of the name: the new one is switched on, the old one goes off, and no agent keeps it", async () => {
+    const ws = await moved();
+    expect(await ws.skill()).toMatchObject({ present: false, enabled: true });
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      present: true,
+      enabled: false,
+      name: "pdf",
+    });
+
+    const on = await ws.turn(true, "skills/pdf-moved");
+    expect(on).toMatchObject({
+      outcome: "updated",
+      detached: [{ agentId: ws.agentId, mode: "required" }],
+    });
+    expect(await ws.skill()).toMatchObject({
+      present: false,
+      enabled: false,
+      grantId: null,
+    });
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      enabled: true,
+      skillName: "pdf",
+      currentVersionId: ws.first.id,
+    });
+    // The attachment named the skill: left, it would have followed the name.
+    expect(await ws.attachments()).toEqual([]);
+    expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
+      new Map([["pdf", "ok"]]),
+    );
+    expect((await ws.receiptsOf()).at(-1)).toMatchObject({
+      operation: "set_skill_repository_switch",
+      result: {
+        action: "on",
+        path: "skills/pdf-moved",
+        name: "pdf",
+        moved_from: { skill_id: ws.skillId, path: "skills/pdf" },
+        detached: [{ agent_id: ws.agentId, mode: "required" }],
+      },
+    });
+
+    // The new directory's check writes to the same skill: the content moved
+    // unchanged, so it is the version the skill has.
+    if (on.outcome !== "updated") throw new Error(on.outcome);
+    const newId = (await ws.skill("skills/pdf-moved")).id;
+    const checked = await ws.check("First.", {
+      path: "skills/pdf-moved",
+      skillId: newId,
+      grantId: on.receiptId,
+    });
+    expect(checked.outcome).toBe("already_registered");
+    expect((await ws.skill("skills/pdf-moved")).lastCheck).toMatchObject({
+      result: "passed",
+      versionId: ws.first.id,
+    });
+  });
+
+  test("while both directories are listed, the name stays with the one that holds it", async () => {
+    const ws = await moved();
+    expect(await listing(ws, ["skills/pdf", "skills/pdf-moved"])).toBe(true);
+    expect(await ws.turn(true, "skills/pdf-moved")).toEqual({
+      outcome: "name_conflict",
+      owner: "github",
+    });
+    expect(await ws.attachments()).toHaveLength(1);
+  });
+
+  test("moved back, the name stays where it went until the directory it came back to is switched on", async () => {
+    const ws = await moved();
+    expect((await ws.turn(true, "skills/pdf-moved")).outcome).toBe("updated");
+    expect(await listing(ws, ["skills/pdf"])).toBe(true);
+    expect(await ws.skill()).toMatchObject({ present: true, enabled: false });
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      present: false,
+      enabled: true,
+      skillName: "pdf",
+    });
+    expect(await ws.turn(true)).toMatchObject({
+      outcome: "updated",
+      detached: [],
+    });
+    expect(await ws.skill()).toMatchObject({ enabled: true, skillName: "pdf" });
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      enabled: false,
+      skillName: null,
+    });
+  });
+});
+
 describe("an update's notice", () => {
   const COMMIT_C = "d".repeat(40);
   const COMMIT_D = "e".repeat(40);
@@ -1892,6 +2042,75 @@ describe("an update's notice", () => {
       operation: "acknowledge_skill_repository_notice",
       result: { range: "v1...v4", rules: ["new_url"] },
     });
+  });
+
+  test("a version a manager rejects below the current one is taken out of the notice, and the version after it is measured again from the approved one before it", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    // The description changes and a URL goes, then both come back as they
+    // were: measured against version 2, version 3 changed both.
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const rulesOf = async () =>
+      (await ws.skill()).notice?.findings.map((finding) => finding.rule);
+    expect(await rulesOf()).toEqual(["description_changed", "new_url"]);
+    const rejected = await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    // Against version 1 the description is the same; the URL is new.
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id },
+      findings: [
+        { rule: "new_url", paths: ["skills/pdf/SKILL.md"], samples: ["a.example"] },
+      ],
+    });
+  });
+
+  test("a version a manager rejects below the current one leaves no notice when the version after it, measured again, changed nothing a manager should know", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect((await ws.skill()).notice?.findings.map((f) => f.rule)).toEqual([
+      "description_changed",
+    ]);
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toBeNull();
+    expect((await ws.versions()).map((row) => [row.version, row.current])).toEqual([
+      [1, false],
+      [2, false],
+      [3, true],
+    ]);
   });
 
   test("a rejection that lands while the next version is judged leaves that version to be judged again, and its notice holds none of the rejected one's findings", async () => {
