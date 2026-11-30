@@ -1482,6 +1482,14 @@ describe("module map", () => {
         "const tables = { parent: ofSession };",
         "await db.select({ id: tables.parent.id }).from(other);",
       ].join("\n"),
+      // A handle taken apart from an object of this file.
+      "packages/db/src/limits/held-picked.ts": [
+        'import { agents } from "../schema.ts";',
+        'import { ofSession } from "../sessions/index.ts";',
+        "const tables = { parent: ofSession, agent: { id: agents.id } };",
+        "const { parent } = tables;",
+        "await db.select({ id: parent.id }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1568,6 +1576,8 @@ describe("module map", () => {
         "packages/db/src/limits/fields-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/held-handles.ts -> sessions",
+        "packages/db/src/limits/held-picked.ts -> agents",
+        "packages/db/src/limits/held-picked.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",
         "packages/db/src/limits/late-module.ts -> sessions",
         "packages/db/src/limits/loaded-picked.ts -> sessions",

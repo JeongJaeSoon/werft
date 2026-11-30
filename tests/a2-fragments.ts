@@ -777,7 +777,7 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
     changedLiterals(scope.source).has(local)
   )
     problems.push(
-      `${scope.file}:${lineOf(scope, name)}: ${name.text} is changed after it is made (a member written, push and the like): build it once`,
+      `${scope.file}:${lineOf(scope, name)}: what is read here is changed after it is made (a member written, push and the like): build it once`,
     );
   if (ts.isBindingElement(local)) return takenApart(reading, local);
   if (ts.isVariableDeclaration(local)) {
@@ -854,6 +854,12 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
   const known = changed.get(source);
   if (known) return known;
   const found = new Set<ts.Node>();
+  // What a value is made with, nested objects and arrays too.
+  const markAll = (node: ts.Node) => {
+    if (ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node))
+      found.add(node);
+    if (!ts.isFunctionLike(node)) ts.forEachChild(node, markAll);
+  };
   const mark = (target: ts.Expression) => {
     let root = unwrap(target);
     while (
@@ -862,10 +868,23 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
     )
       root = unwrap(root.expression);
     for (let depth = 0; ts.isIdentifier(root) && depth < 8; depth++) {
-      const local = declared(root, root.text);
+      let local = declared(root, root.text);
       if (local === undefined || local === root) return;
       found.add(local);
+      // A name taken apart: all of what it is taken from.
+      if (ts.isBindingElement(local)) {
+        let whole: ts.Node = local.parent;
+        while (
+          ts.isObjectBindingPattern(whole) ||
+          ts.isArrayBindingPattern(whole) ||
+          ts.isBindingElement(whole)
+        )
+          whole = whole.parent;
+        if (!ts.isVariableDeclaration(whole) || !whole.initializer) return;
+        local = whole.initializer;
+      }
       if (!ts.isExpression(local)) return;
+      markAll(local);
       root = unwrap(local);
     }
   };
@@ -924,6 +943,14 @@ function memberOf(
   return values.flatMap((value): Value[] => {
     if (value === null) return [null];
     if (ts.isParameter(value)) return [value];
+    if (
+      (ts.isObjectLiteralExpression(value) ||
+        ts.isArrayLiteralExpression(value)) &&
+      changedLiterals(scope.source).has(value)
+    )
+      reading.problems.push(
+        `${scope.file}:${lineOf(scope, at)}: what is read here is changed after it is made (a member written, push and the like): build it once`,
+      );
     if (ts.isObjectLiteralExpression(value)) {
       const found = value.properties.filter(
         (property) =>
