@@ -121,6 +121,37 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 変更履歴が指すリリースごとの手順です。デプロイ済みのバージョンと対象バージョンの間のリリースの節だけに従います。
 
+<a id="공개-모델-연결을-쓸-때마다-다시-판정하는-릴리스" />
+### 公開モデル接続を使うたびに判定し直すリリース
+
+**互換性が壊れるアップグレードの案内。** このリリースから API は、保存された公開モデル接続を使うたびに判定し直す。対象はセッションのモデル呼び出し(タイトル・成果判定の呼び出しを含む)と control-host のモデル一覧の読み取りである。名前がインストール自身のアドレスに解決されると拒否され(`address_not_allowed`)、インストールのアドレス一覧を受け取る前と egress proxy が応答しない間は、公開モデル呼び出しも待つ(503 `installation_hosts_pending`)。migration `0410` が DB サーバーのアドレスを読む関数を作る。env の既定値は変わらない。
+
+1. **egress proxy を API より先に、または同時に上げる。** 一覧には egress proxy が自分で知らせる自身のアドレスが入る。`v0.6.2` より前の proxy は知らせないため、その proxy と新しい API が混在すると一覧ができず、公開モデル呼び出しはすべて待った後に失敗する(原因 `egress_proxy_silent`)。`v0.6.2` の proxy とは動くが、待った後に失敗した呼び出しの 503 にはその理由が載らない。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えば、この期間は生じない。
+2. **migrate role が superuser でなければ、上げる前に確かめる。** [DB サーバーのアドレスを読む関数](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)の読み取り専用の SQL で、migrate role が `pg_read_server_files` と `pg_catalog.pg_read_file` の実行権限を両方持っているかを見る。どちらかがなければ関数が拒否され、一覧ができない(原因 `database_function_refused`)。同じ節の GRANT 二行か、関数の所有者の変更で解消する。広い権限は migrate role だけに与え、API の role には与えない。
+
+**起動し直した直後。** API が起動してから一覧ができるまで、ふつう一秒あまりかかる。egress proxy はその間モデル呼び出しを最大 20 秒保留し、一覧ができたら送る。そのため上げた直後や起動し直した直後の呼び出しは遅れるだけで、失敗しない。
+
+**一覧ができないとき。** 一覧が 20 秒を超えてできないと、API はエラーログ `The installation's own addresses have not been told for longer than a restart takes` を一度残す。フィールドは `reason_code`(`installation_hosts_pending`)、`cause`、`for_ms`、`fix` である。運用者向けの状態(`GET /v1/installation-status` の `installation_hosts`)は `state` `pending` と同じ `cause`、最初にできなかった時刻 `since` を示す。一覧が再びできるとログ `The installation's own addresses are told again` が残り、状態は `known` に戻る。その間、すべての公開モデル呼び出し、モデル一覧の読み取り、ワークスペース MCP の要求が待つ。
+
+| `cause` | 意味 | すること |
+|---|---|---|
+| `database_function_refused` | DB サーバーのアドレスを読む関数が拒否される | 上の 2 の権限を与える |
+| `database_addresses_unreadable` | 関数が `public` schema の外にある、または DB サーバーがアドレス帯全体に応答する | [DB サーバーのアドレスを読む関数](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)を見る |
+| `component_unresolved` | `INSTALLATION_COMPONENT_HOSTS` か `INSTALLATION_REPORTING_HOSTS` の名前が解決されない | その構成要素を起動するか、なくてもよい名前の末尾に `?` を付ける |
+| `too_many_hosts` | 一覧が 256 host を超える | `EGRESS_PRIVATE_DENY_HOSTS` を減らすか、一つの egress proxy に付く worker を減らす |
+| `egress_proxy_silent` | egress proxy が自身のアドレスを知らせない | egress proxy を上げる |
+| `address_unreported` | ある構成要素が、どのプロセスも知らせていないアドレスで応答する | そのイメージを上げるか、DB に届かないプロセスを起動し直す |
+
+`cause` が `untold`(状態では `null`)なら、そのエラーログの前の警告が応答しなかった所を書いている。
+
+**利用者に見えるもの。**
+
+- 保留の時間を超えて失敗したモデル呼び出しは、セッションに `error` イベント `INSTALLATION_HOSTS_PENDING` を残す(`reason_code` `installation_hosts_pending`、`cause`)。provider の失敗(`provider_unreachable`、`server_error`)とは別に記録されるため、この code なら provider ではなくインストールの側を見る。20 秒以内に一覧ができればイベントは残らない。
+- 最初のターンの後のタイトル呼び出しがこうして失敗すると、セッションは最初のメッセージから切り出したタイトルをそのまま使う。成果判定はもう一度試み、試行を使い切ると `failed` で終わる。
+- 名前がインストール自身のアドレスに解決される保存済みの接続は、モデル一覧の読み取りが 400 `address_not_allowed` になり、セッションの呼び出しは grant が拒否されてターンが `authentication_failed` で終わる。その接続の endpoint の名前が何に解決されるかを確かめる。
+
+**戻す場合。** API を `v0.6.2` に戻すと、保存された公開接続は判定し直されず、一覧も待たない。データは変わらない。このリリースの egress proxy は古い API の下でも自身の interface アドレスに解決される upstream を拒否するが、他の構成要素のアドレスを拒否するのは API だけである。
+
 <a id="시작-때-정리를-지운-릴리스" />
 ### 起動時の整理をなくしたリリース
 

@@ -121,6 +121,37 @@ An SDK upgrade release changes the runtime version the image ships. A release pi
 
 Steps for particular releases that the changelog points to. Follow only the sections for releases between the deployed version and the target.
 
+<a id="공개-모델-연결을-쓸-때마다-다시-판정하는-릴리스" />
+### Release that re-judges public model connections on every use
+
+**Breaking upgrade notice.** From this release, the API judges a stored public model connection again every time it is used: a session's model calls (title and achievement judgment calls included) and the control-host's model list reads. A name that resolves to one of the installation's own addresses is refused (`address_not_allowed`), and before the installation's address list is first known, and while the egress proxy does not answer, public model calls wait too (503 `installation_hosts_pending`). Migration `0410` creates the function that reads the database server's addresses. No env default changes.
+
+1. **Upgrade the egress proxy before the API, or together with it.** The list holds the addresses the egress proxy reports for itself. A proxy before `v0.6.2` reports none, so with such a proxy beside the new API the list never forms and every public model call waits, then fails (cause `egress_proxy_silent`). A `v0.6.2` proxy works, but the 503 of a call that waited and failed does not carry that reason. Following [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) avoids this window.
+2. **If the migrate role is not a superuser, check before you upgrade.** With the read-only SQL in [The function that reads the database server's addresses](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수), see whether the migrate role has both `pg_read_server_files` and the right to execute `pg_catalog.pg_read_file`. Without either, the function is refused and the list never forms (cause `database_function_refused`). Fix it with the two GRANT lines of that section, or by changing the function's owner. The broad rights go to the migrate role only, never to the API's role.
+
+**Right after a restart.** Once the API is up, the list usually forms in a little over a second. Meanwhile the egress proxy holds a model call for up to 20 seconds and sends it once the list forms. So calls right after an upgrade or restart are delayed, not failed.
+
+**When the list does not form.** If the list has not formed for more than 20 seconds, the API logs the error `The installation's own addresses have not been told for longer than a restart takes` once, with the fields `reason_code` (`installation_hosts_pending`), `cause`, `for_ms` and `fix`. The operator status (`installation_hosts` in `GET /v1/installation-status`) shows `state` `pending` with the same `cause`, and `since`, when the list was first not known. When the list forms again, the log `The installation's own addresses are told again` follows and the status returns to `known`. Until then every public model call, model list read and workspace MCP request waits.
+
+| `cause` | Meaning | What to do |
+|---|---|---|
+| `database_function_refused` | The function that reads the database server's addresses is refused | Grant the rights in step 2 |
+| `database_addresses_unreadable` | The function is outside the `public` schema, or the database server answers for a whole address range | See [The function that reads the database server's addresses](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수) |
+| `component_unresolved` | A name in `INSTALLATION_COMPONENT_HOSTS` or `INSTALLATION_REPORTING_HOSTS` does not resolve | Start that component, or end a name the deployment may leave out with `?` |
+| `too_many_hosts` | The list passes 256 hosts | Fewer entries in `EGRESS_PRIVATE_DENY_HOSTS`, or fewer workers beside one egress proxy |
+| `egress_proxy_silent` | An egress proxy does not report its own addresses | Upgrade the egress proxy |
+| `address_unreported` | A component answers with an address no process reported | Upgrade that image, or restart a process that cannot reach the database |
+
+When `cause` is `untold` (`null` in the status), the warnings before that error line name what did not answer.
+
+**What users see.**
+
+- A model call that fails after the hold leaves an `error` event `INSTALLATION_HOSTS_PENDING` on its session (`reason_code` `installation_hosts_pending`, `cause`). It is kept apart from provider failures (`provider_unreachable`, `server_error`): with this code, look at the installation, not the provider. If the list forms within 20 seconds, no event is left.
+- When the title call after the first turn fails this way, the session keeps the title cut from its first message. An achievement judgment is tried again, and ends `failed` once its tries run out.
+- For a stored connection whose name resolves to one of the installation's own addresses, the model list read is 400 `address_not_allowed`, and a session's call has its grant refused, so the turn ends with `authentication_failed`. Check what that connection's endpoint name resolves to.
+
+**Rolling back.** With the API back at `v0.6.2`, stored public connections are not judged again and nothing waits for the list. Data does not change. This release's egress proxy still refuses an upstream that resolves to its own interface addresses under the old API, but only the API refuses the other components' addresses.
+
 <a id="시작-때-정리를-지운-릴리스" />
 ### Release that removes the start passes
 
