@@ -3293,7 +3293,6 @@ export class WorkerHost {
       attributed.includes(turn.uuid) &&
       !turn.closed &&
       !turn.timedOut &&
-      !turn.interrupting &&
       turn.limit === undefined &&
       ended.isError &&
       !ended.abortedByStop &&
@@ -3330,7 +3329,8 @@ export class WorkerHost {
    * A provider refusal may be the egress check turning away a call of a turn
    * whose stop was accepted before the stop reached this worker. The turn's
    * control is asked for once: an interrupt of it ends the turn interrupted,
-   * as if it had come first. No interrupt, or no answer within the grace,
+   * as does one taken before the refusal ended the turn. No interrupt, or
+   * no answer within the grace,
    * leaves the engine's own terminal. Nothing is read from the refusal.
    */
   private async settleAskingForStop(
@@ -3338,11 +3338,14 @@ export class WorkerHost {
     ended: TurnEnded,
     cost: { costUsd?: number },
   ): Promise<void> {
-    turn.askingForStop = true;
-    try {
-      await this.pending?.refresh(this.interruptGraceMs());
-    } finally {
-      turn.askingForStop = false;
+    // An interrupt taken already is the answer the ask would give.
+    if (!turn.interrupting) {
+      turn.askingForStop = true;
+      try {
+        await this.pending?.refresh(this.interruptGraceMs());
+      } finally {
+        turn.askingForStop = false;
+      }
     }
     if (this.turn !== turn || turn.closed) return;
     const own = this.limitTerminal(turn, terminalOf(ended, false));
