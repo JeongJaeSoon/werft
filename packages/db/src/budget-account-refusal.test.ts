@@ -13,6 +13,7 @@ import {
   budgetAccountRefused,
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
+  recordInstallationHostsHeld,
   recordSessionLimitRefusal,
   sessionLimitRefused,
 } from "./limits/exchange-budget.ts";
@@ -694,5 +695,112 @@ describe("a session's own limit refusing a call at its open", () => {
     expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();
     expect(await record("spend")).toBe("recorded");
     expect(await sessionLimitRefused(db, who.sessionId)).toBe("spend");
+  });
+});
+
+describe("a model call held for the installation's own addresses", () => {
+  test("is told on its session once per attempt, by its own code and cause, and is no budget's refusal", async () => {
+    const who = await threaded({ link: false });
+    const held = (cause: string | null) =>
+      recordInstallationHostsHeld(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        cause,
+        reason: "installation_hosts_pending",
+      });
+    expect(await held("database_function_refused")).toBe("recorded");
+    expect(await held("database_function_refused")).toBe("recorded_before");
+    const rows = await db
+      .select({ payload: events.payload, turnId: events.turnId })
+      .from(events)
+      .where(
+        and(eq(events.sessionId, who.sessionId), eq(events.type, "error")),
+      );
+    expect(rows).toEqual([
+      {
+        payload: {
+          code: "INSTALLATION_HOSTS_PENDING",
+          message:
+            "The installation's own addresses could not be told, so the model call's grant was refused; it is not the provider. The installation status says why",
+          reason_code: "installation_hosts_pending",
+          cause: "database_function_refused",
+        },
+        turnId: null,
+      },
+    ]);
+    expect(
+      sessionEventPayloadSchema.safeParse({
+        event: "error",
+        data: rows[0]?.payload,
+      }).success,
+    ).toBe(true);
+    expect(await budgetAccountRefused(db, who.sessionId)).toBeNull();
+    expect(await sessionLimitRefused(db, who.sessionId)).toBeNull();
+    // A budget refusal of the same attempt is its own record.
+    expect(
+      await recordSessionLimitRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        turnId: null,
+        limit: "spend",
+      }),
+    ).toBe("recorded");
+  });
+
+  test("no such session records nothing; no cause leaves the field out", async () => {
+    expect(
+      await recordInstallationHostsHeld(db, {
+        sessionId: crypto.randomUUID(),
+        attemptId: "att-none",
+        cause: null,
+        reason: "installation_hosts_pending",
+      }),
+    ).toBe("no_session");
+    const who = await threaded({ link: false });
+    await recordInstallationHostsHeld(db, {
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      cause: null,
+      reason: "installation_hosts_pending",
+    });
+    const [row] = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.sessionId, who.sessionId));
+    expect(row?.payload).not.toHaveProperty("cause");
+  });
+
+  test("a private call's hold is told under its own reason, and an attempt keeps only its first hold, public or private", async () => {
+    const who = await threaded({ link: false });
+    const held = (
+      reason: "installation_hosts_pending" | "installation_hosts_unavailable",
+    ) =>
+      recordInstallationHostsHeld(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        cause: "database_function_refused",
+        reason,
+      });
+    expect(await held("installation_hosts_unavailable")).toBe("recorded");
+    expect(await held("installation_hosts_pending")).toBe("recorded_before");
+    const rows = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(
+        and(eq(events.sessionId, who.sessionId), eq(events.type, "error")),
+      );
+    expect(rows.map((row) => row.payload)).toEqual([
+      expect.objectContaining({
+        code: "INSTALLATION_HOSTS_PENDING",
+        reason_code: "installation_hosts_unavailable",
+        cause: "database_function_refused",
+      }),
+    ]);
+    expect(
+      sessionEventPayloadSchema.safeParse({
+        event: "error",
+        data: rows[0]?.payload,
+      }).success,
+    ).toBe(true);
   });
 });

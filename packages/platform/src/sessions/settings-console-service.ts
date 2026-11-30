@@ -172,6 +172,12 @@ export function createSettingsConsoleService(deps: {
      * as the egress proxy holds its calls.
      */
     privateHttp?: OutboundHttp;
+    /**
+     * For a connection registered as public, in place of `http`: judged
+     * against the installation's own addresses on every request, and held
+     * while they cannot be told.
+     */
+    publicHttp?: OutboundHttp;
     /** Ids, outcomes and counts only. */
     log?: (fields: Record<string, unknown>) => void;
   };
@@ -540,7 +546,11 @@ export function createSettingsConsoleService(deps: {
       try {
         listed = await listProviderModels(
           connection.provider,
-          privateHttp ?? deps.discovery.http,
+          privateHttp ??
+            (connection.network === "public"
+              ? deps.discovery.publicHttp
+              : undefined) ??
+            deps.discovery.http,
         );
       } catch (error) {
         if (!(error instanceof ModelDiscoveryError)) throw error;
@@ -551,7 +561,8 @@ export function createSettingsConsoleService(deps: {
         });
         const retryable =
           error.reason === "provider_unreachable" ||
-          error.reason === "provider_failed";
+          error.reason === "provider_failed" ||
+          error.reason === "installation_hosts_pending";
         throw new SessionServiceError(
           retryable ? "BACKEND_UNAVAILABLE" : "BAD_REQUEST",
           error.message,

@@ -1,5 +1,24 @@
 import { z } from "zod";
 
+/**
+ * Why the installation's own addresses cannot be told, as far as the API saw:
+ * the database function that reads the database server's addresses is
+ * refused or its answer unreadable, a component name does not resolve, the
+ * list passes its limit, an egress proxy does not say its addresses (an
+ * image from before), or a component answers with an address no process
+ * reported.
+ */
+export const INSTALLATION_HOSTS_PENDING_CAUSES = [
+  "database_function_refused",
+  "database_addresses_unreadable",
+  "component_unresolved",
+  "too_many_hosts",
+  "egress_proxy_silent",
+  "address_unreported",
+] as const;
+export type InstallationHostsPendingCause =
+  (typeof INSTALLATION_HOSTS_PENDING_CAUSES)[number];
+
 /** What the console tells owners and admins about the installation itself. */
 export const installationStatusSchema = z.object({
   /** INSTALLATION_PROFILE: `test` trades production guarantees for a trial. */
@@ -9,5 +28,24 @@ export const installationStatusSchema = z.object({
    * only the workers' measurement holds them.
    */
   no_disk_quota: z.boolean(),
+  /**
+   * Whether the installation's own addresses can be told now. While they
+   * cannot, no public model call, model list read or workspace server
+   * request goes out (503 `installation_hosts_pending`), so a model failure
+   * is this and not the provider; `cause` says what to fix, null when no
+   * cause was told. Absent from an API that does not watch them.
+   */
+  installation_hosts: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("known") }),
+      z.object({
+        state: z.literal("pending"),
+        reason_code: z.literal("installation_hosts_pending"),
+        cause: z.enum(INSTALLATION_HOSTS_PENDING_CAUSES).nullable(),
+        /** When the list was first not told, ISO 8601. */
+        since: z.string(),
+      }),
+    ])
+    .optional(),
 });
 export type InstallationStatus = z.infer<typeof installationStatusSchema>;
