@@ -1629,6 +1629,16 @@ describe("module map", () => {
         "}",
         "await read(mixed);",
       ].join("\n"),
+      // Handed a mixed handle and another: a member is any of their tables,
+      // the mixed one's unknown member too.
+      "packages/db/src/limits/mixed-two.ts": [
+        'import { mixed, ofSession } from "../sessions/index.ts";',
+        "function read(h: { id: unknown }) {",
+        "  return db.select({ v: h.id }).from(other);",
+        "}",
+        "await read(mixed);",
+        "await read(ofSession);",
+      ].join("\n"),
       // A spread that names the key later hides the handle before it: no
       // write; the argument still names the handle, a read.
       "packages/db/src/limits/drop-shadowed.ts": [
@@ -1780,6 +1790,9 @@ describe("module map", () => {
         "packages/db/src/limits/mixed-spread.ts -> agents",
         "packages/db/src/limits/mixed-spread.ts -> sessions",
         `packages/db/src/limits/mixed-sql.ts -> ${unknownTable}`,
+        `packages/db/src/limits/mixed-two.ts -> ${unknownTable}`,
+        "packages/db/src/limits/mixed-two.ts -> agents",
+        "packages/db/src/limits/mixed-two.ts -> sessions",
         `packages/db/src/limits/mixed-update.ts -> ${unknownTable}`,
         `packages/db/src/limits/mixed-use.ts -> ${unknownTable}`,
         "packages/db/src/limits/nested-picked.ts -> sessions",
