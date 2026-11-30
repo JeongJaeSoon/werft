@@ -334,6 +334,7 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/conversations/mention-turn-statuses.ts -> slack_installations",
     "packages/db/src/conversations/session-parents.ts -> memberships",
     "packages/db/src/conversations/session-parents.ts -> session_links",
+    "packages/db/src/conversations/session-parents.ts -> sessions",
     "packages/db/src/conversations/session-parents.ts -> slack_installations",
     "packages/db/src/conversations/session-parents.ts -> surface_bindings",
     "packages/db/src/conversations/session-work.ts -> session_links",

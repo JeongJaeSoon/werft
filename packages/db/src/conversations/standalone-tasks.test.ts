@@ -199,6 +199,8 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
   ): PendingConversationRoute => {
     thread += 1;
     const threadTs = `500.${String(thread).padStart(6, "0")}`;
+    // A reply in the thread: its own ts, so nothing keys on one for the other.
+    const messageTs = `501.${String(thread).padStart(6, "0")}`;
     return {
       turnId: randomUUID() as ConversationTurnId,
       workspaceId: ws,
@@ -212,7 +214,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         teamId: TEAM,
         channelId: options.dm === false ? "C0DM3" : "D0DM3",
         threadTs,
-        messageTs: threadTs,
+        messageTs,
       },
       requesterUserId: options.requester ?? person,
       subject: null,
@@ -238,6 +240,15 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         SELECT channel_id, thread_id, opened_by_ts FROM session_links
         WHERE session_id = ${id}::uuid AND closed_at IS NULL`),
     );
+
+  // Links open and not revoked.
+  const liveLinks = async (id: string) =>
+    rowsOf<{ n: number }>(
+      await db.execute(sql`
+        SELECT count(*)::int AS n FROM session_links
+        WHERE session_id = ${id}::uuid AND closed_at IS NULL
+          AND revoked_at IS NULL`),
+    )[0]?.n;
 
   test("G1: the person's DM lists their standalone sessions; another person's, a channel's, a key's, a preview's and another agent's are not", async () => {
     const mine = await session();
@@ -380,7 +391,35 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
       status: "queued",
     });
     await routes().settle(u, "failed", null, null);
-    expect(await openLinks(used)).toHaveLength(1);
+    expect(await liveLinks(used)).toBe(1);
+    expect(await parentOf(used)).toBe(dm);
+    // Read with other timestamps in the same DM: the bind's own thread.
+    expect(await routes().openTask(route(used))).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: u.thread.threadTs,
+      openedByTs: u.thread.messageTs,
+    });
+
+    // A turn that already ran by it keeps it too, whatever its status.
+    const ran = await session();
+    const n = route(ran);
+    expect(await routes().bindStandalone(n)).toBe("bound");
+    await db.insert(turns).values({
+      sessionId: ran,
+      sequence: 1,
+      message: "a reply in the DM thread",
+      status: "completed",
+    });
+    await routes().settle(n, "failed", null, null);
+    expect(await liveLinks(ran)).toBe(1);
+    expect(await routes().openTask(route(ran))).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: n.thread.threadTs,
+      openedByTs: n.thread.messageTs,
+    });
+    expect(await parentOf(ran)).toBe(dm);
 
     const handed = await session();
     const h = route(handed);
@@ -471,6 +510,47 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     const key = `session_links:${installationId.toLowerCase()}:${r.thread.channelId}:${r.thread.threadTs}`;
     expect(bound[0]).toEqual([key]);
     expect(keys).toEqual([[key]]);
+  });
+
+  test("a session has one open link, revoked or not, so its task's thread is that link's", async () => {
+    const mine = await session();
+    const r = route(mine);
+    expect(await routes().bindStandalone(r)).toBe("bound");
+    const second =
+      (revokedAt: Date | null, role: "primary" | "mirror" = "primary") =>
+      async () =>
+        await db.insert(sessionLinks).values({
+          id: randomUUID(),
+          workspaceId: ws,
+          ownerId: ws,
+          sessionId: mine,
+          installationId,
+          surfaceBindingId: dmBinding,
+          surfaceRef: `D0DM3:${randomUUID()}`,
+          channelId: "D0DM3",
+          threadId: "9.1",
+          openedByTs: "9.1",
+          agentId,
+          releaseId: release,
+          revokedAt,
+          role,
+        });
+    // Refused by the one-open-link index, not by any other check, whatever
+    // the link's role.
+    const unique = {
+      cause: { code: "23505", constraint: "session_links_open_session_uniq" },
+    };
+    await expect(second(null)()).rejects.toMatchObject(unique);
+    await expect(second(new Date())()).rejects.toMatchObject(unique);
+    await expect(second(null, "mirror")()).rejects.toMatchObject(unique);
+    await expect(second(new Date(), "mirror")()).rejects.toMatchObject(unique);
+    // Read with other timestamps in the same DM: the link's own thread.
+    expect(await routes().openTask(route(mine))).toEqual({
+      kind: "linked",
+      channelId: "D0DM3",
+      threadTs: r.thread.threadTs,
+      openedByTs: r.thread.messageTs,
+    });
   });
 
   test("a parent is adopted once: the same one is kept, another is never overwritten", async () => {

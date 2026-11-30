@@ -28,11 +28,17 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  columns,
+  condition,
+  expression,
   holdSessionNowait,
+  joinOn,
   lockSessionWhere,
   openSessionOfConversation,
+  orderBy,
   parentIs,
   releaseParent,
+  sessionAlias,
   sessionMatches,
   setTaskClosingIfNone,
   turnInputHanded,
@@ -114,12 +120,12 @@ async function openTaskThread(
       conversationId: route.conversationId,
     },
     {
-      columns: sql`sl.channel_id, sl.thread_id, sl.opened_by_ts`,
-      join: sql`JOIN session_links sl ON sl.session_id = s.id
+      columns: columns(sql`sl.channel_id, sl.thread_id, sl.opened_by_ts`),
+      join: joinOn(sql`JOIN session_links sl ON sl.session_id = s.id
         AND sl.role = 'primary'
         AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
-        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}`,
-      order: sql`ORDER BY sl.created_at DESC LIMIT 1`,
+        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}`),
+      order: orderBy(sql`ORDER BY sl.created_at DESC LIMIT 1`),
     },
     hold,
   );
@@ -139,7 +145,7 @@ const dmPersonOf = (route: PendingConversationRoute) =>
     : null;
 
 const standaloneOf = (route: PendingConversationRoute, person: string) =>
-  standaloneTaskOf(sql.raw("s"), {
+  standaloneTaskOf(sessionAlias("s"), {
     workspaceId: route.workspaceId,
     agentId: route.agentId,
     personUserId: person,
@@ -160,7 +166,9 @@ const ownBindOf = (route: PendingConversationRoute) => sql`
  * Takes back what a DM hand-off bound for a turn that ends unhanded: the
  * link and, with no link left, the parent and the closing rules it wrote.
  * Kept once any input went in by that link, this turn's or another
- * message's, or once a Slack row was queued for it.
+ * message's, once the session has a turn made since the bind, or once a
+ * Slack row was queued for it; kept too when the link or the session is
+ * locked.
  */
 async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
   const sessionId = parseSessionId(route.sessionId);
@@ -181,7 +189,7 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
           DELETE FROM session_links sl
           WHERE sl.id = ${link.id}::uuid
             AND NOT ${handedInput(route)}
-            AND NOT ${turnSince(sql`sl.session_id`, sql`sl.created_at`)}
+            AND NOT ${turnSince(expression(sql`sl.session_id`), expression(sql`sl.created_at`))}
             -- A row queued for it (its work's report): the thread is the session's.
             AND NOT EXISTS (SELECT 1 FROM slack_outbox o
               WHERE o.session_link_id = sl.id)
@@ -193,8 +201,8 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
       await releaseParent(
         sp,
         { sessionId, conversationId: route.conversationId },
-        sql`NOT EXISTS (SELECT 1 FROM session_links
-            WHERE session_id = ${route.sessionId}::uuid)`,
+        condition(sql`NOT EXISTS (SELECT 1 FROM session_links
+            WHERE session_id = ${route.sessionId}::uuid)`),
       );
     });
   } catch (error) {

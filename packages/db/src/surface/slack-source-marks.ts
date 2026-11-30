@@ -9,7 +9,11 @@ import {
   sourceSetHoldsMark,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { stopSessionsOnDeletedSource } from "../sessions/index.ts";
+import {
+  type Expression,
+  expression,
+  stopSessionsOnDeletedSource,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -31,10 +35,10 @@ export type SlackSourceMark = {
 
 /** The columns of one mark row, for a judgment over it. */
 export type SlackSourceMarkColumns = {
-  workspaceId: SQL;
-  teamId: SQL;
-  channelId: SQL;
-  ts: SQL;
+  workspaceId: Expression;
+  teamId: Expression;
+  channelId: Expression;
+  ts: Expression;
 };
 
 /**
@@ -183,10 +187,10 @@ export async function purgeUnknownSlackSourceMarks(
       SELECT m.workspace_id, m.team_id, m.channel_id, m.ts FROM ${name} m
       WHERE m.marked_at < now() - make_interval(secs => ${retentionMs / 1000})
         AND NOT (${known({
-          workspaceId: sql.raw("m.workspace_id"),
-          teamId: sql.raw("m.team_id"),
-          channelId: sql.raw("m.channel_id"),
-          ts: sql.raw("m.ts"),
+          workspaceId: expression(sql`m.workspace_id`),
+          teamId: expression(sql`m.team_id`),
+          channelId: expression(sql`m.channel_id`),
+          ts: expression(sql`m.ts`),
         })})
       ORDER BY m.marked_at
       LIMIT ${options.limit}`;

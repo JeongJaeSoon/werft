@@ -1,4 +1,8 @@
-import { ENDED_SESSION_STATUSES, type SessionId } from "@werft-ai/contracts";
+import {
+  ENDED_SESSION_STATUSES,
+  type SessionId,
+  type TaskClosing,
+} from "@werft-ai/contracts";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -7,9 +11,18 @@ import {
   APPEND_MESSAGE,
   conversationTurnInputScope,
 } from "./postgres-unit-of-work.ts";
-
-// A command whose caller's condition is missing writes and holds nothing.
-const held = (guard: SQL | undefined) => guard ?? sql`false`;
+import {
+  type Columns,
+  type Condition,
+  condition,
+  type Expression,
+  expression,
+  held,
+  type Join,
+  missing,
+  type Order,
+  type SessionAlias,
+} from "./session-fragments.ts";
 
 const notEnded = (session: SQL) =>
   sql`${session}.status::text NOT IN (${sql.join(
@@ -22,20 +35,19 @@ export const turnInputHanded = (input: {
   workspaceId: string;
   sessionId: SessionId;
   turnId: string;
-}) => sql`
+}) =>
+  condition(sql`
   EXISTS (SELECT 1 FROM idempotency_keys
     WHERE principal = ${input.workspaceId}
       AND operation = ${APPEND_MESSAGE}
       AND resource = ${conversationTurnInputScope(input.sessionId)}
-      AND key = ${input.turnId})`;
+      AND key = ${input.turnId})`);
 
 /** A turn of `session` made at `since` or later. */
-export const turnSince = (
-  session: SQL,
-  since: SQL,
-) => sql`EXISTS (SELECT 1 FROM turns t
+export const turnSince = (session: Expression, since: Expression) =>
+  condition(sql`EXISTS (SELECT 1 FROM turns t
               WHERE t.session_id = ${session}
-                AND t.created_at >= ${since})`;
+                AND t.created_at >= ${since})`);
 
 /**
  * Whether `session` (a sessions row) is the person's own standalone session:
@@ -43,14 +55,15 @@ export const turnSince = (
  * and not ended.
  */
 export const standaloneSession = (
-  session: SQL,
+  session: SessionAlias,
   input: { workspaceId: string; personUserId: string },
-) => sql`${session}.workspace_id = ${input.workspaceId}::uuid
+) =>
+  condition(sql`${session}.workspace_id = ${input.workspaceId}::uuid
   AND ${session}.parent_conversation_id IS NULL
   AND ${session}.created_by_user_id = ${input.personUserId}::uuid
   AND ${session}.created_by_api_key_id IS NULL
   AND NOT ${session}.preview
-  AND ${notEnded(session)}`;
+  AND ${notEnded(session)}`);
 
 /** The sessions columns a caller reads of a linked session beside its link. */
 export const parentOfSession = {
@@ -111,11 +124,11 @@ export async function openSessionOfConversation<Row>(
     workspaceId: string;
     conversationId: string;
   },
-  linked: { columns: SQL; join: SQL; order: SQL },
+  linked: { columns: Columns; join: Join; order: Order },
   hold = false,
 ): Promise<Row[]> {
-  // Without the caller's join no row of it is read, nor held.
-  if (linked?.join === undefined) return [];
+  // Without the caller's join or columns no row of it is read, nor held.
+  if (missing(linked?.join) || missing(linked.columns)) return [];
   return rowsOf<Row>(
     await executor.execute(sql`
       SELECT ${linked.columns} FROM sessions s
@@ -133,7 +146,7 @@ export async function openSessionOfConversation<Row>(
 export async function sessionMatches(
   executor: Database,
   sessionId: SessionId,
-  guard: SQL,
+  guard: Condition,
 ): Promise<boolean> {
   const [row] = rowsOf<{ id: string }>(
     await executor.execute(sql`
@@ -151,7 +164,7 @@ export async function sessionMatches(
 export async function lockSessionWhere(
   tx: Database,
   sessionId: SessionId,
-  guard: SQL,
+  guard: Condition,
 ): Promise<{ agentReleaseId: string | null } | undefined> {
   const [session] = rowsOf<{ agent_release_id: string | null }>(
     await tx.execute(sql`
@@ -179,11 +192,11 @@ export async function holdSessionNowait(
 export async function setTaskClosingIfNone(
   tx: Database,
   sessionId: SessionId,
-  closing: SQL,
+  closing: TaskClosing,
 ): Promise<void> {
   await tx.execute(sql`
             UPDATE sessions
-            SET task_closing = ${closing}
+            SET task_closing = ${JSON.stringify(closing)}::jsonb
             WHERE id = ${sessionId}::uuid AND task_closing IS NULL`);
 }
 
@@ -195,7 +208,7 @@ export async function setTaskClosingIfNone(
 export async function releaseParent(
   tx: Database,
   session: { sessionId: SessionId; conversationId: string },
-  guard: SQL,
+  guard: Condition,
 ): Promise<void> {
   await tx.execute(sql`
         UPDATE sessions SET parent_conversation_id = NULL,
@@ -213,11 +226,11 @@ export async function releaseParent(
 export async function sessionOfRequestInput(
   executor: Database,
   conversationId: string,
-  input: { join: (requestInputId: SQL) => SQL; matches: SQL },
+  input: { join: (requestInputId: Expression) => Join; matches: Condition },
 ): Promise<string | null> {
   // Without the caller's join no session is read: the parent alone is no match.
-  const join = input?.join?.(sql`s.task_request->>'inputId'`);
-  if (join === undefined) return null;
+  const join = input?.join?.(expression(sql`s.task_request->>'inputId'`));
+  if (missing(join)) return null;
   const [made] = rowsOf<{ id: string }>(
     await executor.execute(sql`
           SELECT s.id FROM sessions s
@@ -233,12 +246,12 @@ export async function sessionOfRequestInput(
  * Brings the closing rules of hand-off sessions in line, at most `limit`
  * sessions each way, aliased `s`: `handed` ones without an
  * interpretation, still open, get `closing`; `unlinked` ones without
- * one or a parent lose theirs. Rules already there stay.
+ * one or a parent lose theirs. A handed one keeps rules it already has.
  */
 export async function syncTaskClosing(
   db: Database,
   options: { dryRun: boolean; limit: number },
-  guards: { handed: SQL; unlinked: SQL; closing: SQL },
+  guards: { handed: Condition; unlinked: Condition; closing: TaskClosing },
 ): Promise<{ filled: number; cleared: number }> {
   const handed = sql`
     s.task_closing IS NULL
@@ -265,7 +278,7 @@ export async function syncTaskClosing(
   // A session another write holds is left to the next pass.
   const filled = rowsOf(
     await db.execute(sql`
-      UPDATE sessions SET task_closing = ${guards.closing}
+      UPDATE sessions SET task_closing = ${JSON.stringify(guards.closing)}::jsonb
       WHERE id IN (SELECT s.id FROM sessions s WHERE ${handed}
         ORDER BY s.id LIMIT ${options.limit}
         FOR UPDATE OF s SKIP LOCKED)

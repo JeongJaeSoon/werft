@@ -1,8 +1,18 @@
 import type { SessionId } from "@werft-ai/contracts";
-import { and, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  type Condition,
+  condition,
+  type Expression,
+  held,
+  joinOn,
+  missing,
+  type SourcesColumn,
+  sourcesColumn,
+} from "./session-fragments.ts";
 
 /** The sources of the session's latest turn that has any. */
 export async function latestTurnSources(
@@ -23,14 +33,14 @@ export async function latestTurnSources(
  * `of` keeps the session's own turns, of the input's workspace.
  */
 export const inputTurnOfSession = (input: {
-  turnId: SQL;
-  workspaceId: SQL;
+  turnId: Expression;
+  workspaceId: Expression;
   sessionId: SessionId;
 }) => ({
-  join: sql`JOIN turns t ON t.id = ${input.turnId}
-      JOIN sessions s ON s.id = t.session_id`,
-  of: sql`t.session_id = ${input.sessionId}::uuid
-        AND ${input.workspaceId} = s.workspace_id`,
+  join: joinOn(sql`JOIN turns t ON t.id = ${input.turnId}
+      JOIN sessions s ON s.id = t.session_id`),
+  of: condition(sql`t.session_id = ${input.sessionId}::uuid
+        AND ${input.workspaceId} = s.workspace_id`),
 });
 
 /** Holds the session row against a new input naming its sources. */
@@ -55,13 +65,14 @@ export async function lockSessionForSourceInput(
 
 /** Whether a turn of the workspace has sources `holds` tests true. */
 export const turnsHoldPlace = (
-  holds: (column: SQL) => SQL,
-  workspaceId: SQL,
-) => sql`EXISTS (
+  holds: (column: SourcesColumn) => Condition,
+  workspaceId: Expression,
+) =>
+  condition(sql`EXISTS (
     SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
     WHERE st.sources IS NOT NULL
-      AND ${holds(sql.raw("st.sources"))}
-      AND ss.workspace_id = ${workspaceId})`;
+      AND ${held(holds(sourcesColumn("st.sources")))}
+      AND ss.workspace_id = ${workspaceId})`);
 
 /**
  * Rewrites, as `rename` gives them, the sources of the session's turns that
@@ -70,12 +81,12 @@ export const turnsHoldPlace = (
 export async function renameTurnSources(
   tx: Database,
   sessionId: SessionId,
-  holds: (column: SQL) => SQL,
+  holds: (column: SourcesColumn) => Condition,
   rename: (stored: unknown) => unknown,
 ): Promise<void> {
   // Without the caller's condition no turn is read, held or written.
-  const held = holds?.(sql.raw("turns.sources"));
-  if (held === undefined) return;
+  const held = holds?.(sourcesColumn("turns.sources"));
+  if (missing(held)) return;
   const rows = rowsOf<{ id: string; sources: unknown }>(
     await tx.execute(sql`
         SELECT id::text, sources FROM turns
