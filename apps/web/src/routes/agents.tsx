@@ -49,10 +49,7 @@ import {
   AgentSlug,
   SlackActionMark,
 } from "../components/agent-columns.tsx";
-import {
-  OWNERLESS_GRACE_DAYS,
-  OwnerlessBadge,
-} from "../components/agent-ownerless.tsx";
+import { OwnerlessBadge } from "../components/agent-ownerless.tsx";
 import { agentRefusal } from "../components/agent-refusal.ts";
 import {
   AgentStateText,
@@ -241,7 +238,7 @@ function AgentList({
             {t("agents.ownerless.alert", { count: counts.ownerless })}
           </AlertTitle>
           <AlertDescription>
-            {t("agents.ownerless.alertText", { days: OWNERLESS_GRACE_DAYS })}
+            {t("agents.ownerless.alertText")}
             <span className="mt-2 flex flex-wrap items-center gap-2">
               <Button
                 type="button"

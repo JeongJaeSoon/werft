@@ -460,10 +460,8 @@ export const agentsKo = {
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
   "agent.ownerless.badge": "관리자 없음",
   "agent.ownerless.title": "이 에이전트를 관리할 사람이 없습니다",
-  "agent.ownerless.blockOn":
-    "{at}부터 새 실행이 막힙니다. 관리자를 지정하면 그대로 실행됩니다.",
-  "agent.ownerless.datePending":
-    "새 실행이 막히는 날짜는 곧 정해집니다. 관리자를 지정하면 그대로 실행됩니다.",
+  "agent.ownerless.keepsRunning":
+    "새 세션은 그대로 시작됩니다. 관리자를 지정해 이 에이전트를 맡을 사람을 정하세요.",
   "agent.ownerless.toAdmins": "관리자 지정하기",
   "agent.ownerless.takeoverHint":
     "요청자가 비활성화된 기존 세션은 따로 인계해야 할 수 있습니다.",
@@ -474,7 +472,7 @@ export const agentsKo = {
   "agent.takeovers.failed": "인계를 기다리는 세션을 불러오지 못했습니다.",
   "agents.ownerless.alert": "관리자가 없는 에이전트 {count}개",
   "agents.ownerless.alertText":
-    "관리자를 지정하지 않으면 표시된 날부터 {days}일 뒤에 새 실행이 막힙니다.",
+    "실행은 막히지 않습니다. 에이전트마다 관리자를 지정하세요.",
   "agents.ownerless.show": "모아 보기",
   "agents.tabs.ownerless": "관리자 없음",
   "agent.readOnly":
@@ -978,10 +976,8 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "managingTeam.noChoices": "There is no other team you can pick.",
   "agent.ownerless.badge": "No admin",
   "agent.ownerless.title": "No one administers this agent",
-  "agent.ownerless.blockOn":
-    "New runs will be blocked from {at}. Name an admin and it keeps running.",
-  "agent.ownerless.datePending":
-    "The date new runs will be blocked is set shortly. Name an admin and it keeps running.",
+  "agent.ownerless.keepsRunning":
+    "New sessions still start. Name an admin so someone looks after this agent.",
   "agent.ownerless.toAdmins": "Name an admin",
   "agent.ownerless.takeoverHint":
     "Existing sessions whose requester was disabled may need to be taken over separately.",
@@ -993,7 +989,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
     "Could not load the sessions waiting for a takeover.",
   "agents.ownerless.alert": "{count} agents have no admin",
   "agents.ownerless.alertText":
-    "Unless someone is named an admin, new runs are blocked {days} days after an agent is marked.",
+    "They keep running. Name an admin for each one.",
   "agents.ownerless.show": "Show them",
   "agents.tabs.ownerless": "No admin",
   "agent.readOnly":
@@ -1501,10 +1497,8 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",
   "agent.ownerless.badge": "管理者なし",
   "agent.ownerless.title": "このエージェントを管理する人がいません",
-  "agent.ownerless.blockOn":
-    "{at}から新しい実行が止まります。管理者を指定すると、そのまま実行できます。",
-  "agent.ownerless.datePending":
-    "新しい実行が止まる日はまもなく決まります。管理者を指定すると、そのまま実行できます。",
+  "agent.ownerless.keepsRunning":
+    "新しいセッションはそのまま開始されます。管理者を指定して、このエージェントを管理する人を決めてください。",
   "agent.ownerless.toAdmins": "管理者を指定",
   "agent.ownerless.takeoverHint":
     "依頼者が無効化された既存のセッションは、別途引き継ぎが必要な場合があります。",
@@ -1515,7 +1509,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agent.takeovers.failed": "引き継ぎを待つセッションを読み込めませんでした。",
   "agents.ownerless.alert": "管理者がいないエージェント {count}件",
   "agents.ownerless.alertText":
-    "管理者を指定しないと、表示された日から{days}日後に新しい実行が止まります。",
+    "実行は止まりません。エージェントごとに管理者を指定してください。",
   "agents.ownerless.show": "まとめて見る",
   "agents.tabs.ownerless": "管理者なし",
   "agent.readOnly":

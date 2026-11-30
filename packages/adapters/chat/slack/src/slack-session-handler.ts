@@ -159,7 +159,6 @@ const UNHEARD_MENTION_NOTICE: Partial<
   Record<LifecycleStop, SlackNoticeMessage>
 > = {
   agent_inactive: "agentInactive",
-  agent_ownerless: "agentOwnerless",
 };
 
 const RETRYABLE_SESSION_CODES = new Set([
@@ -180,13 +179,11 @@ class SlackLeaseLost extends Error {
 function lifecycleStopOf(
   place: {
     agentActive: boolean;
-    agentOwnerless: boolean;
     channelState: string;
   },
   live: { status: string },
 ): LifecycleStop | null {
   if (!place.agentActive) return "agent_inactive";
-  if (place.agentOwnerless) return "agent_ownerless";
   if (place.channelState !== "active") return "channel_archived";
   if (live.status === "pending_approval") return "pending_approval";
   return live.status !== "ready" ? "bot_removed" : null;
@@ -1405,10 +1402,7 @@ export function createSlackSessionHandler(
             ? "pendingApproval"
             : handling.handling === "lifecycle_stopped" &&
                 lifecycleStop !== null &&
-                lifecycleStopOf(
-                  { ...place, agentActive: true, agentOwnerless: false },
-                  live,
-                ) === null
+                lifecycleStopOf({ ...place, agentActive: true }, live) === null
               ? UNHEARD_MENTION_NOTICE[lifecycleStop]
               : undefined;
       return {
@@ -1709,12 +1703,7 @@ export function createSlackSessionHandler(
         rollout: place.rollout,
         mode: live.mode,
         listen: live.listen,
-        // Running work goes on while its agent is ownerless, so its
-        // requester may still stop it.
-        lifecycleStop: lifecycleStopOf(
-          { ...place, agentOwnerless: false },
-          live,
-        ),
+        lifecycleStop: lifecycleStopOf(place, live),
       });
       return handling.kind === "table" ? handling.handling : null;
     };
@@ -3053,8 +3042,6 @@ export function createSlackSessionHandler(
         await notice("repository_required", { message: "repositoryRequired" });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
         await notice("release_unavailable", { message: "releaseUnavailable" });
-      } else if (reasonCodeOf(error.details) === "agent_ownerless") {
-        await notice("agent_ownerless", { message: "agentOwnerless" });
       } else if (reasonCodeOf(error.details) === "caller_limited") {
         await notice("caller_limited", {
           message: CALLER_LIMITED_NOTICE[callerLimitDimensionOf(error.details)],
