@@ -371,7 +371,6 @@ function fileScopes(
           // object.
           if (element && ts.isBindingElement(element))
             return (
-              scope.taken.get(element.name)?.table() ??
               handleAt(scope, scope.picked.get(element.name)) ??
               scope.bound.get(name)?.() ??
               tableIn(scope, scope.consts.get(name))

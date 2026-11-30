@@ -1352,7 +1352,7 @@ describe("module map", () => {
       // of the same name stays what it was.
       "packages/db/src/limits/space-shadow.ts": [
         'import * as kiel from "../sessions/index.ts";',
-        'async function other() { const kiel = await import("../schema.ts"); return kiel; }',
+        'async function other() { const kiel = await import("../schema.ts"); return db.delete(kiel.agents); }',
         "function read() { const { ofSession } = kiel; return db.select({ id: ofSession.id }).from(other); }",
       ].join("\n"),
       // A table a sessions module took apart from a handle and passed on.
@@ -1423,6 +1423,7 @@ describe("module map", () => {
         "packages/db/src/limits/picked-write.ts -> sessions",
         "packages/db/src/limits/re-picked-use.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
+        "packages/db/src/limits/space-shadow.ts -> agents",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/taken-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
@@ -1446,6 +1447,7 @@ describe("module map", () => {
         "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",
         "packages/db/src/limits/space-picked.ts -> sessions",
+        "packages/db/src/limits/space-shadow.ts -> agents",
         "packages/db/src/limits/space-shadow.ts -> sessions",
         "packages/db/src/limits/space-two.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
