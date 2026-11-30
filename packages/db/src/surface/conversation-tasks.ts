@@ -20,7 +20,7 @@ import {
   releaseKeptTurnRequest,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionOfRequestInput } from "../sessions/index.ts";
+import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -151,11 +151,13 @@ export function createPostgresConversationTasks(
       // Turn 1 took the mention as its input, and the request names it.
       return sessionOfRequestInput(db, task.conversationId, {
         join: (requestInputId) =>
-          sql`JOIN conversation_inputs i ON i.id::text = ${requestInputId}`,
-        matches: sql`i.agent_id = ${task.agentId}::uuid
+          joinOn(
+            sql`JOIN conversation_inputs i ON i.id::text = ${requestInputId}`,
+          ),
+        matches: condition(sql`i.agent_id = ${task.agentId}::uuid
             AND i.slack_team_id = ${task.thread.teamId}
             AND i.slack_channel_id = ${task.thread.channelId}
-            AND i.slack_ts = ${task.thread.messageTs}`,
+            AND i.slack_ts = ${task.thread.messageTs}`),
       });
     },
 

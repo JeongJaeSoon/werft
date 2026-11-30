@@ -33,6 +33,16 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export {
+  type Columns,
+  type Condition,
+  columns,
+  condition,
+  type Join,
+  joinOn,
+  type Order,
+  orderBy,
+} from "./session-fragments.ts";
 export { sessionMadeUnderKey, turnOfOrigin } from "./session-lookups.ts";
 export {
   adoptParent,

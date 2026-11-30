@@ -14,6 +14,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentReleases, sessions } from "../schema.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
+import { columns, condition, joinOn, orderBy } from "./session-fragments.ts";
 import {
   lockSessionWhere,
   openSessionOfConversation,
@@ -71,6 +72,8 @@ describe("session parent commands", () => {
     return id;
   }
 
+  const yes = condition(sql`true`);
+
   const parentOf = async (id: SessionId) =>
     (
       await db
@@ -92,9 +95,11 @@ describe("session parent commands", () => {
     const id = await session();
     const missing = undefined as never;
     expect(await sessionMatches(db, id, missing)).toBe(false);
-    expect(await sessionMatches(db, id, sql`true`)).toBe(true);
+    expect(await sessionMatches(db, id, yes)).toBe(true);
+    // An empty condition is none: it holds of no session.
+    expect(await sessionMatches(db, id, condition(sql``))).toBe(false);
     expect(await lockSessionWhere(db, id, missing)).toBeUndefined();
-    expect(await lockSessionWhere(db, id, sql`true`)).toEqual({
+    expect(await lockSessionWhere(db, id, yes)).toEqual({
       agentReleaseId: release,
     });
     const linked = await session(conversationId);
@@ -116,10 +121,31 @@ describe("session parent commands", () => {
       await openSessionOfConversation(
         counting,
         of,
-        { columns: sql`s.id`, join: missing, order: sql`` },
+        { columns: columns(sql`s.id`), join: missing, order: orderBy(sql``) },
         true,
       ),
     ).toEqual([]);
+    // An empty join is none: no SQL either.
+    for (const empty of [sql``, sql.empty(), sql.raw("")]) {
+      expect(
+        await openSessionOfConversation(
+          counting,
+          of,
+          {
+            columns: columns(sql`s.id`),
+            join: joinOn(empty),
+            order: orderBy(sql``),
+          },
+          true,
+        ),
+      ).toEqual([]);
+      expect(
+        await sessionOfRequestInput(counting, conversationId, {
+          join: () => joinOn(empty),
+          matches: yes,
+        }),
+      ).toBeNull();
+    }
     let renamed = 0;
     await renameTurnSources(counting, linked, missing, () => {
       renamed += 1;
@@ -135,26 +161,36 @@ describe("session parent commands", () => {
     expect(
       await sessionOfRequestInput(counting, conversationId, {
         join: () => missing,
-        matches: sql`true`,
+        matches: yes,
       }),
     ).toBeNull();
     expect({ sent, renamed }).toEqual({ sent: 0, renamed: 0 });
     // The count is live: a call with its condition is one statement.
-    expect(await sessionMatches(counting, id, sql`true`)).toBe(true);
+    expect(await sessionMatches(counting, id, yes)).toBe(true);
     expect(sent).toBe(1);
     // With them, the same calls read the session.
     expect(
       await openSessionOfConversation<{ id: string }>(
         db,
         of,
-        { columns: sql`s.id`, join: sql``, order: sql`` },
+        {
+          columns: columns(sql`s.id`),
+          join: joinOn(
+            sql`JOIN conversations c ON c.id = s.parent_conversation_id`,
+          ),
+          order: orderBy(sql``),
+        },
         true,
       ),
     ).toEqual([{ id: linked }]);
     expect(
       await sessionOfRequestInput(db, conversationId, {
-        join: () => sql``,
-        matches: sql`true`,
+        join: (requestInputId) =>
+          joinOn(
+            sql`JOIN conversations c ON c.id = s.parent_conversation_id
+              AND ${requestInputId} IS NULL`,
+          ),
+        matches: yes,
       }),
     ).toBe(linked);
   });
@@ -164,7 +200,7 @@ describe("session parent commands", () => {
     const of = { sessionId: id, conversationId };
     await releaseParent(db, of, undefined as never);
     expect(await parentOf(id)).toBe(conversationId);
-    await releaseParent(db, of, sql`true`);
+    await releaseParent(db, of, yes);
     expect(await parentOf(id)).toBeNull();
   });
 
@@ -177,7 +213,7 @@ describe("session parent commands", () => {
     await releaseParent(
       db,
       { sessionId: id, conversationId: randomUUID() },
-      sql`true`,
+      yes,
     );
     expect(await parentOf(id)).toBe(conversationId);
     const [row] = await db
@@ -188,7 +224,7 @@ describe("session parent commands", () => {
   });
 
   test("a closing sync fills no session that is closing or closed", async () => {
-    const closing = sql`${JSON.stringify(TASK_CLOSING_DEFAULT)}::jsonb`;
+    const closing = TASK_CLOSING_DEFAULT;
     const ids = [];
     for (const state of ["closing", "closed", "active"] as const) {
       const id = await session(conversationId);
@@ -198,15 +234,17 @@ describe("session parent commands", () => {
         .where(eq(sessions.id, id));
       ids.push(id);
     }
-    const handed = sql`s.id IN (${sql.join(
-      ids.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )})`;
+    const handed = condition(
+      sql`s.id IN (${sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})`,
+    );
     expect(
       await syncTaskClosing(
         db,
         { dryRun: false, limit: 10 },
-        { handed, unlinked: sql`false`, closing },
+        { handed, unlinked: condition(sql`false`), closing },
       ),
     ).toEqual({ filled: 1, cleared: 0 });
     const rows = await db
@@ -228,7 +266,7 @@ describe("session parent commands", () => {
       .update(sessions)
       .set({ taskClosing: TASK_CLOSING_DEFAULT })
       .where(eq(sessions.id, id));
-    const closing = sql`${JSON.stringify(TASK_CLOSING_DEFAULT)}::jsonb`;
+    const closing = TASK_CLOSING_DEFAULT;
     const missing = undefined as never;
     const options = { dryRun: false, limit: 10 };
     const handed = await session(conversationId);
@@ -242,13 +280,13 @@ describe("session parent commands", () => {
     expect(
       await syncTaskClosing(db, options, {
         handed: missing,
-        unlinked: sql`true`,
+        unlinked: yes,
         closing,
       }),
     ).toEqual({ filled: 0, cleared: 1 });
     expect(
       await syncTaskClosing(db, options, {
-        handed: sql`s.id = ${handed}::uuid`,
+        handed: condition(sql`s.id = ${handed}::uuid`),
         unlinked: missing,
         closing,
       }),

@@ -17,6 +17,8 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
+  type Condition,
+  condition,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,
@@ -156,9 +158,11 @@ const placeJson = (place: {
 export function sourcesHoldPlace(
   column: SQL,
   place: { teamId: SQL | string; channelId: SQL | string; ts: SQL | string },
-): SQL {
+): Condition {
   const one = placeJson(place);
-  return sql`(${column} @> jsonb_build_object('direct', ${one}) OR ${column} @> jsonb_build_object('inherited', ${one}))`;
+  return condition(
+    sql`(${column} @> jsonb_build_object('direct', ${one}) OR ${column} @> jsonb_build_object('inherited', ${one}))`,
+  );
 }
 
 /**

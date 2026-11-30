@@ -1,7 +1,11 @@
 import { TASK_CLOSING_DEFAULT, taskClosingSchema } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { standaloneSession, syncTaskClosing } from "../sessions/index.ts";
+import {
+  condition,
+  standaloneSession,
+  syncTaskClosing,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -14,14 +18,15 @@ import { rowsOf } from "../statement-rows.ts";
 export const standaloneTaskOf = (
   session: SQL,
   input: { workspaceId: string; agentId: string; personUserId: string },
-) => sql`(
+) =>
+  condition(sql`(
   ${standaloneSession(session, input)}
   AND EXISTS (SELECT 1 FROM agent_releases sar
     WHERE sar.id = ${session}.agent_release_id
       AND sar.agent_id = ${input.agentId}::uuid)
   AND NOT EXISTS (SELECT 1 FROM session_links ssl
     WHERE ssl.session_id = ${session}.id)
-)`;
+)`);
 
 /**
  * A DM task whose open thread is in this DM: the installation's and the DM
@@ -44,7 +49,7 @@ export const dmTaskHere = (
  * rules and the pull request close treat it as the DM's other tasks.
  */
 export const handOffClosing = () =>
-  sql`${JSON.stringify(taskClosingSchema.parse(TASK_CLOSING_DEFAULT))}::jsonb`;
+  taskClosingSchema.parse(TASK_CLOSING_DEFAULT);
 
 /**
  * Brings the closing rules of DM hand-offs in line with them, at most `limit`
@@ -61,7 +66,7 @@ export async function syncHandOffClosing(
   db: Database,
   options: { dryRun: boolean; limit: number },
 ): Promise<{ filled: number; cleared: number }> {
-  const handed = sql`EXISTS (SELECT 1 FROM conversation_turns t
+  const handed = condition(sql`EXISTS (SELECT 1 FROM conversation_turns t
       JOIN conversations c ON c.id = t.conversation_id AND c.kind = 'dm'
       JOIN conversation_engagements e ON e.conversation_turn_id = t.id
         AND e.kind = 'mention'
@@ -74,9 +79,9 @@ export async function syncHandOffClosing(
       WHERE t.routed_session_id = s.id
         AND t.conversation_id = s.parent_conversation_id
         AND t.decision = 'route_to_task'
-        AND t.task_effect IS NOT NULL)`;
-  const unlinked = sql`NOT EXISTS (SELECT 1 FROM session_links ssl
-      WHERE ssl.session_id = s.id)`;
+        AND t.task_effect IS NOT NULL)`);
+  const unlinked = condition(sql`NOT EXISTS (SELECT 1 FROM session_links ssl
+      WHERE ssl.session_id = s.id)`);
   return syncTaskClosing(db, options, {
     handed,
     unlinked,

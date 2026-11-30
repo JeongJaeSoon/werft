@@ -28,9 +28,13 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  columns,
+  condition,
   holdSessionNowait,
+  joinOn,
   lockSessionWhere,
   openSessionOfConversation,
+  orderBy,
   parentIs,
   releaseParent,
   sessionMatches,
@@ -114,12 +118,12 @@ async function openTaskThread(
       conversationId: route.conversationId,
     },
     {
-      columns: sql`sl.channel_id, sl.thread_id, sl.opened_by_ts`,
-      join: sql`JOIN session_links sl ON sl.session_id = s.id
+      columns: columns(sql`sl.channel_id, sl.thread_id, sl.opened_by_ts`),
+      join: joinOn(sql`JOIN session_links sl ON sl.session_id = s.id
         AND sl.role = 'primary'
         AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
-        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}`,
-      order: sql`ORDER BY sl.created_at DESC LIMIT 1`,
+        ${route.dm === null ? sql`` : sql`AND sl.installation_id = ${route.thread.installationId}::uuid AND sl.channel_id = ${route.thread.channelId}`}`),
+      order: orderBy(sql`ORDER BY sl.created_at DESC LIMIT 1`),
     },
     hold,
   );
@@ -193,8 +197,8 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
       await releaseParent(
         sp,
         { sessionId, conversationId: route.conversationId },
-        sql`NOT EXISTS (SELECT 1 FROM session_links
-            WHERE session_id = ${route.sessionId}::uuid)`,
+        condition(sql`NOT EXISTS (SELECT 1 FROM session_links
+            WHERE session_id = ${route.sessionId}::uuid)`),
       );
     });
   } catch (error) {

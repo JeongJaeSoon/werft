@@ -3,6 +3,12 @@ import { and, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  type Condition,
+  condition,
+  joinOn,
+  missing,
+} from "./session-fragments.ts";
 
 /** The sources of the session's latest turn that has any. */
 export async function latestTurnSources(
@@ -27,10 +33,10 @@ export const inputTurnOfSession = (input: {
   workspaceId: SQL;
   sessionId: SessionId;
 }) => ({
-  join: sql`JOIN turns t ON t.id = ${input.turnId}
-      JOIN sessions s ON s.id = t.session_id`,
-  of: sql`t.session_id = ${input.sessionId}::uuid
-        AND ${input.workspaceId} = s.workspace_id`,
+  join: joinOn(sql`JOIN turns t ON t.id = ${input.turnId}
+      JOIN sessions s ON s.id = t.session_id`),
+  of: condition(sql`t.session_id = ${input.sessionId}::uuid
+        AND ${input.workspaceId} = s.workspace_id`),
 });
 
 /** Holds the session row against a new input naming its sources. */
@@ -55,13 +61,14 @@ export async function lockSessionForSourceInput(
 
 /** Whether a turn of the workspace has sources `holds` tests true. */
 export const turnsHoldPlace = (
-  holds: (column: SQL) => SQL,
+  holds: (column: SQL) => Condition,
   workspaceId: SQL,
-) => sql`EXISTS (
+) =>
+  condition(sql`EXISTS (
     SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
     WHERE st.sources IS NOT NULL
       AND ${holds(sql.raw("st.sources"))}
-      AND ss.workspace_id = ${workspaceId})`;
+      AND ss.workspace_id = ${workspaceId})`);
 
 /**
  * Rewrites, as `rename` gives them, the sources of the session's turns that
@@ -70,12 +77,12 @@ export const turnsHoldPlace = (
 export async function renameTurnSources(
   tx: Database,
   sessionId: SessionId,
-  holds: (column: SQL) => SQL,
+  holds: (column: SQL) => Condition,
   rename: (stored: unknown) => unknown,
 ): Promise<void> {
   // Without the caller's condition no turn is read, held or written.
   const held = holds?.(sql.raw("turns.sources"));
-  if (held === undefined) return;
+  if (missing(held)) return;
   const rows = rowsOf<{ id: string; sources: unknown }>(
     await tx.execute(sql`
         SELECT id::text, sources FROM turns
