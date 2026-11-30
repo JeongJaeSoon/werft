@@ -137,7 +137,7 @@ The response is 201. Use `pushRequests.list` (`GET /v1/sessions/{id}/push-reques
 | --- | --- |
 | 403 `FORBIDDEN` | The agent's push policy does not allow a push to this repository (`details.refusal`: `repository_not_allowed`). No request is made |
 | 409 `PUSH_SOURCE_MISSING` | The session has no repository or checkpoint yet |
-| 409 `PUSH_REQUEST_OPEN` | An open request (`requested`, `approved`, `pushing`) already exists. One per session |
+| 409 `PUSH_REQUEST_OPEN` | An open request already exists for the same repository and target branch. One per repository and branch |
 
 ## Next steps
 

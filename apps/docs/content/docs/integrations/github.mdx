@@ -284,7 +284,7 @@ GitHub 공개 저장소에 있는 스킬을 워크스페이스에 들여 에이�
 
 ## 로컬 스택에서
 
-로컬 `sample-app`은 스택 안의 Git 서버에 GitHub App으로 등록돼 있어, 정책이 허용한 push는 `pushed`가 되고 PR도 열린다. push되지 않은 요청(예: push가 실패한 요청)에 PR을 요청하면 409 `PUSH_NOT_PUSHED`다.
+로컬 `sample-app`은 스택 안의 Git 서버에 GitHub App으로 등록돼 있어, 정책이 허용한 push는 `pushed`가 되고 PR도 열린다. push되지 않은 요청(예: 아직 push 중이거나 push가 실패한 요청)에 PR을 요청하면 409 `PUSH_NOT_PUSHED`다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -293,10 +293,10 @@ GitHub 공개 저장소에 있는 스킬을 워크스페이스에 들여 에이�
 import { isApiError } from "@werft-ai/sdk";
 
 const requests = await werft.sessions.pushRequests.list(sessionId);
-const rejected = requests.find((request) => request.state === "rejected");
-if (rejected) {
+const unpushed = requests.find((request) => request.state !== "pushed");
+if (unpushed) {
   try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, rejected.id, {
+    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
       title: "Add release notes",
     });
   } catch (error) {
@@ -314,9 +314,9 @@ if (rejected) {
 <Tab>
 
 ```bash
-REJECTED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
-  | jq -r '[.items[] | select(.state == "rejected")][0].id')
-curl -sS "$API/v1/sessions/$SID/push-requests/$REJECTED/pull-request" \
+UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
+  | jq -r '[.items[] | select(.state != "pushed")][0].id')
+curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -d '{"title": "Add release notes"}' | jq '{code: .error.code}'

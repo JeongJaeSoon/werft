@@ -269,7 +269,7 @@ describe("push.attached = deny on the intent path", () => {
     expect(deferred).toEqual([]);
   });
 
-  test("the same attached repository is accepted when the policy is ask", async () => {
+  test("the same attached repository is accepted when the policy allows", async () => {
     const { push, deferred } = harness();
     const result = await push.requestIntent(actor, SESSION, {
       attemptId: "attempt-1",

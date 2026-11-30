@@ -182,6 +182,24 @@ async function seedOf(
   };
 }
 
+/**
+ * The push policy a first save that leaves it out keeps from the agent's
+ * active release: a pin with the retired approval switch on, or one this
+ * image cannot read, refuses.
+ */
+async function firstPushAttached(tx: Database, releaseId: string | null) {
+  if (releaseId === null) return "allow";
+  const [release] = await tx
+    .select({ github: sql<unknown>`${agentReleases.policyPins} -> 'github'` })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, releaseId));
+  if (release?.github === null || release?.github === undefined) {
+    return "allow";
+  }
+  const pin = storedAgentGitHubSchema.safeParse(release.github);
+  return pin.success ? retiredApprovalOf(pin.data) : "deny";
+}
+
 /** The agent's settings row FOR UPDATE; undefined before its first save. */
 async function lockSettings(tx: Database, agentId: string) {
   const [held] = await tx
@@ -334,12 +352,14 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           features: input.settings.features,
           actionsAllow: input.settings.actions_allow,
           startRepositoryId: input.startRepositoryId,
-          // Left out: a first save is `allow`, a later one keeps what the row
-          // applies now. The retired approval switch or `ask` keeps refusing
+          // Left out: a first save keeps what the active release's pin applies
+          // (`allow` without one), a later one what the row applies now. The retired approval switch or `ask` keeps refusing
           // as `deny`, never turns into `allow` by a save that did not say so.
           pushAttached:
             input.pushAttached ??
-            (held === undefined ? "allow" : pushPolicyOfRow(held)),
+            (held === undefined
+              ? await firstPushAttached(tx, locked.agent.activeReleaseId)
+              : pushPolicyOfRow(held)),
         };
         // A row a migration wrote has no `updated_by`; saving it, even
         // unchanged, is what makes it a person's, so it counts.

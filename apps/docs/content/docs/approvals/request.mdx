@@ -137,7 +137,7 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 | --- | --- |
 | 403 `FORBIDDEN` | 에이전트의 push 정책이 이 저장소로의 push를 허용하지 않는다(`details.refusal`: `repository_not_allowed`). 요청은 만들어지지 않는다 |
 | 409 `PUSH_SOURCE_MISSING` | 세션에 저장소나 checkpoint가 아직 없다 |
-| 409 `PUSH_REQUEST_OPEN` | 열린 요청(`requested`·`approved`·`pushing`)이 이미 있다. 세션마다 하나다 |
+| 409 `PUSH_REQUEST_OPEN` | 같은 저장소·대상 브랜치에 열린 요청이 이미 있다. 저장소·브랜치마다 하나다 |
 
 ## 다음 단계
 

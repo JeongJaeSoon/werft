@@ -668,7 +668,7 @@ integration("the readers of an agent's GitHub settings", () => {
         check: () => {},
       });
 
-    test("a row from before the column stays null after a save, which writes the retired approval off", async () => {
+    test("a save that leaves the field out keeps the retired approval as deny, and writes the approval off", async () => {
       const { workspaceId, agentId } = await fixture({ source: "agent" });
       await settingsRow(workspaceId, agentId, {
         pushApproval: true,
@@ -679,10 +679,10 @@ integration("the readers of an agent's GitHub settings", () => {
         expectedRevision: 1,
       });
       expect(saved).toMatchObject({ outcome: "saved", revision: 2 });
-      expect(await columnOf(agentId)).toBeNull();
+      expect(await columnOf(agentId)).toBe("deny");
       expect(await agentGitHubSettingsOf(db, agentId)).toMatchObject({
         pushApproval: false,
-        pushAttached: null,
+        pushAttached: "deny",
       });
     });
 
@@ -694,6 +694,18 @@ integration("the readers of an agent's GitHub settings", () => {
       });
       expect(saved).toMatchObject({ outcome: "saved", revision: 1 });
       expect(await columnOf(agentId)).toBe("allow");
+    });
+
+    test("a first save that leaves the field out keeps the active release's retired approval as deny", async () => {
+      const { workspaceId, agentId } = await fixture({
+        source: "agent",
+        pins: { github: { ...PIN_OFF, push_approval: true } },
+      });
+      const saved = await save(workspaceId, agentId, {
+        expectedRevision: null,
+      });
+      expect(saved).toMatchObject({ outcome: "saved", revision: 1 });
+      expect(await columnOf(agentId)).toBe("deny");
     });
 
     test("a save that leaves the field out keeps a stored deny", async () => {

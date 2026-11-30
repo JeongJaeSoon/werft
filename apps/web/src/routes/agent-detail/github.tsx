@@ -92,6 +92,14 @@ type AllowEntry = Settings["actions_allow"][number];
 type Receipt = components["schemas"]["Receipt"];
 type PushAttached = GitHubTabData["push_attached"];
 const PUSH_ATTACHED: readonly PushAttached[] = ["allow", "deny"];
+
+/** An older server's settings may carry the retired approval switch. */
+function withoutRetiredApproval<T extends object>(settings: T): T {
+  const { push_approval: _retired, ...rest } = settings as T & {
+    push_approval?: unknown;
+  };
+  return rest as T;
+}
 type Draft = {
   readonly settings: Settings;
   readonly start: string | null;
@@ -585,10 +593,13 @@ function GitHubSettings({
   const base = draft?.from.base ?? data.github ?? data.legacy_defaults;
   // `null` is a real start value, so `??` would swap it for the server's.
   const baseStart = draft ? draft.from.start : data.start_repository_id;
-  // An older server may still answer "ask", which now refuses a push.
+  // An older server may still answer "ask", or its approval switch on beside
+  // "allow": both now refuse a push.
+  const retiredApproval =
+    (data.github as { push_approval?: unknown } | null)?.push_approval === true;
   const basePushAttached: PushAttached = draft
     ? draft.from.pushAttached
-    : data.push_attached === "allow"
+    : data.push_attached === "allow" && !retiredApproval
       ? "allow"
       : "deny";
   const settings = draft?.settings ?? base;
@@ -626,7 +637,7 @@ function GitHubSettings({
           params: { path: { id: agentId } },
           body: {
             expected_revision: toSave.from.revision,
-            settings: toSave.settings,
+            settings: withoutRetiredApproval(toSave.settings),
             start_repository_id: toSave.start,
             push_attached: toSave.pushAttached,
           },

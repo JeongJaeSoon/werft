@@ -137,7 +137,7 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 | --- | --- |
 | 403 `FORBIDDEN` | エージェントの push ポリシーがこのリポジトリへの push を許可していない(`details.refusal`: `repository_not_allowed`)。リクエストは作られない |
 | 409 `PUSH_SOURCE_MISSING` | セッションにリポジトリまたは checkpoint がまだない |
-| 409 `PUSH_REQUEST_OPEN` | 開いているリクエスト(`requested`・`approved`・`pushing`)がすでにある。セッションごとに 1 つである |
+| 409 `PUSH_REQUEST_OPEN` | 同じリポジトリ・対象ブランチに開いているリクエストがすでにある。リポジトリ・ブランチごとに 1 つである |
 
 ## 次のステップ
 

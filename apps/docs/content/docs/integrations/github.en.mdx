@@ -291,7 +291,7 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 ## On the local stack
 
-The local `sample-app` is registered with a GitHub App on the stack's own Git server, so a push the policy allows becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as one whose push failed, returns 409 `PUSH_NOT_PUSHED`.
+The local `sample-app` is registered with a GitHub App on the stack's own Git server, so a push the policy allows becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as one still being pushed or whose push failed, returns 409 `PUSH_NOT_PUSHED`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -300,10 +300,10 @@ The local `sample-app` is registered with a GitHub App on the stack's own Git se
 import { isApiError } from "@werft-ai/sdk";
 
 const requests = await werft.sessions.pushRequests.list(sessionId);
-const rejected = requests.find((request) => request.state === "rejected");
-if (rejected) {
+const unpushed = requests.find((request) => request.state !== "pushed");
+if (unpushed) {
   try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, rejected.id, {
+    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
       title: "Add release notes",
     });
   } catch (error) {
@@ -321,9 +321,9 @@ if (rejected) {
 <Tab>
 
 ```bash
-REJECTED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
-  | jq -r '[.items[] | select(.state == "rejected")][0].id')
-curl -sS "$API/v1/sessions/$SID/push-requests/$REJECTED/pull-request" \
+UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
+  | jq -r '[.items[] | select(.state != "pushed")][0].id')
+curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -d '{"title": "Add release notes"}' | jq '{code: .error.code}'

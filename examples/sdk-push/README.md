@@ -35,7 +35,7 @@ close: receipt succeeded
 push 자격이 없는 저장소에서는 `push …: failed`, `push receipt: failed, no_push_credential`이 나오고 PR은 409 `PUSH_NOT_PUSHED`다. GitHub forge가 없는 저장소(GitHub가 아닌 호스트, GHES PAT)에 push된 브랜치면 PR은 403 `FORBIDDEN`(`no_forge`)이다. 이 두 경로는 가짜 API 테스트로만 확인했다.
 
 - 에이전트의 push 정책이 그 저장소의 push를 허용하지 않으면 요청은 403 `FORBIDDEN`(`repository_not_allowed`)으로 거절되고 샘플은 종료 코드 1로 끝난다.
-- 요청은 세션의 최신 checkpoint와 그 commit을 고정한다. 한 세션에 열린 요청은 하나다. 그 요청이 끝난 뒤에 새로 요청한다.
+- 요청은 세션의 최신 checkpoint와 그 commit을 고정한다. 같은 저장소·대상 브랜치에 열린 요청은 하나다. 그 요청이 끝난 뒤에 새로 요청한다.
 - `openPullRequest`·`commentPullRequest`는 API에 Idempotency-Key가 없어 응답을 잃으면 SDK가 다시 보내지 않는다.
 
 `bun test examples/sdk-push`가 가짜 API로 push된 경우(PR과 코멘트), 자격이 없는 경우, 그 밖의 실패(종료 코드 1)를 확인하고, 권한 답과 PR 호출이 승인자 key로 가는지 본다.

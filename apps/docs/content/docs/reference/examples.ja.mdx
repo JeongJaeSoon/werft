@@ -14,7 +14,7 @@ description: ユースケースごとに SDK を実際に呼ぶ小さな CLI サ
 | [sdk-questions](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-questions) | 質問への回答、権限の拒否・許可、開いたリクエストを一度だけ処理、同じリクエストへの別の回答 | 個人 key(`read`・`write`・`approve`・`control`) |
 | [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt、pause・resume、terminate 後の復旧判断 | 個人 key(`read`・`write`・`control`・`recover`) |
 | [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | 開いた質問で止まる close と `CLOSE_BLOCKED`、待機中の入力のキャンセル | 個人 key(`read`・`write`・`approve`・`control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push の要求・拒否・承認、push の結果、PR の作成とコメント | エージェント key + 承認者の個人 key(`approve`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push の要求と結果、PR の作成とコメント | エージェント key + 承認者の個人 key(`approve`) |
 | [sdk-approver](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-approver) | エージェント key でセッションを動かし、別の承認者が権限リクエストに答えてから close | エージェント key + 承認者の個人 key(`approve`) |
 
 ## 準備
@@ -60,7 +60,7 @@ bun examples/sdk-discovery/src/discover.ts
 | `sessions.requests.list`、`sessions.requests.answer` | questions、close |
 | `sessions.interrupt`、`pause`、`resume`、`terminate`、`recoveryDecisions.create` | control |
 | `sessions.close` | すべてのセッションサンプル |
-| `sessions.pushRequests.create`・`list`・`get`・`approve`・`reject`・`openPullRequest`・`commentPullRequest` | push |
+| `sessions.pushRequests.create`・`list`・`get`・`openPullRequest`・`commentPullRequest` | push |
 | `receipts.get` | questions・control・close・push(`waitForReceipt` 経由) |
 | `waitForTurn`(`onRequest`・`onAnswer`・`events`)、`answerPending` | questions、close、push、approver |
 | `waitForReceipt`、`waitForPushRequest` | `waitForReceipt`: すべてのセッションサンプル / `waitForPushRequest`: push |

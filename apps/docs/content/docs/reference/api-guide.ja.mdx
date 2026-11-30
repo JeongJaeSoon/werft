@@ -18,7 +18,7 @@ OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
 **目標.** Bearer API key を用意し、後のユースケースに必要な最小限の scope を 1 回の呼び出しで確認します。読み取り、セッション入力、承認、制御、復旧は `sessions:read`、`sessions:write`、`sessions:approve`、`sessions:control`、`sessions:recover` に分かれています。
 
-**手順.** key の要らない fake モデル(`--fake-model`、[開発用サーバーの実行](/run-server/dev-server))でローカルスタックを起動し、key を発行して、`GET /v1` で key が有効なことを確認します。`demo-key` はデモ owner の個人 key を、`demo-release` はデモエージェント `release-notes` の有効な release id を返します。保留中の要求への回答と push 要求の承認・却下は 2 本目の key(`APPROVER_KEY`)で送ります。workspace key は自分が開いたセッションの要求に回答することも、その push 要求を承認・却下することもできません(403 `self_approval`)。同じ owner で 2 本目の key を発行するのはデモとテスト用の方法です。本番では、承認する人が Web コンソールで回答するか、承認担当者自身の key を使います。本番では `scripts/local.sh` の行を省き、自分の key を `KEY` に、使うエージェントの有効な release id(エージェント詳細のリリースタブ)を `WERFT_AGENT_RELEASE_ID` に入れます。
+**手順.** key の要らない fake モデル(`--fake-model`、[開発用サーバーの実行](/run-server/dev-server))でローカルスタックを起動し、key を発行して、`GET /v1` で key が有効なことを確認します。`demo-key` はデモ owner の個人 key を、`demo-release` はデモエージェント `release-notes` の有効な release id を返します。保留中の要求への回答は 2 本目の key(`APPROVER_KEY`)で送ります。workspace key は自分が開いたセッションの要求に回答できません(403 `self_approval`)。同じ owner で 2 本目の key を発行するのはデモとテスト用の方法です。本番では、承認する人が Web コンソールで回答するか、承認担当者自身の key を使います。本番では `scripts/local.sh` の行を省き、自分の key を `KEY` に、使うエージェントの有効な release id(エージェント詳細のリリースタブ)を `WERFT_AGENT_RELEASE_ID` に入れます。
 
 ```bash
 scripts/local.sh up --fake-model
@@ -424,7 +424,7 @@ OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushReque
 
 **目標.** セッションが作ったコミットを、リポジトリの `agent/<session-id>` ブランチに push するよう求めます。人が承認または拒否する段階はありません。エージェントの追加リポジトリへの push ポリシーが `allow`(既定値、この例のデモエージェント)なら、リクエストは作られた時点で承認され、`deny` ならリクエストは拒否されます。以前に push 前の人の承認をオンにしたか、ポリシーを `ask` で保存したエージェントも `deny` として読みます。push は worker ではなくプラットフォーム(API)が、リクエストの数秒後までに行います。コンソールでは次の順になります。新しいエージェント(リリースにも GitHub 設定がないエージェント)は、GitHub タブで最初に保存するまでセッションに GitHub ツールがありません。ふつうはリポジトリのスイッチをオンにすることが最初の保存です(スイッチは切り替えるとすぐ保存されます)。リポジトリをオンにすることが最初の保存なら、push のルールの既定値(追加リポジトリへの push は許可)も一緒に保存されるため、その後に始まるセッションから push できます。
 
-**手順.** ボディなし(`{}`)でリクエストを送ります。プラットフォームは、セッションの最新のチェックポイントの revision とその `git_commit`、セッションの `repository_id`、ブランチ `agent/<session-id>` を固定します。見た revision を固定するには `checkpoint_revision` も送ります。それより新しい revision が保存済みなら `checkpoint_moved` で拒否されます。どちらの場合も、その revision のあとにセッションが行った作業は含まれていないことがあります。1 つのセッションが持てる開いたリクエストは 1 つだけ(`approved`、`pushing`)なので、そのリクエストが終わってから改めて要求します。
+**手順.** ボディなし(`{}`)でリクエストを送ります。プラットフォームは、セッションの最新のチェックポイントの revision とその `git_commit`、セッションの `repository_id`、ブランチ `agent/<session-id>` を固定します。見た revision を固定するには `checkpoint_revision` も送ります。それより新しい revision が保存済みなら `checkpoint_moved` で拒否されます。どちらの場合も、その revision のあとにセッションが行った作業は含まれていないことがあります。同じリポジトリ・対象ブランチに開いたリクエストは 1 つだけ(`approved`、`pushing`)なので、そのリクエストが終わってから改めて要求します。
 
 ```bash
 push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \

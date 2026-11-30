@@ -14,7 +14,7 @@ description: 유즈케이스별로 SDK를 실제로 부르는 작은 CLI 샘플�
 | [sdk-questions](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-questions) | 질문 답변, 권한 거절·허락, 열린 요청 한 번 처리, 같은 요청에 다른 답 | 개인 key(`read`·`write`·`approve`·`control`) |
 | [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt, pause·resume, terminate 뒤 복구 결정 | 개인 key(`read`·`write`·`control`·`recover`) |
 | [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | 열린 질문 때문에 막힌 close와 `CLOSE_BLOCKED`, 대기 입력 취소 | 개인 key(`read`·`write`·`approve`·`control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push 요청·거부·승인, push 결과, PR 열기·코멘트 | 에이전트 key + 승인자 개인 key(`approve`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push 요청과 결과, PR 열기·코멘트 | 에이전트 key + 승인자 개인 key(`approve`) |
 | [sdk-approver](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-approver) | 에이전트 key로 세션을 돌리고 별도 승인자가 권한 요청에 답한 뒤 close | 에이전트 key + 승인자 개인 key(`approve`) |
 
 ## 준비
@@ -60,7 +60,7 @@ bun examples/sdk-discovery/src/discover.ts
 | `sessions.requests.list`, `sessions.requests.answer` | questions, close |
 | `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control |
 | `sessions.close` | 모든 세션 샘플 |
-| `sessions.pushRequests.create`·`list`·`get`·`approve`·`reject`·`openPullRequest`·`commentPullRequest` | push |
+| `sessions.pushRequests.create`·`list`·`get`·`openPullRequest`·`commentPullRequest` | push |
 | `receipts.get` | questions·control·close·push(`waitForReceipt`를 거쳐) |
 | `waitForTurn`(`onRequest`·`onAnswer`·`events`), `answerPending` | questions, close, push, approver |
 | `waitForReceipt`, `waitForPushRequest` | `waitForReceipt`: 세션 샘플 모두 / `waitForPushRequest`: push |

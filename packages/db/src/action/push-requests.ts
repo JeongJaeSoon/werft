@@ -30,7 +30,16 @@ import {
   type PushWriteResult,
   type ToolSummaryContext,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { enqueueActionNotice } from "../access-control/action-notices.ts";
 import {
   findIdempotent,
@@ -295,7 +304,11 @@ async function sessionPushPolicy(
   }
   const policy = githubPolicyOfRow(session);
   return {
-    allows: pushDecisionOf(policy) === "allow",
+    // Without a release no policy stands in for a person's approval given
+    // before push approval was retired.
+    allows:
+      pushDecisionOf(policy) === "allow" &&
+      (session.releaseId !== null || row.approvalBasis === "policy"),
     source: policy.source,
     // A session without a release has no policy to name: its requester
     // stands in only to keep the decision columns together.
@@ -843,28 +856,46 @@ export function createPostgresPushRequests(
 
     claimNextApproved(leaseMs): Promise<PushJob | null> {
       return db.transaction(async (tx) => {
-        // Each closed request leaves the candidates, so this ends.
+        // Requests whose session is held elsewhere, left for a later claim.
+        const skipped: string[] = [];
+        // Each closed or skipped request leaves the candidates, so this ends.
         for (;;) {
           const [candidate] = await tx
             .select()
             .from(pushRequests)
-            .where(or(eq(pushRequests.state, "requested"), claimable))
+            .where(
+              and(
+                or(eq(pushRequests.state, "requested"), claimable),
+                skipped.length === 0
+                  ? undefined
+                  : notInArray(pushRequests.id, skipped),
+              ),
+            )
             .orderBy(pushRequests.createdAt)
             .limit(1)
             .for("update", { skipLocked: true });
           if (!candidate) return null;
           const policy = await sessionPushPolicy(tx, candidate);
-          if (candidate.state === "requested") {
-            await closeUnpushed(tx, candidate, "push_approval_removed", policy);
-            continue;
-          }
-          if (!policy.allows) {
-            await closeUnpushed(
-              tx,
-              candidate,
-              "repository_not_allowed",
-              policy,
-            );
+          const refusal =
+            candidate.state === "requested"
+              ? "push_approval_removed"
+              : policy.allows
+                ? null
+                : "repository_not_allowed";
+          if (refusal !== null) {
+            // Closing writes rows that reference the session, which every
+            // writer takes before the request (see finish). Holding the
+            // request, this waits for no one.
+            const [free] = await tx
+              .select({ id: sessions.id })
+              .from(sessions)
+              .where(eq(sessions.id, candidate.sessionId))
+              .for("key share", { skipLocked: true });
+            if (free === undefined) {
+              skipped.push(candidate.id);
+              continue;
+            }
+            await closeUnpushed(tx, candidate, refusal, policy);
             continue;
           }
           const [row] = await tx

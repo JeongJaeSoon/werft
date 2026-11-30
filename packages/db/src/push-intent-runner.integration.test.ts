@@ -487,6 +487,38 @@ integration("push intent runner on PostgreSQL", () => {
     });
   });
 
+  test("a commit the platform closed unpushed is not one a person rejected", async () => {
+    for (const reason of ["push_approval_removed", "repository_not_allowed"]) {
+      const intent = await pinnedIntent();
+      const closed = await requests().create({
+        ownerId: OWNER,
+        sessionId: intent.sessionId,
+        actor: ACTOR,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: "h",
+        repositoryId: "sample-app",
+        repositoryBinding: "sha256:b",
+        checkpointRevision: 5,
+        gitCommit: PINNED_COMMIT,
+        policyApproval: testPolicyApproval,
+        policyFields: {},
+      });
+      if (closed.outcome !== "written") throw new Error("expected a request");
+      await db
+        .update(pushRequests)
+        .set({
+          state: "rejected",
+          ...decided(closed.request.request_receipt_id),
+          decisionReason: reason,
+        })
+        .where(eq(pushRequests.id, closed.request.id));
+      await runner().runOnce();
+      expect((await intentRow(intent.id)).refusalCode).not.toBe(
+        "rejected_before",
+      );
+    }
+  });
+
   test("an unreadable or unverifiable pinned revision ends the intent with the reason", async () => {
     const cases: Array<[PushSourceResult, string]> = [
       [{ status: "none" }, "source_missing"],

@@ -14,7 +14,7 @@ A set of small CLIs that call `@werft-ai/sdk` ([TypeScript SDK](/sdk)) for real,
 | [sdk-questions](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-questions) | Answering questions, denying and allowing permissions, handling an open request once, a different answer to the same request | Personal key (`read`, `write`, `approve`, `control`) |
 | [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt, pause and resume, a recovery decision after terminate | Personal key (`read`, `write`, `control`, `recover`) |
 | [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | A close blocked by an open question and `CLOSE_BLOCKED`, cancelling queued input | Personal key (`read`, `write`, `approve`, `control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | Requesting, rejecting and approving a push, the push result, opening a PR and commenting | Agent key + approver's personal key (`approve`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | Requesting a push and its result, opening a PR and commenting | Agent key + approver's personal key (`approve`) |
 | [sdk-approver](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-approver) | Run a session with an agent key, have a separate approver answer a permission request, then close | Agent key + approver's personal key (`approve`) |
 
 ## Setup
@@ -60,7 +60,7 @@ The unit tests run with `bun test examples`. They start the sample CLIs as they 
 | `sessions.requests.list`, `sessions.requests.answer` | questions, close |
 | `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control |
 | `sessions.close` | Every session sample |
-| `sessions.pushRequests.create`, `list`, `get`, `approve`, `reject`, `openPullRequest`, `commentPullRequest` | push |
+| `sessions.pushRequests.create`, `list`, `get`, `openPullRequest`, `commentPullRequest` | push |
 | `receipts.get` | questions, control, close, push (through `waitForReceipt`) |
 | `waitForTurn` (`onRequest`, `onAnswer`, `events`), `answerPending` | questions, close, push, approver |
 | `waitForReceipt`, `waitForPushRequest` | `waitForReceipt`: every session sample / `waitForPushRequest`: push |

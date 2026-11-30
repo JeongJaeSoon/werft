@@ -194,7 +194,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     },
     chosen: { slack: "{answer} 선택됨", web: "웹에서 {answer} 선택됨" },
     typedAnswer: "직접 입력",
-    pushApprovalRemoved: "push 승인은 없어졌어요. 이 요청은 push 없이 닫혀요",
+    pushApprovalRemoved:
+      "push 승인은 없어졌어요. push는 에이전트의 push 정책이 정해요",
     pushRequesterLeft: "요청자가 채널을 나갔어요",
     done: "처리됐어요",
     answerOnWeb: "이 요청은 웹에서 답해 주세요",
@@ -276,7 +277,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     chosen: { slack: "{answer}を選択", web: "Webで{answer}を選択" },
     typedAnswer: "直接入力",
     pushApprovalRemoved:
-      "pushの承認はなくなりました。このリクエストはpushせずに閉じます",
+      "pushの承認はなくなりました。pushはエージェントのpushポリシーが決めます",
     pushRequesterLeft: "依頼者がチャンネルを退出しました",
     done: "対応済みです",
     answerOnWeb: "このリクエストはWebで回答してください",
@@ -358,7 +359,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     chosen: { slack: "Chose {answer}", web: "Chose {answer} on the web" },
     typedAnswer: "a typed answer",
     pushApprovalRemoved:
-      "Push approval was removed. This request closes without a push",
+      "Push approval was removed. The agent's push policy decides pushes",
     pushRequesterLeft: "The requester left the channel",
     done: "Handled",
     answerOnWeb: "Please answer this request on the web",

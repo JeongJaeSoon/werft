@@ -1310,6 +1310,41 @@ describe("에이전트 GitHub 탭", () => {
     expect(sent[0]).toMatchObject({ push_attached: "deny" });
   });
 
+  test("이전 서버가 push 전 사람 승인을 켠 설정을 주면 허용하지 않음으로 읽고, 그 칸은 저장에 보내지 않는다", async () => {
+    const { server } = await activeAgent();
+    const sent: { push_attached?: string; settings?: object }[] = [];
+    renderAt(
+      DETAIL,
+      routesFor(
+        server,
+        {
+          ...TAB,
+          github: { ...TAB.github, push_approval: true } as never,
+          push_attached: "allow",
+        },
+        {
+          [`PUT ${PATH}/github/settings`]: async (request) => {
+            sent.push((await request.json()) as (typeof sent)[number]);
+            return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
+          },
+        },
+      ),
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
+    const select = screen.getByLabelText(
+      "첨부 저장소 push",
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("deny");
+    await user.click(switchNamed(WORKFLOWS));
+    await user.click(await screen.findByRole("button", { name: "저장" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.push_attached).toBe("deny");
+    expect(sent[0]?.settings).not.toHaveProperty("push_approval");
+  });
+
   test("시작 저장소 칸은 없고, 저장은 서버가 가진 시작 저장소를 그대로 보낸다", async () => {
     const { server } = await activeAgent();
     const sent: { start_repository_id: string | null }[] = [];

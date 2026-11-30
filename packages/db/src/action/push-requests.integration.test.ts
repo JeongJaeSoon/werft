@@ -462,6 +462,27 @@ integration("postgres push requests", () => {
     written(await create(waiting, "k-after"));
   });
 
+  test("a person's approval from before is closed on a session without a release, which no policy stands for", async () => {
+    const sessionId = await session();
+    const approved = written(await create(sessionId));
+    await db
+      .update(pushRequests)
+      .set({ approvalBasis: "human", decidedBy: REQUESTER })
+      .where(eq(pushRequests.id, approved.id));
+    const claimed: string[] = [];
+    for (;;) {
+      const next = await store.claimNextApproved(LEASE_MS);
+      if (next === null) break;
+      claimed.push(next.sessionId);
+      expect(await store.finish(next, PUSHED)).toBe(true);
+    }
+    expect(claimed).not.toContain(sessionId);
+    expect(await store.get(OWNER, sessionId, approved.id)).toMatchObject({
+      state: "rejected",
+      resolution_reason: "repository_not_allowed",
+    });
+  });
+
   test("a push refused for attribution says which commits in its receipt", async () => {
     const sessionId = await session();
     const request = written(await create(sessionId));

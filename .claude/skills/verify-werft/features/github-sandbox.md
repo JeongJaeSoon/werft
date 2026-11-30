@@ -5,7 +5,7 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 
 - `app-register` `PUT /v1/workspaces/{id}/github-app`(owner·admin, cookie만, master key 필요) → `github_app`(`app_id`, `slug`, `permissions`, `warnings`)과 `set_github_app` receipt. `GET`은 `check.state: "ok"`와 sandbox 저장소의 `installation_id`.
 - `ceiling` `GET`·`PUT /v1/workspaces/{id}/github-settings`: `ceiling`(workflows·actions·checks·issues·review), `revision`(처음 0, 쓸 때마다 +1, 다르면 `409 REVISION_CONFLICT`), `apps.author.permissions`. `set_github_ceiling` receipt.
-- `agent-github` 설정(`repositories`, `push_attached`, `features`, `actions_allow`)은 `PUT /v1/agents/{id}/github/settings` `{expected_revision, settings, start_repository_id}`로 저장한다(웹 세션만, API key는 `403 web_session_required`, 어긋난 revision은 `409 REVISION_CONFLICT`). 설정 행이 아직 없는 에이전트의 첫 저장은 `expected_revision: null`이다. 읽기는 `GET /v1/agents/{id}/github`의 `github`·`settings_revision`·`start_repository_id`·`legacy_defaults`·`options`. 설정 행이 생긴 에이전트에 `github`가 든 릴리스 요청은 `409 github_settings_exist`다. 아래 3단계의 릴리스 본문 `github`는 행이 없는 에이전트의 첫 설정에만 쓴다. `start_repository_id`는 저장·읽기만 되고 세션 시작에는 쓰이지 않는다(`startRepositoryOf`).
+- `agent-github` 설정(`repositories`, `features`, `actions_allow`)과 push 정책 `push_attached`는 `PUT /v1/agents/{id}/github/settings` `{expected_revision, settings, start_repository_id, push_attached}`로 저장한다. `push_attached`는 `settings` 밖의 칸이고, 빼면 첫 저장은 활성 릴리스의 값(릴리스나 그 GitHub 설정이 없으면 `allow`)을, 그 뒤 저장은 행의 값을 그대로 둔다(웹 세션만, API key는 `403 web_session_required`, 어긋난 revision은 `409 REVISION_CONFLICT`). 설정 행이 아직 없는 에이전트의 첫 저장은 `expected_revision: null`이다. 읽기는 `GET /v1/agents/{id}/github`의 `github`·`settings_revision`·`start_repository_id`·`legacy_defaults`·`options`. 설정 행이 생긴 에이전트에 `github`가 든 릴리스 요청은 `409 github_settings_exist`다. 아래 3단계의 릴리스 본문 `github`는 행이 없는 에이전트의 첫 설정에만 쓴다. `start_repository_id`는 저장·읽기만 되고 세션 시작에는 쓰이지 않는다(`startRepositoryOf`).
 - `clone` 세션 생성(`agent_release_id`) → worker가 egress proxy로 clone. 시작 저장소 규칙: 요청의 `repository_id`가 있으면 그 저장소, 없으면 설정 행이 있는 에이전트는 저장소 없이 시작해 `attach_repository`로 붙인 저장소를 받아 오고, 행이 없는 에이전트(아래 3단계의 릴리스 `github`로 설정한 경우)는 릴리스의 저장소로 시작한다. 게이트가 `mint_github_token`(`purpose: clone`)을 남긴다.
 - `push` `POST …/push-requests` `{}` → 정책이 허용하면 바로 `approved`(`resolved_by.kind: "policy"`) → `pushing` → `pushed`. 허용하지 않으면 `403 FORBIDDEN`(`repository_not_allowed`). 사람이 승인·거부하는 경로는 없다(`…/approve`·`…/reject`는 404).
 - `pull-request` `POST …/push-requests/{id}/pull-request` → 201 `created: true`, 다시 부르면 200 `created: false`. GitHub 작성자는 `app/werft-sandbox-agent`.
@@ -94,19 +94,19 @@ ap_get "/v1/sessions/$SID/turns/1" | tee "$EVIDENCE/gh-turn.txt"
 기대: 세션 `201`(저장소 `sandbox`. 설정 행이 없는 에이전트라서이고, 행이 있는 에이전트는 `repository_id: null`로 시작한다). Bash 권한 요청은 올 때만 답한다. 권한 요청 없이 Bash가 실행되어 `needs_input`을 거치지 않고 turn 1이 끝날 수 있다. 요청이 오면 `needs_input`에 하나, answers `202`(사람의 cookie로 답한다. 웹에서 발급한 개인 key로 자기 세션에 답하면 `403 FORBIDDEN` `self_approval`. key로 먼저 답하면 `403`과 `receipt_id`를 받고, 이어서 cookie로 답하면 `202`다. 아래 "npm 의존성 설치"의 N1), turn 1 `completed`. clone이 실패하면 세션이 `failed`이고 이유는 6의 `mint_github_token` 거절 receipt에 있다.
 
 ```sh
-# 4b. push 입력 거절과 지운 승인 경로 (push 요청이 없는 상태에서, 5보다 먼저)
+# 4b. push 입력 거절 (push 요청이 없는 상태에서, 5보다 먼저)
 . "$VERIFY_RUN/ids.sh"; ap_as owner
 gh api "repos/JeongJaeSoon/werft-sandbox/branches/agent/$SID" --jq .name   # 404, 아직 원격에 브랜치가 없다
-ap_web POST "/v1/sessions/$SID/push-requests/00000000-0000-0000-0000-000000000000/approve" '{"git_commit":"0000000000000000000000000000000000000000"}'   # 404, 승인 경로는 없다
 for B in refs/heads/main HEAD ../main main/x; do ap_post "/v1/sessions/$SID/push-requests" "$(jq -nc --arg b "$B" '{branch:$b}')"; done   # 모두 400 BAD_REQUEST
 ```
 
-기대: 위 주석대로다. 400은 서비스를 부르기 전의 입력 검증이라 `details.refusal`·`receipt_id` 없이 `details.issues`만 있다. 대상 브랜치는 계약상 항상 `agent/<SID>[-접미사]`라 기본 브랜치를 가리킬 수 없다. 접미사 칸에 `main`·`master`를 넣으면 거절이 아니라 각각 `agent/<SID>-main`·`agent/<SID>-master` 요청이 201로 만들어지고 정책이 바로 승인해 그 브랜치로 push된다(기본 브랜치에는 닿지 않는다). 열린 요청은 세션에 하나뿐이라 5와 겹치므로 이 절차에서는 보내지 않는다. worker의 직접 `git push`는 egress proxy에 receive-pack 경로가 없어 막힌다(`apps/egress-proxy/src/credential.ts`).
+기대: 위 주석대로다. 400은 서비스를 부르기 전의 입력 검증이라 `details.refusal`·`receipt_id` 없이 `details.issues`만 있다. 대상 브랜치는 계약상 항상 `agent/<SID>[-접미사]`라 기본 브랜치를 가리킬 수 없다. 접미사 칸에 `main`·`master`를 넣으면 거절이 아니라 각각 `agent/<SID>-main`·`agent/<SID>-master` 요청이 201로 만들어지고 정책이 바로 승인해 그 브랜치로 push된다(기본 브랜치에는 닿지 않는다). 5와 브랜치가 달라 겹치지는 않지만 sandbox에 브랜치를 더 남기므로 이 절차에서는 보내지 않는다. worker의 직접 `git push`는 egress proxy에 receive-pack 경로가 없어 막힌다(`apps/egress-proxy/src/credential.ts`).
 
 ```sh
 # 5. push 요청(정책이 승인) → push → PR
 . "$VERIFY_RUN/ids.sh"; ap_as owner
 P=$(ap_post "/v1/sessions/$SID/push-requests" '{}' | head -1); PRID=$(echo "$P" | jq -r .id); COMMIT=$(echo "$P" | jq -r .git_commit)
+ap_web POST "/v1/sessions/$SID/push-requests/$PRID/approve" "$(jq -nc --arg c "$COMMIT" '{git_commit:$c}')"   # 404, 승인 경로는 없다(옛 route면 이미 approved라 409)
 for i in $(seq 1 30); do s=$(ap_get "/v1/sessions/$SID/push-requests/$PRID" | head -1 | jq -r .state); case $s in pushed|failed) break ;; esac; sleep 2; done; echo "$s"
 ap_post "/v1/sessions/$SID/push-requests/$PRID/pull-request" '{"title":"verify-werft: GitHub sandbox flow"}' | tee "$EVIDENCE/gh-pr.txt"
 ap_post "/v1/sessions/$SID/push-requests/$PRID/pull-request" '{}'      # 같은 PR, created: false
@@ -114,7 +114,7 @@ ap_post "/v1/sessions/$SID/push-requests/$PRID/pull-request/comments" '{"body":"
 printf 'PRID=%s\n' "$PRID"
 ```
 
-기대: push 요청 `201` `state: "approved"`, `resolved_by.kind: "policy"`, `target_branch: "agent/<SID>"`, 요청 id는 `.id`다(`push_request_id`가 아니다). 에이전트의 첨부 저장소 push 정책이 `deny`(예전에 저장한 push 전 사람 승인 켬이나 `ask` 포함)면 `403 FORBIDDEN`, `details.refusal: "repository_not_allowed"`와 `receipt_id`다. 상태 `pushed`. PR `201` `created: true`와 `pull_request.url`, 두 번째 `200` `created: false`. `gh pr view <n> -R JeongJaeSoon/werft-sandbox --json author,headRefName,state`는 `app/werft-sandbox-agent`, `agent/<SID>`, `OPEN`.
+기대: push 요청 `201` `state: "approved"`, `resolved_by.kind: "policy"`, `target_branch: "agent/<SID>"`, 요청 id는 `.id`다(`push_request_id`가 아니다). 실제 요청 id로 보낸 `…/approve`는 `404`다. 에이전트의 첨부 저장소 push 정책이 `deny`(예전에 저장한 push 전 사람 승인 켬이나 `ask` 포함)면 `403 FORBIDDEN`, `details.refusal: "repository_not_allowed"`와 `receipt_id`다. 상태 `pushed`. PR `201` `created: true`와 `pull_request.url`, 두 번째 `200` `created: false`. `gh pr view <n> -R JeongJaeSoon/werft-sandbox --json author,headRefName,state`는 `app/werft-sandbox-agent`, `agent/<SID>`, `OPEN`.
 
 기대: 코멘트 `201` `comment.created: true`와 `comment.url`·`receipt_id`. 같은 `marker`(기본 `status`)로 다시 부르면 새로 달지 않고 그 코멘트를 고쳐 `200` `created: false`다. PR을 열 때와 같은 key로 부르고, GitHub에서 코멘트 작성자는 PR 작성자와 같은 App이다.
 
