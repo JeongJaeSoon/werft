@@ -878,8 +878,38 @@ type Callable =
   | ts.FunctionDeclaration
   | ts.MethodDeclaration;
 
+/** The object literals of this file an expression can be: through consts,
+ * either branch of a condition and either side of a default. */
+function literalsOf(
+  scope: Scope,
+  node: ts.Expression,
+  depth: number,
+): ts.ObjectLiteralExpression[] {
+  const inner = unwrap(node);
+  if (depth > 8) return [];
+  if (ts.isObjectLiteralExpression(inner)) return [inner];
+  if (ts.isConditionalExpression(inner))
+    return [
+      ...literalsOf(scope, inner.whenTrue, depth + 1),
+      ...literalsOf(scope, inner.whenFalse, depth + 1),
+    ];
+  if (
+    ts.isBinaryExpression(inner) &&
+    fallbackTokens.has(inner.operatorToken.kind)
+  )
+    return [
+      ...literalsOf(scope, inner.left, depth + 1),
+      ...literalsOf(scope, inner.right, depth + 1),
+    ];
+  if (!ts.isIdentifier(inner)) return [];
+  const value = constAt(scope, inner);
+  return value ? literalsOf(scope, value, depth + 1) : [];
+}
+
 /** The functions a member of an object of this file holds: the last
- * property of its key, a spread of this file's object that names it too. */
+ * property of its key, or a spread of this file's object that names it (each
+ * one a condition or a default may be; where one of them does not name it,
+ * the properties before it may still). */
 function memberFunctions(
   scope: Scope,
   holder: ts.Expression,
@@ -888,11 +918,16 @@ function memberFunctions(
 ): Callable[] {
   const object = depth > 8 ? undefined : literalOf(scope, holder);
   if (object === undefined) return [];
+  const found: Callable[] = [];
   for (const each of [...object.properties].reverse()) {
     if (ts.isSpreadAssignment(each)) {
-      const spread = literalOf(scope, each.expression);
-      if (spread && namesKey(scope, spread, key, depth + 1))
-        return memberFunctions(scope, spread, key, depth + 1);
+      const spreads = literalsOf(scope, each.expression, depth + 1);
+      const naming = spreads.filter((spread) =>
+        namesKey(scope, spread, key, depth + 1),
+      );
+      for (const spread of naming)
+        found.push(...memberFunctions(scope, spread, key, depth + 1));
+      if (naming.length > 0 && naming.length === spreads.length) return found;
       continue;
     }
     if (
@@ -901,14 +936,14 @@ function memberFunctions(
       each.name.text !== key
     )
       continue;
-    if (ts.isMethodDeclaration(each)) return [each];
+    if (ts.isMethodDeclaration(each)) return [...found, each];
     if (ts.isPropertyAssignment(each))
-      return functionsAt(scope, each.initializer, depth + 1);
+      return [...found, ...functionsAt(scope, each.initializer, depth + 1)];
     if (ts.isShorthandPropertyAssignment(each))
-      return functionsAt(scope, each.name, depth + 1);
-    return [];
+      return [...found, ...functionsAt(scope, each.name, depth + 1)];
+    return found;
   }
-  return [];
+  return found;
 }
 
 /** The functions of this file an expression names: a function's own name,
