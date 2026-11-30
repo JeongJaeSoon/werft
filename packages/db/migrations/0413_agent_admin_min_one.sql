@@ -48,6 +48,8 @@ DECLARE
   filled bigint;
   left_without bigint;
 BEGIN
+  -- An agent given an admin is no longer ownerless, as with any admin added.
+  WITH given AS (
   INSERT INTO "agent_admins" ("workspace_id", "agent_id", "user_id", "created_by")
   SELECT a."workspace_id", a."id", a."created_by", a."created_by"
   FROM "agents" AS a
@@ -59,7 +61,11 @@ BEGIN
     AND u."disabled_at" IS NULL
     AND NOT EXISTS (SELECT 1 FROM "agent_admins" AS x WHERE x."agent_id" = a."id")
     AND NOT EXISTS (SELECT 1 FROM "agent_admin_teams" AS t WHERE t."agent_id" = a."id")
-  ON CONFLICT DO NOTHING;
+  ON CONFLICT DO NOTHING
+  RETURNING "agent_id"
+  )
+  UPDATE "agents" SET "ownerless_since" = NULL
+  FROM given WHERE "agents"."id" = given."agent_id";
   GET DIAGNOSTICS filled = ROW_COUNT;
   SELECT count(*) INTO left_without
   FROM "agents" AS a

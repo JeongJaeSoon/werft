@@ -4763,7 +4763,7 @@ export interface paths {
         post?: never;
         /**
          * Stop a person or a team administering an agent
-         * @description `kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). Every agent keeps at least one admin, a person or a team: removing the only one answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. Only the admin rows count here, not whether the people in them are still live members.
+         * @description `kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). Removing the agent's only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. Only the admin rows count here, not whether the people in them are still live members.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */

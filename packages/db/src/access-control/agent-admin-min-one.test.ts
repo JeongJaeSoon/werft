@@ -6,7 +6,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -344,6 +344,12 @@ describe("every agent keeps an admin row", () => {
     const byTeam = await agent({ teams: [teamId] }, creator);
     const byOther = await agent({ users: [keeper] }, creator);
 
+    const since = new Date("2026-01-01T00:00:00Z");
+    await db
+      .update(agents)
+      .set({ ownerlessSince: since })
+      .where(inArray(agents.id, [filled, leftBehind]));
+
     await client.exec(backfillSql());
 
     expect(await rowsOf(filled)).toEqual({ users: [idOf(creator)], teams: [] });
@@ -362,5 +368,13 @@ describe("every agent keeps an admin row", () => {
         ),
       );
     expect(row?.createdBy).toBe(idOf(creator));
+    const marks = await db
+      .select({ id: agents.id, since: agents.ownerlessSince })
+      .from(agents)
+      .where(inArray(agents.id, [filled, leftBehind]));
+    expect(Object.fromEntries(marks.map((m) => [m.id, m.since]))).toEqual({
+      [filled]: null,
+      [leftBehind]: since,
+    });
   });
 });
