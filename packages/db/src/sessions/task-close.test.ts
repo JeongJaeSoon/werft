@@ -377,6 +377,109 @@ describe("a task's time rules", () => {
     });
   });
 
+  /**
+   * The task's Slack thread, open or closed, with its topic, and a post of
+   * it `days` ago: an input taken into the topic, or a message the inbox
+   * took in, a person's, a bot's, or one kept from before the inbox marked
+   * bots (no mark).
+   */
+  async function threadPost(
+    sessionId: string,
+    post: "input" | "person" | "bot" | "unmarked",
+    options: { days: number; closed?: boolean },
+  ) {
+    // Only the rows the clock reads; their foreign keys are not under test.
+    await client.exec("SET session_replication_role = replica");
+    const workspaceId = randomUUID();
+    const agentId = randomUUID();
+    const appRow = randomUUID();
+    const installationId = randomUUID();
+    const topicId = randomUUID();
+    const at = new Date(Date.now() - options.days * DAY);
+    await db.execute(sql`
+      INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+        client_id, redirect_url)
+      VALUES (${appRow}::uuid, ${workspaceId}::uuid, 'agent', ${agentId}::uuid,
+        'created', 'A0CLOCK', '1.clock', 'https://example.invalid/slack/callback')`);
+    await db.execute(sql`
+      INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+      VALUES (${installationId}::uuid, ${workspaceId}::uuid, 'A0CLOCK', 'T0CLOCK')`);
+    await db.execute(sql`
+      INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+        installation_id, surface_binding_id, surface_ref, channel_id,
+        thread_id, opened_by_ts, agent_id, release_id, created_at, closed_at,
+        closed_reason)
+      VALUES (gen_random_uuid(), ${workspaceId}::uuid, ${workspaceId},
+        ${sessionId}::uuid, ${installationId}::uuid, gen_random_uuid(),
+        'C0CLOCK:800.000001', 'C0CLOCK', '800.000001', '800.000001',
+        ${agentId}::uuid, 'rel-clock', now() - interval '30 days',
+        ${options.closed ? sql`now() - interval '20 days', 'completed'` : sql`NULL, NULL`})`);
+    await db.execute(sql`
+      INSERT INTO conversation_topics (id, workspace_id, agent_id,
+        conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+        slack_thread_ts)
+      VALUES (${topicId}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
+        gen_random_uuid(), 'channel', 'T0CLOCK', 'C0CLOCK', '800.000001')`);
+    if (post === "input") {
+      await db.execute(sql`
+        INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+          seq, requester_kind, requester_id, slack_team_id, slack_channel_id,
+          slack_ts, turn_id, received_at)
+        SELECT gen_random_uuid(), ${workspaceId}::uuid, ${agentId}::uuid,
+          ${topicId}::uuid, 1, 'slack_user', 'U0CLOCK', 'T0CLOCK', 'C0CLOCK',
+          '800.000002', t.id, ${at}
+        FROM turns t WHERE t.session_id = ${sessionId}::uuid AND t.sequence = 1`);
+    } else {
+      await db.execute(sql`
+        INSERT INTO slack_inbound_events (id, workspace_id, agent_id, team_id,
+          slack_app_id, app_id, event_id, event_type, status, from_bot, conversation_key,
+          received_at)
+        VALUES (gen_random_uuid(), ${workspaceId}::uuid, ${agentId}::uuid, 'T0CLOCK',
+          ${appRow}::uuid, 'A0CLOCK', ${`Ev${randomUUID()}`}, 'message', 'processed', ${post === "unmarked" ? null : post === "bot"},
+          ${`${appRow}:C0CLOCK:800.000001`}, ${at})`);
+    }
+    // The close itself runs under every trigger and key.
+    await client.exec("SET session_replication_role = origin");
+  }
+
+  test.each([
+    ["an input taken into its open thread's topic", "open", "input", {}],
+    [
+      "a person's message its open thread's inbox took in",
+      "open",
+      "person",
+      {},
+    ],
+    ["a bot's message in its open thread", "closed", "bot", {}],
+    [
+      "a message kept from before the inbox marked bots",
+      "open",
+      "unmarked",
+      {},
+    ],
+    [
+      "an input taken into a closed thread's topic",
+      "closed",
+      "input",
+      { closed: true },
+    ],
+    [
+      "a person's message in a closed thread",
+      "closed",
+      "person",
+      { closed: true },
+    ],
+  ] as const)(
+    "6 days after %s, a task 15 days idle otherwise is %s",
+    async (_, outcome, post, options) => {
+      const sessionId = await quietTask("1", 15);
+      await threadPost(sessionId, post, { days: 6, ...options });
+      expect(await createPostgresTaskCloses(db).closeOnTimeRules(50)).toBe(
+        outcome === "closed" ? 1 : 0,
+      );
+    },
+  );
+
   test("an input saved after the pass chose the task is what its close judges", async () => {
     const sessionId = await quietTask("1", 15);
     const sweep = createPostgresTaskCloses(
