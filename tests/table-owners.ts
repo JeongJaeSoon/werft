@@ -1317,16 +1317,17 @@ function fileTableTouches(
       sqlText.test(node.text)
     )
       readSql(node.text);
+    // A handle spread into an object (a select list, say) is read whole.
+    if (ts.isSpreadAssignment(node)) {
+      const spread = oneTable(handleAt(scope, node.expression));
+      if (spread) touch(spread, false);
+    }
     if (ts.isIdentifier(node)) {
       const taken = takenAt(scope, node);
       const table = taken
         ? taken.table()
         : (scope.bound.get(node.text)?.() ??
-          handleAt(scope, pickedAt(scope, node)) ??
-          // A handle spread into an object (a select list, say) is read whole.
-          (ts.isSpreadAssignment(node.parent)
-            ? oneTable(handleAt(scope, node))
-            : undefined));
+          handleAt(scope, pickedAt(scope, node)));
       const parent = node.parent;
       const named =
         ts.isImportSpecifier(parent) ||

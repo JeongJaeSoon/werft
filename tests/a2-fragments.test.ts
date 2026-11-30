@@ -434,6 +434,14 @@ describe("A2 fragments", () => {
           'import type * as shared from "./query-options.ts";',
           "const wrapReturned = (q: ReturnType<typeof sql>) => sql`EXISTS (${q})`;",
           "export const returned = condition(sql`${wrapReturned(sql`SELECT 1`)}`);",
+          "const defaultPredicate = sql`true`;",
+          "const wrapDefault = (predicate: typeof defaultPredicate = defaultPredicate) => sql`(${predicate})`;",
+          "export const defaulted = condition(sql`${wrapDefault()}`);",
+          "const labels = ['a', 'b'] as const;",
+          "const wrapLabel = (label: (typeof labels)[number]) => sql`${label}`;",
+          "export const labelled = condition(sql`s.kind = ${wrapLabel('a')}`);",
+          "export const sequenced = condition(sql`s.version = nextval('version_seq')`);",
+          "export const quotedSequence = condition(sql`s.version = pg_catalog.\"setval\"('version_seq', 1)`);",
         ),
         "packages/db/src/surface/query-options.ts": [
           'import type { SQL } from "drizzle-orm";',
@@ -460,6 +468,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:53: o is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:55: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
       "packages/db/src/surface/helper.ts:58: q is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:61: predicate is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:66: the condition fragment locks or writes (nextval)",
+      "packages/db/src/surface/helper.ts:67: the condition fragment locks or writes (setval)",
     ]);
   });
 

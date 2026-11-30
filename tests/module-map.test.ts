@@ -1450,6 +1450,10 @@ describe("module map", () => {
         'import { ofSession } from "../sessions/index.ts";',
         "await db.select({ ...ofSession }).from(other);",
       ].join("\n"),
+      "packages/db/src/limits/spread-space.ts": [
+        'import * as kiel from "../sessions/index.ts";',
+        "await db.select({ ...kiel.ofSession }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/fields-use.ts": [
         'import { fieldsOut } from "../sessions/fields.ts";',
         "await db.select({ id: fieldsOut.id }).from(other);",
@@ -1560,6 +1564,7 @@ describe("module map", () => {
         "packages/db/src/limits/space-two.ts -> sessions",
         "packages/db/src/limits/spaced-write.ts -> sessions",
         "packages/db/src/limits/spread-select.ts -> sessions",
+        "packages/db/src/limits/spread-space.ts -> sessions",
         "packages/db/src/limits/taken-write.ts -> sessions",
         "packages/db/src/limits/text-write.ts -> sessions",
         "packages/db/src/sessions/handles.ts -> agents",

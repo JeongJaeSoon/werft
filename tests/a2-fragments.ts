@@ -44,17 +44,19 @@ const spellings = 64;
 const bound = "";
 
 const lockOrWrite =
-  /\b(?:for\s+(?:no\s+key\s+)?update|for\s+(?:key\s+)?share|nowait|skip\s+locked|pg_(?:try_)?advisory\w*|insert|update|delete|merge|truncate|lock)\b/i;
+  /\b(?:for\s+(?:no\s+key\s+)?update|for\s+(?:key\s+)?share|nowait|skip\s+locked|pg_(?:try_)?advisory\w*|nextval|setval|insert|update|delete|merge|truncate|lock)\b/i;
 // Comments, quoted literals and quoted identifiers are no keyword, except
-// an advisory lock function's name, quoted; what is left may not lock or
-// write.
+// the name of a function that locks or moves a sequence, quoted; what is left
+// may not lock or write.
 const sqlCode = (text: string) =>
   sqlPieces(text)
     .map((piece) => {
       if (piece.kind === "code") return piece.text;
       if (piece.kind !== "identifier") return " ";
       const name = piece.text.slice(1, -1).replaceAll('""', '"');
-      return /^pg_(?:try_)?advisory/i.test(name) ? ` ${name} ` : '"_"';
+      return /^(?:pg_(?:try_)?advisory\w*|nextval|setval)$/i.test(name)
+        ? ` ${name} `
+        : '"_"';
     })
     .join("");
 
@@ -345,6 +347,17 @@ function typeNamed(scope: Scope, name: string): TypeFound | undefined {
   return scope.typeIn(from, scope.imported.get(name) ?? name);
 }
 
+/** Whether a value names the sql tag or anything of drizzle's. */
+function madeWithSql(scope: Scope, value: ts.Node): boolean {
+  if (
+    ts.isIdentifier(value) &&
+    (scope.sqlTags.has(value.text) ||
+      scope.imports.get(value.text)?.startsWith("drizzle-orm"))
+  )
+    return true;
+  return ts.forEachChild(value, (child) => madeWithSql(scope, child)) ?? false;
+}
+
 /** Whether a type, as the files spell it, can be SQL a caller wrote. */
 function sqlType(
   scope: Scope,
@@ -360,6 +373,9 @@ function sqlType(
     let root: ts.EntityName = type.exprName;
     while (ts.isQualifiedName(root)) root = root.left;
     if (scope.imports.get(root.text)?.startsWith("drizzle-orm")) return true;
+    // typeof a value of this file made with SQL or drizzle.
+    const value = declared(type, root.text);
+    if (value && madeWithSql(scope, value)) return true;
   }
   // A name it uses, an interface it extends included.
   const ref = typeRef(type);
