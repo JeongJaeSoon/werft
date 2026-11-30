@@ -3956,6 +3956,18 @@ describe("the wide reading", () => {
       expect(performance.now() - started).toBeLessThan(2500);
     }
   });
+
+  test("many commands the line does not spell beside quoted scripts are read in time", () => {
+    for (const line of [
+      "$X '$Y b'; ".repeat(8000),
+      "$X a; echo '$Y b' | sh; ".repeat(4000),
+      "$X; awk 'a $Y(' f | cat; ".repeat(4000),
+    ]) {
+      const started = performance.now();
+      expect(keptForPerson(line, at())).toBeNull();
+      expect(performance.now() - started).toBeLessThan(4000);
+    }
+  });
 });
 
 describe("the narrow reading", () => {

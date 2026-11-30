@@ -2554,17 +2554,16 @@ const spelledOut = (words: readonly string[]) =>
 const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "eval"];
 
 /** Whether some word of a text names a tool or a command run as another user. */
-const spellsRunner = (text: string) => {
-  // The lexer's reading asks this of the whole line once per command.
-  if (runnerSpelled?.text !== text) {
-    runnerSpelled = {
-      text,
-      spelled: text.split(/[^A-Za-z0-9_]+/).some(namesRunner),
-    };
-  }
-  return runnerSpelled.spelled;
-};
-let runnerSpelled: { text: string; spelled: boolean } | undefined;
+const spellsRunner = (text: string) =>
+  text.split(/[^A-Za-z0-9_]+/).some(namesRunner);
+
+/** A line the lexer's reading judges, with what it asks of the whole line once. */
+type Line = { text: string; runner?: boolean };
+
+function runnerIn(line: Line): boolean {
+  line.runner ??= spellsRunner(line.text);
+  return line.runner;
+}
 
 /** The part of a word the line spells, when that part alone can be judged. */
 const spelledOf = (word: WWord): string | undefined => {
@@ -2585,7 +2584,7 @@ function commandKept(
   command: WCommand,
   place: Place,
   depth: number,
-  line: string,
+  line: Line,
   fed: Feed = noFeed(),
 ): string | null {
   const words = command.words.map((word) => word.text);
@@ -2661,7 +2660,7 @@ function commandKept(
     read !== undefined && splitWords.length === 0
       ? command.words[command.words.length - read.words.length]
       : undefined;
-  if ((unspelled(first) || unspelled(behind)) && spellsRunner(line)) {
+  if ((unspelled(first) || unspelled(behind)) && runnerIn(line)) {
     return "a command the line does not spell";
   }
   if (
@@ -2895,7 +2894,7 @@ function commandsKept(
   root: string,
   from: readonly string[],
   depth: number,
-  line: string,
+  line: Line,
 ): string | string[] {
   let bases = [...from];
   const fed = noFeed();
@@ -2934,7 +2933,8 @@ function lexedKept(
   nested?: "shell" | "data",
 ): string | null {
   const { commands, unsure } = wideLex(line);
-  const read = commandsKept(commands, root, from, depth, line);
+  const whole: Line = { text: line };
+  const read = commandsKept(commands, root, from, depth, whole);
   if (typeof read === "string") return read;
   const bases = read;
   // sh ends a command at the `&` of an `&>` and runs the words after the
@@ -2950,7 +2950,7 @@ function lexedKept(
       root,
       from,
       depth,
-      line,
+      whole,
     ) === "string"
   ) {
     return "a command sh runs after &>";
@@ -2970,7 +2970,7 @@ function lexedKept(
       if (kept !== null) return kept;
     }
   }
-  return spellsRunner(line) ? "a quoted text the line does not read" : null;
+  return runnerIn(whole) ? "a quoted text the line does not read" : null;
 }
 
 /** The part of a word the shell does not compute, when that part alone can be judged. */
