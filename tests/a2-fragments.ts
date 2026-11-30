@@ -185,6 +185,7 @@ function sqlUsedInPlace(node: ts.Identifier): boolean {
     ts.isImportSpecifier(parent) ||
     ((ts.isPropertyAccessExpression(parent) ||
       ts.isPropertyAssignment(parent) ||
+      ts.isMethodDeclaration(parent) ||
       ts.isVariableDeclaration(parent) ||
       ts.isParameter(parent) ||
       ts.isBindingElement(parent)) &&

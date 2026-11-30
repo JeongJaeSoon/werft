@@ -223,6 +223,7 @@ describe("A2 fragments", () => {
           "const { raw } = sql;",
           'export const rawLock = () => condition(sql`EXISTS (${raw("SELECT 1 FROM session_links FOR UPDATE")})`);',
           "const rawOf = sql.raw;",
+          "export const queries = { sql() { return condition(sql`true`); } };",
         ),
         "packages/db/src/limits/relay.ts": [
           'import type { Plain } from "./plain.ts";',
