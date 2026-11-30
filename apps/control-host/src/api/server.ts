@@ -1,3 +1,4 @@
+import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
@@ -2065,6 +2066,13 @@ const workers = createWorkerGateway({
       logger.warn("tool_audit.unverified", { ...fields, unverified });
     }
   },
+  onTurnStopped: (refused) =>
+    logger.info("Egress refused: turn stopped", {
+      session_id: refused.sessionId,
+      attempt_id: refused.attemptId,
+      purpose: refused.purpose,
+      reason_code: EGRESS_TURN_STOPPED_REASON,
+    }),
   onModelCutError: (error, cut) =>
     logger.error("Model cut note not recorded", {
       session_id: cut.sessionId,

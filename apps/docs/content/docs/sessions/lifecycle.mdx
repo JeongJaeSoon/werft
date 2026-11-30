@@ -118,7 +118,7 @@ turn을 돌리던 worker가 lease를 잃고 스스로 끝나면 그 turn은 `fai
 
 ## interrupt
 
-돌고 있는 turn 하나만 멈춘다. worker는 남아 다음 메시지를 받는다. 아래 대본은 답을 5분 늦게 보내서, 그동안 turn이 `running`에 머문다. 이 지연은 개발용 서버의 fake 모델에서만 된다. 실제 모델에서는 오래 걸리는 일을 시킨 turn으로 해 본다.
+돌고 있는 turn 하나만 멈춘다. worker는 남아 다음 메시지를 받는다. interrupt가 수락되면 그 turn의 모델 호출과 바깥 호출(패키지 설치, 저장소 fetch, MCP)은 서버가 거절한다. 그 turn이 배경으로 돌리던 설치나 fetch도 실패할 수 있으니, 필요하면 다음 turn에서 다시 돌린다. 다음 메시지로 시작한 turn은 다시 나간다. 아래 대본은 답을 5분 늦게 보내서, 그동안 turn이 `running`에 머문다. 이 지연은 개발용 서버의 fake 모델에서만 된다. 실제 모델에서는 오래 걸리는 일을 시킨 turn으로 해 본다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

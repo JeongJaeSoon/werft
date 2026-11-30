@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type ClaimPrincipal,
+  EGRESS_TURN_STOPPED_REASON,
   type FinalizeRequest,
   type FinalizeResponse,
   type HeartbeatRequest,
@@ -2063,6 +2064,163 @@ describe("WorkerHost cost and provider failures", () => {
         api_error_status: 403,
         provider_error: "authentication_failed",
       },
+    });
+  });
+
+  describe("a provider refusal while a stop is on its way", () => {
+    const refused =
+      "API Error: 403 turn_stopped: the turn this call is for was stopped";
+    const refusalSteps = (delayMs: number): ScriptedStep[] => [
+      { type: "await-input" },
+      { type: "delay", delayMs },
+      {
+        type: "emit",
+        message: { ...assistantMessage(refused), error: "permission_error" },
+      },
+      {
+        type: "emit",
+        message: {
+          ...resultMessage(uuidForTurn(1)),
+          is_error: true,
+          terminal_reason: "api_error",
+          api_error_status: 403,
+          result: refused,
+          total_cost_usd: 0,
+        },
+      },
+    ];
+    const capturing: WorkerCheckpointPort = {
+      ...unwiredCheckpoints,
+      restorePlan: async () => ({ mode: "new" }),
+      capture: async (preparation) =>
+        preparation.status === "ready"
+          ? {
+              revision: 0,
+              manifest_ref: "manifests/1.json",
+              manifest_sha256: "c".repeat(64),
+            }
+          : null,
+    };
+    const controlPolls = (gateway: FakeWorkerGateway) =>
+      gateway.calls.filter((call) => call === "pendingControl").length;
+
+    test("ends the turn interrupted when its accepted interrupt comes only with the one ask", async () => {
+      let interrupts = 0;
+      const { gateway, host, runtime } = harness(refusalSteps(40), {
+        checkpoints: capturing,
+        // No poll between the turn's start and its terminal but the one ask.
+        timeouts: { answerPollIntervalMs: 60_000 },
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => {
+              interrupts += 1;
+            },
+          }),
+      });
+      gateway.enqueue("one message");
+      const running = host.runLoop();
+      await waitFor(() => runtime.inputs.length === 1, "the input");
+      await waitFor(() => controlPolls(gateway) >= 1, "the turn's first poll");
+      const before = controlPolls(gateway);
+      gateway.interrupt("1");
+      const summary = await running;
+      expect(summary.turns).toEqual([
+        {
+          turnId: "1",
+          status: "interrupted",
+          reason: EGRESS_TURN_STOPPED_REASON,
+        },
+      ]);
+      expect(controlPolls(gateway)).toBe(before + 1);
+      // The engine had already ended the turn: nothing was sent to stop it.
+      expect(interrupts).toBe(0);
+    });
+
+    test("ends the turn interrupted when the interrupt was taken first and the engine ended on the refusal", async () => {
+      const { gateway, host, runtime } = harness(refusalSteps(60), {
+        checkpoints: capturing,
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => {},
+          }),
+      });
+      gateway.enqueue("one message");
+      const running = host.runLoop();
+      await waitFor(() => runtime.inputs.length === 1, "the input");
+      gateway.interrupt("1");
+      await waitFor(
+        () =>
+          gateway.events.some(
+            (event) =>
+              event.event === "status" && event.data.phase === "interrupting",
+          ),
+        "the interrupt",
+      );
+      expect((await running).turns).toEqual([
+        {
+          turnId: "1",
+          status: "interrupted",
+          reason: EGRESS_TURN_STOPPED_REASON,
+        },
+      ]);
+    });
+
+    test("leaves any other 403 failed at once, holding nothing for the grace", async () => {
+      const { gateway, host } = harness(refusalSteps(0), {
+        timeouts: { interruptGraceMs: 5_000 },
+      });
+      gateway.enqueue("one message");
+      const started = performance.now();
+      const summary = await host.runLoop();
+      expect(summary.turns).toEqual([
+        { turnId: "1", status: "failed", reason: "api_error" },
+      ]);
+      expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
+    test("a turn deadline that falls while the ask is out leaves the turn the engine already ended", async () => {
+      let interrupts = 0;
+      const { gateway, host, runtime } = harness(refusalSteps(20), {
+        timeouts: {
+          interruptGraceMs: 400,
+          answerPollIntervalMs: 60_000,
+          maxTurnMs: 150,
+        },
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => {
+              interrupts += 1;
+            },
+          }),
+      });
+      gateway.enqueue("one message");
+      const running = host.runLoop();
+      await waitFor(() => runtime.inputs.length === 1, "the input");
+      await waitFor(() => controlPolls(gateway) >= 1, "the turn's first poll");
+      gateway.pendingControl = () => new Promise(() => {});
+      const summary = await running;
+      expect(summary.turns).toEqual([
+        { turnId: "1", status: "failed", reason: "api_error" },
+      ]);
+      expect(interrupts).toBe(0);
+    });
+
+    test("waits for a control ask that does not answer no longer than the interrupt grace", async () => {
+      const { gateway, host, runtime } = harness(refusalSteps(20), {
+        timeouts: { interruptGraceMs: 80, answerPollIntervalMs: 60_000 },
+      });
+      gateway.enqueue("one message");
+      const running = host.runLoop();
+      await waitFor(() => runtime.inputs.length === 1, "the input");
+      await waitFor(() => controlPolls(gateway) >= 1, "the turn's first poll");
+      gateway.pendingControl = () => new Promise(() => {});
+      const asked = performance.now();
+      const summary = await running;
+      expect(summary.turns).toEqual([
+        { turnId: "1", status: "failed", reason: "api_error" },
+      ]);
+      expect(gateway.finalized[0]?.terminal.status).toBe("failed");
+      expect(performance.now() - asked).toBeLessThan(2_000);
     });
   });
 

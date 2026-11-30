@@ -3222,6 +3222,97 @@ describe("startCredentialProxy", () => {
     expect(up.seen).toEqual([]);
   });
 
+  test("a call of a stopped turn is named turn_stopped to the engine and sent nowhere", async () => {
+    const up = upstream(() => new Response("ok"));
+    const stopped = proxy(
+      authorizer(() =>
+        Response.json(
+          {
+            code: "FORBIDDEN",
+            message: "The turn this token's attempt was running was stopped",
+            details: { reason_code: "turn_stopped" },
+          },
+          { status: 403 },
+        ),
+      ).url,
+      up.port,
+    );
+    const refused = await messages(stopped.port);
+    expect(refused.status).toBe(403);
+    const body = (await refused.json()) as {
+      type: string;
+      error: { type: string; message: string };
+    };
+    expect(body.type).toBe("error");
+    expect(body.error.type).toBe("permission_error");
+    expect(body.error.message).toStartWith("turn_stopped:");
+    expect(up.seen).toEqual([]);
+  });
+
+  test("an open exchange whose turn is stopped is cut at the next regrant, recorded at info", async () => {
+    let upstreamAborted = false;
+    const up = upstream(
+      (request) =>
+        new Response(
+          new ReadableStream({
+            async start(controller) {
+              request.signal.addEventListener("abort", () => {
+                upstreamAborted = true;
+              });
+              controller.enqueue(new TextEncoder().encode("a"));
+              await new Promise<void>(() => {});
+            },
+          }),
+        ),
+    );
+    let stopped = false;
+    const grant = granting(`http://upstream.test:${up.port}`, [
+      ["x-api-key", PROVIDER_KEY],
+    ]);
+    const auth = authorizer((body) =>
+      stopped
+        ? Response.json(
+            {
+              code: "FORBIDDEN",
+              message: "stopped",
+              details: { reason_code: "turn_stopped" },
+            },
+            { status: 403 },
+          )
+        : grant(body),
+    );
+    const lines: string[] = [];
+    const server = proxy(auth.url, up.port, {
+      regrantIntervalMs: 20,
+      regrantGraceMs: 60_000,
+      logger: createProxyLogger("info", (line) => lines.push(line)),
+    });
+    const open = await messages(server.port);
+    const reader = open.body?.getReader();
+    expect(new TextDecoder().decode((await reader?.read())?.value)).toBe("a");
+    stopped = true;
+    let rest = "";
+    try {
+      for (;;) {
+        const next = await reader?.read();
+        if (next === undefined || next.done) break;
+        rest += new TextDecoder().decode(next.value);
+      }
+    } catch {}
+    expect(rest).toBe("");
+    await Bun.sleep(20);
+    expect(upstreamAborted).toBe(true);
+    const cuts = lines
+      .map((line) => JSON.parse(line) as { level: string; message: string })
+      .filter((record) => record.message.startsWith("Credential exchange cut"));
+    expect(cuts).toEqual([
+      expect.objectContaining({
+        level: "info",
+        message: "Credential exchange cut: its turn was stopped",
+      }),
+    ]);
+  });
+
   test("an unrouted operation never reaches the authorizer", async () => {
     const up = upstream(() => new Response("ok"));
     const auth = authorizer(

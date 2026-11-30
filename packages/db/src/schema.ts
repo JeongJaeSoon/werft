@@ -2191,6 +2191,10 @@ export const turns = pgTable(
       table.sessionId,
       table.sequence,
     ),
+    // The turn an attempt was handed last, which every egress check reads.
+    index("turns_attempt_sequence_idx")
+      .on(table.attemptId, table.sequence)
+      .where(sql`${table.attemptId} IS NOT NULL`),
     // The few turns not yet settled, which the metrics and installation
     // usage count by status; outcome_unknown waits on an operator.
     index("turns_unsettled_status_idx")
@@ -3361,6 +3365,10 @@ export const controlIntents = pgTable(
       sql`${table.kind} <> 'interrupt' OR (${table.targetTurnId} IS NOT NULL AND ${table.attemptId} IS NOT NULL)`,
     ),
     uniqueIndex("control_intents_receipt_uniq").on(table.receiptId),
+    // Whether a person asked a turn to stop, settled or not: the egress check.
+    index("control_intents_interrupt_turn_idx")
+      .on(table.targetTurnId)
+      .where(sql`${table.kind} = 'interrupt'`),
     // What pendingControl hands the attempt, and what a turn's terminal settles.
     index("control_intents_open_attempt_idx")
       .on(table.attemptId, table.issuedAt)

@@ -147,6 +147,8 @@ const MAX_ERROR_BODY_BYTES = 64 * 1024;
 /** How much of a refusing provider's error body the warn log keeps. */
 const REFUSAL_EXCERPT_CHARS = 512;
 const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
+// The authorizer's reason_code for a call of a turn a person stopped.
+const TURN_STOPPED = "turn_stopped";
 /**
  * The Messages API's own request limit (32 MB), with the upstream left to
  * judge the last few bytes. Held whole, so it is also this route's share of
@@ -1444,6 +1446,8 @@ export type Authorized =
       kind: "refused";
       status: number;
       budgetExceeded?: true;
+      // A person stopped the turn the call is for: an answer, not a fault.
+      turnStopped?: true;
       receiptId?: string;
     }
   /**
@@ -1522,6 +1526,16 @@ function isUndecided(body: unknown): boolean {
   if (typeof body !== "object" || body === null) return false;
   const { code, retryable } = body as { code?: unknown; retryable?: unknown };
   return code === "BACKEND_UNAVAILABLE" && retryable === true;
+}
+
+function isTurnStoppedRefusal(body: unknown): boolean {
+  if (typeof body !== "object" || body === null) return false;
+  const { details } = body as { details?: unknown };
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    (details as { reason_code?: unknown }).reason_code === TURN_STOPPED
+  );
 }
 
 function isBudgetRefusal(body: unknown): boolean {
@@ -1685,6 +1699,19 @@ export function startCredentialProxy(
     );
   }
 
+  // Said as the called API would say it, so the engine shows why; the
+  // worker reads nothing from it.
+  function turnStoppedReply(purpose: EgressPurpose, path?: string): Response {
+    const message = `${TURN_STOPPED}: the turn this call is for was stopped`;
+    if (purpose !== "provider") return reply(403, message, purpose);
+    return Response.json(
+      path === RESPONSES_PATH
+        ? { error: { type: "permission_error", code: TURN_STOPPED, message } }
+        : { type: "error", error: { type: "permission_error", message } },
+      { status: 403 },
+    );
+  }
+
   async function authorize(
     token: string,
     purpose: EgressPurpose,
@@ -1755,6 +1782,9 @@ export function startCredentialProxy(
       }
       if (isBudgetRefusal(refusal)) {
         return { kind: "refused", status, budgetExceeded: true };
+      }
+      if (status === 403 && isTurnStoppedRefusal(refusal)) {
+        return { kind: "refused", status, turnStopped: true };
       }
       const receiptId = receiptOf(refusal);
       return receiptId === null
@@ -2989,7 +3019,7 @@ export function startCredentialProxy(
           const refused = again.kind === "refused" && again.status !== 503;
           const stale = performance.now() - grantedAt >= regrantGraceMs;
           if (refused || stale) {
-            logger.warn("Credential exchange cut: its grant ended", {
+            const fields = {
               purpose: route.purpose,
               session_id: grant.sessionId,
               attempt_id: grant.attemptId,
@@ -3003,7 +3033,16 @@ export function startCredentialProxy(
                     : 200,
               stale,
               client,
-            });
+            };
+            // A person's stop is recorded, not raised as a fault.
+            if (again.kind === "refused" && again.turnStopped === true) {
+              logger.info(
+                "Credential exchange cut: its turn was stopped",
+                fields,
+              );
+            } else {
+              logger.warn("Credential exchange cut: its grant ended", fields);
+            }
             revocation.abort(new Error("egress grant ended"));
             return;
           }
@@ -3086,6 +3125,9 @@ export function startCredentialProxy(
           release();
           if (authorized.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply(route.path);
+          }
+          if (authorized.turnStopped) {
+            return turnStoppedReply(route.purpose, route.path);
           }
           return reply(
             authorized.status,
