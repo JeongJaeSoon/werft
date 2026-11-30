@@ -61,7 +61,7 @@ migrationが関数 `installation_database_network_files()` を作ります。`DA
 
 関数の所有者はmigrationを実行したroleです。このroleがsuperuserであるか、`pg_read_server_files` と `pg_catalog.pg_read_file` の実行権限を両方持っている場合にだけ、関数はファイルを読めます（PostgreSQL 16で確認しました）。Composeの既定構成はsuperuserでmigrateするので、することはありません。サーバーのファイルを読めないrole（superuserではなく、二つのどちらかを持たないrole）でmigrateした場合は関数が拒否されるので、次のどちらかで解消してください。migrationはこれを自分では直しません。
 
-一つ目: superuserがmigrate roleに二つの権限を与えます。この権限は、そのroleにDBサーバーのファイルを読ませる広い権限です。migrate roleが `NOINHERIT` なら、PostgreSQL 16以降では一行目の末尾に `WITH INHERIT TRUE` を付けてください。継承しないmembershipでは関数は読めません。
+一つ目: superuserがmigrate roleに二つの権限を与えます。この権限は、そのroleにDBサーバーのファイルを読ませる広い権限です。PostgreSQL 16以降で、migrate roleが `NOINHERIT` であるか、すでに `INHERIT FALSE` でmembershipを受けているなら、一行目の末尾に `WITH INHERIT TRUE` を付けてください。オプションなしで与え直すと、既存の `INHERIT FALSE` はそのまま残ります。継承しないmembershipでは関数は読めません。
 
 ```sql
 GRANT pg_read_server_files TO werft_migrate;

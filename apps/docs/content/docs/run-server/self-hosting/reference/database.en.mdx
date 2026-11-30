@@ -61,7 +61,7 @@ The function takes no argument and reads two files of the database server, `/pro
 
 The function's owner is the role that ran the migration. It reads the files only when that role is a superuser, or holds both `pg_read_server_files` and the right to execute `pg_catalog.pg_read_file` (checked on PostgreSQL 16). Compose migrates as a superuser by default, so there is nothing to do. If you migrated with a role that may not read server files (not a superuser, and missing either of the two), the function is refused; fix it in one of two ways. The migration does not fix this by itself.
 
-One way: have a superuser grant the migrate role both rights. This is a broad right: it lets that role read the database server's files. If the migrate role is `NOINHERIT`, add `WITH INHERIT TRUE` to the end of the first line on PostgreSQL 16 or later: the function cannot read through a membership that is not inherited.
+One way: have a superuser grant the migrate role both rights. This is a broad right: it lets that role read the database server's files. On PostgreSQL 16 or later, if the migrate role is `NOINHERIT` or already holds the membership with `INHERIT FALSE`, add `WITH INHERIT TRUE` to the end of the first line. Granted again without the option, an existing `INHERIT FALSE` stays. The function cannot read through a membership that is not inherited.
 
 ```sql
 GRANT pg_read_server_files TO werft_migrate;
