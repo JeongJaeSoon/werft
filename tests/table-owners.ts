@@ -686,6 +686,11 @@ function handleAt(
     : undefined;
 }
 
+/** A handle's table when it names one; a mixed object's tables are counted
+ * where it is written. */
+const oneTable = (table: string | undefined) =>
+  table === unknownTable ? undefined : table;
+
 /** The object literals being read, so one whose values name it stops. */
 const handling = new Set<ts.Node>();
 
@@ -1317,7 +1322,11 @@ function fileTableTouches(
       const table = taken
         ? taken.table()
         : (scope.bound.get(node.text)?.() ??
-          handleAt(scope, pickedAt(scope, node)));
+          handleAt(scope, pickedAt(scope, node)) ??
+          // A handle spread into an object (a select list, say) is read whole.
+          (ts.isSpreadAssignment(node.parent)
+            ? oneTable(handleAt(scope, node))
+            : undefined));
       const parent = node.parent;
       const named =
         ts.isImportSpecifier(parent) ||

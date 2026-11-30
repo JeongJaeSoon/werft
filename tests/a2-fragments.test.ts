@@ -432,6 +432,8 @@ describe("A2 fragments", () => {
           "const wrapQualified = (o: shared.LooseBase) => sql`EXISTS (${o.query})`;",
           "export const qualified = condition(sql`${wrapQualified({ query: sql`SELECT 1` })}`);",
           'import type * as shared from "./query-options.ts";',
+          "const wrapReturned = (q: ReturnType<typeof sql>) => sql`EXISTS (${q})`;",
+          "export const returned = condition(sql`${wrapReturned(sql`SELECT 1`)}`);",
         ),
         "packages/db/src/surface/query-options.ts": [
           'import type { SQL } from "drizzle-orm";',
@@ -457,6 +459,7 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:50: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
       "packages/db/src/surface/helper.ts:53: o is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:55: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
+      "packages/db/src/surface/helper.ts:58: q is a parameter that can be SQL: take a kind the sessions domain makes",
     ]);
   });
 

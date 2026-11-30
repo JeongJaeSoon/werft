@@ -355,6 +355,12 @@ function sqlType(
   if (type === undefined || seen.has(type)) return false;
   seen.add(type);
   if (isBrand(type)) return false;
+  // typeof a drizzle export: ReturnType<typeof sql>, say.
+  if (ts.isTypeQueryNode(type)) {
+    let root: ts.EntityName = type.exprName;
+    while (ts.isQualifiedName(root)) root = root.left;
+    if (scope.imports.get(root.text)?.startsWith("drizzle-orm")) return true;
+  }
   // A name it uses, an interface it extends included.
   const ref = typeRef(type);
   if (ref) {
