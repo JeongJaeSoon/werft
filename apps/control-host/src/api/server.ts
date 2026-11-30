@@ -1929,6 +1929,7 @@ const workers = createWorkerGateway({
     operatorListed: (url) =>
       workspaceMcpListed(workspaceMcpHosts, url) === "private",
   },
+  publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
   onMcpReceiptError: (error) =>
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",

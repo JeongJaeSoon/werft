@@ -213,6 +213,7 @@ import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
+  PUBLIC_UPSTREAM_UNDECIDED,
   type PrivateUpstreamGate,
   type PublicUpstreamGate,
   registeredUpstream,
@@ -825,6 +826,11 @@ export function createWorkerGateway(deps: {
   // Absent, a connection registered as private is granted without the mark,
   // and the proxy's own lists decide as they did before it.
   privateUpstream?: PrivateUpstreamGate;
+  // A model or judge connection that is not private, judged again on every
+  // grant: a name registered as public may since answer with one of the
+  // installation's own addresses, which the proxy's public rules would let
+  // through. Absent, such a grant goes as it is.
+  publicUpstream?: PublicUpstreamGate;
   // Resolves once `catalog` holds the installation settings at least at the
   // generation stored when it was called; rejects with the store's own error
   // when it cannot. The provider and judgment routes wait on it before they
@@ -1607,6 +1613,7 @@ export function createWorkerGateway(deps: {
     network: ConnectionNetwork | undefined,
     proxyReadsMark: boolean | undefined,
   ): Promise<EgressUpstream> {
+    await judgedPublic(upstream.url, network);
     const out = await registeredUpstream(
       upstream,
       network,
@@ -1622,6 +1629,40 @@ export function createWorkerGateway(deps: {
       !outdated,
       undefined,
       out,
+    );
+  }
+  // A row from before the network column, or from the settings file, is
+  // public unless the operator's private list alone names its host: that
+  // one keeps to the private rules it always had.
+  async function judgedPublic(
+    url: string,
+    network: ConnectionNetwork | undefined,
+  ): Promise<void> {
+    const gate = deps.publicUpstream;
+    if (gate === undefined || network === "private") return;
+    if (network === undefined) {
+      if (deps.privateUpstream === undefined) return;
+      if (deps.privateUpstream.operatorListed(url)) return;
+    }
+    const judged = await gate.judge(url);
+    if (judged === "public") return;
+    if (judged === "address_not_allowed") {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The connection's endpoint resolves to an address it may not reach, such as one of the installation's own",
+        false,
+        undefined,
+        judged,
+      );
+    }
+    throw new WorkerGatewayError(
+      503,
+      "BACKEND_UNAVAILABLE",
+      PUBLIC_UPSTREAM_UNDECIDED[judged],
+      true,
+      undefined,
+      judged,
     );
   }
   function forgeUnavailable(): never {
