@@ -173,6 +173,10 @@ const answeredUpTo = (
     : (answer ?? reached);
 };
 
+/** The later of two generations, either of which a host may not show. */
+const later = (a: number | undefined, b: number | undefined) =>
+  typeof a === "number" && typeof b === "number" ? Math.max(a, b) : (a ?? b);
+
 /** A call refused as removed saw the removal, one past what it was sent at. */
 const removedUpTo = (sent: number | undefined) =>
   typeof sent === "number" ? sent + 1 : undefined;
@@ -283,11 +287,7 @@ function Repository({
   // does not bring back what a later one put away.
   const highest = useRef<number | undefined>(undefined);
   const readUpTo = (generation: number | undefined) => {
-    if (
-      typeof generation === "number" &&
-      !(typeof highest.current === "number" && highest.current >= generation)
-    )
-      highest.current = generation;
+    highest.current = later(highest.current, generation);
     return highest.current;
   };
   // An answer for a generation the page has read past says nothing, nor
@@ -437,7 +437,10 @@ function Repository({
             return settled;
           return read.data.repository.state === "removed"
             ? { ...settled, shown: true }
-            : removalOver(settled, read.data.repository.generation);
+            : removalOver(
+                settled,
+                later(highest.current, read.data.repository.generation),
+              );
         });
       },
     }),
@@ -620,7 +623,9 @@ function Repository({
             repository={repository}
             usage={usage}
             enabled={skills.filter((skill) => skill.enabled).length}
-            onOutcome={(outcome, upTo) =>
+            onOutcome={(outcome, upTo) => {
+              // Read back registered again since, this removal is over.
+              if (outcome !== null && outgrown(highest.current, upTo)) return;
               setSaid((now) => {
                 // A refusal for a registration the page has read past is
                 // not said beside this one.
@@ -646,8 +651,8 @@ function Repository({
                   ...(also ? { also } : {}),
                   ...(removal ? {} : { failedRemoval: true }),
                 };
-              })
-            }
+              });
+            }}
           />
         )}
       </Page>

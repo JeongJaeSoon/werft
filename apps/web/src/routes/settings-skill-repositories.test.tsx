@@ -6201,6 +6201,127 @@ describe("제거와 되살리기를 지난 쓰기", () => {
     await waitFor(() => expect(said(REFUSED)).toBe(false));
   });
 
+  test("이 화면의 제거 답이 되살아난 저장소를 읽은 뒤 오면, 되살아난 저장소에서 보낸 확인이 말한 것을 지우지 않는다", async () => {
+    let state: SkillRepositoryView["state"] = "active";
+    let generation = GENERATION;
+    const held: { answer?: () => void } = {};
+    const current = () =>
+      detail(
+        ANTHROPIC,
+        state === "removed"
+          ? { state, removed_by: USER_ID, removed_at: AT, generation }
+          : { generation },
+      );
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, current()),
+      [`DELETE ${ONE}`]: () => {
+        state = "removed";
+        generation = skillRepositoryGenerationSchema.parse(4);
+        const repository = current().repository;
+        return new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(json(200, { repository, receipt_id: RECEIPT_ID }));
+        });
+      },
+      [`POST ${ONE}/check`]: () =>
+        json(200, {
+          ...detail(ANTHROPIC, { generation: BACK }),
+          outcome: "queued",
+        }),
+    });
+    const user = await setupUser();
+    const zone = (
+      await screen.findByRole("heading", { name: "위험 구역" })
+    ).closest("section") as HTMLElement;
+    await user.click(within(zone).getByRole("button", { name: "저장소 제거" }));
+    const dialog = await screen.findByRole("dialog", { name: "저장소 제거" });
+    await user.click(within(dialog).getByRole("button", { name: "제거" }));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    // Registered again elsewhere; this page reads it back.
+    state = "active";
+    generation = BACK;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await user.click(await screen.findByRole("button", { name: "지금 확인" }));
+    expect(await screen.findByText(QUEUED)).toBeDefined();
+    held.answer?.();
+    await landed();
+    await landed();
+    expect(said(QUEUED)).toBe(true);
+  });
+
+  test("세대를 보이지 않는 응답으로 되살아남을 읽은 제거 거절도, 이미 읽은 세대까지만 말한다", async () => {
+    const REFUSED =
+      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+    let generation: typeof GENERATION | undefined = GENERATION;
+    let reads = 0;
+    let holdLibrary = false;
+    const library: (() => void)[] = [];
+    const { services } = renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          reads++;
+          const read = detail([skill(1, "pdf")], {
+            generation: generation ?? GENERATION,
+          });
+          if (generation === undefined)
+            delete (read.repository as { generation?: unknown }).generation;
+          return json(200, read);
+        },
+        // The refused call's reads are still out meanwhile.
+        "GET /v1/workspace/skills": () =>
+          holdLibrary
+            ? new Promise<Response>((resolve) => {
+                library.push(() => resolve(json(200, { items: [] })));
+              })
+            : json(200, { items: [] }),
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+          holdLibrary = true;
+          return apiError(400, "BAD_REQUEST", "removed", false, {
+            reason_code: "repository_removed",
+          });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(library.length).toBeGreaterThan(0));
+    // Removed and registered again elsewhere: read back at 5.
+    generation = BACK;
+    let before = reads;
+    // The page alone: the refused call's own reads stay out.
+    void services.queryClient.invalidateQueries({
+      queryKey: [],
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await landed();
+    // Then a host from before generations answers.
+    generation = undefined;
+    before = reads;
+    // The page alone: the refused call's own reads stay out.
+    void services.queryClient.invalidateQueries({
+      queryKey: [],
+      predicate: (query) =>
+        JSON.stringify(query.queryKey).includes(REPOSITORY_ID),
+    });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await landed();
+    holdLibrary = false;
+    for (const answer of library.splice(0)) answer();
+    expect(await screen.findByText(REFUSED)).toBeDefined();
+    // Pointed at another ref elsewhere.
+    generation = skillRepositoryGenerationSchema.parse(6);
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(said(REFUSED)).toBe(false));
+  });
+
   test("되살아난 저장소를 읽은 뒤 세대를 보이지 않는 응답을 읽어도, 지운 결과는 돌아오지 않는다", async () => {
     let generation: typeof GENERATION | undefined = GENERATION;
     let reads = 0;
