@@ -53,7 +53,8 @@ function parseLastHandedTurn(value: unknown): LastHandedTurn {
   if (typeof status !== "string") return null;
   return {
     status,
-    terminalReason: typeof terminal_reason === "string" ? terminal_reason : null,
+    terminalReason:
+      typeof terminal_reason === "string" ? terminal_reason : null,
     stopAccepted: stop_accepted === true,
   };
 }

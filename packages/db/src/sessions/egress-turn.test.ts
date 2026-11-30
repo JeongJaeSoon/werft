@@ -17,8 +17,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import { attempts, sessions, turns } from "../schema.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
-import { workerOf } from "../testing/gateway.ts";
+import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -46,7 +45,10 @@ describe("egressTurnStopped, every case", () => {
     for (const status of TURN_STATUS_VALUES) {
       for (const terminalReason of reasons) {
         for (const stopAccepted of [false, true]) {
-          cells.push({ purpose, turn: { status, terminalReason, stopAccepted } });
+          cells.push({
+            purpose,
+            turn: { status, terminalReason, stopAccepted },
+          });
         }
       }
     }
@@ -197,7 +199,12 @@ describe("the egress check on a stopped turn (PGlite)", () => {
       turn_id: firstTurn,
       finalize_key: `${worker.scope.attempt_id}:${firstTurn}`,
       final_source_sequence: 0,
-      terminal: { status: "interrupted", reason: null, result: null, usage: null },
+      terminal: {
+        status: "interrupted",
+        reason: null,
+        result: null,
+        usage: null,
+      },
       checkpoint: {
         revision: 0,
         manifest_ref: `manifests/${worker.sessionId}/0`,
@@ -214,7 +221,9 @@ describe("the egress check on a stopped turn (PGlite)", () => {
     expect(await check("object_store")).toBe("ok");
 
     // E2: the same attempt's next turn goes out again.
-    const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
       principal: OWNER,
       sessionId: worker.sessionId,
       idempotencyKey: crypto.randomUUID(),

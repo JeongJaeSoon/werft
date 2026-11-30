@@ -197,17 +197,17 @@ import { deliveredTurnInput, recordCutOff } from "./cut-off-input.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { deleteAttemptEgressDenials } from "./egress-denials.ts";
 import {
+  egressTurnStopped,
+  type LastHandedTurn,
+  lastHandedTurn,
+} from "./egress-turn.ts";
+import {
   type AttemptRow,
   acquireFence,
   fenceRejection,
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
-import {
-  egressTurnStopped,
-  type LastHandedTurn,
-  lastHandedTurn,
-} from "./egress-turn.ts";
 import {
   abandonUndeliveredParked,
   closeParkedGroup,

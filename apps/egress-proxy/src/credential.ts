@@ -3036,7 +3036,10 @@ export function startCredentialProxy(
             };
             // A person's stop is recorded, not raised as a fault.
             if (again.kind === "refused" && again.turnStopped === true) {
-              logger.info("Credential exchange cut: its turn was stopped", fields);
+              logger.info(
+                "Credential exchange cut: its turn was stopped",
+                fields,
+              );
             } else {
               logger.warn("Credential exchange cut: its grant ended", fields);
             }

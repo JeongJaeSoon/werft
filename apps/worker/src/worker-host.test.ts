@@ -2068,7 +2068,8 @@ describe("WorkerHost cost and provider failures", () => {
   });
 
   describe("a provider refusal while a stop is on its way", () => {
-    const refused = "API Error: 403 turn_stopped: the turn this call is for was stopped";
+    const refused =
+      "API Error: 403 turn_stopped: the turn this call is for was stopped";
     const refusalSteps = (delayMs: number): ScriptedStep[] => [
       { type: "await-input" },
       { type: "delay", delayMs },
@@ -2124,7 +2125,11 @@ describe("WorkerHost cost and provider failures", () => {
       gateway.interrupt("1");
       const summary = await running;
       expect(summary.turns).toEqual([
-        { turnId: "1", status: "interrupted", reason: EGRESS_TURN_STOPPED_REASON },
+        {
+          turnId: "1",
+          status: "interrupted",
+          reason: EGRESS_TURN_STOPPED_REASON,
+        },
       ]);
       expect(controlPolls(gateway)).toBe(before + 1);
       // The engine had already ended the turn: nothing was sent to stop it.
@@ -2152,7 +2157,11 @@ describe("WorkerHost cost and provider failures", () => {
         "the interrupt",
       );
       expect((await running).turns).toEqual([
-        { turnId: "1", status: "interrupted", reason: EGRESS_TURN_STOPPED_REASON },
+        {
+          turnId: "1",
+          status: "interrupted",
+          reason: EGRESS_TURN_STOPPED_REASON,
+        },
       ]);
     });
 
