@@ -2157,7 +2157,14 @@ export class WorkerHost {
     const expire = () => {
       // An interrupt already has its own, shorter grace; the deadline taking
       // over would turn its `interrupted` into a timeout failure.
-      if (turn.closed || turn.interrupting || this.ownerLost) return;
+      // Nor one the engine already ended, whose control is being asked.
+      if (
+        turn.closed ||
+        turn.interrupting ||
+        turn.askingForStop === true ||
+        this.ownerLost
+      )
+        return;
       turn.timedOut = true;
       const reason = `Turn ${turn.turnId} ran past its ${budget / 1000}s budget`;
       this.logger.warn("worker.turn.timeout", {
@@ -2210,6 +2217,7 @@ export class WorkerHost {
         this.turn !== turn ||
         turn.closed ||
         turn.interrupting ||
+        turn.askingForStop === true ||
         turn.timedOut ||
         turn.limit !== undefined ||
         this.ownerLost
@@ -2899,6 +2907,7 @@ export class WorkerHost {
     if (
       turn.closed ||
       turn.interrupting ||
+      turn.askingForStop === true ||
       turn.timedOut ||
       !turn.sent ||
       pending === undefined ||
@@ -2946,7 +2955,10 @@ export class WorkerHost {
       return { lasting: true, reason: "The run takes no checkpoints" };
     }
     const reason = await this.checkpoints.parkBlocked?.(readiness.resume);
-    return reason === undefined ? undefined : { lasting: true, reason };
+    // The turn may have ended while this looked.
+    return reason === undefined
+      ? this.parkBlockedNow(run, turn)
+      : { lasting: true, reason };
   }
 
   /**
@@ -3294,6 +3306,8 @@ export class WorkerHost {
       !turn.closed &&
       !turn.timedOut &&
       turn.limit === undefined &&
+      // A park ends on its own terms: it is no person's stop of the turn.
+      turn.parking === undefined &&
       ended.isError &&
       !ended.abortedByStop &&
       ended.failure?.httpStatus === 403
@@ -3349,8 +3363,15 @@ export class WorkerHost {
     }
     if (this.turn !== turn || turn.closed) return;
     const own = this.limitTerminal(turn, terminalOf(ended, false));
+    // Only a person's interrupt of this turn: a park or a limit taken while
+    // the ask was out keeps the terminal the engine gave.
+    const stopped =
+      turn.interrupting &&
+      turn.parking === undefined &&
+      !turn.timedOut &&
+      turn.limit === undefined;
     this.settleTurn({
-      ...(turn.interrupting
+      ...(stopped
         ? { ...own, status: "interrupted", reason: EGRESS_TURN_STOPPED_REASON }
         : own),
       ...cost,

@@ -238,6 +238,34 @@ describe("WorkerHost park", () => {
     expect(runtime.inputs.map((input) => input.message)).toEqual(["run ls"]);
   });
 
+  test("a park whose engine ends on a provider refusal keeps the park's terms: no person stopped the turn", async () => {
+    const { gateway, host } = harness([
+      { type: "await-input" },
+      { type: "permissions", requests: [BASH_LS] },
+      {
+        type: "emit",
+        message: {
+          ...resultMessage(SESSION_ID, 1),
+          is_error: true,
+          terminal_reason: "api_error",
+          api_error_status: 403,
+          result: "API Error: 403",
+        },
+      },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("run ls");
+    const loop = host.runLoop();
+    await waitFor(() => registered(gateway), "the request to register");
+
+    gateway.control = PARK;
+    const summary = await loop;
+
+    expect(summary.turns).toHaveLength(1);
+    expect(summary.turns[0]?.reason).not.toBe("turn_stopped");
+    expect(gateway.calls.filter((call) => call === "pendingControl").length).toBeGreaterThan(0);
+  });
+
   test("a park that comes with an answer is declined before the turn is touched, and the turn goes on", async () => {
     const { gateway, host, runtime } = harness(askingTurn());
     gateway.enqueue("run ls");

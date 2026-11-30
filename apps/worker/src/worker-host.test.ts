@@ -2178,6 +2178,33 @@ describe("WorkerHost cost and provider failures", () => {
       expect(performance.now() - started).toBeLessThan(2_000);
     });
 
+    test("a turn deadline that falls while the ask is out leaves the turn the engine already ended", async () => {
+      let interrupts = 0;
+      const { gateway, host, runtime } = harness(refusalSteps(20), {
+        timeouts: {
+          interruptGraceMs: 400,
+          answerPollIntervalMs: 60_000,
+          maxTurnMs: 150,
+        },
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => {
+              interrupts += 1;
+            },
+          }),
+      });
+      gateway.enqueue("one message");
+      const running = host.runLoop();
+      await waitFor(() => runtime.inputs.length === 1, "the input");
+      await waitFor(() => controlPolls(gateway) >= 1, "the turn's first poll");
+      gateway.pendingControl = () => new Promise(() => {});
+      const summary = await running;
+      expect(summary.turns).toEqual([
+        { turnId: "1", status: "failed", reason: "api_error" },
+      ]);
+      expect(interrupts).toBe(0);
+    });
+
     test("waits for a control ask that does not answer no longer than the interrupt grace", async () => {
       const { gateway, host, runtime } = harness(refusalSteps(20), {
         timeouts: { interruptGraceMs: 80, answerPollIntervalMs: 60_000 },
