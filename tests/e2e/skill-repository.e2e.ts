@@ -23,9 +23,10 @@ const cookie = await e2eOwnerCookie(stack.apiUrl);
 const TIMEOUT = 600_000;
 const SKILL = "release-notes";
 const MARKER = "fixture-skill-v1";
-// Prints the skill's text wherever the worker unpacked it, or a line that
-// says nothing is there.
-const READ_SKILL = `grep -rh ${MARKER} "$HOME/.ext" 2>/dev/null || echo no-skill-here`;
+// The skill's file inside the bundle a session pinned, where the worker
+// unpacks it (apps/worker/src/extension-bundles.ts).
+const skillFile = (digest: string) =>
+  `"$HOME/.ext/${digest}/skills/${SKILL}/SKILL.md"`;
 
 type Detail = {
   repository: { id: string; repository: string; access: string };
@@ -134,11 +135,18 @@ let repositoryPath: string | undefined;
 afterAll(async () => {
   // The stack's agent is every later suite's: it leaves without the skill,
   // and the workspace without the repository, which a rerun adds again.
-  if (agentId !== undefined) {
-    await web(200, "DELETE", `/v1/agents/${agentId}/skills/${SKILL}`);
-  }
-  if (repositoryPath !== undefined) {
-    await web(200, "DELETE", repositoryPath);
+  // Each runs whether or not the other failed.
+  const cleaned = await Promise.allSettled([
+    agentId === undefined
+      ? null
+      : web(200, "DELETE", `/v1/agents/${agentId}/skills/${SKILL}`),
+    repositoryPath === undefined ? null : web(200, "DELETE", repositoryPath),
+  ]);
+  const failed = cleaned.filter((one) => one.status === "rejected");
+  if (failed.length > 0) {
+    throw new Error(
+      `cleanup failed: ${failed.map((one) => String(one.reason)).join("; ")}`,
+    );
   }
 });
 
@@ -155,15 +163,16 @@ describe("a skill repository over public HTTP", () => {
         "/v1/workspace/skill-repositories",
         { url: "https://github.com/anthropics/skills" },
       );
+      const repository = `/v1/workspace/skill-repositories/${added.repository.id}`;
+      repositoryPath = repository;
       expect(added.repository).toMatchObject({
         repository: "anthropics/skills",
         access: "public",
       });
-      repositoryPath = `/v1/workspace/skill-repositories/${added.repository.id}`;
       const listed = added.skills.find((skill) => skill.name === SKILL);
       expect(listed).toMatchObject({ enabled: false });
       if (listed === undefined) throw new Error(`${SKILL} is not listed`);
-      const switchPath = `${repositoryPath}/skills/${listed.id}/switch`;
+      const switchPath = `${repository}/skills/${listed.id}/switch`;
 
       // 2. switch on: the gate passes a version, which becomes current.
       await web(200, "PUT", switchPath, { enabled: true });
@@ -171,12 +180,12 @@ describe("a skill repository over public HTTP", () => {
         `${SKILL} to have a current version`,
         120_000,
         async () =>
-          (await web<Detail>(200, "GET", repositoryPath)).skills.find(
+          (await web<Detail>(200, "GET", repository)).skills.find(
             (skill) => skill.id === listed.id,
           )?.current_version_id ?? null,
       );
 
-      // 3. require it of the stack's agent, following its current version.
+      // 3. require that version of the stack's agent, as the console does.
       const { items } = await web<{
         items: { id: string; active_release_id: string | null }[];
       }>(200, "GET", "/v1/agents?limit=100");
@@ -187,17 +196,17 @@ describe("a skill repository over public HTTP", () => {
       const attached = await web<{
         attachment: { version_id: string | null; follows: boolean } | null;
       }>(200, "PUT", `/v1/agents/${agentId}/skills/${SKILL}`, {
-        follow: true,
+        version_id: versionId,
         mode: "required",
       });
       expect(attached.attachment).toMatchObject({
         version_id: versionId,
-        follows: true,
+        follows: false,
       });
 
-      // 4. a new session pins it and reads it.
+      // 4. a new session pins it, and its worker has that bundle's file.
       const first = await api.createSession(
-        scripted("s1", [bash(READ_SKILL)], "read the skill"),
+        scripted("s1", [bash('ls "$HOME/.ext"')], "listed the bundles"),
       );
       expect(first.status).toBe(201);
       const pinnedId = first.body.session_id;
@@ -205,14 +214,28 @@ describe("a skill repository over public HTTP", () => {
       expect(pinned).toEqual([
         expect.objectContaining({ name: SKILL, scope: "agent" }),
       ]);
-      expect(await printed(pinnedId, first.body.turn_id)).toContain(MARKER);
+      const digest = pinned?.[0]?.digest ?? "";
+      expect(await printed(pinnedId, first.body.turn_id)).toContain(digest);
+      const read = await api.send(
+        pinnedId,
+        scripted("s2", [bash(`cat ${skillFile(digest)}`)], "read the skill"),
+      );
+      expect(await printed(pinnedId, read.turn_id)).toContain(MARKER);
 
       // 5. switch off.
       await web(200, "PUT", switchPath, { enabled: false });
 
       // 6. a new session starts without it, though the agent requires it.
       const second = await api.createSession(
-        scripted("s2", [bash(READ_SKILL)], "looked for the skill"),
+        scripted(
+          "s3",
+          [
+            bash(
+              `test -e ${skillFile(digest)} && echo pinned-present || echo pinned-absent`,
+            ),
+          ],
+          "looked for the skill",
+        ),
       );
       expect(second.status).toBe(201);
       expect(await extensionsOf(second.body.session_id)).toEqual([]);
@@ -220,8 +243,8 @@ describe("a skill repository over public HTTP", () => {
         second.body.session_id,
         second.body.turn_id,
       );
-      expect(without).toContain("no-skill-here");
-      expect(without).not.toContain(MARKER);
+      expect(without).toContain("pinned-absent");
+      expect(without).not.toContain("pinned-present");
 
       // 7. the first session, paused and resumed on a new worker, still has
       // the version it pinned.
@@ -247,7 +270,7 @@ describe("a skill repository over public HTTP", () => {
       );
       const again = await api.send(
         pinnedId,
-        scripted("s3", [bash(READ_SKILL)], "read it again"),
+        scripted("s4", [bash(`cat ${skillFile(digest)}`)], "read it again"),
       );
       expect(await printed(pinnedId, again.turn_id)).toContain(MARKER);
       expect(await extensionsOf(pinnedId)).toEqual(pinned);
