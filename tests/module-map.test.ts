@@ -1507,6 +1507,14 @@ describe("module map", () => {
         'import { ofSession } from "../sessions/index.ts";',
         "await db.select(ofSession).from(other);",
       ].join("\n"),
+      "packages/db/src/limits/select-nested.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "await db.select({ session: ofSession }).from(other);",
+      ].join("\n"),
+      "packages/db/src/limits/select-on.ts": [
+        'import { ofSession } from "../sessions/index.ts";',
+        "await db.selectDistinctOn([other.id], ofSession).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/select-space.ts": [
         'import * as kiel from "../sessions/index.ts";',
         "await db.selectDistinct(kiel.ofSession).from(other);",
@@ -1632,6 +1640,8 @@ describe("module map", () => {
         "packages/db/src/limits/renamed-list-use.ts -> sessions",
         "packages/db/src/limits/renamed-use.ts -> sessions",
         "packages/db/src/limits/select-handle.ts -> sessions",
+        "packages/db/src/limits/select-nested.ts -> sessions",
+        "packages/db/src/limits/select-on.ts -> sessions",
         "packages/db/src/limits/select-space.ts -> sessions",
         "packages/db/src/limits/shadow-top.ts -> sessions",
         "packages/db/src/limits/short-write.ts -> sessions",

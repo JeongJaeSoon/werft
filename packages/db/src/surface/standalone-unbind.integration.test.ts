@@ -150,6 +150,15 @@ const linksOf = async (sessionId: string) =>
       WHERE session_id = ${sessionId}::uuid`),
   )[0]?.n;
 
+// Links open and not revoked: the ones a task's thread is read by.
+const liveLinksOf = async (sessionId: string) =>
+  rowsOf<{ n: number }>(
+    await db.execute(sql`
+      SELECT count(*)::int AS n FROM session_links
+      WHERE session_id = ${sessionId}::uuid AND closed_at IS NULL
+        AND revoked_at IS NULL`),
+  )[0]?.n;
+
 const sessionOf = async (sessionId: string) =>
   (
     await db
@@ -238,7 +247,7 @@ integration(
 integration(
   "an unhanded end keeps a bind the session ran a turn by",
   async () => {
-    // Waiting or run: any turn of it keeps the bind.
+    // Waiting or run: a turn made since the bind keeps it.
     for (const status of ["queued", "completed"] as const) {
       const { route, routes } = await bound();
       await db.insert(turns).values({
@@ -248,7 +257,7 @@ integration(
         status,
       });
       await routes.settle(route, "failed", null, null);
-      expect(await linksOf(route.sessionId)).toBe(1);
+      expect(await liveLinksOf(route.sessionId)).toBe(1);
       expect((await sessionOf(route.sessionId))?.parent).toBe(dm);
     }
   },

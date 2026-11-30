@@ -809,6 +809,17 @@ function tablesOf(
         named.add(table);
         return;
       }
+      // A handle as a value (a nested select list, say): all its tables.
+      const held =
+        ts.isIdentifier(child) ||
+        ts.isPropertyAccessExpression(child) ||
+        ts.isElementAccessExpression(child)
+          ? handleAt(scope, child)
+          : undefined;
+      if (held) {
+        for (const each of tablesSpread(held)) named.add(each);
+        return;
+      }
     }
     ts.forEachChild(child, walk);
   };

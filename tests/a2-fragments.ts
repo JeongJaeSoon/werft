@@ -930,6 +930,10 @@ function changedLiterals(source: ts.SourceFile): Set<ts.Node> {
           ts.isBindingElement(whole)
         )
           whole = whole.parent;
+        if (ts.isParameter(whole)) {
+          for (const argument of handedTo(whole)) mark(argument);
+          return;
+        }
         if (!ts.isVariableDeclaration(whole) || !whole.initializer) return;
         local = whole.initializer;
       }
