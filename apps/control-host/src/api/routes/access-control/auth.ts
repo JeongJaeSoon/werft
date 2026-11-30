@@ -409,7 +409,7 @@ export function registerPublicAuthRoutes(
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "This password reset link was withdrawn: whoever issued it can no longer reset this account. Ask a workspace owner for a new link.",
+        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an owner who may still issue one.",
         false,
         undefined,
         { reason_code: "reset_link_withdrawn" },

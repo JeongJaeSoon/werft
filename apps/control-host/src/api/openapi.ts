@@ -2169,7 +2169,7 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 413, 429, 503],
     errorNotes: {
       FORBIDDEN:
-        "`details.reason_code` is `reset_link_withdrawn`: the link was withdrawn as it was used. Ask a current owner for a new one. An owner can reset only someone who owns no other workspace: a user who owns exactly one gets a link from an owner of it; one who owns two or more gets none from an owner, only from the operator's `reset-password` recovery command, which needs their sign-in to land them as an owner.",
+        "`details.reason_code` is `reset_link_withdrawn`: the link was withdrawn as it was used. A new link comes only from an owner who may issue one, and no owner may issue one for someone who owns a workspace other than the link's. With no such owner, the operator's `reset-password` recovery command issues one for a user whose oldest live membership is an owner.",
       RATE_LIMITED: `${TOKEN_REQUESTS_LIMITED} Or too many passwords are being hashed at once (\`Retry-After: 1\`).`,
     },
     idempotent: false,

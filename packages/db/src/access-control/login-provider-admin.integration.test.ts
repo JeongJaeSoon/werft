@@ -845,6 +845,19 @@ integration("login provider admin store", () => {
           .where(eq(webSessions.id, sessionId)),
     ],
     [
+      "past the session's expiry",
+      () =>
+        db
+          .update(webSessions)
+          .set({ expiresAt: new Date(Date.now() - 1000) })
+          .where(eq(webSessions.id, sessionId)),
+      () =>
+        db
+          .update(webSessions)
+          .set({ expiresAt: new Date(Date.now() + 86_400_000) })
+          .where(eq(webSessions.id, sessionId)),
+    ],
+    [
       "disabled",
       () =>
         db
@@ -882,6 +895,36 @@ integration("login provider admin store", () => {
       ).toHaveLength(1);
     });
   }
+
+  test("a test written down with someone else's live session is refused", async () => {
+    const provider = await configured();
+    const otherUser = randomUUID();
+    const otherSession = randomUUID();
+    await db.insert(users).values({
+      id: otherUser,
+      email: "other-session@example.com",
+      displayName: "Other",
+    });
+    await db.insert(webSessions).values({
+      id: otherSession,
+      userId: otherUser,
+      tokenHash: createHash("sha256").update(otherSession).digest(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    const found = await admin.findForTest(provider.id);
+    if (!found?.clientSecret) throw new Error("nothing to test with");
+    expect(
+      await admin.recordTest({
+        sessionId: otherSession,
+        id: provider.id,
+        configRevision: found.provider.configRevision,
+        slot: found.slot,
+        clientSecret: found.clientSecret,
+        audit: audit(),
+      }),
+    ).toEqual({ outcome: "refused" });
+    expect((await current(provider.id)).testedAt).toBeNull();
+  });
 
   test("a waiting secret is never tested on a provider that is off", async () => {
     const provider = await configured();
