@@ -1,5 +1,6 @@
 import type {
   SkillRepositoryCheckResult,
+  SkillRepositoryGeneration,
   SkillRepositorySyncResult,
   SkillRepositoryTriggerKind,
   WorkspaceRole,
@@ -165,6 +166,13 @@ type Managed = {
   managerRoles: readonly WorkspaceRole[];
 };
 type Refused = { outcome: "actor_inactive" | "outranked" };
+/**
+ * The generation a write was sent with (`If-Match`); none: the caller sent
+ * none, and the write is not checked against one.
+ */
+type Sent = { ifMatch?: SkillRepositoryGeneration | undefined };
+/** Sent with another generation than the repository's now. */
+type Mismatch = { outcome: "mismatch"; current: number };
 
 export type RegisterSkillRepositoryResult =
   | {
@@ -189,6 +197,7 @@ export type SetSkillRepositoryRefResult =
   | { outcome: "changed" }
   /** No such repository, or it is removed. */
   | { outcome: "not_found" }
+  | Mismatch
   | Refused;
 
 export type SetSkillRepositorySwitchResult =
@@ -200,6 +209,7 @@ export type SetSkillRepositorySwitchResult =
   | { outcome: "unavailable" | "missing" }
   /** Turning on a name another skill of the workspace holds. */
   | { outcome: "name_conflict"; owner: "upload" | "github" }
+  | Mismatch
   | Refused;
 
 export type AcknowledgeSkillRepositoryNoticeResult =
@@ -211,6 +221,7 @@ export type AcknowledgeSkillRepositoryNoticeResult =
   | { outcome: "no_notice" }
   /** The notice now spans to another version than the one acknowledged. */
   | { outcome: "changed" }
+  | Mismatch
   | Refused;
 
 /**
@@ -249,22 +260,27 @@ export interface SkillRepositoryStore {
   /**
    * Points it at `ref` under a new generation, with
    * `update_skill_repository_ref`; `generation` is the one the ref was
-   * checked under.
+   * checked under. One sent with another generation (`mismatch`) writes
+   * nothing, even when it already follows `ref`.
    */
   setRef(
-    input: Managed & { id: string; ref: string; generation: number },
+    input: Managed & Sent & { id: string; ref: string; generation: number },
   ): Promise<SetSkillRepositoryRefResult>;
   /**
    * Takes an active repository for a listing until `leaseMs` from now under
-   * a new token, or keeps `trigger` for the listing that holds it.
+   * a new token, or keeps `trigger` for the listing that holds it. One
+   * asked for under another generation than `ifMatch` does neither.
    */
   begin(
     workspaceId: string,
     id: string,
     trigger: SkillRepositoryTrigger,
     leaseMs: number,
+    ifMatch?: SkillRepositoryGeneration,
   ): Promise<
-    { outcome: "started"; token: string } | { outcome: "queued" | "not_found" }
+    | { outcome: "started"; token: string }
+    | { outcome: "queued" | "not_found" }
+    | Mismatch
   >;
   /**
    * Lets the repository go, or, when a trigger was kept meanwhile, keeps it
@@ -298,7 +314,7 @@ export interface SkillRepositoryStore {
    * holds; off lets any check that read the switch on write nothing more.
    */
   setSwitch(
-    input: Managed & { id: string; skillId: string; enabled: boolean },
+    input: Managed & Sent & { id: string; skillId: string; enabled: boolean },
   ): Promise<SetSkillRepositorySwitchResult>;
   /**
    * Keeps a check of a switched-on skill that wrote no version. Nothing is
@@ -328,7 +344,7 @@ export interface SkillRepositoryStore {
    * `acknowledge_skill_repository_notice` naming the versions it covers.
    */
   acknowledge(
-    input: Managed & { id: string; skillId: string; versionId: string },
+    input: Managed & Sent & { id: string; skillId: string; versionId: string },
   ): Promise<AcknowledgeSkillRepositoryNoticeResult>;
   /** Who uses the repository's skills now; null for no such repository. */
   usage(workspaceId: string, id: string): Promise<SkillRepositoryUsage | null>;

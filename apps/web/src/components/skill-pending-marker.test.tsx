@@ -28,6 +28,7 @@ const repositories = (...counts: number[]) => ({
         repository_id: 4100 + at,
         repository: `acme/skills-${at}`,
         ref: "main",
+        generation: 1,
         access: "public",
         connection_id: "2f0c8a4e-7b1d-4e6a-9c3f-5d2b8e1a4c60",
         installation_id: 77,

@@ -8,6 +8,7 @@ import {
   removeSkillRepositoryResponseSchema,
   type SkillRepositoryDetail,
   skillRepositoryDetailSchema,
+  skillRepositoryGenerationSchema,
   skillRepositoryListSchema,
   skillRepositoryUsageSchema,
 } from "@werft-ai/contracts";
@@ -47,6 +48,7 @@ const DETAIL: SkillRepositoryDetail = {
     repository_id: 7,
     repository: "acme/skills",
     ref: "main",
+    generation: skillRepositoryGenerationSchema.parse(3),
     access: "public",
     connection_id: "019a0000-0000-7000-8000-0000000000b1",
     installation_id: 42,
@@ -107,6 +109,7 @@ const send = async (
   method: string,
   path: string,
   body?: unknown,
+  headers: Record<string, string> = {},
 ): Promise<Response> =>
   createApiApp({
     authMode: "none",
@@ -114,7 +117,7 @@ const send = async (
       registerSkillRepositoryRoutes(router, service as SkillRepositoryService),
   }).request(path, {
     method,
-    headers: owner,
+    headers: { ...owner, ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
@@ -584,5 +587,90 @@ describe("a listing past its request's deadline", () => {
     );
     expect(left).toBeGreaterThan(REQUEST_DEADLINE_MS);
     expect(left).toBeLessThanOrEqual(SKILL_CHECK_LEASE_MS);
+  });
+
+  test("hands the generation a check was asked under to the store", async () => {
+    const seen: unknown[] = [];
+    const noop = async () => null;
+    const { store } = listingBeyondRequest(
+      {
+        begin: async (...args) => {
+          seen.push(args[4]);
+          return { outcome: "queued" };
+        },
+        find: noop,
+        record: async () => false,
+        finish: noop,
+        skills: async () => [],
+        extend: async () => false,
+        recordSkillCheck: async () => false,
+      },
+      async () => [],
+    );
+    const generation = skillRepositoryGenerationSchema.parse(4);
+    for (const kind of ["manual", "ref", "enable"] as const) {
+      await store.begin(WORKSPACE, ID, { kind, userId: ADMIN }, 1, generation);
+    }
+    await store.begin(WORKSPACE, ID, { kind: "daily", userId: null }, 1);
+    expect(seen).toEqual([generation, generation, generation, undefined]);
+  });
+});
+
+describe("the generation a write was read at", () => {
+  const SKILL = DETAIL.skills[0]?.id ?? "";
+  const writes = [
+    ["checkNow", "POST", `${one}/check`, undefined],
+    ["setRef", "PUT", `${one}/ref`, { ref: "v2" }],
+    ["setSwitch", "PUT", `${one}/skills/${SKILL}/switch`, { enabled: true }],
+    [
+      "acknowledge",
+      "POST",
+      `${one}/skills/${SKILL}/acknowledge`,
+      { version_id: "019a0000-0000-7000-8000-00000000e0a1" },
+    ],
+  ] as const;
+
+  test("reaches the service as the If-Match header, or as nothing", async () => {
+    for (const [name, method, path, body] of writes) {
+      const seen: unknown[] = [];
+      const service = {
+        [name]: async (...args: unknown[]) => {
+          seen.push(args.at(-1));
+          if (name === "checkNow") return { outcome: "checked", ...DETAIL };
+          if (name === "acknowledge") return { ...DETAIL, receipt_id: ID };
+          return { ...DETAIL, receipt_id: ID, check: null };
+        },
+      } as Partial<SkillRepositoryService>;
+      expect(
+        (await send(service, method, path, body, { "If-Match": '"3"' })).status,
+      ).toBe(200);
+      expect((await send(service, method, path, body)).status).toBe(200);
+      expect(seen).toEqual(['"3"', undefined]);
+    }
+  });
+
+  test("another one than the repository's is 412 repository_changed", async () => {
+    for (const [name, method, path, body] of writes) {
+      const answered = await send(
+        {
+          [name]: async () => {
+            throw new SessionServiceError("VERSION_MISMATCH", "no", undefined, {
+              reason_code: "repository_changed",
+              current_generation: 5,
+            });
+          },
+        } as Partial<SkillRepositoryService>,
+        method,
+        path,
+        body,
+        { "If-Match": "3" },
+      );
+      const error = await errorOf(answered);
+      expect([answered.status, error.code, error.details]).toEqual([
+        412,
+        "VERSION_MISMATCH",
+        { reason_code: "repository_changed", current_generation: 5 },
+      ]);
+    }
   });
 });
