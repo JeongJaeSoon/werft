@@ -1,6 +1,6 @@
 name: D2 gate
 
-# The D2 gate (A–E, R1–R2, S1–S3, H1–H5) needs the whole compose stack on
+# The D2 gate (A–E, R1–R2, S1–S4, H1–H5) needs the whole compose stack on
 # images built from the checkout, so CI's integration domains
 # (.github/integration-domains.yml) declare its tests skipped and
 # only scripts/d2-gate/run.sh runs them. Run by hand alone, the harness went
@@ -56,6 +56,8 @@ on:
       - packages/db/src/sessions/**
       - packages/platform/src/workers/**
       - apps/control-host/src/api/routes/workers/**
+      # The operator's grant command S4 revokes with:
+      - apps/control-host/src/api/grants.ts
       - packages/platform/src/ports/worker-unit-of-work.ts
       - packages/db/src/sessions/worker-unit-of-work.ts
       - packages/db/src/sessions/postgres-unit-of-work.ts
