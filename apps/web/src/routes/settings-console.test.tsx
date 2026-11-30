@@ -439,6 +439,42 @@ describe("모델 연결", () => {
     ]);
   });
 
+  test("disabling a Codex connection says it cannot be turned back on; another connection's still says it can", async () => {
+    renderAt(CONNECTIONS_PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        json(200, {
+          items: [
+            connection("codex", {
+              kind: "openai_responses",
+              endpoint: "https://api.openai.com",
+            }),
+            connection("console-key"),
+          ],
+          credential_hosts: null,
+          endpoint_defaults: {},
+        }),
+    });
+    const user = await setupUser();
+    const table = await screen.findByRole("table", { name: "모델 연결" });
+    await choose(user, table, "codex", "codex 사용 중지");
+    const codex = await screen.findByRole("dialog");
+    expect(codex.textContent).toContain(
+      "더 이상 받지 않는 종류의 연결이라 다시 켤 수 없고",
+    );
+    expect(codex.textContent).not.toContain("다시 켤 수 있습니다");
+    await user.click(within(codex).getByRole("button", { name: "취소" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    await choose(user, table, "console-key", "console-key 사용 중지");
+    const other = await screen.findByRole("dialog");
+    expect(other.textContent).toContain(
+      "나중에 같은 화면에서 다시 켤 수 있습니다.",
+    );
+    expect(other.textContent).not.toContain("더 이상 받지 않는");
+  });
+
   test("an openai_decisions connection is not listed here: the achievement rules screen manages it", async () => {
     renderAt(CONNECTIONS_PAGE, {
       ...routes(),
@@ -651,6 +687,25 @@ describe("모델 연결", () => {
     };
     const discoverCalls = (calls: readonly { path: string }[], id: string) =>
       calls.filter((call) => call.path === DISCOVER(id)).length;
+
+    test("a kind_unsupported answer names both kinds it can mean, not the judge's alone", async () => {
+      renderAt(CONNECTIONS_PAGE, {
+        ...routes(),
+        [`POST ${DISCOVER("console-key")}`]: () =>
+          json(409, {
+            error: {
+              code: "REVISION_CONFLICT",
+              message: "server words",
+              details: { reason_code: "kind_unsupported" },
+            },
+          }),
+      });
+      const { dialog } = await openModels();
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert.textContent).toBe(
+        "이 연결에서는 모델 목록을 읽지 않습니다. 성과 판정 전용 연결이거나, 더 이상 받지 않는 종류의 연결입니다.",
+      );
+    });
 
     test("creating one opens its models at once, read from the provider, and saves the checked ones in the provider's order", async () => {
       const { api } = renderAt(CONNECTIONS_PAGE, {
@@ -1374,8 +1429,14 @@ describe("모델 연결", () => {
       await user.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       await choose(user, table, "codex", "codex 다시 켜기");
+      const confirm = await screen.findByRole("dialog");
+      // The confirm does not promise that releases run again.
+      expect(confirm.textContent).toContain(
+        "더 이상 받지 않는 종류의 연결이라 다시 켤 수 없습니다.",
+      );
+      expect(confirm.textContent).not.toContain("다시 실행됩니다");
       await user.click(
-        within(await screen.findByRole("dialog")).getByRole("button", {
+        within(confirm).getByRole("button", {
           name: "다시 켜기",
         }),
       );

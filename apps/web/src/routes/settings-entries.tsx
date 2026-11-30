@@ -569,6 +569,8 @@ export function useRowActions(
   const [valueOpener, setValueOpener] = useState<HTMLElement | null>(null);
   const [disabling, setDisabling] = useState<string | null>(null);
   const [enabling, setEnabling] = useState<string | null>(null);
+  // A connection of a kind the API no longer accepts is never enabled again.
+  const [retired, setRetired] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const value = useSettingsWrite(
@@ -646,7 +648,11 @@ export function useRowActions(
           if (!open) setEnabling(null);
         }}
         title={t("settings.enableTitle", { id: enabling ?? "" })}
-        consequence={t("settings.connections.enableConsequence")}
+        consequence={
+          retired
+            ? t("settings.connections.enableRetired")
+            : t("settings.connections.enableConsequence")
+        }
         confirmLabel={t("settings.enable")}
         cancelLabel={t("common.cancel")}
         busy={enable.isPending}
@@ -685,9 +691,11 @@ export function useRowActions(
         }}
         title={t("settings.disableTitle", { id: disabling ?? "" })}
         consequence={
-          kind === "connection"
-            ? `${t("settings.connections.disableConsequence")} ${t("settings.connections.disableReenable")}`
-            : t("settings.disableConsequence")
+          kind !== "connection"
+            ? t("settings.disableConsequence")
+            : retired
+              ? t("settings.connections.disableRetired")
+              : `${t("settings.connections.disableConsequence")} ${t("settings.connections.disableReenable")}`
         }
         confirmLabel={t("settings.disable")}
         cancelLabel={t("common.cancel")}
@@ -712,12 +720,14 @@ export function useRowActions(
       setValueOpener(opener);
       setValueFor(id);
     },
-    openDisable: (id: string) => {
+    openDisable: (id: string, isRetired = false) => {
       onOutcome(null);
+      setRetired(isRetired);
       setDisabling(id);
     },
-    openEnable: (id: string) => {
+    openEnable: (id: string, isRetired = false) => {
       onOutcome(null);
+      setRetired(isRetired);
       setEnabling(id);
     },
     busy: value.isPending || disable.isPending || enable.isPending,

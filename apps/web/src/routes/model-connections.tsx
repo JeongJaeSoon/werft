@@ -163,8 +163,12 @@ export function ModelConnections() {
                   setOpener(opener);
                   setListing(item.id);
                 }}
-                onDisable={() => rows.openDisable(item.id)}
-                onEnable={() => rows.openEnable(item.id)}
+                onDisable={() =>
+                  rows.openDisable(item.id, item.kind === CODEX_KIND)
+                }
+                onEnable={() =>
+                  rows.openEnable(item.id, item.kind === CODEX_KIND)
+                }
               />
             ))}
           </GridTable>

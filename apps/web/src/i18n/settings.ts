@@ -38,11 +38,15 @@ export const settingsKo = {
     "이 id는 다른 연결에 쓸 수 없습니다. 이 연결로 모델을 부르는 에이전트와 세션은 다시 켤 때까지 실행되지 않습니다.",
   "settings.connections.disableReenable":
     "나중에 같은 화면에서 다시 켤 수 있습니다.",
+  "settings.connections.disableRetired":
+    "이 id는 다른 연결에 쓸 수 없습니다. 더 이상 받지 않는 종류의 연결이라 다시 켤 수 없고, 이 연결로 모델을 부르는 에이전트와 세션은 더 이상 실행되지 않습니다.",
   "settings.enable": "다시 켜기",
   "settings.enableFor": "{id} 다시 켜기",
   "settings.enableTitle": "{id}를 다시 켤까요?",
   "settings.connections.enableConsequence":
     "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결로 만든 릴리스가 다시 실행됩니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
+  "settings.connections.enableRetired":
+    "더 이상 받지 않는 종류의 연결이라 다시 켤 수 없습니다. 요청은 거절되고, 연결은 사용 중지된 상태로 남습니다.",
   "settings.done.enabled": "{id}를 다시 켰습니다.",
   "settings.error.not_disabled": "이미 사용 중인 연결입니다.",
   "settings.error.definition_active":
@@ -149,7 +153,7 @@ export const settingsKo = {
   "settings.models.error.credential_unresolved":
     "이 서버가 아직 연결의 키를 읽지 못했습니다. 잠시 뒤 목록을 새로고침하세요.",
   "settings.models.error.kind_unsupported":
-    "성과 판정 전용 연결에는 모델 목록이 없습니다.",
+    "이 연결에서는 모델 목록을 읽지 않습니다. 성과 판정 전용 연결이거나, 더 이상 받지 않는 종류의 연결입니다.",
   "settings.models.error.unknown":
     "모델 목록을 불러오지 못했습니다. 저장된 모델은 그대로 저장할 수 있습니다.",
   "settings.models.save": "모델 저장",
@@ -195,11 +199,15 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "The id stays taken and cannot go to another connection. Agents and sessions that call their model through this connection do not run until it is turned back on.",
   "settings.connections.disableReenable":
     "You can turn it back on later from this screen.",
+  "settings.connections.disableRetired":
+    "The id stays taken and cannot go to another connection. This kind of connection is no longer accepted, so it cannot be turned back on, and agents and sessions that call their model through it stop running.",
   "settings.enable": "Enable again",
   "settings.enableFor": "Enable {id} again",
   "settings.enableTitle": "Enable {id} again?",
   "settings.connections.enableConsequence":
     "This connection can be used again. Once the settings are read again, releases made on it run again. If its key cannot be read, the list shows it in that state.",
+  "settings.connections.enableRetired":
+    "This kind of connection is no longer accepted, so it cannot be turned back on: the request is refused and the connection stays disabled.",
   "settings.done.enabled": "{id} is enabled again.",
   "settings.error.not_disabled": "This connection is already in use.",
   "settings.error.definition_active":
@@ -306,7 +314,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.models.error.credential_unresolved":
     "This server has not read the connection's key yet. Refresh the list in a moment.",
   "settings.models.error.kind_unsupported":
-    "A connection only for achievement judging has no model list.",
+    "This connection's model list is not read: it is only for achievement judging, or of a kind no longer accepted.",
   "settings.models.error.unknown":
     "The model list could not be loaded. The saved models can still be saved as they are.",
   "settings.models.save": "Save models",
@@ -352,11 +360,15 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "この id は別の接続には使えません。この接続でモデルを呼ぶエージェントとセッションは、再び有効にするまで動きません。",
   "settings.connections.disableReenable":
     "あとからこの画面で再び有効にできます。",
+  "settings.connections.disableRetired":
+    "この id は別の接続には使えません。受け付けなくなった種類の接続のため再び有効にはできず、この接続でモデルを呼ぶエージェントとセッションは動かなくなります。",
   "settings.enable": "再び有効にする",
   "settings.enableFor": "{id} を再び有効にする",
   "settings.enableTitle": "{id} を再び有効にしますか？",
   "settings.connections.enableConsequence":
     "この接続を再び使えるようになります。設定を読み直したあと、この接続で作ったリリースが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
+  "settings.connections.enableRetired":
+    "受け付けなくなった種類の接続のため、再び有効にはできません。要求は拒否され、接続は使用停止のまま残ります。",
   "settings.done.enabled": "{id} を再び有効にしました。",
   "settings.error.not_disabled": "すでに使用中の接続です。",
   "settings.error.definition_active":
@@ -463,7 +475,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.models.error.credential_unresolved":
     "このサーバーはまだ接続のキーを読めていません。しばらくしてから一覧を更新してください。",
   "settings.models.error.kind_unsupported":
-    "成果判定専用の接続にはモデル一覧がありません。",
+    "この接続ではモデル一覧を読みません。成果判定専用の接続か、受け付けなくなった種類の接続です。",
   "settings.models.error.unknown":
     "モデル一覧を読み込めませんでした。保存済みのモデルはそのまま保存できます。",
   "settings.models.save": "モデルを保存",

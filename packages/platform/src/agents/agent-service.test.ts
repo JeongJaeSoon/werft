@@ -657,6 +657,27 @@ describe("agent service", () => {
       details: { reason_code: "runtime_unsupported" },
     });
     expect(memory.activations()).toBe(0);
+    // The refusal applies once the release resolves: with its connection
+    // disabled, the missing connection answers first.
+    const disabled = createAgentService({
+      authorization: createAuthorizationPolicy(),
+      store: memory.store,
+      catalog: catalogOf(),
+      credentials: { unboundRefs: async () => [] },
+      runtimes: { ...TEST_RUNTIMES, codex_app_server: "0.167.0" },
+    });
+    expect(
+      await disabled
+        .activateAgent(owner, AGENT, {
+          release_id: storedId,
+          expected_revision: -1,
+        })
+        .catch((error: unknown) => error),
+    ).toMatchObject({
+      code: "RELEASE_SPEC_UNAVAILABLE",
+      details: { reason_code: "connection_missing", connection_id: "codex" },
+    });
+    expect(memory.activations()).toBe(0);
     await service.activateAgent(owner, AGENT, {
       release_id: made.id,
       expected_revision: -1,
