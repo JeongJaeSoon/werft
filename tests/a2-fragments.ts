@@ -626,6 +626,22 @@ function namedValues(reading: Reading, name: ts.Identifier): Value[] {
   }
   const local = declared(name, name.text);
   if (local === undefined) return [null];
+  // A let can hold something else by the time it is read.
+  let list: ts.Node = local;
+  while (
+    !ts.isVariableDeclarationList(list) &&
+    !ts.isBlock(list) &&
+    !ts.isSourceFile(list) &&
+    !ts.isFunctionLike(list)
+  )
+    list = list.parent;
+  if (
+    ts.isVariableDeclarationList(list) &&
+    (list.flags & ts.NodeFlags.Const) === 0
+  )
+    problems.push(
+      `${scope.file}:${lineOf(scope, name)}: ${name.text} is not a const: write it once, with const`,
+    );
   if (ts.isBindingElement(local)) return takenApart(reading, local);
   if (ts.isVariableDeclaration(local)) {
     // A loop's variable: an element of what it walks.
@@ -896,7 +912,22 @@ function valueText(reading: Reading, value: ts.Node): string[] {
   return [bound];
 }
 
-/** In a fragment, a parameter read at `use` may not be SQL, nor untyped. */
+/** Whether a type is, or holds, unknown or any. */
+function loose(type: ts.Node): boolean {
+  if (
+    type.kind === ts.SyntaxKind.UnknownKeyword ||
+    type.kind === ts.SyntaxKind.AnyKeyword
+  )
+    return true;
+  let found = false;
+  ts.forEachChild(type, (child) => {
+    found ||= loose(child);
+  });
+  return found;
+}
+
+/** In a fragment, a parameter read at `use` may not be SQL, untyped, nor
+ * of a type that holds unknown or any. */
 function parameterRead(
   reading: Reading,
   parameter: ts.ParameterDeclaration,
@@ -916,6 +947,10 @@ function parameterRead(
   )
     problems.push(
       `${at}: ${name} is a parameter with no type: give it one that is not SQL`,
+    );
+  else if (parameter.type !== undefined && loose(parameter.type))
+    problems.push(
+      `${at}: ${name} is a parameter that can be anything (unknown, any): give it a type that is not SQL`,
     );
 }
 

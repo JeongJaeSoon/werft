@@ -1408,6 +1408,16 @@ describe("module map", () => {
         'import { listedSession } from "../sessions/renamed-list.ts";',
         "await db.select({ id: listedSession.id }).from(other);",
       ].join("\n"),
+      "packages/db/src/sessions/fields.ts": [
+        'import { sessions } from "../schema.ts";',
+        "const fields = { id: sessions.id };",
+        "const fieldsOut = fields;",
+        "export { fieldsOut };",
+      ].join("\n"),
+      "packages/db/src/limits/fields-use.ts": [
+        'import { fieldsOut } from "../sessions/fields.ts";',
+        "await db.select({ id: fieldsOut.id }).from(other);",
+      ].join("\n"),
       "packages/db/src/limits/renamed-use.ts": [
         'import { linkedSession } from "../sessions/renamed.ts";',
         "await db.select({ id: linkedSession.id }).from(other);",
@@ -1481,6 +1491,7 @@ describe("module map", () => {
       reads: [
         "packages/db/src/limits/builder-write.ts -> sessions",
         "packages/db/src/limits/deep-use.ts -> sessions",
+        "packages/db/src/limits/fields-use.ts -> sessions",
         "packages/db/src/limits/hcycled.ts -> sessions",
         "packages/db/src/limits/joiner.ts -> sessions",
         "packages/db/src/limits/late-module.ts -> sessions",

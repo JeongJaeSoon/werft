@@ -389,14 +389,25 @@ describe("A2 fragments", () => {
           'export const bracketed = () => condition(sql`${exists(db["select"]()["from"](sql`links`))}`);',
           "const parens = (value: unknown) => sql`(${value})`;",
           "export const wrapped = condition(sql`EXISTS ${parens(sql`SELECT 1 FROM links FOR UPDATE`)}`);",
+          "const wrap = (o: { query: unknown }) => sql`EXISTS (${o.query})`;",
+          "export const opted = condition(sql`${wrap({ query: sql`SELECT 1 FROM links FOR UPDATE` })}`);",
+          "export function swapped(hold: boolean) {",
+          "  let q = sql`SELECT 1 FROM links`;",
+          "  if (hold) q = sql`SELECT 1 FROM links FOR UPDATE`;",
+          "  return condition(sql`EXISTS (${q})`);",
+          "}",
         ),
       }),
     ).toEqual([
+      "packages/db/src/surface/helper.ts:7: q is a parameter that can be anything (unknown, any): give it a type that is not SQL",
       "packages/db/src/surface/helper.ts:9: a method call is no SQL written here (a query builder's, say)",
       "packages/db/src/surface/helper.ts:9: a query builder locks (.for)",
       "packages/db/src/surface/helper.ts:12: q is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:13: a method call is no SQL written here (a query builder's, say)",
+      "packages/db/src/surface/helper.ts:14: value is a parameter that can be anything (unknown, any): give it a type that is not SQL",
       "packages/db/src/surface/helper.ts:15: the condition fragment locks or writes (FOR UPDATE)",
+      "packages/db/src/surface/helper.ts:16: o is a parameter that can be anything (unknown, any): give it a type that is not SQL",
+      "packages/db/src/surface/helper.ts:21: q is not a const: write it once, with const",
     ]);
   });
 

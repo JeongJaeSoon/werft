@@ -633,6 +633,7 @@ function handleAt(
 ): string | undefined {
   if (node === undefined || depth > 8) return undefined;
   if (node !== unwrap(node)) return handleAt(scope, unwrap(node), depth + 1);
+  if (ts.isObjectLiteralExpression(node)) return handleTables(scope, node);
   if (ts.isIdentifier(node)) {
     const taken = takenAt(scope, node);
     if (taken) return taken.handle();
