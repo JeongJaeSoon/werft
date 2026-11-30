@@ -217,7 +217,11 @@ export type EgressAuthorization =
     }
   // Unknown, revoked, expired, or presented for another purpose.
   | { outcome: "invalid_token" }
-  | FenceRejection;
+  | FenceRejection
+  // The attempt still owns its session, but the turn it was handed last was
+  // stopped (interrupted, cancelled, emergency stopped) or a stop of it was
+  // accepted. Its next turn, on the same attempt, goes out again.
+  | { outcome: "turn_stopped"; sessionId: string; attemptId: string };
 
 // One Messages call the egress proxy metered. The ids are the ones the
 // proxy's grant carried, so the attempt may have ended since. `priceFor` is

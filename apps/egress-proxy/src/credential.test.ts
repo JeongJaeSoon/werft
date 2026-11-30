@@ -1287,6 +1287,38 @@ describe("startCredentialProxy", () => {
     expect(JSON.stringify(seen)).not.toContain(WORKER_TOKEN);
   });
 
+  test("a model endpoint on the public list whose name answers with this proxy's own address is refused, not dialled, when judged or by the time it connects", async () => {
+    const publicOnly: EgressPolicy = {
+      allow: [{ host: "models.example", port: 443 }],
+      allowPrivate: [],
+    };
+    const grant = authorizer(
+      granting("https://models.example/base", [["x-api-key", PROVIDER_KEY]]),
+    );
+    for (const own of ["judged", "dialled"] as const) {
+      const lines: string[] = [];
+      let resolved = false;
+      let readsAfter = 0;
+      const server = proxy(grant.url, 1, {
+        logger: createProxyLogger("warn", (line) => lines.push(line)),
+        policy: publicOnly,
+        resolve: async () => {
+          resolved = true;
+          return ["93.184.215.22"];
+        },
+        // Its own from the start, or only by the dial.
+        selfAddresses: () => {
+          if (resolved) readsAfter += 1;
+          return own === "judged" || readsAfter > 1
+            ? ["127.0.0.1", "93.184.215.22"]
+            : ["127.0.0.1"];
+        },
+      });
+      expect([own, (await messages(server.port)).status]).toEqual([own, 403]);
+      expect(lines.join("\n")).toContain("93.184.215.22 is this proxy's own");
+    }
+  });
+
   test("a grant with request limits passes only its path, model and output cap", async () => {
     const up = upstream(() => Response.json({ id: "msg_1" }));
     const withPort = authorizer((body) =>
@@ -2697,6 +2729,44 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toHaveLength(1);
     });
 
+    test("held for the installation's address list, its 503 says so past the hold, never a provider's failure", async () => {
+      const up = upstream(() => new Response("ok"));
+      const listPending = () =>
+        Response.json(
+          {
+            code: "BACKEND_UNAVAILABLE",
+            message: "The installation's own addresses could not be told",
+            retryable: true,
+            details: { reason_code: "installation_hosts_pending" },
+          },
+          { status: 503, headers: { "retry-after": "1" } },
+        );
+      const lines: string[] = [];
+      const auth = authorizer(listPending);
+      const server = proxy(auth.url, up.port, {
+        undecidedHold: { ms: 60, backoffMs: [10] },
+        logger: createProxyLogger("warn", (line) => lines.push(line)),
+      });
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      const said = await response.text();
+      expect(said).toStartWith("installation_hosts_pending: ");
+      expect(said).not.toContain("provider");
+      expect(said).not.toContain("egress authorization unavailable");
+      expect(up.seen).toEqual([]);
+      expect(lines.join("\n")).toContain(
+        '"reason_code":"installation_hosts_pending"',
+      );
+      // Another reason, or none, keeps the plain wording.
+      const other = proxy(authorizer(undecided).url, up.port, {
+        undecidedHold: { ms: 60, backoffMs: [10] },
+      });
+      expect(await (await messages(other.port)).text()).toBe(
+        "egress authorization unavailable; retry in a few seconds\n",
+      );
+    });
+
     test("a held call is judged afresh at each ask: refused then, it is refused at once and never sent", async () => {
       const up = upstream(() => new Response("ok"));
       // The attempt lost its session while the call was held.
@@ -3150,6 +3220,97 @@ describe("startCredentialProxy", () => {
     expect(other.status).toBe(403);
     expect(await other.text()).toBe("egress token refused\n");
     expect(up.seen).toEqual([]);
+  });
+
+  test("a call of a stopped turn is named turn_stopped to the engine and sent nowhere", async () => {
+    const up = upstream(() => new Response("ok"));
+    const stopped = proxy(
+      authorizer(() =>
+        Response.json(
+          {
+            code: "FORBIDDEN",
+            message: "The turn this token's attempt was running was stopped",
+            details: { reason_code: "turn_stopped" },
+          },
+          { status: 403 },
+        ),
+      ).url,
+      up.port,
+    );
+    const refused = await messages(stopped.port);
+    expect(refused.status).toBe(403);
+    const body = (await refused.json()) as {
+      type: string;
+      error: { type: string; message: string };
+    };
+    expect(body.type).toBe("error");
+    expect(body.error.type).toBe("permission_error");
+    expect(body.error.message).toStartWith("turn_stopped:");
+    expect(up.seen).toEqual([]);
+  });
+
+  test("an open exchange whose turn is stopped is cut at the next regrant, recorded at info", async () => {
+    let upstreamAborted = false;
+    const up = upstream(
+      (request) =>
+        new Response(
+          new ReadableStream({
+            async start(controller) {
+              request.signal.addEventListener("abort", () => {
+                upstreamAborted = true;
+              });
+              controller.enqueue(new TextEncoder().encode("a"));
+              await new Promise<void>(() => {});
+            },
+          }),
+        ),
+    );
+    let stopped = false;
+    const grant = granting(`http://upstream.test:${up.port}`, [
+      ["x-api-key", PROVIDER_KEY],
+    ]);
+    const auth = authorizer((body) =>
+      stopped
+        ? Response.json(
+            {
+              code: "FORBIDDEN",
+              message: "stopped",
+              details: { reason_code: "turn_stopped" },
+            },
+            { status: 403 },
+          )
+        : grant(body),
+    );
+    const lines: string[] = [];
+    const server = proxy(auth.url, up.port, {
+      regrantIntervalMs: 20,
+      regrantGraceMs: 60_000,
+      logger: createProxyLogger("info", (line) => lines.push(line)),
+    });
+    const open = await messages(server.port);
+    const reader = open.body?.getReader();
+    expect(new TextDecoder().decode((await reader?.read())?.value)).toBe("a");
+    stopped = true;
+    let rest = "";
+    try {
+      for (;;) {
+        const next = await reader?.read();
+        if (next === undefined || next.done) break;
+        rest += new TextDecoder().decode(next.value);
+      }
+    } catch {}
+    expect(rest).toBe("");
+    await Bun.sleep(20);
+    expect(upstreamAborted).toBe(true);
+    const cuts = lines
+      .map((line) => JSON.parse(line) as { level: string; message: string })
+      .filter((record) => record.message.startsWith("Credential exchange cut"));
+    expect(cuts).toEqual([
+      expect.objectContaining({
+        level: "info",
+        message: "Credential exchange cut: its turn was stopped",
+      }),
+    ]);
   });
 
   test("an unrouted operation never reaches the authorizer", async () => {

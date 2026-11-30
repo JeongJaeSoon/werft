@@ -147,6 +147,8 @@ const MAX_ERROR_BODY_BYTES = 64 * 1024;
 /** How much of a refusing provider's error body the warn log keeps. */
 const REFUSAL_EXCERPT_CHARS = 512;
 const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
+// The authorizer's reason_code for a call of a turn a person stopped.
+const TURN_STOPPED = "turn_stopped";
 /**
  * The Messages API's own request limit (32 MB), with the upstream left to
  * judge the last few bytes. Held whole, so it is also this route's share of
@@ -1444,6 +1446,8 @@ export type Authorized =
       kind: "refused";
       status: number;
       budgetExceeded?: true;
+      // A person stopped the turn the call is for: an answer, not a fault.
+      turnStopped?: true;
       receiptId?: string;
     }
   /**
@@ -1451,7 +1455,7 @@ export type Authorized =
    * grant nor a refusal: nothing goes upstream on it, and the same question
    * may get an answer a moment later.
    */
-  | { kind: "undecided" };
+  | { kind: "undecided"; reasonCode?: string };
 
 const RECEIPT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -1479,28 +1483,59 @@ export async function decidedWithin(
     sleep: (ms: number) => Promise<unknown>;
     ended: () => boolean;
   },
+  /** The undecided answer that started the hold. */
+  first?: Authorized,
 ): Promise<Authorized> {
   const until = clock.now() + hold.ms;
+  // The newest undecided answer, whose reason the hold ends on.
+  let last: Authorized = first ?? { kind: "undecided" };
   for (let asked = 0; ; asked += 1) {
     const wait = Math.min(
       hold.backoffMs[Math.min(asked, hold.backoffMs.length - 1)] ?? 0,
       until - clock.now(),
     );
-    if (wait <= 0) return { kind: "undecided" };
+    if (wait <= 0) return last;
     await clock.sleep(wait);
     const left = until - clock.now();
-    if (clock.ended() || left <= 0) return { kind: "undecided" };
+    if (clock.ended() || left <= 0) return last;
     const again = await ask(left);
-    if (again.kind === "undecided") continue;
+    if (again.kind === "undecided") {
+      // An ask the hold cut says nothing new: the reason before it stands.
+      if (again.reasonCode !== undefined) last = again;
+      continue;
+    }
     const refused = again.kind === "refused" && again.status !== 503;
-    return refused || clock.now() < until ? again : { kind: "undecided" };
+    return refused || clock.now() < until ? again : last;
   }
+}
+
+const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+
+/** The reason an undecided answer names, when it is one a log may carry. */
+function undecidedReasonOf(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const { details } = body as { details?: unknown };
+  if (typeof details !== "object" || details === null) return undefined;
+  const { reason_code } = details as { reason_code?: unknown };
+  return typeof reason_code === "string" && REASON_CODE.test(reason_code)
+    ? reason_code
+    : undefined;
 }
 
 function isUndecided(body: unknown): boolean {
   if (typeof body !== "object" || body === null) return false;
   const { code, retryable } = body as { code?: unknown; retryable?: unknown };
   return code === "BACKEND_UNAVAILABLE" && retryable === true;
+}
+
+function isTurnStoppedRefusal(body: unknown): boolean {
+  if (typeof body !== "object" || body === null) return false;
+  const { details } = body as { details?: unknown };
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    (details as { reason_code?: unknown }).reason_code === TURN_STOPPED
+  );
 }
 
 function isBudgetRefusal(body: unknown): boolean {
@@ -1577,10 +1612,17 @@ export function startCredentialProxy(
     return response;
   }
 
-  function undecidedReply(purpose: EgressPurpose): Response {
+  function undecidedReply(
+    purpose: EgressPurpose,
+    reasonCode?: string,
+  ): Response {
+    // Said apart from the provider's own failures: the call never left, and
+    // the operator's status names the cause.
     return retryLater(
       purpose,
-      "egress authorization unavailable; retry in a few seconds",
+      reasonCode === "installation_hosts_pending"
+        ? "installation_hosts_pending: the installation address list is not ready, so the call was not sent; retry in a few seconds"
+        : "egress authorization unavailable; retry in a few seconds",
     );
   }
 
@@ -1604,12 +1646,13 @@ export function startCredentialProxy(
     ask: (withinMs: number) => Promise<Authorized>,
     ends: AbortSignal,
     ms: number,
+    first: Authorized,
   ): Promise<Authorized> {
     if (held >= maxHeld) {
       logger.warn("Not holding an undecided provider call: too many held", {
         held,
       });
-      return { kind: "undecided" };
+      return first;
     }
     held += 1;
     try {
@@ -1621,6 +1664,7 @@ export function startCredentialProxy(
           sleep: (ms) => untilEnded(Bun.sleep(ms), ends).catch(() => {}),
           ended: () => ends.aborted,
         },
+        first,
       );
     } finally {
       held -= 1;
@@ -1650,6 +1694,19 @@ export function startCredentialProxy(
         ? {
             error: { type: "permission_error", code: BUDGET_EXCEEDED, message },
           }
+        : { type: "error", error: { type: "permission_error", message } },
+      { status: 403 },
+    );
+  }
+
+  // Said as the called API would say it, so the engine shows why; the
+  // worker reads nothing from it.
+  function turnStoppedReply(purpose: EgressPurpose, path?: string): Response {
+    const message = `${TURN_STOPPED}: the turn this call is for was stopped`;
+    if (purpose !== "provider") return reply(403, message, purpose);
+    return Response.json(
+      path === RESPONSES_PATH
+        ? { error: { type: "permission_error", code: TURN_STOPPED, message } }
         : { type: "error", error: { type: "permission_error", message } },
       { status: 403 },
     );
@@ -1708,8 +1765,14 @@ export function startCredentialProxy(
           ? await response.json().catch(() => null)
           : await response.body?.cancel();
       if (response.status === 503 && isUndecided(refusal)) {
-        logger.warn("Egress authorizer could not decide", { purpose });
-        return { kind: "undecided" };
+        const reasonCode = undecidedReasonOf(refusal);
+        logger.warn("Egress authorizer could not decide", {
+          purpose,
+          ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
+        });
+        return reasonCode === undefined
+          ? { kind: "undecided" }
+          : { kind: "undecided", reasonCode };
       }
       const status = [401, 403, 409].includes(response.status)
         ? response.status
@@ -1719,6 +1782,9 @@ export function startCredentialProxy(
       }
       if (isBudgetRefusal(refusal)) {
         return { kind: "refused", status, budgetExceeded: true };
+      }
+      if (status === 403 && isTurnStoppedRefusal(refusal)) {
+        return { kind: "refused", status, turnStopped: true };
       }
       const receiptId = receiptOf(refusal);
       return receiptId === null
@@ -2953,7 +3019,7 @@ export function startCredentialProxy(
           const refused = again.kind === "refused" && again.status !== 503;
           const stale = performance.now() - grantedAt >= regrantGraceMs;
           if (refused || stale) {
-            logger.warn("Credential exchange cut: its grant ended", {
+            const fields = {
               purpose: route.purpose,
               session_id: grant.sessionId,
               attempt_id: grant.attemptId,
@@ -2967,7 +3033,16 @@ export function startCredentialProxy(
                     : 200,
               stale,
               client,
-            });
+            };
+            // A person's stop is recorded, not raised as a fault.
+            if (again.kind === "refused" && again.turnStopped === true) {
+              logger.info(
+                "Credential exchange cut: its turn was stopped",
+                fields,
+              );
+            } else {
+              logger.warn("Credential exchange cut: its grant ended", fields);
+            }
             revocation.abort(new Error("egress grant ended"));
             return;
           }
@@ -3032,19 +3107,27 @@ export function startCredentialProxy(
           );
           authorized = await Promise.race([
             // The first ask is part of the hold, not ahead of it.
-            heldForDecision(ask, ends, holdMs - (performance.now() - askedAt)),
+            heldForDecision(
+              ask,
+              ends,
+              holdMs - (performance.now() - askedAt),
+              authorized,
+            ),
             bodyStalled,
           ]);
         }
         bodyStall.signal.throwIfAborted();
         if (authorized.kind === "undecided") {
           release();
-          return undecidedReply(route.purpose);
+          return undecidedReply(route.purpose, authorized.reasonCode);
         }
         if (authorized.kind === "refused") {
           release();
           if (authorized.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply(route.path);
+          }
+          if (authorized.turnStopped) {
+            return turnStoppedReply(route.purpose, route.path);
           }
           return reply(
             authorized.status,

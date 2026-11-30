@@ -1,3 +1,4 @@
+import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
@@ -109,6 +110,7 @@ import {
   readSettingsGeneration,
   recordBudgetAccountRefusal,
   recordEgressDenial,
+  recordInstallationHostsHeld,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -196,7 +198,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  GITHUB_API_BASE,
   InstallationConfigError,
   installationLimitsFromEnv,
   messageOf,
@@ -326,6 +327,10 @@ import {
   routeEgressDenials,
 } from "./egress-denials.ts";
 import { extensionDepsFor } from "./extension-deps.ts";
+import {
+  githubApiEnvWarnings,
+  githubAppApiBaseFrom,
+} from "./github-api-config.ts";
 import { githubCallbackUrl } from "./github-link.ts";
 import {
   githubPackagesConfigFromEnv,
@@ -347,6 +352,11 @@ import {
   proxyAddressesEndpoint,
   reportingHostNames,
 } from "./installation-hosts.ts";
+import {
+  createInstallationHostsHealth,
+  INSTALLATION_HOSTS_FIX,
+  installationHostsBeat,
+} from "./installation-hosts-health.ts";
 import { leftOutReporter, settingsSource } from "./installation-settings.ts";
 import {
   createInstallationStatusReader,
@@ -483,6 +493,7 @@ import { werftMcpParts } from "./werft-mcp.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,
+  publicConnectionOutbound,
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
   workspaceMcpOutbound,
@@ -891,6 +902,9 @@ const linkedAccounts = createLinkedAccountService({
 });
 const slackIssuer = slackIssuerFrom(process.env);
 for (const warning of slackEnvWarnings(process.env)) logger.warn(warning, {});
+for (const warning of githubApiEnvWarnings(process.env)) {
+  logger.warn(warning, {});
+}
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
   apiUrl: slackApiUrlFrom(process.env),
   tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
@@ -928,6 +942,8 @@ const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
 const installationStatusReader = createInstallationStatusReader({
   authorization,
   status: { profile: installationProfile, no_disk_quota: noDiskQuota },
+  // Declared with the hosts below; read only once a request comes.
+  installationHosts: () => hostsHealth.state(),
 });
 const slackActiveReleaseWarning: SlackServicesStageDeps["activeReleaseWarning"] =
   async (workspaceId, agentId) => {
@@ -1098,6 +1114,27 @@ if (databaseHost === null) {
     { component: databaseHost },
   );
 }
+// Since when the hosts cannot be told, and why: past a restart's window an
+// error says what to fix, as every public model call waits on them too.
+const hostsHealth = createInstallationHostsHealth({
+  stuck: (cause, forMs) =>
+    logger.error(
+      "The installation's own addresses have not been told for longer than a restart takes: every public model call, model list read and workspace MCP request waits on them, and a model call fails once the egress proxy stops holding it",
+      {
+        reason_code: "installation_hosts_pending",
+        cause: cause ?? "untold",
+        for_ms: forMs,
+        fix:
+          cause === null
+            ? "the warnings before this line name what did not answer"
+            : INSTALLATION_HOSTS_FIX[cause],
+      },
+    ),
+  recovered: (forMs) =>
+    logger.info("The installation's own addresses are told again", {
+      for_ms: forMs,
+    }),
+});
 const databaseAddresses =
   databaseHost === null
     ? null
@@ -1107,13 +1144,28 @@ const databaseAddresses =
           logger.info("The database server's addresses, as it lists them", {
             addresses,
           }),
-        failed: (problem) =>
+        failed: (problem) => {
           logger.warn(
             "The database server's addresses could not be read; nothing private is registered or granted until they are",
             { problem },
-          ),
+          );
+        },
       });
-const installationHosts = createInstallationHosts({
+// The proxies' silence told on every ask and cleared once they all answer.
+const toldEachAsk =
+  (
+    ask: (
+      addresses: readonly string[],
+      heard?: (said: readonly string[]) => void,
+    ) => Promise<readonly string[] | null>,
+  ): typeof ask =>
+  async (addresses, heard) => {
+    const said = await ask(addresses, heard);
+    if (said === null) hostsHealth.noted("egress_proxy_silent");
+    else hostsHealth.cleared("egress_proxy_silent");
+    return said;
+  };
+const askInstallationHosts = createInstallationHosts({
   // Null when the deployment names none: no private upstream then.
   components: componentHosts,
   reporting: reportingHosts,
@@ -1125,32 +1177,61 @@ const installationHosts = createInstallationHosts({
       : [
           ...(databaseAddresses === null
             ? []
-            : [() => databaseAddresses.read()]),
+            : [
+                // Told on every ask, not only when the problem changes: a
+                // cause that cleared must give way to one that stays.
+                () =>
+                  databaseAddresses.read().then(
+                    (addresses) => {
+                      hostsHealth.cleared("database_function_refused");
+                      hostsHealth.cleared("database_addresses_unreadable");
+                      return addresses;
+                    },
+                    (error: unknown) => {
+                      if (error instanceof DatabaseServerAddressesError) {
+                        hostsHealth.noted(
+                          error.problem === "refused"
+                            ? "database_function_refused"
+                            : "database_addresses_unreadable",
+                        );
+                      }
+                      throw error;
+                    },
+                  ),
+              ]),
           proxyAddressesDirect({
             host: proxyAddresses.host,
-            ask: createProxyAddressReader({
-              port: proxyAddresses.port,
-              token: egressAuthorizer.token,
-              unsaid: (reason) =>
-                logger.warn(
-                  "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
-                  { reason },
-                ),
-            }),
+            ask: toldEachAsk(
+              createProxyAddressReader({
+                port: proxyAddresses.port,
+                token: egressAuthorizer.token,
+                unsaid: (reason) => {
+                  logger.warn(
+                    "An egress proxy did not say its own addresses; nothing private is registered or granted until every one does",
+                    { reason },
+                  );
+                },
+              }),
+            ),
           }),
         ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
-  unreported: (host) =>
+  unreported: (host) => {
+    hostsHealth.noted("address_unreported");
     logger.warn(
       "An installation component answers with an address no process reported; nothing private is registered or granted until one does",
       { host },
-    ),
-  unanswered: (host, reason) =>
+    );
+  },
+  overflowed: () => hostsHealth.noted("too_many_hosts"),
+  unanswered: (host, reason) => {
+    hostsHealth.noted("component_unresolved");
     logger.warn(
       "An installation host did not answer; nothing private is registered or granted until it does",
       { host, reason },
-    ),
+    );
+  },
   names: [
     ...new Set([
       ...installationHostNames(process.env),
@@ -1163,10 +1244,28 @@ const installationHosts = createInstallationHosts({
     ]),
   ],
 });
+// Every ask is watched for how long the hosts go untold. A throw is an
+// untold list too.
+const installationHosts: typeof askInstallationHosts = async (watch) => {
+  let list: readonly string[] | null = null;
+  try {
+    list = await askInstallationHosts(watch);
+    return list;
+  } finally {
+    hostsHealth.listed(list);
+  }
+};
+// Asked once now, so a list that never comes is timed from the start.
+void installationHosts().catch(() => {});
 // Asked on a timer too, not only when a private grant is: a replica that
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
+// Untold, they are asked again on the watch's beat rather than half a
+// minute on: a component that reported just after the first ask is not
+// called stuck.
+const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
+setInterval(() => void hostsBeat(), 5_000).unref();
 // A refusal for hosts that cannot be told says why, where the database is
 // what could not tell.
 const connectionNetworkJudged = connectionNetworkCheck(
@@ -1296,6 +1395,7 @@ const settingsConsole = createSettingsConsoleService({
       undefined,
       installationOwn,
     ),
+    publicHttp: publicConnectionOutbound(installationOwn),
     privateHttp: privateConnectionOutbound(installationHosts),
     log: (fields) => logger.info("Connection model list read", fields),
     caughtUp: () => catalogRegistry.caughtUp(),
@@ -1424,7 +1524,7 @@ const githubApps = createGitHubAppService({
   authorization,
   store: githubAppStore,
   directory: githubAppDirectory,
-  apiBase: GITHUB_API_BASE,
+  apiBase: githubAppApiBaseFrom(process.env),
   webhookUrl: githubWebhookUrl,
   repositories: () =>
     Object.entries(catalog.repositories)
@@ -1655,7 +1755,7 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
-// M1 judges unmentioned Slack posts for the record (a1/J5), through the same
+// M1 judges unmentioned Slack posts for the record, through the same
 // listener; without it no judgment is made and the buffer's posts expire.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1934,6 +2034,23 @@ const workers = createWorkerGateway({
     operatorListed: (url) =>
       workspaceMcpListed(workspaceMcpHosts, url) === "private",
   },
+  publicUpstream: {
+    judge: publicUpstreamJudge(connectionNetwork),
+    stuck: () => {
+      const state = hostsHealth.state();
+      return hostsHealth.isStuck() && state.state === "pending"
+        ? { cause: state.cause }
+        : null;
+    },
+  },
+  onInstallationHostsHeld: (held) =>
+    recordInstallationHostsHeld(db, held).catch((error: unknown) =>
+      logger.warn("A held model call was not recorded on its session", {
+        session_id: held.sessionId,
+        attempt_id: held.attemptId,
+        error: error instanceof Error ? error.name : "error",
+      }),
+    ),
   onMcpReceiptError: (error) =>
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
@@ -1949,6 +2066,13 @@ const workers = createWorkerGateway({
       logger.warn("tool_audit.unverified", { ...fields, unverified });
     }
   },
+  onTurnStopped: (refused) =>
+    logger.info("Egress refused: turn stopped", {
+      session_id: refused.sessionId,
+      attempt_id: refused.attemptId,
+      purpose: refused.purpose,
+      reason_code: EGRESS_TURN_STOPPED_REASON,
+    }),
   onModelCutError: (error, cut) =>
     logger.error("Model cut note not recorded", {
       session_id: cut.sessionId,

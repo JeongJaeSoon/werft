@@ -22,6 +22,14 @@ services:
     environment:
       SETTINGS_DOCUMENT: /settings/local-model.json
   api:
+    environment:
+      # The proxy's list below, the same value: a settings connection with
+      # no network mark skips the API's public judgment only when its
+      # host:port is on it; off it, an internal address is refused.
+      # Fixed, not interpolated: a value in the shell or an .env (say the
+      # default stack's, without the model routes) would get every model
+      # call a 403. No fake-messages:4010: the local settings never call it.
+      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: &model-routes fake-git:3000,localstack:4566,ollama.internal:11434,litellm:4000
     depends_on:
       ollama:
         condition: service_healthy
@@ -29,10 +37,7 @@ services:
         condition: service_healthy
   egress-proxy:
     environment:
-      # Fixed, not interpolated: a value in the shell or an .env (say the
-      # default stack's, without the model routes) would get every model
-      # call a 403. No fake-messages:4010: the local settings never call it.
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: fake-git:3000,localstack:4566,ollama.internal:11434,litellm:4000
+      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: *model-routes
   ollama:
     image: alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e
     command: ["TCP-LISTEN:11434,fork,reuseaddr", "TCP:host.docker.internal:11434"]

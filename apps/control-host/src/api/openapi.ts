@@ -1850,11 +1850,8 @@ const RESERVED_HERE =
   "Reserved: this operation does not currently return it, because it accepts a session in that state.";
 
 const SLACK_NOTICE_EXAMPLE = {
-  notice: null,
-  state: "no_notice",
   rollout: "off",
   can_approve: true,
-  approvals: [],
 };
 
 export const API_ROUTE_DECLARATIONS = [
@@ -7754,7 +7751,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Read the agent's conversation switch",
     description:
-      "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired: `notice` is always null, `state` always `no_notice` and `approvals` always empty; these fields are deprecated and will be removed. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
+      "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired, and its `notice`, `state` and `approvals` fields are gone. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
     auth: "session",
     success: {
       status: 200,
@@ -9574,7 +9571,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "discoverSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Read the models a connection's provider lists now",
-    description: `${SETTINGS_OWNER} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; OpenAI without the families an agent cannot talk to, such as embeddings, speech and images, counted in \`skipped\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses is 400 \`address_not_allowed\`. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one 409 \`kind_unsupported\`; an id the console does not hold is 404.`,
+    description: `${SETTINGS_OWNER} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; OpenAI without the families an agent cannot talk to, such as embeddings, speech and images, counted in \`skipped\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one 409 \`kind_unsupported\`; an id the console does not hold is 404.`,
     auth: "session",
     success: {
       status: 200,

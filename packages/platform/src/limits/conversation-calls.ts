@@ -420,10 +420,10 @@ export function createConversationCalls(deps: {
       };
     },
     /**
-     * The agent's unasked turn of a judgment that spoke (v1-b/U1): no one
+     * The agent's unasked turn of a judgment that spoke: no one
      * is its requester, and each provider call the turn makes on the
      * permit is reserved on the agent's team as root none, which stops at
-     * the account's 80% (a0/F4).
+     * the account's 80%.
      */
     async issueUnsolicitedTurn(input: {
       judgmentId: ConversationJudgmentId;

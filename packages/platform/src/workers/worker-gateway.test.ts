@@ -2879,6 +2879,48 @@ describe("authorizeEgress", () => {
     expect(reported).toEqual([{ error: failure, sessionId: scope.session_id }]);
   });
 
+  test("a call of a stopped turn is refused as turn_stopped on every route and recorded once each", async () => {
+    const recorded: unknown[] = [];
+    const instance = createWorkerGateway({
+      work: work({
+        authorizeEgressAtomic: async () => ({
+          outcome: "turn_stopped",
+          sessionId: scope.session_id,
+          attemptId: "att_1",
+        }),
+      }),
+      catalog: testCatalog({ repositories: { app: repository } }),
+      checkpoints: acceptAllCheckpoints,
+      onTurnStopped: (refused) => recorded.push(refused),
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+      },
+    });
+    const refusal = {
+      status: 403,
+      code: "FORBIDDEN",
+      retryable: false,
+      reasonCode: "turn_stopped",
+    };
+    await expect(
+      instance.authorizeEgress({ token: "tok", purpose: "provider" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      instance.authorizeEgress({ token: "tok", purpose: "repository" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      instance.authorizePackagesEgress({ token: "tok", registry: "npm" }),
+    ).rejects.toMatchObject(refusal);
+    expect(recorded).toEqual(
+      ["provider", "repository", "packages"].map((purpose) => ({
+        sessionId: scope.session_id,
+        attemptId: "att_1",
+        purpose,
+      })),
+    );
+  });
+
   test("a provider token is answered with the connection's endpoint and the key to inject", async () => {
     const { asked, instance } = authorizer(granted(SPEC));
     const grant = await instance.authorizeEgress({

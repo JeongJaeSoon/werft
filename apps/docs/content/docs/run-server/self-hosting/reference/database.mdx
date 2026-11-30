@@ -54,14 +54,40 @@ migration이 함수 `installation_database_network_files()`를 만든다. `DATAB
 
 함수는 인자를 받지 않고 DB 서버의 `/proc/net/fib_trie`와 `/proc/net/if_inet6` 두 파일만 읽는다. 부른 role이 아니라 함수 주인의 권한으로 돌고(`SECURITY DEFINER`), `search_path`는 `pg_catalog, pg_temp`로 고정돼 있다. `PUBLIC`은 실행할 수 없다. API는 이 함수를 `public` schema의 것으로 부르므로(`public.installation_database_network_files()`), API role의 `search_path`에서 앞서는 schema(role 이름과 같은 `"$user"` schema 등)에 같은 이름의 함수가 있어도 그것을 읽지 않는다. 함수가 `public` 밖에 있는 설치에서는 읽기가 실패하고, 아래의 답을 읽지 못할 때와 같이 닫힌다.
 
-함수의 주인은 migration을 돌린 role이다. 이 role이 superuser이거나 `pg_read_server_files`를 받았어야 함수가 파일을 읽는다. Compose의 기본 구성은 superuser로 migrate하므로 할 일이 없다. 서버 파일을 읽을 권한이 없는 role(superuser가 아니고 `pg_read_server_files`도 받지 않은 role)로 migrate했다면 함수가 거절되며, 다음 둘 중 하나로 푼다. migration은 이것을 스스로 고치지 않는다.
+함수의 주인은 migration을 돌린 role이다. 이 role이 superuser이거나, `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 받았어야 함수가 파일을 읽는다(PostgreSQL 16에서 확인했다). Compose의 기본 구성은 superuser로 migrate하므로 할 일이 없다. 서버 파일을 읽을 수 없는 role(superuser가 아니고 둘 가운데 하나라도 없는 role)로 migrate했다면 함수가 거절되며, 다음 둘 중 하나로 푼다. migration은 이것을 스스로 고치지 않는다.
 
-첫째, migrate role에 `pg_read_server_files`를 준다(`GRANT pg_read_server_files TO werft_migrate;`). 이 권한은 그 role이 DB 서버의 파일을 읽게 하는 넓은 권한이다.
+첫째, superuser가 migrate role에 두 권한을 준다. 이 권한은 그 role이 DB 서버의 파일을 읽게 하는 넓은 권한이다. PostgreSQL 16 이상에서 migrate role이 `NOINHERIT`이거나 이미 `INHERIT FALSE`로 받은 membership이 있으면 첫 줄 끝에 `WITH INHERIT TRUE`를 붙인다. 옵션 없이 다시 주면 있던 `INHERIT FALSE`가 그대로 남는다. 상속하지 않는 membership으로는 함수가 읽지 못한다.
 
-둘째, DBA가 한 번, 함수의 주인을 그 권한이 있는 role로 바꾼다(`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). migrate role에는 넓은 권한을 주지 않아도 된다.
+```sql
+GRANT pg_read_server_files TO werft_migrate;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
+```
 
-API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권한을 준다(`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). 같은 role이면 할 일이 없다.
+둘째, DBA가 한 번, 함수의 주인을 superuser로 바꾼다(`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). migrate role에는 넓은 권한을 주지 않아도 된다. 함수는 migration `0410`이 만들므로 migrate가 끝난 뒤에 바꾼다. 새 API가 먼저 떴다면 그동안 목록이 서지 않고, 바꾸면 다음 물음에서 선다. 주인을 바꾸면 원래 주인의 실행 권한이 새 주인에게 넘어가므로, API가 원래 주인(migrate role)과 같은 role로 붙어도 아래 실행 권한을 준다.
+
+API가 함수 주인과 다른 role로 DB에 붙는다면 그 role에 실행 권한을 준다(`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). 같은 role이면 할 일이 없다. 이 권한도 migrate가 함수를 만든 뒤에 준다. 아래 점검 SQL은 이 권한을 보지 않으므로 점검 결과와 관계없이 따로 챙긴다. 없으면 원인 `database_function_refused`로 목록이 서지 않는다.
 
 `werft_migrate`, `werft_api`, `postgres`는 예시 이름이다. 자기 설치의 role 이름으로 바꾼다.
 
-함수가 거절되거나 답을 읽지 못하는 동안에는 닫히는 것은 내부 네트워크 MCP 서버와 모델 연결, 설치 자신의 것으로 아는 host, 그리고 아래에 적은 공개 대상이다. 설치 자신의 것으로 아는 host와 주소는 새 등록과 discover에서 `address_not_allowed`로 거절되고, 그 밖의 내부 네트워크 대상은 503 `installation_hosts_unavailable`로 거절되며, 답의 문구가 까닭(함수가 거절됨, 또는 DB 서버의 주소를 읽지 못함)을 알린다. 이미 등록된 내부 네트워크 서버와 연결로는 요청을 보내지 않는다. control-host가 직접 보내는 요청은 닿지 못한 것으로 답하고, 세션의 사설 표시 grant는 나가지 않는다. 사설 표시를 읽지 않는 옛 egress proxy에는 전과 같이 운영자 private 목록에 있는 host만 그 proxy의 목록대로 나간다. 읽기가 실패하기 시작하면 API 로그에 경고가 남는다. 공개 대상도 그동안 새 등록과 discover가 503 `installation_hosts_pending`이고, 이미 등록된 공개 MCP 서버로 control-host가 보내는 요청과 세션의 tool 호출도 나가지 않는다. 이미 등록된 공개 모델 연결은 그대로 돈다. DB 서버가 loopback 밖의 IPv4 주소 범위 전체에 답하도록 설정돼 있으면(범위 단위의 local route) 주소를 하나씩 셀 수 없으므로 읽기 실패로 본다. IPv6의 그런 범위는 읽는 파일에 나타나지 않는다. `EGRESS_PRIVATE_DENY_HOSTS`는 주소를 하나씩만 받고 범위(CIDR)는 받지 않으므로, 그런 범위는 방화벽이나 네트워크 정책으로 막는다. 이 함수를 만드는 migration을 적용하기 전의 DB에 새 API가 붙어 있는 동안에도 같고, migrate가 끝나면 풀린다. API는 기동할 때 DB 서버의 주소를 읽는지와 그 까닭을 로그 한 줄로 알린다.
+넓은 두 권한은 함수의 주인(migrate role)에게만 준다. API가 붙는 role에는 주지 않는다. 그 role에는 위의 함수 실행 권한만 있으면 된다. 함수가 주인의 권한으로 돌기 때문이다.
+
+**올리기 전에 확인한다.** 이 함수를 만드는 릴리스로 올리기 전에는 함수가 아직 없으므로, migrate role이 두 권한을 가졌는지 권한 표에서 읽는다. 읽기만 하고 아무것도 바꾸지 않으며, 어느 role로 붙어 돌려도 같은 답이 나온다. `werft_migrate`를 migrate role의 이름으로 바꾼다.
+
+```sql
+SELECT rolname, rolsuper,
+  pg_has_role(rolname, 'pg_read_server_files', 'USAGE') AS reads_server_files,
+  has_function_privilege(rolname, 'pg_catalog.pg_read_file(text, bigint, bigint)', 'EXECUTE')
+    AND has_function_privilege(rolname, 'pg_catalog.pg_read_file(text, bigint, bigint, boolean)', 'EXECUTE') AS runs_pg_read_file
+FROM pg_roles WHERE rolname = 'werft_migrate';
+```
+
+`rolsuper`가 `t`이거나 `reads_server_files`와 `runs_pg_read_file`이 둘 다 `t`이면 migrate role에는 할 일이 없다. `reads_server_files`는 상속해 쓸 수 있는 membership만 센다(`INHERIT FALSE`로 받았으면 `f`다). 그 밖이면 위 둘 중 하나로 푼다. GRANT 두 줄은 올리기 전에, 함수 주인 바꾸기는 migration `0410`이 함수를 만든 뒤에 한다. PostgreSQL 16에서 본 결과(`rolsuper | reads_server_files | runs_pg_read_file`)와, 풀지 않고 올렸을 때 함수가 받는 오류는 다음과 같다.
+
+- `t | t | t`(superuser)나 `f | t | t`(위 두 줄을 준 role): migrate role에는 할 일이 없다.
+- `f | t | f`: `pg_read_server_files`만 있다. 함수가 `ERROR:  permission denied for function pg_read_file`로 거절된다.
+- `f | f | t`: 실행 권한만 있다. 함수가 `ERROR:  absolute path not allowed`로 거절된다.
+- `f | f | f`: 둘 다 없다. 함수가 `ERROR:  permission denied for function pg_read_file`로 거절된다.
+
+풀지 않고 올리면 API 로그에 원인 `database_function_refused`를 적은 오류가 한 줄 남고, 운영자 상태(`GET /v1/installation-status`의 `installation_hosts`)가 같은 원인으로 `pending`에 머문다. 그동안 공개 모델 호출은 egress proxy가 붙드는 동안 기다리다 실패하고, 내부 네트워크 대상의 등록·discover는 503 `installation_hosts_unavailable`로 바로 실패한다([업그레이드](/run-server/self-hosting/upgrade-compose#공개-모델-연결을-쓸-때마다-다시-판정하는-릴리스)).
+
+함수가 거절되거나 답을 읽지 못하는 동안에는 닫히는 것은 내부 네트워크 MCP 서버와 모델 연결, 설치 자신의 것으로 아는 host, 그리고 아래에 적은 공개 대상이다. 설치 자신의 것으로 아는 host와 주소는 새 등록과 discover에서 `address_not_allowed`로 거절되고, 그 밖의 내부 네트워크 대상은 503 `installation_hosts_unavailable`로 거절되며, 답의 문구가 까닭(함수가 거절됨, 또는 DB 서버의 주소를 읽지 못함)을 알린다. 이미 등록된 내부 네트워크 서버와 연결로는 요청을 보내지 않는다. control-host가 직접 보내는 요청은 닿지 못한 것으로 답하고, 세션의 사설 표시 grant는 나가지 않는다. 사설 표시를 읽지 않는 옛 egress proxy에는 전과 같이 운영자 private 목록에 있는 host만 그 proxy의 목록대로 나간다. 읽기가 실패하기 시작하면 API 로그에 경고가 남는다. 공개 대상도 그동안 새 등록과 discover가 503 `installation_hosts_pending`이고, 이미 등록된 공개 MCP 서버로 control-host가 보내는 요청과 세션의 tool 호출도 나가지 않는다. 이미 등록된 공개 모델 연결의 모델 목록 읽기와 세션·title·판정 호출도 503 `installation_hosts_pending`이다. egress proxy가 20초까지 붙들고 다시 묻지만, 읽기가 그보다 오래 실패하면 모델 호출이 실패한다. DB 서버가 loopback 밖의 IPv4 주소 범위 전체에 답하도록 설정돼 있으면(범위 단위의 local route) 주소를 하나씩 셀 수 없으므로 읽기 실패로 본다. IPv6의 그런 범위는 읽는 파일에 나타나지 않는다. `EGRESS_PRIVATE_DENY_HOSTS`는 주소를 하나씩만 받고 범위(CIDR)는 받지 않으므로, 그런 범위는 방화벽이나 네트워크 정책으로 막는다. 이 함수를 만드는 migration을 적용하기 전의 DB에 새 API가 붙어 있는 동안에도 같고, migrate가 끝나면 풀린다. API는 기동할 때 DB 서버의 주소를 읽는지와 그 까닭을 로그 한 줄로 알린다.

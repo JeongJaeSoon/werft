@@ -34,11 +34,14 @@ services:
     ports: !override
       - "127.0.0.1::3000"
     environment:
-      EXECUTION_SLOT_LIMIT: "16"
+      EXECUTION_SLOT_LIMIT: "18"
       # The redirect URI a workspace MCP server's sign-in is built on; the
       # suite plays the browser, so no console needs to answer there.
       CONSOLE_ORIGIN: http://127.0.0.1:3000
+      # A workspace's GitHub App is checked and read through the fake, which
+      # serves a public anthropics/skills (tests/e2e/skill-repository.e2e.ts).
+      MOCK_GITHUB_API_URL: http://fake-git:3000
   scheduler:
     environment:
-      EXECUTION_SLOT_LIMIT: "16"
+      EXECUTION_SLOT_LIMIT: "18"
       SCHEDULER_INTERVAL_SEC: "2"

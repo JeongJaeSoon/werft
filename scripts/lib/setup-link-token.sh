@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The address e2eOwnerBody (tests/e2e/client.ts) bootstraps the e2e, soak,
+# The address e2eOwnerBody (tests/e2e/client.ts) bootstraps the e2e,
 # d2-gate and kind stacks' first owner with.
 # shellcheck disable=SC2034
 E2E_OWNER_EMAIL=e2e-owner@example.test

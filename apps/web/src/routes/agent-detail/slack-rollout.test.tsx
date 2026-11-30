@@ -112,11 +112,8 @@ function routes(notice: () => Response) {
 
 // The notice and its approval are retired: the server answers this view.
 const view = (over: Partial<Notice> = {}): Notice => ({
-  notice: null,
-  state: "no_notice",
   rollout: "off",
   can_approve: true,
-  approvals: [],
   ...over,
 });
 

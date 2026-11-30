@@ -32,8 +32,8 @@ const refused = (
 /**
  * An agent's conversation switch on its Slack tab. Whoever reads the agent's
  * settings sees it; only workspace owners and admins change it. The Slack
- * notice approval that once came before it is retired: its fields answer as
- * if no notice were published, and its approve and revoke routes are gone.
+ * notice approval that once came before it is retired, with its response
+ * fields and its approve and revoke routes.
  */
 export function createSlackNoticeService(deps: {
   authorization: AuthorizationPolicy;
@@ -67,13 +67,7 @@ export function createSlackNoticeService(deps: {
       rolloutOf(deps.db, place),
     ]);
     if (rollout === null) throw NOT_FOUND();
-    return {
-      notice: null,
-      state: "no_notice",
-      rollout,
-      can_approve: manages,
-      approvals: [],
-    };
+    return { rollout, can_approve: manages };
   }
 
   const NOT_FOUND = () => refused("NOT_FOUND", "Resource not found");

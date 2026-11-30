@@ -1,0 +1,353 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  TERMINAL_TURN_STATUS_VALUES,
+  TURN_EMERGENCY_STOPPED_REASON,
+  TURN_STATUS_VALUES,
+} from "@werft-ai/contracts";
+import {
+  type EgressPurpose,
+  hashWorkerToken,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import * as schema from "../schema.ts";
+import { attempts, sessions, turns } from "../schema.ts";
+import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { launchSession } from "../testing/launches.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { egressTurnStopped, type LastHandedTurn } from "./egress-turn.ts";
+import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
+
+const PURPOSES: EgressPurpose[] = [
+  "provider",
+  "repository",
+  "object_store",
+  "mcp",
+  "packages",
+];
+
+describe("egressTurnStopped, every case", () => {
+  // The statuses a person's stop leaves on the turn, and the reason that
+  // marks an emergency stop's `failed`; everything else is not a stop.
+  const stoppedStatuses = new Set(["interrupted", "cancelled"]);
+  const reasons = [null, TURN_EMERGENCY_STOPPED_REASON, "error"];
+  const cells: { purpose: EgressPurpose; turn: LastHandedTurn }[] = [];
+  for (const purpose of PURPOSES) {
+    cells.push({ purpose, turn: null });
+    for (const status of TURN_STATUS_VALUES) {
+      for (const terminalReason of reasons) {
+        for (const stopAccepted of [false, true]) {
+          cells.push({
+            purpose,
+            turn: { status, terminalReason, stopAccepted },
+          });
+        }
+      }
+    }
+  }
+
+  test("the cells cover every purpose, status, reason and accepted stop", () => {
+    expect(cells).toHaveLength(
+      PURPOSES.length * (1 + TURN_STATUS_VALUES.length * reasons.length * 2),
+    );
+  });
+
+  test.each(cells.map((cell) => [JSON.stringify(cell), cell] as const))(
+    "%s",
+    (_, { purpose, turn }) => {
+      const expected =
+        // E3: the checkpoint and transcript of a stopped turn go out here.
+        purpose !== "object_store" &&
+        // Before its first turn an attempt has stopped nothing.
+        turn !== null &&
+        // E1: a stop accepted and not yet settled, or the turn it left.
+        (turn.stopAccepted ||
+          stoppedStatuses.has(turn.status) ||
+          (turn.status === "failed" &&
+            turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON));
+      expect(egressTurnStopped(purpose, turn)).toBe(expected);
+    },
+  );
+
+  test("E6: a turn that ended on its own leaves the calls between turns alone", () => {
+    for (const status of TERMINAL_TURN_STATUS_VALUES) {
+      if (stoppedStatuses.has(status)) continue;
+      const turn = { status, terminalReason: "error", stopAccepted: false };
+      for (const purpose of PURPOSES) {
+        expect(egressTurnStopped(purpose, turn)).toBe(false);
+      }
+    }
+  });
+});
+
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+let gateway: WorkerGateway;
+
+/**
+ * A session with its first input, claimed, and the egress check for the
+ * tokens its claim handed out.
+ */
+async function claimed() {
+  const { sessionId, ownerId } = await newPartitionedSession(db, "egress-turn");
+  const owner = testCaller(ownerId);
+  const { executionId, generation, nonce } = await launchSession(db, {
+    sessionId,
+  });
+  const claim = await gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: executionId,
+      execution_generation: generation,
+      credential: { kind: "launch_nonce", nonce },
+    },
+  );
+  const tokens: Partial<Record<EgressPurpose, string>> = {
+    provider: claim.runtime_config.provider.auth.token,
+    object_store: claim.object_store.access.token,
+  };
+  const repository = claim.workspace.repository?.access?.token;
+  if (repository !== undefined) tokens.repository = repository;
+  const work = createPostgresWorkerUnitOfWork(db);
+  const check = async (purpose: EgressPurpose) => {
+    const token = tokens[purpose];
+    if (token === undefined) throw new Error(`no ${purpose} token`);
+    const result = await work.authorizeEgressAtomic({
+      tokenHash: hashWorkerToken(token),
+      purpose,
+    });
+    return result.outcome;
+  };
+  return { sessionId, owner, check, ...workerOf(claim, executionId) };
+}
+
+async function nextTurn(worker: Awaited<ReturnType<typeof claimed>>) {
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  return next.input.turn_id;
+}
+
+describe("the egress check on a stopped turn (PGlite)", () => {
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema });
+    gateway = testWorkerGateway(db, CATALOG, {
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 60_000,
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  test("refuses after an accepted interrupt until the attempt is handed its next turn", async () => {
+    const worker = await claimed();
+    const { check } = worker;
+    const OWNER = worker.owner;
+    // Before its first turn: nothing stopped.
+    expect(await check("provider")).toBe("ok");
+    const firstTurn = await nextTurn(worker);
+    expect(await check("provider")).toBe("ok");
+
+    const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: firstTurn,
+    });
+    expect(accepted.outcome).toBe("accepted");
+    // The turn still runs; the accepted stop is what refuses.
+    expect(await check("provider")).toBe("turn_stopped");
+    expect(await check("repository")).toBe("turn_stopped");
+    expect(await check("object_store")).toBe("ok");
+
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: firstTurn,
+      finalize_key: `${worker.scope.attempt_id}:${firstTurn}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "interrupted",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: {
+        revision: 0,
+        manifest_ref: `manifests/${worker.sessionId}/0`,
+        manifest_sha256: "c".repeat(64),
+      },
+    });
+    const [ended] = await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(ended?.status).toBe("interrupted");
+    // Settled, and the turn it left still refuses: no call between turns.
+    expect(await check("provider")).toBe("turn_stopped");
+    expect(await check("object_store")).toBe("ok");
+
+    // E2: the same attempt's next turn goes out again.
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "go on",
+      limits: LIMITS,
+    });
+    expect(appended.outcome).toBe("accepted");
+    expect(await nextTurn(worker)).toBe("2");
+    expect(await check("provider")).toBe("ok");
+    expect(await check("repository")).toBe("ok");
+  });
+
+  test("an accepted interrupt still refuses once the turn's worker finalized it failed, until the next turn", async () => {
+    const worker = await claimed();
+    const firstTurn = await nextTurn(worker);
+    const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: worker.owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: firstTurn,
+    });
+    expect(accepted.outcome).toBe("accepted");
+    // The worker never saw the stop and ended the turn on the refusal.
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: firstTurn,
+      finalize_key: `${worker.scope.attempt_id}:${firstTurn}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "failed",
+        reason: "api_error",
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    const [ended] = await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(ended?.status).toBe("failed");
+    expect(await worker.check("provider")).toBe("turn_stopped");
+    expect(await worker.check("repository")).toBe("turn_stopped");
+
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: worker.owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "go on",
+      limits: LIMITS,
+    });
+    expect(appended.outcome).toBe("accepted");
+    expect(await nextTurn(worker)).toBe("2");
+    expect(await worker.check("provider")).toBe("ok");
+  });
+
+  test("an emergency stop's turn refuses, a turn that failed on its own does not", async () => {
+    const worker = await claimedForTurn();
+    const stop = (terminalReason: string) =>
+      db
+        .update(turns)
+        .set({ status: "failed", terminalReason, endedAt: new Date() })
+        .where(eq(turns.sessionId, worker.sessionId));
+    await stop("error");
+    expect(await worker.check("provider")).toBe("ok");
+    await stop(TURN_EMERGENCY_STOPPED_REASON);
+    expect(await worker.check("provider")).toBe("turn_stopped");
+    expect(await worker.check("object_store")).toBe("ok");
+  });
+
+  test("a fence refusal comes first: a stopped turn of a lapsed lease is lease_expired", async () => {
+    const worker = await claimedForTurn();
+    await db
+      .update(turns)
+      .set({ status: "cancelled", endedAt: new Date() })
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(await worker.check("provider")).toBe("turn_stopped");
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(attempts.id, worker.scope.attempt_id));
+    expect(await worker.check("provider")).toBe("lease_expired");
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: worker.scope.lease_epoch + 1 })
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await worker.check("provider")).toBe("stale_epoch");
+  });
+
+  test("the check under the row lock judges the turn the same way", async () => {
+    const worker = await claimedForTurn();
+    await db
+      .update(turns)
+      .set({ status: "interrupted", endedAt: new Date() })
+      .where(eq(turns.sessionId, worker.sessionId));
+    // Back to `allocated`, which only the locked check answers.
+    await db
+      .update(attempts)
+      .set({ state: "allocated" })
+      .where(
+        and(
+          eq(attempts.id, worker.scope.attempt_id),
+          eq(attempts.sessionId, worker.sessionId),
+        ),
+      );
+    expect(await worker.check("provider")).toBe("turn_stopped");
+    // The claim replay is closed as before, the refusal notwithstanding.
+    const [locked] = await db
+      .select({ state: attempts.state })
+      .from(attempts)
+      .where(eq(attempts.id, worker.scope.attempt_id));
+    expect(locked?.state).toBe("starting");
+    expect(await worker.check("object_store")).toBe("ok");
+  });
+});
+
+/** A claimed session running its first turn. */
+async function claimedForTurn() {
+  const worker = await claimed();
+  await nextTurn(worker);
+  return worker;
+}

@@ -20,6 +20,7 @@ import type {
   GitHubPackagesRegistry,
   HeartbeatRequest,
   HeartbeatResponse,
+  InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
   ModelCutCause,
@@ -57,6 +58,7 @@ import {
   authorizationSubjectSchema,
   conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
+  EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
   githubMcpToolNames,
@@ -214,6 +216,7 @@ import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
   type PrivateUpstreamGate,
+  PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
   registeredUpstream,
 } from "./private-upstream.ts";
@@ -782,6 +785,13 @@ export function createWorkerGateway(deps: {
     error: unknown,
     cut: { sessionId: string; attemptId: string },
   ) => void;
+  // A call refused because a person stopped the turn its attempt was running:
+  // the record of it, never a failure of the worker or the platform.
+  onTurnStopped?: (refused: {
+    sessionId: string;
+    attemptId: string;
+    purpose: EgressPurpose;
+  }) => void;
   onToolAudit?: (finding: {
     sessionId: string;
     attemptId: string;
@@ -825,6 +835,21 @@ export function createWorkerGateway(deps: {
   // Absent, a connection registered as private is granted without the mark,
   // and the proxy's own lists decide as they did before it.
   privateUpstream?: PrivateUpstreamGate;
+  // A model or judge connection that is not private, judged again on every
+  // grant: a name registered as public may since answer with one of the
+  // installation's own addresses, which the proxy's public rules would let
+  // through. Absent, such a grant goes as it is.
+  publicUpstream?: PublicUpstreamGate;
+  // Told when a session's model call is held for the installation's own
+  // addresses while `publicUpstream.stuck` says they have been untold past
+  // a restart's window, a public endpoint waiting on them or a private one
+  // not granted without them; its record is the session's. Not awaited.
+  onInstallationHostsHeld?: (held: {
+    sessionId: string;
+    attemptId: string;
+    cause: string | null;
+    reason: InstallationHostsHeldReason;
+  }) => Promise<unknown>;
   // Resolves once `catalog` holds the installation settings at least at the
   // generation stored when it was called; rejects with the store's own error
   // when it cannot. The provider and judgment routes wait on it before they
@@ -1606,7 +1631,9 @@ export function createWorkerGateway(deps: {
     upstream: EgressUpstream,
     network: ConnectionNetwork | undefined,
     proxyReadsMark: boolean | undefined,
+    session?: { sessionId: string; attemptId: string },
   ): Promise<EgressUpstream> {
+    await judgedPublic(upstream.url, network, session);
     const out = await registeredUpstream(
       upstream,
       network,
@@ -1614,6 +1641,9 @@ export function createWorkerGateway(deps: {
       deps.privateUpstream,
     );
     if (typeof out !== "string") return out;
+    if (out === "private_deny_unavailable") {
+      toldHeld(session, "installation_hosts_unavailable");
+    }
     const outdated = out === "egress_proxy_outdated";
     throw new WorkerGatewayError(
       outdated ? 403 : 503,
@@ -1623,6 +1653,59 @@ export function createWorkerGateway(deps: {
       undefined,
       out,
     );
+  }
+  // A row from before the network column, or from the settings file, is
+  // public unless the operator's private list alone names its host: that
+  // one keeps to the private rules it always had.
+  async function judgedPublic(
+    url: string,
+    network: ConnectionNetwork | undefined,
+    session: { sessionId: string; attemptId: string } | undefined,
+  ): Promise<void> {
+    const gate = deps.publicUpstream;
+    if (gate === undefined || network === "private") return;
+    if (network === undefined) {
+      if (deps.privateUpstream === undefined) return;
+      if (deps.privateUpstream.operatorListed(url)) return;
+    }
+    const judged = await gate.judge(url);
+    if (judged === "public") return;
+    if (judged === "address_not_allowed") {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The connection's endpoint resolves to an address it may not reach, such as one of the installation's own",
+        false,
+        undefined,
+        judged,
+      );
+    }
+    if (judged === "installation_hosts_pending") toldHeld(session, judged);
+    throw new WorkerGatewayError(
+      503,
+      "BACKEND_UNAVAILABLE",
+      PUBLIC_UPSTREAM_UNDECIDED[judged],
+      true,
+      undefined,
+      judged,
+    );
+  }
+  function toldHeld(
+    session: { sessionId: string; attemptId: string } | undefined,
+    reason: InstallationHostsHeldReason,
+  ): void {
+    if (session === undefined) return;
+    const stuck = deps.publicUpstream?.stuck?.();
+    if (stuck == null) return;
+    void Promise.resolve()
+      .then(() =>
+        deps.onInstallationHostsHeld?.({
+          ...session,
+          cause: stuck.cause,
+          reason,
+        }),
+      )
+      .catch(() => {});
   }
   function forgeUnavailable(): never {
     throw new WorkerGatewayError(
@@ -1645,7 +1728,7 @@ export function createWorkerGateway(deps: {
   }
 
   // Another repository is reached only with the gate's own token: the gate
-  // decides whether the session's release still lets it (decision 5), so a
+  // decides whether the session's release still lets it, so a
   // deployment without one has no route to it.
   async function additionalRepositoryUpstream(
     sessionId: string,
@@ -1869,6 +1952,21 @@ export function createWorkerGateway(deps: {
         401,
         "UNAUTHORIZED",
         "Egress token is missing, expired, revoked or for another route",
+      );
+    }
+    if (result.outcome === "turn_stopped") {
+      deps.onTurnStopped?.({
+        sessionId: result.sessionId,
+        attemptId: result.attemptId,
+        purpose: request.purpose,
+      });
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The turn this token's attempt was running was stopped",
+        false,
+        undefined,
+        EGRESS_TURN_STOPPED_REASON,
       );
     }
     if (result.outcome !== "ok") {
@@ -2576,6 +2674,7 @@ export function createWorkerGateway(deps: {
             providerUpstreamOf(connection.provider),
             connection.network,
             request.registeredPrivateUpstream,
+            { sessionId: result.sessionId, attemptId: result.attemptId },
           ),
         );
       }
@@ -3527,8 +3626,8 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    // What the worker's attribution repair must not remake (decision 5, the
-    // repair tool). Fenced like a checkpoint request: a worker that no longer
+    // What the worker's attribution repair tool must not remake. Fenced like a
+    // checkpoint request: a worker that no longer
     // owns the session learns that, not the commits.
     async protectedCommits(
       principal: WorkerPrincipal,
