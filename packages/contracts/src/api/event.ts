@@ -32,12 +32,17 @@ export const BUDGET_ACCOUNT_REFUSED_EVENT_CODE = "BUDGET_EXCEEDED";
  * The `error` event code for a session's model call held because the
  * installation's own addresses could not be told for longer than a restart
  * takes: the call never left, so it is not the provider's failure.
- * `data.reason_code` is `installation_hosts_pending`, and `data.cause`, when
+ * `data.reason_code` is `installation_hosts_pending` for a public endpoint
+ * waiting on them and `installation_hosts_unavailable` for a private one that
+ * is not granted without them, and `data.cause`, when
  * the API saw one, says what the operator fixes (the installation status
  * names it too). Written once per attempt since its last completed turn.
  */
 export const INSTALLATION_HOSTS_PENDING_EVENT_CODE =
   "INSTALLATION_HOSTS_PENDING";
+export type InstallationHostsHeldReason =
+  | "installation_hosts_pending"
+  | "installation_hosts_unavailable";
 /** The `error` event code for an attempt cut because its model left the list. */
 export const MODEL_NOT_ALLOWED_EVENT_CODE = "MODEL_NOT_ALLOWED";
 /**

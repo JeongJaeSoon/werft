@@ -706,6 +706,7 @@ describe("a model call held for the installation's own addresses", () => {
         sessionId: who.sessionId,
         attemptId: who.attemptId,
         cause,
+        reason: "installation_hosts_pending",
       });
     expect(await held("database_function_refused")).toBe("recorded");
     expect(await held("database_function_refused")).toBe("recorded_before");
@@ -752,6 +753,7 @@ describe("a model call held for the installation's own addresses", () => {
         sessionId: crypto.randomUUID(),
         attemptId: "att-none",
         cause: null,
+        reason: "installation_hosts_pending",
       }),
     ).toBe("no_session");
     const who = await threaded({ link: false });
@@ -759,11 +761,46 @@ describe("a model call held for the installation's own addresses", () => {
       sessionId: who.sessionId,
       attemptId: who.attemptId,
       cause: null,
+      reason: "installation_hosts_pending",
     });
     const [row] = await db
       .select({ payload: events.payload })
       .from(events)
       .where(eq(events.sessionId, who.sessionId));
     expect(row?.payload).not.toHaveProperty("cause");
+  });
+
+  test("a private call's hold is told under its own reason, and an attempt keeps only its first hold, public or private", async () => {
+    const who = await threaded({ link: false });
+    const held = (
+      reason: "installation_hosts_pending" | "installation_hosts_unavailable",
+    ) =>
+      recordInstallationHostsHeld(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        cause: "database_function_refused",
+        reason,
+      });
+    expect(await held("installation_hosts_unavailable")).toBe("recorded");
+    expect(await held("installation_hosts_pending")).toBe("recorded_before");
+    const rows = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(
+        and(eq(events.sessionId, who.sessionId), eq(events.type, "error")),
+      );
+    expect(rows.map((row) => row.payload)).toEqual([
+      expect.objectContaining({
+        code: "INSTALLATION_HOSTS_PENDING",
+        reason_code: "installation_hosts_unavailable",
+        cause: "database_function_refused",
+      }),
+    ]);
+    expect(
+      sessionEventPayloadSchema.safeParse({
+        event: "error",
+        data: rows[0]?.payload,
+      }).success,
+    ).toBe(true);
   });
 });

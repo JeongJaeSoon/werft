@@ -20,6 +20,7 @@ import type {
   GitHubPackagesRegistry,
   HeartbeatRequest,
   HeartbeatResponse,
+  InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
   ModelCutCause,
@@ -833,11 +834,13 @@ export function createWorkerGateway(deps: {
   publicUpstream?: PublicUpstreamGate;
   // Told when a session's model call is held for the installation's own
   // addresses while `publicUpstream.stuck` says they have been untold past
-  // a restart's window; its record is the session's. Not awaited.
+  // a restart's window, a public endpoint waiting on them or a private one
+  // not granted without them; its record is the session's. Not awaited.
   onInstallationHostsHeld?: (held: {
     sessionId: string;
     attemptId: string;
     cause: string | null;
+    reason: InstallationHostsHeldReason;
   }) => Promise<unknown>;
   // Resolves once `catalog` holds the installation settings at least at the
   // generation stored when it was called; rejects with the store's own error
@@ -1630,6 +1633,9 @@ export function createWorkerGateway(deps: {
       deps.privateUpstream,
     );
     if (typeof out !== "string") return out;
+    if (out === "private_deny_unavailable") {
+      toldHeld(session, "installation_hosts_unavailable");
+    }
     const outdated = out === "egress_proxy_outdated";
     throw new WorkerGatewayError(
       outdated ? 403 : 503,
@@ -1666,15 +1672,7 @@ export function createWorkerGateway(deps: {
         judged,
       );
     }
-    const stuck =
-      judged === "installation_hosts_pending" ? gate.stuck?.() : null;
-    if (session !== undefined && stuck != null) {
-      void Promise.resolve()
-        .then(() =>
-          deps.onInstallationHostsHeld?.({ ...session, cause: stuck.cause }),
-        )
-        .catch(() => {});
-    }
+    if (judged === "installation_hosts_pending") toldHeld(session, judged);
     throw new WorkerGatewayError(
       503,
       "BACKEND_UNAVAILABLE",
@@ -1683,6 +1681,23 @@ export function createWorkerGateway(deps: {
       undefined,
       judged,
     );
+  }
+  function toldHeld(
+    session: { sessionId: string; attemptId: string } | undefined,
+    reason: InstallationHostsHeldReason,
+  ): void {
+    if (session === undefined) return;
+    const stuck = deps.publicUpstream?.stuck?.();
+    if (stuck == null) return;
+    void Promise.resolve()
+      .then(() =>
+        deps.onInstallationHostsHeld?.({
+          ...session,
+          cause: stuck.cause,
+          reason,
+        }),
+      )
+      .catch(() => {});
   }
   function forgeUnavailable(): never {
     throw new WorkerGatewayError(

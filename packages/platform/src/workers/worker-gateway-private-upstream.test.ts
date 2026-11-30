@@ -298,6 +298,49 @@ describe("a connection registered as private", () => {
     }
   });
 
+  test("held past a restart's window, a session's call is told on its session under the private reason; no other grant is, and none is a provider's failure", async () => {
+    const { gateway, held } = harness({
+      network: "private",
+      judgeNetwork: "private",
+      deny: null,
+      publicJudge: () => "public",
+      stuck: { cause: "database_function_refused" },
+    });
+    for (const ask of [session, title, judgment, call, turnCall]) {
+      const refused = await ask(gateway, true).catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        status: 503,
+        reasonCode: "private_deny_unavailable",
+      });
+      expect(["provider_unreachable", "server_error"]).not.toContain(
+        (refused as { reasonCode?: string }).reasonCode,
+      );
+    }
+    await Bun.sleep(0);
+    expect(held).toEqual([
+      {
+        sessionId: SESSION,
+        attemptId: "att_1",
+        cause: "database_function_refused",
+        reason: "installation_hosts_unavailable",
+      },
+    ]);
+  });
+
+  test("within the window, a private call held for the hosts is told nowhere", async () => {
+    const { gateway, held } = harness({
+      network: "private",
+      deny: null,
+      publicJudge: () => "public",
+      stuck: null,
+    });
+    await expect(session(gateway, true)).rejects.toMatchObject({
+      reasonCode: "private_deny_unavailable",
+    });
+    await Bun.sleep(0);
+    expect(held).toEqual([]);
+  });
+
   test("a conversation call's and a turn call's grants carry the mark and the installation's hosts too, collected for each", async () => {
     const { gateway, denyAsked } = harness({ network: "private" });
     for (const ask of [call, turnCall]) {
@@ -356,7 +399,12 @@ describe("a connection that is not private, judged again at every grant", () => 
     }
     await Bun.sleep(0);
     expect(held).toEqual([
-      { sessionId: SESSION, attemptId: "att_1", cause: "egress_proxy_silent" },
+      {
+        sessionId: SESSION,
+        attemptId: "att_1",
+        cause: "egress_proxy_silent",
+        reason: "installation_hosts_pending",
+      },
     ]);
   });
 

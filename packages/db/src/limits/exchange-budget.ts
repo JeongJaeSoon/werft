@@ -3,6 +3,7 @@ import {
   BUDGET_OWNER_KIND_VALUES,
   type BudgetOwnerKind,
   INSTALLATION_HOSTS_PENDING_EVENT_CODE,
+  type InstallationHostsHeldReason,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   SLACK_NOTICE_MESSAGES,
@@ -252,13 +253,19 @@ export async function recordSessionLimitRefusal(
 /**
  * The session's record that its model call was held for the installation's
  * own addresses, untold past a restart's window: an `error` event with code
- * INSTALLATION_HOSTS_PENDING, its reason and what the API saw as the cause,
+ * INSTALLATION_HOSTS_PENDING, its reason (a public endpoint waiting, or a
+ * private one not granted) and what the API saw as the cause,
  * kept once per attempt since its last completed turn as the budget
  * refusals are. Nothing was sent, so it is no provider's failure.
  */
 export async function recordInstallationHostsHeld(
   db: Database,
-  input: { sessionId: string; attemptId: string; cause: string | null },
+  input: {
+    sessionId: string;
+    attemptId: string;
+    cause: string | null;
+    reason: InstallationHostsHeldReason;
+  },
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   return recordRefusalEvent(
     db,
@@ -270,7 +277,7 @@ export async function recordInstallationHostsHeld(
     {
       message:
         "The installation's own addresses could not be told, so the model call was not sent; it is not the provider. The installation status says why",
-      reason_code: "installation_hosts_pending",
+      reason_code: input.reason,
       ...(input.cause === null ? {} : { cause: input.cause }),
     },
     INSTALLATION_HOSTS_PENDING_EVENT_CODE,
