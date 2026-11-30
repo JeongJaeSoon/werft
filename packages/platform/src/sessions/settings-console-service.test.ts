@@ -628,7 +628,9 @@ describe("an openai_responses connection", () => {
       kind: "openai_decisions",
     });
     expect(
-      writes.map((write) => (write[1] as { entry: { kind: string } }).entry.kind),
+      writes.map(
+        (write) => (write[1] as { entry: { kind: string } }).entry.kind,
+      ),
     ).toEqual(["anthropic", "litellm", "openai_decisions"]);
   });
 
@@ -639,7 +641,12 @@ describe("an openai_responses connection", () => {
     const owner = caller("owner");
     for (const write of [
       () =>
-        settings.setCredential(owner, "connection", "codex", "example-key-5678"),
+        settings.setCredential(
+          owner,
+          "connection",
+          "codex",
+          "example-key-5678",
+        ),
       () => settings.setConnectionModels(owner, "codex", { models: ["gpt-5"] }),
       () => settings.enableConnection(owner, "codex"),
     ]) {
@@ -657,7 +664,12 @@ describe("an openai_responses connection", () => {
     ).toBe("FORBIDDEN");
     await settings.disable(owner, "connection", "codex");
     await settings.enableConnection(owner, "console");
-    await settings.setCredential(owner, "connection", "console", "example-key-5678");
+    await settings.setCredential(
+      owner,
+      "connection",
+      "console",
+      "example-key-5678",
+    );
     expect(writes).toEqual([
       ["disable", { kind: "connection", id: "codex" }],
       ["enableConnection", "console"],

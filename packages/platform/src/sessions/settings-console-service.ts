@@ -320,7 +320,10 @@ export function createSettingsConsoleService(deps: {
     }
   }
 
-  const codexRefused = (status: "BAD_REQUEST" | "REVISION_CONFLICT", id: string) =>
+  const codexRefused = (
+    status: "BAD_REQUEST" | "REVISION_CONFLICT",
+    id: string,
+  ) =>
     new SessionServiceError(
       status,
       `${id}: an ${CODEX_PROVIDER_KIND} connection is no longer accepted`,
