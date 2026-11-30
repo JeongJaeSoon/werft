@@ -131,7 +131,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 **起動し直した直後。** API が起動してから一覧ができるまで、ふつう一秒あまりかかる。egress proxy はその間セッションのモデル呼び出しを最大 20 秒保留し、一覧ができたら送る。そのため上げた直後や起動し直した直後のセッションの呼び出しは遅れるだけで、失敗しない。ただしタイトルの呼び出しはトークンを一度しか使えないため、この間に当たると失敗し(セッションは最初のメッセージから切り出したタイトルを使う)、成果判定の呼び出しは保留されずにキューからもう一度試みられる。
 
-**一覧ができないとき。** 一覧が 20 秒のあいだできないと、API はエラーログ `The installation's own addresses have not been told for longer than a restart takes` を一度残す。フィールドは `reason_code`(`installation_hosts_pending`)、`cause`、`for_ms`、`fix` である。運用者向けの状態(`GET /v1/installation-status` の `installation_hosts`)は `state` `pending` と読んだ時点の `cause`、最初にできなかった時刻 `since` を示す。ログの `cause` は 20 秒たってから最初に確かめた時点の原因なので、その後の状態の `cause` は変わったり `null` になったりすることがある。一覧が再びできるとログ `The installation's own addresses are told again` が残り、状態は `known` に戻る。その間、すべての公開モデル呼び出し、モデル一覧の読み取り、ワークスペース MCP の要求が待つ。
+**一覧ができないとき。** 一覧が 20 秒のあいだできないと、API はエラーログ `The installation's own addresses have not been told for longer than a restart takes` を一度残す。フィールドは `reason_code`(`installation_hosts_pending`)、`cause`、`for_ms`、`fix` である。運用者向けの状態(`GET /v1/installation-status` の `installation_hosts`)は `state` `pending` と読んだ時点の `cause`、最初にできなかった時刻 `since` を示す。ログの `cause` は 20 秒たってから最初に確かめた時点の原因なので、その後の状態の `cause` は変わったり `null` になったりすることがある。一覧が再びできるとログ `The installation's own addresses are told again` が残り、状態は `known` に戻る。その間、公開モデル呼び出しは egress proxy が保留する間待ってから失敗し、モデル一覧の読み取りとワークスペース MCP の要求は待たずに 503 で失敗する(再試行できる)。
 
 | `cause` | 意味 | すること |
 |---|---|---|
@@ -146,7 +146,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 **利用者に見えるもの。**
 
-- 一覧が 20 秒のあいだできなかったあとに grant を拒否されたセッションの会話のモデル呼び出しは、セッションに `error` イベント `INSTALLATION_HOSTS_PENDING` を残す。`reason_code` は公開接続なら `installation_hosts_pending`、プライベート接続なら `installation_hosts_unavailable` である。そのとき原因が分かれば `cause` に書き、分からなければ `cause` はない。このイベントは拒否の記録である。proxy がその呼び出しを保留している間に一覧ができれば、呼び出しはそのまま進む。最後までできなければ、ターンはその後エンジンの `server_error` イベントでも終わる。provider の失敗(`provider_unreachable`、`server_error`)だけではこのイベントは残らない。このイベントがあれば、まずインストールの側を見る(一覧ができた後にもう一度送った呼び出しが provider で失敗することもある)。タイトルと成果判定の呼び出しはこのイベントを残さない。20 秒以内に一覧ができればイベントは残らない。
+- 一覧が 20 秒のあいだできなかったあとに grant を拒否されたセッションの会話のモデル呼び出しは、セッションに `error` イベント `INSTALLATION_HOSTS_PENDING` を残す。`reason_code` は公開接続なら `installation_hosts_pending`、プライベート接続なら `installation_hosts_unavailable` である。そのとき原因が分かれば `cause` に書き、分からなければ `cause` はない。このイベントは拒否の記録である。proxy は呼び出しを保留する間 grant をもう一度求め、その間に一覧ができて grant を受ければ呼び出しはそのまま進む。受けられなければ、ターンはその後エンジンの `server_error` イベントでも終わる。provider の失敗(`provider_unreachable`、`server_error`)だけではこのイベントは残らない。このイベントがあれば、まずインストールの側を見る(一覧ができた後にもう一度送った呼び出しが provider で失敗することもある)。タイトルと成果判定の呼び出しはこのイベントを残さない。20 秒以内に一覧ができればイベントは残らない。
 - 最初のターンの後のタイトル呼び出しがこうして失敗すると、セッションは最初のメッセージから切り出したタイトルをそのまま使う。成果判定はもう一度試み、試行を使い切ると `failed` で終わる。
 - 名前がインストール自身のアドレスに解決される保存済みの接続は、モデル一覧の読み取りが 400 `address_not_allowed` になり、セッションの呼び出しは grant が拒否されてターンが `authentication_failed` で終わる。その接続の endpoint の名前が何に解決されるかを確かめる。
 
