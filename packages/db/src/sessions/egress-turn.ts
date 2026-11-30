@@ -65,6 +65,8 @@ function parseLastHandedTurn(value: unknown): LastHandedTurn {
  * open exchange come here alike, so an open stream is cut at its next
  * regrant. The object store route is left alone: the stopped turn's
  * checkpoint and transcript go out on it, from the worker process only.
+ * A status this check does not know is refused: only one known not to be
+ * a stop lets the call out.
  */
 export function egressTurnStopped(
   purpose: EgressPurpose,
@@ -78,7 +80,13 @@ export function egressTurnStopped(
       return true;
     case "failed":
       return turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON;
-    default:
+    case "queued":
+    case "running":
+    case "needs_input":
+    case "completed":
+    case "outcome_unknown":
       return false;
+    default:
+      return true;
   }
 }
