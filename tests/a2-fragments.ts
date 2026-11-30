@@ -347,8 +347,20 @@ function typeNamed(scope: Scope, name: string): TypeFound | undefined {
   return scope.typeIn(from, scope.imported.get(name) ?? name);
 }
 
-/** The type a value's declaration spells, if any. */
-function annotated(value: ts.Node | undefined): ts.TypeNode | undefined {
+/** The type a value's declaration spells, if any; for a name taken apart,
+ * the whole's, through the names it is taken from. */
+function annotated(
+  found: ts.Node | undefined,
+  depth = 0,
+): ts.TypeNode | undefined {
+  let value = found;
+  while (
+    value &&
+    (ts.isBindingElement(value) ||
+      ts.isObjectBindingPattern(value) ||
+      ts.isArrayBindingPattern(value))
+  )
+    value = value.parent;
   const declaration =
     value &&
     (ts.isVariableDeclaration(value) || ts.isParameter(value)
@@ -359,7 +371,11 @@ function annotated(value: ts.Node | undefined): ts.TypeNode | undefined {
           value.parent.initializer === value
         ? value.parent
         : undefined);
-  return declaration?.type;
+  if (declaration?.type || depth > 8) return declaration?.type;
+  const from = declaration?.initializer && unwrap(declaration.initializer);
+  return from && ts.isIdentifier(from) && !ts.isIdentifier(declaration.name)
+    ? annotated(declared(from, from.text), depth + 1)
+    : undefined;
 }
 
 /** Whether a value names the sql tag or anything of drizzle's, or calls

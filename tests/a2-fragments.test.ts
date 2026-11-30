@@ -463,6 +463,12 @@ describe("A2 fragments", () => {
           "const named = { sql: 'label' } as const;",
           "const wrapNamed = (label: typeof named.sql) => sql`${label}`;",
           "export const namedLabel = condition(sql`s.kind = ${wrapNamed('label')}`);",
+          "const pickedOptional: { query: SQL | undefined } = { query: undefined };",
+          "const { query: pickedSql } = pickedOptional;",
+          "export const pickedGuard = (query: typeof pickedSql = pickedSql) => condition(sql`EXISTS (${query})`);",
+          "const pickedLooseOptional: { query: unknown } = { query: undefined };",
+          "const { query: pickedLoose } = pickedLooseOptional;",
+          "export const pickedLooseGuard = (query: typeof pickedLoose) => condition(sql`EXISTS (${query})`);",
           "export function defaultBuilder() {",
           '  const defaultQuery = db.select().from(links).for("update");',
           "  const existsOr = (query: typeof defaultQuery = defaultQuery) => sql`EXISTS ${query}`;",
@@ -502,7 +508,9 @@ describe("A2 fragments", () => {
       "packages/db/src/surface/helper.ts:81: query is a parameter that can be SQL: take a kind the sessions domain makes",
       "packages/db/src/surface/helper.ts:84: query is a parameter that can be anything (unknown, any): give it a type that is not SQL",
       "packages/db/src/surface/helper.ts:91: query is a parameter that can be SQL: take a kind the sessions domain makes",
-      "packages/db/src/surface/helper.ts:94: the condition fragment locks or writes (setval)",
+      "packages/db/src/surface/helper.ts:94: query is a parameter that can be anything (unknown, any): give it a type that is not SQL",
+      "packages/db/src/surface/helper.ts:97: query is a parameter that can be SQL: take a kind the sessions domain makes",
+      "packages/db/src/surface/helper.ts:100: the condition fragment locks or writes (setval)",
     ]);
   });
 
