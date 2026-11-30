@@ -60,7 +60,6 @@ import {
   createPostgresPullRequestDrain,
   createPostgresPullRequestSettingsStore,
   createPostgresPullRequests,
-  createPostgresPushFollowUpStore,
   createPostgresPushIntents,
   createPostgresPushRequests,
   createPostgresRepositoryAttachments,
@@ -2275,9 +2274,7 @@ const slackInteractions = wireSlackInteractions({
   links: createPostgresLinkedAccountStore(db),
   bindings: surfaceBindingStore,
   pending: pendingRequests,
-  pushes: pushRequests,
   sessions,
-  followUps: createPostgresPushFollowUpStore(db),
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   outbox: createPostgresSlackOutboxStore(db),
   // The card's label asks what the policy asks a press.
