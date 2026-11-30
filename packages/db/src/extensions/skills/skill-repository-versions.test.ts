@@ -1417,10 +1417,13 @@ describe("a skill moved to another directory of its repository", () => {
   test("the directory it left lets go of the name: the new one is switched on, the old one goes off, and no agent keeps it", async () => {
     const ws = await moved();
     expect(await ws.skill()).toMatchObject({ present: false, enabled: true });
+    // Listed as free to switch on, not as a name conflict: the console
+    // locks a conflict's switch.
     expect(await ws.skill("skills/pdf-moved")).toMatchObject({
       present: true,
       enabled: false,
       name: "pdf",
+      nameOwner: null,
     });
 
     const on = await ws.turn(true, "skills/pdf-moved");
@@ -1476,6 +1479,9 @@ describe("a skill moved to another directory of its repository", () => {
   test("while both directories are listed, the name stays with the one that holds it", async () => {
     const ws = await moved();
     expect(await listing(ws, ["skills/pdf", "skills/pdf-moved"])).toBe(true);
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      nameOwner: "github",
+    });
     expect(await ws.turn(true, "skills/pdf-moved")).toEqual({
       outcome: "name_conflict",
       owner: "github",
@@ -1487,7 +1493,11 @@ describe("a skill moved to another directory of its repository", () => {
     const ws = await moved();
     expect((await ws.turn(true, "skills/pdf-moved")).outcome).toBe("updated");
     expect(await listing(ws, ["skills/pdf"])).toBe(true);
-    expect(await ws.skill()).toMatchObject({ present: true, enabled: false });
+    expect(await ws.skill()).toMatchObject({
+      present: true,
+      enabled: false,
+      nameOwner: null,
+    });
     expect(await ws.skill("skills/pdf-moved")).toMatchObject({
       present: false,
       enabled: true,

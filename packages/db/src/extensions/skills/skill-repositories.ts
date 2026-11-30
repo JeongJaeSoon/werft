@@ -740,6 +740,17 @@ export function createPostgresSkillRepositoryStore(
                 ),
               );
       const skillAt = new Map(own.map((row) => [row.path, row.name]));
+      // A name whose directory is gone from the source goes to another
+      // directory of this repository switched on under it (setSwitch), so
+      // that one is no conflict.
+      const presentAt = new Map(
+        rows.map(({ skill }) => [skill.path, skill.present]),
+      );
+      const released = new Set(
+        own
+          .filter((row) => presentAt.get(row.path) === false)
+          .map((row) => row.name),
+      );
       const currentOf = new Map(current.map((row) => [row.name, row.id]));
       const notices = new Map(
         rows.map(({ skill }) => [
@@ -771,7 +782,9 @@ export function createPostgresSkillRepositoryStore(
         passedTreeSha: skill.passedTreeSha,
         notice: noticeFor(skill.id),
         nameOwner:
-          skill.name === null || !ownerOf.has(skill.name)
+          skill.name === null ||
+          !ownerOf.has(skill.name) ||
+          (released.has(skill.name) && skillAt.get(skill.path) !== skill.name)
             ? null
             : ownerOf.get(skill.name) === "github"
               ? "github"
