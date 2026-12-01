@@ -15,7 +15,8 @@ import { docker, dockerWith } from "./docker.ts";
  * which serves a public anthropics/skills. The owner adds it, switches one
  * skill on and requires it of the agent; a session reads the skill. Switched
  * off, a new session starts without it, and the session that pinned it still
- * reads it after a pause and resume.
+ * reads it after a pause and resume, though upstream has moved on to a newer
+ * current version meanwhile.
  */
 const stack = await e2eStack();
 const api = new Api(stack);
@@ -23,6 +24,11 @@ const cookie = await e2eOwnerCookie(stack.apiUrl);
 const TIMEOUT = 600_000;
 const SKILL = "release-notes";
 const MARKER = "fixture-skill-v1";
+const NEXT_MARKER = "fixture-skill-v2";
+// The fixture's SKILL.md (packages/testkit/src/local-github-main.ts) with
+// its last line's marker.
+const skillMd = (marker: string) =>
+  `---\nname: ${SKILL}\ndescription: Use when writing release notes\n---\nStart every note with ${marker}.\n`;
 // The skill's file inside the bundle a session pinned, where the worker
 // unpacks it (apps/worker/src/extension-bundles.ts).
 const skillFile = (digest: string) =>
@@ -68,7 +74,7 @@ async function web<T>(
  * The fake App becomes the workspace's author App through the console's
  * route, sent from inside the fake's container: its key never leaves it.
  */
-async function registerAuthorApp(): Promise<void> {
+async function fakeGit(): Promise<string> {
   const project = process.env.E2E_COMPOSE_PROJECT ?? "";
   if (project === "") {
     throw new Error("E2E_COMPOSE_PROJECT is unset: run tests/e2e/run.sh");
@@ -85,6 +91,11 @@ async function registerAuthorApp(): Promise<void> {
   if (listed.status !== 0 || container === "") {
     throw new Error(`no fake-git container in ${project}: ${listed.stderr}`);
   }
+  return container;
+}
+
+async function registerAuthorApp(): Promise<void> {
+  const container = await fakeGit();
   const seeded = await dockerWith(
     {
       stdin: JSON.stringify({ githubApps: ["author"] }),
@@ -102,6 +113,41 @@ async function registerAuthorApp(): Promise<void> {
   if (seeded.status !== 0) {
     throw new Error(
       `registering the author App failed: ${seeded.stdout}${seeded.stderr}`,
+    );
+  }
+}
+
+/**
+ * Commits `content` as the skill's SKILL.md on the default branch of the
+ * fake's anthropics/skills, as a push upstream would, inside the fake's
+ * container where its bare repository lives.
+ */
+async function pushUpstream(content: string): Promise<void> {
+  const container = await fakeGit();
+  const script = [
+    "set -eu",
+    "bare=$(ls -d /tmp/testkit-fake-github-*/anthropics/skills.git)",
+    'branch=$(git -C "$bare" symbolic-ref --short HEAD)',
+    "work=$(mktemp -d)",
+    'git clone -q "$bare" "$work"',
+    `printf '%s' "$SKILL_MD" > "$work/skills/${SKILL}/SKILL.md"`,
+    'git -C "$work" -c user.name=e2e -c user.email=e2e@example.test commit -qam upstream',
+    'git -C "$work" push -q origin "HEAD:refs/heads/$branch"',
+    'rm -rf "$work"',
+  ].join("\n");
+  const pushed = await dockerWith(
+    { env: { SKILL_MD: content } },
+    "exec",
+    "-e",
+    "SKILL_MD",
+    container,
+    "sh",
+    "-c",
+    script,
+  );
+  if (pushed.status !== 0) {
+    throw new Error(
+      `pushing upstream failed: ${pushed.stdout}${pushed.stderr}`,
     );
   }
 }
@@ -131,6 +177,7 @@ async function extensionsOf(sessionId: string): Promise<Extension[] | null> {
 
 let agentId: string | undefined;
 let repositoryPath: string | undefined;
+let pushed = false;
 
 afterAll(async () => {
   // The stack's agent is every later suite's: it leaves without the skill,
@@ -141,6 +188,8 @@ afterAll(async () => {
       ? null
       : web(200, "DELETE", `/v1/agents/${agentId}/skills/${SKILL}`),
     repositoryPath === undefined ? null : web(200, "DELETE", repositoryPath),
+    // Upstream back as the fixture has it, for a rerun on this stack.
+    pushed ? pushUpstream(skillMd(MARKER)) : null,
   ]);
   const failed = cleaned.filter((one) => one.status === "rejected");
   if (failed.length > 0) {
@@ -152,7 +201,7 @@ afterAll(async () => {
 
 describe("a skill repository over public HTTP", () => {
   test(
-    "add → switch on → require of the agent → a session reads it → switch off → a new session has none → the pinned session, resumed, still reads it",
+    "add → switch on → require of the agent → a session reads it → upstream moves on → switch off → a new session has none → the pinned session, resumed, still reads the version it pinned",
     async () => {
       await registerAuthorApp();
 
@@ -222,10 +271,26 @@ describe("a skill repository over public HTTP", () => {
       );
       expect(await printed(pinnedId, read.turn_id)).toContain(MARKER);
 
-      // 5. switch off.
+      // 5. upstream moves on: a check makes the new commit's content the
+      // skill's current version, which the pinned session must not take.
+      pushed = true;
+      await pushUpstream(skillMd(NEXT_MARKER));
+      await web(200, "POST", `${repository}/check`);
+      await poll(
+        `${SKILL} to have a newer current version`,
+        120_000,
+        async () => {
+          const current = (
+            await web<Detail>(200, "GET", repository)
+          ).skills.find((skill) => skill.id === listed.id)?.current_version_id;
+          return current && current !== versionId ? current : null;
+        },
+      );
+
+      // 6. switch off.
       await web(200, "PUT", switchPath, { enabled: false });
 
-      // 6. a new session starts without it, though the agent requires it.
+      // 7. a new session starts without it, though the agent requires it.
       const second = await api.createSession(
         scripted(
           "s3",
@@ -246,8 +311,8 @@ describe("a skill repository over public HTTP", () => {
       expect(without).toContain("pinned-absent");
       expect(without).not.toContain("pinned-present");
 
-      // 7. the first session, paused and resumed on a new worker, still has
-      // the version it pinned.
+      // 8. the first session, paused and resumed on a new worker, still has
+      // the version it pinned, not the newer current one.
       await api.sessionUntil(pinnedId, "is idle", (s) => s.status === "idle");
       const pause = await api.control(pinnedId, "pause", {
         expected_revision: (await api.session(pinnedId)).revision,
@@ -272,7 +337,9 @@ describe("a skill repository over public HTTP", () => {
         pinnedId,
         scripted("s4", [bash(`cat ${skillFile(digest)}`)], "read it again"),
       );
-      expect(await printed(pinnedId, again.turn_id)).toContain(MARKER);
+      const pinnedRead = await printed(pinnedId, again.turn_id);
+      expect(pinnedRead).toContain(MARKER);
+      expect(pinnedRead).not.toContain(NEXT_MARKER);
       expect(await extensionsOf(pinnedId)).toEqual(pinned);
     },
     TIMEOUT,

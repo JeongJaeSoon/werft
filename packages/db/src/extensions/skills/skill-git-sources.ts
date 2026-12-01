@@ -235,6 +235,20 @@ const byName = (workspaceId: string, name: string) =>
   );
 
 /** The source row under its lock, for a write that reads its settings again. */
+/**
+ * One writer of a skill's name at a time: every version's write, review and
+ * move of the name takes this first.
+ */
+export async function lockSkillName(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`extension_bundles:${workspaceId}:${name}`}, 0))`,
+  );
+}
+
 export async function lockedSource(
   tx: Database,
   workspaceId: string,
