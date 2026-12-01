@@ -309,7 +309,9 @@ integration("agent ownership on PostgreSQL", () => {
   }
 
   test("adding an admin user or an admin team clears the mark at the next pass", async () => {
+    // Both flagged before either is named: flagging runs a pass of its own.
     const byUser = await flagged();
+    const byTeam = await flagged();
     const added = await admins().add({
       actor: byUser.actor,
       receiptId: randomUUID(),
@@ -320,7 +322,6 @@ integration("agent ownership on PostgreSQL", () => {
     expect(added.outcome).toBe("added");
     expect(await since(byUser.agentId)).toBeInstanceOf(Date);
 
-    const byTeam = await flagged();
     const lent = await team(byTeam.workspaceId, [{ userId: byTeam.userId }]);
     const addedTeam = await admins().add({
       actor: byTeam.actor,

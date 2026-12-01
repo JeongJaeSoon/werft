@@ -219,9 +219,17 @@ function AssignDialog({
         await refresh();
       },
       onError: (failure) => {
-        setError(refusalText(t, failure, "agent.ownerless.manage", role));
-        // Someone else named an admin meanwhile: show the list as it is now.
-        if (isApiError(failure, "AGENT_NOT_OWNERLESS")) void refresh();
+        const text = refusalText(t, failure, "agent.ownerless.manage", role);
+        if (isApiError(failure, "AGENT_NOT_OWNERLESS")) {
+          // Someone else named an admin meanwhile. The fresh list drops the
+          // row and the dialog with it, so the notice goes where it stays.
+          notify(text, { tone: "error" });
+          reset();
+          onClose();
+          void refresh();
+          return;
+        }
+        setError(text);
       },
     },
   );

@@ -507,10 +507,13 @@ class StillOwnerless extends Error {}
 
 /**
  * Locks in the order the admin changes above take them: the people, the
- * agent row, then the team row and its member rows (share). A team's archive
- * or a member's removal takes the team row first and never the agent row, so
- * neither waits on this write while holding what it needs: one of them waits
- * and then reads what the other committed.
+ * agent row, then the team row and its member rows (share). For a team the
+ * people are its live members too, read unlocked first: a suspension takes
+ * the user and membership rows and nothing of the team, so only those locks
+ * make it wait for this write or be read here. A team's archive or a
+ * member's removal takes the people, then the team row, and never the agent
+ * row, so none of them waits on this write while holding what it needs: one
+ * waits and then reads what the other committed.
  */
 async function assignOwnerless(
   db: Database,
@@ -530,10 +533,16 @@ async function assignOwnerless(
   ) => ({ outcome: "subject_inactive" as const, reason });
   try {
     return await db.transaction(async (tx): Promise<AssignOwnerlessResult> => {
+      const members =
+        subject.kind === "team"
+          ? await liveTeamMemberIds(tx, workspaceId, subjectId)
+          : [];
       const people = await lockPeople(
         tx,
         workspaceId,
-        subject.kind === "user" ? [actor.userId, subjectId] : [actor.userId],
+        subject.kind === "user"
+          ? [actor.userId, subjectId]
+          : [actor.userId, ...members],
       );
       const me = people.find((p) => p.userId === actor.userId);
       if (
@@ -583,34 +592,28 @@ async function assignOwnerless(
           .for("share");
         if (!team) return { outcome: "subject_not_found" };
         if (team.archivedAt !== null) return inactive("team_archived");
+        // Live as read under the people locks above; someone added since
+        // was not locked and does not count.
+        const live = people
+          .filter((p) => p.live && members.includes(p.userId))
+          .map((p) => p.userId);
         // Share-locked, so a removal waits for this write instead of
         // emptying the team under it.
-        const [someone] = await tx
-          .select({ id: memberTeamMembers.id })
-          .from(memberTeamMembers)
-          .innerJoin(
-            memberships,
-            and(
-              eq(memberships.workspaceId, workspaceId),
-              eq(memberships.userId, memberTeamMembers.userId),
-              isNull(memberships.disabledAt),
-            ),
-          )
-          .innerJoin(
-            users,
-            and(
-              eq(users.id, memberTeamMembers.userId),
-              isNull(users.disabledAt),
-            ),
-          )
-          .where(
-            and(
-              eq(memberTeamMembers.teamId, subjectId),
-              isNull(memberTeamMembers.removedAt),
-            ),
-          )
-          .limit(1)
-          .for("share", { of: memberTeamMembers });
+        const [someone] =
+          live.length === 0
+            ? []
+            : await tx
+                .select({ id: memberTeamMembers.id })
+                .from(memberTeamMembers)
+                .where(
+                  and(
+                    eq(memberTeamMembers.teamId, subjectId),
+                    inArray(memberTeamMembers.userId, live),
+                    isNull(memberTeamMembers.removedAt),
+                  ),
+                )
+                .limit(1)
+                .for("share");
         if (!someone) return inactive("team_no_active_member");
         await tx
           .insert(agentAdminTeams)
@@ -648,6 +651,43 @@ async function assignOwnerless(
   }
 }
 
+/** The team's live members, unlocked: who the naming must lock first. */
+async function liveTeamMemberIds(
+  tx: Database,
+  workspaceId: string,
+  teamId: string,
+) {
+  const rows = await tx
+    .select({ userId: memberTeamMembers.userId })
+    .from(memberTeamMembers)
+    .innerJoin(
+      memberTeams,
+      and(
+        eq(memberTeams.id, memberTeamMembers.teamId),
+        eq(memberTeams.workspaceId, workspaceId),
+      ),
+    )
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, memberTeamMembers.userId),
+        isNull(memberships.disabledAt),
+      ),
+    )
+    .innerJoin(
+      users,
+      and(eq(users.id, memberTeamMembers.userId), isNull(users.disabledAt)),
+    )
+    .where(
+      and(
+        eq(memberTeamMembers.teamId, teamId),
+        isNull(memberTeamMembers.removedAt),
+      ),
+    );
+  return rows.map((row) => row.userId);
+}
+
 async function listOwnerless(
   db: Database,
   workspaceId: string,
@@ -670,16 +710,18 @@ async function listOwnerless(
       .from(agentAdminTeams)
       .where(eq(agentAdminTeams.agentId, agents.id)),
   )})`;
+  // One statement, so the items and the count read the same moment.
   const rows = await db
-    .select({ agent: agents, teamName: managingTeamName, hasRows })
+    .select({
+      agent: agents,
+      teamName: managingTeamName,
+      hasRows,
+      count: sql<number>`(count(*) over ())::int`,
+    })
     .from(agents)
     .where(where)
     .orderBy(sql`${agents.ownerlessSince} asc nulls last`, asc(agents.id))
     .limit(limit);
-  const [counted] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(agents)
-    .where(where);
   return {
     items: rows.map((row) => ({
       agent: agentOf(row.agent, row.teamName, true),
@@ -687,7 +729,7 @@ async function listOwnerless(
         ? ("admins_inactive" as const)
         : ("no_admin" as const),
     })),
-    count: counted?.count ?? 0,
+    count: rows[0]?.count ?? 0,
   };
 }
 

@@ -65,7 +65,8 @@ const matches = (request: Request, ...texts: string[]) => {
 };
 
 // The list as the server reads it: an agent leaves it once named.
-function server(refusal?: () => Response) {
+// `drop` names it from elsewhere, as another manager's request would.
+function server(refusal?: (drop: () => void) => Response) {
   let items = [
     { agent: orphan, reason: "admins_inactive" },
     { agent: fresh, reason: "no_admin" },
@@ -90,8 +91,11 @@ function server(refusal?: () => Response) {
         next_cursor: null,
       }),
     [`POST /v1/ownerless-agents/${orphan.id}/admins`]: () => {
-      if (refusal) return refusal();
-      items = items.filter((item) => item.agent.id !== orphan.id);
+      const drop = () => {
+        items = items.filter((item) => item.agent.id !== orphan.id);
+      };
+      if (refusal) return refusal(drop);
+      drop();
       return json(200, {
         agent: { ...orphan, ownerless: false },
         admins: { users: [], teams: [] },
@@ -156,7 +160,9 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
 
     await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "주인 없는 봇" })).toBeNull(),
+      expect(
+        screen.queryByRole("link", { name: "주인 없는 봇" }) === null,
+      ).toBe(true),
     );
     expect(screen.getByRole("link", { name: "갓 남은 봇" })).toBeDefined();
     expect(
@@ -200,6 +206,40 @@ describe("설정 › 관리자 없는 에이전트", () => {
     ).toBeDefined();
   });
 
+  test("그사이 다른 관리자가 정했으면 대화상자를 닫고 알림으로 알리며, 목록에서 그 에이전트가 빠진다", async () => {
+    const user = await setupUser();
+    renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...server((drop) => {
+        drop();
+        return apiError(409, "AGENT_NOT_OWNERLESS", "not ownerless", false);
+      }),
+    });
+    const { dialog, picker } = await openAssign(user);
+    await user.type(picker, "결제");
+    await waitFor(() => expect(optionTexts()).toHaveLength(1), {
+      timeout: 3000,
+    });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(
+      within(dialog).getByRole("button", { name: "관리자 지정" }),
+    );
+    expect(
+      await screen.findByText(
+        /이 에이전트는 이미 관리자가 있거나 보관됐습니다/,
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("link", { name: "주인 없는 봇" }) === null,
+      ).toBe(true),
+    );
+    expect(screen.getByRole("link", { name: "갓 남은 봇" })).toBeDefined();
+  });
+
   test("관리자 없는 에이전트가 없으면 빈 상태를 보인다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -220,9 +260,11 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      screen.queryByRole("link", { name: "관리자 없는 에이전트" }),
-    ).toBeNull();
-    expect(screen.queryByRole("link", { name: "주인 없는 봇" })).toBeNull();
+      screen.queryByRole("link", { name: "관리자 없는 에이전트" }) === null,
+    ).toBe(true);
+    expect(screen.queryByRole("link", { name: "주인 없는 봇" }) === null).toBe(
+      true,
+    );
     expect(api.calls.some((c) => c.path === "/v1/ownerless-agents")).toBe(
       false,
     );
