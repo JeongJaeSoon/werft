@@ -29,7 +29,8 @@ export interface ChannelMemberCheckable {
    * no bot token configured, a channel past the member limit. `unconfirmed`
    * is left for what may answer later (Slack failing or rate limiting, a
    * store failing). A check that cannot tell the two apart answers
-   * `unconfirmed`, as membership does.
+   * `unconfirmed`, as membership does. A failure of Werft's own storage
+   * the caller marks as such throws, as in membership.
    */
   answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
 }

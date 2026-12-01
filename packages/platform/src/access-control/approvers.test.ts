@@ -56,7 +56,7 @@ const members = (
   async cachedMembership(input) {
     return answer(input.userId);
   },
-  // One that cannot tell what waiting will not change, as before it could.
+  // One that cannot tell what waiting will not change: unconfirmed for both.
   async answerMembership(input) {
     return answer(input.userId);
   },
@@ -296,6 +296,26 @@ describe("whether anyone may answer, before the turn waits", () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  test("an unknown settles it: Slack is not asked about the batches after", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      userId: `019a0000-0000-7000-8000-0000000002${String(i).padStart(2, "0")}`,
+      role: "admin" as const,
+      agentAdmin: false,
+    }));
+    const asked: string[] = [];
+    const slow: ChannelMemberCheckable = {
+      ...answering(() => "unconfirmed"),
+      async answerMembership(input) {
+        asked.push(input.userId);
+        return "unconfirmed";
+      },
+    };
+    expect(await anyApprover(placeAt("private_channel"), many, slow)).toBe(
+      true,
+    );
+    expect(asked).toHaveLength(8);
   });
 
   test("more than one batch: an unknown early and nothing after still waits; a yes late is found", async () => {

@@ -171,26 +171,24 @@ const CHANNEL_CHECKS_AT_ONCE = 8;
 
 /**
  * Whether the request is worth waiting on, judged as an answer is. Someone
- * who may answer: wait. Only people who cannot, and will not by waiting (no
- * Slack link, out of the channel): refused at once. Someone Slack cannot
- * tell about now: wait, since the answer is judged again when it comes and
- * a Slack outage should not refuse every tool.
+ * who may answer, or someone Slack cannot tell about now: wait, since the
+ * answer is judged again when it comes and a Slack outage should not refuse
+ * every tool. Only people who cannot, and will not by waiting (no Slack
+ * link, out of the channel): refused at once.
  */
 export async function anyApprover(
   at: RequestPlace,
   candidates: readonly ApproverCandidate[],
   channelMembers: ChannelMemberCheckable | undefined,
 ): Promise<boolean> {
-  let unknown = false;
   for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
     const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
     const answers = await Promise.all(
       batch.map((person) => mayAnswer(at, person, channelMembers)),
     );
-    if (answers.includes("yes")) return true;
-    if (answers.includes("unknown")) unknown = true;
+    if (answers.some((answer) => answer !== "no")) return true;
   }
-  return unknown;
+  return false;
 }
 
 /**

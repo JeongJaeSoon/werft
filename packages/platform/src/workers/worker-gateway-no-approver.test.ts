@@ -95,12 +95,13 @@ describe("a request no one may answer", () => {
 });
 
 describe("a private channel request, judged by the approver table", () => {
+  const REQUESTER = "019a0000-0000-7000-8000-00000000e0c1";
   const ADMIN = "019a0000-0000-7000-8000-00000000e0c2";
   const place: RequestPlace = {
     workspaceId: "019a0000-0000-7000-8000-00000000e0d1",
     agentId: "019a0000-0000-7000-8000-00000000e0d2",
     place: "private_channel",
-    requesterUserId: "019a0000-0000-7000-8000-00000000e0c1",
+    requesterUserId: REQUESTER,
     channels: [
       {
         conversationId: "conv-1",
@@ -109,15 +110,19 @@ describe("a private channel request, judged by the approver table", () => {
       },
     ],
   };
-  // The requester left; one admin of the workspace is all that remains.
+  // The requester left the channel; one admin of the workspace remains.
   const viaTable = (answer: AnswerMembership) => {
+    const of = (userId: string): AnswerMembership =>
+      userId === ADMIN ? answer : "not_member";
+    const plain = (userId: string) => {
+      const got = of(userId);
+      return got === "unknowable" ? "unconfirmed" : got;
+    };
     const channelMembers: ChannelMemberCheckable = {
-      isMember: async () => answer === "member",
-      membership: async () =>
-        answer === "unknowable" ? "unconfirmed" : answer,
-      cachedMembership: async () =>
-        answer === "unknowable" ? "unconfirmed" : answer,
-      answerMembership: async () => answer,
+      isMember: async (input) => of(input.userId) === "member",
+      membership: async (input) => plain(input.userId),
+      cachedMembership: async (input) => plain(input.userId),
+      answerMembership: async (input) => of(input.userId),
     };
     return gateway(() =>
       turnHasApprover(
@@ -125,6 +130,7 @@ describe("a private channel request, judged by the approver table", () => {
           sessions: {
             turnPlace: async () => place,
             approverCandidates: async () => [
+              { userId: REQUESTER, role: "member", agentAdmin: false },
               { userId: ADMIN, role: "admin", agentAdmin: false },
             ],
           },

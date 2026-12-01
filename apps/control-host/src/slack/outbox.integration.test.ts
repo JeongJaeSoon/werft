@@ -5295,7 +5295,10 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     async (left) => {
       const { card } = await cardThread();
       const row = await cardRow();
-      await db.update(slackOutbox).set({ settleRendered: left });
+      await db
+        .update(slackOutbox)
+        .set({ settleRendered: left })
+        .where(eq(slackOutbox.id, row.id));
       expect(
         await cards().markChoiceCardsDueIn({
           installationId: row.installationId,
@@ -5304,6 +5307,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
         }),
       ).toBe(1);
       await settler();
+      expect(updated().at(-1)?.ts).toBe(card.ts);
       expect(updated().at(-1)?.blocks).toEqual(
         JSON.parse(card.options.blocks ?? "[]"),
       );
