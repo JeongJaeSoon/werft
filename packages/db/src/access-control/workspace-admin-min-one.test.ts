@@ -209,6 +209,12 @@ describe("every workspace keeps a live admin", () => {
         "UPDATE users SET disabled_at = now() WHERE id = $2 AND $1::uuid IS NOT NULL",
       "users_keep_admin",
     ],
+    [
+      "replacing the account row with a suspended copy",
+      () =>
+        "WITH gone AS (DELETE FROM users WHERE id = $2 AND $1::uuid IS NOT NULL RETURNING *) INSERT INTO users SELECT (jsonb_populate_record(NULL::users, to_jsonb(gone) || jsonb_build_object('disabled_at', now()))).* FROM gone",
+      "users_keep_admin_insert",
+    ],
   ];
 
   for (const [what, write, constraint] of takeAway) {

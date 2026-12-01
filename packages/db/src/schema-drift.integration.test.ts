@@ -60,6 +60,7 @@ const MIGRATIONS_ONLY = [
   "constraint turns.turns_slack_thread_status_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint turns.turns_slack_thread_status_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  "constraint users.users_keep_admin_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent keeps at least one admin row; checked at commit.
   "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 50e142bf32e424d7733147a4d097031c",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
@@ -99,7 +100,7 @@ const MIGRATIONS_ONLY = [
   // An account just made an admin is held until that commits.
   "function memberships_hold_new_admin() trigger language plpgsql volatility=v parallel=u body md5 783b0760f3dae5024868ab54cc1461fc",
   // Every workspace keeps a live admin; checked at commit.
-  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 73cd181ea2fe43d23c57ed1e558ec5fa",
+  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 98a88913d944f27eda0eae31094f2661",
   // 0299: a memory revision's content never changes.
   "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 c481264f119362c48c6f1f5ef599601d",
   // 0291: a decision model turned on with none other on starts the judging window.
@@ -173,6 +174,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE CONSTRAINT TRIGGER turns_slack_thread_status_insert AFTER INSERT ON public.turns DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER turns_slack_thread_status_update AFTER UPDATE ON public.turns DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER users_keep_admin AFTER UPDATE OF disabled_at ON public.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER users_keep_admin_insert AFTER INSERT ON public.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.disabled_at IS NOT NULL)) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
   "trigger CREATE TRIGGER agent_activation_events_insert_only BEFORE DELETE OR UPDATE ON public.agent_activation_events FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
   "trigger CREATE TRIGGER agent_mcp_settings_retired BEFORE INSERT OR UPDATE ON public.agent_mcp_settings FOR EACH ROW EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER agent_releases_approve_once BEFORE DELETE OR UPDATE ON public.agent_releases FOR EACH ROW EXECUTE FUNCTION agent_releases_approve_once() enabled=O",

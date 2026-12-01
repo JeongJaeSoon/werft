@@ -36,11 +36,15 @@ DECLARE
   account uuid;
 BEGIN
   IF TG_TABLE_NAME = 'users' THEN
-    account := OLD."id";
+    IF TG_OP = 'INSERT' THEN
+      account := NEW."id";
+    ELSE
+      account := OLD."id";
+    END IF;
     SELECT array_agg(DISTINCT m."workspace_id" ORDER BY m."workspace_id")
     INTO places
     FROM "memberships" AS m
-    WHERE m."user_id" = OLD."id";
+    WHERE m."user_id" = account;
   ELSE
     places := ARRAY[OLD."workspace_id"];
   END IF;
@@ -79,6 +83,9 @@ $$;--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "memberships_keep_admin_update" AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL OR NEW."workspace_id" IS DISTINCT FROM OLD."workspace_id" OR NEW."user_id" IS DISTINCT FROM OLD."user_id")) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "memberships_keep_admin_delete" AFTER DELETE ON "memberships" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "users_keep_admin" AFTER UPDATE OF "disabled_at" ON "users" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."disabled_at" IS NULL AND NEW."disabled_at" IS NOT NULL) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
+-- An account row deleted and inserted again suspended, in one statement, is a
+-- suspension too.
+CREATE CONSTRAINT TRIGGER "users_keep_admin_insert" AFTER INSERT ON "users" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW."disabled_at" IS NOT NULL) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
 -- A suspension does not see an admin row another transaction has just made
 -- live for the account (inserted, promoted, enabled, or moved to it), so that
 -- transaction holds the account row until it commits and the suspension waits

@@ -288,6 +288,7 @@ const KEEP_ADMIN = [
   "memberships_keep_admin_update",
   "memberships_keep_admin_delete",
   "users_keep_admin",
+  "users_keep_admin_insert",
 ];
 
 /** The commit was refused because a workspace would be left with no live admin. */

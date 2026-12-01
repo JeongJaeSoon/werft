@@ -167,34 +167,6 @@ integration(
       expect(await liveAdmins(ws)).toBe(1);
     });
 
-    test("handing the last admin's place to a member while the member is suspended leaves a live admin", async () => {
-      for (let round = 0; round < 5; round++) {
-        const ws = await workspace();
-        const outgoing = await admin(ws);
-        const incoming = randomUUID();
-        await pool.query(
-          "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'member')",
-          [incoming, `${incoming}@example.invalid`],
-        );
-        await pool.query(
-          "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
-          [ws, incoming],
-        );
-        const outcomes = await race(
-          [
-            [
-              "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
-              [ws, incoming],
-            ],
-            demote(ws, outgoing),
-          ],
-          [suspend(ws, incoming)],
-        );
-        expect(outcomes.sort()).toEqual(["23514", "committed"]);
-        expect(await liveAdmins(ws)).toBe(1);
-      }
-    });
-
     async function waitForLockWait() {
       for (let waited = 0; ; waited += 20) {
         const { rows } = await pool.query<{ n: number }>(
@@ -207,7 +179,13 @@ integration(
       }
     }
 
-    const madeLive: Array<[string, (ws: string, userId: string) => Write[]]> = [
+    const madeLive: Array<
+      [
+        string,
+        (ws: string, userId: string) => Write[],
+        ((ws: string, userId: string) => Write[])?,
+      ]
+    > = [
       [
         "inserted as an admin",
         (ws, userId) => [
@@ -243,16 +221,33 @@ integration(
           ],
         ],
       ],
+      [
+        "a committed member, promoted",
+        (ws, userId) => [
+          [
+            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            [ws, userId],
+          ],
+        ],
+        (ws, userId) => [
+          [
+            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+            [ws, userId],
+          ],
+        ],
+      ],
     ];
 
     test("an admin row made live for an account and that account's suspension: whichever commits second is refused", async () => {
-      for (const [how, made] of madeLive) {
+      for (const [how, made, before] of madeLive) {
         for (const suspensionFirst of [true, false]) {
           const ws = await workspace();
           const outgoing = await admin(ws);
           // An account with no membership yet: a suspension cannot see the row
           // the other transaction is adding for it.
           const incoming = await admin();
+          for (const [sql, params] of before?.(ws, incoming) ?? [])
+            await pool.query(sql, params);
           const handOver: Write[] = [
             ...made(ws, incoming),
             demote(ws, outgoing),
