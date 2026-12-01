@@ -12967,7 +12967,7 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
-                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is. */
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
                 skill_name: string | null;
                 description: string | null;
                 license: string | null;
@@ -13270,7 +13270,7 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
-                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is. */
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
                 skill_name: string | null;
                 description: string | null;
                 license: string | null;
@@ -13568,7 +13568,7 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
-                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is. */
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
                 skill_name: string | null;
                 description: string | null;
                 license: string | null;
@@ -13804,7 +13804,7 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
-                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is. */
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
                 skill_name: string | null;
                 description: string | null;
                 license: string | null;
@@ -14039,7 +14039,7 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
-                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is. */
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
                 skill_name: string | null;
                 description: string | null;
                 license: string | null;

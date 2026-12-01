@@ -407,7 +407,7 @@ export const skillRepositorySkillSchema = z
     }),
     skill_name: registeredSkillNameSchema.nullable().meta({
       description:
-        "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is.",
+        "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one.",
     }),
     description: z.string().nullable(),
     license: z.string().nullable(),

@@ -1368,7 +1368,15 @@ export function createPostgresSkillRepositoryStore(
                   lastGate: null,
                   updatedAt: DB_NOW,
                 }
-              : { ...SWITCH_OFF, updatedAt: DB_NOW },
+              : {
+                  ...SWITCH_OFF,
+                  // On until now, so a name conflict it kept held back only
+                  // an update: left, it would read as the reason it is off.
+                  ...(skillCheckOf(skill.lastGate)?.result === "name_conflict"
+                    ? { lastGate: null }
+                    : {}),
+                  updatedAt: DB_NOW,
+                },
           )
           .where(eq(skillRepositorySkills.id, skill.id));
         // The skill moves here: its versions and name come along, the

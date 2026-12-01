@@ -666,6 +666,10 @@ describe("the switch", () => {
     expect(
       (await ws.versions()).find((one) => one.id === first.id),
     ).toMatchObject({ current: true });
+    // Turned off by hand, that check is not why it is off.
+    const off = await ws.turn(false);
+    if (off.outcome !== "updated") throw new Error(off.outcome);
+    expect(await ws.skill()).toMatchObject({ enabled: false, lastCheck: null });
   });
 
   test("an upload of skills is refused while the repository's skills:skills holds the engine's name", async () => {

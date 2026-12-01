@@ -36069,7 +36069,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is."
+                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one."
                 },
                 "description": {
                   "type": [
@@ -37401,7 +37401,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is."
+                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one."
                 },
                 "description": {
                   "type": [
@@ -38729,7 +38729,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is."
+                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one."
                 },
                 "description": {
                   "type": [
@@ -39771,7 +39771,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is."
+                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one."
                 },
                 "description": {
                   "type": [
@@ -40831,7 +40831,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is."
+                  "description": "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one."
                 },
                 "description": {
                   "type": [

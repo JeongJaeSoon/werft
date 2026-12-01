@@ -208,7 +208,7 @@ export const skillsKo = {
   "skills.repos.result.name_conflict":
     "워크스페이스의 다른 스킬이 먼저 이 이름을 가져가서 스위치를 껐습니다.",
   "skills.repos.result.name_conflict_update":
-    "이번 업데이트는 워크스페이스의 다른 스킬과 겹쳐 쓰지 않았습니다. 스위치는 켜진 채 현재 버전을 계속 씁니다.",
+    "이번 업데이트는 워크스페이스의 다른 스킬과 겹쳐 쓰지 않았습니다. 스위치는 켜진 채로 둡니다.",
   "skills.repos.rule.file_type":
     "허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일)",
   "skills.repos.rule.hidden_override":
@@ -809,7 +809,7 @@ export const skillsEn = {
   "skills.repos.result.name_conflict":
     "Another skill of the workspace took this name first, so the switch was turned off.",
   "skills.repos.result.name_conflict_update":
-    "This update overlaps another skill of the workspace and was not taken. The switch stays on and the current version is still used.",
+    "This update overlaps another skill of the workspace and was not taken. The switch stays on.",
   "skills.repos.rule.file_type":
     "A file type that is not accepted (an executable, an archive or an unknown binary)",
   "skills.repos.rule.hidden_override":
@@ -1414,7 +1414,7 @@ export const skillsJa = {
   "skills.repos.result.name_conflict":
     "ワークスペースの別のスキルが先にこの名前を取ったため、スイッチをオフにしました。",
   "skills.repos.result.name_conflict_update":
-    "今回の更新はワークスペースの別のスキルと重なるため使いませんでした。スイッチはオンのまま、現在のバージョンを使い続けます。",
+    "今回の更新はワークスペースの別のスキルと重なるため使いませんでした。スイッチはオンのままです。",
   "skills.repos.rule.file_type":
     "受け付けないファイル種別（実行ファイル、圧縮ファイル、不明なバイナリ）",
   "skills.repos.rule.hidden_override":
