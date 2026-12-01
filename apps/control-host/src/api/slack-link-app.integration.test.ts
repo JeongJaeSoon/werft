@@ -290,7 +290,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
     return db.select().from(slackApps).where(eq(slackApps.workspaceId, target));
   }
 
-  test("setup: an owner and a member, and a verified Slack install", async () => {
+  test("setup: an admin and a member, and a verified Slack install", async () => {
     const boot = await send("POST", "/v1/auth/bootstrap", {
       setup_token: await liveSetupToken(db),
       email: "owner@example.com",
@@ -450,7 +450,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
     }
   });
 
-  test("a member cannot delete it; an owner can, and the next start makes a new one", async () => {
+  test("a member cannot delete it; an admin can, and the next start makes a new one", async () => {
     const [row] = await linkApps(workspaceId);
     const path = `/v1/workspaces/${workspaceId}/slack/apps/${row?.id}`;
     const refused = await request(path, {
@@ -478,12 +478,12 @@ integration("the workspace's link app, made on the first Slack link", () => {
     const install = { appId: "A0OTHER", teamId: OTHER_TEAM };
     await registerSlackInstallation(db, { ...install, workspaceId: otherId });
     await verifySlackInstallation(db, { ...install, botUserId: "U0BOT2" });
-    const ownerId = await addUser(otherId, "globex@example.com", "admin");
+    const adminId = await addUser(otherId, "globex@example.com", "admin");
     const stored = await tokens.register(otherId, webApi.issueConfigToken(), {
       principal: callerFor(
         {
           kind: "user",
-          id: ownerId,
+          id: adminId,
           workspace_id: otherId,
           role: "admin",
           scopes: [...scopesForRole("admin")],

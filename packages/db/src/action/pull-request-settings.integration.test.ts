@@ -252,6 +252,16 @@ integration("pull request settings on PostgreSQL", () => {
         updatedBy: userId,
         actor: ownerActor(userId),
       });
+    // Keeps the workspace with a live admin once the issuer is demoted.
+    const keeperId = randomUUID();
+    await pool.query(
+      "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'keeper')",
+      [keeperId, `${keeperId}@example.invalid`],
+    );
+    await pool.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [workspaceId, keeperId],
+    );
     await pool.query(
       "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
       [workspaceId, userId],

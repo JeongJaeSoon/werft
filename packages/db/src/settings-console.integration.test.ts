@@ -267,7 +267,7 @@ integration("settings console writes", () => {
         acknowledged_private: true,
         billing: "none",
       });
-      // The owner who acknowledged it, not the system.
+      // The admin who acknowledged it, not the system.
       expect(audit[0]?.actor).not.toBeNull();
 
       // Disabling and enabling it say what it is held to as well.
@@ -313,20 +313,17 @@ integration("settings console writes", () => {
       ).not.toHaveProperty("network");
     });
 
-    test("an admin or a member writes no connection, private or not", async () => {
-      for (const role of ["admin", "member"] as const) {
-        const actor = await person(role);
-        const id = "by-" + role;
-        expect(
-          await store().create(
-            add("connections", id, CONNECTION),
-            "example-key-1234",
-            actor,
-            { network: "private", acknowledgedPrivate: true },
-          ),
-        ).toEqual({ outcome: "actor_inactive" });
-        expect(await rowOf(id)).toBeUndefined();
-      }
+    test("a member writes no connection, private or not", async () => {
+      const member = await person("member");
+      expect(
+        await store().create(
+          add("connections", "by-member-private", CONNECTION),
+          "example-key-1234",
+          member,
+          { network: "private", acknowledgedPrivate: true },
+        ),
+      ).toEqual({ outcome: "actor_inactive" });
+      expect(await rowOf("by-member-private")).toBeUndefined();
     });
 
     test("a row the operator's private allowlist names is carried to private once, with a system receipt", async () => {
@@ -526,17 +523,15 @@ integration("settings console writes", () => {
     });
   });
 
-  test("an admin or member may not write a connection", async () => {
-    for (const role of ["admin", "member"] as const) {
-      const someone = await person(role);
-      expect(
-        await store().create(
-          add("connections", `by-${role}`, CONNECTION),
-          "v",
-          someone,
-        ),
-      ).toEqual({ outcome: "actor_inactive" });
-    }
+  test("a member may not write a connection", async () => {
+    const member = await person("member");
+    expect(
+      await store().create(
+        add("connections", "by-member", CONNECTION),
+        "v",
+        member,
+      ),
+    ).toEqual({ outcome: "actor_inactive" });
   });
 
   test("a document naming an env or Secrets Manager reference is refused, naming the field", () => {
@@ -719,9 +714,9 @@ integration("settings console writes", () => {
       }
     });
 
-    test("one in use, a missing one, and a role that is not an owner's change nothing", async () => {
+    test("one in use, a missing one, and a role that is not an admin's change nothing", async () => {
       const owner = await person("admin");
-      const admin = await person("admin");
+      const member = await person("member");
       await store().create(
         add("connections", "en-live", CONNECTION),
         "live-key-2222",
@@ -736,7 +731,7 @@ integration("settings console writes", () => {
       });
 
       await off(owner, "en-live");
-      expect(await store().enableConnection("en-live", admin)).toEqual({
+      expect(await store().enableConnection("en-live", member)).toEqual({
         outcome: "actor_inactive",
       });
       expect((await rowOf("en-live"))?.disabledAt).not.toBeNull();

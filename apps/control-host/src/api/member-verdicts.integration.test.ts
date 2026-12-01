@@ -42,7 +42,7 @@ import { registerMemberRoutes } from "./routes/access-control/members.ts";
 const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const PASSWORD = "verdicts-password-1";
-const ROLES: readonly WorkspaceRole[] = ["admin", "admin", "member"];
+const ROLES: readonly WorkspaceRole[] = ["admin", "member"];
 const STATES = {
   live: { membership: false, account: false },
   "membership off": { membership: true, account: false },

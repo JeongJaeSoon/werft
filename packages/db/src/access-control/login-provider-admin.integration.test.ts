@@ -68,6 +68,16 @@ integration("login provider admin store", () => {
     await db
       .insert(memberships)
       .values({ workspaceId, userId: ownerId, role: "admin" });
+    // Keeps the workspace with a live admin while the owner loses the role.
+    const keeperId = randomUUID();
+    await db.insert(users).values({
+      id: keeperId,
+      email: "keeper@example.com",
+      displayName: "Keeper",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: keeperId, role: "admin" });
     // An older membership elsewhere, off: turned back on, the owner's
     // session lands there as a member.
     await db
@@ -823,7 +833,7 @@ integration("login provider admin store", () => {
       () =>
         db
           .update(memberships)
-          .set({ role: "admin" })
+          .set({ role: "member" })
           .where(
             and(
               eq(memberships.userId, ownerId),

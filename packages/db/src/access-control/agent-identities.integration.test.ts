@@ -494,9 +494,11 @@ integration("agent identities on PostgreSQL", () => {
     expect((await bindToAgent("slack/research-bot")).outcome).toBe("bound");
   });
 
-  test("owner, admin and the agent's admin link; another member is outranked", async () => {
+  test("an admin and the agent's admin link; another member is outranked", async () => {
     const workspaceId = await workspace();
     const admin = await person(workspaceId, "admin");
+    // Keeps the workspace with a live admin once `admin` is disabled below.
+    await person(workspaceId, "admin");
     const manager = await person(workspaceId, "member");
     const other = await person(workspaceId, "member");
     const agentId = await agent(workspaceId, manager);

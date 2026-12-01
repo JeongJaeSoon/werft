@@ -197,6 +197,8 @@ integration("login-recovery on PostgreSQL", () => {
     expect(closes).toBe(before + 1);
 
     await close();
+    // Another live admin keeps the workspace managed while this one is off.
+    await person("admin", false);
     await db
       .update(memberships)
       .set({ disabledAt: sql`clock_timestamp()` })

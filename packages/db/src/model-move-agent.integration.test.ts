@@ -288,13 +288,10 @@ integration("an agent moves to the next model of its series", () => {
     expect(await activeModel(agentId)).toBe("claude-opus-5-0");
   });
 
-  test("when the last approver is no longer an owner or admin the agent stays blocked and the move fails", async () => {
+  test("when the last approver is no longer an admin the agent stays blocked and the move fails", async () => {
     const caller = await owner();
     const agentId = await agentOn(caller);
-    await db
-      .update(memberships)
-      .set({ role: "member" })
-      .where(eq(memberships.workspaceId, caller.ownerId));
+    await demote(caller, "member");
 
     const step = await service(CUT).migrateModel({
       workspaceId: caller.ownerId,
@@ -417,10 +414,7 @@ integration("an agent moves to the next model of its series", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "admin",
     });
-    await db
-      .update(memberships)
-      .set({ role: "member" })
-      .where(eq(memberships.workspaceId, caller.ownerId));
+    await demote(caller, "member");
     await db
       .insert(memberships)
       .values({ workspaceId: caller.ownerId, userId: adminId, role: "admin" });
@@ -479,10 +473,7 @@ integration("an agent moves to the next model of its series", () => {
     expect(await runner.runOnce()).toBe(0);
 
     const blocked = await agentOn(caller);
-    await db
-      .update(memberships)
-      .set({ role: "member" })
-      .where(eq(memberships.workspaceId, caller.ownerId));
+    await demote(caller, "member");
     await runner.runOnce();
     await runner.runOnce();
     expect(failedNotices).toEqual([blocked]);

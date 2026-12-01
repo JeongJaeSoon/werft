@@ -61,7 +61,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
   }
 
   /**
-   * A workspace with an owner, an agent whose active release pins `PIN`, the
+   * A workspace with an admin, an agent whose active release pins `PIN`, the
    * release's repository `sample-app` and a second catalog row `other-app`.
    */
   async function fixture(
@@ -743,6 +743,16 @@ integration("turning one repository on or off on PostgreSQL", () => {
     ).toBe(0);
     expect(await settingsOf(f)).toBeUndefined();
     const gone = await fixture();
+    // Keeps the workspace with a live admin once `gone` leaves it.
+    const keeperId = randomUUID();
+    await pool.query(
+      "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'keeper')",
+      [keeperId, `${keeperId}@example.invalid`],
+    );
+    await pool.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [gone.workspaceId, keeperId],
+    );
     await pool.query("DELETE FROM memberships WHERE user_id = $1", [
       gone.userId,
     ]);

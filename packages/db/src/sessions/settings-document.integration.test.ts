@@ -492,11 +492,11 @@ integration("settings document import and export", () => {
     const again = await store().importEntries(stored, api);
     expect(again).toMatchObject({ outcome: "applied", needs_value: [] });
 
-    const outranked = {
+    const asMember = {
       ...api,
-      actor: await person(actor.workspaceId, "admin"),
+      actor: await person(actor.workspaceId, "member"),
     };
-    expect((await store().importEntries(stored, outranked)).outcome).toBe(
+    expect((await store().importEntries(stored, asMember)).outcome).toBe(
       "actor_inactive",
     );
   });

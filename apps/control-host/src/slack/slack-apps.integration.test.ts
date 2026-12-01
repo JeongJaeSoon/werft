@@ -419,6 +419,8 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       const otherWorkspaceId = await workspace();
       const agentId = await agent(workspaceId, false);
       const owner = await person(workspaceId, "admin");
+      // Keeps the workspace with a live admin once `owner` is demoted.
+      await person(workspaceId, "admin");
       const actor = { principal: owner.principal, managerRoles: BINDERS };
       expect(await store().getSettings(workspaceId, agentId)).toEqual({
         mention_only: true,

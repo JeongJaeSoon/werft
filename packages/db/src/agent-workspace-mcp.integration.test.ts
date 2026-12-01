@@ -222,7 +222,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         name: "tracker",
         on: false,
         state: "active",
-        connected_by: { user_id: ownerId, display_name: "owner" },
+        connected_by: { user_id: ownerId, display_name: "admin" },
         tool_count: 2,
       },
       {
@@ -236,7 +236,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     ]);
   });
 
-  test("an owner saves the whole set with a receipt; the same set again writes none", async () => {
+  test("an admin saves the whole set with a receipt; the same set again writes none", async () => {
     const { agentId, owner, ownerId, tracker, wiki } = await setup();
     const saved = await service().put(owner, agentId, {
       server_ids: [wiki, tracker.toUpperCase()],

@@ -152,7 +152,7 @@ integration("the GitHub App on PostgreSQL", () => {
         workspaceId: ws,
         appId: 11,
         slug: "app-11",
-        privateKey: { updatedBy: { displayName: "owner person" } },
+        privateKey: { updatedBy: { displayName: "admin person" } },
       },
       pinsCleared: 0,
       pinsRestored: 0,
@@ -265,6 +265,8 @@ integration("the GitHub App on PostgreSQL", () => {
       { outcome: "outranked" },
     );
     const admin = await person(ws, "admin");
+    // Keeps the workspace with a live admin once `admin` leaves it.
+    await person(ws, "admin");
     const audit = admin();
     await db
       .delete(memberships)

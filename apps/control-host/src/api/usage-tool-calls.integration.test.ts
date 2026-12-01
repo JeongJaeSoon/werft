@@ -184,7 +184,7 @@ async function calls(
 }
 
 integration(
-  "the owner sees no id or title of a private session until it is shared with the workspace; a member sees their own and gets 403 for the installation",
+  "an admin sees no id or title of a private session until it is shared with the workspace; a member sees their own and gets 403 for the installation",
   async () => {
     const hidden = await sessionWithCall(
       "member",
@@ -194,20 +194,20 @@ integration(
     );
     const open = await sessionWithCall(
       "admin",
-      "owner's work",
+      "admin's work",
       new Date(T0.getTime() + 1000),
     );
     const sessionsOf = (body: UsageToolCallsResponse) =>
       body.calls.map((call) => [call.session_id, call.title]);
 
-    const owner = await calls("admin", "installation");
-    expect(sessionsOf(owner)).toEqual([
+    const installation = await calls("admin", "installation");
+    expect(sessionsOf(installation)).toEqual([
       [null, null],
-      [open, "owner's work"],
+      [open, "admin's work"],
     ]);
-    expect(JSON.stringify(owner)).not.toContain(hidden);
-    expect(JSON.stringify(owner)).not.toContain("member's private work");
-    expect(owner.per_day).toEqual([{ date: "2026-10-20", calls: 2 }]);
+    expect(JSON.stringify(installation)).not.toContain(hidden);
+    expect(JSON.stringify(installation)).not.toContain("member's private work");
+    expect(installation.per_day).toEqual([{ date: "2026-10-20", calls: 2 }]);
 
     await db
       .update(sessionShares)
@@ -215,13 +215,15 @@ integration(
       .where(eq(sessionShares.sessionId, hidden));
     expect(sessionsOf(await calls("admin", "installation"))).toEqual([
       [hidden, "member's private work"],
-      [open, "owner's work"],
+      [open, "admin's work"],
     ]);
 
     expect(sessionsOf(await calls("member", "me"))).toEqual([
       [hidden, "member's private work"],
     ]);
-    expect(sessionsOf(await calls("admin", "me"))).toEqual([]);
+    expect(sessionsOf(await calls("admin", "me"))).toEqual([
+      [open, "admin's work"],
+    ]);
 
     for (const role of ["member"] as const) {
       const response = await app.request(

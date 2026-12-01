@@ -34,7 +34,7 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { allowFor, memberManageAllow } from "../testing/member-manage-allow.ts";
+import { allowFor } from "../testing/member-manage-allow.ts";
 import { liveSetupLinkHash } from "../testing/setup-link.ts";
 import { bootstrapAdmin, createWebSession } from "./identity.ts";
 import { createPostgresInviteStore } from "./invites.ts";
@@ -546,6 +546,8 @@ integration("invite store on PostgreSQL", () => {
 
   test("an actor whose account is disabled mid-write is refused", async () => {
     const ws = await workspace();
+    // Keeps the workspace with a live admin once each actor is disabled.
+    await member(ws, "admin");
     const writes = [
       (owner: string) =>
         issue(acting(ws, owner), `${randomUUID()}@example.invalid`).then(
@@ -1033,9 +1035,9 @@ integration("invite store on PostgreSQL", () => {
   });
 });
 
-// Owner recovery counts live owners across the install, so it gets a database
+// Admin recovery counts live admins across the install, so it gets a database
 // of its own.
-integration("invites across owner recovery on PostgreSQL", () => {
+integration("invites across admin recovery on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -1051,50 +1053,36 @@ integration("invites across owner recovery on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  test("recovering an owner revokes every invite issued before it", async () => {
+  test("recovering an admin revokes every invite issued before it", async () => {
     const store = createPostgresInviteStore(db);
     const ws = randomUUID();
     await db.insert(workspaces).values({ id: ws, slug: "recover", name: "r" });
-    const owner = randomUUID();
+    const lost = randomUUID();
     await db.insert(users).values({
-      id: owner,
+      id: lost,
       email: "lost@example.invalid",
       passwordHash: "old",
       displayName: "Lost",
     });
-    await db
-      .insert(memberships)
-      .values({ workspaceId: ws, userId: owner, role: "admin" });
+    // Disabled from the start: the database refuses to take the last live
+    // admin away, so a lost admin can only be written as one.
+    await db.insert(memberships).values({
+      workspaceId: ws,
+      userId: lost,
+      role: "admin",
+      disabledAt: new Date(),
+    });
     const token = `apv_${randomUUID()}`;
-    const created = await store.createInvite({
-      decision: memberManageAllow({ workspaceId: ws, actorUserId: owner }),
+    await db.insert(invites).values({
       id: randomUUID(),
-      actor: {
-        principal: callerFor(
-          {
-            kind: "user",
-            id: owner,
-            workspace_id: ws,
-            role: "admin",
-            scopes: [...SESSION_SCOPE_VALUES],
-          },
-          { kind: "web" },
-          randomUUID(),
-        ),
-        workspaceId: ws,
-        userId: owner,
-      },
+      workspaceId: ws,
       email: "outsider@example.invalid",
       role: "admin",
       tokenHash: hashOf(token),
-      ttlMs: 7 * DAY_MS,
-      receiptId: randomUUID(),
+      invitedBy: lost,
+      expiresAt: new Date(Date.now() + 7 * DAY_MS),
     });
-    expect(created.outcome).toBe("created");
-    await db
-      .update(memberships)
-      .set({ disabledAt: new Date() })
-      .where(eq(memberships.userId, owner));
+    expect((await store.peekInvite(hashOf(token))).outcome).toBe("pending");
 
     await bootstrapAdmin(db, {
       userId: randomUUID(),
@@ -1116,7 +1104,7 @@ integration("invites across owner recovery on PostgreSQL", () => {
   });
 });
 
-integration("owner recovery racing an owner invite on PostgreSQL", () => {
+integration("admin recovery racing an admin invite on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
@@ -1132,7 +1120,7 @@ integration("owner recovery racing an owner invite on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  test("recovery stops when an accept it waited on created a live owner", async () => {
+  test("recovery stops when an accept it waited on created a live admin", async () => {
     const ws = randomUUID();
     await db.insert(workspaces).values({ id: ws, slug: "race", name: "r" });
     const lost = randomUUID();
