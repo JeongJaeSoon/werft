@@ -38,6 +38,26 @@ describe("receipt operation", () => {
     ).toBe(false);
   });
 
+  test("the read response keeps a stored error code this build no longer lists", () => {
+    const failed = {
+      ...base,
+      status: "failed",
+      target_ref: { session_id: SESSION_ID, turn_id: "1", request_id: null },
+      error: {
+        code: "CODEX_SANDBOX_NOT_INSTALLED",
+        message: "The installation has no Codex sandbox",
+      },
+    };
+    expect(getReceiptResponseSchema.parse(failed).error).toEqual(failed.error);
+    expect(receiptSchema.safeParse(failed).success).toBe(false);
+    expect(
+      getReceiptResponseSchema.safeParse({
+        ...failed,
+        error: { ...failed.error, code: "" },
+      }).success,
+    ).toBe(false);
+  });
+
   test("the write side still refuses it", () => {
     expect(receiptSchema.safeParse(unknown).success).toBe(false);
     expect(receiptOperationSchema.safeParse(unknown.operation).success).toBe(
