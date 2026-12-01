@@ -195,9 +195,9 @@ async function registered(
 }
 
 /** The same, with skills/pdf switched on and the repository held for a check of it. */
-async function switchedOn() {
-  const ws = await registered();
-  const on = await ws.turn(true);
+async function switchedOn(dir = "pdf") {
+  const ws = await registered([entry(`skills/${dir}`)]);
+  const on = await ws.turn(true, `skills/${dir}`);
   if (on.outcome !== "updated") throw new Error(on.outcome);
   const trigger: SkillRepositoryTrigger = {
     kind: "enable",
@@ -247,7 +247,7 @@ async function switchedOn() {
     hosts: plainTextHostExtractor,
     gate,
   });
-  const skillId = (await ws.skill()).id;
+  const skillId = (await ws.skill(`skills/${dir}`)).id;
   /** One check's write of skills/pdf as `body`, as the repository service asks for it. */
   const check = (
     body: string,
@@ -265,16 +265,16 @@ async function switchedOn() {
   ) =>
     service.register({
       principal: { ownerId: ws.workspaceId },
-      name: `skills:${over.name ?? "pdf"}`,
+      name: `skills:${over.name ?? dir}`,
       slug: "skills",
-      files: files(over.name ?? "pdf", body, over.description),
-      label: `skills:${over.name ?? "pdf"}`,
+      files: files(over.name ?? dir, body, over.description),
+      label: `skills:${over.name ?? dir}`,
       source: "github",
       skill: true,
       git: {
         location: {
           repositoryId: 7,
-          path: over.path ?? "skills/pdf",
+          path: over.path ?? `skills/${dir}`,
           ref: "main",
           commit: over.commit ?? COMMIT_A,
         },
@@ -305,7 +305,7 @@ async function switchedOn() {
       .from(extensionBundles)
       .where(eq(extensionBundles.workspaceId, ws.workspaceId))
       .orderBy(asc(extensionBundles.version));
-  const lastCheck = async () => (await ws.skill()).lastCheck;
+  const lastCheck = async () => (await ws.skill(`skills/${dir}`)).lastCheck;
   return {
     ...ws,
     store,
@@ -580,6 +580,60 @@ describe("the switch", () => {
     expect((await ws.skill("skills/skills")).enabled).toBe(false);
     // skills:pdf is no name of the upload's.
     expect((await ws.turn(true)).outcome).toBe("updated");
+  });
+
+  test("a bare skills registered after skills:skills was switched on, before its first version, holds the engine's name: the check switches skills:skills off", async () => {
+    const ws = await switchedOn("skills");
+    const uploads = createExtensionBundleService({
+      store: createPostgresExtensionBundleStore(db),
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+    });
+    const bare = await uploads.register({
+      principal: ws.owner.caller,
+      slug: "skills",
+      files: files("skills", "Mine."),
+      label: "skills",
+      source: "upload",
+      skill: true,
+    });
+    expect(bare.outcome).toBe("registered");
+    expect(await ws.check("First.")).toEqual({ outcome: "name_conflict" });
+    expect((await ws.skill("skills/skills")).enabled).toBe(false);
+    expect(await ws.versions()).toHaveLength(1);
+  });
+
+  test("the same bytes under another workspace name are that skill's: a check is a name conflict, an upload is refused", async () => {
+    const ws = await switchedOn();
+    const uploads = createExtensionBundleService({
+      store: createPostgresExtensionBundleStore(db),
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+    });
+    // As the migration left a repository skill: renamed, its plugin kept.
+    const kept = await uploads.register({
+      principal: ws.owner.caller,
+      name: "older:pdf",
+      slug: "skills",
+      files: files("pdf", "First."),
+      label: "older:pdf",
+      source: "upload",
+      skill: true,
+    });
+    expect(kept.outcome).toBe("registered");
+    expect(await ws.check("First.")).toEqual({ outcome: "name_conflict" });
+    expect((await ws.skill()).enabled).toBe(false);
+    expect(
+      await uploads.register({
+        principal: ws.owner.caller,
+        name: "other:pdf",
+        slug: "skills",
+        files: files("pdf", "First."),
+        label: "other:pdf",
+        source: "upload",
+        skill: true,
+      }),
+    ).toEqual({ outcome: "source_mismatch" });
   });
 
   test("an upload of skills is refused while the repository's skills:skills holds the engine's name", async () => {
