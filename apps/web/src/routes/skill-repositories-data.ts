@@ -462,6 +462,7 @@ const REFUSALS = {
   listing_refused: "skills.repos.refused.listing_refused",
   repository_already_registered:
     "skills.repos.refused.repository_already_registered",
+  source_name_taken: "skills.repos.refused.source_name_taken",
   skill_listing_refused: "skills.repos.refused.skill_listing_refused",
   skill_missing: "skills.repos.refused.skill_missing",
   repository_removed: "skills.repos.refused.repository_removed",

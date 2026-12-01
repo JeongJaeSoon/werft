@@ -339,6 +339,7 @@ describe("스킬 저장소 목록", () => {
       within(first).getByRole("link", { name: "anthropics/skills" }),
     ).toBeDefined();
     expect(first.textContent).toContain("ref main");
+    expect(first.textContent).toContain("스킬 이름 skills:<스킬>");
     expect(first.textContent).toContain("추가 · 목록을 읽음");
     expect(first.textContent).toContain("따라가는 중");
     // A cell carries its column's name for the card a phone draws.
@@ -592,6 +593,13 @@ describe("스킬 저장소 추가", () => {
         reason_code: "repository_already_registered",
       }),
       "이 워크스페이스가 이미 따라가는 저장소입니다. ref를 바꾸려면 그 저장소 화면에서 바꿉니다.",
+    ],
+    [
+      "출처 이름이 모두 쓰임",
+      apiError(409, "ALREADY_EXISTS", "Both source names are taken", false, {
+        reason_code: "source_name_taken",
+      }),
+      "워크스페이스의 다른 저장소들이 이 저장소의 이름과 '<owner>-<이름>'을 모두 스킬 이름 앞에 쓰고 있어 따라갈 수 없습니다.",
     ],
   ])(
     "거절(%s)은 대화상자에 사람이 읽는 이유로 보이고 대화상자가 열린 채 남는다",
