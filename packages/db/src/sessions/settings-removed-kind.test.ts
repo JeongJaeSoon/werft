@@ -112,7 +112,10 @@ async function row(id: string) {
   return held;
 }
 
-const REFUSED = { outcome: "conflict", reason: "kind_unsupported" };
+const REFUSED = {
+  outcome: "conflict",
+  reason: "kind_unsupported",
+} as const;
 
 test("a stored connection of a removed kind takes no key, models or enabling, but is still disabled", async () => {
   await stored("codex", "openai_responses");
