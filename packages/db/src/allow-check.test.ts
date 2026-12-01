@@ -10,7 +10,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
@@ -350,9 +350,20 @@ describe("a grant judged again on /allow-check", () => {
   test("a grant written for another turn allows nothing on this one", async () => {
     const { sessionId, requestId, check, grantIt } = await allowedRequest();
     await grantIt();
+    // Another turn this attempt runs too: only its sequence tells it apart.
+    const [asking] = await db
+      .select({ status: turns.status, attemptId: turns.attemptId })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
     const [other] = await db
       .insert(turns)
-      .values({ sessionId, sequence: 2, message: "later", status: "queued" })
+      .values({
+        sessionId,
+        sequence: 2,
+        message: "later",
+        status: asking?.status ?? "running",
+        attemptId: asking?.attemptId ?? null,
+      })
       .returning({ id: turns.id });
     await db
       .update(permissionGrants)
@@ -361,10 +372,8 @@ describe("a grant judged again on /allow-check", () => {
     expect(await check("grant")).toEqual({ allowed: false });
   });
 
-  test("a turn with an interrupt waiting on it makes no call on a grant or a session allow", async () => {
-    const { sessionId, check, grantIt } = await allowedRequest("session");
-    await grantIt();
-    expect(await check("grant")).toEqual({ allowed: true });
+  // The turn still runs after the interrupt: the worker has not heard of it.
+  const interrupt = async (sessionId: string) => {
     const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
       principal: OWNER,
       sessionId,
@@ -373,8 +382,20 @@ describe("a grant judged again on /allow-check", () => {
       targetTurnId: "1",
     });
     expect(accepted.outcome).toBe("accepted");
-    // The turn still runs: the worker has not heard of the interrupt yet.
+  };
+
+  test("a turn with an interrupt waiting on it makes no call on a grant", async () => {
+    const { sessionId, check, grantIt } = await allowedRequest();
+    await grantIt();
+    expect(await check("grant")).toEqual({ allowed: true });
+    await interrupt(sessionId);
     expect(await check("grant")).toEqual({ allowed: false });
+  });
+
+  test("a turn with an interrupt waiting on it makes no call on a session allow", async () => {
+    const { sessionId, check } = await allowedRequest("session");
+    expect(await check("session")).toEqual({ allowed: true });
+    await interrupt(sessionId);
     expect(await check("session")).toEqual({ allowed: false });
   });
 
@@ -500,6 +521,50 @@ describe("a caller limit narrowed while the session runs", () => {
       })
       .where(eq(turns.sessionId, sessionId));
     await limit(["Bash"], "C0OLD");
+    expect(await check("session")).toEqual(refused);
+  });
+
+  test("a push follow-up is limited on the channel of the turn that pushed", async () => {
+    const { sessionId, check, limit } = await allowedRequest("session", {
+      channelId: "C0OPS",
+    });
+    const [asked] = await db
+      .select({
+        kind: turns.requesterKind,
+        id: turns.requesterId,
+        auth: turns.requesterAuth,
+      })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    // The turn that pushed; its sequence does not matter here.
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 2,
+      message: "push it",
+      status: "completed",
+      callerChannel: "C0OPS",
+    });
+    // What pushFollowUpRequester writes for the follow-up of that push.
+    await db
+      .update(turns)
+      .set({
+        callerChannel: null,
+        requesterAuth: {
+          method: "push_decision",
+          push_request_id: crypto.randomUUID(),
+          decision: "approve",
+          root: {
+            requester_kind: asked?.kind ?? null,
+            requester_id: asked?.id ?? null,
+            requester_auth: asked?.auth ?? null,
+            via: [],
+          },
+          carried_from: { turn: "2", reason: "push_follow_up" },
+        },
+      })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+    expect(await check("session")).toEqual({ allowed: true });
+    await limit(["Bash"], "C0OPS");
     expect(await check("session")).toEqual(refused);
   });
 

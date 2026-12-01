@@ -524,6 +524,11 @@ export function createPostgresWorkerPendingStore(
           input.turnId,
           asked?.requesterUserId ?? null,
         );
+        // As in pendingControlAtomic: an allow handed over after the lease
+        // ended would let the engine act for an owner that is gone.
+        if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
+          return { outcome: "lease_expired" };
+        }
         return {
           outcome: "ok",
           grant: { ownerScope: fenced.session.ownerId, subject: row.subject },
@@ -959,6 +964,7 @@ async function turnCallerRefusal(
         own: turns.callerChannel,
         slack: turns.slackMessage,
         parked: turnContinuations.parkedTurnId,
+        auth: turns.requesterAuth,
       })
       .from(turns)
       .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
@@ -966,10 +972,36 @@ async function turnCallerRefusal(
       .limit(1);
     channelId = turn?.own ?? turn?.slack?.channel_id ?? null;
     if (channelId !== null) break;
-    at = turn?.parked == null ? undefined : { id: turn.parked };
+    if (turn?.parked != null) {
+      at = { id: turn.parked };
+      continue;
+    }
+    // A push follow-up keeps the requester of the turn that pushed, so it
+    // is limited on that turn's channel too.
+    const carried = pushCarriedFrom(turn?.auth);
+    [at] =
+      carried === null
+        ? []
+        : await tx
+            .select({ id: turns.id })
+            .from(turns)
+            .where(
+              and(eq(turns.sessionId, sessionId), eq(turns.sequence, carried)),
+            )
+            .limit(1);
   }
   return callerRefusalNow(tx, session, {
     userId: requesterUserId,
     channelId,
   });
+}
+
+function pushCarriedFrom(auth: unknown): number | null {
+  if (typeof auth !== "object" || auth === null) return null;
+  const { method, carried_from: from } = auth as {
+    method?: unknown;
+    carried_from?: { turn?: unknown } | null;
+  };
+  if (method !== "push_decision" || typeof from?.turn !== "string") return null;
+  return parseTurnSequence(from.turn);
 }
