@@ -205,7 +205,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   ADMIN_SUBJECT_INACTIVE:
     "The person is disabled, or the team is deleted or has no enabled member: naming them would still leave the agent with no one to approve for it. `details.reason_code` says which.",
   AGENT_NOT_OWNERLESS:
-    "Someone administers the agent again. Read the list of agents no one administers again.",
+    "Someone administers the agent again, or its row is archived without being deleted. Read the list of agents no one administers again.",
   SELF_PROTECTED:
     "A manager cannot change their own role or disable or enable themselves; another manager does it.",
   MEMBER_DISABLED:
