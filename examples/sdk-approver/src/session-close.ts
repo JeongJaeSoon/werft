@@ -20,20 +20,23 @@ if (!agent_release_id) {
 }
 const target = { agent_release_id };
 
-// `sed`'s `w` command is on the workspace ask list, so it reaches this handler
-// in every permission mode; a redirect or `tee` would not in `auto`.
-const COMMAND = 'echo alpha | sed -n "w hello.txt"';
-// A handler is a security boundary: allow the exact command, deny the rest.
+// A write under .claude/ waits for a person in every permission mode, so it
+// reaches this handler; a shell line would not in `auto`.
+const FILE = ".claude/hello.txt";
+// A handler is a security boundary: allow the exact write, deny the rest.
 const approvals: PendingRequestHandlers = {
   permission(request) {
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && command === COMMAND) {
+    const path = (request.input as { file_path?: unknown } | null)?.file_path;
+    if (request.tool === "Write" && path === FILE) {
       console.log(
-        `permission ${request.request_id}: allow ${request.tool} "${command}"`,
+        `permission ${request.request_id}: allow ${request.tool} "${path}"`,
       );
       return { action: "allow" };
     }
-    return { action: "deny", reason: `This script only allows: ${COMMAND}` };
+    return {
+      action: "deny",
+      reason: `This script only allows writing ${FILE}`,
+    };
   },
 };
 
@@ -83,11 +86,11 @@ async function run(): Promise<void> {
         id: "sdk2",
         steps: [
           {
-            tool: "Bash",
-            input: { command: COMMAND, description: "write hello.txt" },
+            tool: "Write",
+            input: { file_path: FILE, content: "alpha\n" },
           },
         ],
-        final: "wrote hello.txt",
+        final: "wrote .claude/hello.txt",
       })}`,
     },
     { signal },

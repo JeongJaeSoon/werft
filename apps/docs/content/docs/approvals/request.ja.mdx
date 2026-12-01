@@ -15,7 +15,7 @@ description: セッションが作った commit を、リポジトリの agent/<
 
 ## ファイルを変更するセッションを用意する
 
-SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。このスクリプトはリポジトリに `NOTES.md` を書く。確認一覧にある `sed` の `w` コマンドなので権限モードにかかわらず権限を求め、権限リクエストを許可するとターンが終わる。セッションを作ったキーで許可するこの例は、開発用サーバーの運用者キーでだけ通る。Web コンソールで発行したキーなら、許可には別のキーで作ったクライアントを使う([承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う))。
+SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。このスクリプトは `Write` ツールでリポジトリの `.claude/NOTES.md` を書く。ワークスペースのルールは `.claude/` の下への書き込みを権限モードにかかわらず人に回すので権限を求め、権限リクエストを許可するとターンが終わる。セッションを作ったキーで許可するこの例は、開発用サーバーの運用者キーでだけ通る。Web コンソールで発行したキーなら、許可には別のキーで作ったクライアントを使う([承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う))。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -30,14 +30,14 @@ const note = await werft.sessions.create({
     id: "note",
     steps: [
       {
-        tool: "Bash",
+        tool: "Write",
         input: {
-          command: 'echo tested | sed -n "w NOTES.md"',
-          description: "write NOTES.md",
+          file_path: ".claude/NOTES.md",
+          content: "tested\n",
         },
       },
     ],
-    final: "wrote NOTES.md",
+    final: "wrote .claude/NOTES.md",
   })}`,
 });
 const sessionId = note.session_id;
@@ -54,7 +54,7 @@ SID=$(curl -sS "$API/v1/sessions" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"note","steps":[{"tool":"Bash","input":{"command":"echo tested | sed -n \"w NOTES.md\"","description":"write NOTES.md"}}],"final":"wrote NOTES.md"}' \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"note","steps":[{"tool":"Write","input":{"file_path":".claude/NOTES.md","content":"tested\n"}}],"final":"wrote .claude/NOTES.md"}' \
     '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')" \
   | jq -r .session_id)
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do

@@ -47,8 +47,8 @@ test.each(["success", "turn-failed", "close-failed"])(
               {
                 request_id: "sample-request",
                 kind: "permission",
-                tool: "Bash",
-                input: { command: 'echo alpha | sed -n "w hello.txt"' },
+                tool: "Write",
+                input: { file_path: ".claude/hello.txt", content: "alpha\n" },
                 created_at: "2026-10-28T00:00:00Z",
               },
             ],
