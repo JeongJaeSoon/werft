@@ -908,6 +908,14 @@ export async function a2Statements(
     await db.execute(sql`
       SELECT id FROM conversation_judgments WHERE input_id = ${inSession}::uuid`),
   );
+  // Next, the buffered reply: its own text, with no turn.
+  const buffered = await judgments.claimReply();
+  if (
+    buffered?.id !== inSessionJudgment?.id ||
+    buffered?.subject.posts.map((p) => p.body).join() !== "a reply"
+  ) {
+    throw new Error("the reply judge skipped the buffered reply");
+  }
   // Held for open work, then for work that is closing: closed only then.
   if (await judgments.heldWorkClosed(inSessionJudgment?.id as never)) {
     throw new Error("the held reply's open work read as closed");
@@ -935,8 +943,10 @@ export async function a2Statements(
       inherited: [],
     },
   });
-  // One whose execution was revoked, a turn running and one of unknown end.
+  // One whose execution was revoked with a turn running; one whose turn's
+  // end is unknown.
   const busy = await standalone();
+  const lost = await standalone();
   await db
     .update(sessions)
     .set({
@@ -945,13 +955,13 @@ export async function a2Statements(
     })
     .where(eq(sessions.id, busy));
   await db.insert(turns).values([
+    { sessionId: busy, sequence: 1, message: "going", status: "running" },
     {
-      sessionId: busy,
+      sessionId: lost,
       sequence: 1,
       message: "lost",
       status: "outcome_unknown",
     },
-    { sessionId: busy, sequence: 2, message: "going", status: "running" },
   ]);
   const statuses = createPostgresSlackThreadStatusStore(db);
   let facts: Awaited<ReturnType<typeof statuses.facts>> = null;
@@ -960,6 +970,7 @@ export async function a2Statements(
   });
   const queuedFacts = facts as Awaited<ReturnType<typeof statuses.facts>>;
   const busyFacts = await statuses.facts(busy);
+  const lostFacts = await statuses.facts(lost);
   if (
     queuedFacts?.admissionState !== "active" ||
     !queuedFacts.queuedTurn ||
@@ -968,8 +979,11 @@ export async function a2Statements(
     queuedFacts.executionRevoked ||
     busyFacts?.queuedTurn !== false ||
     !busyFacts.runningTurn ||
-    !busyFacts.unknownTurn ||
+    busyFacts.unknownTurn ||
     !busyFacts.executionRevoked ||
+    !lostFacts?.unknownTurn ||
+    lostFacts.runningTurn ||
+    lostFacts.executionRevoked ||
     (await statuses.facts(working))?.queuedTurn !== false
   ) {
     throw new Error("the thread's status read another session's turns");
@@ -1065,8 +1079,8 @@ export async function a2Statements(
   const marked = rowsOf<{ ts: string }>(
     await db.execute(sql`
       SELECT ts FROM deleted_sources
-      WHERE workspace_id = ${ws}::uuid AND channel_id = 'C0A2STMT'
-        AND ts IN ('600.980001', '600.980002')`),
+      WHERE workspace_id = ${ws}::uuid AND team_id = ${TEAM}
+        AND channel_id = 'C0A2STMT' AND ts IN ('600.980001', '600.980002')`),
   ).map((r) => r.ts);
   if (marked.join() !== "600.980002") {
     throw new Error("the records delete marked a message a turn holds");
