@@ -11,11 +11,9 @@ description: ユースケースごとに SDK を実際に呼ぶ小さな CLI サ
 | [sdk-inventory](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-inventory) | セッション一覧の検索・フィルタ・ページ、詳細・使用量・共有範囲 | 個人 key(`read`・`write`・`control`) |
 | [sdk-events](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-events) | イベントストリーム、保存した cursor からの再開、turn 一覧のページ | エージェント key(`read`・`write`・`control`) |
 | [sdk-reliability](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-reliability) | Idempotency-Key の再生、失われた応答の再試行、エラークラス | 個人 key(`read`・`write`・`control`) |
-| [sdk-questions](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-questions) | 質問への回答、権限の拒否・許可、開いたリクエストを一度だけ処理、同じリクエストへの別の回答 | 個人 key(`read`・`write`・`approve`・`control`) |
 | [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt、pause・resume、terminate 後の復旧判断 | 個人 key(`read`・`write`・`control`・`recover`) |
-| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | 開いた質問で止まる close と `CLOSE_BLOCKED`、待機中の入力のキャンセル | 個人 key(`read`・`write`・`approve`・`control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push の要求と結果、PR の作成とコメント | エージェント key + 承認者の個人 key(`approve`) |
-| [sdk-approver](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-approver) | エージェント key でセッションを動かし、別の承認者が権限リクエストに答えてから close | エージェント key + 承認者の個人 key(`approve`) |
+| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | 開いた質問で止まる close と `CLOSE_BLOCKED`、質問を待つ turn の interrupt、待機中の入力のキャンセル | 個人 key(`read`・`write`・`control`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push の要求と結果、PR の作成とコメント | エージェント key + PR を作る個人 key(`approve`) |
 
 ## 準備
 
@@ -24,7 +22,7 @@ description: ユースケースごとに SDK を実際に呼ぶ小さな CLI サ
 1. 自分のスタックを `scripts/local.sh up --fake-model` で起動します([開発用サーバーの実行](/run-server/dev-server))。実際のモデル key は要りません。メッセージ中の `GATE-SPEC` は FAKE モデルが再生する台本なので、実際のモデルでは使いません。
 2. Web コンソールに owner でログインします。
 3. 個人 key は、コンソールの個人設定 > API キー で、そのサンプルの scope を付けて発行します。owner は 5 つの scope をすべて付けられます。
-4. エージェント key が必要なサンプル(`sdk-events`、`sdk-push`、`sdk-approver`)は、コンソールでエージェントを作り、`fake-messages` 接続と `sample-app` リポジトリでリリースを作って有効にしてから、そのエージェントの key を `sessions:read`、`sessions:write`、`sessions:control` で発行します。セッションを始めた key はそのセッションの権限リクエストに回答できないため(403 `self_approval`)、権限リクエストへの回答と PR は別の個人 key が行います。
+4. エージェント key が必要なサンプル(`sdk-events`、`sdk-push`)は、コンソールでエージェントを作り、`fake-messages` 接続と `sample-app` リポジトリでリリースを作って有効にしてから、そのエージェントの key を `sessions:read`、`sessions:write`、`sessions:control` で発行します。`sdk-push` の PR は、別の個人 key(`sessions:approve`)が作ります。
 
 環境変数はサンプルごとの README にあります。すべてのサンプルが使うのは次の 2 つです。key をソース・README・出力に貼り付けないでください。
 
@@ -48,25 +46,27 @@ bun examples/sdk-discovery/src/discover.ts
 | SDK の公開 API | サンプル |
 | --- | --- |
 | `new Werft(options)`: `baseUrl`・`apiKey`・`maxRetries`・`timeoutMs`・`defaultHeaders`・`fetch`、作成時の拒否 | discovery、reliability |
-| `withOptions` | discovery、reliability、push、approver |
+| `withOptions` | discovery、reliability、push |
 | `root.get`、`auth.me`、`limits.get` | discovery |
 | `SDK_VERSION`、`API_SPEC_VERSION`、`SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
-| `sessions.create` | すべてのセッションサンプル(`agent_release_id`: events、push、approver / `title`: inventory / リポジトリのないセッション: questions) |
+| `sessions.create` | すべてのセッションサンプル(`agent_release_id`: events、push / `title`: inventory) |
 | `sessions.get`、`sessions.list`(`q`・`relation`・`status`・`limit`、`nextPage`、`for await`) | inventory(一覧)、すべてのセッションサンプル(詳細) |
 | `sessions.usage`、`sessions.share` | inventory |
-| `sessions.messages.send` | events、reliability、questions、control、close、approver |
+| `sessions.messages.send` | events、reliability、control、close |
 | `sessions.turns.get`、`sessions.turns.list` | events、reliability、control、close |
-| `sessions.events.stream`(`lastEventId`、`close()`、`signal`) | events、approver(`waitForTurn` の `events`) |
-| `sessions.requests.list`、`sessions.requests.answer` | questions、close |
-| `sessions.interrupt`、`pause`、`resume`、`terminate`、`recoveryDecisions.create` | control |
+| `sessions.events.stream`(`lastEventId`、`close()`、`signal`) | events |
+| `sessions.requests.list` | close |
+| `sessions.interrupt`、`pause`、`resume`、`terminate`、`recoveryDecisions.create` | control(`interrupt`: close も) |
 | `sessions.close` | すべてのセッションサンプル |
 | `sessions.pushRequests.create`・`list`・`get`・`openPullRequest`・`commentPullRequest` | push |
-| `receipts.get` | questions・control・close・push(`waitForReceipt` 経由) |
-| `waitForTurn`(`onRequest`・`onAnswer`・`events`)、`answerPending` | questions、close、push、approver |
+| `receipts.get` | control・close・push(`waitForReceipt` 経由) |
+| `waitForTurn` の `onRequest` | push |
 | `waitForReceipt`、`waitForPushRequest` | `waitForReceipt`: すべてのセッションサンプル / `waitForPushRequest`: push |
-| `closeResult`、`closeBlocked`、`isClosing`、`CLOSE_BLOCKED`、`SESSION_ADMISSION_CLOSING`、`SESSION_CLOSING` | close(`closeResult`: approver も) |
+| `closeResult`、`closeBlocked`、`isClosing`、`CLOSE_BLOCKED`、`SESSION_ADMISSION_CLOSING`、`SESSION_CLOSING` | close |
 | `isApiError`、`APIError` のフィールド(`status`・`code`・`retryable`・`requestId`・`details`) | すべてのサンプル |
 | `WerftError`、`ConnectionError`、`TimeoutError`、`AbortedError`、`idempotencyKey`・`attempts` | reliability |
 | `TurnBlockedError` | control |
 
-型(`ClientOptions`、`Page`、`EventStream`、`StreamOptions`、`RequestOptions`、`MutationOptions`、`PendingRequestHandlers`、`WaitForTurnOptions`、`AnswerOutcome`、`CloseParams`、`CloseReceiptResult`、`CloseBlockedAttention`、`ClientErrorCode`)は、上のサンプルが値と一緒に使っています。
+型(`ClientOptions`、`Page`、`EventStream`、`StreamOptions`、`RequestOptions`、`MutationOptions`、`PendingRequestHandlers`、`CloseParams`、`CloseReceiptResult`、`CloseBlockedAttention`、`ClientErrorCode`)は、上のサンプルが値と一緒に使っています。
+
+`sessions.requests.answer`、`answerPending`、`waitForTurn` の `onAnswer` を使うサンプルはありません。workspace の key(個人・エージェント)で権限リクエストと質問に答えると 403 `FORBIDDEN`(`reason_code: role`)になるためです。答えるのは Web コンソールか Slack でログインした人です。

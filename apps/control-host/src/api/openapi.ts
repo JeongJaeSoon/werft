@@ -164,6 +164,7 @@ import {
   listAgentIdentitiesResponseSchema,
   listAgentsQuerySchema,
   listAgentsResponseSchema,
+  listAnswerablePendingRequestsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
   listAuditEventsQuerySchema,
@@ -602,6 +603,8 @@ const responseComponents = {
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
   ListPendingRequestsResponse: listPendingRequestsResponseSchema,
+  ListAnswerablePendingRequestsResponse:
+    listAnswerablePendingRequestsResponseSchema,
   ListTakeoversResponse: listTakeoversResponseSchema,
   SessionShare: sessionShareSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
@@ -4756,6 +4759,46 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/pending-requests",
+    operationId: "listAnswerablePendingRequests",
+    tag: "Pending requests",
+    summary: "Open requests you may answer",
+    description:
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListAnswerablePendingRequestsResponse",
+      description: "The requests you may answer now; empty when none.",
+      example: {
+        items: [
+          {
+            session_id: "019a0000-0000-7000-8000-00000000e0a1",
+            session_title: "Release notes for 2.4",
+            agent_name: "release-notes",
+            request: {
+              request_id: "req_7f3a",
+              turn_id: "2",
+              attempt_id: "att_01",
+              created_at: "2026-10-11T08:14:30Z",
+              expires_at: "2026-10-12T08:14:30Z",
+              state: "waiting",
+              park_at: "2026-10-11T08:44:30Z",
+              group: "2",
+              answerable: true,
+              kind: "permission",
+              tool: "Bash",
+              input: { command: "npm test", description: "Run the tests" },
+            },
+          },
+        ],
+        more: false,
+      },
+    },
+    errors: [401, 503],
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/pending-requests",
     operationId: "listPendingRequests",
     tag: "Pending requests",
@@ -4795,7 +4838,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Answer a pending permission or question request",
     description:
-      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it: only its creator, its agent's admins, the workspace's owners and admins, and the keys of its agent that hold `sessions:approve` answer. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. No workspace key (personal or agent) answers a session that key started: 403 (`reason_code: self_approval`) with a failed `answer` receipt named by `error.details.receipt_id`, and the request stays open for another key or a person.",
+      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.",
     scope: "approve",
     body: "PostSessionAnswerRequest",
     requestExample: {

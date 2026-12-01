@@ -287,6 +287,7 @@ async function continueParkedTurn(
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
+      channel: turns.channel,
     })
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
@@ -328,6 +329,7 @@ async function continueParkedTurn(
       actorId: parkedTurn?.actorId ?? null,
       requesterKind: parkedTurn?.requesterKind ?? null,
       requesterId: parkedTurn?.requesterId ?? null,
+      channel: parkedTurn?.channel ?? null,
       requesterAuth:
         parkedTurn === undefined
           ? null
@@ -449,7 +451,7 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
     }
     if (answer.kind === "permission") {
       return answer.decision === "allow"
-        ? `- Your ${tool} call: allowed. The allow is used by the next identical call.${answer.reason === undefined ? "" : ` The approver's instruction for it: ${answer.reason}`}`
+        ? `- Your ${tool} call: allowed. The allow is used by the next identical call.`
         : `- Your ${tool} call: denied.${answer.reason === undefined ? "" : ` Reason: ${answer.reason}`}`;
     }
     const questions = payload.kind === "question" ? payload.questions : [];

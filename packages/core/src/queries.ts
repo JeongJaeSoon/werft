@@ -15,6 +15,7 @@ import type {
   CountAgentsResponse,
   ListAdministeredAgentsResponse,
   ListAgentsResponse,
+  ListAnswerablePendingRequestsResponse,
   ListApiKeysResponse,
   ListConnectionOptionsResponse,
   ListInvitesResponse,
@@ -250,6 +251,7 @@ export function queryKeysOf(client: ApiClient) {
     sessionShare: (id: string) => [s, "sessions", id, "share"] as const,
     pendingRequests: (id: string) =>
       [s, "sessions", id, "pending-requests"] as const,
+    answerablePendingRequests: [s, "pending-requests"] as const,
     sessionTurns: (id: string) => [s, "sessions", id, "turns"] as const,
     /** A session's push requests and intents, as the web's GitHub work list. */
     sessionGithubWork: (id: string) =>
@@ -1023,6 +1025,22 @@ export function usagePeopleQuery(
         }),
       ) as Promise<UsagePeopleResponse>,
     retry: false,
+  });
+}
+
+/**
+ * The open requests the caller may answer across the workspace, sessions
+ * not shared with them included.
+ */
+export function answerablePendingRequestsQuery(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).answerablePendingRequests,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/pending-requests"),
+      ) as Promise<ListAnswerablePendingRequestsResponse>,
+    retry: false,
+    refetchInterval: LIVE_REFETCH_MS,
   });
 }
 

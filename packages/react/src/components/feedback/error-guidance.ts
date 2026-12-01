@@ -30,6 +30,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "같은 요청이 이미 접수됐습니다 — 접수 결과를 확인하세요.",
   REQUEST_EXPIRED: "요청이 만료됐습니다 — 다시 요청하세요.",
   REQUEST_STALE: "화면이 오래됐습니다 — 새로 고친 뒤 다시 시도하세요.",
+  NO_APPROVER: "이 요청에 답할 수 있는 사람이 없어 기다리지 않고 거절했습니다.",
   SESSION_PAUSED: "세션이 일시 정지 상태입니다 — 재개한 뒤 보내세요.",
   SESSION_RESUMING: "세션을 복원하는 중입니다 — 잠시 뒤 다시 시도하세요.",
   SESSION_CLOSED: "보관된 세션입니다 — 새 세션으로 이어가세요.",
@@ -201,6 +202,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The same request was already received — check its result.",
   REQUEST_EXPIRED: "The request has expired — make it again.",
   REQUEST_STALE: "This page is out of date — refresh it and try again.",
+  NO_APPROVER:
+    "No one may answer this request, so it was refused without waiting.",
   SESSION_PAUSED: "The session is paused — resume it, then send.",
   SESSION_RESUMING: "The session is being restored — try again shortly.",
   SESSION_CLOSED: "This session is archived — continue in a new session.",
@@ -385,6 +388,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "リクエストの期限が切れました — もう一度リクエストしてください。",
   REQUEST_STALE:
     "画面が古くなっています — 再読み込みしてからもう一度お試しください。",
+  NO_APPROVER:
+    "このリクエストに答えられる人がいないため、待たずに拒否しました。",
   SESSION_PAUSED: "セッションは一時停止中です — 再開してから送ってください。",
   SESSION_RESUMING:
     "セッションを復元しています — しばらくしてからもう一度お試しください。",

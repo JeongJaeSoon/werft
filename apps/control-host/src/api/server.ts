@@ -202,11 +202,11 @@ import {
   installationLimitsFromEnv,
   messageOf,
   registryCatalog,
-  requesterLeft,
   resolveAgentRelease,
   SessionServiceError,
   SKILL_DAILY_CHECK_PASS_MS,
   settingsJudgeConnections,
+  turnHasApprover,
   werftMcpToolNames,
   werftVersionOf,
   withConsoleRepositories,
@@ -2043,6 +2043,11 @@ const workers = createWorkerGateway({
     ? {}
     : { checkpointProtocol: checkpoints.protocol }),
   pending: createPostgresWorkerPendingStore(db),
+  hasApprover: (turn) =>
+    turnHasApprover(
+      { sessions: sessionShares, channelMembers: slackChannelMembers },
+      turn,
+    ),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
@@ -2310,12 +2315,6 @@ const slackInteractions = wireSlackInteractions({
   sessions,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   outbox: createPostgresSlackOutboxStore(db),
-  // The card's label asks what the policy asks a press.
-  requesterLeft: (card) =>
-    requesterLeft(
-      { sessions: sessionShares, channelMembers: slackChannelMembers, logger },
-      card,
-    ),
   consoleOrigin,
   logger,
 });

@@ -26,8 +26,6 @@ export interface ApprovalRowMessages extends ApprovalCardMessages {
    * and the session's short id. Starts with `allow`, the visible word.
    */
   readonly allowName: (tool: string) => string;
-  /** Starts with `allowNote`, the visible words. */
-  readonly allowNoteName: (tool: string) => string;
   readonly denyName: (tool: string) => string;
 }
 
@@ -67,8 +65,7 @@ export function ApprovalRow({
   const inputId = useId();
   const [inputOpen, setInputOpen] = useState(false);
   const denial = useAnswerForm();
-  const note = useAnswerForm();
-  const answering = denial.shown || note.shown;
+  const answering = denial.shown;
   const expired = useExpired(request.request_id, request.expires_at, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -207,17 +204,6 @@ export function ApprovalRow({
               {messages.allow}
             </RowAction>
             <RowAction
-              ref={note.openerRef}
-              disabled={blocked && !pending}
-              aria-disabled={pending || undefined}
-              aria-label={messages.allowNoteName(request.tool)}
-              onClick={() => {
-                if (!blocked) note.open();
-              }}
-            >
-              {messages.allowNote}
-            </RowAction>
-            <RowAction
               ref={denial.openerRef}
               disabled={blocked && !pending}
               aria-disabled={pending || undefined}
@@ -240,10 +226,8 @@ export function ApprovalRow({
       {expired ? null : (
         <AnswerForms
           denial={denial}
-          note={note}
           messages={messages}
           onDeny={onDeny}
-          onAllow={onAllow}
           pending={pending}
           blocked={blocked}
         />

@@ -3,9 +3,8 @@
  * release-key.sh): the first owner (bootstrapped from the cluster's
  * setup link) releases an agent on the installation's connection and
  * the sample repository, and issues a personal key, since every session
- * runs an agent release and only a workspace key names one, plus a second
- * key of the same owner that answers requests (a key never answers a session
- * it started: `self_approval`). Made once per
+ * runs an agent release and only a workspace key names one, plus the owner's
+ * session cookie, which answers requests (no key answers them). Made once per
  * cluster: a later run finds the agent and reuses its active release.
  * Prints shell assignments.
  *
@@ -22,4 +21,4 @@ process.env.E2E_API_KEY = "unused";
 const stack = await e2eStack({ needsMessages: false });
 console.log(`KIND_RELEASE_ID=${stack.releaseId}`);
 console.log(`KIND_API_KEY=${stack.apiKey}`);
-console.log(`KIND_APPROVE_KEY=${stack.approveKey}`);
+console.log(`KIND_APPROVE_COOKIE=${stack.approveCookie}`);

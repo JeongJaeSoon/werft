@@ -80,7 +80,10 @@ function renderInbox({
   startedBy,
   relations: related = [],
   refuse,
+  more = false,
 }: {
+  /** GET /v1/pending-requests says more requests are open than it read. */
+  more?: boolean;
   /** What every answer gets back instead of a receipt. */
   refuse?: { status: number; error: Record<string, unknown> };
   open: PendingRequest[];
@@ -106,6 +109,7 @@ function renderInbox({
 }) {
   const posted: Posted[] = [];
   let waitingReads = 0;
+  let answerableReads = 0;
   let items = open;
   let relations = related;
   // Set by `addNewer`: a session that starts waiting ahead of SESSION_ID.
@@ -149,6 +153,18 @@ function renderInbox({
             : []),
         ],
         next_cursor: null,
+      });
+    }
+    if (route === "GET /v1/pending-requests") {
+      answerableReads += 1;
+      return json(200, {
+        items: items.map((request) => ({
+          session_id: SESSION_ID,
+          session_title: title,
+          agent_name: agent ?? null,
+          request: { ...request, answerable: true },
+        })),
+        more,
       });
     }
     if (route === `GET /v1/sessions/${NEWER_ID}/pending-requests`) {
@@ -207,6 +223,7 @@ function renderInbox({
     ...view,
     posted,
     waitingReads: () => waitingReads,
+    answerableReads: () => answerableReads,
     /**
      * Names SESSION_ID in `next` relation lists and reads the waiting list
      * again, as an answer elsewhere does, leaving the rest of the cache.
@@ -342,42 +359,33 @@ describe("ApprovalInbox", () => {
   });
 
   for (const layout of ["card", "row"] as const) {
-    test(`${layout}에서 지시와 함께 승인하면 allow와 지시를 함께 보낸다`, async () => {
+    test(`${layout}에는 지시와 함께 승인이 없고, 승인은 글 없이 보낸다`, async () => {
       const user = await setupUser();
       const view = renderInbox({ open: [permission("req_1", "Bash")], layout });
       await user.click(
         await view.findByRole("button", {
-          name:
-            layout === "card"
-              ? "Allow with instruction"
-              : `Allow with instruction: Bash · ${SHORT}`,
+          name: layout === "card" ? "Allow" : `Allow: Bash · ${SHORT}`,
         }),
       );
-      await user.keyboard("keep a.txt empty");
-      await user.click(view.getByRole("button", { name: "Send approval" }));
       await waitFor(() => expect(view.posted).toHaveLength(1));
       expect(view.posted[0]?.body).toEqual({
         request_id: "req_1",
         kind: "permission",
         action: "allow",
-        reason: "keep a.txt empty",
       });
+      expect(view.queryByText(/instruction/i)).toBeNull();
     });
   }
 
-  const NOTE_REFUSALS = [
-    {
-      reason_code: "note_not_accepted",
-      text: "This session cannot hand an instruction to the agent, so nothing was allowed. The request is still open: allow it without an instruction, or deny it.",
-    },
+  const TEXT_REFUSALS = [
     {
       reason_code: "answer_too_long",
-      text: "With this instruction the answers to the agent would be too long, so nothing was allowed. The request is still open: shorten the instruction and send again.",
+      text: "With this text the answers to the agent would be too long, so it was not taken. The request is still open: shorten the text and send again.",
     },
     { reason_code: "something_else", text: "The request was refused." },
   ];
-  for (const refusal of NOTE_REFUSALS) {
-    test(`지시가 ${refusal.reason_code}로 거절되면 그 까닭을 보이고 지시는 칸에 남는다`, async () => {
+  for (const refusal of TEXT_REFUSALS) {
+    test(`거부 이유가 ${refusal.reason_code}로 거절되면 그 까닭을 보이고 이유는 칸에 남는다`, async () => {
       const user = await setupUser();
       const view = renderInbox({
         open: [permission("req_1", "Bash")],
@@ -390,16 +398,14 @@ describe("ApprovalInbox", () => {
           },
         },
       });
-      await user.click(
-        await view.findByRole("button", { name: "Allow with instruction" }),
-      );
-      await user.keyboard("keep a.txt empty");
-      await user.click(view.getByRole("button", { name: "Send approval" }));
+      await user.click(await view.findByRole("button", { name: "Deny" }));
+      await user.keyboard("not this file");
+      await user.click(view.getByRole("button", { name: "Send denial" }));
       await view.findByText(refusal.text);
-      const note = view.getByRole("textbox", {
-        name: "Instruction for the agent",
+      const reason = view.getByRole("textbox", {
+        name: "Why deny? (optional)",
       }) as HTMLTextAreaElement;
-      expect(note.value).toBe("keep a.txt empty");
+      expect(reason.value).toBe("not this file");
     });
   }
 
@@ -456,6 +462,53 @@ describe("ApprovalInbox", () => {
       kind: "permission",
       action: "allow",
     });
+  });
+
+  test("답할 수 있는 요청 목록으로 그리면 세션을 읽지 않고 그 목록의 세션 이름·에이전트로 줄을 두고, 답한 뒤 목록을 다시 읽는다", async () => {
+    const user = await setupUser();
+    const view = renderInbox({
+      open: [permission("req_1", "Bash"), permission("req_2", "Read")],
+      layout: "summary",
+      title: "Fix README",
+      agent: "Payments",
+      extra: {
+        source: "answerable",
+        title: "Requests waiting on you",
+        now: Date.parse("2026-10-21T01:02:30.000Z"),
+      },
+    });
+    await view.findByText("Permission request: Bash");
+    expect(view.getByText("Permission request: Read")).toBeTruthy();
+    // Each line names its session, as the waiting list's lines do.
+    expect(
+      view.getAllByRole("link", { name: "Open session Fix README" }),
+    ).toHaveLength(2);
+    const row = view.container.querySelector("[data-slot='approval-row']");
+    expect(row?.textContent).toContain(`Payments · ${SHORT}`);
+    expect(view.getByText("1 sessions waiting for an answer")).toBeTruthy();
+    expect(view.waitingReads()).toBe(0);
+    await user.click(
+      view.getByRole("button", { name: `Allow: Bash · ${SHORT}` }),
+    );
+    await waitFor(() =>
+      expect(view.answerableReads()).toBeGreaterThanOrEqual(2),
+    );
+    await waitFor(() =>
+      expect(view.queryByText("Permission request: Bash")).toBeNull(),
+    );
+    expect(view.getByText("Permission request: Read")).toBeTruthy();
+    expect(view.waitingReads()).toBe(0);
+  });
+
+  test("답할 수 있는 요청 목록이 다 읽지 못했다고 하면 수에 +를 붙인다", async () => {
+    const view = renderInbox({
+      open: [permission("req_1", "Bash")],
+      layout: "summary",
+      more: true,
+      extra: { source: "answerable", title: "Requests waiting on you" },
+    });
+    await view.findByText("Permission request: Bash");
+    expect(view.getByText("1+")).toBeTruthy();
   });
 
   test("요청이 이미 닫힌 세션은 줄도 수도 없이 빠지고, 대기 목록을 다시 읽는다", async () => {
