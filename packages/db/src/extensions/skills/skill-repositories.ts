@@ -48,7 +48,11 @@ import {
 } from "../../schema.ts";
 import { liveSessionsPinning } from "../../sessions/index.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
-import { lockSkillName, recordCheckInTx } from "./skill-git-sources.ts";
+import {
+  engineTwinOf,
+  lockSkillName,
+  recordCheckInTx,
+} from "./skill-git-sources.ts";
 
 /** A 40-character commit never moves, so the daily pass leaves it alone. */
 const COMMIT_REF = "^[0-9a-f]{40}$";
@@ -1314,13 +1318,18 @@ export function createPostgresSkillRepositoryStore(
                 .for("update");
             }
           } else {
+            // `skills:skills` is what the engine calls an upload `skills` too.
+            const twin = engineTwinOf(full);
             const [held] = await tx
               .select({ source: extensionBundles.source })
               .from(extensionBundles)
               .where(
                 and(
                   eq(extensionBundles.workspaceId, input.workspaceId),
-                  eq(extensionBundles.name, full),
+                  inArray(
+                    extensionBundles.name,
+                    twin === null ? [full] : [full, twin],
+                  ),
                 ),
               )
               .limit(1);
@@ -1329,6 +1338,19 @@ export function createPostgresSkillRepositoryStore(
                 outcome: "name_conflict",
                 owner: held.source === "github" ? "github" : "upload",
               };
+            }
+            if (twin !== null) {
+              const [path] = await tx
+                .select({ name: skillGitSources.name })
+                .from(skillGitSources)
+                .where(
+                  and(
+                    eq(skillGitSources.workspaceId, input.workspaceId),
+                    eq(skillGitSources.name, twin),
+                  ),
+                )
+                .limit(1);
+              if (path) return { outcome: "name_conflict", owner: "github" };
             }
           }
         }

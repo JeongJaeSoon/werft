@@ -17,6 +17,7 @@ const repositories = {
   sameName: randomUUID(),
   dotted: randomUUID(),
   bothTaken: randomUUID(),
+  idTaken: randomUUID(),
   elsewhere: randomUUID(),
 };
 const digest = () => randomUUID().replaceAll("-", "").repeat(2);
@@ -123,6 +124,14 @@ beforeAll(async () => {
     "Acme/Skills_Repo.v2",
     "2026-01-03",
   );
+  // A repository named as the fallback of a later one, then that one.
+  await insertRepository(
+    repositories.idTaken,
+    one,
+    5,
+    `other/acme-skills-${repositories.bothTaken.slice(0, 8)}`,
+    "2025-12-31",
+  );
   // GitHub renamed a repository to a name two earlier ones hold both ways.
   await insertRepository(
     repositories.bothTaken,
@@ -159,7 +168,7 @@ afterAll(async () => {
 });
 
 describe("0421 skill repository source names", () => {
-  test("each repository takes its name, then <owner>-<name>, earlier first; past both, its id's start", async () => {
+  test("each repository takes its name, then <owner>-<name>, earlier first; past both, its id's start and a count past one that holds it", async () => {
     const rows = (
       await client.query<{ id: string; source_name: string }>(
         "SELECT id, source_name FROM skill_repositories",
@@ -169,8 +178,11 @@ describe("0421 skill repository source names", () => {
     expect(of.get(repositories.first)).toBe("skills");
     expect(of.get(repositories.sameName)).toBe("acme-skills");
     expect(of.get(repositories.dotted)).toBe("skills-repo-v2");
-    expect(of.get(repositories.bothTaken)).toBe(
+    expect(of.get(repositories.idTaken)).toBe(
       `acme-skills-${repositories.bothTaken.slice(0, 8)}`,
+    );
+    expect(of.get(repositories.bothTaken)).toBe(
+      `acme-skills-${repositories.bothTaken.slice(0, 8)}-1`,
     );
     expect(of.get(repositories.elsewhere)).toBe("skills");
   });

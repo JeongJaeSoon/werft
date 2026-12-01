@@ -1,13 +1,16 @@
 -- Every repository takes a source name, as registering one does: its name,
 -- or <owner>-<name> when an earlier repository of the workspace holds that.
--- Earlier first, by (created_at, id). Past both, the id's start keeps it
--- unique, which registering refuses instead.
+-- Earlier first, by (created_at, id). Past both, the id's start, and a count
+-- after it while another holds that, keeps it unique, which registering
+-- refuses instead.
 ALTER TABLE "skill_repositories" ADD COLUMN "source_name" text;--> statement-breakpoint
 DO $$
 DECLARE
   r record;
   candidate text;
   picked text;
+  suffix text;
+  n integer;
 BEGIN
   FOR r IN
     SELECT "id", "workspace_id", "repository" FROM "skill_repositories"
@@ -28,10 +31,19 @@ BEGIN
         picked := candidate;
       END IF;
     END LOOP;
-    IF picked IS NULL THEN
-      picked := left(btrim(regexp_replace(lower(replace(r."repository", '/', '-')), '[._-]+', '-', 'g'), '-'), 54)
-        || '-' || left(r."id"::text, 8);
-    END IF;
+    n := 0;
+    WHILE picked IS NULL LOOP
+      suffix := '-' || left(r."id"::text, 8) || CASE WHEN n = 0 THEN '' ELSE '-' || n END;
+      candidate := rtrim(left(btrim(regexp_replace(lower(replace(r."repository", '/', '-')), '[._-]+', '-', 'g'), '-'), 63 - length(suffix)), '-')
+        || suffix;
+      IF NOT EXISTS (
+        SELECT 1 FROM "skill_repositories"
+        WHERE "workspace_id" = r."workspace_id" AND "source_name" = candidate
+      ) THEN
+        picked := candidate;
+      END IF;
+      n := n + 1;
+    END LOOP;
     UPDATE "skill_repositories" SET "source_name" = picked WHERE "id" = r."id";
   END LOOP;
 END $$;--> statement-breakpoint

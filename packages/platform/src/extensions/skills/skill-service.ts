@@ -433,7 +433,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         case "source_mismatch":
           throw new SessionServiceError(
             "ALREADY_EXISTS",
-            `"${request.name}" is a skill from GitHub; its versions come from its repository`,
+            `"${request.name}" is a skill from GitHub, or the name the engine calls the repository skill "${request.name}:${request.name}" by; its versions come from its repository`,
             undefined,
             { reason_code: "source_mismatch" },
           );

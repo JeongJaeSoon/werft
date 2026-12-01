@@ -49,6 +49,7 @@ import {
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import {
   autoApproveOn,
+  engineTwinOf,
   gitVersionJson,
   gitVersionOf,
   lockedManagers,
@@ -591,7 +592,8 @@ async function registerRepositoryVersion(
     )
     .limit(1);
   if (existing) {
-    // A digest covers the skill's directory name, so it is this skill's.
+    // A digest covers the plugin name and the skill's directory, which one
+    // workspace name holds (lockSkillName and its twin checks).
     if (existing.name !== name || existing.version === null) {
       throw new Error("a repository skill's digest names another bundle");
     }
@@ -1118,6 +1120,21 @@ export function createPostgresExtensionBundleStore(
           // registration, not the per-skill sync.
           if (source && source.repositorySourceId !== null) {
             return { outcome: "source_mismatch" };
+          }
+          // Nor one whose name the engine calls a repository's skill by.
+          const twin = engineTwinOf(input.name);
+          if (twin !== null) {
+            const [held] = await tx
+              .select({ name: skillGitSources.name })
+              .from(skillGitSources)
+              .where(
+                and(
+                  eq(skillGitSources.workspaceId, input.workspaceId),
+                  eq(skillGitSources.name, twin),
+                ),
+              )
+              .limit(1);
+            if (held) return { outcome: "source_mismatch" };
           }
           if ((git === undefined || git.newSource) && source) {
             return { outcome: "source_mismatch" };

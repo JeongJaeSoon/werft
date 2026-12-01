@@ -556,6 +556,58 @@ describe("the switch", () => {
     });
     expect((await ws.skill()).enabled).toBe(false);
   });
+
+  test("on is refused for skills:skills while an upload holds skills: the engine calls both skills:skills", async () => {
+    const ws = await registered([entry("skills/pdf"), entry("skills/skills")]);
+    const uploads = createExtensionBundleService({
+      store: createPostgresExtensionBundleStore(db),
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+    });
+    const bare = await uploads.register({
+      principal: ws.owner.caller,
+      slug: "skills",
+      files: files("skills", "Mine."),
+      label: "skills",
+      source: "upload",
+      skill: true,
+    });
+    expect(bare.outcome).toBe("registered");
+    expect(await ws.turn(true, "skills/skills")).toEqual({
+      outcome: "name_conflict",
+      owner: "upload",
+    });
+    expect((await ws.skill("skills/skills")).enabled).toBe(false);
+    // skills:pdf is no name of the upload's.
+    expect((await ws.turn(true)).outcome).toBe("updated");
+  });
+
+  test("an upload of skills is refused while the repository's skills:skills holds the engine's name", async () => {
+    const ws = await registered([entry("skills/skills")]);
+    await client.query(
+      `INSERT INTO skill_git_sources (workspace_id, name, connection_id, installation_id,
+         access, repository_id, repository, path, ref, sync_enabled, repository_source_id, created_by)
+       VALUES ($1, 'skills:skills', $2, 40, 'public', 7, 'anthropics/skills', 'skills/skills',
+         'main', false, $3, $4)`,
+      [ws.workspaceId, ws.connectionId, ws.id, ws.owner.userId],
+    );
+    const uploads = createExtensionBundleService({
+      store: createPostgresExtensionBundleStore(db),
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+    });
+    const upload = (slug: string) =>
+      uploads.register({
+        principal: ws.owner.caller,
+        slug,
+        files: files(slug, "Mine."),
+        label: slug,
+        source: "upload",
+        skill: true,
+      });
+    expect(await upload("skills")).toEqual({ outcome: "source_mismatch" });
+    expect((await upload("docx")).outcome).toBe("registered");
+  });
 });
 
 describe("a version a check writes", () => {
