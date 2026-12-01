@@ -6,6 +6,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import {
   conversationReplyDedupeKey,
   createPostgresConversationReplies,
@@ -40,7 +41,9 @@ beforeAll(async () => {
     [SLACK_APP, WORKSPACE, AGENT],
   );
   await client.query(
-    "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'notes', 'Notes Agent', $3)",
+    withAdminTeam(
+      "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'notes', 'Notes Agent', $3)",
+    ),
     [AGENT, WORKSPACE, crypto.randomUUID()],
   );
   await client.query(

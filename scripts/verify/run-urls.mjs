@@ -10,7 +10,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseRunState } from "./run-state.mjs";
+import { parseRunState, refuseProtected } from "./run-state.mjs";
 
 // A name with one of these words (split on _ and -) names a secret: none
 // may be a key of state.json, and no state value under such a name may
@@ -141,6 +141,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     );
     process.exit(1);
   }
+  // What compose would be given, whatever the file's quoting.
+  refuseProtected(shellEnv);
   const state = Object.fromEntries(
     Object.keys(parseRunState(stateText)).map((name) => [
       name,

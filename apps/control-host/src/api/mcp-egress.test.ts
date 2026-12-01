@@ -7,6 +7,7 @@ import {
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { beforeCatalogRetired } from "@werft-ai/db/testing/retired-catalog";
@@ -89,7 +90,7 @@ async function seeded() {
     .insert(schema.memberships)
     .values({ workspaceId, userId, role: "owner" });
   const agentId = randomUUID();
-  await db.insert(schema.agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),

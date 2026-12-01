@@ -1179,7 +1179,9 @@ esac
       const { exitCode, stderr, calls } = await down([], {}, target);
 
       expect(exitCode).toBe(1);
-      expect(stderr).toContain("is the demo stack; no docker command ran");
+      expect(stderr).toContain(
+        "is the 4620 demo stack or werft-fresh; no docker command ran",
+      );
       expect(calls).toEqual([]);
     }
   });

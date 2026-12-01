@@ -26,6 +26,7 @@ import { createPostgresAgentStore } from "./agents/agents.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
+import { withAdminTeam } from "./testing/fixture-agent.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 import { acting, cast as agentCast, idOf, newTeam } from "./testing/people.ts";
 import { TEST_RUNTIMES, testSessionCatalog } from "./testing/spec-pins.ts";
@@ -72,7 +73,9 @@ integration("0265 gives every agent a usage row", () => {
           [team, ws],
         );
         await query(
-          "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, $3, $4)",
+          withAdminTeam(
+            "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, $3, $4)",
+          ),
           [agent, ws, slug, team],
         );
       }

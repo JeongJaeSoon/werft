@@ -10,12 +10,13 @@ import {
   type SecretSlot,
   secretOwnerRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   loginMethods,
   loginProviders,
+  memberships,
   secretValues,
   users,
   webSessions,
@@ -604,6 +605,48 @@ export function createPostgresLoginProviderAdminStore(
       return db.transaction(async (tx) => {
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
+        // Asked again under the locks a demotion, an offboarding or a
+        // membership turned back on takes: the account, then every membership
+        // of it. A pass is written only while the session still lands on an
+        // owner of the workspace the policy approved, as resolveWebSession
+        // would read it. After the provider row, as a sign-in through it
+        // takes them.
+        const [account] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            and(eq(users.id, input.audit.userId), isNull(users.disabledAt)),
+          )
+          .for("share");
+        await tx
+          .select({ workspaceId: memberships.workspaceId })
+          .from(memberships)
+          .where(eq(memberships.userId, input.audit.userId))
+          .orderBy(asc(memberships.workspaceId))
+          .for("share");
+        const lands = account
+          ? await findLiveMembership(tx, input.audit.userId)
+          : null;
+        if (
+          lands?.workspaceId !== input.audit.workspaceId ||
+          lands.role !== "owner"
+        ) {
+          return { outcome: "refused" as const };
+        }
+        // Signed out meanwhile: the session the test is bound to has ended.
+        const [session] = await tx
+          .select({ id: webSessions.id })
+          .from(webSessions)
+          .where(
+            and(
+              eq(webSessions.id, input.sessionId),
+              eq(webSessions.userId, input.audit.userId),
+              isNull(webSessions.revokedAt),
+              gt(webSessions.expiresAt, DB_NOW),
+            ),
+          )
+          .for("share");
+        if (!session) return { outcome: "refused" as const };
         const workspaceId = await secretOwnerWorkspace(tx);
         if (
           workspaceId === null ||

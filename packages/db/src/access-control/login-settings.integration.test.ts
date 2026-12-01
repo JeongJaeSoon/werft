@@ -874,7 +874,11 @@ integration("who may sign in with a password", () => {
         .where(eq(loginMethods.userId, first));
       const oldAdmin = await session(first, firstMethod?.id ?? null);
       const { tokenHash } = await issue(owner.email);
-      expect(await use(tokenHash)).toEqual({ userId: owner.id, workspaceId });
+      expect(await use(tokenHash)).toEqual({
+        outcome: "reset",
+        userId: owner.id,
+        workspaceId,
+      });
       expect(await hashOf(owner.id)).toBe("argon2id$operator");
       expect((await settingsRow()).emergencyAdminUserId).toBe(owner.id);
       expect(
@@ -926,7 +930,11 @@ integration("who may sign in with a password", () => {
 
     test("for the one already named sets their password and leaves the designation", async () => {
       const { tokenHash } = await issue("first@example.com");
-      expect(await use(tokenHash)).toEqual({ userId: first, workspaceId });
+      expect(await use(tokenHash)).toEqual({
+        outcome: "reset",
+        userId: first,
+        workspaceId,
+      });
       expect((await settingsRow()).emergencyAdminUserId).toBe(first);
       const receipt = await receiptsOf("reset_password");
       expect(receipt?.actor).toBeNull();

@@ -3,9 +3,7 @@ import { randomUUID } from "node:crypto";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
-  agentAdmins,
   agentIdentities,
-  agents,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   memberships,
@@ -15,6 +13,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   type Caller,
@@ -110,16 +109,17 @@ integration("Slack notice service on PostgreSQL", () => {
     const admin = await person(workspaceId, "admin");
     const agentAdmin = await person(workspaceId, "member");
     const agentId = randomUUID();
-    await db.insert(agents).values({
-      id: agentId,
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug: `a-${agentId.slice(0, 8)}`,
-      name: "Notes",
-    });
-    await db
-      .insert(agentAdmins)
-      .values({ workspaceId, agentId, userId: agentAdmin.userId });
+    await fixtureAgent(
+      db,
+      {
+        id: agentId,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug: `a-${agentId.slice(0, 8)}`,
+        name: "Notes",
+      },
+      { userId: agentAdmin.userId },
+    );
     const installationId = randomUUID();
     const teamId = `T${randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase()}`;
     await db.insert(slackInstallations).values({

@@ -34,6 +34,7 @@ import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -125,7 +126,9 @@ integration("channel summary folds (a1/J10)", () => {
       );
     }
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, $4, 'folder', 'active', 'shadow')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, $4, 'folder', 'active', 'shadow')",
+      ),
       [agentId, workspaceId, teamId, `folder-${agentId.slice(0, 8)}`],
     );
     const versionId = randomUUID();

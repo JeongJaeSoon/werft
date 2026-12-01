@@ -877,4 +877,113 @@ integration("account recovery on PostgreSQL", () => {
     });
     expect(dead.status).toBe(401);
   });
+
+  for (const loss of [
+    "is demoted",
+    "has the membership disabled",
+    "has the account disabled",
+  ] as const) {
+    test(`a link whose issuer ${loss} after issuing is withdrawn, and stays so once the issuer is an owner again`, async () => {
+      const { db, first, ownerId, memberId, workspace } = await install();
+      const ownerCookie = cookieOf(await first.login("owner@example.com"));
+      const { token } = issuePasswordResetResponseSchema.parse(
+        await (await first.issue(ownerCookie, workspace.id, memberId)).json(),
+      );
+      const [{ hash: before } = { hash: "" }] = await db
+        .select({ hash: users.passwordHash })
+        .from(users)
+        .where(eq(users.id, memberId));
+      const restore = async (live: boolean) => {
+        if (loss === "is demoted") {
+          await db
+            .update(memberships)
+            .set({ role: live ? "owner" : "admin" })
+            .where(eq(memberships.userId, ownerId));
+        } else if (loss === "has the membership disabled") {
+          await db
+            .update(memberships)
+            .set({ disabledAt: live ? null : new Date() })
+            .where(eq(memberships.userId, ownerId));
+        } else {
+          await db
+            .update(users)
+            .set({ disabledAt: live ? null : new Date() })
+            .where(eq(users.id, ownerId));
+        }
+      };
+      await restore(false);
+      const refused = await first.json("/v1/auth/password-reset", {
+        token,
+        password: NEW_PASSWORD,
+      });
+      expect(refused.status).toBe(403);
+      expect((await refused.json()).error).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "reset_link_withdrawn" },
+      });
+      const [link] = await db.select().from(passwordResets);
+      expect(link?.usedAt).toBeNull();
+      expect(link?.revokedAt).not.toBeNull();
+      const [{ hash: after } = { hash: "" }] = await db
+        .select({ hash: users.passwordHash })
+        .from(users)
+        .where(eq(users.id, memberId));
+      expect(after).toBe(before);
+      expect(
+        await db
+          .select()
+          .from(receipts)
+          .where(eq(receipts.operation, "reset_password")),
+      ).toEqual([]);
+
+      await restore(true);
+      const again = await first.json("/v1/auth/password-reset", {
+        token,
+        password: NEW_PASSWORD,
+      });
+      expect(again.status).toBe(401);
+    });
+  }
+
+  test("a link for a member who has since come to own another workspace is withdrawn", async () => {
+    const { db, first, memberId, workspace } = await install();
+    const ownerCookie = cookieOf(await first.login("owner@example.com"));
+    const { token } = issuePasswordResetResponseSchema.parse(
+      await (await first.issue(ownerCookie, workspace.id, memberId)).json(),
+    );
+    const elsewhere = randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: elsewhere, slug: "elsewhere", name: "Elsewhere" });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: elsewhere, userId: memberId, role: "owner" });
+    const refused = await first.json("/v1/auth/password-reset", {
+      token,
+      password: NEW_PASSWORD,
+    });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.details).toEqual({
+      reason_code: "reset_link_withdrawn",
+    });
+    const [link] = await db.select().from(passwordResets);
+    expect(link?.revokedAt).not.toBeNull();
+  });
+
+  test("a link for a member made an owner of the same workspace since still works", async () => {
+    const { db, first, memberId, workspace } = await install();
+    const ownerCookie = cookieOf(await first.login("owner@example.com"));
+    const { token } = issuePasswordResetResponseSchema.parse(
+      await (await first.issue(ownerCookie, workspace.id, memberId)).json(),
+    );
+    await db
+      .update(memberships)
+      .set({ role: "owner" })
+      .where(eq(memberships.userId, memberId));
+    const reset = await first.json("/v1/auth/password-reset", {
+      token,
+      password: NEW_PASSWORD,
+    });
+    expect(reset.status).toBe(200);
+  });
 });

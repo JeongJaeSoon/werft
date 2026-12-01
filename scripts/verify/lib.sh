@@ -7,7 +7,7 @@
 # project, so refuse to define them at all.
 unset VERIFY_RUN VERIFY_REPO VERIFY_API VERIFY_BUILT_FROM VERIFY_SETUP_TOKEN API EVIDENCE \
   COMPOSE_PROJECT_NAME COMPOSE_FILE EXECUTION_INSTALLATION_ID API_IMAGE WORKER_IMAGE EGRESS_PROXY_IMAGE
-unset -f ap_compose ap_urls ap_key ap_revoke ap_curl _ap_cookie_header ap_get ap_post ap_web ap_as 2>/dev/null
+unset -f _ap_refused ap_compose ap_urls ap_key ap_revoke ap_curl _ap_cookie_header ap_get ap_post ap_web ap_as 2>/dev/null
 # bash names a sourced file in BASH_SOURCE, zsh in $0.
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/run.sh" "${1:-}" || return 1
 _verify_run=$VERIFY_RUN_DIR
@@ -20,12 +20,26 @@ fi
 EVIDENCE=$VERIFY_RUN/evidence
 API=$VERIFY_API
 
+# Asked before every helper that reaches Docker, with the shell as it is now:
+# an export after sourcing would take over the run's project or endpoint.
+_ap_refused() {
+  local word
+  for word in "${COMPOSE_PROJECT_NAME:-}" "${EXECUTION_INSTALLATION_ID:-}" "$@"; do
+    if verify_protected "$word" || verify_protected_docker; then
+      _verify_refuse "$word ${DOCKER_CONTEXT:-} ${DOCKER_HOST:-}"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Compose against this run's project only. A service that up, restart or
 # start (re)creates can get a new ephemeral host port, so those refresh the
 # run's addresses (state.json, VERIFY_API and $API) afterwards. In a pipeline
 # (`ap_compose restart api | tail`) the function runs in a subshell: the files
 # follow, this shell's $API does not, hence the notice.
 ap_compose() {
+  ! _ap_refused "$@" || return 1
   (cd "$VERIFY_REPO" && docker compose --profile apps --profile fake-model "$@")
   local compose_rc=$? api_before=${API:-} word moved=
   # The subcommand may follow global options (--parallel 2 restart api); the
@@ -55,11 +69,13 @@ ap_urls() {
 }
 
 # Issue an API key; prints it (stdout) once. key id goes to stderr.
-ap_key() { (cd "$VERIFY_REPO" && scripts/local.sh key "$@"); }
+# Its arguments name the key's owner and scopes, never a Docker target.
+ap_key() { ! _ap_refused || return 1; (cd "$VERIFY_REPO" && scripts/local.sh key "$@"); }
 ap_revoke() { ap_compose exec -T api bun run apps/control-host/src/api/keys.ts revoke "$1"; }
 # The settings' `"stored": true` keys (fake model, fake MCP, fake GitHub App)
 # start unset; the owner web-user.mjs logged in stores them, cookie on stdin.
 ap_store_keys() {
+  ! _ap_refused || return 1
   [ -s "$VERIFY_RUN/cookie.owner" ] || { echo "ap_store_keys: no cookie for 'owner'; web-user.mjs bootstrap and login owner first" >&2; return 1; }
   (cd "$VERIFY_REPO" && scripts/local.sh store-keys <"$VERIFY_RUN/cookie.owner")
 }

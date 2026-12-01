@@ -31,7 +31,7 @@ import {
   createPostgresSessionUnitOfWork,
   lockedNotRunnable,
 } from "./sessions/postgres-unit-of-work.ts";
-import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
 import {
@@ -117,13 +117,24 @@ integration("starting an ownerless agent on PostgreSQL", () => {
 
   async function agentIn(ws: string, owner: Caller, keeper: Caller) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
-      id: agentId,
+    // Holds the agent's admin row once the keeper goes, and administers nothing.
+    const adminTeamId = randomUUID();
+    await db.insert(memberTeams).values({
+      id: adminTeamId,
       workspaceId: ws,
-      managingTeamId: await fixtureTeam(db, ws),
-      slug: `a-${agentId.slice(0, 8)}`,
-      name: "agent",
+      name: `empty-${adminTeamId.slice(0, 8)}`,
     });
+    await fixtureAgent(
+      db,
+      {
+        id: agentId,
+        workspaceId: ws,
+        managingTeamId: await fixtureTeam(db, ws),
+        slug: `a-${agentId.slice(0, 8)}`,
+        name: "agent",
+      },
+      { teamId: adminTeamId },
+    );
     const versionId = randomUUID();
     await db.insert(agentVersions).values({
       id: versionId,
@@ -146,8 +157,6 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     expect(await admin(owner, agentId, keeper)).toMatchObject({
       outcome: "added",
     });
-    // Holds the agent's admin row once the keeper goes, and administers nothing.
-    const adminTeamId = await emptyAdminTeam(db, ws, agentId);
     return { agentId, releaseId, adminTeamId };
   }
 

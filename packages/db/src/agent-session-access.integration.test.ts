@@ -33,6 +33,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
 } from "./sessions/postgres-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -124,7 +125,7 @@ integration("agent access on PostgreSQL", () => {
   // workspace's fixture team, which no one is in.
   async function agent(workspaceId: string, managingTeamId?: string) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       slug: `a-${agentId.slice(0, 8)}`,
