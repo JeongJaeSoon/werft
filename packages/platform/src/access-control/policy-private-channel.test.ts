@@ -128,6 +128,9 @@ function members(
       if (cached(input.userId) === "pending") return "pending";
       return answer(input.userId) ? "member" : "not_member";
     },
+    async answerMembership(input) {
+      return answer(input.userId) ? "member" : "not_member";
+    },
   };
   return { check, asked, cachedAsked };
 }
@@ -520,6 +523,7 @@ describe("the private channels a read across sessions takes", () => {
     const check: ChannelMemberCheckable = {
       isMember: async () => true,
       membership: async () => "member",
+      answerMembership: async () => "member",
       async cachedMembership() {
         running += 1;
         most = Math.max(most, running);

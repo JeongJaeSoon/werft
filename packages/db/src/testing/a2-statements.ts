@@ -511,5 +511,96 @@ export async function a2Statements(
   await path("outbox.afterTurnReplies (what was said after)", () =>
     outbox.afterTurnReplies(10, null as never),
   );
+
+  // A card a person can still answer, sent in that thread: how the settle
+  // pass and a press draw it again.
+  const requestId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+      kind, payload, input_hash, expires_at)
+    VALUES (${requestId}, ${answered}::uuid, ${asked?.id}, 'a2-attempt',
+      'permission', '{"kind":"permission","tool":"Bash","input":{}}'::jsonb,
+      'a2-input', now() + interval '1 hour')`);
+  await db.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, session_id,
+      session_link_id, body, dedupe_key, status, slack_ts, settle_state)
+    SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id,
+      l.installation_id, 'input_notice', l.channel_id, l.thread_id,
+      l.session_id, l.id, '{"text":"card","blocks":[]}'::jsonb,
+      'prompt:' || l.id || ':' || ${requestId}, 'sent', '600.960001', 'due'
+    FROM session_links l
+    JOIN slack_installations i ON i.id = l.installation_id
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE l.id = ${answeredLink}::uuid`);
+  const cards = outbox.cards;
+  if (cards === undefined) throw new Error("the outbox has no card store");
+  let card: Awaited<ReturnType<typeof cards.claim>>[number] | undefined;
+  await path("cards.claim", async () => {
+    [card] = await cards.claim({ limit: 10, leaseMs: 60_000, graceMs: 0 });
+  });
+  if (card === undefined) throw new Error("the settle pass claimed no card");
+  const claimedCard = card;
+  await path("cards.card", () => cards.card(claimedCard));
+  await path("cards.turnWaits", () => cards.turnWaits(claimedCard));
+  await path("outbox.promptCard", () =>
+    outbox.promptCard({
+      sessionId: answered,
+      channelId: "C0A2STMT",
+      slackTs: "600.960001",
+      requestId,
+    } as never),
+  );
+
+  // A row due to go out in that thread: who it goes out as.
+  const due = randomUUID();
+  await db.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, session_id,
+      session_link_id, body, dedupe_key, status)
+    SELECT ${due}::uuid, l.workspace_id, l.agent_id, a.id,
+      l.installation_id, 'reply', l.channel_id, l.thread_id, l.session_id,
+      l.id, '{"text":"again"}'::jsonb, 'reply:' || l.id || ':2', 'pending'
+    FROM session_links l
+    JOIN slack_installations i ON i.id = l.installation_id
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE l.id = ${answeredLink}::uuid`);
+  const fence = (await outbox.claim({ limit: 10, leaseMs: 60_000 })).find(
+    (claim) => claim.id === due,
+  );
+  if (fence === undefined) throw new Error("the pass claimed no due row");
+  await path("outbox.beginSend", () => outbox.beginSend(fence));
+
+  // A second card in that thread, pressed: the settle pass takes that card
+  // alone.
+  const pressed = randomUUID();
+  await db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+      kind, payload, input_hash, expires_at)
+    VALUES (${pressed}, ${answered}::uuid, ${asked?.id}, 'a2-attempt',
+      'permission', '{"kind":"permission","tool":"Bash","input":{}}'::jsonb,
+      'a2-input', now() + interval '1 hour')`);
+  await db.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, session_id,
+      session_link_id, body, dedupe_key, status, slack_ts, settle_state)
+    SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id,
+      l.installation_id, 'input_notice', l.channel_id, l.thread_id,
+      l.session_id, l.id, '{"text":"card","blocks":[]}'::jsonb,
+      'prompt:' || l.id || ':' || ${pressed}, 'sent', '600.960002', 'due'
+    FROM session_links l
+    JOIN slack_installations i ON i.id = l.installation_id
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE l.id = ${answeredLink}::uuid`);
+  await path("cards.claim (the pressed card)", async () => {
+    const taken = await cards.claim({
+      limit: 10,
+      leaseMs: 60_000,
+      graceMs: 0,
+      only: { channelId: "C0A2STMT", slackTs: "600.960002" },
+    });
+    if (taken.map((c) => c.slackTs).join() !== "600.960002")
+      throw new Error("the press took another card");
+  });
   return out;
 }
