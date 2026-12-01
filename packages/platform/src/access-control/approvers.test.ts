@@ -6,6 +6,7 @@ import type {
   RequestPlace,
 } from "../sessions/ports/session-share-store.ts";
 import type {
+  AnswerMembership,
   ChannelMemberCheckable,
   ChannelMembership,
 } from "../surface/ports/channel-member-checkable.ts";
@@ -55,9 +56,25 @@ const members = (
   async cachedMembership(input) {
     return answer(input.userId);
   },
+  // One that cannot tell what waiting will not change, as before it could.
+  async answerMembership(input) {
+    return answer(input.userId);
+  },
 });
 const everyoneIn = members(() => "member");
 const nobodyIn = members(() => "not_member");
+// A member check that tells what waiting will not change, as Slack's does.
+const answering = (
+  answer: (userId: string) => AnswerMembership,
+): ChannelMemberCheckable => ({
+  ...members((userId) => {
+    const got = answer(userId);
+    return got === "unknowable" ? "unconfirmed" : got;
+  }),
+  async answerMembership(input) {
+    return answer(input.userId);
+  },
+});
 
 const answers = (
   place: ApprovalPlace,
@@ -211,28 +228,145 @@ describe("whether anyone may answer, before the turn waits", () => {
     ).toBe(true);
   });
 
-  test("a membership no one can confirm counts, so a Slack outage refuses no tool; the answer is judged again", async () => {
+  test("a membership Slack cannot tell now counts, so a Slack outage refuses no tool; the answer is judged again", async () => {
+    for (const check of [
+      members(() => "unconfirmed"),
+      answering(() => "unconfirmed"),
+    ]) {
+      expect(
+        await anyApprover(
+          placeAt("private_channel"),
+          [candidate("requester")],
+          check,
+        ),
+      ).toBe(true);
+      expect(await answers("private_channel", "requester", check)).toBe(false);
+    }
+  });
+
+  test("only approvers who cannot answer, and will not by waiting: nobody to wait on", async () => {
+    const unlinked = answering(() => "unknowable");
     expect(
       await anyApprover(
         placeAt("private_channel"),
-        [candidate("requester")],
-        members(() => "unconfirmed"),
+        [candidate("manager"), candidate("agentAdmin")],
+        unlinked,
       ),
-    ).toBe(true);
+    ).toBe(false);
+    // No member check at all: no one can ever be confirmed.
     expect(
       await anyApprover(
         placeAt("private_channel"),
         [candidate("requester")],
         undefined,
       ),
-    ).toBe(true);
+    ).toBe(false);
+    // Unlinked people and people out of the channel together.
     expect(
-      await answers(
-        "private_channel",
-        "requester",
-        members(() => "unconfirmed"),
+      await anyApprover(
+        placeAt("private_channel"),
+        [candidate("manager"), candidate("requester")],
+        answering((userId) =>
+          userId === PEOPLE.manager ? "unknowable" : "not_member",
+        ),
       ),
     ).toBe(false);
+    for (const who of ["requester", "manager", "agentAdmin"] as const) {
+      expect(await answers("private_channel", who, unlinked)).toBe(false);
+    }
+  });
+
+  test("one approver in the channel, or one Slack cannot tell about now, beside unlinked ones: the request waits", async () => {
+    const people = [candidate("manager"), candidate("agentAdmin")];
+    expect(
+      await anyApprover(
+        placeAt("private_channel"),
+        people,
+        answering((userId) =>
+          userId === PEOPLE.agentAdmin ? "member" : "unknowable",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      await anyApprover(
+        placeAt("private_channel"),
+        people,
+        answering((userId) =>
+          userId === PEOPLE.agentAdmin ? "unconfirmed" : "unknowable",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  test("more than one batch: an unknown early and nothing after still waits; a yes late is found", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      userId: `019a0000-0000-7000-8000-0000000001${String(i).padStart(2, "0")}`,
+      role: "admin" as const,
+      agentAdmin: false,
+    }));
+    const first = many[0]?.userId;
+    const last = many.at(-1)?.userId;
+    expect(
+      await anyApprover(
+        placeAt("private_channel"),
+        many,
+        answering((userId) =>
+          userId === first ? "unconfirmed" : "unknowable",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      await anyApprover(
+        placeAt("private_channel"),
+        many,
+        answering((userId) => (userId === last ? "member" : "unknowable")),
+      ),
+    ).toBe(true);
+    expect(
+      await anyApprover(
+        placeAt("private_channel"),
+        many,
+        answering(() => "unknowable"),
+      ),
+    ).toBe(false);
+  });
+
+  test("elsewhere no channel is asked: a public channel, a DM, the console and the API judge as before", async () => {
+    let asked = 0;
+    const counted = (answer: AnswerMembership): ChannelMemberCheckable => {
+      const inner = answering(() => answer);
+      return {
+        ...inner,
+        async membership(input) {
+          asked += 1;
+          return inner.membership(input);
+        },
+        async answerMembership() {
+          asked += 1;
+          return answer;
+        },
+      };
+    };
+    for (const answer of ["unknowable", "unconfirmed", "not_member"] as const) {
+      const check = counted(answer);
+      for (const place of ["public_channel", "console", "api"] as const) {
+        expect(
+          await anyApprover(placeAt(place), [candidate("manager")], check),
+        ).toBe(true);
+        expect(await answers(place, "manager", check)).toBe(true);
+        expect(
+          await anyApprover(placeAt(place), [candidate("other")], check),
+        ).toBe(false);
+      }
+      expect(
+        await anyApprover(placeAt("dm"), [candidate("requester")], check),
+      ).toBe(true);
+      expect(
+        await anyApprover(placeAt("dm"), [candidate("manager")], check),
+      ).toBe(false);
+      expect(await answers("dm", "requester", check)).toBe(true);
+    }
+    expect(asked).toBe(0);
   });
 
   test("a turn the store cannot place, or one from before workspaces, is left to the registration", async () => {

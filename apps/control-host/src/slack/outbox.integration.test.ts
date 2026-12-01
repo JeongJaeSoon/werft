@@ -5286,6 +5286,31 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     });
   });
 
+  // A release before this one drew a card whose private channel requester
+  // left with a label (and could narrow it to reject only). The values stay
+  // readable so such a row is still picked up by a member change in its
+  // channel and drawn again as posted.
+  test.each(["open_requester_left", "reject_only_requester_left"] as const)(
+    "a card a release before left as %s is drawn again as posted after a member change",
+    async (left) => {
+      const { card } = await cardThread();
+      const row = await cardRow();
+      await db.update(slackOutbox).set({ settleRendered: left });
+      expect(
+        await cards().markChoiceCardsDueIn({
+          installationId: row.installationId,
+          channelId: row.channelId,
+          windowMs: W,
+        }),
+      ).toBe(1);
+      await settler();
+      expect(updated().at(-1)?.blocks).toEqual(
+        JSON.parse(card.options.blocks ?? "[]"),
+      );
+      expect(await cardRow()).toMatchObject({ settleRendered: "open" });
+    },
+  );
+
   test("a request parked in recovery keeps its card's buttons", async () => {
     await cardThread();
     await db.update(pendingRequests).set({ parkedAt: new Date() });

@@ -23,6 +23,15 @@ export interface ChannelMemberCheckable {
   cachedMembership(
     input: ChannelMemberQuestion,
   ): Promise<ChannelMembership | "pending">;
+  /**
+   * membership for whether someone may answer a request, with what waiting
+   * cannot change kept apart as `unknowable`: no Slack link or live install,
+   * no bot token configured, a channel past the member limit. `unconfirmed`
+   * is left for what may answer later (Slack failing or rate limiting, a
+   * store failing). A check that cannot tell the two apart answers
+   * `unconfirmed`, as membership does.
+   */
+  answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
 }
 
 export type ChannelMemberQuestion = {
@@ -33,6 +42,8 @@ export type ChannelMemberQuestion = {
 };
 
 export type ChannelMembership = "member" | "not_member" | "unconfirmed";
+
+export type AnswerMembership = ChannelMembership | "unknowable";
 
 /** A channel's cached member list; `checkedAt` is the database's clock. */
 export type ChannelMemberRead = {

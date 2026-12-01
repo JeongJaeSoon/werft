@@ -9,8 +9,8 @@ import type {
   SessionShareStore,
 } from "../sessions/ports/session-share-store.ts";
 import type {
+  AnswerMembership,
   ChannelMemberCheckable,
-  ChannelMembership,
 } from "../surface/ports/channel-member-checkable.ts";
 
 export type ApproverRule = {
@@ -98,28 +98,51 @@ async function membershipIn(
   at: RequestPlace,
   userId: string,
   channelMembers: ChannelMemberCheckable | undefined,
-): Promise<ChannelMembership> {
-  // No channel to be in, or no way to ask: nobody passes.
+): Promise<AnswerMembership> {
+  // No channel to be in, or no way to ask: nobody passes, now or later.
   if (at.workspaceId === null || at.channels.length === 0) return "not_member";
-  if (channelMembers === undefined) return "unconfirmed";
+  if (channelMembers === undefined) return "unknowable";
   const workspaceId = at.workspaceId;
   const answers = await Promise.all(
-    at.channels.map((channel) =>
-      channelMembers.membership({
+    at.channels.map((channel) => {
+      const question = {
         workspaceId,
         agentId: channel.agentId.toLowerCase(),
         channelId: channel.channelId,
         userId,
-      }),
-    ),
+      };
+      return channelMembers.answerMembership(question);
+    }),
   );
   if (answers.includes("not_member")) return "not_member";
+  if (answers.includes("unknowable")) return "unknowable";
   return answers.includes("unconfirmed") ? "unconfirmed" : "member";
 }
 
 /**
- * Whether this person may answer the request now. A channel membership that
- * cannot be confirmed refuses: the answer opens a tool.
+ * The one judgement both the answer and the registration use: yes, no, or
+ * unknown for a channel membership Slack cannot tell now but may later.
+ */
+async function mayAnswer(
+  at: RequestPlace,
+  person: ApproverCandidate,
+  channelMembers: ChannelMemberCheckable | undefined,
+): Promise<"yes" | "no" | "unknown"> {
+  if (!named(at, person)) return "no";
+  if (!APPROVERS[at.place].inChannel) return "yes";
+  switch (await membershipIn(at, person.userId, channelMembers)) {
+    case "member":
+      return "yes";
+    case "unconfirmed":
+      return "unknown";
+    default:
+      return "no";
+  }
+}
+
+/**
+ * Whether this person may answer the request now. Only a yes: a membership
+ * that cannot be confirmed refuses, since the answer opens a tool.
  */
 export async function approves(
   at: RequestPlace,
@@ -133,11 +156,13 @@ export async function approves(
   const rule = APPROVERS[at.place];
   const agentAdmin =
     rule.agentAdmins && at.agentId !== null && (await person.isAgentAdmin());
-  if (!named(at, { userId: person.userId, role: person.role, agentAdmin })) {
-    return false;
-  }
-  if (!rule.inChannel) return true;
-  return (await membershipIn(at, person.userId, channelMembers)) === "member";
+  return (
+    (await mayAnswer(
+      at,
+      { userId: person.userId, role: person.role, agentAdmin },
+      channelMembers,
+    )) === "yes"
+  );
 }
 
 // Members asked about at once; more would spend the Slack install's rate
@@ -145,25 +170,27 @@ export async function approves(
 const CHANNEL_CHECKS_AT_ONCE = 8;
 
 /**
- * Whether anyone may answer the request, so it is worth waiting on. A
- * membership that cannot be confirmed counts: the answer is judged again
- * when it comes, and a Slack outage should not refuse every tool.
+ * Whether the request is worth waiting on, judged as an answer is. Someone
+ * who may answer: wait. Only people who cannot, and will not by waiting (no
+ * Slack link, out of the channel): refused at once. Someone Slack cannot
+ * tell about now: wait, since the answer is judged again when it comes and
+ * a Slack outage should not refuse every tool.
  */
 export async function anyApprover(
   at: RequestPlace,
   candidates: readonly ApproverCandidate[],
   channelMembers: ChannelMemberCheckable | undefined,
 ): Promise<boolean> {
-  const people = candidates.filter((person) => named(at, person));
-  if (!APPROVERS[at.place].inChannel) return people.length > 0;
-  for (let from = 0; from < people.length; from += CHANNEL_CHECKS_AT_ONCE) {
-    const batch = people.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
+  let unknown = false;
+  for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
+    const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
     const answers = await Promise.all(
-      batch.map((person) => membershipIn(at, person.userId, channelMembers)),
+      batch.map((person) => mayAnswer(at, person, channelMembers)),
     );
-    if (answers.some((answer) => answer !== "not_member")) return true;
+    if (answers.includes("yes")) return true;
+    if (answers.includes("unknown")) unknown = true;
   }
-  return false;
+  return unknown;
 }
 
 /**

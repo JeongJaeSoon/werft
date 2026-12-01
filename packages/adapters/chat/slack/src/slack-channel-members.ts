@@ -4,6 +4,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AgentIdentityStore,
+  type AnswerMembership,
   agentForSlackEvent,
   type ChannelMemberCheckable,
   type ChannelMemberQuestion,
@@ -43,7 +44,21 @@ export type SlackMemberQuestion = Omit<ChannelMemberQuestion, "userId"> & {
   slackUserId: string;
 };
 
+// What waiting does not change: the person, the install or the channel
+// stays as it is until someone sets it up again.
+const LASTING: ReadonlySet<SlackMemberCheckUnconfirmed> = new Set([
+  "no_slack_link",
+  "no_bot_token",
+  "too_many_members",
+]);
+
+type MembershipRead = "member" | "not_member" | SlackMemberCheckUnconfirmed;
+
+const membershipOf = (read: MembershipRead): ChannelMembership =>
+  read === "member" || read === "not_member" ? read : "unconfirmed";
+
 export type SlackChannelMembers = ChannelMemberCheckable & {
+  answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
   /**
    * membership for one Slack account rather than a Werft user: what a
    * message addressed to that account would reach.
@@ -155,33 +170,52 @@ export function createSlackChannelMembers(deps: {
     return members;
   }
 
+  // The person's account in the agent's live install; a store that failed
+  // is apart from no link, since it may answer later.
   async function subjectOf(
     input: ChannelMemberQuestion,
-  ): Promise<{ installationId: string; slackUserId: string } | null> {
+  ): Promise<
+    { installationId: string; slackUserId: string } | "no_slack_link" | "failed"
+  > {
     let subject: { installationId: string; slackUserId: string } | null;
     try {
       subject = await deps.store.subject(input);
     } catch (error) {
       if (deps.storageUnavailable?.(error)) throw error;
-      return null;
+      return "failed";
     }
-    if (subject === null) warnUnconfirmed(input, "no_slack_link");
+    if (subject === null) {
+      warnUnconfirmed(input, "no_slack_link");
+      return "no_slack_link";
+    }
     return subject;
+  }
+
+  async function membershipRead(
+    input: ChannelMemberQuestion,
+  ): Promise<MembershipRead> {
+    const subject = await subjectOf(input);
+    return typeof subject === "string"
+      ? subject
+      : slackMembershipRead({ ...input, ...subject });
   }
 
   async function membership(
     input: ChannelMemberQuestion,
   ): Promise<ChannelMembership> {
-    const subject = await subjectOf(input);
-    return subject === null
-      ? "unconfirmed"
-      : slackMembership({ ...input, ...subject });
+    return membershipOf(await membershipRead(input));
   }
 
   async function slackMembership(
     input: SlackMemberQuestion,
   ): Promise<ChannelMembership> {
-    const of = (member: boolean): ChannelMembership =>
+    return membershipOf(await slackMembershipRead(input));
+  }
+
+  async function slackMembershipRead(
+    input: SlackMemberQuestion,
+  ): Promise<MembershipRead> {
+    const of = (member: boolean): MembershipRead =>
       member ? "member" : "not_member";
     try {
       const read = await deps.store.cached(
@@ -205,13 +239,14 @@ export function createSlackChannelMembers(deps: {
       }
       if (typeof list === "string") {
         warnUnconfirmed(input, list);
-        return "unconfirmed";
+        return list;
       }
       return of(list.has(input.slackUserId));
     } catch (error) {
       if (deps.storageUnavailable?.(error)) throw error;
-      warnUnconfirmed(input, unconfirmedOf(error), error);
-      return "unconfirmed";
+      const reason = unconfirmedOf(error);
+      warnUnconfirmed(input, reason, error);
+      return reason;
     }
   }
 
@@ -284,10 +319,16 @@ export function createSlackChannelMembers(deps: {
       return (await membership(input)) === "member";
     },
     membership,
+    async answerMembership(input) {
+      const read = await membershipRead(input);
+      return read !== "member" && read !== "not_member" && LASTING.has(read)
+        ? "unknowable"
+        : membershipOf(read);
+    },
     slackMembership,
     async cachedMembership(input) {
       const subject = await subjectOf(input);
-      if (subject === null) return "unconfirmed";
+      if (typeof subject === "string") return "unconfirmed";
       const ref = { ...input, installationId: subject.installationId };
       let read: Awaited<ReturnType<ChannelMemberStore["cached"]>>;
       try {
