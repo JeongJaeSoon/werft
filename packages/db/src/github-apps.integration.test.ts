@@ -45,6 +45,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { releaseSpecColumns, TEST_CONNECTION_ID } from "./testing/spec-pins.ts";
 
@@ -871,7 +872,7 @@ integration("the GitHub App on PostgreSQL", () => {
     expect(await pins.get(repo("stale"), "author")).toBeNull();
 
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws,
       managingTeamId: await fixtureTeam(db, ws),

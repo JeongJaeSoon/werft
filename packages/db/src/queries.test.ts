@@ -11,7 +11,6 @@ import {
 } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
-  agents,
   apiKeys,
   executions,
   memberships,
@@ -24,6 +23,7 @@ import {
   workers,
   workspaces,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 
 let client: PGlite;
@@ -605,7 +605,7 @@ describe("API key queries", () => {
     const personal = new Uint8Array(32).fill(9);
     const agentKey = new Uint8Array(32).fill(10);
     const agentId = crypto.randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

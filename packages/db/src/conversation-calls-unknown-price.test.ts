@@ -27,7 +27,6 @@ import { createPostgresConversationCalls } from "./limits/conversation-calls.ts"
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
-  agents,
   budgetAccounts,
   budgetReservations,
   conversationCalls,
@@ -36,6 +35,7 @@ import {
   conversationTurnPermits,
   memberTeams,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 
 let client: PGlite;
 let db: Database;
@@ -109,7 +109,7 @@ async function agentOf(options: { teamArchived?: boolean } = {}) {
     name: `team-${teamId.slice(0, 8)}`,
     ...(options.teamArchived ? { archivedAt: new Date() } : {}),
   });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId: WORKSPACE,
     managingTeamId: teamId,

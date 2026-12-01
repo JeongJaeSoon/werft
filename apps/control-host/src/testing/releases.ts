@@ -11,6 +11,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   releaseSpecColumns,
@@ -81,7 +82,7 @@ export async function releaseOnConnection(
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "test" })
     .onConflictDoNothing();
   const agentId = randomUUID();
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     slug: `release-${agentId.slice(0, 8)}`,
