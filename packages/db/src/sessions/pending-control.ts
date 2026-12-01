@@ -29,7 +29,7 @@ import {
   requestPlace,
   sessionAllowCovers,
   turnPlace,
-} from "../access-control/request-places.ts";
+} from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";

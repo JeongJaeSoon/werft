@@ -140,7 +140,9 @@ function placeRows(db: Database, where: SQL) {
       sessionId: sessions.id,
       workspaceId: sessions.workspaceId,
       // Where this turn was asked; older turns kept none.
-      channel: sql<string | null>`coalesce(${turns.channel}, ${sessions.channel})`,
+      channel: sql<
+        string | null
+      >`coalesce(${turns.channel}, ${sessions.channel})`,
       creatorUserId: sessions.createdByUserId,
       creatorApiKeyId: sessions.createdByApiKeyId,
       creatorKeyCreator: sessionKey.createdByUserId,

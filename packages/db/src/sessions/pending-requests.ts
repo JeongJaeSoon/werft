@@ -37,8 +37,8 @@ import {
   lockApprover,
   lockPreviewFeed,
   lockRequester,
+  requestPlace,
 } from "../access-control/index.ts";
-import { requestPlace } from "../access-control/request-places.ts";
 import { toolSummaryContext } from "../action/push-requests.ts";
 import {
   type ControlStageMeasure,

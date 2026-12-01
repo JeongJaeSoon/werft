@@ -16,6 +16,11 @@ export {
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
 export {
+  requestPlace,
+  sessionAllowCovers,
+  turnPlace,
+} from "./request-places.ts";
+export {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
