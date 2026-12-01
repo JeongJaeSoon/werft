@@ -249,6 +249,18 @@ describe("read", () => {
     );
   });
 
+  test("a version whose name changed since it was stored still reads under the slug it was stored with", async () => {
+    const { service, rows } = setup();
+    const result = await register(service, clean());
+    if (result.outcome !== "registered") throw new Error(result.outcome);
+    const [row] = rows;
+    if (row === undefined) throw new Error("no row");
+    row.name = "renamed";
+    expect((await service.read(WS_A, result.bundle.digest))?.digest).toBe(
+      result.bundle.digest,
+    );
+  });
+
   test("a missing object fails closed", async () => {
     const { service, objects } = setup();
     const result = await register(service, clean());
