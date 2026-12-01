@@ -874,7 +874,12 @@ describe("스킬 스위치", () => {
       [`GET ${LIST}`]: () => json(200, { items: [repository()] }),
       "GET /v1/workspace/skills": () => json(200, { items: [] }),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
-        skills = [waiting(1, "pdf")];
+        skills = [
+          {
+            ...waiting(1, "pdf"),
+            last_check: check({ version_id: NEXT_VERSION_ID }),
+          },
+        ];
         return json(200, {
           ...detail(skills),
           receipt_id: RECEIPT_ID,
