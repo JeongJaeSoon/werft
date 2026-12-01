@@ -119,10 +119,11 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
    * store over the same database, as a restarted control plane is.
    */
   async function asking(refuse: boolean) {
+    const judged = { refuse };
     const gatewayOf = (): WorkerGateway =>
       testWorkerGateway(db, CATALOG, {
         pending: createPostgresWorkerPendingStore(db),
-        noApprover: async () => (refuse ? { place: "scheduled" } : null),
+        noApprover: async () => (judged.refuse ? { place: "scheduled" } : null),
       });
     const gateway = gatewayOf();
     const { sessionId, principal, scope } = await claimedSession(
@@ -147,7 +148,7 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
           },
         })
         .catch((error: unknown) => error);
-    return { sessionId, gateway, gatewayOf, register };
+    return { sessionId, gateway, gatewayOf, register, judged };
   }
 
   test("tells once, and a retry, a duplicate delivery or a restarted control plane tells no one again", async () => {
@@ -185,6 +186,32 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
         .from(pendingRequests)
         .where(eq(pendingRequests.sessionId, sessionId)),
     ).toEqual([]);
+  });
+
+  test("the first two deliveries side by side tell once", async () => {
+    const { sessionId, gateway, gatewayOf, register } = await asking(true);
+    const refusals = await Promise.all([
+      register(gateway, "toolu_race"),
+      register(gatewayOf(), "toolu_race"),
+    ]);
+    for (const refused of refusals) {
+      expect(refused).toMatchObject({ status: 409, code: "NO_APPROVER" });
+    }
+    expect(await noApproverEvents(sessionId)).toHaveLength(1);
+    expect(await noticeRows(sessionId)).toEqual([{ requestId: "toolu_race" }]);
+  });
+
+  test("a request already waiting stands when no one may answer it since", async () => {
+    const { sessionId, gateway, register, judged } = await asking(false);
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    judged.refuse = true;
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    expect(await noApproverEvents(sessionId)).toEqual([]);
+    expect(await noticeRows(sessionId)).toEqual([]);
   });
 
   test("each request refused is told once of its own", async () => {
