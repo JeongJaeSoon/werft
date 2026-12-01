@@ -15,7 +15,7 @@ import { waitForTurn } from "@werft-ai/sdk";
 
 const sent = await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -27,7 +27,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
 ```text
-Bash { command: 'rm -rf build', description: 'clean build' }
+Write { file_path: '.claude/settings.json', content: '{}\n' }
 ```
 
 You can also leave the requests to a handler instead of reading them yourself. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each ([Answer a question](#answer-a-question)).
@@ -40,7 +40,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
@@ -73,7 +73,7 @@ const answered = await werft.sessions.requests.answer(sessionId, {
   request_id: request.request_id,
   kind: "permission",
   action: "deny",
-  reason: "Do not delete build output.",
+  reason: "Do not change the agent settings.",
 });
 console.log(answered.receipt_status, answered.approval?.surface);
 await waitForTurn(werft, sessionId, sent.turn_id);
@@ -92,7 +92,7 @@ curl -sS "$API/v1/sessions/$SID/answers" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not delete build output."}')" \
+  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not change the agent settings."}')" \
   | jq '{receipt_status, surface: .approval.surface}'
 ```
 

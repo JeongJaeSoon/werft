@@ -173,7 +173,7 @@ SSE 스트림이다(`id`·`event`·`data` 한 묶음씩, 15초마다 comment kee
 
 ### ③ 대기 중인 요청
 
-예시 release는 `auto` 권한 모드로 돈다. `fake-messages`는 자동 모드의 안전 검사에 언제나 허용으로 답하므로, 셸 명령은 `.env.example` 같은 샘플 파일을 읽는 몇 줄 말고는 사람에게 묻지 않고 실행된다. 작업 공간 규칙은 `.claude/` 아래 쓰기를 권한 모드와 상관없이 사람에게 보내므로, 권한 흐름은 `Write` 도구로 `.claude/hello.txt`를 쓰는 대본으로 보여 준다. `hello.txt`처럼 저장소의 보통 파일에 쓰는 `Write`나 `echo alpha > hello.txt`는 묻지 않고 실행된다.
+예시 release는 `auto` 권한 모드로 돈다. `fake-messages`는 자동 모드의 안전 검사에 언제나 허용으로 답하므로, 이 문서의 셸 명령(`cat .claude/hello.txt` 등)은 사람에게 묻지 않고 실행된다. 작업 공간 규칙은 `.claude/` 아래 쓰기를 권한 모드와 상관없이 사람에게 보내므로, 권한 흐름은 `Write` 도구로 `.claude/hello.txt`를 쓰는 대본으로 보여 준다. `hello.txt`처럼 저장소의 보통 파일에 쓰는 `Write`나 `echo alpha > hello.txt`는 묻지 않고 실행된다.
 
 ```bash
 get "/v1/sessions/$SID/pending-requests" | jq .
