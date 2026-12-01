@@ -755,16 +755,13 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       expect(await answeredAt(requestId)).toBeNull();
     });
 
-    test("a manager outside a narrowed share does not find it", async () => {
+    test("a share narrowed past a workspace owner does not keep them from answering", async () => {
       const { owner, creator, sessionId, requestId } = await answerable();
       await share(creator, sessionId, "private");
-      expect(await answer(owner, sessionId, requestId)).toEqual({
-        outcome: "not_found",
-      });
-      expect(await answeredAt(requestId)).toBeNull();
-      expect(await answer(creator, sessionId, requestId)).toMatchObject({
+      expect(await answer(owner, sessionId, requestId)).toMatchObject({
         outcome: "accepted",
       });
+      expect(await answeredAt(requestId)).not.toBeNull();
     });
 
     test("a retry of an answer accepted before the demotion replays", async () => {
