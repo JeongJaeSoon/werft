@@ -1,6 +1,6 @@
 # Slack 대화: 부르면 답하기(rollout on)
 
-대화 스위치가 `on`인 에이전트는, 열린 작업이 없는 스레드의 채널 멘션(그 채널이 듣기 `off`가 아닐 때)과 DM 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션은 그 작업의 입력이 된다. 받은 글에 👀를 달고, 스레드에 상태 표시(`processing` → `active`)를 걸었다 되돌린다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. 듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 에이전트가 요청자 없이 그 글의 스레드에 답한다.
+대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 에이전트가 요청자 없이 그 글의 스레드에 답한다.
 
 ## Sub-features
 
@@ -202,7 +202,7 @@ z1_thread "$MAIN" $((S + 8))
 z1_day() { jq -rn --argjson s "$1" '(1792800000 + $s) | todate[0:10]'; }
 A=$((S + 20))
 [ "$(z1_day $A)" = "$(z1_day $((A + 1)))" ] || A=$((A + 2))   # A와 A+1이 UTC 자정에 걸치면 다음 쌍
-N=$((A + 86400 + 2))
+N=$((A + 86400))   # A의 바로 다음 UTC 날짜
 printf 'same=%s %s next=%s\n' "$(z1_day $A)" "$(z1_day $((A + 1)))" "$(z1_day $N)"
 if [ "$(z1_day $A)" = "$(z1_day $((A + 1)))" ] && [ "$(z1_day $N)" != "$(z1_day $A)" ]; then
   a0_event "$AID" mention "$OFFC" $A; a0_settle; sleep 8
@@ -228,7 +228,9 @@ ap_as owner
 T=$(z1_ts $((S + 2))); CLOSED=
 CODE=$(ap_web POST "/v1/sessions/$TASK2/close" "$(ap_web GET "/v1/sessions/$TASK2" | head -1 | jq -c '{expected_revision:.revision}')" | tail -1)
 echo "close=$CODE"
-if [ "$CODE" = 202 ]; then
+if [ "$CODE" != 202 ]; then
+  echo "close answered $CODE, not 202: stopped here (the task may still be open)"
+else
   for i in $(seq 1 60); do [ "$(a0_val "select count(*) from session_links where session_id='$TASK2' and thread_id='$T' and closed_at is not null")" = 1 ] && { CLOSED=1; break; }; sleep 1; done
 fi
 if [ "$CLOSED" = 1 ]; then
@@ -240,8 +242,8 @@ if [ "$CLOSED" = 1 ]; then
   a0_sql "select count(*) as topics from conversation_topics where slack_thread_ts='$T'"
   z1_turns $((S + 2)) "$MAIN"
   z1_thread "$MAIN" $((S + 2))
-else
-  echo "the task's link did not close in 60s: stopped here (a mention now takes the closing path)"
+elif [ "$CODE" = 202 ]; then
+  echo "close was accepted but the task's link did not close in 60s: stopped here (a mention now takes the closing path)"
 fi
 ```
 
@@ -323,6 +325,10 @@ ap_as owner
 for s in $(a0_val "select distinct session_id from session_links"); do
   ap_web POST "/v1/sessions/$s/terminate" "$(ap_web GET "/v1/sessions/$s" | head -1 | jq -c '{expected_revision:.revision}')" | tail -1
 done
-for i in $(seq 1 24); do [ -z "$(docker ps -aq --filter "name=ap-worker-$COMPOSE_PROJECT_NAME")" ] && break; sleep 5; done
-docker ps -aq --filter "name=ap-worker-$COMPOSE_PROJECT_NAME" | wc -l   # 0: 멈춘 것도 지워진 것도 함께 센다
+# teardown-lib.sh처럼 installation label로 세고, docker가 실패하면 0으로 읽지 않는다.
+for i in $(seq 1 24); do
+  W=$(docker ps -aq --filter "label=werft.installation=$COMPOSE_PROJECT_NAME") || { echo "docker ps failed: stop"; break; }
+  [ -z "$W" ] && { echo "worker containers: 0"; break; }
+  sleep 5
+done
 ```
