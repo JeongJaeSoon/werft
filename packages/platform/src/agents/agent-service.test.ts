@@ -685,6 +685,32 @@ describe("agent service", () => {
     expect(memory.activations()).toBe(1);
   });
 
+  test("another agent's release a removed runtime ran answers as missing, naming no connection", async () => {
+    const memory = memoryStore();
+    const offers = serviceOver(memory.store);
+    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const snapshot = {
+      ...made.runtime_config_snapshot,
+      runtime: { kind: "codex_app_server", version: "0.9.0" },
+    };
+    const legacy = {
+      ...made,
+      runtime_config_snapshot: snapshot,
+      id: deriveReleaseId({ ...made, runtime_config_snapshot: snapshot }),
+    };
+    memory.releases.set(legacy.id, legacy);
+    const refused = await offers
+      .activateAgent(owner, OTHER_AGENT, {
+        release_id: legacy.id,
+        expected_revision: -1,
+      })
+      .catch((error: unknown) => error);
+    expect(refused).toMatchObject({ code: "NOT_FOUND" });
+    const { code, message, details } = refused as SessionServiceError;
+    expect(JSON.stringify({ code, message, details })).not.toContain("conn-1");
+    expect(memory.activations()).toBe(0);
+  });
+
   test("a store that finds the release's stored runtime not installed under the lock refuses the activation the same way", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);

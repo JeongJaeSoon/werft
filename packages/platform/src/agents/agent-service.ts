@@ -116,12 +116,12 @@ export async function resolveAgentRelease(
 ): Promise<AgentRelease> {
   const found = await deps.store.findRelease(workspaceId, releaseId);
   if (!found) throw NOT_FOUND();
-  if ("unreadable" in found) {
-    if (agentId !== undefined && found.agent_id !== agentId.toLowerCase()) {
-      throw NOT_FOUND();
-    }
-    throw releaseUnreadable(found.unreadable);
+  // Before any check that names what the release runs, its connection above
+  // all: another agent's release says nothing of itself.
+  if (agentId !== undefined && found.agent_id !== agentId.toLowerCase()) {
+    throw NOT_FOUND();
   }
+  if ("unreadable" in found) throw releaseUnreadable(found.unreadable);
   const release = found;
   assertReleaseIdentity(release);
   const connectionId = release.connection_id;
