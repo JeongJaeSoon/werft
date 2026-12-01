@@ -2743,6 +2743,64 @@ describe("an update's notice", () => {
     });
   });
 
+  test("a rule measured again with no notice open opens one from the archived baseline when an approved version above the rejected one was archived too", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    for (const bundle of [one.bundle, three.bundle]) {
+      expect(
+        (
+          await ws.store.archive({
+            receiptId: randomUUID(),
+            workspaceId: ws.workspaceId,
+            bundleId: bundle.id,
+            principal: ws.owner.caller,
+            managerRoles: EXTENSION_MANAGER_ROLES,
+          })
+        ).outcome,
+      ).toBe("archived");
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    expect(planned.remeasure).toMatchObject({
+      next: { id: four.bundle.id },
+      baseline: { id: one.bundle.id },
+    });
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: planned.remeasure,
+        rules: ["large_change"],
+        findings: [{ rule: "large_change", paths: [], samples: [] }],
+      }),
+    ).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
   test("a measure whose next version was archived meanwhile measures nothing, and the rejected version's warning goes", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
