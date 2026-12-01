@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -56,9 +57,9 @@ beforeEach(async () => {
     [WORKSPACE],
   );
   await client.query(
-    `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status,
+    withAdminTeam(`INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status,
       conversation_rollout, active_release_id, activation_revision)
-     VALUES ($1, $2, $3, 'batcher', 'batcher', 'active', 'shadow', $4, 1)`,
+     VALUES ($1, $2, $3, 'batcher', 'batcher', 'active', 'shadow', $4, 1)`),
     [AGENT, WORKSPACE, randomUUID(), RELEASE],
   );
   await client.query(

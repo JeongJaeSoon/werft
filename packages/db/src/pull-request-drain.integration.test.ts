@@ -19,6 +19,7 @@ import { createPostgresPullRequests } from "./action/pull-requests.ts";
 import { createPostgresPushRequests } from "./action/push-requests.ts";
 import * as schema from "./schema.ts";
 import { pullRequests, pushRequests, sessions, slackOutbox } from "./schema.ts";
+import { withAdminTeam } from "./testing/fixture-agent.ts";
 import { testPolicyApproval } from "./testing/push-approval.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -296,7 +297,9 @@ integration("postgres pull request drain", () => {
         [workspace, `w-${workspace}`],
       );
       await client.query(
-        "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'a', 'a', (SELECT id FROM t))",
+        withAdminTeam(
+          "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'a', 'a', (SELECT id FROM t))",
+        ),
         [agent, workspace],
       );
       const appId = `A${crypto.randomUUID().slice(0, 8)}`;

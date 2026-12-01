@@ -11,12 +11,12 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import {
-  agents,
   slackApps,
   slackInboundEvents,
   slackInstallations,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresSlackAppStore } from "./slack-apps.ts";
 import { createPostgresSlackInboundEventStore } from "./slack-inbound-events.ts";
@@ -50,7 +50,7 @@ integration("slack_inbound_events on PostgreSQL", () => {
       .insert(workspaces)
       .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

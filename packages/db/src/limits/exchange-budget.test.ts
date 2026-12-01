@@ -12,7 +12,6 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
-  agents,
   attempts,
   budgetAccounts,
   budgetReservations,
@@ -22,6 +21,7 @@ import {
   turns,
 } from "../schema.ts";
 import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
@@ -94,7 +94,7 @@ async function sessionOf(
     name: `team-${teamId.slice(0, 8)}`,
     ...(options.teamArchived ? { archivedAt: new Date() } : {}),
   });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId: WORKSPACE,
     managingTeamId: teamId,

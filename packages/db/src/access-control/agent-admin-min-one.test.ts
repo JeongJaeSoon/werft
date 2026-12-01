@@ -19,6 +19,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent, withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 
 const MIGRATIONS = join(import.meta.dir, "..", "..", "migrations");
@@ -97,24 +98,43 @@ describe("every agent keeps an admin row", () => {
     createdBy: Caller | null = null,
   ): Promise<string> {
     const id = randomUUID();
-    await db.insert(agents).values({
+    const values = {
       id,
       workspaceId,
       managingTeamId: await team(),
       slug: `a-${id.slice(0, 8)}`,
       name: "agent",
       createdBy: createdBy ? idOf(createdBy) : null,
+    };
+    const users = admins.users ?? [];
+    const teams = admins.teams ?? [];
+    if (users.length === 0 && teams.length === 0) {
+      // A row from before agents were made with an admin.
+      await client.exec(
+        "ALTER TABLE agents DISABLE TRIGGER agents_start_with_admin",
+      );
+      try {
+        await db.insert(agents).values(values);
+      } finally {
+        await client.exec(
+          "ALTER TABLE agents ENABLE TRIGGER agents_start_with_admin",
+        );
+      }
+      return id;
+    }
+    await db.transaction(async (tx) => {
+      await tx.insert(agents).values(values);
+      for (const user of users) {
+        await tx
+          .insert(agentAdmins)
+          .values({ workspaceId, agentId: id, userId: idOf(user) });
+      }
+      for (const teamId of teams) {
+        await tx
+          .insert(agentAdminTeams)
+          .values({ workspaceId, agentId: id, teamId });
+      }
     });
-    for (const user of admins.users ?? []) {
-      await db
-        .insert(agentAdmins)
-        .values({ workspaceId, agentId: id, userId: idOf(user) });
-    }
-    for (const teamId of admins.teams ?? []) {
-      await db
-        .insert(agentAdminTeams)
-        .values({ workspaceId, agentId: id, teamId });
-    }
     return id;
   }
 
@@ -376,5 +396,115 @@ describe("every agent keeps an admin row", () => {
       [filled]: null,
       [leftBehind]: since,
     });
+  });
+
+  const MADE_BARE = /was made with no admin/;
+  const agentRow = (id: string) => [id, workspaceId, `a-${id.slice(0, 8)}`];
+
+  test("the database refuses an agent with no admin row at commit, and keeps no row", async () => {
+    const managingTeamId = await team();
+    const id = randomUUID();
+    await expect(
+      client.query(
+        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4)",
+        [...agentRow(id), managingTeamId],
+      ),
+    ).rejects.toThrow(MADE_BARE);
+    expect(
+      await db.select({ id: agents.id }).from(agents).where(eq(agents.id, id)),
+    ).toEqual([]);
+  });
+
+  test("a temporary table named agents does not stand in for the real one", async () => {
+    const managingTeamId = await team();
+    const id = randomUUID();
+    await expect(
+      client.transaction(async (tx) => {
+        await tx.query(
+          "CREATE TEMP TABLE agents (id uuid, deleted_at timestamptz) ON COMMIT DROP",
+        );
+        await tx.query(
+          "INSERT INTO public.agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4)",
+          [...agentRow(id), managingTeamId],
+        );
+      }),
+    ).rejects.toThrow(MADE_BARE);
+    expect(
+      await db.select({ id: agents.id }).from(agents).where(eq(agents.id, id)),
+    ).toEqual([]);
+  });
+
+  test("an agent passes with a person or team admin added later in the same transaction", async () => {
+    const managingTeamId = await team();
+    const only = await person();
+    const byPerson = randomUUID();
+    const byTeam = randomUUID();
+    const teamId = await team();
+    await client.transaction(async (tx) => {
+      await tx.query(
+        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4)",
+        [...agentRow(byPerson), managingTeamId],
+      );
+      await tx.query(
+        "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+        [workspaceId, byPerson, idOf(only)],
+      );
+      await tx.query(
+        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4)",
+        [...agentRow(byTeam), managingTeamId],
+      );
+      await tx.query(
+        "INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id) VALUES ($1, $2, $3)",
+        [workspaceId, byTeam, teamId],
+      );
+    });
+    expect(await rowsOf(byPerson)).toEqual({ users: [idOf(only)], teams: [] });
+    expect(await rowsOf(byTeam)).toEqual({ users: [], teams: [teamId] });
+  });
+
+  test("the fixtures make an agent with an admin: a person given, or a team of its own", async () => {
+    const only = await person();
+    const managingTeamId = await team();
+    const byPerson = randomUUID();
+    await fixtureAgent(
+      db,
+      { ...agentValues(byPerson), managingTeamId },
+      { userId: idOf(only) },
+    );
+    expect(await rowsOf(byPerson)).toEqual({ users: [idOf(only)], teams: [] });
+
+    const byDefault = await fixtureAgent(db, {
+      ...agentValues(randomUUID()),
+      managingTeamId,
+    });
+    const viaSql = randomUUID();
+    await client.query(
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4)",
+      ),
+      [...agentRow(viaSql), managingTeamId],
+    );
+    // An upsert that only updates an agent adds no admin team to it.
+    for (const agentId of [viaSql, byPerson]) {
+      await client.query(
+        withAdminTeam(
+          "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'agent', $4) ON CONFLICT (id) DO UPDATE SET name = 'renamed'",
+        ),
+        [...agentRow(agentId), managingTeamId],
+      );
+    }
+    expect(await rowsOf(byPerson)).toEqual({ users: [idOf(only)], teams: [] });
+    for (const agentId of [byDefault, viaSql]) {
+      const rows = await rowsOf(agentId);
+      expect(rows.users).toEqual([]);
+      expect(rows.teams).toHaveLength(1);
+    }
+  });
+
+  const agentValues = (id: string) => ({
+    id,
+    workspaceId,
+    slug: `a-${id.slice(0, 8)}`,
+    name: "agent",
   });
 });

@@ -12,6 +12,7 @@ import { Pool } from "pg";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
 import { workspaceRepositoryCeiling } from "./github/github-settings.ts";
 import * as schema from "./schema.ts";
+import { withAdminTeam } from "./testing/fixture-agent.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
@@ -91,7 +92,9 @@ integration("turning one repository on or off on PostgreSQL", () => {
     );
     const teamId = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, slug, name, github_enabled, managing_team_id) VALUES ($1, $2, $3, 'a', true, $4)",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, slug, name, github_enabled, managing_team_id) VALUES ($1, $2, $3, 'a', true, $4)",
+      ),
       [agentId, workspaceId, `a-${agentId.slice(0, 8)}`, teamId],
     );
     await catalogRow(sample);

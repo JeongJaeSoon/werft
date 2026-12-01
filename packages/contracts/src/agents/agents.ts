@@ -457,9 +457,8 @@ export const agentSchema = z
     ownerless: z.boolean(),
     /**
      * When the agent was first seen with no one to administer it, cleared
-     * once someone is. Can lag `ownerless` by one reconciler pass. From this
-     * plus `AGENT_OWNERLESS_GRACE_DAYS`, a new session of an agent still
-     * ownerless is refused with `AGENT_NOT_RUNNABLE` (`agent_ownerless`).
+     * once someone is. Can lag `ownerless` by one reconciler pass. An
+     * ownerless agent keeps starting new sessions.
      */
     ownerless_since: timestampSchema.nullable(),
     created_by: userIdSchema.nullable(),
@@ -470,9 +469,6 @@ export const agentSchema = z
 
 /** Minutes before a failed automatic model move is tried again. */
 export const MODEL_MIGRATION_RETRY_MINUTES = 15;
-
-/** Days an ownerless agent keeps starting new sessions. */
-export const AGENT_OWNERLESS_GRACE_DAYS = 14;
 
 /** Insert-only. `content_sha256` is sha256 over the canonical JSON of the card. */
 export const agentVersionSchema = z

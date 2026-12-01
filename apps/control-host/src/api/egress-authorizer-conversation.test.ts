@@ -9,6 +9,7 @@ import {
   createPostgresConversationCalls,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger } from "@werft-ai/observability";
 import {
   createConversationCalls,
@@ -82,7 +83,7 @@ beforeEach(async () => {
     workspaceId: WORKSPACE,
     name: "team",
   });
-  await db.insert(schema.agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId: WORKSPACE,
     managingTeamId: teamId,

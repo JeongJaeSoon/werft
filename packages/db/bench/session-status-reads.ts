@@ -18,6 +18,7 @@ import * as schema from "../src/index.ts";
 import { createPostgresSessionReader } from "../src/index.ts";
 import { migrate } from "../src/migrate.ts";
 import type { Database } from "../src/queries.ts";
+import { withAdminTeam } from "../src/testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -71,10 +72,10 @@ for (const statement of [
    SELECT ${ws("w")}, ${user("w")}, 'owner' FROM generate_series(1, ${all}) w`,
   `INSERT INTO member_teams (id, workspace_id, name)
    SELECT gen_random_uuid(), ${ws("w")}, 'team ' || w FROM generate_series(1, ${all}) w`,
-  `INSERT INTO agents (id, workspace_id, slug, name, created_by, managing_team_id)
+  withAdminTeam(`INSERT INTO agents (id, workspace_id, slug, name, created_by, managing_team_id)
    SELECT gen_random_uuid(), ${ws("w")}, 'agent-' || a, 'Agent ' || a, ${user("w")},
           (SELECT t.id FROM member_teams t WHERE t.workspace_id = ${ws("w")})
-   FROM generate_series(1, ${all}) w, generate_series(1, ${AGENTS}) a`,
+   FROM generate_series(1, ${all}) w, generate_series(1, ${AGENTS}) a`),
   `INSERT INTO agent_versions (id, agent_id, version_no, card, content_sha256)
    SELECT gen_random_uuid(), a.id, 1,
           jsonb_build_object('role', 'r', 'instructions', 'i', 'language', 'ko',
