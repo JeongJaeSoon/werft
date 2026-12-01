@@ -91,7 +91,7 @@ import {
   type EgressUpstream,
   GITHUB_MCP_ENDPOINT,
   githubMcpBinding,
-  providerPathAllowed,
+  type InstalledEngine,
   providerUpstreamOf,
   repositoryBinding,
   repositoryUpstreamOf,
@@ -99,6 +99,7 @@ import {
   type SessionCatalog,
   type SessionGitHubMcp,
   type SessionWorkspaceMcp,
+  storedRuntimeRuns,
   trustedGitHubTools,
   WERFT_MCP_ENDPOINT,
   werftMcpBinding,
@@ -739,6 +740,11 @@ function fallbackOnWire(fallback: RestoreFallback) {
 export function createWorkerGateway(deps: {
   work: WorkerUnitOfWork;
   catalog: SessionCatalog;
+  // The engines this build installs: a worker of another (an older image)
+  // is bound to nothing, and so is a session of a runtime none of them
+  // runs; a token an older replica gave one is handed no input. Absent, any
+  // engine is.
+  engines?: readonly InstalledEngine[];
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
   checkpointProtocol?: CheckpointProtocol;
@@ -1765,7 +1771,6 @@ export function createWorkerGateway(deps: {
   // spares the engine's calls a lookup that claims; the row decides.
   async function authorizedTitleEgress(
     token: string,
-    path: string | undefined,
     proxyReadsMark: boolean | undefined,
   ): Promise<EgressGrant | null> {
     if (deps.titles === undefined || !token.startsWith(TITLE_TOKEN_PREFIX)) {
@@ -1784,7 +1789,6 @@ export function createWorkerGateway(deps: {
     }
     const run = titleRun(catalog, result);
     if (run === null) moved("session's connection");
-    requireProviderPath(run.connection.provider.kind, path);
     return {
       session_id: result.sessionId,
       attempt_id: result.attemptId,
@@ -1809,7 +1813,6 @@ export function createWorkerGateway(deps: {
   // the private mark its upstream goes out with.
   async function authorizedConversationEgress(
     token: string,
-    path: string | undefined,
     exchangeId: string | undefined,
     proxyReadsMark: boolean | undefined,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
@@ -1825,7 +1828,6 @@ export function createWorkerGateway(deps: {
       return authorizedTurnCall(
         deps.conversationCalls.store,
         token,
-        path,
         exchangeId,
         proxyReadsMark,
       );
@@ -1837,7 +1839,6 @@ export function createWorkerGateway(deps: {
     if (result.outcome !== "ok") return null;
     const connection = connectionOf(catalog, result.connectionId);
     if (!connection) moved("call's connection");
-    requireProviderPath(connection.provider.kind, path);
     return {
       conversation_call_id: result.callId,
       upstream: await marked(
@@ -1858,7 +1859,6 @@ export function createWorkerGateway(deps: {
   async function authorizedTurnCall(
     store: ConversationCallStore,
     token: string,
-    path: string | undefined,
     exchangeId: string,
     proxyReadsMark: boolean | undefined,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
@@ -1875,8 +1875,19 @@ export function createWorkerGateway(deps: {
         ) {
           return null;
         }
-        // Before anything is held: a path the connection does not serve.
-        requireProviderPath(connection.provider.kind, path);
+        // An older replica's permit for a release a removed runtime made
+        // calls no connection that took its id since.
+        if (
+          deps.engines !== undefined &&
+          typeof permit.releaseSnapshot === "object" &&
+          permit.releaseSnapshot !== null &&
+          !storedRuntimeRuns(
+            permit.releaseSnapshot as Record<string, unknown>,
+            deps.engines.map(({ runtime }) => runtime),
+          )
+        ) {
+          return null;
+        }
         const unmetered = connection.provider.billing === "none";
         const reserve = conversationCallReserve(permit);
         return {
@@ -1900,7 +1911,6 @@ export function createWorkerGateway(deps: {
     // carries on the one recorded for this exchange.
     const connection = connectionOf(catalog, result.connectionId);
     if (!connection) moved("call's connection");
-    requireProviderPath(connection.provider.kind, path);
     return {
       conversation_call_id: result.callId,
       upstream: await marked(
@@ -1919,20 +1929,6 @@ export function createWorkerGateway(deps: {
 
   function settingsCaughtUp(): Promise<void> {
     return deps.settingsCaughtUp?.() ?? Promise.resolve();
-  }
-
-  // The provider route a session's connection kind does not serve is
-  // refused here: the proxy parses the path, only this side knows the kind.
-  function requireProviderPath(
-    kind: Parameters<typeof providerPathAllowed>[0],
-    path: string | undefined,
-  ): void {
-    if (providerPathAllowed(kind, path)) return;
-    throw new WorkerGatewayError(
-      403,
-      "FORBIDDEN",
-      "This provider route is not served by the session's connection",
-    );
   }
 
   // What an egress token stands for once its attempt still owns the session;
@@ -2101,6 +2097,7 @@ export function createWorkerGateway(deps: {
                   request.image_runtime.profile_digest_scheme,
               },
             }),
+        ...(deps.engines === undefined ? {} : { engines: deps.engines }),
         attemptId: `att_${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
@@ -2595,8 +2592,6 @@ export function createWorkerGateway(deps: {
       purpose: "provider" | "repository";
       /** repository only: another repository than the session's own. */
       repository_id?: string | undefined;
-      /** provider only: `/v1/responses`; absent is a Messages call. */
-      path?: string | undefined;
       /** provider only: the proxy said it reads the `private` mark. */
       registeredPrivateUpstream?: boolean | undefined;
     }): Promise<EgressGrant> {
@@ -2605,7 +2600,6 @@ export function createWorkerGateway(deps: {
         await settingsCaughtUp();
         const titled = await authorizedTitleEgress(
           request.token,
-          request.path,
           request.registeredPrivateUpstream,
         );
         if (titled !== null) return titled;
@@ -2666,7 +2660,6 @@ export function createWorkerGateway(deps: {
           }
           moved("session's connection");
         }
-        requireProviderPath(connection.provider.kind, request.path);
         return grant(
           await marked(
             providerUpstreamOf(connection.provider),
@@ -2872,7 +2865,6 @@ export function createWorkerGateway(deps: {
     // null for any other token, which authorizeEgress then judges.
     authorizeConversationCallEgress(request: {
       token: string;
-      path?: string | undefined;
       /** The proxy's exchange, which the call's token is bound to. */
       exchange_id?: string | undefined;
       registeredPrivateUpstream?: boolean | undefined;
@@ -2881,7 +2873,6 @@ export function createWorkerGateway(deps: {
     > {
       return authorizedConversationEgress(
         request.token,
-        request.path,
         request.exchange_id,
         request.registeredPrivateUpstream,
       );
@@ -2963,6 +2954,7 @@ export function createWorkerGateway(deps: {
               fence,
               now: now(),
               budget,
+              ...(deps.engines === undefined ? {} : { engines: deps.engines }),
             });
             if (result.outcome !== "ok") rejected(result);
             // A draining attempt is never handed new input, and neither is a

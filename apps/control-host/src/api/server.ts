@@ -271,6 +271,7 @@ import {
 import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
@@ -1816,6 +1817,7 @@ const m1Judgments =
             statuses: createPostgresMentionTurnStatuses(db),
             agents: agentStore,
             catalog,
+            runtimeKinds: installedRuntimeKinds,
           }).start,
           answers: createPostgresJudgmentAnswers(db),
           logger,
@@ -2029,6 +2031,10 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger }),
+  engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
+    engine: checkpointEngine,
+    runtime: kind,
+  })),
   wakeup: notifier,
   telemetry,
   authorization,
@@ -2564,6 +2570,7 @@ const operatorTurns =
           }),
           agents: agentStore,
           catalog,
+          runtimeKinds: installedRuntimeKinds,
         }),
         logger,
         guard: ambiguousPaths,

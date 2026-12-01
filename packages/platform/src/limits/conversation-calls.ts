@@ -166,9 +166,7 @@ function callConnection(
   | { connection: SessionCatalog["connections"][string] }
   | { reason: ConversationCallUnavailable } {
   const connection = connectionOf(catalog, connectionId);
-  if (!connection || connection.provider.kind === "openai_responses") {
-    return { reason: "connection_missing" };
-  }
+  if (!connection) return { reason: "connection_missing" };
   return model !== undefined && connectionModels(connection).includes(model)
     ? { connection }
     : { reason: "model_removed" };

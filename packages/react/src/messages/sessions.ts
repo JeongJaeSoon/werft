@@ -285,8 +285,6 @@ export const sessionsKo = {
     "자리가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다.",
   "session.event.noCapacityPaused":
     "자리가 없어 다시 시작하지 못했습니다. 세션은 일시 정지 상태로 두었습니다.",
-  "session.event.codexSandboxNotInstalled":
-    "이 설치에는 Codex sandbox가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다. 관리자에게 알려 주세요.",
   "session.event.workerOwnershipLost":
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
   "session.event.emergencyStopped":
@@ -622,8 +620,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "There was no room to start. The waiting input failed.",
   "session.event.noCapacityPaused":
     "There was no room to resume. The session stays paused.",
-  "session.event.codexSandboxNotInstalled":
-    "This installation has no Codex sandbox, so the session could not start. The waiting input failed. Tell an administrator.",
   "session.event.workerOwnershipLost":
     "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
   "session.event.emergencyStopped":
@@ -951,8 +947,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "空きがなく開始できませんでした。待っていた入力は失敗しました。",
   "session.event.noCapacityPaused":
     "空きがなく再開できませんでした。セッションは一時停止のままです。",
-  "session.event.codexSandboxNotInstalled":
-    "この環境には Codex サンドボックスがないため、開始できませんでした。待っていた入力は失敗しました。管理者に知らせてください。",
   "session.event.workerOwnershipLost":
     "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
   "session.event.emergencyStopped":

@@ -253,7 +253,7 @@ describe("parseSettingsDocument", () => {
       }),
     ).toThrow(
       new SettingsDocumentError(
-        "The settings document is invalid: connections.codex: an openai_responses connection is no longer accepted",
+        "The settings document is invalid: connections.codex.kind: Invalid discriminator value. Expected 'anthropic' | 'litellm' | 'openai_decisions'",
       ),
     );
   });

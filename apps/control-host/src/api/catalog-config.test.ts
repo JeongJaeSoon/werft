@@ -198,10 +198,6 @@ describe("installed runtimes", () => {
       engine: "claude",
       version: "0.3.270",
     });
-    // A claude image ships no Codex runtime, whatever its version strings.
-    expect(
-      listed?.accepted.some(({ kind }) => kind === "codex_app_server"),
-    ).toBe(false);
     expect(listed).toEqual(
       runtimeVersionsFromEnv({
         WORKER_IMAGE_RUNTIME: JSON.stringify(current),
@@ -249,11 +245,7 @@ describe("installed runtimes", () => {
       engine: "claude",
       version: "0.3.270",
     });
-    expect(claude).not.toContainEqual({
-      kind: "codex_app_server",
-      engine: "codex",
-      version: "0.3.270",
-    });
+    // An earlier release's Codex image: no installed runtime serves it.
     const codex = runtimeVersionsFromEnv({
       WORKER_IMAGE_RUNTIME: JSON.stringify({
         engine: "codex",
@@ -261,42 +253,7 @@ describe("installed runtimes", () => {
         cliVersion: "0.3.319",
       }),
     })?.accepted;
-    expect(codex).toEqual([
-      { kind: "codex_app_server", engine: "codex", version: "0.3.319" },
-    ]);
-  });
-
-  test("switching engines keeps the previous engine's sessions running, under its own kind", () => {
-    const codex = { engine: "codex", sdkVersion: "0.9.0", cliVersion: "0.9.0" };
-    const claude = {
-      engine: "claude",
-      sdkVersion: "0.3.270",
-      cliVersion: "2.1.270",
-    };
-    const accepted = runtimeVersionsFromEnv({
-      WORKER_IMAGE_RUNTIME: JSON.stringify(codex),
-      WORKER_IMAGE_PREVIOUS_RUNTIME: JSON.stringify(claude),
-    })?.accepted;
-    expect(accepted).toContainEqual({
-      kind: "codex_app_server",
-      engine: "codex",
-      version: "0.9.0",
-    });
-    expect(accepted).toContainEqual({
-      kind: "claude_agent_sdk",
-      engine: "claude",
-      version: "0.3.270",
-    });
-    expect(accepted).not.toContainEqual({
-      kind: "claude_agent_sdk",
-      engine: "claude",
-      version: "0.9.0",
-    });
-    expect(accepted).not.toContainEqual({
-      kind: "codex_app_server",
-      engine: "codex",
-      version: "0.3.270",
-    });
+    expect(codex).toEqual([]);
   });
 
   test("a session waits without an image only when every listed image of its own engine is retracted", () => {
@@ -323,8 +280,9 @@ describe("installed runtimes", () => {
         ),
       ].sort();
 
-    // Only claude's images retracted: claude sessions wait, codex ones launch,
-    // and claude stays in the catalog, so they read NO_WORKER_IMAGE.
+    // Only claude's images retracted, beside an earlier release's Codex image
+    // no runtime serves: claude sessions wait, and claude stays in the
+    // catalog, so they read NO_WORKER_IMAGE.
     const claudeRetracted = [
       claude(true, "a", "2026-11-10T00:00:00Z"),
       claude(true, "b", "2026-10-01T00:00:00Z"),
@@ -332,11 +290,7 @@ describe("installed runtimes", () => {
     ];
     const launchable = launchableKindsFromEnv(env(claudeRetracted));
     expect(launchable("claude_agent_sdk")).toBe(false);
-    expect(launchable("codex_app_server")).toBe(true);
-    expect(kinds(claudeRetracted)).toEqual([
-      "claude_agent_sdk",
-      "codex_app_server",
-    ]);
+    expect(kinds(claudeRetracted)).toEqual(["claude_agent_sdk"]);
     // One claude image left: it launches.
     expect(
       launchableKindsFromEnv(
@@ -352,7 +306,7 @@ describe("installed runtimes", () => {
     expect(launchableKindsFromEnv(env([codex]))("claude_agent_sdk")).toBe(
       false,
     );
-    expect(kinds([codex])).toEqual(["codex_app_server"]);
+    expect(kinds([codex])).toEqual([]);
     // A kind this host does not run has no image, and the single-image
     // settings retract nothing.
     expect(launchable("unknown_kind")).toBe(false);
@@ -392,11 +346,6 @@ describe("where the settings documents' keys come from", () => {
   const read = (path: string) => Bun.file(join(REPO_ROOT, path)).text();
   const DOCUMENTS = [
     ...Object.values(FIXTURES),
-    // The Codex documents no longer parse: no openai_responses connection is
-    // accepted. Their keys are still held to the rule.
-    "tests/fixtures/settings/fake-model-codex.json",
-    "tests/fixtures/settings/conformance-codex.json",
-    "tests/fixtures/settings/conformance-two-engines.json",
     "scripts/verify/github-sandbox/settings.json",
   ];
 

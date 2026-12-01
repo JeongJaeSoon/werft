@@ -45,6 +45,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { releaseSnapshotOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
 import {
   CLOSED_WORK_ADMISSION_STATES,
@@ -1135,6 +1136,7 @@ export function createPostgresConversationCalls(
               conversationId: t.conversationId,
               topicId: t.topicId,
               releaseId: t.releaseId,
+              releaseSnapshot: releaseSnapshotOf(t.releaseId),
             })
             .from(p)
             .innerJoin(t, eq(t.id, p.turnId))

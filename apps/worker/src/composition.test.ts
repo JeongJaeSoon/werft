@@ -74,11 +74,11 @@ describe("workerRuntimeRegistry", () => {
   test("refuses a session that asks for another engine", () => {
     expect(() =>
       workerRuntimeRegistry(config, new EngineProcesses()).launcherFor({
-        kind: "codex_app_server",
+        kind: "pi_coding_agent",
         version: "1.0.0",
         connection_id: "fake-connection",
       }),
-    ).toThrow("not codex_app_server");
+    ).toThrow("not pi_coding_agent");
   });
 
   test("refuses a build of the engine this image does not ship", () => {

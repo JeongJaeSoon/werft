@@ -332,6 +332,23 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a stored status failure whose code this build no longer words still reads as a failure, by its code", () => {
+    expect(
+      presentTurnEvent({
+        event: "status",
+        data: {
+          phase: "idle",
+          code: "CODEX_SANDBOX_NOT_INSTALLED",
+          admission_state: "active",
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.status" },
+      summary: [{ text: "CODEX_SANDBOX_NOT_INSTALLED" }],
+      error: true,
+    });
+  });
+
   test("a budget account's refusal says whose account by key; a refusal without an owner keeps its text", () => {
     const refused = (budget_owner?: "user" | "team") => ({
       code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,

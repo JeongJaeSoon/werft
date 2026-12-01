@@ -13,7 +13,7 @@ import { createNeutralizer, neutralFieldsOf } from "./event-codecs.ts";
 // keeps opaque (`message`, a result's or a tool result's own keys): its codec
 // reads them, no consumer outside it does.
 const secondEngine: EventCodec = {
-  kind: "codex_app_server",
+  kind: "pi_coding_agent",
   withNeutralFields(event) {
     const data = event.data as Record<string, unknown>;
     const item = (data.item ?? data.message) as
@@ -42,7 +42,7 @@ const secondEngine: EventCodec = {
                     tokens: item.tokens,
                   },
                   runtime: {
-                    kind: "codex_app_server",
+                    kind: "pi_coding_agent",
                     session_ref: item.thread,
                   },
                 }
@@ -91,20 +91,20 @@ describe("createNeutralizer", () => {
     });
     const [said] = stream;
     expect(
-      neutralize("codex_app_server", said as SessionEventPayload).data,
+      neutralize("pi_coding_agent", said as SessionEventPayload).data,
     ).toMatchObject({ text: "Looking." });
     // No spec, or a kind with no codec.
-    for (const kind of [null, "pi_coding_agent"] as const) {
+    for (const kind of [null, "claude_agent_sdk"] as const) {
       expect(neutralize(kind, said as SessionEventPayload)).toBe(
         said as SessionEventPayload,
       );
     }
-    expect(unknown).toEqual([null, "pi_coding_agent"]);
+    expect(unknown).toEqual([null, "claude_agent_sdk"]);
   });
 
   test("fields the contract refuses are not added, with a warning", () => {
     const broken: EventCodec = {
-      kind: "codex_app_server",
+      kind: "pi_coding_agent",
       withNeutralFields: (event) =>
         ({
           ...event,
@@ -116,8 +116,8 @@ describe("createNeutralizer", () => {
     const neutralize = createNeutralizer([broken], {
       refused: (kind, event) => refused.push(`${kind} ${event}`),
     });
-    expect(neutralize("codex_app_server", said)).toBe(said);
-    expect(refused).toEqual(["codex_app_server assistant"]);
+    expect(neutralize("pi_coding_agent", said)).toBe(said);
+    expect(refused).toEqual(["pi_coding_agent assistant"]);
   });
 
   test("a second engine's stream reads through the neutral fields alone", () => {
@@ -134,7 +134,7 @@ describe("createNeutralizer", () => {
         source_sequence: index + 1,
         occurred_at: "2026-10-27T00:00:00.000Z",
       });
-      const neutral = neutralFieldsOf(neutralize, "codex_app_server", event);
+      const neutral = neutralFieldsOf(neutralize, "pi_coding_agent", event);
       return sessionEventPayloadSchema.parse({
         event: event.event,
         data: withStoredNeutralFields(event.data, neutral),

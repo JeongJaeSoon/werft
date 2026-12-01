@@ -43,10 +43,9 @@ export function AgentSlug({ slug }: { readonly slug: string }) {
 
 // The runtime kind is data: its values come from the contract, and the engine's
 // brand name reads the same in every locale.
-const [claudeRuntime, codexRuntime, piRuntime] = RUNTIME_KIND_VALUES;
+const [claudeRuntime, piRuntime] = RUNTIME_KIND_VALUES;
 const ENGINE = {
   [claudeRuntime]: { label: "Claude", variant: "amber" },
-  [codexRuntime]: { label: "Codex", variant: "teal" },
   [piRuntime]: { label: "Pi", variant: "gray" },
 } as const satisfies Record<
   RuntimeKind,

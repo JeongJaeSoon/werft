@@ -42,10 +42,6 @@ export const API_ERROR_CODE_VALUES = [
   // No node had room for the session's worker in time; the queued input
   // failed and the session waits for its next one.
   "NO_CAPACITY",
-  // The installation has no Codex sandbox (the chart's codexSandbox.provider
-  // is disabled), so a Codex session cannot start; the queued input failed
-  // and the session waits for its next one.
-  "CODEX_SANDBOX_NOT_INSTALLED",
   // The worker running the turn lost its lease and stopped by itself; the
   // turn failed and the session goes on from its last checkpoint with the
   // next input. Nothing runs the turn again by itself.

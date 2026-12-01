@@ -476,7 +476,7 @@ describe("settings CLI", () => {
         captured().output,
       ).then(() => "resolved", inputRefusal);
       expect(refusal).toBe(
-        "The settings document is invalid: connections.codex: an openai_responses connection is no longer accepted",
+        "The settings document is invalid: connections.codex.kind: Invalid discriminator value. Expected 'anthropic' | 'litellm' | 'openai_decisions'",
       );
     }
     expect(fake.asked).toEqual([]);

@@ -128,13 +128,8 @@ jobs:
         run: |
           export DOCKER_CONFIG="$RUNNER_TEMP/no-login"
           mkdir -p "$DOCKER_CONFIG"
-          for app in control-host worker worker-codex egress-proxy; do
-            # Releases before the Codex image have no key for it; any other
-            # missing image gives a null reference and fails the pull.
-            if [ "$app" = worker-codex ] && jq -e '.images | has("worker-codex") | not' "$MANIFEST" >/dev/null; then
-              echo "skip ${app}: not in this release"
-              continue
-            fi
+          for app in control-host worker egress-proxy; do
+            # A missing image gives a null reference and fails the pull.
             ref="$(jq -r --arg a "$app" '.images[$a] | "\(.image)@\(.digest)"' "$MANIFEST")"
             echo "pull ${ref}"
             docker pull "$ref"

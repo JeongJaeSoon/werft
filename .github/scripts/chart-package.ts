@@ -33,14 +33,8 @@ type WorkerImage = {
 export type ChartImages = {
   controlHost: { repository: string; digest: string };
   egressProxy: { repository: string; digest: string };
-  /** The Claude worker image, the one entry of the package's images.workers. */
+  /** The worker image; the package lists it in images.workers. */
   worker: WorkerImage;
-  /**
-   * Still built and recorded in the release manifest, but in neither
-   * images.workers nor files/release-images.json: no control host installs
-   * the Codex engine, and api and scheduler refuse to start beside its image.
-   */
-  workerCodex: WorkerImage;
 };
 
 /** The images.workers entries of a package, read by files/next-workers.jq. */
@@ -50,7 +44,6 @@ const APPS = {
   "control-host": "controlHost",
   "egress-proxy": "egressProxy",
   worker: "worker",
-  "worker-codex": "workerCodex",
 } as const;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 // What images.yml writes, a subset of the chart's releasedAt.
@@ -146,9 +139,8 @@ export function publishedImages(
     controlHost: image("control-host"),
     egressProxy: image("egress-proxy"),
     worker: image("worker"),
-    workerCodex: image("worker-codex"),
   };
-  const runtimeOf = (app: "worker" | "worker-codex", engine: string) => {
+  const runtimeOf = (app: "worker", engine: string) => {
     const { runtime } = seen.get(app) as { runtime?: unknown };
     parseImageRuntime(JSON.stringify(runtime ?? null));
     // An image built with the wrong engine would otherwise be released under
@@ -160,7 +152,7 @@ export function publishedImages(
     }
     return runtime as Record<string, unknown>;
   };
-  const releasedAtOf = (app: "worker" | "worker-codex") => {
+  const releasedAtOf = (app: "worker") => {
     const { releasedAt } = seen.get(app) as { releasedAt?: unknown };
     // A day that does not exist (2026-02-30) does not survive the round trip.
     if (
@@ -179,11 +171,6 @@ export function publishedImages(
       ...images.worker,
       runtime: runtimeOf("worker", "claude"),
       releasedAt: releasedAtOf("worker"),
-    },
-    workerCodex: {
-      ...images.workerCodex,
-      runtime: runtimeOf("worker-codex", "codex"),
-      releasedAt: releasedAtOf("worker-codex"),
     },
   };
 }
@@ -245,7 +232,7 @@ export function bakeValues(text: string, images: ChartImages): string {
   return text.slice(0, start) + block + text.slice(end);
 }
 
-/** The package's worker images as images.workers entries: the Claude image. */
+/** The package's worker images as images.workers entries. */
 export function releaseImages(images: ChartImages): WorkerImage[] {
   return [images.worker].map(({ repository, digest, runtime, releasedAt }) => ({
     repository,

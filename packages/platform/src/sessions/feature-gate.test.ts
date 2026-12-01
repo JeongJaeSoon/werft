@@ -80,9 +80,11 @@ describe("RuntimeFeatureGate", () => {
 
   test("refuses a kind no installed runtime serves", () => {
     expect(
-      gate.refusal("codex_app_server", { permission_mode: "default" }),
+      new RuntimeFeatureGate([full]).refusal("pi_coding_agent", {
+        permission_mode: "default",
+      }),
     ).toBe(
-      "Runtime codex_app_server is not installed (installed: claude_agent_sdk, pi_coding_agent)",
+      "Runtime pi_coding_agent is not installed (installed: claude_agent_sdk)",
     );
   });
 });

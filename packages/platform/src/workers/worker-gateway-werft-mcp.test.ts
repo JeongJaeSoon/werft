@@ -99,12 +99,12 @@ const github = { releaseId: "rel-1", tools: ["mcp__github__request_push"] };
 
 describe("the built-in werft server in the claim", () => {
   test("a session of either engine gets it, with the same entry", async () => {
-    const kinds: RuntimeKind[] = ["claude_agent_sdk", "codex_app_server"];
+    const kinds: RuntimeKind[] = ["claude_agent_sdk", "pi_coding_agent"];
     const entries = await Promise.all(
       kinds.map(async (kind) => {
         const spec = testSpecSource({
           runtime: { kind, version: "1.0.0" },
-          tools: kind === "codex_app_server" ? ["exec_command"] : ["Read"],
+          tools: kind === "pi_coding_agent" ? ["read"] : ["Read"],
         });
         const response = await claim({ spec });
         expect(response.runtime.kind).toBe(kind);

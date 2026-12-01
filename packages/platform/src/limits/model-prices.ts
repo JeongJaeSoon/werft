@@ -9,8 +9,8 @@
  * costs 1.1x on every token rate. An estimate, not a bill: code execution
  * container time is not priced.
  *
- * An OpenAI model, which an `openai_responses` session calls, is priced from
- * `model-prices-openai.ts`.
+ * An OpenAI model, such as a GPT model a LiteLLM connection serves, is priced
+ * from `model-prices-openai.ts`.
  *
  * A model neither table names is priced from the LiteLLM snapshot
  * (`model-prices-litellm.ts`), and one that is in none of the three is

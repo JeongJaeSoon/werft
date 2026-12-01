@@ -568,48 +568,6 @@ describe("agent service", () => {
     expect(made.effective_tools.tools).toEqual(["Read", "Grep", "Agent"]);
   });
 
-  test("a release on an openai_responses connection is refused, though the image ships codex", async () => {
-    const memory = memoryStore();
-    const codex = testConnection({
-      provider: {
-        kind: "openai_responses",
-        endpoint: "https://api.openai.invalid",
-        auth: {
-          kind: "api_key",
-          value: "catalog-provider-key",
-          ref: { stored: "connection:codex" },
-        },
-      },
-      models: ["claude-sonnet-5"],
-    });
-    const service = createAgentService({
-      authorization: createAuthorizationPolicy(),
-      store: memory.store,
-      catalog: {
-        ...catalogOf(),
-        connections: { ...catalogOf().connections, codex },
-      },
-      credentials: { unboundRefs: async () => [] },
-      runtimes: { ...TEST_RUNTIMES, codex_app_server: "0.167.0" },
-    });
-    expect(
-      await service
-        .createRelease(owner, AGENT, { ...release, connection_id: "codex" })
-        .catch((error: unknown) => error),
-    ).toMatchObject({
-      code: "UNSUPPORTED_CAPABILITY",
-      message:
-        "Connection codex is an openai_responses connection: a release on codex_app_server is no longer accepted",
-      details: { reason_code: "runtime_unsupported" },
-    });
-    expect(memory.releases.size).toBe(0);
-    // The same service still releases on the litellm connection.
-    expect(
-      (await service.createRelease(owner, AGENT, release)).release
-        .connection_id,
-    ).toBe("conn-1");
-  });
-
   test("a card on a model the connection does not offer makes no release", async () => {
     expect(
       await serviceOver(memoryStore().store, {
@@ -689,6 +647,200 @@ describe("agent service", () => {
       details: { reason_code: "model_removed" },
     });
     expect(memory.activations()).toBe(1);
+  });
+
+  test("a release a removed runtime ran does not activate on a connection of a current kind that took its id", async () => {
+    const memory = memoryStore();
+    const offers = serviceOver(memory.store);
+    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    // As an older build stored a Codex release: conn-1 now holds a LiteLLM
+    // connection offering its model.
+    const snapshot = {
+      ...made.runtime_config_snapshot,
+      runtime: { kind: "codex_app_server", version: "0.9.0" },
+    };
+    const legacy = {
+      ...made,
+      runtime_config_snapshot: snapshot,
+      id: deriveReleaseId({ ...made, runtime_config_snapshot: snapshot }),
+    };
+    memory.releases.set(legacy.id, legacy);
+    expect(
+      await offers
+        .activateAgent(owner, AGENT, {
+          release_id: legacy.id,
+          expected_revision: -1,
+        })
+        .catch((error: unknown) => error),
+    ).toMatchObject({
+      code: "RELEASE_SPEC_UNAVAILABLE",
+      details: { reason_code: "connection_missing", connection_id: "conn-1" },
+    });
+    expect(memory.activations()).toBe(0);
+    // The release the current runtime made still activates.
+    await offers.activateAgent(owner, AGENT, {
+      release_id: made.id,
+      expected_revision: -1,
+    });
+    expect(memory.activations()).toBe(1);
+  });
+
+  test("another agent's release a removed runtime ran answers as missing, naming no connection", async () => {
+    const memory = memoryStore();
+    const offers = serviceOver(memory.store);
+    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const snapshot = {
+      ...made.runtime_config_snapshot,
+      runtime: { kind: "codex_app_server", version: "0.9.0" },
+    };
+    const legacy = {
+      ...made,
+      runtime_config_snapshot: snapshot,
+      id: deriveReleaseId({ ...made, runtime_config_snapshot: snapshot }),
+    };
+    memory.releases.set(legacy.id, legacy);
+    const refused = await offers
+      .activateAgent(owner, OTHER_AGENT, {
+        release_id: legacy.id,
+        expected_revision: -1,
+      })
+      .catch((error: unknown) => error);
+    expect(refused).toMatchObject({ code: "NOT_FOUND" });
+    const { code, message, details } = refused as SessionServiceError;
+    expect(JSON.stringify({ code, message, details })).not.toContain("conn-1");
+    expect(memory.activations()).toBe(0);
+  });
+
+  test("an automatic model move starts only from an active release this build runs", async () => {
+    const moving: CatalogConnection = {
+      ...CONNECTION,
+      models: ["claude-opus-5-5"],
+      model_families: {
+        "claude-sonnet-5": { family: "claude", rank: 5 },
+        "claude-opus-5-5": { family: "claude", rank: 6 },
+      },
+    };
+    const memory = memoryStore();
+    const { release: made } = await serviceOver(memory.store).createRelease(
+      owner,
+      AGENT,
+      release,
+    );
+    const snapshot = {
+      ...made.runtime_config_snapshot,
+      runtime: { kind: "codex_app_server", version: "0.9.0" },
+    };
+    const legacy = {
+      ...made,
+      runtime_config_snapshot: snapshot,
+      id: deriveReleaseId({ ...made, runtime_config_snapshot: snapshot }),
+    };
+    const version = {
+      id: VERSION,
+      agent_id: AGENT,
+      version_no: 1,
+      card: cardWith(["Read"]),
+      content_sha256: "a".repeat(64),
+      created_by: OWNER,
+      created_at: AT,
+    };
+    const run = async (active: AgentRelease) => {
+      const updates: unknown[] = [];
+      const before = memory.releases.size;
+      const activationsBefore = memory.activations();
+      const step = await serviceOver(
+        {
+          ...memory.store,
+          get: async () => ({
+            ...detail,
+            versions: [version],
+            active_release: active,
+          }),
+          activationActor: async () => OWNER,
+          update: async (input) => {
+            const { card } = input;
+            if (card === undefined) {
+              throw new Error("a model move saves a card");
+            }
+            updates.push(card);
+            return {
+              outcome: "updated",
+              detail: {
+                ...detail,
+                versions: [
+                  {
+                    ...version,
+                    id: crypto.randomUUID(),
+                    version_no: 2,
+                    card: card.card,
+                    content_sha256: card.contentSha256,
+                  },
+                ],
+              },
+              saved: null,
+            };
+          },
+        },
+        moving,
+      ).migrateModel({ workspaceId: WORKSPACE, agentId: AGENT });
+      return {
+        step,
+        updates: updates.length,
+        releases: memory.releases.size - before,
+        activations: memory.activations() - activationsBefore,
+      };
+    };
+    // No card version, release or activation: the move is refused as a
+    // release on a runtime this image does not ship.
+    expect(await run(legacy)).toEqual({
+      step: {
+        status: "failed",
+        reason: "runtime_unsupported",
+        from: "claude-sonnet-5",
+        to: "claude-opus-5-5",
+        releaseId: legacy.id,
+        revision: -1,
+      },
+      updates: 0,
+      releases: 0,
+      activations: 0,
+    });
+    expect(await run(made)).toEqual({
+      step: {
+        status: "applied",
+        from: "claude-sonnet-5",
+        to: "claude-opus-5-5",
+      },
+      updates: 1,
+      releases: 1,
+      activations: 1,
+    });
+  });
+
+  test("a store that finds the release's stored runtime not installed under the lock refuses the activation the same way", async () => {
+    const memory = memoryStore();
+    const offers = serviceOver(memory.store);
+    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const asked: unknown[] = [];
+    const refusing = serviceOver({
+      ...memory.store,
+      activate: async (input) => {
+        asked.push(input.runtimeKinds);
+        return { outcome: "runtime_unsupported" };
+      },
+    });
+    expect(
+      await refusing
+        .activateAgent(owner, AGENT, {
+          release_id: made.id,
+          expected_revision: -1,
+        })
+        .catch((error: unknown) => error),
+    ).toMatchObject({
+      code: "RELEASE_SPEC_UNAVAILABLE",
+      details: { reason_code: "connection_missing", connection_id: "conn-1" },
+    });
+    expect(asked).toEqual([Object.keys(TEST_RUNTIMES)]);
   });
 
   test("a release whose model left still activates when a newer one of its series is listed", async () => {

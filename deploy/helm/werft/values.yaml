@@ -481,8 +481,9 @@ codexSandbox:
   #             cluster-scoped objects (a ClusterRole that patches Nodes, its
   #             binding and an admission policy), which an installer holding
   #             namespace permissions alone cannot create. The chart creates
-  #             none, and a session on a Codex image fails at once with
-  #             CODEX_SANDBOX_NOT_INSTALLED, naming this value.
+  #             none. This build runs no Codex session at all: api and
+  #             scheduler refuse to start beside a worker image of the Codex
+  #             engine.
   #   installer The DaemonSet below. Needs cluster-scoped permissions.
   #   external  A cluster administrator put the profile on the nodes and
   #             labelled them (the Security Profiles Operator, a node image).

@@ -15,6 +15,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  type SpecSource,
 } from "@werft-ai/contracts";
 import {
   type BudgetRoot,
@@ -43,6 +44,7 @@ import {
   memberTeams,
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
+import { makeFixtureRelease } from "./testing/spec-pins.ts";
 
 let client: PGlite;
 let db: Database;
@@ -538,6 +540,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
     agentId: string,
     conversationId: ConversationId,
     model: string,
+    releaseId: string | null = null,
   ) {
     const topicId = conversationTopicIdSchema.parse(randomUUID());
     await db.insert(conversationTopics).values({
@@ -560,7 +563,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       conversationId,
       topicId,
       requester: { kind: "operator", id: "ops@host" },
-      releaseId: null,
+      releaseId,
       root: { kind: "key", keyKind: "operator", createdByUserId: null },
       connectionId: "conn-messages",
       path: "/v1/messages",
@@ -570,6 +573,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       ttlMs: 180_000,
     });
     if (permit.outcome !== "issued") throw new Error(permit.outcome);
+    const held: unknown[] = [];
     const call = async () => {
       const exchangeId = randomUUID();
       const callId = conversationCallIdSchema.parse(randomUUID());
@@ -578,8 +582,9 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         exchangeId,
         callId,
         // As the gateway holds a call on the permit.
-        reserveFor: (held) => {
-          const reserve = conversationCallReserve(held);
+        reserveFor: (permit) => {
+          held.push(permit);
+          const reserve = conversationCallReserve(permit);
           return {
             reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
             unmetered: false,
@@ -589,8 +594,27 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       });
       return { ...granted, ids: { callId, exchangeId } };
     };
-    return { turnId, call };
+    return { turnId, call, held };
   }
+
+  test("a turn's call is reserved with the runtime its release's row stores", async () => {
+    const { agentId, conversationId } = await agentOf();
+    const releaseId = await makeFixtureRelease(db, {
+      workspaceId: WORKSPACE,
+      spec: {
+        runtime: { kind: "codex_app_server", version: "0.9.0" },
+      } as unknown as Partial<SpecSource>,
+    });
+    const turn = await permitOf(agentId, conversationId, PRICED, releaseId);
+    await turn.call();
+    expect(turn.held).toEqual([
+      expect.objectContaining({
+        releaseSnapshot: expect.objectContaining({
+          runtime: { kind: "codex_app_server", version: "0.9.0" },
+        }),
+      }),
+    ]);
+  });
 
   test("a turn's call for a model nothing prices is refused, nothing held, the permit keeping a budget refusal", async () => {
     const { agentId, teamId, conversationId } = await agentOf();

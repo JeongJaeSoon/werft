@@ -982,7 +982,7 @@ describe("agent list summary", () => {
     needs_input_count: 1,
     running_count: 2,
     slack_action: "home_unset" as const,
-    engine: "codex_app_server" as const,
+    engine: "pi_coding_agent" as const,
     channels: ["slack" as const, "github" as const],
   };
 

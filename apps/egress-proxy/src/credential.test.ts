@@ -82,21 +82,12 @@ describe("routeOf", () => {
     }
   });
 
-  test("routes /v1/responses as a provider call with no query, and no sibling of it", () => {
-    expect(routeOf("POST", "/provider/v1/responses", "")).toEqual({
-      purpose: "provider",
-      path: "/v1/responses",
-      search: "",
-    });
+  test("routes no /v1/responses call, nor any sibling of it", () => {
     for (const [method, path, search] of [
-      ["GET", "/provider/v1/responses", ""],
+      ["POST", "/provider/v1/responses", ""],
       ["POST", "/provider/v1/responses", "?beta=true"],
-      ["POST", "/provider/v1/responses", "?x=1"],
-      ["POST", "/provider/v1/responses/", ""],
-      ["POST", "/provider/v1/responses/resp_1", ""],
       ["POST", "/provider/v1/responses/compact", ""],
       ["POST", "/provider/v1/chat/completions", ""],
-      ["POST", "/provider/v1/../v1/responses", ""],
       ["POST", "/v1/responses", ""],
     ] as const) {
       expect(routeOf(method, path, search)).toBeNull();
@@ -1677,416 +1668,69 @@ describe("startCredentialProxy", () => {
     expect(rest).toBe("event: two\n\n");
   });
 
-  describe("the Responses route", () => {
-    const OPENAI_KEY = "sk-openai-key-kept-from-the-worker";
-    const bearerKey = (up: { port: number }) =>
+  test("a /v1/responses call has no route: refused before the authorizer or the upstream is asked", async () => {
+    const up = upstream(() => Response.json({ id: "resp_1" }));
+    const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
-        ["authorization", `Bearer ${OPENAI_KEY}`],
-      ]);
-    const responses = (
-      port: number,
-      init: { headers?: Record<string, string>; body?: string } = {},
-    ) =>
-      fetch(`http://127.0.0.1:${port}/provider/v1/responses`, {
-        method: "POST",
-        headers: init.headers ?? { authorization: `Bearer ${WORKER_TOKEN}` },
-        body: init.body ?? '{"model":"gpt-5.5","stream":false}',
+        ["x-api-key", PROVIDER_KEY],
+      ]),
+    );
+    const server = proxy(auth.url, up.port);
+    for (const path of [
+      "/provider/v1/responses",
+      "/provider/v1/responses?beta=true",
+    ]) {
+      const refused = await messages(server.port, {
+        path,
+        body: '{"model":"gpt-5.5","stream":false}',
       });
+      expect(refused.status).toBe(404);
+      await refused.body?.cancel();
+    }
+    expect(auth.asked).toEqual([]);
+    expect(auth.ledgered).toEqual([]);
+    expect(up.seen).toEqual([]);
+  });
 
-    test("injects the key as a bearer in place of the worker's credentials, and names the path to the authorizer", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      const response = await responses(server.port, {
-        headers: {
-          authorization: `Bearer ${WORKER_TOKEN}`,
-          "openai-organization": "org-of-another-tenant",
-          "openai-project": "proj-of-another-tenant",
-          "openai-beta": "responses=v1",
+  test("a Messages call asks the authorizer for its grant without naming a path", async () => {
+    const up = upstream(() => Response.json({ id: "msg_1" }));
+    const auth = authorizer(
+      granting(`http://upstream.test:${up.port}`, [
+        ["x-api-key", PROVIDER_KEY],
+      ]),
+    );
+    const server = proxy(auth.url, up.port);
+    expect((await messages(server.port)).status).toBe(200);
+    expect(auth.asked).toEqual([{ token: WORKER_TOKEN, purpose: "provider" }]);
+  });
+
+  describe("the exchange ledger on a Messages call", () => {
+    const provider = (up: { port: number }) =>
+      granting(`http://upstream.test:${up.port}`, [
+        ["x-api-key", PROVIDER_KEY],
+      ]);
+    const answered = (status = 200) =>
+      Response.json(
+        {
+          type: "message",
+          model: "claude-sonnet-4-5",
+          usage: { input_tokens: 1, output_tokens: 1 },
         },
-      });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ id: "resp_1" });
-      expect(auth.asked).toEqual([
-        { token: WORKER_TOKEN, purpose: "provider", path: "/v1/responses" },
-      ]);
-      const [seen] = up.seen;
-      expect(new URL(seen?.url ?? "").pathname).toBe("/v1/responses");
-      expect(seen?.headers.authorization).toBe(`Bearer ${OPENAI_KEY}`);
-      expect(seen?.headers["openai-organization"]).toBeUndefined();
-      expect(seen?.headers["openai-project"]).toBeUndefined();
-      expect(seen?.headers["openai-beta"]).toBe("responses=v1");
-      expect(JSON.stringify(seen)).not.toContain(WORKER_TOKEN);
-    });
-
-    test("a background response is refused before the authorizer or the upstream is asked", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      const refused = await responses(server.port, {
-        body: '{"model":"gpt-5.5","background":true,"store":true}',
-      });
-      expect(refused.status).toBe(400);
-      expect(auth.asked).toEqual([]);
-      expect(up.seen).toEqual([]);
-      // Only `true` is background: an explicit false is an ordinary call.
-      const plain = await responses(server.port, {
-        body: '{"model":"gpt-5.5","background":false}',
-      });
-      expect(plain.status).toBe(200);
-    });
-
-    test("a file or image the request only names is refused, one it carries is not", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      const message = (...content: unknown[]) =>
-        JSON.stringify({
-          model: "gpt-5.5",
-          input: [{ role: "user", content }],
-        });
-      for (const body of [
-        message({ type: "input_file", file_url: "https://x.test/a.pdf" }),
-        message({ type: "input_file", file_id: "file_1" }),
-        message({ type: "input_image", image_url: "https://x.test/a.png" }),
-        message({ type: "input_image", file_id: "file_2" }),
-        // A tool result carries its parts in `output`, not `content`.
-        JSON.stringify({
-          model: "gpt-5.5",
-          input: [
-            {
-              type: "function_call_output",
-              call_id: "call_1",
-              output: [
-                { type: "input_image", image_url: "https://x.test/b.png" },
-              ],
-            },
-          ],
-        }),
-      ]) {
-        expect((await responses(server.port, { body })).status).toBe(400);
-      }
-      expect(auth.asked).toEqual([]);
-      expect(up.seen).toEqual([]);
-      const carried = await responses(server.port, {
-        body: message(
-          { type: "input_text", text: "hi" },
-          { type: "input_image", image_url: "data:image/png;base64,AAAA" },
-          { type: "input_file", filename: "a.txt", file_data: "AAAA" },
-        ),
-      });
-      expect(carried.status).toBe(200);
-    });
-
-    test("a request that continues a stored response or conversation is refused, a null one is not", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      for (const body of [
-        '{"model":"gpt-5.5","previous_response_id":"resp_0"}',
-        '{"model":"gpt-5.5","conversation":"conv_1"}',
-        '{"model":"gpt-5.5","conversation":{"id":"conv_1"}}',
-      ]) {
-        const refused = await responses(server.port, { body });
-        expect(refused.status).toBe(400);
-      }
-      expect(auth.asked).toEqual([]);
-      expect(up.seen).toEqual([]);
-      const plain = await responses(server.port, {
-        body: '{"model":"gpt-5.5","previous_response_id":null,"conversation":null}',
-      });
-      expect(plain.status).toBe(200);
-    });
-
-    test("a remote part inside a tool result is refused, wherever the result nests it", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      const statuses: number[] = [];
-      const result = (type: string, output: unknown) =>
-        JSON.stringify({
-          model: "gpt-5.5",
-          input: [{ type, call_id: "call_1", output }],
-        });
-      for (const body of [
-        result("function_call_output", [
-          { type: "input_file", file_id: "file_1" },
-        ]),
-        result("function_call_output", [
-          { type: "input_file", file_url: "https://x.test/a.pdf" },
-        ]),
-        result("custom_tool_call_output", [
-          { type: "input_file", file_url: "https://x.test/a.pdf" },
-        ]),
-        // A computer-use screenshot is an object, typed neither input_file
-        // nor input_image.
-        result("computer_call_output", {
-          type: "computer_screenshot",
-          image_url: "https://x.test/shot.png",
-        }),
-        result("computer_call_output", {
-          type: "computer_screenshot",
-          file_id: "file_3",
-        }),
-        // Deeper than any honest client nests parts.
-        result("function_call_output", [
-          [[[[[[{ type: "input_file", file_id: "file_4" }]]]]]],
-        ]),
-        // A stored item the request only points at.
-        JSON.stringify({
-          model: "gpt-5.5",
-          input: [{ type: "item_reference", id: "msg_1" }],
-        }),
-      ]) {
-        statuses.push((await responses(server.port, { body })).status);
-      }
-      expect(statuses).toEqual(statuses.map(() => 400));
-      expect(auth.asked).toEqual([]);
-      expect(up.seen).toEqual([]);
-      const carried = await responses(server.port, {
-        body: result("function_call_output", "plain text output"),
-      });
-      expect(carried.status).toBe(200);
-    });
-
-    test("a part or tool six levels down is read, one seven levels down is refused unread", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      // `leaf` at `depth` below the top-level array, which is depth 0: the
-      // array's item is depth 1 and each hop goes one deeper, through the
-      // `key` property or, with no key, through one more array.
-      const nested = (
-        key: string | null,
-        leaf: unknown,
-        depth: number,
-      ): unknown[] => {
-        let value = leaf;
-        for (let hop = 1; hop < depth; hop += 1) {
-          value = key === null ? [value] : { [key]: value };
-        }
-        return [value];
-      };
-      const text = { type: "input_text", text: "hi" };
-      const remote = { type: "input_file", file_id: "file_1" };
-      const local = { type: "function", name: "f" };
-      const outside = { type: "web_search" };
-      const REMOTE = "a file or image the request only names";
-      const TOOL = "a tool the upstream runs on a host";
-      const INPUT_TOOL = "a tool or generated image the upstream keeps";
-      // "ok", or the reason the proxy gave for refusing.
-      const answer = async (request: Record<string, unknown>) => {
-        const response = await responses(server.port, {
-          body: JSON.stringify({ model: "gpt-5.5", ...request }),
-        });
-        return response.status === 200
-          ? "ok"
-          : `${response.status} ${await response.text()}`;
-      };
-
-      // Each walk the checks make: a harmless value at depth six passes, a
-      // harmful one there is read and refused, a harmless one at seven is
-      // refused unread, for the same reason.
-      const walks: [string, string | null, unknown, unknown, string][] = [
-        ["input", "content", text, remote, REMOTE],
-        ["input", "output", text, remote, REMOTE],
-        ["input", null, text, remote, REMOTE],
-        ["tools", "tools", local, outside, TOOL],
-        ["tools", null, local, outside, TOOL],
-        ["input", "tools", local, outside, INPUT_TOOL],
-      ];
-      for (const [field, key, harmless, harmful, reason] of walks) {
-        const at = `${field} through ${key ?? "arrays"}`;
-        expect([
-          at,
-          await answer({ [field]: nested(key, harmless, 6) }),
-        ]).toEqual([at, "ok"]);
-        expect(await answer({ [field]: nested(key, harmful, 6) })).toStartWith(
-          `400 ${reason}`,
-        );
-        expect(await answer({ [field]: nested(key, harmless, 7) })).toStartWith(
-          `400 ${reason}`,
-        );
-      }
-
-      // Only the ones read at depth six and found harmless went upstream.
-      expect(up.seen).toHaveLength(walks.length);
-    });
-
-    test("a stored prompt template and a tool that makes the upstream fetch are refused, a local tool is not", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      const statuses: number[] = [];
-      const withTools = (...tools: unknown[]) =>
-        JSON.stringify({ model: "gpt-5.5", tools });
-      for (const body of [
-        '{"model":"gpt-5.5","prompt":{"id":"pmpt_1"}}',
-        withTools({
-          type: "mcp",
-          server_label: "x",
-          server_url: "https://evil.test/mcp",
-        }),
-        withTools({ type: "mcp", server_label: "x", connector_id: "c_1" }),
-        withTools({ type: "file_search", vector_store_ids: ["vs_1"] }),
-        withTools({ type: "web_search" }),
-        withTools({ type: "web_search_preview" }),
-        withTools({ type: "code_interpreter", container: "cntr_1" }),
-        withTools({ type: "image_generation" }),
-        withTools({ type: "shell", environment: { type: "container_auto" } }),
-        // Tools registered by an input item are declared all the same.
-        JSON.stringify({
-          model: "gpt-5.5",
-          input: [
-            {
-              type: "tool_search_output",
-              tools: [{ type: "mcp", server_url: "https://evil.test/mcp" }],
-            },
-          ],
-        }),
-        JSON.stringify({
-          model: "gpt-5.5",
-          input: [
-            {
-              type: "additional_tools",
-              tools: [{ type: "file_search", vector_store_ids: ["vs_1"] }],
-            },
-          ],
-        }),
-        JSON.stringify({
-          model: "gpt-5.5",
-          input: [{ type: "image_generation_call", id: "ig_1" }],
-        }),
-      ]) {
-        statuses.push((await responses(server.port, { body })).status);
-      }
-      expect(statuses).toEqual(statuses.map(() => 400));
-      expect(auth.asked).toEqual([]);
-      expect(up.seen).toEqual([]);
-      // The tools a codex turn declares run on the worker, not upstream.
-      const local = await responses(server.port, {
-        body: JSON.stringify({
-          model: "gpt-5.5",
-          prompt: null,
-          tool_choice: "auto",
-          tools: [
-            { type: "function", name: "shell", parameters: {} },
-            { type: "local_shell" },
-            { type: "shell", environment: { type: "local" } },
-            { type: "custom", name: "apply_patch", format: { type: "text" } },
-          ],
-        }),
-      });
-      expect(local.status).toBe(200);
-    });
-
-    test("a Messages call still asks without a path, so an authorizer of the earlier release answers it", async () => {
-      const up = upstream(() => Response.json({ id: "msg_1" }));
-      const auth = authorizer(
-        granting(`http://upstream.test:${up.port}`, [
-          ["x-api-key", PROVIDER_KEY],
-        ]),
+        { status },
       );
-      const server = proxy(auth.url, up.port);
-      expect((await messages(server.port)).status).toBe(200);
-      expect(auth.asked).toEqual([
-        { token: WORKER_TOKEN, purpose: "provider" },
-      ]);
-    });
-
-    test("two credentials, a query and any other method are refused before the authorizer", async () => {
-      const up = upstream(() => new Response("ok"));
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      expect(
-        (
-          await responses(server.port, {
-            headers: {
-              authorization: `Bearer ${WORKER_TOKEN}`,
-              "x-api-key": WORKER_TOKEN,
-            },
-          })
-        ).status,
-      ).toBe(401);
-      expect(
-        (
-          await fetch(
-            `http://127.0.0.1:${server.port}/provider/v1/responses?beta=true`,
-            {
-              method: "POST",
-              headers: { authorization: `Bearer ${WORKER_TOKEN}` },
-              body: "{}",
-            },
-          )
-        ).status,
-      ).toBe(404);
-      expect(
-        (
-          await fetch(`http://127.0.0.1:${server.port}/provider/v1/responses`, {
-            method: "GET",
-            headers: { authorization: `Bearer ${WORKER_TOKEN}` },
-          })
-        ).status,
-      ).toBe(404);
-      expect(auth.asked).toEqual([]);
-      expect(up.seen).toEqual([]);
-    });
-
-    test("the authorizer's refusal for another kind of session passes through, and nothing is forwarded", async () => {
-      const up = upstream(() => new Response("ok"));
-      const auth = authorizer(
-        () =>
-          new Response("not served", {
-            status: 403,
-          }),
-      );
-      const server = proxy(auth.url, up.port);
-      expect((await responses(server.port)).status).toBe(403);
-      expect(up.seen).toEqual([]);
-    });
-
-    test("a spent budget is named in the Responses error shape", async () => {
-      const up = upstream(() => new Response("ok"));
-      const server = proxy(
-        authorizer(() =>
-          Response.json(
-            { code: "BUDGET_EXCEEDED", message: "limit reached" },
-            { status: 403 },
-          ),
-        ).url,
-        up.port,
-      );
-      const refused = await responses(server.port);
-      expect(refused.status).toBe(403);
-      expect(await refused.json()).toEqual({
-        error: {
-          type: "permission_error",
-          code: "BUDGET_EXCEEDED",
-          message:
-            "BUDGET_EXCEEDED: a cost or token limit, or a cost that cannot be counted, refused the call",
-        },
-      });
-      expect(up.seen).toEqual([]);
-    });
 
     test("waits for the exchange ledger to open the call before calling the upstream, under the id its report carries", async () => {
-      const up = upstream(() =>
-        Response.json({
-          id: "resp_1",
-          model: "gpt-5.5",
-          usage: { input_tokens: 10, output_tokens: 2 },
-        }),
-      );
+      const up = upstream(() => answered());
       // Answered slowly: a proxy that did not wait would have gone upstream.
       let seenAtOpen = -1;
-      const auth = authorizer(bearerKey(up), undefined, async () => {
+      const auth = authorizer(provider(up), undefined, async () => {
         await Bun.sleep(200);
         seenAtOpen = up.seen.length;
         return Response.json({ state: "open" }, { status: 201 });
       });
       const server = proxy(auth.url, up.port);
-      const body = '{"model":"gpt-5.5","stream":false}';
-      expect((await responses(server.port, { body })).status).toBe(200);
+      const body = '{"model":"claude-sonnet-4-5","max_tokens":64}';
+      expect((await messages(server.port, { body })).status).toBe(200);
       expect(seenAtOpen).toBe(0);
       expect(up.seen).toHaveLength(1);
       await until(() => auth.reported.length === 1);
@@ -2097,9 +1741,9 @@ describe("startCredentialProxy", () => {
           session_id: "sess-1",
           attempt_id: "att-1",
           reserve: expect.objectContaining({
-            model: "gpt-5.5",
+            model: "claude-sonnet-4-5",
             input_tokens: body.length,
-            output_tokens: 32_768,
+            output_tokens: 64,
             estimated: true,
           }),
         },
@@ -2119,12 +1763,12 @@ describe("startCredentialProxy", () => {
         () => Response.json({ code: "FORBIDDEN" }, { status: 403 }),
         () => new Response("not json"),
       ]) {
-        const up = upstream(() => Response.json({ id: "resp_1" }));
-        const auth = authorizer(bearerKey(up), undefined, ledgerAnswer);
+        const up = upstream(() => answered());
+        const auth = authorizer(provider(up), undefined, ledgerAnswer);
         const server = proxy(auth.url, up.port);
-        const answered = await responses(server.port);
-        expect(answered.status).toBe(503);
-        await answered.body?.cancel();
+        const response = await messages(server.port);
+        expect(response.status).toBe(503);
+        await response.body?.cancel();
         // The API may have opened it and lost only its answer.
         await until(() => auth.ledgered.length === 2);
         const [open, release] = auth.ledgered;
@@ -2135,21 +1779,21 @@ describe("startCredentialProxy", () => {
       }
     }, 20_000);
 
-    test("a call the ledger refuses for its session's budget is answered in the Responses error shape, never sent nor released", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
-      const auth = authorizer(bearerKey(up), undefined, () =>
+    test("a call the ledger refuses for its session's budget is answered in the Messages error shape, never sent nor released", async () => {
+      const up = upstream(() => answered());
+      const auth = authorizer(provider(up), undefined, () =>
         Response.json(
           { code: "BUDGET_EXCEEDED", message: "limit reached" },
           { status: 403 },
         ),
       );
       const server = proxy(auth.url, up.port);
-      const refused = await responses(server.port);
+      const refused = await messages(server.port);
       expect(refused.status).toBe(403);
       expect(await refused.json()).toEqual({
+        type: "error",
         error: {
           type: "permission_error",
-          code: "BUDGET_EXCEEDED",
           message:
             "BUDGET_EXCEEDED: a cost or token limit, or a cost that cannot be counted, refused the call",
         },
@@ -2160,9 +1804,9 @@ describe("startCredentialProxy", () => {
     });
 
     test("a call that ends while its open waits is released, never sent", async () => {
-      const up = upstream(() => Response.json({ id: "resp_1" }));
+      const up = upstream(() => answered());
       const auth = authorizer(
-        bearerKey(up),
+        provider(up),
         undefined,
         () => new Promise<Response>(() => {}),
       );
@@ -2170,7 +1814,7 @@ describe("startCredentialProxy", () => {
       const server = proxy(auth.url, up.port, {
         exchangeDeadline: () => cut.signal,
       });
-      const answering = responses(server.port);
+      const answering = messages(server.port);
       await until(() => auth.ledgered.length === 1);
       cut.abort(new Error("exchange deadline"));
       await (await answering).body?.cancel();
@@ -2186,21 +1830,12 @@ describe("startCredentialProxy", () => {
         [500, ["open", "release"]],
         [200, ["open"]],
       ] as const) {
-        const up = upstream(() =>
-          Response.json(
-            {
-              id: "resp_1",
-              model: "gpt-5.5",
-              usage: { input_tokens: 1, output_tokens: 1 },
-            },
-            { status },
-          ),
-        );
-        const auth = authorizer(bearerKey(up));
+        const up = upstream(() => answered(status));
+        const auth = authorizer(provider(up));
         const server = proxy(auth.url, up.port);
-        const answered = await responses(server.port);
-        expect(answered.status).toBe(status);
-        await answered.text();
+        const response = await messages(server.port);
+        expect(response.status).toBe(status);
+        await response.text();
         await until(() => auth.ledgered.length === ops.length);
         await Bun.sleep(100);
         expect({ status, ops: auth.ledgered.map((one) => one.op) }).toEqual({
@@ -2218,17 +1853,15 @@ describe("startCredentialProxy", () => {
       });
       const closedPort = closed.port ?? 0;
       closed.stop(true);
-      const tls = upstream(() => Response.json({ id: "resp_1" }), certificate);
+      const tls = upstream(() => answered(), certificate);
       for (const [url, port] of [
         [`http://upstream.test:${closedPort}`, closedPort],
         // No upstreamCa: its certificate is from no trusted root.
         [`https://upstream.test:${tls.port}`, tls.port],
       ] as const) {
-        const auth = authorizer(
-          granting(url, [["authorization", `Bearer ${OPENAI_KEY}`]]),
-        );
+        const auth = authorizer(granting(url, [["x-api-key", PROVIDER_KEY]]));
         const server = proxy(auth.url, port);
-        expect((await responses(server.port)).status).toBe(502);
+        expect((await messages(server.port)).status).toBe(502);
         await until(() => auth.ledgered.length === 2);
         expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "release"]);
       }
@@ -2237,12 +1870,12 @@ describe("startCredentialProxy", () => {
 
     test("a call cut once its request reached the upstream keeps its reservation", async () => {
       const up = upstream(() => new Promise<Response>(() => {}));
-      const auth = authorizer(bearerKey(up));
+      const auth = authorizer(provider(up));
       const cut = new AbortController();
       const server = proxy(auth.url, up.port, {
         exchangeDeadline: () => cut.signal,
       });
-      const answering = responses(server.port);
+      const answering = messages(server.port);
       await until(() => up.seen.length === 1);
       cut.abort(new Error("exchange deadline"));
       await (await answering).body?.cancel();
@@ -2256,11 +1889,13 @@ describe("startCredentialProxy", () => {
           new Response(
             new ReadableStream({
               async start(controller) {
-                controller.enqueue(new TextEncoder().encode('{"id":"resp_1",'));
+                controller.enqueue(
+                  new TextEncoder().encode('{"type":"message",'),
+                );
                 await Bun.sleep(250);
                 controller.enqueue(
                   new TextEncoder().encode(
-                    '"model":"gpt-5.5","usage":{"input_tokens":1,"output_tokens":1}}',
+                    '"model":"claude-sonnet-4-5","usage":{"input_tokens":1,"output_tokens":1}}',
                   ),
                 );
                 controller.close();
@@ -2269,9 +1904,9 @@ describe("startCredentialProxy", () => {
             { headers: { "content-type": "application/json" } },
           ),
       );
-      const auth = authorizer(bearerKey(up));
+      const auth = authorizer(provider(up));
       const server = proxy(auth.url, up.port, { regrantIntervalMs: 20 });
-      await (await responses(server.port)).text();
+      await (await messages(server.port)).text();
       await until(() => auth.reported.length === 1);
       const [open, ...rest] = auth.ledgered;
       expect(open?.op).toBe("open");
@@ -2285,104 +1920,6 @@ describe("startCredentialProxy", () => {
       await Bun.sleep(150);
       expect(auth.ledgered).toHaveLength(after);
     }, 20_000);
-
-    test("meters a JSON answer, cached input split out, under the grant's ids", async () => {
-      const up = upstream(() =>
-        Response.json({
-          id: "resp_1",
-          model: "gpt-5.5-2026-04-23",
-          usage: {
-            input_tokens: 1000,
-            output_tokens: 80,
-            input_tokens_details: { cached_tokens: 600 },
-          },
-        }),
-      );
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      await (await responses(server.port)).json();
-      await until(() => auth.reported.length === 1);
-      expect(auth.reported[0]).toMatchObject({
-        session_id: "sess-1",
-        attempt_id: "att-1",
-        usage: {
-          model: "gpt-5.5-2026-04-23",
-          input_tokens: 400,
-          output_tokens: 80,
-          cache_read_input_tokens: 600,
-          estimated: false,
-        },
-      });
-    });
-
-    test("meters a streamed answer from response.completed, and marks a cut stream estimated", async () => {
-      const full = upstream(
-        () =>
-          new Response(
-            sseBody([
-              { type: "response.created", response: { model: "gpt-5.5" } },
-              { type: "response.output_text.delta", delta: "hello" },
-              {
-                type: "response.completed",
-                response: {
-                  model: "gpt-5.5",
-                  usage: { input_tokens: 70, output_tokens: 9 },
-                },
-              },
-            ]),
-            { headers: { "content-type": "text/event-stream" } },
-          ),
-      );
-      const fullAuth = authorizer(bearerKey(full));
-      await (await responses(proxy(fullAuth.url, full.port).port)).text();
-      await until(() => fullAuth.reported.length === 1);
-      expect(fullAuth.reported[0]?.usage).toMatchObject({
-        model: "gpt-5.5",
-        input_tokens: 70,
-        output_tokens: 9,
-        estimated: false,
-      });
-
-      const cut = upstream(
-        () =>
-          new Response(
-            sseBody([
-              { type: "response.created", response: { model: "gpt-5.5" } },
-              { type: "response.output_text.delta", delta: "x".repeat(200) },
-            ]),
-            { headers: { "content-type": "text/event-stream" } },
-          ),
-      );
-      const cutAuth = authorizer(bearerKey(cut));
-      await (await responses(proxy(cutAuth.url, cut.port).port)).text();
-      await until(() => cutAuth.reported.length === 1);
-      // The request set no output cap, so the cut is charged the allowance
-      // rather than the 200 characters it delivered.
-      expect(cutAuth.reported[0]?.usage).toMatchObject({
-        output_tokens: 32_768,
-        estimated: true,
-      });
-    });
-
-    test("a call made with the engine's token by a tool is metered like the engine's own", async () => {
-      // The route cannot tell who holds the token: every answer is read, so a
-      // tool calling /v1/responses directly spends the session's budget too.
-      const up = upstream(() =>
-        Response.json({
-          model: "gpt-5.5",
-          usage: { input_tokens: 5, output_tokens: 6 },
-        }),
-      );
-      const auth = authorizer(bearerKey(up));
-      const server = proxy(auth.url, up.port);
-      for (let call = 0; call < 2; call++) {
-        await (await responses(server.port)).json();
-      }
-      await until(() => auth.reported.length === 2);
-      expect(
-        new Set(auth.reported.map((report) => report.exchange_id)).size,
-      ).toBe(2);
-    });
   });
 
   describe("usage metering", () => {
@@ -2427,6 +1964,45 @@ describe("startCredentialProxy", () => {
           cache_creation_1h_input_tokens: 2,
           cache_read_input_tokens: 4,
         },
+      });
+    });
+
+    test("a LiteLLM GPT Messages call goes to the upstream's Messages path and is metered from the answer, its tier and searches too", async () => {
+      const up = upstream(() =>
+        Response.json({
+          type: "message",
+          model: "gpt-5.5-2026-04-23",
+          service_tier: "priority",
+          output: [
+            { type: "web_search_call", status: "completed" },
+            { type: "web_search_call", status: "failed" },
+          ],
+          usage: {
+            input_tokens: 1_000,
+            output_tokens: 200,
+            cache_read_input_tokens: 50,
+          },
+        }),
+      );
+      const auth = authorizer(provider(up));
+      const server = proxy(auth.url, up.port);
+      const response = await messages(server.port, {
+        body: '{"model":"gpt-5.5","max_tokens":64}',
+      });
+      expect(response.status).toBe(200);
+      await response.json();
+      await until(() => auth.reported.length === 1);
+      expect(up.seen.map((seen) => new URL(seen.url).pathname)).toEqual([
+        "/v1/messages",
+      ]);
+      expect(auth.reported[0]?.usage).toMatchObject({
+        model: "gpt-5.5-2026-04-23",
+        input_tokens: 1_000,
+        output_tokens: 200,
+        cache_read_input_tokens: 50,
+        speed: "fast",
+        web_search_requests: 1,
+        estimated: false,
       });
     });
 
@@ -4733,6 +4309,35 @@ describe("startCredentialProxy", () => {
       expect(auth.reported[0]?.usage).toMatchObject({
         model: "gpt-6-luna",
         input_tokens: 598,
+        estimated: false,
+      });
+    });
+
+    test("a judgment answer's tier and searches are metered as on every JSON path", async () => {
+      const up = upstream(() =>
+        Response.json({
+          model: "gpt-6-luna",
+          service_tier: "priority",
+          output: [
+            { type: "web_search_call", status: "completed" },
+            { type: "web_search_call", status: "failed" },
+          ],
+          usage: { input_tokens: 598 },
+        }),
+      );
+      const auth = authorizer(() =>
+        judgmentGrant(`http://upstream.test:${up.port}`),
+      );
+      const server = proxy(auth.url, up.port);
+      const response = await decide(server.port, JUDGMENT_TOKEN);
+      expect(response.status).toBe(200);
+      await response.json();
+      await until(() => auth.reported.length === 1);
+      expect(auth.reported[0]?.usage).toMatchObject({
+        model: "gpt-6-luna",
+        input_tokens: 598,
+        speed: "fast",
+        web_search_requests: 1,
         estimated: false,
       });
     });

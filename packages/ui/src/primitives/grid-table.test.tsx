@@ -168,7 +168,7 @@ describe("GridTable", () => {
         <GridTableRow>
           <GridTableCell>werft-agent</GridTableCell>
           <GridTableCell hideNarrow={true} cardLabel="엔진">
-            Codex
+            Claude
           </GridTableCell>
           <GridTableCell cardLabel="실행 중">2</GridTableCell>
         </GridTableRow>

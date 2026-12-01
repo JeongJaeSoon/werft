@@ -139,7 +139,7 @@ jobs:
         run: bash .github/scripts/test-ops-bundle-plan.sh >>"$GITHUB_OUTPUT"
 
   # The WERFT_VERSION the publish jobs build every image as, read once per run:
-  # each of their eight legs reading it alone could split one image's two
+  # each of their six legs reading it alone could split one image's two
   # arches when a lookup fails in one (image-index.sh then refuses the pair).
   # A main run reads the release it makes as release-detect does
   # (release-auto.sh image-version), so the digest a release promotes says its
@@ -185,10 +185,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # worker-codex is apps/worker built with WORKER_RUNTIME=codex_app_server:
-        # one worker image holds one engine, so each engine is its own image
-        # (werft-worker-codex) with its own tag, cache scope and artifacts.
-        app: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["control-host","worker","worker-codex","egress-proxy"]') }}
+        app: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["control-host","worker","egress-proxy"]') }}
         arch: ${{ fromJSON(github.event_name == 'pull_request' && '["amd64"]' || github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["amd64","arm64"]') }}
     steps:
       - if: matrix.app != 'none'
@@ -233,7 +230,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: apps/${{ matrix.app == 'worker-codex' && 'worker' || matrix.app }}/Dockerfile
+          file: apps/${{ matrix.app }}/Dockerfile
           target: release
           platforms: linux/${{ matrix.arch }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -253,7 +250,6 @@ jobs:
             BUILDKIT_SYNTAX=${{ env.DOCKERFILE_FRONTEND_IMAGE }}
             APT_UPGRADE_KEY=${{ steps.meta.outputs.apt-upgrade-key }}
             WERFT_VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
-            ${{ matrix.app == 'worker-codex' && 'WORKER_RUNTIME=codex_app_server' || '' }}
 
       - name: Smoke
         if: matrix.app != 'none'
@@ -304,9 +300,9 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
           IMAGE_ID: ${{ steps.build.outputs.imageid }}
         run: |
-          base="$(sed -n 's/^ARG BUN_IMAGE=//p' "apps/${APP%-codex}/Dockerfile")"
+          base="$(sed -n 's/^ARG BUN_IMAGE=//p' "apps/${APP}/Dockerfile")"
           runtime=null
-          if [ "$APP" = worker ] || [ "$APP" = worker-codex ]; then
+          if [ "$APP" = worker ]; then
             runtime="$(docker run --rm -i --network none --entrypoint bun \
               "${NAME}:sha-${GITHUB_SHA::12}" run apps/worker/src/image-runtime.ts \
               <<<'{}' | jq -c 'del(.profiles)')"
@@ -409,9 +405,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: &publish-matrix
-        # The same four images `build` makes; worker-codex is apps/worker built
-        # with WORKER_RUNTIME=codex_app_server and ships as its own image.
-        app: [control-host, worker, worker-codex, egress-proxy]
+        # The same three images `build` makes.
+        app: [control-host, worker, egress-proxy]
         arch: [amd64, arm64]
     steps: &publish-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -476,7 +471,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: apps/${{ matrix.app == 'worker-codex' && 'worker' || matrix.app }}/Dockerfile
+          file: apps/${{ matrix.app }}/Dockerfile
           target: release
           platforms: linux/${{ matrix.arch }}
           tags: ${{ steps.meta.outputs.staging }}
@@ -492,7 +487,6 @@ jobs:
             BUILDKIT_SYNTAX=${{ env.DOCKERFILE_FRONTEND_IMAGE }}
             APT_UPGRADE_KEY=${{ steps.meta.outputs.apt-upgrade-key }}
             WERFT_VERSION=${{ steps.meta.outputs.version }}
-            ${{ matrix.app == 'worker-codex' && 'WORKER_RUNTIME=codex_app_server' || '' }}
       - name: Smoke the pushed digest
         env:
           APP: ${{ matrix.app }}
@@ -543,9 +537,9 @@ jobs:
             echo "::error::control-host@${DIGEST} does not run as WERFT_VERSION=${VERSION}"
             exit 1
           fi
-          base="$(sed -n 's/^ARG BUN_IMAGE=//p' "apps/${APP%-codex}/Dockerfile")"
+          base="$(sed -n 's/^ARG BUN_IMAGE=//p' "apps/${APP}/Dockerfile")"
           runtime=null
-          if [ "$APP" = worker ] || [ "$APP" = worker-codex ]; then
+          if [ "$APP" = worker ]; then
             runtime="$(docker run --rm -i --network none --entrypoint bun \
               "${NAME}@${DIGEST}" run apps/worker/src/image-runtime.ts \
               <<<'{}' | jq -c 'del(.profiles)')"
@@ -924,8 +918,8 @@ jobs:
           bash scripts/test-ops.sh manifest release-manifest.json infra/test-ops.env.example | jq -e '.images.control_host'
           if bash scripts/test-ops.sh upgrade release-manifest.json; then echo "upgrade must be refused in a bundle" >&2; exit 1; fi
 
-  # The GitHub Release of a tag, with one manifest file: the four image
-  # digests, both worker runtimes and the chart version. It comes last because
+  # The GitHub Release of a tag, with one manifest file: the three image
+  # digests, the worker runtime and the chart version. It comes last because
   # the chart is final only once chart-publish has read it back. The release
   # is a draft until the manifest is read back; a rerun of the same tag passes
   # on the same content and fails on other content
@@ -1331,7 +1325,7 @@ jobs:
             echo
             echo "| scan | result |"
             echo "| --- | --- |"
-            for scan in {control-host,worker,worker-codex,egress-proxy}-{amd64,arm64} npm; do
+            for scan in {control-host,worker,egress-proxy}-{amd64,arm64} npm; do
               echo "| ${scan} | $(cat "vulnerabilities/${scan}.txt" 2>/dev/null || echo "no result") |"
             done
             echo

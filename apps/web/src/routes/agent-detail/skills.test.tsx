@@ -217,7 +217,7 @@ describe("에이전트의 스킬", () => {
 
   test("스킬을 받지 않는 엔진의 에이전트는 지원 안 됨으로 보이고 스킬을 지정할 수 없다", async () => {
     renderAt(ACCESS, {
-      ...(await releasedOn("codex_app_server")),
+      ...(await releasedOn("pi_coding_agent")),
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${PATH}/skills`]: () =>
         json(200, {

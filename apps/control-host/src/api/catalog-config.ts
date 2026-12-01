@@ -29,6 +29,10 @@ export const SECRET_KEY_FILE_SETTING = "PLATFORM_SECRET_KEY_FILE";
 /** The runtimes the worker image ships, as the control plane sees them. */
 export const installedRuntimes = new RuntimeFeatureGate(installedDescriptors);
 
+/** The runtime kinds the worker image ships. */
+export const installedRuntimeKinds: readonly string[] =
+  installedDescriptors.map(({ kind }) => kind);
+
 /** The version a new release of each installed runtime runs. */
 export const installedRuntimeVersions: InstalledRuntimes = Object.fromEntries(
   installedDescriptors.map((descriptor) => [
