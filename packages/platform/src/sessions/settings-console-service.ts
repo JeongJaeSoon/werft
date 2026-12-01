@@ -10,6 +10,7 @@ import type {
   SettingsEntryOrigin,
   SettingsEntryState,
 } from "@werft-ai/contracts";
+import { connectionKindSchema } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -432,6 +433,11 @@ export function createSettingsConsoleService(deps: {
         "connection",
         (id, entry, meta) => {
           const provider = entry as Provider;
+          // A kind this build no longer runs, as an older replica may still
+          // write: the catalog reads it as invalid, and the list leaves it out.
+          if (!connectionKindSchema.safeParse(provider.kind).success) {
+            return null;
+          }
           return {
             id,
             origin: meta.origin,

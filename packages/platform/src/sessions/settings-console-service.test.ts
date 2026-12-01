@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { type Principal, scopesForRole } from "@werft-ai/contracts";
+import {
+  listSettingsConnectionsResponseSchema,
+  type Principal,
+  scopesForRole,
+} from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -438,6 +442,35 @@ describe("settings console service", () => {
     expect(writes).toEqual([
       ["setValue", { kind: "connection", id: "main" }, "12345678"],
     ]);
+  });
+
+  test("a stored connection of a kind this build no longer runs is left out of the list", async () => {
+    const stored = (id: string, kind: string, endpoint: string) => ({
+      id,
+      entry: {
+        kind,
+        endpoint,
+        billing: "per_token",
+        auth: { kind: "api_key", stored: true },
+      },
+      origin: "console" as const,
+      last4: "abcd",
+      createdAt: new Date("2026-10-01T00:00:00.000Z"),
+      disabledAt: null,
+    });
+    const { settings } = service({
+      rows: {
+        connection: [
+          stored("a", "anthropic", "https://api.anthropic.com"),
+          stored("legacy", "openai_responses", "https://api.openai.com/v1"),
+        ],
+      },
+    });
+    const listed = await settings.listConnections(caller("owner"));
+    expect(listed.items.map((item) => item.id)).toEqual(["a"]);
+    expect(
+      listSettingsConnectionsResponseSchema.safeParse(listed).success,
+    ).toBe(true);
   });
 
   test("a listed connection carries no auto mode judgement", async () => {
