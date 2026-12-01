@@ -318,6 +318,8 @@ export interface ExtensionBundleStore {
     workspaceId: string;
     bundleId: string;
     review: "approved" | "rejected";
+    /** When the check the approver saw ran: a later one refuses the approval. */
+    checkedAt?: string;
     principal: Principal;
     managerRoles: readonly WorkspaceRole[];
   }): Promise<ReviewExtensionBundleResult>;

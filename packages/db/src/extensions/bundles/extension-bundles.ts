@@ -718,7 +718,12 @@ async function registerRepositoryVersion(
  */
 async function approveRepositoryVersion(
   tx: Database,
-  input: { receiptId: string; workspaceId: string; principal: Principal },
+  input: {
+    receiptId: string;
+    workspaceId: string;
+    principal: Principal;
+    checkedAt?: string;
+  },
   locked: {
     actor: { userId: string };
     row: Row;
@@ -744,6 +749,7 @@ async function approveRepositoryVersion(
     version: { id: row.id, digest: row.digest, review: row.review, gate },
     highestWaitingId: highest?.id ?? null,
     baselineId: await baselineOf(tx, input.workspaceId, row.name, row.id),
+    ...(input.checkedAt === undefined ? {} : { checkedAt: input.checkedAt }),
     repository,
     directory,
   });

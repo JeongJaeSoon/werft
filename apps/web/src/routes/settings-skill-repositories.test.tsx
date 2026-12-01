@@ -3449,7 +3449,11 @@ describe("승인 대기", () => {
     await user.click(within(dialog).getByRole("button", { name: "승인" }));
     expect(await screen.findByText("pdf v4을(를) 승인했습니다.")).toBeDefined();
     expect(writes(api.calls)).toEqual([
-      ["POST", REVIEW(NEXT_VERSION_ID), { decision: "approved" }],
+      [
+        "POST",
+        REVIEW(NEXT_VERSION_ID),
+        { decision: "approved", checked_at: AT },
+      ],
     ]);
     await waitFor(() =>
       expect(screen.queryByRole("list", { name: "승인 대기" }) === null).toBe(

@@ -771,7 +771,7 @@ integration("extension bundles on PostgreSQL", () => {
     );
   });
 
-  test("a GitHub version approved with no one behind it is refused, as an earlier host writes one", async () => {
+  test("a GitHub version made current with no one behind it is refused, as an earlier host writes one", async () => {
     const workspaceId = await workspace();
     const hex = () => randomUUID().replaceAll("-", "").repeat(2);
     const base = {
@@ -805,26 +805,36 @@ integration("extension bundles on PostgreSQL", () => {
         .set({ review: "approved", reviewedAt: new Date(), ...over })
         .where(eq(extensionBundles.id, id));
     expect(
-      await refusal(insert({ review: "approved", reviewedAt: new Date() })),
+      await refusal(
+        insert({ review: "approved", reviewedAt: new Date(), current: true }),
+      ),
     ).toBe("extension_bundles_git_approval_check");
+    // Not current, it is kept: it is never handed out.
+    expect(
+      await refusal(insert({ review: "approved", reviewedAt: new Date() })),
+    ).toBe("accepted");
     const waiting = randomUUID();
     expect(await refusal(insert({ id: waiting }))).toBe("accepted");
-    expect(await refusal(approveRow(waiting))).toBe(
+    expect(await refusal(approveRow(waiting, { current: true }))).toBe(
       "extension_bundles_git_approval_check",
     );
     // What the release's migration marked, and what a manager approves, pass.
     expect(
       await refusal(
         insert({
+          name: "marked",
           review: "approved",
           reviewedAt: new Date(),
+          current: true,
           gateAutoApproved: true,
         }),
       ),
     ).toBe("accepted");
     const owner = await person(workspaceId, "owner");
     expect(
-      await refusal(approveRow(waiting, { reviewedBy: owner.actor?.userId })),
+      await refusal(
+        approveRow(waiting, { reviewedBy: owner.actor?.userId, current: true }),
+      ),
     ).toBe("accepted");
   });
 

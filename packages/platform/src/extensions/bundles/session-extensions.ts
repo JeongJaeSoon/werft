@@ -60,12 +60,12 @@ async function scopesOf(
     // hands it out; a pin made before managers approved keeps its version.
     if (
       attachment.mode !== "forbidden" &&
-      (attachment.bundle.review !== "approved" ||
-        (attachment.ofRepository &&
-          !repositoryVersionUsable(attachment.bundle, {
+      (attachment.ofRepository
+        ? !repositoryVersionUsable(attachment.bundle, {
             pinnedBeforeApproval:
               !attachment.follows && attachment.pinnedBeforeApproval,
-          })))
+          })
+        : attachment.bundle.review !== "approved")
     ) {
       if (attachment.mode === "required") {
         return {

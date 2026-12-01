@@ -11,6 +11,7 @@ import {
   gateSkillVersion,
   plainTextHostExtractor,
   type RepositorySkillGate,
+  repositoryVersionUsable,
   type SecretFinding,
   type SkillListingEntry,
   type SkillRepositorySkillCheck,
@@ -318,12 +319,14 @@ const decide = (
   ws: Checked,
   bundleId: string,
   review: "approved" | "rejected",
+  checkedAt?: string,
 ) =>
   ws.store.review({
     receiptId: randomUUID(),
     workspaceId: ws.workspaceId,
     bundleId,
     review,
+    ...(checkedAt === undefined ? {} : { checkedAt }),
     principal: ws.owner.caller,
     managerRoles: EXTENSION_MANAGER_ROLES,
   });
@@ -806,6 +809,66 @@ describe("an approval that no longer holds", () => {
     });
     expect((await decide(ws, one.id, "rejected")).outcome).toBe("reviewed");
   });
+
+  test("a later check of the same tree blocked it: repository_changed, until a check passes it again", async () => {
+    const ws = await switchedOn();
+    const one = await written(ws, "First.");
+    expect(
+      await ws.repositories.recordSkillCheck({
+        workspaceId: ws.workspaceId,
+        id: ws.id,
+        skillId: ws.skillId,
+        token: ws.token,
+        generation: 1,
+        grantId: ws.grantId,
+        check: {
+          at: AT,
+          trigger: { kind: "daily", userId: null },
+          commit: COMMIT_A,
+          result: "blocked",
+          versionId: null,
+          issues: [],
+          blocks: [
+            {
+              rule: "secret",
+              paths: ["skills/pdf/SKILL.md"],
+              samples: ["aws"],
+            },
+          ],
+          warnings: [],
+          notices: [],
+        },
+        sourceCheck: null,
+      }),
+    ).toBe(true);
+    expect((await ws.skill()).pendingVersion?.refusal).toBe(
+      "repository_changed",
+    );
+    expect(await decide(ws, one.id, "approved")).toEqual({
+      outcome: "repository_changed",
+    });
+    expect(await ws.check("First.")).toMatchObject({
+      outcome: "already_registered",
+      bundle: { id: one.id, review: "pending" },
+    });
+    expect((await decide(ws, one.id, "approved")).outcome).toBe("reviewed");
+  });
+
+  test("a check run since the one the approver saw: repository_changed; approving the one shown goes through", async () => {
+    const ws = await switchedOn();
+    const one = await written(ws, "First.");
+    const later = new Date(AT.getTime() + 60_000);
+    expect(await ws.check("First.", { checkedAt: later })).toMatchObject({
+      outcome: "already_registered",
+      bundle: { id: one.id, review: "pending" },
+    });
+    expect(await decide(ws, one.id, "approved", AT.toISOString())).toEqual({
+      outcome: "repository_changed",
+    });
+    expect(
+      (await decide(ws, one.id, "approved", later.toISOString())).outcome,
+    ).toBe("reviewed");
+  });
 });
 
 describe("a version an earlier host left", () => {
@@ -861,16 +924,50 @@ describe("a version an earlier host left", () => {
     expect(ws.state.gateRuns).toBe(1);
     const agent = await agentOf(ws);
     expect(await agent.attach(one.id, "required")).toBe("recorded");
+    // As the release's migration marks it.
+    await client.query(
+      "UPDATE extension_attachments SET pinned_before_approval = true WHERE bundle_id = $1",
+      [one.id],
+    );
     const two = await written(ws, "Second.", { commit: COMMIT_B });
     await approve(ws, two.id);
     // No longer current, it is not given to a new attachment.
-    expect(await agent.attach(one.id, "optional")).toBe("not_approved");
+    const other = await agentOf(ws);
+    expect(await other.attach(one.id, "optional")).toBe("not_approved");
     expect(await ws.check("First.")).toMatchObject({
       outcome: "already_registered",
       bundle: { id: one.id, review: "pending", current: false },
     });
     expect(ws.state.gateRuns).toBe(3);
     expect((await ws.skill()).currentVersionId).toBe(two.id);
+    // The pin made before then keeps that content while it waits again.
+    const [pin] = await agent.listed();
+    expect(pin).toMatchObject({
+      pinnedBeforeApproval: true,
+      bundle: { id: one.id, review: "pending" },
+    });
+    if (pin?.bundle == null) throw new Error("no pinned version");
+    expect(
+      repositoryVersionUsable(pin.bundle, { pinnedBeforeApproval: true }),
+    ).toBe(true);
+  });
+
+  test("made current with a person but no gate's record, as an earlier host could: none is current, and the next check reads it again and puts it up for approval", async () => {
+    const ws = await switchedOn();
+    const one = await approve(ws, (await written(ws, "First.")).id);
+    await db
+      .update(extensionBundles)
+      .set({ gate: null })
+      .where(eq(extensionBundles.id, one.id));
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    const runs = ws.state.gateRuns;
+    expect(await ws.check("First.")).toMatchObject({
+      outcome: "already_registered",
+      bundle: { id: one.id, review: "pending", current: false },
+    });
+    expect(ws.state.gateRuns).toBe(runs + 1);
+    expect((await decide(ws, one.id, "approved")).outcome).toBe("reviewed");
+    expect((await ws.skill()).currentVersionId).toBe(one.id);
   });
 
   test("approved by a person with no gate's record is not what a rejection of the current version falls back to", async () => {

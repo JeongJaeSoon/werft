@@ -9497,7 +9497,7 @@
         },
         "extension_bundles_git_approval_check": {
           "name": "extension_bundles_git_approval_check",
-          "value": "\"extension_bundles\".\"review\" <> 'approved' OR \"extension_bundles\".\"git\" IS NULL OR \"extension_bundles\".\"reviewed_by\" IS NOT NULL OR \"extension_bundles\".\"gate_auto_approved\""
+          "value": "NOT \"extension_bundles\".\"current\" OR \"extension_bundles\".\"git\" IS NULL OR \"extension_bundles\".\"reviewed_by\" IS NOT NULL OR \"extension_bundles\".\"gate_auto_approved\""
         },
         "extension_bundles_version_check": {
           "name": "extension_bundles_version_check",

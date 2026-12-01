@@ -726,8 +726,27 @@ describe("a registered repository's version at a new session's start", () => {
       extensions: [{ bundleId: approved.id }],
     });
     const waiting = { ...bundle(7, "pdf", { review: "pending" }), gate };
-    const refused = await start(ofRepository(waiting, true));
+    const refused = await start(ofRepository(waiting));
     expect(refused.ok === false && refused.refusal.code).toBe(
+      "bundle_not_approved",
+    );
+  });
+
+  test("upstream going back to the pinned content puts it up for approval again; the pin made before managers approved keeps it until a manager rejects it", async () => {
+    const again = {
+      ...earlier,
+      review: "pending" as const,
+      gateAutoApproved: false,
+      gate,
+    };
+    expect(await start(ofRepository(again, true))).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: again.id }],
+    });
+    const rejected = await start(
+      ofRepository({ ...again, review: "rejected" }, true),
+    );
+    expect(rejected.ok === false && rejected.refusal.code).toBe(
       "bundle_not_approved",
     );
   });

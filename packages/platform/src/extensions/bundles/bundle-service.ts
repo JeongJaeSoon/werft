@@ -390,6 +390,8 @@ export function createExtensionBundleService(deps: {
       principal: Principal;
       bundleId: string;
       review: "approved" | "rejected";
+      /** The pending version's check the approver saw (`approvalRefusal`). */
+      checkedAt?: string;
     }): Promise<ReviewExtensionBundleResult> {
       const workspaceId = input.principal.ownerId;
       // A registered repository's version is approved only while GitHub still
@@ -410,6 +412,7 @@ export function createExtensionBundleService(deps: {
         workspaceId,
         bundleId: input.bundleId,
         review: input.review,
+        ...(input.checkedAt === undefined ? {} : { checkedAt: input.checkedAt }),
         principal: input.principal,
         managerRoles: EXTENSION_MANAGER_ROLES,
       });

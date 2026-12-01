@@ -7651,11 +7651,11 @@ export const extensionBundles = pgTable(
       "extension_bundles_current_check",
       sql`NOT ${table.current} OR (${table.review} = 'approved' AND ${table.archivedAt} IS NULL AND ${table.version} IS NOT NULL)`,
     ),
-    // A GitHub version is approved by a person; a host that approves one with
-    // no one behind it fails here instead.
+    // A GitHub version is current by a person's approval; a host that makes
+    // one current with no one behind it fails here instead.
     check(
       "extension_bundles_git_approval_check",
-      sql`${table.review} <> 'approved' OR ${table.git} IS NULL OR ${table.reviewedBy} IS NOT NULL OR ${table.gateAutoApproved}`,
+      sql`NOT ${table.current} OR ${table.git} IS NULL OR ${table.reviewedBy} IS NOT NULL OR ${table.gateAutoApproved}`,
     ),
     check(
       "extension_bundles_version_check",

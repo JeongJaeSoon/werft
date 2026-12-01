@@ -8,6 +8,7 @@ import {
   type SkillRepositoryTriggerKind,
 } from "@werft-ai/contracts";
 import type {
+  ExtensionBundleReview,
   RepositoryGateRecord,
   SkillGateFindingRecord,
   SkillListingEntry,
@@ -18,7 +19,7 @@ import type {
   SkillRepositorySync,
   SkillRepositoryTrigger,
 } from "@werft-ai/platform";
-import { checkBaseline } from "@werft-ai/platform";
+import { checkBaseline, repositoryVersionUsable } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -190,7 +191,9 @@ const UNREADABLE_SYNC: ReadonlySet<unknown> = new Set([
  * (`not_latest`), on a pass of the gate whose baseline is still the approved
  * version before it (`baseline_changed`), of a repository that is there,
  * still read and switched on (`repository_unreadable`), under the
- * generation, the grant and the tree the gate passed (`repository_changed`).
+ * generation, the grant and the tree the gate passed, which the directory's
+ * last check passed too, from the check the manager saw (`checkedAt`, when
+ * given) (`repository_changed`).
  */
 export function approvalRefusal(input: {
   version: {
@@ -202,6 +205,8 @@ export function approvalRefusal(input: {
   highestWaitingId: string | null;
   /** The baseline a gate measures the version from now (`checkBaseline`). */
   baselineId: string | null;
+  /** When the check the manager decided on ran, as the console showed it. */
+  checkedAt?: string;
   repository:
     | { removedAt: Date | null; generation: number; lastSync: unknown }
     | undefined;
@@ -211,6 +216,7 @@ export function approvalRefusal(input: {
         enabled: boolean;
         enableGrantId: string | null;
         treeSha: string;
+        lastGate: unknown;
       }
     | undefined;
 }):
@@ -237,10 +243,17 @@ export function approvalRefusal(input: {
   ) {
     return "repository_unreadable";
   }
+  // A later check of the same tree that blocked it, or one the manager did
+  // not see, leaves this pass behind.
+  const last = skillCheckOf(directory.lastGate);
   if (
     repository.generation !== gate.generation ||
     directory.enableGrantId !== gate.grantId ||
-    directory.treeSha !== gate.treeSha
+    directory.treeSha !== gate.treeSha ||
+    last?.result !== "passed" ||
+    last.versionId !== version.id ||
+    (input.checkedAt !== undefined &&
+      input.checkedAt !== gate.at.toISOString())
   ) {
     return "repository_changed";
   }
@@ -688,7 +701,17 @@ export function createPostgresSkillRepositoryStore(
                   ),
                 ),
               );
-      const current = versions.filter((row) => row.current);
+      // A current version no session may use (`repositoryVersionUsable`) is
+      // none: the next check reads its directory again and stages it.
+      const current = versions.filter(
+        (row) =>
+          row.current &&
+          repositoryVersionUsable({
+            ...row,
+            review: row.review as ExtensionBundleReview,
+            gate: gateRecordOf(row.gate),
+          }),
+      );
       const skillAt = new Map(own.map((row) => [row.path, row.name]));
       // A name whose directory is gone from the source goes to another
       // directory of this repository switched on under it (setSwitch), so

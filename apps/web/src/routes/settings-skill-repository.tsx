@@ -2118,7 +2118,14 @@ function RepositoryApprovals({
       unwrap(
         client.POST("/v1/workspace/skills/versions/{id}/review", {
           params: { path: { id: pending.version_id } },
-          body: { decision: "approved" },
+          // The check shown: one run since refuses, instead of approving
+          // what nobody saw.
+          body: {
+            decision: "approved",
+            ...(pending.checked_at === null
+              ? {}
+              : { checked_at: pending.checked_at }),
+          },
         }),
       ) as Promise<SkillVersionChangeResponse>,
     onMutate: () => setOutcome(null),

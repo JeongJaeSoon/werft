@@ -14373,6 +14373,11 @@ export interface components {
         ReviewSkillVersionRequest: {
             /** @enum {string} */
             decision: "approved" | "rejected";
+            /**
+             * Format: date-time
+             * @description For a registered repository's version: the pending version's checked_at the approver saw. The approval is refused with 409 repository_changed when a later check replaced it.
+             */
+            checked_at?: string;
         };
         SkillVersionChangeResponse: {
             version: {

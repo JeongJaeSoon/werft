@@ -549,6 +549,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         principal: caller,
         bundleId: id,
         review: request.decision,
+        ...(request.checked_at === undefined
+          ? {}
+          : { checkedAt: request.checked_at }),
       });
       switch (result.outcome) {
         case "reviewed":
