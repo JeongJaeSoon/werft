@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresContextFragmentSource } from "./context-fragments.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
@@ -150,7 +151,9 @@ describe("topic turn fragments", () => {
     }
     const team = await fixtureTeam(db, workspaceId);
     await client.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'agent', 'agent', 'active')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'agent', 'agent', 'active')",
+      ),
       [agentId, workspaceId, team],
     );
     conversationId = (await store().findOrCreateConversation(channelKey())).id;

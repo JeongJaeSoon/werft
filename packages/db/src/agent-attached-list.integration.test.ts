@@ -30,6 +30,7 @@ import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
 import * as schema from "./schema.ts";
 import { pushIntents, pushRequests, sessions } from "./schema.ts";
 import { createPostgresRepositoryAttachments } from "./sessions/repository-attachments.ts";
+import { withAdminTeam } from "./testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -124,7 +125,9 @@ integration("an agent session's own attached list on PostgreSQL", () => {
       [userId, `${userId}@example.invalid`],
     );
     await pool.query(
-      "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, github_enabled, managing_team_id) VALUES ($1, $2, $3, 'a', true, (SELECT id FROM t))",
+      withAdminTeam(
+        "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, github_enabled, managing_team_id) VALUES ($1, $2, $3, 'a', true, (SELECT id FROM t))",
+      ),
       [agentId, workspaceId, `a-${agentId.slice(0, 8)}`],
     );
     await pool.query(

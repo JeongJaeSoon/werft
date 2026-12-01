@@ -29,6 +29,7 @@ import {
   verifySlackInstallation,
 } from "../surface/slack-installations.ts";
 import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   createPostgresAgentIdentityStore,
@@ -102,18 +103,17 @@ integration("agent identities on PostgreSQL", () => {
 
   async function agent(workspaceId: string, admin?: Caller) {
     const id = randomUUID();
-    await db.insert(agents).values({
-      id,
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug: `a-${id.slice(0, 8)}`,
-      name: "bot",
-    });
-    if (admin?.actor?.userId) {
-      await db
-        .insert(agentAdmins)
-        .values({ workspaceId, agentId: id, userId: admin.actor.userId });
-    }
+    await fixtureAgent(
+      db,
+      {
+        id,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug: `a-${id.slice(0, 8)}`,
+        name: "bot",
+      },
+      admin?.actor?.userId ? { userId: admin.actor.userId } : undefined,
+    );
     return id;
   }
 

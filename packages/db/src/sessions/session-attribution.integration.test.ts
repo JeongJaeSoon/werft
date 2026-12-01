@@ -8,6 +8,7 @@ import {
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresSessionAttributionStore } from "./session-attribution.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -63,7 +64,9 @@ integration("session attribution on PostgreSQL", () => {
     if (kind === "agent") {
       agentId = randomUUID();
       await pool.query(
-        "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'a', (SELECT id FROM t))",
+        withAdminTeam(
+          "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, 'a', (SELECT id FROM t))",
+        ),
         [agentId, workspaceId, `a-${agentId.slice(0, 8)}`],
       );
     }

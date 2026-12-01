@@ -22,6 +22,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   releaseSpecColumns,
@@ -124,7 +125,7 @@ integration("slack-app create on PostgreSQL against a fake Slack", () => {
 
   async function agent(workspaceId: string, released = true) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
