@@ -128,7 +128,7 @@ describe("settings files", () => {
         ["Bash(cp *.key*)", "deny"], // 17
         ["Bash(rg *--hidden*)", "judged"], // 18
         ["Bash(pytest /*)", "judged"], // 19
-        ["Bash(bash -c *)", "deny"], // a wrapped shell
+        ["Bash(bash -*c *)", "deny"], // a wrapped shell
         ["Bash(sh)", "deny"], // a shell fed from a pipe
       ];
       for (const [rule, where] of representatives) {
