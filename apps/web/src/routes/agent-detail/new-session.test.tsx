@@ -284,7 +284,7 @@ describe("이 에이전트로 새 세션", () => {
           withRelease(server.detail(), {
             runtime_config_snapshot: {
               ...release.runtime_config_snapshot,
-              runtime: { kind: "codex_app_server", version: "0.167.0" },
+              runtime: { kind: "pi_coding_agent", version: "0.70.0" },
             },
           }),
         ),
@@ -345,7 +345,7 @@ describe("이 에이전트로 새 세션", () => {
     const server = await released();
     const release = server.detail().active_release;
     if (!release) throw new Error("no active release");
-    let engine = "codex_app_server";
+    let engine = "pi_coding_agent";
     const { services } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -355,7 +355,7 @@ describe("이 에이전트로 새 세션", () => {
           withRelease(server.detail(), {
             runtime_config_snapshot: {
               ...release.runtime_config_snapshot,
-              runtime: { kind: engine, version: "0.167.0" },
+              runtime: { kind: engine, version: "0.70.0" },
             },
           }),
         ),

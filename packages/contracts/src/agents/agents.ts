@@ -1452,8 +1452,7 @@ export const agentSummarySchema = z
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
     /**
-     * The runtime the active release runs (Claude or Codex), or null before
-     * any activation.
+     * The runtime the active release runs, or null before any activation.
      */
     engine: runtimeKindSchema.nullable(),
     /**

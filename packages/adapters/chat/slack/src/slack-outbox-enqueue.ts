@@ -528,11 +528,9 @@ export async function enqueueSlackTurnAnswers(deps: {
                 ? SLACK_NOTICE_MESSAGES[locale][
                     turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
                   ]
-                : turn.terminalReason === "codex_sandbox_not_installed"
-                  ? SLACK_NOTICE_MESSAGES[locale].codexSandboxNotInstalled
-                  : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
-                    ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
-                    : SLACK_NOTICE_MESSAGES[locale].failed;
+                : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
+                  ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
+                  : SLACK_NOTICE_MESSAGES[locale].failed;
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,

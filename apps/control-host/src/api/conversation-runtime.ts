@@ -210,11 +210,7 @@ export function createOperatorConversationTurns(deps: {
       if (release === null) return { outcome: "no_active_release" };
       const connection = connectionOf(deps.catalog, release.connection_id);
       const model = release.runtime_config_snapshot.model;
-      if (
-        connection === undefined ||
-        connection.provider.kind === "openai_responses" ||
-        typeof model !== "string"
-      ) {
+      if (connection === undefined || typeof model !== "string") {
         return { outcome: "connection_unavailable" };
       }
       const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
@@ -350,11 +346,7 @@ export function createMentionConversationTurns(deps: {
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
-    if (
-      connection === undefined ||
-      connection.provider.kind === "openai_responses" ||
-      typeof model !== "string"
-    ) {
+    if (connection === undefined || typeof model !== "string") {
       return { outcome: "connection_unavailable" };
     }
     const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
@@ -515,11 +507,7 @@ export function createUnsolicitedConversationTurns(deps: {
       if (release === null) return { outcome: "no_active_release" };
       const connection = connectionOf(deps.catalog, release.connection_id);
       const model = release.runtime_config_snapshot.model;
-      if (
-        connection === undefined ||
-        connection.provider.kind === "openai_responses" ||
-        typeof model !== "string"
-      ) {
+      if (connection === undefined || typeof model !== "string") {
         return { outcome: "connection_unavailable" };
       }
       const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());

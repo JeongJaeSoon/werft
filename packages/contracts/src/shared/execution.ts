@@ -47,8 +47,6 @@ export const ENV = {
   maxTurnToolCalls: "WORKER_MAX_TURN_TOOL_CALLS",
   providerMaxRetries: "WORKER_PROVIDER_MAX_RETRIES",
   logLevel: "LOG_LEVEL",
-  // Set only to `disabled`, where an operator turned Codex auto's sandbox off.
-  codexSandbox: "CODEX_SANDBOX",
 } as const;
 
 /**

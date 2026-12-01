@@ -47,8 +47,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noCapacity: "지금 자리가 없어 시작하지 못했어요. 잠시 뒤 다시 요청해 주세요",
   noCapacityPaused:
     "자리가 없어 다시 시작하지 못했어요. 세션은 일시 정지 상태로 두었으니 잠시 뒤 다시 시작해 주세요",
-  codexSandboxNotInstalled:
-    "이 에이전트의 실행 환경(Codex sandbox)이 이 설치에 없어요. 관리자에게 알려 주세요",
   // A turn its tool call limit ended; the session takes the next reply.
   toolCallLimit:
     "도구를 너무 많이 불러 이번 턴을 멈췄어요. 이어서 하려면 답글을 주세요",
@@ -228,8 +226,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "今は空きがなく開始できませんでした。しばらくしてからもう一度リクエストしてください",
     noCapacityPaused:
       "空きがなく再開できませんでした。セッションは一時停止のままにしてあるので、しばらくしてからもう一度再開してください",
-    codexSandboxNotInstalled:
-      "このエージェントの実行環境（Codex サンドボックス）がこの環境にありません。管理者に知らせてください",
     toolCallLimit:
       "ツールを呼び出しすぎたため、このターンを止めました。続けるには返信してください",
     ownershipLost:
@@ -364,8 +360,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "There was no room to start this right now. Please ask again in a little while",
     noCapacityPaused:
       "There was no room to resume this. The session stays paused; please resume it again in a little while",
-    codexSandboxNotInstalled:
-      "This agent's runtime (the Codex sandbox) is not installed here. Tell an administrator",
     toolCallLimit:
       "This turn called tools too many times, so it was stopped. Reply to continue",
     ownershipLost:

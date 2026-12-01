@@ -240,12 +240,6 @@ function operatorHarness(
             endpoint: "https://api.anthropic.com",
           },
         },
-        responses: {
-          provider: {
-            kind: "openai_responses",
-            endpoint: "https://api.openai.com",
-          },
-        },
       },
     } as never,
     now,
@@ -411,7 +405,6 @@ describe("an operator's conversation turn", () => {
     });
     for (const release of [
       { connection_id: "gone", runtime_config_snapshot: { model: "m" } },
-      { connection_id: "responses", runtime_config_snapshot: { model: "m" } },
       { connection_id: "anthropic", runtime_config_snapshot: {} },
     ]) {
       const h = await polled(operatorHarness({ release }));
