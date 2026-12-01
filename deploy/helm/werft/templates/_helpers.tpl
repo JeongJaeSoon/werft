@@ -32,7 +32,9 @@ kubernetes backend refuses a bare tag, and so does this chart for every image.
 Fails on codexSandbox values that still ask for the Codex seccomp profile: the
 chart installs it no more, and a silent render would drop the installer
 without a word. provider: disabled, the earlier default, and the rest of that
-block are taken, so values copied from an earlier chart still render.
+block are taken, so values copied from an earlier chart still render. The keys
+an earlier chart already refused are checked first: beside them only deleting
+the whole block helps, so each message's advice is enough on its own.
 */}}
 {{- define "ap.removedCodexSandboxValues" -}}
 {{- $sandbox := .Values.codexSandbox -}}
@@ -42,14 +44,14 @@ block are taken, so values copied from an earlier chart still render.
 {{- if not (kindIs "map" $sandbox) -}}
 {{- fail (printf "codexSandbox %s" $gone) -}}
 {{- end -}}
-{{- if and (hasKey $sandbox "provider") (ne (toString $sandbox.provider) "disabled") -}}
-{{- fail (printf "codexSandbox.provider %s %s" (toString $sandbox.provider) $fix) -}}
-{{- end -}}
 {{- if hasKey $sandbox "localhostProfile" -}}
 {{- fail (printf "codexSandbox.localhostProfile %s" $gone) -}}
 {{- end -}}
 {{- if and (kindIs "map" $sandbox.installer) (hasKey $sandbox.installer "enabled") -}}
 {{- fail (printf "codexSandbox.installer.enabled %s" $gone) -}}
+{{- end -}}
+{{- if and (hasKey $sandbox "provider") (ne (toString $sandbox.provider) "disabled") -}}
+{{- fail (printf "codexSandbox.provider %s %s" (toString $sandbox.provider) $fix) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -441,7 +443,13 @@ scheduler would refuse.
 {{- end -}}
 {{- end -}}
 {{- if eq (toString (index $runtime "engine")) "codex" -}}
-{{- fail (printf "%s.engine is codex, which no control host installs any more: delete that image from the values, or put the target release's Claude image in its place" $name) -}}
+{{- $fix := "delete that entry, retracted or not; a list left with no Claude image needs the target release's Claude image in its place" -}}
+{{- if eq $name "images.worker.runtime" -}}
+{{- $fix = "put the target release's Claude image in images.worker, its digest and the runtime images.yml recorded" -}}
+{{- else if eq $name "images.workerPrevious.runtime" -}}
+{{- $fix = "empty images.workerPrevious.digest and images.workerPrevious.runtime together, or put a Claude image there" -}}
+{{- end -}}
+{{- fail (printf "%s.engine is codex, which no control host installs any more: %s" $name $fix) -}}
 {{- end -}}
 {{- /* The engines with a checkpoint codec (the codecs package registers each). */ -}}
 {{- $engines := list "claude" -}}

@@ -1249,7 +1249,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set-json",
       'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
     ],
-    /images\.worker\.runtime\.engine is codex, which no control host installs any more/,
+    /images\.worker\.runtime\.engine is codex, which no control host installs any more: put the target release's Claude image in images\.worker, its digest and the runtime images\.yml recorded/,
   ],
   [
     "a Codex image as images.workerPrevious",
@@ -1263,7 +1263,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set",
       `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
     ],
-    /images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more/,
+    /images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: empty images\.workerPrevious\.digest and images\.workerPrevious\.runtime together, or put a Claude image there/,
   ],
   ...[false, true].map((retracted): [string, string[], RegExp] => [
     `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
@@ -1272,7 +1272,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       ciDigests,
       ...listInstead([listedWorker(), { ...CODEX_LISTED, retracted }]),
     ],
-    /images\.workers\[1\]\.runtime\.engine is codex, which no control host installs any more/,
+    /images\.workers\[1\]\.runtime\.engine is codex, which no control host installs any more: delete that entry, retracted or not; a list left with no Claude image needs the target release's Claude image in its place/,
   ]),
   [
     "the conversation runtime with no Claude image listed",
@@ -1287,13 +1287,50 @@ const MUST_FAIL: [string, string[], RegExp][] = [
   ],
   // codexSandbox went with the Codex engine: a value that still asks for its
   // profile is refused with the fix, not dropped without a word.
-  ...["installer", "external"].map((provider): [string, string[], RegExp] => [
-    `codexSandbox.provider=${provider}`,
-    ["-f", ciDigests, "--set", `codexSandbox.provider=${provider}`],
-    new RegExp(
-      `codexSandbox\\.provider ${provider} is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox\\.provider: disabled, then upgrade`,
-    ),
-  ]),
+  ...["installer", "external"].flatMap(
+    (provider): [string, string[], RegExp][] => [
+      [
+        `codexSandbox.provider=${provider}`,
+        ["-f", ciDigests, "--set", `codexSandbox.provider=${provider}`],
+        new RegExp(
+          `codexSandbox\\.provider ${provider} is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox\\.provider: disabled, then upgrade`,
+        ),
+      ],
+      // Off made no difference to a provider the chart no longer has.
+      [
+        `codexSandbox.enabled=false with provider ${provider}`,
+        [
+          "-f",
+          ciDigests,
+          "--set",
+          `codexSandbox.enabled=false,codexSandbox.provider=${provider}`,
+        ],
+        new RegExp(`codexSandbox\\.provider ${provider} is removed`),
+      ],
+      // Beside a key an earlier chart already refused, provider: disabled would
+      // not do: the message says to delete the block.
+      [
+        `codexSandbox.provider=${provider} with installer.enabled`,
+        [
+          "-f",
+          ciDigests,
+          "--set",
+          `codexSandbox.provider=${provider},codexSandbox.installer.enabled=true`,
+        ],
+        /codexSandbox\.installer\.enabled is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
+      ],
+      [
+        `codexSandbox.provider=${provider} with localhostProfile`,
+        [
+          "-f",
+          ciDigests,
+          "--set",
+          `codexSandbox.provider=${provider},codexSandbox.localhostProfile=werft/codex-sandbox.json`,
+        ],
+        /codexSandbox\.localhostProfile is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
+      ],
+    ],
+  ),
   ...["true", "false"].map((on): [string, string[], RegExp] => [
     `codexSandbox.installer.enabled=${on}`,
     [
@@ -3323,8 +3360,8 @@ for (const runtime of RUNTIME_EDGES) {
 }
 
 // What an earlier chart's default codexSandbox block leaves in an
-// installation's values (provider: disabled) still renders, and absent too,
-// with nothing of the Codex sandbox in them.
+// installation's values (provider: disabled, or off) still renders, and
+// absent too, with nothing of the Codex sandbox in them or in the NOTES.
 function checkCodexSandboxLeftovers(): string[] {
   const found: string[] = [];
   const earlierDefault = {
@@ -3344,6 +3381,7 @@ function checkCodexSandboxLeftovers(): string[] {
   for (const [label, args] of [
     ["absent", []],
     ["provider disabled", ["--set", "codexSandbox.provider=disabled"]],
+    ["enabled false", ["--set", "codexSandbox.enabled=false"]],
     [
       "the earlier default block",
       ["--set-json", `codexSandbox=${JSON.stringify(earlierDefault)}`],
@@ -3356,6 +3394,8 @@ function checkCodexSandboxLeftovers(): string[] {
       );
     } else if (/codex/i.test(out)) {
       found.push(`codexSandbox ${label}: the render mentions Codex`);
+    } else if (/codex/i.test(notesOf([...args]))) {
+      found.push(`codexSandbox ${label}: the NOTES mention Codex`);
     }
   }
   return found;
