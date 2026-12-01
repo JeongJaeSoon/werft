@@ -21,7 +21,7 @@ A request without the scope gets 403 `FORBIDDEN` before the body is read. Both p
 | Kind | Issued by | How it behaves |
 | --- | --- | --- |
 | Personal key (`personal`) | Any member, their own only | Acts as the person who created it. Its scopes are the intersection of the key's scopes and the scopes that person's current role allows. If that person is deactivated, 401 |
-| Agent key (`agent` + `agent_id`) | owner, admin, and that agent's administrator | Acts as the key itself, not as a person. Creates and sees only sessions created from that agent's release. It keeps working after the person who issued it leaves. With `sessions:approve` it approves requests and answers questions in that agent's sessions, except sessions it started itself |
+| Agent key (`agent` + `agent_id`) | owner, admin, and that agent's administrator | Acts as the key itself, not as a person. Creates and sees only sessions created from that agent's release. It keeps working after the person who issued it leaves. With `sessions:approve` it opens and comments on pull requests in that agent's sessions, except sessions it started itself. It cannot answer permission requests or questions |
 
 There is no key without an agent, that is, no key that reaches the whole workspace. Sending `kind: "agent"` without `agent_id` gets 400 `BAD_REQUEST`.
 
