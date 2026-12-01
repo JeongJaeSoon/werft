@@ -51,7 +51,7 @@ terminate が既に消えた execution で即完了する、または scheduler/
 
 worker も起動時に交差検査します。`WORKER_PROVIDER_MAX_RETRIES` がなければ起動しません。コード既定値のない設置上限で、scheduler が launch に固定された値を常に渡します。`WORKER_NEXT_INPUT_WAIT_SEC` が `WORKER_REQUEST_TIMEOUT_SEC` 以上でも起動しません。その設定ではすべての long poll が request timeout で切れるためです。scheduler と reconciler は空の `DATABASE_URL` を未設定と見なし、`QUEUE_DATABASE_URL` を使います。
 
-API と slack role は `WORKER_IMAGE_RUNTIME`・`WORKER_IMAGE_PREVIOUS_RUNTIME` から現在・直前の worker イメージの runtime の組み合わせを読みます。手入力せず、images.yml が出力した worker digest JSON の `runtime` をそのまま入れます（`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`）。`engine` は `claude` です。このビルドが入れていないエンジン（以前の `codex`）の runtime なら、scheduler と API は起動しません。自前イメージにはその JSON がないため、images.yml と同じコマンドでイメージから読みます。
+API と slack role は `WORKER_IMAGE_RUNTIME`・`WORKER_IMAGE_PREVIOUS_RUNTIME` から現在・直前の worker イメージの runtime の組み合わせを読みます。手入力せず、images.yml が出力した worker digest JSON の `runtime` をそのまま入れます（`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`）。`engine` は `claude` です。chart は他の名前を render 時に `images.worker.runtime.engine must be one of: claude` として拒否し、以前の `codex` はその設定ですることを添えて拒否します（`images.worker.runtime.engine is codex, which no control host installs any more: put the target release's Claude image in images.worker, its digest and the runtime images.yml recorded`）。`images.workerPrevious` と `images.workers` の項目も同じです。chart を使わず env で渡しても、このビルドが入れていないエンジンの runtime なら scheduler と API は起動しません。自前イメージにはその JSON がないため、images.yml と同じコマンドでイメージから読みます。
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \
