@@ -774,6 +774,53 @@ describe("an approval that no longer holds", () => {
     });
   });
 
+  test("its baseline rejected after every approved version before it was archived: a check judges it again from the archived one, and the warning stays", async () => {
+    const ws = await switchedOn();
+    const one = await approve(ws, (await written(ws, "First.")).id);
+    const two = await approve(
+      ws,
+      (await written(ws, "See https://evil.example/a.", { commit: COMMIT_B }))
+        .id,
+    );
+    const three = await written(ws, "See https://evil.example/a. Third.", {
+      commit: COMMIT_A,
+    });
+    expect((await ws.skill()).pendingVersion?.gate?.notices).toEqual([]);
+    expect(
+      (
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: one.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        })
+      ).outcome,
+    ).toBe("archived");
+    expect((await decide(ws, two.id, "rejected")).outcome).toBe("reviewed");
+    expect((await ws.skill()).pendingVersion?.refusal).toBe("baseline_changed");
+    // Archiving is storage cleanup: the archived version is still the one
+    // the next check measures from, so the host the rejected one brought is
+    // told again.
+    expect(
+      await ws.check("See https://evil.example/a. Third.", {
+        commit: COMMIT_A,
+      }),
+    ).toMatchObject({
+      outcome: "already_registered",
+      bundle: { id: three.id, review: "pending", gate: { baselineId: one.id } },
+    });
+    expect((await ws.skill()).pendingVersion).toMatchObject({
+      versionId: three.id,
+      baseline: { versionId: one.id, version: 1 },
+      gate: {
+        notices: [{ rule: "new_url", samples: ["evil.example"] }],
+      },
+      refusal: null,
+    });
+    expect((await decide(ws, three.id, "approved")).outcome).toBe("reviewed");
+  });
+
   test("the directory's tree or grant moved since the check: repository_changed", async () => {
     const ws = await switchedOn();
     const one = await written(ws, "First.");
