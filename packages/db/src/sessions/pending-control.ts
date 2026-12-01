@@ -26,7 +26,6 @@ import type {
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import {
   callerRefusalNow,
   requestPlace,
@@ -465,12 +464,9 @@ export function createPostgresWorkerPendingStore(
               ))
             : // The worker said the run never took it: it allowed nothing.
               (row.settled === null || row.settled === "answered") &&
-              // Nor did a parked allow its turn reported unused.
-              !(
-                row.parkedGrant !== null &&
-                row.grantConsumedAt === null &&
-                row.settledAt !== null
-              ) &&
+              // A parked allow covers later calls only once its grant's
+              // call is on record as spent.
+              (row.parkedGrant === null || row.grantConsumedAt !== null) &&
               answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
@@ -881,8 +877,6 @@ async function grantUnspent(
   return row !== undefined;
 }
 
-const parkedTurn = alias(turns, "parked_turn");
-
 // What the caller limits refuse the requester of turn `turnId` now, on the
 // channel that turn came from; a turn carrying a parked one on has the
 // parked turn's.
@@ -910,15 +904,31 @@ async function turnCallerRefusal(
     .where(eq(sessions.id, sessionId))
     .limit(1);
   if (session === undefined) return null;
-  const [turn] = await tx
-    .select({ own: turns.callerChannel, carried: parkedTurn.callerChannel })
+  // Back along the parks a turn carries on to the input that came in; a
+  // turn kept before every turn kept its channel has it in its Slack message.
+  let channelId: string | null = null;
+  let [at] = await tx
+    .select({ id: turns.id })
     .from(turns)
-    .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
-    .leftJoin(parkedTurn, eq(parkedTurn.id, turnContinuations.parkedTurnId))
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
     .limit(1);
+  for (let hops = 0; at !== undefined && hops < 64; hops += 1) {
+    const [turn] = await tx
+      .select({
+        own: turns.callerChannel,
+        slack: turns.slackMessage,
+        parked: turnContinuations.parkedTurnId,
+      })
+      .from(turns)
+      .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
+      .where(eq(turns.id, at.id))
+      .limit(1);
+    channelId = turn?.own ?? turn?.slack?.channel_id ?? null;
+    if (channelId !== null) break;
+    at = turn?.parked == null ? undefined : { id: turn.parked };
+  }
   return callerRefusalNow(tx, session, {
     userId: requesterUserId,
-    channelId: turn?.own ?? turn?.carried ?? null,
+    channelId,
   });
 }

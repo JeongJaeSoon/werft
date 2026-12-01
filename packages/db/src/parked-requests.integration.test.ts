@@ -38,6 +38,7 @@ import {
 } from "./scheduler/launch-quarantine.ts";
 import * as schema from "./schema.ts";
 import {
+  agentCallerLimits,
   agentReleases,
   agentUsage,
   attempts,
@@ -2905,6 +2906,28 @@ integration("parked pending requests on PostgreSQL", () => {
       });
     expect(await check()).toEqual({ allowed: true });
     expect(await check(HASH_B)).toEqual({ allowed: false });
+
+    // A channel limit set now reaches the carrying turn through the parked
+    // turn's channel, should the carrying turn not hold it itself.
+    await db
+      .update(turns)
+      .set({ callerChannel: null })
+      .where(eq(turns.id, carried?.id ?? -1));
+    await db.insert(agentCallerLimits).values({
+      agentId: release.agentId,
+      workspaceId,
+      targetKind: "channel",
+      channelId: "C0OPS",
+      toolsDeny: ["Bash"],
+    });
+    expect(await check()).toMatchObject({
+      allowed: false,
+      caller_limited: { dimension: "tool" },
+    });
+    await db
+      .delete(agentCallerLimits)
+      .where(eq(agentCallerLimits.agentId, release.agentId));
+    expect(await check()).toEqual({ allowed: true });
 
     await db
       .update(memberships)

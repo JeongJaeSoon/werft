@@ -1545,6 +1545,40 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       );
     });
 
+    test("a session allow a grant left is checked only once the grant's spending has landed", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => call(run, sent, "c2", RUN_RULE), 20);
+        setTimeout(() => finish(run, sent), 400);
+      };
+      const { gateway, worker } = host(run);
+      gateway.pendingControlDelay = (request) =>
+        (request.delivered?.length ?? 0) > 0 ? 100 : 0;
+      // As the gateway does: the session part counts once the grant is spent.
+      gateway.allowed = (check) =>
+        check.allow === "grant" ||
+        gateway.delivered.some(
+          (item) =>
+            item.request_id === "req_parked_c1" &&
+            item.outcome === "grant_consumed",
+        );
+      gateway.grants = [grant("req_parked_c1", "run c1", true)];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.allowChecks.map((check) => check.allow)).toEqual([
+        "grant",
+        "session",
+      ]);
+      expect(gateway.registrations).toEqual([]);
+      expect(run.answers.map((answer) => answer.kind)).toEqual([
+        "selected",
+        "selected",
+      ]);
+    });
+
     test("a session allow whose requester a caller limit now refuses is dropped and its call refused, not asked", async () => {
       const run = new ScriptedRun();
       run.onSend = (sent) => {

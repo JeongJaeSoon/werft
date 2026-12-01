@@ -145,6 +145,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     undefined;
   /** How long each allow check takes to answer. */
   allowCheckDelay: (request: AllowCheckRequest) => number = () => 0;
+  /** How long a poll takes to land, so a report can still be on its way. */
+  pendingControlDelay: (request: PendingControlRequest) => number = () => 0;
   /** How each registered request ended, as the worker reported it. */
   readonly settled: PendingSettlement[] = [];
   credential: string | undefined;
@@ -586,6 +588,10 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   ): Promise<PendingControlResponse> {
     this.calls.push("pendingControl");
     this.pollRequests.push(request);
+    const delay = this.pendingControlDelay(request);
+    if (delay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
     for (const item of request.delivered ?? []) {
       if (
         !this.delivered.some(

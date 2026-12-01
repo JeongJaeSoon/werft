@@ -345,6 +345,11 @@ export class PendingRequestRegistry {
     this.poll();
   }
 
+  /** Whether a delivery for the request is still waiting for a poll to land. */
+  delivering(requestId: string): boolean {
+    return this.deliveries.has(requestId);
+  }
+
   /** How an attachment's fetch ended, resent until a poll lands. */
   reportAttached(result: RepositoryAttachResult): void {
     this.attachResults.set(result.receipt_id, result);

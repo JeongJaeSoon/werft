@@ -359,6 +359,8 @@ describe("a grant judged again on /allow-check", () => {
   test("a parked allow kept for the session covers later calls only once its grant was spent", async () => {
     const { requestId, check, grantIt } = await allowedRequest("session");
     await grantIt();
+    // Its grant not spent yet, or its spending not on record yet.
+    expect(await check("session")).toEqual({ allowed: false });
     // What a grant_unused report writes: settled, the grant left unspent.
     await db
       .update(pendingRequests)
@@ -435,6 +437,27 @@ describe("a caller limit narrowed while the session runs", () => {
     await limit(["Bash"], "C0OTHER");
     expect(await check("session")).toEqual({ allowed: true });
     await limit(["Bash"], "C0OPS");
+    expect(await check("session")).toEqual(refused);
+  });
+
+  test("a turn kept before every turn kept its channel is limited on its Slack message's channel", async () => {
+    const { sessionId, check, limit } = await allowedRequest("session", {
+      inWorkspace: true,
+    });
+    await db
+      .update(turns)
+      .set({
+        callerChannel: null,
+        slackMessage: {
+          ts: "1792800000.000100",
+          team_id: "T0A1",
+          permalink: null,
+          thread_ts: null,
+          channel_id: "C0OLD",
+        },
+      })
+      .where(eq(turns.sessionId, sessionId));
+    await limit(["Bash"], "C0OLD");
     expect(await check("session")).toEqual(refused);
   });
 

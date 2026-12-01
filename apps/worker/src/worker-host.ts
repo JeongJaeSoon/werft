@@ -3625,6 +3625,14 @@ export class WorkerHost {
       });
       return ASK;
     };
+    // A session allow a grant left counts on the gateway only once the
+    // grant's spending has landed there.
+    if (
+      allow.allow === "session" &&
+      this.pending?.delivering(allow.requestId)
+    ) {
+      await this.pending.refresh(Math.max(0, left()));
+    }
     for (let asked = 0; ; asked += 1) {
       let failure: unknown;
       try {
