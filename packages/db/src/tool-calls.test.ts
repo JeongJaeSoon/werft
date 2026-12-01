@@ -13,7 +13,6 @@ import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
-  agents,
   agentVersions,
   events,
   sessions,
@@ -23,6 +22,7 @@ import {
 import { projectToolCalls, toolCallTotals } from "./sessions/tool-calls.ts";
 import { bucketMs, histMedianMs } from "./sessions/tool-calls-hist.ts";
 import { rowsOf } from "./statement-rows.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -51,7 +51,7 @@ beforeAll(async () => {
     { id: OTHER, email: "other@example.invalid", displayName: "other" },
   ]);
   await db.insert(workspaces).values({ id: WORKSPACE, slug: "ws", name: "ws" });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: AGENT,
     workspaceId: WORKSPACE,
     managingTeamId: await fixtureTeam(db, WORKSPACE),

@@ -37,13 +37,13 @@ import { dropBufferedInputs } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  agents,
   budgetAccounts,
   budgetReservations,
   conversationCalls,
   memberTeams,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import {
   lockBudgetCall,
@@ -128,7 +128,7 @@ integration("conversation calls on PostgreSQL", () => {
   // An agent of its own per test, its calls in progress counted apart.
   async function newAgent(managingTeamId = teamId) {
     const id = crypto.randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id,
       workspaceId,
       managingTeamId,

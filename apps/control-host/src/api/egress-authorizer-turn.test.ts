@@ -16,6 +16,7 @@ import {
   createPostgresWorkerUnitOfWork,
   saveBudgetLimit,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   type BudgetRoot,
@@ -102,7 +103,7 @@ beforeEach(async () => {
   await db
     .insert(schema.memberTeams)
     .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-  await db.insert(schema.agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId: WORKSPACE,
     managingTeamId: teamId,

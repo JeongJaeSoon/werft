@@ -38,6 +38,7 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -133,7 +134,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     const ownerId = await person(workspaceId, "owner");
     const memberId = await person(workspaceId, "member");
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

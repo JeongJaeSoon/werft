@@ -26,6 +26,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { budgetAccounts, budgetAdjustments } from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
 const PRICED = "claude-haiku-4-5";
@@ -103,7 +104,9 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     );
     const agentId = randomUUID();
     await client.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, $4, 'agent')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, $4, 'agent')",
+      ),
       [agentId, workspaceId, teamId, `agent-${agentId}`],
     );
     const conversationId = conversationIdSchema.parse(randomUUID());

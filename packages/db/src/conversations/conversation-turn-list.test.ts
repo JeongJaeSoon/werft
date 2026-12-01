@@ -25,7 +25,8 @@ import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agents, memberTeams } from "../schema.ts";
+import { memberTeams } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { createPostgresConversationTurnListStore } from "./conversation-turn-list.ts";
 import { endConversationTurn } from "./conversation-turns.ts";
 
@@ -177,7 +178,7 @@ describe("an agent's conversation turns, for its admins", () => {
     await db
       .insert(memberTeams)
       .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: AGENT,
       workspaceId: WORKSPACE,
       managingTeamId: teamId,
@@ -313,7 +314,7 @@ describe("an agent's conversation turns, for its admins", () => {
     await db
       .insert(memberTeams)
       .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: AGENT,
       workspaceId: WORKSPACE,
       managingTeamId: teamId,
@@ -417,7 +418,7 @@ describe("an agent's conversation turns, for its admins", () => {
     await db
       .insert(memberTeams)
       .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: AGENT,
       workspaceId: WORKSPACE,
       managingTeamId: teamId,

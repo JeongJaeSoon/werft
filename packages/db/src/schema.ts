@@ -4701,8 +4701,7 @@ export const agents = pgTable(
     managingTeamId: uuid("managing_team_id").notNull(),
     /**
      * When a pass first saw the agent with no one live to administer it;
-     * cleared once someone is. The grace before new runs are refused counts
-     * from here.
+     * cleared once someone is.
      */
     ownerlessSince: timestamp("ownerless_since", { withTimezone: true }),
     /** Counts the intents to change behavior; a stale result is told apart by it. */

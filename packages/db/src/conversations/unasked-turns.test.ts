@@ -27,11 +27,12 @@ import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agents, memberTeams } from "../schema.ts";
+import { memberTeams } from "../schema.ts";
 import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
 } from "../surface/m1-judgments.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
@@ -87,7 +88,7 @@ async function place(
   await db
     .insert(memberTeams)
     .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: AGENT,
     workspaceId: WORKSPACE,
     managingTeamId: teamId,
