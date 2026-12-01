@@ -7,11 +7,17 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
-import { authzDecisions, memberships, users, workspaces } from "../schema.ts";
+import {
+  authzDecisions,
+  memberships,
+  receipts,
+  users,
+  workspaces,
+} from "../schema.ts";
 import {
   createPostgresAuditRetention,
   createPostgresDecisionLog,
@@ -391,13 +397,41 @@ integration("authz_decisions on PostgreSQL", () => {
     const workspaceId = await workspace({ kill_switch: true });
     const store = createPostgresAuditRetention(db);
     const set = (ownerUserId: string, days: number, id = workspaceId) =>
-      store.setAuditRetentionDays({ workspaceId: id, ownerUserId, days });
+      store.setAuditRetentionDays({
+        workspaceId: id,
+        ownerUserId,
+        principal: callerFor(
+          {
+            kind: "user",
+            id: ownerUserId,
+            workspace_id: id,
+            role: "owner",
+            scopes: [],
+          },
+          { kind: "web" },
+          randomUUID(),
+        ),
+        days,
+      });
+    const retentionReceipts = () =>
+      db
+        .select()
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, workspaceId),
+            eq(receipts.operation, "set_audit_retention"),
+          ),
+        )
+        .orderBy(receipts.createdAt);
     const owner = await joined(workspaceId, "owner");
     expect(await set(await joined(workspaceId, "member"), 60)).toBe(false);
     expect(await set(await joined(workspaceId, "owner", true), 60)).toBe(false);
     for (const days of [29, 3651, 30.5]) {
       await expect(set(owner, days)).rejects.toThrow();
     }
+    // A refused change leaves no receipt.
+    expect(await retentionReceipts()).toEqual([]);
     expect(await set(owner, 45)).toBe(true);
     const [row] = await db
       .select({ settings: workspaces.settings })
@@ -407,6 +441,25 @@ integration("authz_decisions on PostgreSQL", () => {
       kill_switch: true,
       audit_retention_days: 45,
     });
+    const [first, ...rest] = await retentionReceipts();
+    expect(rest).toEqual([]);
+    expect(first).toMatchObject({
+      status: "succeeded",
+      targetRef: {
+        resource: { kind: "workspace", id: workspaceId },
+        workspace_id: workspaceId,
+      },
+      actor: { actor_user_id: owner },
+      result: {
+        audit_retention_days_before: null,
+        audit_retention_days_after: 45,
+      },
+    });
+    expect(await set(owner, 60)).toBe(true);
+    expect((await retentionReceipts()).map((r) => r.result)).toEqual([
+      { audit_retention_days_before: null, audit_retention_days_after: 45 },
+      { audit_retention_days_before: 45, audit_retention_days_after: 60 },
+    ]);
     expect(await set(owner, 45, await workspace())).toBe(false);
   });
 });
