@@ -53,6 +53,7 @@ import {
   type FinalizeResult,
   type HeartbeatInput,
   type HeartbeatResult,
+  type InstalledEngine,
   LEGACY_CONFIG_TOKEN,
   launchNonceFingerprint,
   type NextInputInput,
@@ -1338,6 +1339,50 @@ export function runsHere(
   return placementRefusal(placementOf(session), runnable) === null;
 }
 
+/**
+ * Whether this host runs the session's runtime as its stored spec names it,
+ * and, once a checkpoint named its engine, that engine.
+ */
+function runtimeRunsHere(
+  session: SessionRow,
+  runnable: ClaimCatalog,
+  installed: readonly InstalledEngine[] | undefined,
+): boolean {
+  const runtime = specRuntime(session);
+  if (runtime === null || !runtimeShipped(runnable, runtime)) return false;
+  return (
+    installed === undefined ||
+    session.runtimeEngine === null ||
+    installed.some((each) => each.engine === session.runtimeEngine)
+  );
+}
+
+async function engineUninstalled(
+  tx: Database,
+  fenced: { session: SessionRow; attempt: AttemptRow },
+  installed: readonly InstalledEngine[] | undefined,
+): Promise<boolean> {
+  if (installed === undefined) return false;
+  // Read raw from the stored spec: a session of a removed runtime has no
+  // engine on its row or launch until its first checkpoint.
+  const runtime = specRuntime(fenced.session);
+  if (
+    runtime !== null &&
+    !installed.some((each) => each.runtime === runtime.kind)
+  ) {
+    return true;
+  }
+  const known = (engine: string | null) =>
+    engine === null || installed.some((each) => each.engine === engine);
+  if (!known(fenced.session.runtimeEngine)) return true;
+  const [launch] = await tx
+    .select({ engine: workerLaunches.runtimeEngine })
+    .from(workerLaunches)
+    .where(eq(workerLaunches.claimedAttemptId, fenced.attempt.id))
+    .limit(1);
+  return launch !== undefined && !known(launch.engine);
+}
+
 function replayableBinding(
   session: SessionRow,
   attempt: AttemptRow,
@@ -1372,12 +1417,22 @@ export function runnableCondition(runnable: ClaimCatalog): SQL {
   const versions = runnable.runtimeVersions;
   // `->>` reads a JSON number as text; runsHere takes strings only.
   const runtimeNamed = sql`jsonb_typeof(${sessions.runtimeSpec} -> 'runtime' -> 'kind') = 'string' AND jsonb_typeof(${sessions.runtimeSpec} -> 'runtime' -> 'version') = 'string'`;
+  const kinds = runnable.runtimeKinds;
+  const ofKind =
+    kinds === undefined
+      ? runtimeNamed
+      : kinds.length === 0
+        ? sql`false`
+        : sql`${runtimeNamed} AND ${sessions.runtimeSpec} -> 'runtime' ->> 'kind' IN (${sql.join(
+            kinds.map((kind) => sql`${kind}`),
+            sql`, `,
+          )})`;
   const onRuntime =
     versions === null
-      ? runtimeNamed
+      ? ofKind
       : versions.length === 0
         ? sql`false`
-        : sql`${runtimeNamed} AND (${sessions.runtimeSpec} -> 'runtime' ->> 'kind', ${sessions.runtimeSpec} -> 'runtime' ->> 'version') IN (${sql.join(
+        : sql`${ofKind} AND (${sessions.runtimeSpec} -> 'runtime' ->> 'kind', ${sessions.runtimeSpec} -> 'runtime' ->> 'version') IN (${sql.join(
             versions.map(({ kind, version }) => sql`(${kind}, ${version})`),
             sql`, `,
           )})`;
@@ -1434,10 +1489,14 @@ function budgetEnded(
 export async function moveSessionsToSuccessors(
   tx: Database,
   launch: { partition: string; sessionId: string | null },
-  input: Pick<ClaimInput, "modelMoves" | "now">,
+  input: Pick<ClaimInput, "modelMoves" | "now" | "engines">,
   wait = false,
 ): Promise<number> {
   let moved = 0;
+  // A session of a runtime no engine here runs (one an older replica made)
+  // is left as it is: no pin of this build could follow its model.
+  const runtimes = input.engines?.map((each) => each.runtime);
+  if (runtimes?.length === 0) return 0;
   for (const move of input.modelMoves ?? []) {
     const rows = await tx
       .select({ id: sessions.id })
@@ -1452,6 +1511,14 @@ export async function moveSessionsToSuccessors(
           eq(sessions.partition, launch.partition),
           sql`${sessions.runtimeSpec} -> 'connection' ->> 'id' = ${move.connectionId}`,
           eq(sessions.model, move.from),
+          ...(runtimes === undefined
+            ? []
+            : [
+                sql`${sessions.runtimeSpec} -> 'runtime' ->> 'kind' IN (${sql.join(
+                  runtimes.map((kind) => sql`${kind}`),
+                  sql`, `,
+                )})`,
+              ]),
           isNull(sessions.podId),
           inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
           isNull(sessions.executionRevokedAt),
@@ -1486,16 +1553,18 @@ export async function moveSessionsToSuccessors(
         FOR SHARE OF a`),
       );
       if (held.some((row) => row.on === false)) continue;
-      moved += 1;
       // The spec pin follows the model in the same statement, so a replica
-      // that reads the pin never sees the old model next to the new one.
+      // that reads the pin never sees the old model next to the new one. A
+      // pin this build cannot build leaves the model where it is.
       const pin = await movedSessionPin(tx, id, move.to);
+      if (pin === null) continue;
+      moved += 1;
       await tx
         .update(sessions)
         .set({
           model: move.to,
           updatedAt: input.now,
-          ...(pin ?? {}),
+          ...pin,
           legacyRuntimeConfigs: await earlierConfigs(tx, id),
         })
         .where(eq(sessions.id, id));
@@ -2404,6 +2473,7 @@ export function createPostgresWorkerUnitOfWork(
         const runnable = runnableOfEngine(
           input.runnable,
           input.imageRuntime?.engine ?? launch.runtimeEngine,
+          input.engines,
         );
 
         // A retry of a claim whose response was lost gets the same binding
@@ -2420,6 +2490,12 @@ export function createPostgresWorkerUnitOfWork(
           // lease stay as the exit observation expects to find them.
           if (!replayableBinding(bound.session, bound.attempt, launch)) {
             return { outcome: "invalid_credential" };
+          }
+          // Before anything below writes: a binding an older replica gave a
+          // session no engine here runs is handed back by no replica of this
+          // build, and refusing its variables would fail it for nothing.
+          if (!runtimeRunsHere(bound.session, runnable, input.engines)) {
+            return { outcome: "connection_unavailable" };
           }
           // The retry is judged like a new claim: a replica whose reserved
           // names grew since the first answer was lost must not hand the same
@@ -3081,6 +3157,11 @@ export function createPostgresWorkerUnitOfWork(
           ...(draining || modelMoved ? { draining: true as const } : {}),
           ...(overBudget ? { blocked: "BUDGET_EXCEEDED" as const } : {}),
         };
+        // An older replica bound this attempt to an engine this build does
+        // not run: it is handed nothing, not even a turn it already holds.
+        if (await engineUninstalled(tx, fenced, input.engines)) {
+          return { ...none, draining: true as const };
+        }
         if (!head) return none;
         const { message, turn } = head;
 

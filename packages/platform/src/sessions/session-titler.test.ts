@@ -5,7 +5,7 @@ import {
   type OutboundRequest,
   type OutboundResponse,
 } from "../ports/outbound-http.ts";
-import { testCatalog, testConnection } from "../testing/catalog-fakes.ts";
+import { testCatalog } from "../testing/catalog-fakes.ts";
 import type {
   SessionTitleStore,
   TitleRequestIssue,
@@ -91,29 +91,6 @@ describe("createSessionTitler", () => {
     expect(settled).toEqual([
       { tokenHash: issuedHashes[0] as Uint8Array, title: "Checkout fix" },
     ]);
-  });
-
-  test("a Responses connection is not asked: the derived title stays", async () => {
-    const { titler, calls, settled } = harness({
-      catalog: testCatalog({
-        connections: {
-          "conn-1": testConnection({
-            provider: {
-              kind: "openai_responses",
-              endpoint: "https://api.openai.invalid",
-              auth: {
-                kind: "api_key",
-                value: "k",
-                ref: { stored: "connection:conn-1" },
-              },
-            },
-          }),
-        },
-      }),
-    });
-    expect(await titler.afterFirstTurn(session)).toBe("kept");
-    expect(calls).toHaveLength(0);
-    expect(settled.map((entry) => entry.title)).toEqual([null]);
   });
 
   test("a refused call settles with no title and reports why", async () => {

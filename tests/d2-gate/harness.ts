@@ -35,8 +35,8 @@ export const BUCKET = "claude-sessions";
 export type GateEnv = {
   apiImage: string;
   apiKey: string;
-  /** The owner's second key, which answers requests (`self_approval`). */
-  approveKey: string;
+  /** The first owner's session cookie, which answers requests: no key does. */
+  approveCookie: string;
   apiUrl: string;
   chaosUrl: string;
   command: string;
@@ -76,7 +76,7 @@ export function gateEnv(): GateEnv | null {
   return {
     apiImage: need("API_IMAGE"),
     apiKey: need("D2_GATE_API_KEY"),
-    approveKey: need("D2_GATE_APPROVE_KEY"),
+    approveCookie: need("D2_GATE_APPROVE_COOKIE"),
     apiUrl: need("D2_GATE_API_URL"),
     chaosUrl: need("D2_GATE_CHAOS_URL"),
     command: need("D2_GATE_COMMAND"),
@@ -210,20 +210,18 @@ export class PublicApi {
     private readonly base: string,
     private readonly key: string,
     private readonly releaseId: string,
-    // Answers go under another key: the one that started the session is
-    // refused (`self_approval`).
-    private readonly approveKey: string = key,
+    // Answers go as a signed-in person: no key answers them.
+    private readonly approveCookie?: string,
   ) {}
 
   async call(method: string, path: string, body?: unknown): Promise<ApiResult> {
-    const key =
-      method === "POST" && path.endsWith("/answers")
-        ? this.approveKey
-        : this.key;
+    const answer = method === "POST" && path.endsWith("/answers");
     const response = await fetch(`${this.base}${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${key}`,
+        ...(answer && this.approveCookie !== undefined
+          ? { cookie: this.approveCookie, "x-requested-with": "werft-web" }
+          : { authorization: `Bearer ${this.key}` }),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(method === "GET" ? {} : { "idempotency-key": crypto.randomUUID() }),
       },

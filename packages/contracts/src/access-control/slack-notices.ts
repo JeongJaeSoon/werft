@@ -47,8 +47,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noCapacity: "지금 자리가 없어 시작하지 못했어요. 잠시 뒤 다시 요청해 주세요",
   noCapacityPaused:
     "자리가 없어 다시 시작하지 못했어요. 세션은 일시 정지 상태로 두었으니 잠시 뒤 다시 시작해 주세요",
-  codexSandboxNotInstalled:
-    "이 에이전트의 실행 환경(Codex sandbox)이 이 설치에 없어요. 관리자에게 알려 주세요",
   // A turn its tool call limit ended; the session takes the next reply.
   toolCallLimit:
     "도구를 너무 많이 불러 이번 턴을 멈췄어요. 이어서 하려면 답글을 주세요",
@@ -109,6 +107,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // by an earlier version, or its post never came back.
   pressEarlierCard:
     "이 카드는 이전 판에서 올라와 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
+  // An allow-with-instruction button on a card posted before it was retired.
+  noteRetired:
+    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
   // A budget account's refusal, never the session's own limit: whose
   // monthly limit it is, as the ledger charged the call.
   budgetAccountUser:
@@ -228,8 +229,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "今は空きがなく開始できませんでした。しばらくしてからもう一度リクエストしてください",
     noCapacityPaused:
       "空きがなく再開できませんでした。セッションは一時停止のままにしてあるので、しばらくしてからもう一度再開してください",
-    codexSandboxNotInstalled:
-      "このエージェントの実行環境（Codex サンドボックス）がこの環境にありません。管理者に知らせてください",
     toolCallLimit:
       "ツールを呼び出しすぎたため、このターンを止めました。続けるには返信してください",
     ownershipLost:
@@ -279,6 +278,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
       "このカードは以前のバージョンで投稿されたため処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
+    noteRetired:
+      "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
     budgetAccountUser:
       "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
     budgetAccountTeam:
@@ -364,8 +365,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "There was no room to start this right now. Please ask again in a little while",
     noCapacityPaused:
       "There was no room to resume this. The session stays paused; please resume it again in a little while",
-    codexSandboxNotInstalled:
-      "This agent's runtime (the Codex sandbox) is not installed here. Tell an administrator",
     toolCallLimit:
       "This turn called tools too many times, so it was stopped. Reply to continue",
     ownershipLost:
@@ -414,6 +413,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
       "This card was posted by an earlier version and can't be handled. Answer in the web console or wait for a new request",
+    noteRetired:
+      "Allow with instruction is no longer offered. Press Allow or Deny on the card",
     budgetAccountUser:
       "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
     budgetAccountTeam:

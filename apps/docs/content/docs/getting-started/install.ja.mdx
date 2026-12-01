@@ -10,7 +10,7 @@ Werft は TypeScript SDK `@werft-ai/sdk` で使う。SDK は、すでに動い�
 | 項目 | 説明 |
 | --- | --- |
 | サーバーのアドレス | Werft サーバーの URL。例: `https://werft.example.com`。開発用サーバーは `http://127.0.0.1:3000` である |
-| API キー | `csp_` で始まるキー。セッションを作るには `sessions:read`、`sessions:write` が、権限リクエストに答えてセッションを閉じるには `sessions:approve`、`sessions:control` も必要である |
+| API キー | `csp_` で始まるキー。セッションを作るには `sessions:read`、`sessions:write` が、セッションを閉じるには `sessions:control` も必要である。workspace のキーでは権限リクエストに答えられない |
 | Node 20.3 以上または Bun | SDK が動くランタイム |
 
 <Callout type="info">

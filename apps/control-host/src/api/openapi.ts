@@ -164,6 +164,7 @@ import {
   listAgentIdentitiesResponseSchema,
   listAgentsQuerySchema,
   listAgentsResponseSchema,
+  listAnswerablePendingRequestsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
   listAuditEventsQuerySchema,
@@ -602,6 +603,8 @@ const responseComponents = {
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
   ListPendingRequestsResponse: listPendingRequestsResponseSchema,
+  ListAnswerablePendingRequestsResponse:
+    listAnswerablePendingRequestsResponseSchema,
   ListTakeoversResponse: listTakeoversResponseSchema,
   SessionShare: sessionShareSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
@@ -4756,6 +4759,46 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/pending-requests",
+    operationId: "listAnswerablePendingRequests",
+    tag: "Pending requests",
+    summary: "Open requests you may answer",
+    description:
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListAnswerablePendingRequestsResponse",
+      description: "The requests you may answer now; empty when none.",
+      example: {
+        items: [
+          {
+            session_id: "019a0000-0000-7000-8000-00000000e0a1",
+            session_title: "Release notes for 2.4",
+            agent_name: "release-notes",
+            request: {
+              request_id: "req_7f3a",
+              turn_id: "2",
+              attempt_id: "att_01",
+              created_at: "2026-10-11T08:14:30Z",
+              expires_at: "2026-10-12T08:14:30Z",
+              state: "waiting",
+              park_at: "2026-10-11T08:44:30Z",
+              group: "2",
+              answerable: true,
+              kind: "permission",
+              tool: "Bash",
+              input: { command: "npm test", description: "Run the tests" },
+            },
+          },
+        ],
+        more: false,
+      },
+    },
+    errors: [401, 503],
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/pending-requests",
     operationId: "listPendingRequests",
     tag: "Pending requests",
@@ -4795,7 +4838,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Answer a pending permission or question request",
     description:
-      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it: only its creator, its agent's admins, the workspace's owners and admins, and the keys of its agent that hold `sessions:approve` answer. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. No workspace key (personal or agent) answers a session that key started: 403 (`reason_code: self_approval`) with a failed `answer` receipt named by `error.details.receipt_id`, and the request stays open for another key or a person.",
+      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.",
     scope: "approve",
     body: "PostSessionAnswerRequest",
     requestExample: {
@@ -6142,7 +6185,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Release a version on a provider connection",
     description:
-      "The release id is a hash of the card, the connection and the resolved runtime settings; releasing the same content again returns the stored release with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the release pins, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active release's pin; while the active release is a row this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. Once the connection resolves and the checks before it pass, a connection of kind `openai_responses` (runtime `codex_app_server`) answers 422 `runtime_unsupported`, so content released on one before is not returned again either. Releasing approves and activates nothing.",
+      "The release id is a hash of the card, the connection and the resolved runtime settings; releasing the same content again returns the stored release with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the release pins, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active release's pin; while the active release is a row this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. Releasing approves and activates nothing.",
     auth: "session",
     body: "CreateAgentReleaseRequest",
     success: { status: 200, schema: "CreateAgentReleaseResponse" },
@@ -6157,7 +6200,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Point the agent at a release (compare-and-swap)",
     description:
-      "`expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again; a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). A release whose card names a credential not bound to the agent answers 409 CREDENTIAL_UNBOUND with the missing names in `details.missing` (`ActivationCredentialUnboundDetails`). Sessions already pinned keep their release.",
+      "`expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again, and so does one a runtime this release no longer runs made (`details.reason_code` `connection_missing`, even when a connection of a current kind took its id since); a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). A release whose card names a credential not bound to the agent answers 409 CREDENTIAL_UNBOUND with the missing names in `details.missing` (`ActivationCredentialUnboundDetails`). Sessions already pinned keep their release.",
     auth: "session",
     body: "ActivateAgentRequest",
     success: { status: 200, schema: "ActivateAgentResponse" },
@@ -8967,7 +9010,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The enabled provider connections an agent release names",
     description:
-      "Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each, and `model_successors`: each model the connection dropped that has a later model of its series listed, which a session on the dropped one moves to. A release names one of them as `connection_id` and runs the card's model on it; an enabled `openai_responses` connection is still listed, but a release on it answers 422 `runtime_unsupported`. Never an endpoint or credential. Any member of the workspace reads it.",
+      "Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each, and `model_successors`: each model the connection dropped that has a later model of its series listed, which a session on the dropped one moves to. A release names one of them as `connection_id` and runs the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.",
     scope: "read",
     success: {
       status: 200,
@@ -9341,7 +9384,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "The installation's settings as one document, without a value",
     description:
-      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. A document holding an `openai_responses` connection is not taken back by import: remove that entry first. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
+      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -9361,7 +9404,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "Add the entries of a settings document the installation lacks",
     description:
-      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. An `openai_responses` connection is no longer accepted: one in the document is 400 `invalid_document` and nothing changes. `dry_run=true` answers the same without writing.",
+      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. `dry_run=true` answers the same without writing.",
     auth: "session",
     query: "ImportSettingsQuery",
     body: "SettingsDocument",
@@ -9397,7 +9440,8 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "ListSettingsConnectionsResponse",
-      description: "Every connection, by id.",
+      description:
+        "Every connection of a kind this build accepts, by id. A stored row of a removed kind is left out.",
       example: {
         items: [SETTINGS_CONNECTION_EXAMPLE],
         credential_hosts: ["api.anthropic.com:443"],
@@ -9412,7 +9456,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createSettingsConnection",
     tag: "Installation settings",
     summary: "Make a provider connection with a key typed in",
-    description: `${SETTINGS_OWNER} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. An \`openai_responses\` connection is no longer accepted: \`400\` \`kind_unsupported\`. Writes a \`create_connection\` receipt.`,
+    description: `${SETTINGS_OWNER} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. Writes a \`create_connection\` receipt.`,
     auth: "session",
     body: "CreateSettingsConnectionRequest",
     requestExample: {
@@ -9459,7 +9503,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionCredential",
     tag: "Installation settings",
     summary: "Replace a connection's stored key",
-    description: `${SETTINGS_OWNER} ${SETTINGS_CREDENTIAL} A stored \`openai_responses\` connection is 409 \`kind_unsupported\`.`,
+    description: `${SETTINGS_OWNER} ${SETTINGS_CREDENTIAL} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`.`,
     auth: "session",
     body: "SetSettingsCredentialRequest",
     requestExample: { value: "example-key" },
@@ -9479,7 +9523,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Set the models agents may name on a connection",
-    description: `${SETTINGS_OWNER} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored \`openai_responses\` one 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
+    description: `${SETTINGS_OWNER} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
@@ -9502,7 +9546,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "discoverSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Read the models a connection's provider lists now",
-    description: `${SETTINGS_OWNER} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; OpenAI without the families an agent cannot talk to, such as embeddings, speech and images, counted in \`skipped\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one 409 \`kind_unsupported\`; an id the console does not hold is 404.`,
+    description: `${SETTINGS_OWNER} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one or a stored one of a kind this release no longer runs 409 \`kind_unsupported\`, before any provider call; an id the console does not hold is 404.`,
     auth: "session",
     success: {
       status: 200,
@@ -9537,7 +9581,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "disableSettingsConnection",
     tag: "Installation settings",
     summary: "Disable a provider connection",
-    description: `${SETTINGS_OWNER} ${SETTINGS_DISABLE_CONNECTION} A disabled \`openai_responses\` connection is not enabled again. Writes a \`disable_connection\` receipt.`,
+    description: `${SETTINGS_OWNER} ${SETTINGS_DISABLE_CONNECTION} A connection of a kind this release no longer runs is still disabled, and is not enabled again. Writes a \`disable_connection\` receipt.`,
     auth: "session",
     success: {
       status: 200,
@@ -9555,7 +9599,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "enableSettingsConnection",
     tag: "Installation settings",
     summary: "Enable a disabled provider connection again",
-    description: `${SETTINGS_OWNER} ${SETTINGS_ENABLE_CONNECTION} A stored \`openai_responses\` connection is 409 \`kind_unsupported\`: it may only be disabled.`,
+    description: `${SETTINGS_OWNER} ${SETTINGS_ENABLE_CONNECTION} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`: it may only be disabled.`,
     auth: "session",
     success: {
       status: 200,

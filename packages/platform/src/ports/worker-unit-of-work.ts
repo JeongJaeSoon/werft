@@ -18,6 +18,7 @@ import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
 import type { ImageRuntime, RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
   ClaimCatalog,
+  InstalledEngine,
   ModelMove,
   SessionGitHubMcp,
   SessionWorkspaceMcp,
@@ -134,6 +135,12 @@ export type ClaimInput = {
    * launch was reserved under; absent from a worker that predates it.
    */
   imageRuntime?: ImageRuntime;
+  /**
+   * The engines this build installs. A worker of another, by what it
+   * reports or else by its launch, is bound to nothing, and neither is a
+   * session of a runtime none of them runs; absent, any is.
+   */
+  engines?: readonly InstalledEngine[];
   attemptId: string;
   credentialHash: Uint8Array;
   // The attempt's egress tokens, issued, extended and revoked with
@@ -316,6 +323,12 @@ export type NextInputInput = {
   now: Date;
   // A session that has spent this much is handed no new turn.
   budget: SessionBudget;
+  /**
+   * The engines this build installs. An attempt whose launch or session
+   * names another, or whose session's runtime none of them runs (an older
+   * replica bound it), is handed nothing and told to drain; absent, any is.
+   */
+  engines?: readonly InstalledEngine[];
 };
 export type DeliveredInput = {
   turnId: string;

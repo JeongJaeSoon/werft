@@ -202,11 +202,11 @@ import {
   installationLimitsFromEnv,
   messageOf,
   registryCatalog,
-  requesterLeft,
   resolveAgentRelease,
   SessionServiceError,
   SKILL_DAILY_CHECK_PASS_MS,
   settingsJudgeConnections,
+  turnHasApprover,
   werftMcpToolNames,
   werftVersionOf,
   withConsoleRepositories,
@@ -271,6 +271,7 @@ import {
 import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
@@ -1816,6 +1817,7 @@ const m1Judgments =
             statuses: createPostgresMentionTurnStatuses(db),
             agents: agentStore,
             catalog,
+            runtimeKinds: installedRuntimeKinds,
           }).start,
           answers: createPostgresJudgmentAnswers(db),
           logger,
@@ -2029,6 +2031,10 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger }),
+  engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
+    engine: checkpointEngine,
+    runtime: kind,
+  })),
   wakeup: notifier,
   telemetry,
   authorization,
@@ -2043,6 +2049,11 @@ const workers = createWorkerGateway({
     ? {}
     : { checkpointProtocol: checkpoints.protocol }),
   pending: createPostgresWorkerPendingStore(db),
+  hasApprover: (turn) =>
+    turnHasApprover(
+      { sessions: sessionShares, channelMembers: slackChannelMembers },
+      turn,
+    ),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
@@ -2310,12 +2321,6 @@ const slackInteractions = wireSlackInteractions({
   sessions,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   outbox: createPostgresSlackOutboxStore(db),
-  // The card's label asks what the policy asks a press.
-  requesterLeft: (card) =>
-    requesterLeft(
-      { sessions: sessionShares, channelMembers: slackChannelMembers, logger },
-      card,
-    ),
   consoleOrigin,
   logger,
 });
@@ -2565,6 +2570,7 @@ const operatorTurns =
           }),
           agents: agentStore,
           catalog,
+          runtimeKinds: installedRuntimeKinds,
         }),
         logger,
         guard: ambiguousPaths,

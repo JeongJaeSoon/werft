@@ -18,18 +18,24 @@ OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
 **目標.** Bearer API key を用意し、後のユースケースに必要な最小限の scope を 1 回の呼び出しで確認します。読み取り、セッション入力、承認、制御、復旧は `sessions:read`、`sessions:write`、`sessions:approve`、`sessions:control`、`sessions:recover` に分かれています。
 
-**手順.** key の要らない fake モデル(`--fake-model`、[開発用サーバーの実行](/run-server/dev-server))でローカルスタックを起動し、key を発行して、`GET /v1` で key が有効なことを確認します。`demo-key` はデモ owner の個人 key を、`demo-release` はデモエージェント `release-notes` の有効な release id を返します。保留中の要求への回答は 2 本目の key(`APPROVER_KEY`)で送ります。workspace key は自分が開いたセッションの要求に回答できません(403 `self_approval`)。同じ owner で 2 本目の key を発行するのはデモとテスト用の方法です。本番では、承認する人が Web コンソールで回答するか、承認担当者自身の key を使います。本番では `scripts/local.sh` の行を省き、自分の key を `KEY` に、使うエージェントの有効な release id(エージェント詳細のリリースタブ)を `WERFT_AGENT_RELEASE_ID` に入れます。
+**手順.** key の要らない fake モデル(`--fake-model`、[開発用サーバーの実行](/run-server/dev-server))でローカルスタックを起動し、key を発行して、`GET /v1` で key が有効なことを確認します。`demo-key` はデモ owner の個人 key を、`demo-release` はデモエージェント `release-notes` の有効な release id を返します。権限要求と質問に回答できるのは Web にログインした人だけです。個人 key やエージェント key で送った回答は 403 `FORBIDDEN`(`reason_code: role`)になります。そこで、セッションを開いた key の持ち主であるデモ owner が `POST /v1/auth/login` で受け取ったセッション cookie(`ANSWER`)で回答します。cookie で送る GET 以外の要求には `X-Requested-With: werft-web` ヘッダーが必要です。回答できるのは、turn を依頼した人(個人 key で開いたセッションならその key の持ち主)、そのエージェントの管理者、workspace の owner・admin です。push 要求の receipt は 2 本目の key(`APPROVER_KEY`)で読みます。同じ owner で 2 本目の key を発行するのはデモとテスト用の方法です。本番では `scripts/local.sh` の行を省き、自分の key を `KEY` に、使うエージェントの有効な release id(エージェント詳細のリリースタブ)を `WERFT_AGENT_RELEASE_ID` に入れます。
 
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
-# 답은 세션을 연 key가 아닌 다른 key로 한다(자기 승인 금지).
+# push 요청의 receipt는 세션을 연 key가 아닌 두 번째 key로 읽는다.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
+# 권한 요청과 질문에는 key가 답하지 못한다. 세션을 연 사람(데모 owner)이 웹에 로그인한 cookie로 답한다.
+OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
+  sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
+test -n "$OWNER_COOKIE"
+ANSWER=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 
 DOCS_STATUS=$(curl -sS -o /tmp/werft-api-docs.html -w '%{http_code}' "$API/docs")
 SCALAR_STATUS=$(curl -sS -o /tmp/werft-scalar.js -w '%{http_code}' "$API/docs/scalar.js")
@@ -41,7 +47,7 @@ test -s /tmp/werft-scalar.js
 
 wait_for() {
   local -a as=("${AUTH[@]}")
-  [ "${4:-}" = approver ] && as=("${APPROVE[@]}")
+  [ "${4:-}" = answerer ] && as=("${ANSWER[@]}")
   for _ in $(seq 1 180); do
     [ "$(curl -sS "$API$1" "${as[@]}" | jq -r "$2")" = "$3" ] && return 0
     sleep 1
@@ -103,7 +109,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 任意の `title` フィールドで、セッションに名前を付けられます。渡した場合は、連続する空白と改行を 1 つの空白にまとめ、両端を切り落とし、その結果をそのまま保存します。そのうえで、空のタイトルや 80 文字(書記素クラスター: 絵文字や結合文字列は 1 と数える)を超えるタイトルは 400 です。省略すると、最初の `message` から同じ規則で、モデルを呼ばずにタイトルを作ります。まとめたテキストが 80 文字以下ならそのまま使い、超える場合は最初の 79 文字を残し、末尾の空白を除いて `…` を付けます。同じメッセージからは常に同じタイトルになります。空白だけのメッセージは `title: null` です。このフィールドができる前のセッションは埋め戻されず `null` と読まれ、画面にはセッション id が出ます。
 
-`title` は `GET /v1/sessions` の items と `GET /v1/sessions/{id}` の詳細に現れます。名前を変えるには `PATCH /v1/sessions/{id}`(`updateSession`)に `{"title": "..."}` を送ります。Idempotency-Key は要らず、値は同じ規則で正規化して保存され、レスポンスは詳細ボディの 200 です。セッションの `revision` は上がらず、receipt も残りません。タイトルが実際に変わったときは、SSE に `status` イベントが 1 つ出て、新しいタイトルは `data.data.title` にあります(`phase` はその時点のセッション状態)。同じタイトルならイベントは出ません。名前を変えられるのは、権限リクエストに答えられる人と同じです。作成者(key が作ったセッションなら key)、そのエージェントの管理者、owner と admin です。レスポンスが詳細ボディなので、key には `sessions:write` と `sessions:read` の両方が必要です。共有で閲覧だけできる人は 403(`reason_code: role`)、セッションが見えない人は 404 です。
+`title` は `GET /v1/sessions` の items と `GET /v1/sessions/{id}` の詳細に現れます。名前を変えるには `PATCH /v1/sessions/{id}`(`updateSession`)に `{"title": "..."}` を送ります。Idempotency-Key は要らず、値は同じ規則で正規化して保存され、レスポンスは詳細ボディの 200 です。セッションの `revision` は上がらず、receipt も残りません。タイトルが実際に変わったときは、SSE に `status` イベントが 1 つ出て、新しいタイトルは `data.data.title` にあります(`phase` はその時点のセッション状態)。同じタイトルならイベントは出ません。名前を変えられるのは次の人です。作成者(key が作ったセッションなら key)、そのエージェントの管理者、owner と admin です。レスポンスが詳細ボディなので、key には `sessions:write` と `sessions:read` の両方が必要です。共有で閲覧だけできる人は 403(`reason_code: role`)、セッションが見えない人は 404 です。
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
@@ -125,16 +131,16 @@ wait_for_pending permission
 echo "$pending" | jq -e '.items[0].kind == "permission"'
 PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
 
-permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
+permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
     '{request_id:$request_id, kind:"permission", action:"allow"}')")
 echo "$permission_answer" | jq -e '.receipt_status == "accepted"'
-echo "$permission_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
+echo "$permission_answer" | jq -e '.approval.surface == "web" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/1" .status completed
-wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded approver
+wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded answerer
 curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
-  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
+  "${ANSWER[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
@@ -146,16 +152,16 @@ QUESTION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
 QUESTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].question_id')
 OPTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].options[0].option_id')
 
-question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
+question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
 echo "$question_answer" | jq -e '.receipt_status == "accepted"'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
-wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded approver
+wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded answerer
 ```
 
-**期待するレスポンス.** 一覧の `items` には `kind: "permission"` か `kind: "question"` と有効期限があります。回答レスポンスの `approval` には、誰が答えたか(`answered_by`: プリンシパルとその背後の人)、画面(`surface`: `web`、`api`、`slack`)、回答を許した `session.approve` 判断の `decision_id` があります。同じ値は承認の行(`pending_requests`)にも残り、同じ Idempotency-Key で再送すると同じ `approval` が返ります。拒否(`action: "deny"`)の `reason` は任意で、空なら worker は理由なしの拒否としてモデルに伝えます。回答は `receipt_status: "accepted"` で受け付けられ、worker がそれを消費すると receipt は `succeeded`、turn は `completed` になります。worker は次のポーリングで回答の消費を報告するので、turn が先に `completed` になることがあります。receipt を 1 回だけ読まず、`succeeded` を待ってください。
+**期待するレスポンス.** 一覧の `items` には `kind: "permission"` か `kind: "question"` と有効期限があります。回答レスポンスの `approval` には、誰が答えたか(`answered_by`: プリンシパルとその背後の人)、画面(`surface`: `web`、`api`、`slack`)、回答を許した `session.approve` 判断の `decision_id` があります。同じ値は承認の行(`pending_requests`)にも残り、同じ Idempotency-Key で再送すると同じ `approval` が返ります。拒否(`action: "deny"`)の `reason` は任意で、空なら worker は理由なしの拒否としてモデルに伝えます。承認(`action: "allow"`)には `reason` を付けられません(400 `note_not_accepted`)。回答は `receipt_status: "accepted"` で受け付けられ、worker がそれを消費すると receipt は `succeeded`、turn は `completed` になります。worker は次のポーリングで回答の消費を報告するので、turn が先に `completed` になることがあります。receipt を 1 回だけ読まず、`succeeded` を待ってください。
 
 worker はリクエストを待つ間にその地点のチェックポイントを取り、回答前に worker が止まってもそのリクエストを再開できるようにします。このチェックポイントを取ろうとして残せなかったときは、SSE に `system` イベント(`subtype: "approval_checkpoint_failed"`、`request_id`、`reason`)がそのリクエストごとに 1 回届きます。`reason` は `capture_failed`(取れなかった)、`capture_timed_out`(決められた時間内に取れなかった)、`verification_failed`(取ったチェックポイントをコントロールプレーンが検証できなかった)のいずれかです。同じ turn で後に取った承認待ちのチェックポイントがそのリクエストを含まない限り、答える前に worker が止まると turn は `outcome_unknown` になります(7 節の復旧判断)。このイベントは登録時の記録なので、次のチェックポイントが `durability.checkpoint_pending_reason` を消しても残ります。
 

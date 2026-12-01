@@ -230,7 +230,12 @@ async function rollout(state: string): Promise<string> {
 describe.skipIf(env === null)("no model call once a stop is accepted", () => {
   beforeAll(async () => {
     if (!env) return;
-    api = new PublicApi(env.apiUrl, env.apiKey, env.releaseId, env.approveKey);
+    api = new PublicApi(
+      env.apiUrl,
+      env.apiKey,
+      env.releaseId,
+      env.approveCookie,
+    );
     db = database(env.databaseUrl);
     messages = new Messages(env.messagesUrl);
     chaos = new Chaos(env.chaosUrl);

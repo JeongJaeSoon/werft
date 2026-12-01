@@ -37,25 +37,14 @@
 
 Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. 작업 공간 정책의 묻기 목록은 엔진에 두 갈래로 넘어간다. 정책의 `refused` 부분(키 쓰기, 이름으로 비밀 파일 읽기·복사·`git add`·`commit`, `git -c`와 git 설정 파일·범위 옵션, 별칭, `gh` 자격)은 `permissions.deny`가 되어 규칙 단계에서 거절되고 요청이 되지 않는다. 비밀 파일의 Read deny는 같은 파일의 Write·Edit도 막으므로, 그 이름의 쓰기는 `permissions.ask` 경로(`.git/config` 등)라도 거절된다. 나머지는 `permissions.ask`가 되어 auto 모드에서도 분류기를 거치지 않고 권한 요청이 된다. 다만 엔진은 Edit ask를 셸의 쓰기 대상(`tee`, redirect)에 맞추지 않으므로, auto에서 셸로 그 경로에 쓰는 줄은 다른 규칙에 먼저 걸리지 않으면 분류기가 판정한다. 그 밖의 호출은 allow 규칙에 맞으면 바로 실행되고, auto 모드에서는 나머지를 분류기가 판정한다. 그래도 엔진이 묻는 호출은 `canUseTool`에서 허용 목록 확인과 admission을 지나면 모두 권한 요청이 된다.
 
-Codex 어댑터는 엔진이 물은 shell 명령과 파일 쓰기를 작업 공간 정책으로 다시 읽고, 사람에게 남길 까닭을 찾지 못하면 스스로 답한다(감사 근거 `sandbox_boundary`). 그런 호출은 요청이 되지 않으므로 위 전이를 일으키지 않는다. 판정은 글자로 하므로 변수·치환이 만드는 경로와 스크립트 안의 동작은 보지 못한다. Codex에서 사람에게 남는 권한 요청을 묶으면 다음과 같다. 판정기의 시험은 `packages/runtime-core/src/asked-line.test.ts`에 있다.
-
-| 사람에게 남는 것 | 판정하는 곳 |
-| --- | --- |
-| 정책의 묻기 목록에 든 명령 | `packages/runtime-core/src/asked-line.ts`의 `keptForPerson` |
-| 비밀 이름, `.git`, `.claude` 경로에 쓰기 | 같음, 파일 도구는 `writeKeptForPerson` |
-| 작업 공간 밖 경로 | 같음 |
-| 위 셋이 없어도: shell이 어디에 서 있는지 알 수 없을 때(줄이 말하지 않는 이동, 여덟 곳 넘는 자리), 작업 공간 디렉터리 자체에 쓰기, 너무 깊이 감싼 스크립트, 묻기 목록과 대조하기에 너무 긴 줄 | 같음 |
-| 읽어 낼 수 없는 명령 꼴(알 수 없는 shell 시작 꼴), 모르는 모양의 파일 변경 기록, 더 넓은 `grantRoot` | Codex 어댑터의 `sandbox-answers.ts` |
-
 - 서버가 판정하는 push 관문(push 요청의 allow·ask·deny)과 토큰 범위는 이 절의 대상이 아니고 바뀌지 않는다.
 
 지킬 성질:
 
 - 권한 요청이 줄어도 질문 요청의 기다림, park, 이어 하기는 그대로 동작한다.
-- Codex 어댑터가 스스로 답한 호출은 요청을 만들지 않고, 감사에는 답할 때 `sandbox_boundary`로 남는다.
 - park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다. 답 없이 모두 만료된 park는 사람의 resume이 있어야 이어진다.
 
-시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/adapters/runtimes/codex/src/run.test.ts`의 `work inside the session's sandbox` 묶음, `packages/runtime-core/src/asked-line.test.ts`.
+시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`.
 
 ### 멈춤(stop)이 일으키는 전이
 
@@ -542,7 +531,7 @@ turn을 이름으로 가진 채 저장된 이벤트를 turn 없이 다시 보내
 | P6 | 배경 작업 유예 중에 종료 신호를 받아도, 캡처가 성공해 마지막 turn이 덮이면 세션은 recovery_required가 되지 않는다. 캡처가 실패해 마지막 turn이 덮이지 않은 채 남으면 지금처럼 recovery_required다 | 흐름 시험 `SIGTERM during the background grace stops the work, checkpoints the turn …`, `SIGTERM during the background grace whose capture fails still leaves the session to a recovery decision`, `apps/worker/src/worker-host-outside-turn.test.ts`의 `a drain during the background grace stops the work at once …`, `a drain whose capture fails leaves the turn uncovered and still drains` |
 | P7 | turn이 끝난 뒤 engine이 스스로 낸 답은 그 turn의 스레드에 답 하나당 후속 글 한 번, 본 글 뒤에 간다. 웹 대화에도 같은 답이 앞머리 없이 보인다 | `outbox.integration.test.ts`의 `goes once into the turn's thread, after its reply, under the line that says so`, `packages/adapters/chat/slack/src/slack-after-turn.test.ts`, `packages/react/src/blocks/session-chat.test.tsx`의 `shows it as the agent's next message in the turn, …` |
 | P8 | lease를 스스로 내려놓고 끝난 worker의 turn(T15)은 승격되지 않는다(checkpoint 행도 pointer도 생기지 않는다). admission이 `active`이고 그 앞에 덮이지 않은 turn이 없으면 세션은 recovery_required가 되지 않고, 다음 입력을 새 worker에서 돈다 | `packages/db/src/worker-ownership-lost.test.ts`의 `word kept, lease expired: turn failed, session active`, `the look after the lease runs out fails the turn and keeps the session, from the record alone`, `input queued behind the lost turn is signalled, and the next worker gets it, never the lost turn`, D2 gate의 D-02·D-04 |
-| P9 | 세션 turn의 도구 호출 수 상한은 두 엔진에 같게 worker가 센다(엔진의 `maxTurns`에 맡기지 않는다. Codex는 그 설정을 거절한다). 상한은 turn 하나에만 걸리고, 그 cut은 세션을 recovery_required로 보내지 않는다(engine이 interrupt에 답했을 때) | R30의 두 시험, `packages/adapters/runtimes/codex/src/run.test.ts`의 `each tool item is one tool.called, parallel ones too, and an interrupt ends the turn interrupted` |
+| P9 | 세션 turn의 도구 호출 수 상한은 두 엔진에 같게 worker가 센다(엔진의 `maxTurns`에 맡기지 않는다. Codex는 그 설정을 거절한다). 상한은 turn 하나에만 걸리고, 그 cut은 세션을 recovery_required로 보내지 않는다(engine이 interrupt에 답했을 때) | R30의 두 시험 |
 
 D2 gate의 check는 `tests/d2-gate/gate.e2e.test.ts`가 낸다. B-02는 `B: a publish that fails at the manifest is never promoted`, D-02~D-04는 `D: a worker that loses its lease mid-turn promotes nothing`이다. 이 시험들은 `scripts/d2-gate/run.sh`가 띄운 스택에서만 돈다(매일 한 번 main head에서 도는 run과 수동 실행, gate 자신이나 `.github/workflows/d2-gate.yml`의 경로 목록에 든 파일을 바꾼 PR을 ready for review로 바꿀 때).
 

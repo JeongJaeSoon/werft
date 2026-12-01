@@ -306,6 +306,8 @@ const CLAUDE_RATE_KEY =
 
 const RETIRED =
   "retired on the Claude API on 2026-06-15 (model deprecations page, checked 2026-11-13); LiteLLM keeps it only under cloud-provider names";
+const RETIRED_4_1 =
+  "retired on the Claude API on 2026-08-05 (model deprecations page, checked 2026-12-01); LiteLLM keeps it only under cloud-provider names";
 const NOT_AN_API_ID =
   "not a Claude API id: ids carry no date from Claude 4.6 on (model ids page, checked 2026-11-13)";
 
@@ -314,6 +316,8 @@ const NOT_AN_API_ID =
  * checked. The row is not reported; a rate both sides give still is.
  */
 export const CLAUDE_UNPAIRED: Readonly<Record<string, string>> = {
+  "claude-opus-4-1": RETIRED_4_1,
+  "claude-opus-4-1-20250805": RETIRED_4_1,
   "claude-opus-4-0": RETIRED,
   "claude-opus-4-20250514": RETIRED,
   "claude-sonnet-4-0": RETIRED,

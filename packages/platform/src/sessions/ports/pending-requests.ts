@@ -28,12 +28,6 @@ export type AnswerRequestInput = {
   // came from and the session.approve decision that let it through.
   approval: { surface: SurfaceKind; decisionId: string };
   /**
-   * The policy let this answer through only because the request's requester
-   * left the session's private channel (its decision's `requester_left`);
-   * the store then takes a member who sees the session behind the door.
-   */
-  requesterLeft?: true;
-  /**
    * Who allowed the request for the session, kept with the answer: each
    * later call the allow covers judges this subject again.
    */
@@ -138,6 +132,21 @@ export interface PendingRequestStore {
     ownerId: string,
     sessionId: string,
   ): Promise<PendingRequest[] | null>;
+  /**
+   * The owner's open requests across their sessions, oldest first, at most
+   * `limit`; whether the caller may see or answer each is not read here.
+   */
+  listOpenAcross(
+    ownerId: string,
+    limit: number,
+  ): Promise<
+    {
+      sessionId: string;
+      sessionTitle: string | null;
+      agentName: string | null;
+      request: PendingRequest;
+    }[]
+  >;
   answerAtomic(input: AnswerRequestInput): Promise<AnswerRequestResult>;
   /**
    * Where one request stands: `open` while a client can still answer it,
@@ -180,6 +189,9 @@ export type RegisterPendingInput = {
   // Why it waits without one the worker tried to take: a new row records
   // the `approval_checkpoint_failed` event with it.
   checkpointFailure?: RegisterPendingRequest["checkpoint_failure"];
+  // Nobody may answer it: a new row is refused with `no_approver` and
+  // nothing written; a replay of a row already written stands.
+  noApprover?: true;
 };
 
 export type ApprovalCheckpointCommit = {
@@ -202,6 +214,7 @@ export type RegisterPendingResult =
   | { outcome: "turn_not_found" }
   // The turn has an interrupt waiting on it: nothing new may hold it open.
   | { outcome: "turn_interrupted" }
+  | { outcome: "no_approver" }
   // The id is taken by a different request, or by this one after it closed.
   | { outcome: "conflict" }
   | FenceRejection;
@@ -271,6 +284,8 @@ export type InvalidateApprovalCheckpointResult =
 export type SessionAllowInput = {
   fence: WorkerFence;
   grantRequestId: string;
+  /** The turn whose call the allow would cover: only its requester's. */
+  turnId: string;
 };
 
 // `grant` is null when the request is not a session allow of this session

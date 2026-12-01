@@ -190,10 +190,9 @@ describe("a connection", () => {
     ).not.toThrow();
   });
 
-  test("runs the runtime of its kind: Responses runs codex, the rest claude", () => {
+  test("runs the Claude runtime for every kind", () => {
     expect(runtimeKindOfProvider("anthropic")).toBe("claude_agent_sdk");
     expect(runtimeKindOfProvider("litellm")).toBe("claude_agent_sdk");
-    expect(runtimeKindOfProvider("openai_responses")).toBe("codex_app_server");
   });
 
   test("offers each listed model once, in its order", () => {
@@ -696,7 +695,7 @@ describe("a connection holds the installation's own API key", () => {
         catalogProviderSchema.safeParse(entry(kind, authKind)).success,
     );
 
-  test("each kind takes an API key; only litellm also takes a bearer token", () => {
+  test("each kind takes an API key; only litellm also takes a bearer token; the Responses kind is gone", () => {
     expect({
       anthropic: accepted("anthropic"),
       litellm: accepted("litellm"),
@@ -705,7 +704,7 @@ describe("a connection holds the installation's own API key", () => {
     }).toEqual({
       anthropic: ["api_key"],
       litellm: ["api_key", "bearer"],
-      openai_responses: ["api_key"],
+      openai_responses: [],
       openai_decisions: ["api_key"],
     });
   });

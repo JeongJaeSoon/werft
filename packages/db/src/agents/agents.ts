@@ -20,7 +20,7 @@ import type {
   Principal,
   SavedBehavior,
 } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
+import { receiptActorOf, storedRuntimeRuns } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -1223,6 +1223,22 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         if ("outcome" in locked) return locked;
         const { agent } = locked;
         const current = agent.activationRevision;
+        if (input.runtimeKinds !== undefined) {
+          const [stored] = await tx
+            .select({ snapshot: agentReleases.runtimeConfigSnapshot })
+            .from(agentReleases)
+            .where(eq(agentReleases.id, input.releaseId))
+            .limit(1);
+          if (
+            stored !== undefined &&
+            !storedRuntimeRuns(
+              stored.snapshot as Record<string, unknown>,
+              input.runtimeKinds,
+            )
+          ) {
+            return { outcome: "runtime_unsupported" };
+          }
+        }
         const { intent } = input;
         // First, ahead of the early return below: a save a newer intent has
         // replaced must not finish, even when its release is already active.

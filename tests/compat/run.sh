@@ -17,7 +17,7 @@
 # tests/compat/upgrade.compat.ts drives one stage at a time; the pass is
 # completed turns, not the absence of a 400.
 #
-#   COMPAT_ENGINE              claude_agent_sdk | codex_app_server
+#   COMPAT_ENGINE              claude_agent_sdk
 #   COMPAT_OLD_DIR             the old release's checkout, installed
 #   COMPAT_OLD_CONTROL_HOST    the old release's images, pulled
 #   COMPAT_OLD_WORKER          (the engine's worker image)
@@ -59,10 +59,7 @@ case "$COMPAT_ENGINE" in
   claude_agent_sdk)
     engine_files=()
     model_overlay=infra/compose.fake-model.yml ;;
-  codex_app_server)
-    engine_files=(-f infra/compose.codex-worker.yml)
-    model_overlay=tests/conformance/compose.codex.yml ;;
-  *) echo "COMPAT_ENGINE is claude_agent_sdk or codex_app_server" >&2; exit 2 ;;
+  *) echo "COMPAT_ENGINE is claude_agent_sdk" >&2; exit 2 ;;
 esac
 files=(-f infra/compose.yml -f tests/e2e/compose.yml
   ${engine_files[@]+"${engine_files[@]}"} -f tests/conformance/compose.yml -f "$model_overlay")
@@ -245,7 +242,6 @@ placeholder_key=compat-placeholder-key
 seeds=(repositories:sample-app)
 case "$COMPAT_ENGINE" in
   claude_agent_sdk) seeds+=(connections:fake-messages=placeholder_key) ;;
-  codex_app_server) seeds+=(connections:fake-responses=placeholder_key) ;;
 esac
 seed_credentials compat_owner_cookie "${seeds[@]}" -- \
   docker exec -i -e SEED_COOKIE "$fake_git" bun run packages/testkit/src/seed-credentials-main.ts \
