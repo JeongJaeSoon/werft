@@ -186,9 +186,16 @@ integration(
       launch: TestLaunch,
       runtime: FakeAgentRuntime,
       pointer = -1,
+      approvalWait = false,
     ) {
       const states: Array<WorkerCheckpointState | undefined> = [];
-      const logger = silent;
+      const shown =
+        (level: string) => (event: string, fields?: Record<string, unknown>) =>
+          console.error("worker", level, event, JSON.stringify(fields ?? {}));
+      const logger: WorkerLogger =
+        timedPark === null
+          ? silent
+          : { info: shown("info"), warn: shown("warn"), error: shown("error") };
       const host = new WorkerHost({
         checkpoints: capturing(states, pointer),
         execution: {
@@ -218,7 +225,7 @@ integration(
                 ...rest,
               });
               // A timed park parks only on an approval-wait checkpoint.
-              return timedPark === null ? run : approvalCheckpointing(run);
+              return approvalWait ? approvalCheckpointing(run) : run;
             },
           }),
         },
@@ -284,7 +291,7 @@ integration(
         },
         { type: "await-input" },
       ]);
-      const host = startHost(launch, runtime);
+      const host = startHost(launch, runtime, -1, timedPark !== null);
       const release = drainOnSignals(host);
       try {
         const loop = host.runLoop();
