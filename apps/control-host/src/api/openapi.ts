@@ -9440,7 +9440,8 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "ListSettingsConnectionsResponse",
-      description: "Every connection, by id.",
+      description:
+        "Every connection of a kind this build accepts, by id. A stored row of a removed kind is left out.",
       example: {
         items: [SETTINGS_CONNECTION_EXAMPLE],
         credential_hosts: ["api.anthropic.com:443"],

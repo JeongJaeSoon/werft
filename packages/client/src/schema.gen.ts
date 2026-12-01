@@ -53513,7 +53513,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every connection, by id. */
+            /** @description Every connection of a kind this build accepts, by id. A stored row of a removed kind is left out. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

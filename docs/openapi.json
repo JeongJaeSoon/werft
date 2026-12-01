@@ -126038,7 +126038,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Every connection, by id.",
+            "description": "Every connection of a kind this build accepts, by id. A stored row of a removed kind is left out.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
