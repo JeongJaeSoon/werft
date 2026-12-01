@@ -669,7 +669,17 @@ export async function a2Statements(
     closedRows = await outbox.closeUnaddressed();
   });
   const closedIds = new Set(closedRows.map((row) => row.id));
-  if (!closedIds.has(pendingIdle) || closedIds.has(pendingWaiting)) {
+  const pendingStatuses = rowsOf<{ status: string }>(
+    await db.execute(sql`
+      SELECT status FROM slack_outbox
+      WHERE id IN (${pendingWaiting}::uuid, ${pendingIdle}::uuid)
+      ORDER BY id = ${pendingIdle}::uuid`),
+  ).map((row) => row.status);
+  if (
+    !closedIds.has(pendingIdle) ||
+    closedIds.has(pendingWaiting) ||
+    pendingStatuses.join() !== "pending,failed"
+  ) {
     throw new Error("the outbox closed a card whose turn still waits");
   }
 
