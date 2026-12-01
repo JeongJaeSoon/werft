@@ -2941,6 +2941,108 @@ describe("an update's notice", () => {
     }
   });
 
+  test("a URL an archived version brought back over a rejected one is not told when the approved version before the rejected one held it", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.\nSee https://a.example/x.");
+    const two = await ws.check("First.\nTwo.", { commit: COMMIT_B });
+    const three = await ws.check("First.\nSee https://a.example/x.\nThree.", {
+      commit: COMMIT_C,
+    });
+    const four = await ws.check(
+      "First.\nSee https://a.example/x.\nThree.\nFour.",
+      { commit: COMMIT_D },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect((await ws.skill()).notice?.findings).toMatchObject([
+      { rule: "new_url", samples: ["a.example"] },
+    ]);
+    for (const bundle of [one.bundle, three.bundle]) {
+      expect(
+        (
+          await ws.store.archive({
+            receiptId: randomUUID(),
+            workspaceId: ws.workspaceId,
+            bundleId: bundle.id,
+            principal: ws.owner.caller,
+            managerRoles: EXTENSION_MANAGER_ROLES,
+          })
+        ).outcome,
+      ).toBe("archived");
+    }
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    // Version 3 against version 1 brought no host; version 4 against
+    // version 3 none either.
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("an archived version whose files cannot be read leaves the notice as it was, the rejected version's step too, and measures when the rejection is sent again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("First.\nSee https://a.example/x.\nMore.", {
+      commit: COMMIT_C,
+    });
+    const four = await ws.check(
+      "First.\nSee https://a.example/x.\nMore.\nAgain.",
+      { commit: COMMIT_D },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    for (const bundle of [one.bundle, three.bundle]) {
+      await ws.store.archive({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId: bundle.id,
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+    }
+    const notice = (await ws.skill()).notice;
+    expect(notice?.findings).toMatchObject([
+      { rule: "new_url", samples: ["a.example"] },
+    ]);
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      if (String(args[0]).includes(three.bundle.digest)) {
+        throw new Error("object store down");
+      }
+      return get(...args);
+    };
+    const reject = () =>
+      ws.service.review({
+        principal: ws.owner.caller,
+        bundleId: two.bundle.id,
+        review: "rejected",
+      });
+    await expect(reject()).rejects.toThrow("object store down");
+    expect((await ws.skill()).notice).toEqual(notice);
+    ws.objects.get = get;
+    expect((await reject()).outcome).toBe("unchanged");
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
   test("a measure whose next version was archived meanwhile measures nothing, and the rejected version's warning goes", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

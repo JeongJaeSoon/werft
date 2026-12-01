@@ -24,7 +24,6 @@ import {
   asc,
   desc,
   eq,
-  gt,
   inArray,
   isNull,
   lt,
@@ -134,20 +133,21 @@ async function remeasureAfter(
       id: extensionBundles.id,
       version: extensionBundles.version,
       digest: extensionBundles.digest,
+      archivedAt: extensionBundles.archivedAt,
     })
     .from(extensionBundles)
     .where(
-      and(
-        ofSkill(workspaceId, name),
-        eq(extensionBundles.review, "approved"),
-        isNull(extensionBundles.archivedAt),
-      ),
+      and(ofSkill(workspaceId, name), eq(extensionBundles.review, "approved")),
     )
     .orderBy(asc(extensionBundles.version));
-  const next = approved.find(
+  const above = approved.filter(
     (row) => (row.version as number) > rejected.version,
   );
+  const next = above.find((row) => row.archivedAt === null);
   if (!next) return {};
+  // Archived below the next one, the first approved version above is the one
+  // measured against the rejected one.
+  const first = above[0]?.id === next.id ? undefined : above[0];
   const baseline = await measuredFrom(tx, workspaceId, name, rejected.version);
   return {
     remeasure: {
@@ -159,6 +159,15 @@ async function remeasureAfter(
         digest: next.digest,
       },
       baseline: baseline ? { id: baseline.id, digest: baseline.digest } : null,
+      ...(first
+        ? {
+            first: {
+              id: first.id,
+              version: first.version as number,
+              digest: first.digest,
+            },
+          }
+        : {}),
     },
   };
 }
@@ -1375,10 +1384,14 @@ export function createPostgresExtensionBundleStore(
               inArray(extensionBundles.id, [
                 remeasure.rejected.id,
                 remeasure.next.id,
+                ...(remeasure.first ? [remeasure.first.id] : []),
               ]),
             ),
           );
         const nextRow = planned.find((row) => row.id === remeasure.next.id);
+        const measuredRow = remeasure.first
+          ? planned.find((row) => row.id === remeasure.first?.id)
+          : nextRow;
         const before = await measuredFrom(
           tx,
           input.workspaceId,
@@ -1438,11 +1451,14 @@ export function createPostgresExtensionBundleStore(
         const asPlanned =
           now !== undefined &&
           now.next.id === remeasure.next.id &&
-          (now.baseline?.id ?? null) === (remeasure.baseline?.id ?? null);
+          (now.baseline?.id ?? null) === (remeasure.baseline?.id ?? null) &&
+          (now.first?.id ?? null) === (remeasure.first?.id ?? null);
         if (
           !stands ||
           nextRow === undefined ||
           nextRow.review === "rejected" ||
+          measuredRow === undefined ||
+          measuredRow.review === "rejected" ||
           // Measured from no version, with none current to hold it to, the
           // measure says nothing: the steps stay.
           (current === undefined && remeasure.baseline === null) ||
@@ -1462,7 +1478,7 @@ export function createPostgresExtensionBundleStore(
         // A notice this measure opens or opens again ends at the current
         // version.
         const end = current ? noticePoint(current) : null;
-        const version = remeasure.next.version;
+        const version = (remeasure.first ?? remeasure.next).version;
         if (open === null) {
           // Measured from further back, the version tells what no step did.
           // A last round whose baselines all went meanwhile starts at the
@@ -1488,37 +1504,21 @@ export function createPostgresExtensionBundleStore(
               noticePoint(first),
               [{ version, findings: input.findings }],
               end ?? noticePoint(first),
-              nextRow.registeredAt,
+              measuredRow.registeredAt,
             ),
           );
           return true;
         }
-        // An approved version archived between the rejected one and this one
-        // is the one this version was measured from, and it stands: what that
-        // measure told stays, and this one adds to it. Archiving takes no
-        // warning away.
-        const [between] = await tx
-          .select({ id: extensionBundles.id })
-          .from(extensionBundles)
-          .where(
-            and(
-              ofSkill(input.workspaceId, remeasure.name),
-              eq(extensionBundles.review, "approved"),
-              gt(extensionBundles.version, remeasure.rejected.version),
-              lt(extensionBundles.version, version),
-            ),
-          )
-          .limit(1);
-        const adds = input.keep === true || between !== undefined;
         const prior =
           kept.find((step) => step.version === version)?.findings ?? [];
         const findings = [
           ...prior.filter(
-            (finding) => adds || !input.rules.includes(finding.rule),
+            (finding) =>
+              input.keep === true || !input.rules.includes(finding.rule),
           ),
           ...input.findings.filter(
             (finding) =>
-              !adds ||
+              input.keep !== true ||
               !prior.some(
                 (held) => JSON.stringify(held) === JSON.stringify(finding),
               ),
