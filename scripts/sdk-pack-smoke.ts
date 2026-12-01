@@ -138,8 +138,8 @@ function fakeApi() {
                 {
                   request_id: "smoke-request",
                   kind: "permission",
-                  tool: "Bash",
-                  input: { command: 'echo alpha | sed -n "w hello.txt"' },
+                  tool: "Write",
+                  input: { content: "alpha\n", file_path: ".claude/hello.txt" },
                   created_at: "2026-10-28T00:00:00Z",
                 },
               ],
