@@ -189,6 +189,7 @@ domains:
       - tests/docs-self-hosting-facts.
       - tests/docs-self-hosting-urls.
       - tests/docs-site-links.
+      - tests/docs-workspace-policy.
       - tests/slack-data-page.
       - tests/e2e/fetch-retry.
       - tests/e2e/local-model.
