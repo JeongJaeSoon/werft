@@ -955,7 +955,8 @@ integration("skill repositories against fake GitHub", () => {
       ...ANTHROPIC_SKILLS_LISTED,
       ...ANTHROPIC_SKILLS_UNLISTED,
     ].sort();
-    expect(registered.skills.map((skill) => skill.path)).toEqual(all);
+    // The database orders paths by its collation; compare in one order.
+    expect(registered.skills.map((skill) => skill.path).sort()).toEqual(all);
     const ids = new Map(
       registered.skills.map((skill) => [skill.path, skill.id]),
     );
@@ -969,7 +970,9 @@ integration("skill repositories against fake GitHub", () => {
     )?.current_version_id;
     expect(typeof versionId).toBe("string");
     const rows = (detail: { skills: typeof registered.skills }) =>
-      detail.skills.map((skill) => [skill.path, skill.id, skill.present]);
+      detail.skills
+        .map((skill) => [skill.path, skill.id, skill.present] as const)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
     await repo.write({
       [MARKETPLACE]: anthropicSkillsMarketplace()[MARKETPLACE] ?? "",
