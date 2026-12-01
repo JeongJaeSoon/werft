@@ -60,7 +60,6 @@ export type NumberLimit = {
     | "retries"
     | "cost"
     | "tokens"
-    | "unknownTokens"
     | "queue"
     | "storage"
     | "stopped"
@@ -118,15 +117,6 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     name: "tokens",
     env: "SESSION_TOKEN_LIMIT",
     min: 0,
-    aboveMin: false,
-    max: Number.MAX_SAFE_INTEGER,
-    whole: true,
-  },
-  {
-    key: "unknown_price_session_token_limit",
-    name: "unknownTokens",
-    env: undefined,
-    min: 1,
     aboveMin: false,
     max: Number.MAX_SAFE_INTEGER,
     whole: true,

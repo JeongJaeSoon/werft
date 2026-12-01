@@ -163,12 +163,13 @@ if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then
   export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
 fi
 
-run_id="$(date +%s | tail -c 7)$((RANDOM % 1000))"
+run_id="$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n')"
 project="e2e-${run_id}"
 out="${E2E_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/e2e.XXXXXX")}"
 mkdir -p "$out/workers"
 
-export EXECUTION_INSTALLATION_ID="e2e${run_id}"
+# The project name, which stack-cleanup requires: no other stack has it.
+export EXECUTION_INSTALLATION_ID="$project"
 export API_IMAGE="werft-control-host:${project}"
 export WORKER_IMAGE="werft-worker:${project}"
 # Both engines: Codex is the current image and Claude the previous one
@@ -191,6 +192,7 @@ volume_label="${EXECUTION_VOLUME_LABEL_NAMESPACE:-werft}.installation=${EXECUTIO
 # tests/e2e/compose.ci-cache.yml to read main's image build cache.
 dc() {
   docker compose -p "$project" -f infra/compose.yml -f tests/e2e/compose.yml \
+    -f tests/e2e/compose.cleanup.yml \
     ${conf_files[@]+"${conf_files[@]}"} -f "$model_overlay" \
     ${E2E_COMPOSE_OVERRIDE:+-f "$E2E_COMPOSE_OVERRIDE"} \
     ${E2E_COMPOSE_CACHE:+-f "$E2E_COMPOSE_CACHE"} --profile apps "$@"
