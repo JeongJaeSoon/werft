@@ -82,6 +82,7 @@ import type {
   SessionAttributionRecord,
   SessionAttributionStore,
 } from "../action/ports/session-attribution.ts";
+import { storedRuntimeRuns } from "../agents/release-run.ts";
 import {
   type ClaimedMcpServer,
   type ConnectionNetwork,
@@ -1864,6 +1865,19 @@ export function createWorkerGateway(deps: {
         if (
           !connection ||
           !connectionModels(connection).includes(permit.model)
+        ) {
+          return null;
+        }
+        // An older replica's permit for a release a removed runtime made
+        // calls no connection that took its id since.
+        if (
+          deps.engines !== undefined &&
+          typeof permit.releaseSnapshot === "object" &&
+          permit.releaseSnapshot !== null &&
+          !storedRuntimeRuns(
+            permit.releaseSnapshot as Record<string, unknown>,
+            deps.engines.map(({ runtime }) => runtime),
+          )
         ) {
           return null;
         }

@@ -1093,6 +1093,12 @@ export function createAgentService(deps: {
         reason,
         ...found,
       });
+      // The release it moves from must be one this build runs: an older
+      // replica's Codex release on a connection that took its id since is
+      // not carried over as a Claude release.
+      if (!storedRuntimeRuns(active.runtime_config_snapshot, installedKinds)) {
+        return failed("runtime_unsupported");
+      }
       const actorUserId =
         (await store.activationActor(workspaceId, agentId, active.id)) ??
         active.approved_by;

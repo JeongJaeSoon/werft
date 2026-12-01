@@ -271,6 +271,7 @@ import {
 import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
@@ -2569,6 +2570,7 @@ const operatorTurns =
           }),
           agents: agentStore,
           catalog,
+          runtimeKinds: installedRuntimeKinds,
         }),
         logger,
         guard: ambiguousPaths,

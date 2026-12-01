@@ -711,6 +711,112 @@ describe("agent service", () => {
     expect(memory.activations()).toBe(0);
   });
 
+  test("an automatic model move starts only from an active release this build runs", async () => {
+    const moving: CatalogConnection = {
+      ...CONNECTION,
+      models: ["claude-opus-5-5"],
+      model_families: {
+        "claude-sonnet-5": { family: "claude", rank: 5 },
+        "claude-opus-5-5": { family: "claude", rank: 6 },
+      },
+    };
+    const memory = memoryStore();
+    const { release: made } = await serviceOver(memory.store).createRelease(
+      owner,
+      AGENT,
+      release,
+    );
+    const snapshot = {
+      ...made.runtime_config_snapshot,
+      runtime: { kind: "codex_app_server", version: "0.9.0" },
+    };
+    const legacy = {
+      ...made,
+      runtime_config_snapshot: snapshot,
+      id: deriveReleaseId({ ...made, runtime_config_snapshot: snapshot }),
+    };
+    const version = {
+      id: VERSION,
+      agent_id: AGENT,
+      version_no: 1,
+      card: cardWith(["Read"]),
+      content_sha256: "a".repeat(64),
+      created_by: OWNER,
+      created_at: AT,
+    };
+    const run = async (active: AgentRelease) => {
+      const updates: unknown[] = [];
+      const before = memory.releases.size;
+      const activationsBefore = memory.activations();
+      const step = await serviceOver(
+        {
+          ...memory.store,
+          get: async () => ({
+            ...detail,
+            versions: [version],
+            active_release: active,
+          }),
+          activationActor: async () => OWNER,
+          update: async (input) => {
+            const { card } = input;
+            if (card === undefined) {
+              throw new Error("a model move saves a card");
+            }
+            updates.push(card);
+            return {
+              outcome: "updated",
+              detail: {
+                ...detail,
+                versions: [
+                  {
+                    ...version,
+                    id: crypto.randomUUID(),
+                    version_no: 2,
+                    card: card.card,
+                    content_sha256: card.contentSha256,
+                  },
+                ],
+              },
+              saved: null,
+            };
+          },
+        },
+        moving,
+      ).migrateModel({ workspaceId: WORKSPACE, agentId: AGENT });
+      return {
+        step,
+        updates: updates.length,
+        releases: memory.releases.size - before,
+        activations: memory.activations() - activationsBefore,
+      };
+    };
+    // No card version, release or activation: the move is refused as a
+    // release on a runtime this image does not ship.
+    expect(await run(legacy)).toEqual({
+      step: {
+        status: "failed",
+        reason: "runtime_unsupported",
+        from: "claude-sonnet-5",
+        to: "claude-opus-5-5",
+        releaseId: legacy.id,
+        revision: -1,
+      },
+      updates: 0,
+      releases: 0,
+      activations: 0,
+    });
+    expect(await run(made)).toEqual({
+      step: {
+        status: "applied",
+        from: "claude-sonnet-5",
+        to: "claude-opus-5-5",
+      },
+      updates: 1,
+      releases: 1,
+      activations: 1,
+    });
+  });
+
   test("a store that finds the release's stored runtime not installed under the lock refuses the activation the same way", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);

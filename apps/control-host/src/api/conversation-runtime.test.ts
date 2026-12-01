@@ -242,6 +242,7 @@ function operatorHarness(
         },
       },
     } as never,
+    runtimeKinds: ["claude_agent_sdk"],
     now,
   });
   const request = {
@@ -260,6 +261,35 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness();
     expect(await h.operator.run(h.request)).toEqual({ outcome: "no_runtime" });
     expect(h.issued).toEqual([]);
+  });
+
+  test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
+    const on = (kind: string) =>
+      operatorHarness({
+        realTime: true,
+        // Ends the run once the permit is asked for.
+        issue: () => ({ outcome: "unknown_agent" }),
+        release: {
+          id: RELEASE,
+          connection_id: "anthropic",
+          runtime_config_snapshot: {
+            model: "claude-haiku-5",
+            runtime: { kind, version: "0.9.0" },
+          },
+        },
+      });
+    const codex = on("codex_app_server");
+    expect(await codex.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
+    expect(await codex.operator.run(codex.request)).toEqual({
+      outcome: "connection_unavailable",
+    });
+    expect(codex.issued).toEqual([]);
+    const claude = on("claude_agent_sdk");
+    expect(await claude.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
+    expect(await claude.operator.run(claude.request)).toEqual({
+      outcome: "unknown_agent",
+    });
+    expect(claude.issued).toHaveLength(1);
   });
 
   test("is given every decision tool, and ends on the record the server wrote of its decision", async () => {

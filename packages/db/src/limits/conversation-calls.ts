@@ -53,6 +53,7 @@ import {
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentReleases,
   agents,
   budgetAdjustments,
   budgetReservations,
@@ -1135,9 +1136,11 @@ export function createPostgresConversationCalls(
               conversationId: t.conversationId,
               topicId: t.topicId,
               releaseId: t.releaseId,
+              releaseSnapshot: agentReleases.runtimeConfigSnapshot,
             })
             .from(p)
             .innerJoin(t, eq(t.id, p.turnId))
+            .leftJoin(agentReleases, eq(agentReleases.id, t.releaseId))
             .where(eq(p.tokenHash, input.tokenHash))
             .for("update", { of: p });
           if (!permit) return { outcome: "invalid_token" };

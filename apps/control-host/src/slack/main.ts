@@ -89,6 +89,7 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import {
+  installedRuntimeKinds,
   loadSecretKey,
   runtimeVersionsFromEnv,
 } from "../api/catalog-config.ts";
@@ -303,6 +304,7 @@ export function slackSessionHandler(deps: {
       statuses: createPostgresMentionTurnStatuses(db),
       agents: agentStore,
       catalog,
+      runtimeKinds: installedRuntimeKinds,
     }),
     sessions,
     stops: createSessionStop({
@@ -551,6 +553,7 @@ export function slackMentionTurnEndings(deps: {
     statuses,
     agents: createPostgresAgentStore(db),
     catalog: deps.catalog,
+    runtimeKinds: installedRuntimeKinds,
     retries,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
