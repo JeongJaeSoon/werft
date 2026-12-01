@@ -245,7 +245,24 @@ describe("buildManifest", () => {
       {
         chart: {
           ...chart(),
-          releaseImages: `${JSON.stringify([...workerEntries(), entryOf("worker-codex")], null, 2)}\n`,
+          releaseImages: `${JSON.stringify(
+            [
+              ...workerEntries(),
+              {
+                repository: "ghcr.io/octo/werft-worker-codex",
+                digest: hex("e"),
+                runtime: {
+                  engine: "codex",
+                  sdkVersion: "0.167.0",
+                  cliVersion: "0.167.0",
+                  profileDigestScheme: 1,
+                },
+                releasedAt: RELEASED_AT,
+              },
+            ],
+            null,
+            2,
+          )}\n`,
         },
       },
       /files\/release-images\.json is not the published worker images/,
