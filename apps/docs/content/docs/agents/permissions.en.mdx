@@ -26,7 +26,7 @@ A session request cannot change the mode. A Claude model runs `auto` and any oth
 
 Answering permission requests and questions needs the `sessions:approve` scope. The credential held by the agent inside the worker gets 401 on `/v1`, so it cannot approve for itself. An agent key can have `sessions:approve`, but it never approves requests of a session it started. How to answer is described in [Waiting for approval and resuming](/sessions/waiting-and-resume).
 
-Seeing a session does not mean answering for it. Only these people answer its permission requests and questions and approve its pushes and pull requests:
+Seeing a session does not mean answering for it. Only these people answer its permission requests and questions and approve its pull requests:
 
 - the person who created the session (for a session an API key created, that key)
 - the admins of the session's agent

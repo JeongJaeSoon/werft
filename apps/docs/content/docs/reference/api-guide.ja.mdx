@@ -298,7 +298,7 @@ close は pause と同じように drain します。worker が付いた `active
 
 エージェントの release がないセッション(release が必須になる前に受け付けたセッション)は、どの worker も引き受けられません。v0.4.0 から v0.6.2 までの API は起動するたびに、そうしたセッションのうち閉じていないものを recovery close と同じやり方で閉じました。このとき receipt は作られませんでした。そうして閉じたセッションのストリームには `status` イベント(`admission_state: "closed"`)と `system` `subtype: session_closed`(`closed_by: "agentless_cleanup"`、`reason: "no_agent_release"`)が残り、待っていた制御 receipt は `CONTROL_SUPERSEDED` で失敗しました。その後のリリースは閉じないため、上げる前に[起動時の整理をなくしたリリース](/run-server/self-hosting/upgrade-compose#시작-때-정리를-지운-릴리스)の確認を済ませます。
 
-自分の turn の中で自分のセッションを close するエージェントは、receipt を待ちません。drain はその turn が終わるのを待つので、`accepted` のレスポンスが、その turn の見る最後の答えです。結果を push するには、close が `succeeded` になってから、最後のチェックポイントから push を要求します。最後の turn の中で要求した push は、要求のあとにその turn がさらにコミットした場合、close が確定したチェックポイントのコミットと違うので、承認は `CHECKPOINT_MOVED` で拒否されます。close は push リクエストには触れません。
+自分の turn の中で自分のセッションを close するエージェントは、receipt を待ちません。drain はその turn が終わるのを待つので、`accepted` のレスポンスが、その turn の見る最後の答えです。結果を push するには、close が `succeeded` になってから、最後のチェックポイントから push を要求します。最後の turn の中でツールで要求した push は、その turn が終わったチェックポイントを持ちます。close は push リクエストには触れません。
 
 次の例は、別のセッションを作り、その turn を終えて close します。
 
