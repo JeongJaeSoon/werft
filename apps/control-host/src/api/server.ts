@@ -1932,6 +1932,12 @@ const skills =
         ...(skillGitSync === undefined
           ? {}
           : { gitSources: (workspaceId) => skillGitSync.views(workspaceId) }),
+        ...(skillRepositories === undefined
+          ? {}
+          : {
+              repositoryAccess: (workspaceId, name) =>
+                skillRepositories.readableForApproval(workspaceId, name),
+            }),
       });
 const conversationCallStore = createPostgresConversationCalls(db);
 // Off unless the runtime's bearer is set.

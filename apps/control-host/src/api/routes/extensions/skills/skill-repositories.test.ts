@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  acknowledgeSkillRepositoryNoticeResponseSchema,
   checkSkillRepositoryResponseSchema,
   putSkillRepositoryRefResponseSchema,
   putSkillRepositorySkillSwitchResponseSchema,
@@ -85,6 +84,7 @@ const DETAIL: SkillRepositoryDetail = {
       enabled: false,
       current_version_id: null,
       notice: null,
+      pending_version: null,
       last_check: null,
       tree_sha: "b".repeat(40),
       file_count: 2,
@@ -418,63 +418,17 @@ describe("a skill's switch", () => {
 });
 
 describe("a skill's update notice", () => {
-  const SKILL = DETAIL.skills[0]?.id ?? "";
-  const path = `${one}/skills/${SKILL}/acknowledge`;
-  const VERSION = "019a0000-0000-7000-8000-00000000e0a1";
-
-  test("is acknowledged at the version it was read at", async () => {
-    const seen: unknown[] = [];
-    const acknowledged = await send(
-      {
-        acknowledge: async (_caller, id, skillId, versionId) => {
-          seen.push([id, skillId, versionId]);
-          return { ...DETAIL, receipt_id: ID };
-        },
-      },
-      "POST",
-      path,
-      { version_id: VERSION },
-    );
-    expect(acknowledged.status).toBe(200);
-    expect(
-      acknowledgeSkillRepositoryNoticeResponseSchema.parse(
-        await acknowledged.json(),
-      ).receipt_id,
-    ).toBe(ID);
-    expect(seen).toEqual([[ID, SKILL, VERSION]]);
-  });
-
-  test("its refusals", async () => {
-    let reached = 0;
-    const acknowledge: SkillRepositoryService["acknowledge"] = async () => {
-      reached += 1;
-      throw new Error("not reached");
-    };
-    for (const body of [
+  test("is no longer acknowledged: the route is gone", async () => {
+    const skill = DETAIL.skills[0]?.id ?? "";
+    const answer = await send(
       {},
-      { version_id: "v3" },
-      { version_id: VERSION, all: true },
-    ]) {
-      expect((await send({ acknowledge }, "POST", path, body)).status).toBe(
-        400,
-      );
-    }
-    expect(reached).toBe(0);
-    for (const [code, reason, expected] of [
-      ["BAD_REQUEST", "no_notice", 400],
-      ["BAD_REQUEST", "repository_removed", 400],
-      ["FORBIDDEN", "web_session_required", 403],
-      ["NOT_FOUND", undefined, 404],
-      ["REVISION_CONFLICT", "notice_changed", 409],
-    ] as const) {
-      expect(
-        await status(
-          send({ acknowledge: fail(code, reason) }, "POST", path, {
-            version_id: VERSION,
-          }),
-        ),
-      ).toEqual([expected, code, reason]);
-    }
+      "POST",
+      `${one}/skills/${skill}/acknowledge`,
+      {
+        version_id: "019a0000-0000-7000-8000-00000000e0a1",
+      },
+    );
+    expect(answer.status).toBe(404);
   });
 });
 

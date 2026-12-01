@@ -64,6 +64,8 @@ function bundle(
     version: null,
     archivedAt: null,
     current: false,
+    gate: null,
+    gateAutoApproved: false,
   };
 }
 
@@ -106,6 +108,8 @@ const attach = (
   follows: false,
   bundle,
   availability: "ok",
+  ofRepository: false,
+  pinnedBeforeApproval: false,
 });
 
 const unreached = async () => {
@@ -433,6 +437,8 @@ describe("what is offered", () => {
       follows: true,
       bundle: v1,
       availability: "ok",
+      ofRepository: false,
+      pinnedBeforeApproval: false,
     };
     const attachments = [following];
     const { service, caller, accepted } = setup({
@@ -544,6 +550,8 @@ describe("a skill of a registered repository that is switched off or withdrawn",
         follows: true,
         bundle: null,
         availability,
+        ofRepository: false,
+        pinnedBeforeApproval: false,
       };
       const { service, caller, accepted } = setup({
         extensions: extensionDeps([

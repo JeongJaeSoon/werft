@@ -65,6 +65,8 @@ export const SKILL_REPOSITORY_SKILL_STATUS_VALUES = [
   "checking",
   // Switched on with a current version: an agent can be given it.
   "on",
+  // Switched on, its first version waiting for a manager's approval.
+  "awaiting_approval",
   // Switched on with no current version; `last_check` says why.
   "failed",
 ] as const;
@@ -244,6 +246,54 @@ export type SkillRepositoryNoticeView = z.infer<
   typeof skillRepositoryNoticeSchema
 >;
 
+/** Why approving a repository's version waiting would be refused (409). */
+export const SKILL_VERSION_APPROVAL_REFUSAL_VALUES = [
+  // The approved version before it is not the one its gate measured from.
+  "baseline_changed",
+  // It is not the one version of the skill waiting.
+  "not_latest",
+  // The repository's generation, the switch's grant or the tree moved since.
+  "repository_changed",
+  // GitHub no longer answers for the repository, or it or the skill is gone or off.
+  "repository_unreadable",
+] as const;
+
+export const skillRepositoryPendingVersionSchema = z
+  .object({
+    version_id: skillVersionIdSchema,
+    version: z.number().int().positive(),
+    commit: z.string().nullable().meta({
+      description: "The commit the version was read at.",
+    }),
+    baseline: skillRepositoryNoticePointSchema.nullable().meta({
+      description:
+        "The approved version its automatic check measured it from; null for a first version.",
+    }),
+    compare_url: z.string().nullable().meta({
+      description:
+        "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
+    }),
+    checked_at: timestampSchema.nullable().meta({
+      description: "When the automatic check passed it.",
+    }),
+    warnings: z.array(skillGateFindingSchema).meta({
+      description:
+        "What the automatic check found and let through, in what changed since the baseline.",
+    }),
+    notices: z.array(skillGateFindingSchema).meta({
+      description:
+        "What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more.",
+    }),
+    refusal: z.enum(SKILL_VERSION_APPROVAL_REFUSAL_VALUES).nullable().meta({
+      description:
+        "Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again.",
+    }),
+  })
+  .strict();
+export type SkillRepositoryPendingVersionView = z.infer<
+  typeof skillRepositoryPendingVersionSchema
+>;
+
 /**
  * Rises when the repository is removed, registered again or pointed at
  * another ref. A write sends the one it read as `If-Match`.
@@ -294,7 +344,7 @@ export const skillRepositorySchema = z
     }),
     attention_count: z.number().int().nonnegative().meta({
       description:
-        "Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not.",
+        "Skills switched on that a manager should look at: an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. They leave the count only when a later check clears them. Versions waiting for approval are counted with the workspace's skills (`pending_count`), not here.",
     }),
     created_by: userIdSchema,
     created_at: timestampSchema,
@@ -342,7 +392,11 @@ export const skillRepositorySkillSchema = z
     }),
     notice: skillRepositoryNoticeSchema.nullable().meta({
       description:
-        "What the updates that passed since the last acknowledgement changed, when they changed anything a manager should know; it stays, acknowledged, until a later version brings a new one. Never raised by the first version, or by going back to a version that already was.",
+        "Always null: a manager's approval of each version (`pending_version`) took the place of the notice. Kept for consoles that read it.",
+    }),
+    pending_version: skillRepositoryPendingVersionSchema.nullable().meta({
+      description:
+        "The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version.",
     }),
     last_check: skillRepositorySkillCheckSchema.nullable().meta({
       description:
@@ -457,30 +511,6 @@ export const putSkillRepositorySkillSwitchResponseSchema =
 export type PutSkillRepositorySkillSwitchResponse = z.infer<
   typeof putSkillRepositorySkillSwitchResponseSchema
 >;
-export const acknowledgeSkillRepositoryNoticeRequestSchema = z
-  .object({
-    version_id: skillVersionIdSchema.meta({
-      description:
-        "The notice's `to.version_id` as it was read: a notice that has since moved on to a later version is not acknowledged.",
-    }),
-  })
-  .strict();
-export type AcknowledgeSkillRepositoryNoticeRequest = z.infer<
-  typeof acknowledgeSkillRepositoryNoticeRequestSchema
->;
-
-export const acknowledgeSkillRepositoryNoticeResponseSchema =
-  skillRepositoryDetailSchema
-    .extend({
-      receipt_id: receiptIdSchema.nullable().meta({
-        description: "Null when the notice already was acknowledged.",
-      }),
-    })
-    .strict();
-export type AcknowledgeSkillRepositoryNoticeResponse = z.infer<
-  typeof acknowledgeSkillRepositoryNoticeResponseSchema
->;
-
 const skillRepositoryUseSchema = {
   agents: z.number().int().nonnegative().meta({
     description:

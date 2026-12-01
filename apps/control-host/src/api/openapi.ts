@@ -14,8 +14,6 @@ import {
   achievementRuleRequestSchema,
   achievementTypeChangeResponseSchema,
   achievementTypeParamsSchema,
-  acknowledgeSkillRepositoryNoticeRequestSchema,
-  acknowledgeSkillRepositoryNoticeResponseSchema,
   activateAgentRequestSchema,
   activateAgentResponseSchema,
   activationCredentialUnboundDetailsSchema,
@@ -828,10 +826,6 @@ const responseComponents = {
     putSkillRepositorySkillSwitchRequestSchema,
   PutSkillRepositorySkillSwitchResponse:
     putSkillRepositorySkillSwitchResponseSchema,
-  AcknowledgeSkillRepositoryNoticeRequest:
-    acknowledgeSkillRepositoryNoticeRequestSchema,
-  AcknowledgeSkillRepositoryNoticeResponse:
-    acknowledgeSkillRepositoryNoticeResponseSchema,
   SkillRepositoryUsage: skillRepositoryUsageSchema,
   CheckSkillResponse: checkSkillResponseSchema,
   PutSkillSyncRequest: putSkillSyncRequestSchema,
@@ -6995,35 +6989,6 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
-    method: "post",
-    path: "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
-    operationId: "acknowledgeSkillRepositoryNotice",
-    tag: "Workspace settings",
-    summary: "Acknowledge a repository skill's update notice",
-    description: `${SKILL_MANAGERS} An update the gate passed is already the skill's current version; its \`notice\` says what it changed that a manager should know, and acknowledging approves nothing. Send the notice's \`to.version_id\` as it was read: a notice that has spanned on to a later version since answers 409 \`REVISION_CONFLICT\` \`notice_changed\`, so read it again. One acknowledgement covers every version the notice spans. The repository's \`attention_count\` drops by one unless the skill also has a held-back update or no version. Refused with 400 \`no_notice\` for a skill without one and \`repository_removed\`. Writes an \`acknowledge_skill_repository_notice\` receipt with the versions and commits the notice spans (\`range\`, for example \`v3...v5\`) and its rules; a notice already acknowledged answers \`receipt_id: null\`. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and acknowledges nothing. An \`Idempotency-Key\` is not read.`,
-    auth: "session",
-    body: "AcknowledgeSkillRepositoryNoticeRequest",
-    requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID },
-    success: {
-      status: 200,
-      schema: "AcknowledgeSkillRepositoryNoticeResponse",
-      description: "The repository and its skills, the notice acknowledged.",
-      example: {
-        ...EXAMPLE_SKILL_REPOSITORY_DETAIL,
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    ifMatchSent: SKILL_REPOSITORY_IF_MATCH,
-    errors: [400, 401, 403, 404, 409, 412, 503],
-    errorCodes: { 409: ["REVISION_CONFLICT"], 412: ["VERSION_MISMATCH"] },
-    errorNotes: {
-      VERSION_MISMATCH: SKILL_REPOSITORY_MISMATCH,
-      REVISION_CONFLICT:
-        "Here no revision is sent, and an `If-Match` that matches does not prevent it: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows.",
-    },
-    idempotent: false,
-  },
-  {
     method: "get",
     path: "/v1/workspace/skill-repositories/{id}/usage",
     operationId: "getSkillRepositoryUsage",
@@ -7118,7 +7083,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "reviewSkillVersion",
     tag: "Workspace settings",
     summary: "Approve or reject a skill version",
-    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live owner or admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none. The receipt then records \`current\` with both version numbers.`,
+    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live owner or admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none. The receipt then records \`current\` with both version numbers. A registered repository's version is approved by any owner or admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the skill's latest approved version, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if it was approved before.`,
     auth: "session",
     body: "ReviewSkillVersionRequest",
     requestExample: { decision: "approved" },
@@ -7131,7 +7096,12 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here no revision is sent: an approval of a registered repository's version that does not hold now (`reason_code` `baseline_changed`, `not_latest`, `repository_changed` or `repository_unreadable`). Read the repository again; `pending_version.refusal` says the same.",
+    },
     idempotent: false,
   },
   {

@@ -24,6 +24,7 @@ import {
   checkSkillVersion,
   type HostExtractor,
 } from "../skills/skill-checks.ts";
+import { repositoryVersionUsable } from "../skills/repository-version-usable.ts";
 import {
   judgeRepositoryVersion,
   type RepositorySkillGate,
@@ -103,8 +104,8 @@ export type RegisterBundleResult =
     };
 
 /**
- * The review checks that say what an update changed, for a repository skill's
- * notice. The gate's own warnings already read hidden characters and
+ * The review checks that say what an update changed, for the approval of a
+ * repository skill's version. The gate's own warnings already read hidden characters and
  * instruction-like lines; a first version is no update.
  */
 const UPDATE_RULES = new Set([
@@ -129,6 +130,11 @@ function updateNotices(
  * validation: what is hashed, packed and stored is the tree the validator
  * rebuilt, so a bundle with hooks/, .mcp.json or bin/ has no path in.
  */
+export type RepositoryAccess = (
+  workspaceId: string,
+  name: string,
+) => Promise<"readable" | "unreadable" | "not_repository">;
+
 export function createExtensionBundleService(deps: {
   store: ExtensionBundleStore;
   objects: Pick<CheckpointObjectStore, "get" | "putImmutable">;
@@ -138,6 +144,11 @@ export function createExtensionBundleService(deps: {
   hosts?: HostExtractor;
   /** What a registered repository's skill passes before it is stored. */
   gate?: RepositorySkillGate;
+  /**
+   * Whether GitHub still answers for the repository of the skill `name`,
+   * asked before a manager's approval of one of its versions.
+   */
+  repositoryAccess?: RepositoryAccess;
 }) {
   const { store, objects } = deps;
   const limits = deps.limits ?? DEFAULT_BUNDLE_LIMITS;
@@ -242,18 +253,15 @@ export function createExtensionBundleService(deps: {
               );
             }
             const { rootFiles, ...approval } = repository;
-            // A version the gate approved passed it in its day, and one a
-            // manager rejected or archived stays out: neither is judged
-            // again. One still waiting is, like new content. So is one a
-            // person approved, which a host from before repositories let
-            // happen with no gate, unless it is the current version: that
-            // one is left as that host made it.
+            // One a manager rejected or archived stays out, and one
+            // `repositoryVersionUsable` hands out already passed: neither is
+            // judged again. Any other is judged like new content, to wait
+            // for a manager on this pass.
             if (
               same !== undefined &&
               (same.review === "rejected" ||
                 same.archivedAt !== null ||
-                (same.review === "approved" &&
-                  (same.reviewedBy === null || same.current)))
+                repositoryVersionUsable(same))
             ) {
               git.repository = { ...approval, gate: null };
             } else {
@@ -351,8 +359,10 @@ export function createExtensionBundleService(deps: {
         }
         throw error;
       }
+      // The slug the version was stored under, not its name now: a name
+      // may change while the bytes, and so the digest, stay.
       const validation = validateExtensionBundle(
-        { slug: row.name, files },
+        { slug: row.manifest.slug, files },
         limits,
       );
       if (!validation.ok) {
@@ -382,7 +392,20 @@ export function createExtensionBundleService(deps: {
       review: "approved" | "rejected";
     }): Promise<ReviewExtensionBundleResult> {
       const workspaceId = input.principal.ownerId;
-      const result = await store.review({
+      // A registered repository's version is approved only while GitHub still
+      // answers for the repository: asked here, right before, as the write
+      // that follows cannot.
+      if (input.review === "approved" && deps.repositoryAccess !== undefined) {
+        const bundle = await store.find(workspaceId, input.bundleId);
+        if (
+          bundle !== null &&
+          (await deps.repositoryAccess(workspaceId, bundle.name)) ===
+            "unreadable"
+        ) {
+          return { outcome: "repository_unreadable" };
+        }
+      }
+      return store.review({
         receiptId: newId(),
         workspaceId,
         bundleId: input.bundleId,
@@ -390,45 +413,6 @@ export function createExtensionBundleService(deps: {
         principal: input.principal,
         managerRoles: EXTENSION_MANAGER_ROLES,
       });
-      // The version after a rejected one was measured against it: what it
-      // changed is measured again from the approved one before. The gate's
-      // own warnings need the repository's files and stay as they were. A
-      // read that fails leaves the notice as it was; the same rejection sent
-      // again measures again.
-      let remeasure =
-        result.outcome === "reviewed" || result.outcome === "unchanged"
-          ? result.remeasure
-          : undefined;
-      // A version or baseline that changed while it was read is measured
-      // again, a few times at most; the last round writes what it measured.
-      for (let round = 0; remeasure !== undefined && round <= 3; round++) {
-        const plan = remeasure;
-        remeasure = undefined;
-        const [before, after] = await Promise.all([
-          plan.baseline === null
-            ? null
-            : service.read(workspaceId, plan.baseline.digest),
-          service.read(workspaceId, plan.next.digest),
-        ]);
-        // Either version gone from the object store: no measure to trust,
-        // so the notice stays as it was.
-        if (after === null || (plan.baseline !== null && before === null)) {
-          break;
-        }
-        const written = await store.restepNotice({
-          workspaceId,
-          remeasure: plan,
-          rules: [...UPDATE_RULES],
-          keep: round === 3,
-          findings: updateNotices(
-            before?.files ?? null,
-            after.files,
-            deps.hosts,
-          ),
-        });
-        if (typeof written === "object") remeasure = written.remeasure;
-      }
-      return result;
     },
 
     recordAttachment(input: {

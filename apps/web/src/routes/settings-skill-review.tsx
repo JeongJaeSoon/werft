@@ -51,6 +51,7 @@ import {
   REVIEW_LABEL,
   skillFilesKey,
   skillFilesQuery,
+  skillRepositoriesKey,
   skillsQuery,
   versionLabel,
 } from "./skills-data.ts";
@@ -431,15 +432,12 @@ function ReviewActions({
   const cache = useQueryClient();
   const manages = useHasPermission("workspace.manage");
   const skills = useQuery(skillsQuery(client));
-  // No person approves a repository's skill; rejecting it is the recall.
-  // Approving is offered once the list says the skill is not a repository's:
-  // the list leaves out a repository skill switched off or withdrawn, and a
-  // list not read, or whose last read failed, says nothing.
+  // Approving is offered once the list has the skill: it leaves out a
+  // repository skill switched off or withdrawn, and a list not read, or
+  // whose last read failed, says nothing.
   const listed = skills.data?.items.find((item) => item.name === name);
   const repositoryId = listed?.git?.skill_repository_id ?? null;
-  const fromRepository = repositoryId !== null;
-  const approvable =
-    skills.isSuccess && listed !== undefined && !fromRepository;
+  const approvable = skills.isSuccess && listed !== undefined;
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The button just used goes once the re-read shows the decision; focus
@@ -460,6 +458,11 @@ function ReviewActions({
     {
       onDone: (_answer, decision) => {
         setConfirming(false);
+        // A repository's page says what waits there.
+        if (repositoryId !== null)
+          void cache.invalidateQueries({
+            queryKey: skillRepositoriesKey(client),
+          });
         setRefocusOn(decision);
         setOutcome({
           kind: "notice",

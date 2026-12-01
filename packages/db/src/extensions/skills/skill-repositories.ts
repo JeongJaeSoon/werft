@@ -8,16 +8,17 @@ import {
   type SkillRepositoryTriggerKind,
 } from "@werft-ai/contracts";
 import type {
+  RepositoryGateRecord,
   SkillGateFindingRecord,
   SkillListingEntry,
   SkillRepository,
-  SkillRepositoryNotice,
-  SkillRepositoryNoticePoint,
+  SkillRepositoryPendingVersion,
   SkillRepositorySkillCheck,
   SkillRepositoryStore,
   SkillRepositorySync,
   SkillRepositoryTrigger,
 } from "@werft-ai/platform";
+import { checkBaseline } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -99,7 +100,7 @@ const issuesOf = (value: unknown): SkillListingEntry["issues"] =>
 const texts = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((one) => typeof one === "string") : [];
 
-const findingsOf = (value: unknown): SkillGateFindingRecord[] =>
+export const findingsOf = (value: unknown): SkillGateFindingRecord[] =>
   Array.isArray(value)
     ? value.flatMap((entry) => {
         const one = record(entry);
@@ -148,153 +149,102 @@ function skillCheckOf(value: unknown): SkillRepositorySkillCheck | null {
   };
 }
 
-/** A version as a notice names it. */
-export function noticePoint(row: {
-  id: string;
-  version: number | null;
-  git: unknown;
-}): SkillRepositoryNoticePoint {
-  const commit = record(row.git).commit;
+/** The gate's pass as a version keeps it (`extension_bundles.gate`). */
+export const gateRecordJson = (gate: RepositoryGateRecord) => ({
+  digest: gate.digest,
+  baseline_id: gate.baselineId,
+  generation: gate.generation,
+  grant_id: gate.grantId,
+  tree_sha: gate.treeSha,
+  commit: gate.commit,
+  at: gate.at.toISOString(),
+  warnings: gate.warnings,
+  notices: gate.notices,
+});
+
+export function gateRecordOf(value: unknown): RepositoryGateRecord | null {
+  if (value === null || typeof value !== "object") return null;
+  const gate = value as Record<string, unknown>;
   return {
-    versionId: row.id,
-    version: row.version ?? 0,
-    commit: typeof commit === "string" ? commit : null,
+    digest: String(gate.digest),
+    baselineId: typeof gate.baseline_id === "string" ? gate.baseline_id : null,
+    generation: Number(gate.generation),
+    grantId: String(gate.grant_id),
+    treeSha: String(gate.tree_sha),
+    commit: String(gate.commit),
+    at: new Date(String(gate.at)),
+    warnings: findingsOf(gate.warnings),
+    notices: findingsOf(gate.notices),
   };
 }
 
-const pointJson = (point: SkillRepositoryNoticePoint) => ({
-  version_id: point.versionId,
-  version: point.version,
-  commit: point.commit,
-});
-
-/** The findings a notice holds by the version that brought them in. */
-export type NoticeStep = {
-  version: number;
-  findings: SkillGateFindingRecord[];
-};
+/** Results of a repository's last check after which nothing of it is taken in. */
+const UNREADABLE_SYNC: ReadonlySet<unknown> = new Set([
+  "source_missing",
+  "owner_changed",
+]);
 
 /**
- * A notice as stored: `steps` each version's own findings, and `findings`
- * the union of those up to its end, which every host reads. Steps past the
- * end are kept for the content coming forward again, as a version the gate
- * passed once is not judged again.
+ * Why a manager may not approve a registered repository's version now; null
+ * when they may. It is to be the one version waiting
+ * (`not_latest`), on a pass of the gate whose baseline is still the approved
+ * version before it (`baseline_changed`), of a repository that is there,
+ * still read and switched on (`repository_unreadable`), under the
+ * generation, the grant and the tree the gate passed (`repository_changed`).
  */
-export const noticeJson = (
-  notice: Omit<
-    SkillRepositoryNotice,
-    "acknowledgedAt" | "acknowledgedBy" | "findings"
-  > & { steps: readonly NoticeStep[] },
-) => ({
-  at: notice.at.toISOString(),
-  from: pointJson(notice.from),
-  to: pointJson(notice.to),
-  findings: mergeFindings(
-    ...notice.steps
-      .filter((step) => step.version <= notice.to.version)
-      .map((step) => step.findings),
-  ),
-  steps: notice.steps.map((step) => ({
-    version: step.version,
-    findings: step.findings,
-  })),
-});
-
-/** A notice written without steps holds its findings as its end's. */
-export function noticeStepsOf(
-  value: unknown,
-  notice: SkillRepositoryNotice,
-): NoticeStep[] {
-  const steps = record(value).steps;
-  if (!Array.isArray(steps)) {
-    return [{ version: notice.to.version, findings: notice.findings }];
-  }
-  return steps.flatMap((step) => {
-    const json = record(step);
-    return typeof json.version === "number"
-      ? [{ version: json.version, findings: findingsOf(json.findings) }]
-      : [];
-  });
-}
-
-/**
- * A notice from `from` once `to` is its end; none when there is no end or
- * no step past its start has anything to tell. One whose end is back at or
- * before its start is kept, but tells nothing until it comes forward.
- */
-export function noticeEndingAt(
-  from: SkillRepositoryNoticePoint,
-  steps: readonly NoticeStep[],
-  to: SkillRepositoryNoticePoint | null,
-  at: Date,
-) {
-  if (to === null) return null;
-  const left = steps.filter(
-    (step) => step.version > from.version && step.findings.length > 0,
-  );
-  return left.length === 0 ? null : noticeJson({ at, from, to, steps: left });
-}
-
-/** Whether a manager is shown the notice: an acknowledged one, or one with something to tell up to its end. */
-export const tells = (notice: SkillRepositoryNotice) =>
-  notice.acknowledgedAt !== null ||
-  (notice.to.version > notice.from.version && notice.findings.length > 0);
-
-function pointOf(value: unknown): SkillRepositoryNoticePoint | null {
-  const json = record(value);
-  return typeof json.version_id === "string" && typeof json.version === "number"
-    ? {
-        versionId: json.version_id,
-        version: json.version,
-        commit: typeof json.commit === "string" ? json.commit : null,
+export function approvalRefusal(input: {
+  version: {
+    id: string;
+    digest: string;
+    review: string;
+    gate: RepositoryGateRecord | null;
+  };
+  highestWaitingId: string | null;
+  /** The baseline a gate measures the version from now (`checkBaseline`). */
+  baselineId: string | null;
+  repository:
+    | { removedAt: Date | null; generation: number; lastSync: unknown }
+    | undefined;
+  directory:
+    | {
+        present: boolean;
+        enabled: boolean;
+        enableGrantId: string | null;
+        treeSha: string;
       }
-    : null;
-}
-
-export function noticeOf(
-  value: unknown,
-  acknowledgedAt: Date | null,
-  acknowledgedBy: string | null,
-): SkillRepositoryNotice | null {
-  if (value === null || value === undefined) return null;
-  const json = record(value);
-  const from = pointOf(json.from);
-  const to = pointOf(json.to);
-  if (from === null || to === null) return null;
-  return {
-    at: new Date(String(json.at)),
-    from,
-    to,
-    findings: findingsOf(json.findings),
-    acknowledgedAt,
-    acknowledgedBy,
-  };
-}
-
-const MAX_LISTED = 20;
-
-/** One finding per rule, its paths and samples together, as many as one keeps. */
-export function mergeFindings(
-  ...lists: readonly (readonly SkillGateFindingRecord[])[]
-): SkillGateFindingRecord[] {
-  const merged = new Map<
-    string,
-    { paths: Set<string>; samples: Set<string> }
-  >();
-  for (const finding of lists.flat()) {
-    const one = merged.get(finding.rule) ?? {
-      paths: new Set<string>(),
-      samples: new Set<string>(),
-    };
-    for (const path of finding.paths) one.paths.add(path);
-    for (const sample of finding.samples) one.samples.add(sample);
-    merged.set(finding.rule, one);
+    | undefined;
+}):
+  | "baseline_changed"
+  | "not_latest"
+  | "repository_changed"
+  | "repository_unreadable"
+  | null {
+  const { version, repository, directory } = input;
+  if (version.review !== "pending" || input.highestWaitingId !== version.id) {
+    return "not_latest";
   }
-  return [...merged].map(([rule, one]) => ({
-    rule,
-    paths: [...one.paths].slice(0, MAX_LISTED),
-    samples: [...one.samples].slice(0, MAX_LISTED),
-  }));
+  const gate = version.gate;
+  if (gate === null || gate.digest !== version.digest) {
+    return "baseline_changed";
+  }
+  if (
+    repository === undefined ||
+    repository.removedAt !== null ||
+    UNREADABLE_SYNC.has(record(repository.lastSync).result) ||
+    directory === undefined ||
+    !directory.present ||
+    !directory.enabled
+  ) {
+    return "repository_unreadable";
+  }
+  if (
+    repository.generation !== gate.generation ||
+    directory.enableGrantId !== gate.grantId ||
+    directory.treeSha !== gate.treeSha
+  ) {
+    return "repository_changed";
+  }
+  return input.baselineId === gate.baselineId ? null : "baseline_changed";
 }
 
 const syncJson = (sync: SkillRepositorySync) => ({
@@ -659,7 +609,7 @@ export function createPostgresSkillRepositoryStore(
 
     async skills(workspaceId, id) {
       const rows = await db
-        .select({ skill: skillRepositorySkills })
+        .select({ skill: skillRepositorySkills, repository: skillRepositories })
         .from(skillRepositorySkills)
         .innerJoin(
           skillRepositories,
@@ -723,11 +673,11 @@ export function createPostgresSkillRepositoryStore(
             eq(skillGitSources.repositorySourceId, id),
           ),
         );
-      const current =
+      const versions =
         own.length === 0
           ? []
           : await db
-              .select({ id: extensionBundles.id, name: extensionBundles.name })
+              .select()
               .from(extensionBundles)
               .where(
                 and(
@@ -736,9 +686,9 @@ export function createPostgresSkillRepositoryStore(
                     extensionBundles.name,
                     own.map((row) => row.name),
                   ),
-                  eq(extensionBundles.current, true),
                 ),
               );
+      const current = versions.filter((row) => row.current);
       const skillAt = new Map(own.map((row) => [row.path, row.name]));
       // A name whose directory is gone from the source goes to another
       // directory of this repository switched on under it (setSwitch), so
@@ -753,17 +703,49 @@ export function createPostgresSkillRepositoryStore(
       );
       const pathOf = new Map(own.map((row) => [row.name, row.path]));
       const currentOf = new Map(current.map((row) => [row.name, row.id]));
-      const notices = new Map(
-        rows.map(({ skill }) => [
-          skill.id,
-          noticeOf(skill.notice, skill.acknowledgedAt, skill.acknowledgedBy),
-        ]),
-      );
-      const noticeFor = (skillId: string) => {
-        const notice = notices.get(skillId) ?? null;
-        return notice !== null && tells(notice) ? notice : null;
+      /** The skill's one version waiting for a manager, and whether it may be approved now. */
+      const pendingFor = (
+        skill: typeof skillRepositorySkills.$inferSelect,
+        repository: typeof skillRepositories.$inferSelect,
+      ): SkillRepositoryPendingVersion | null => {
+        const name = skillAt.get(skill.path);
+        if (name === undefined) return null;
+        const named = versions.filter((row) => row.name === name);
+        const waiting = named
+          .filter((row) => row.review === "pending" && row.archivedAt === null)
+          .sort((a, b) => (b.version ?? 0) - (a.version ?? 0));
+        const row = waiting[0];
+        if (row === undefined) return null;
+        const gate = gateRecordOf(row.gate);
+        const baselineId = checkBaseline(named, row.id)?.id ?? null;
+        const baseline = named.find((one) => one.id === gate?.baselineId);
+        const commitOf = (git: unknown) => {
+          const commit = record(git).commit;
+          return typeof commit === "string" ? commit : null;
+        };
+        return {
+          versionId: row.id,
+          version: row.version ?? 0,
+          commit: commitOf(row.git),
+          baseline:
+            baseline === undefined
+              ? null
+              : {
+                  versionId: baseline.id,
+                  version: baseline.version ?? 0,
+                  commit: commitOf(baseline.git),
+                },
+          gate,
+          refusal: approvalRefusal({
+            version: { id: row.id, digest: row.digest, review: row.review, gate },
+            highestWaitingId: row.id,
+            baselineId,
+            repository,
+            directory: skill,
+          }),
+        };
       };
-      return rows.map(({ skill }) => ({
+      return rows.map(({ skill, repository }) => ({
         id: skill.id,
         path: skill.path,
         name: skill.name,
@@ -781,7 +763,7 @@ export function createPostgresSkillRepositoryStore(
         currentVersionId: currentOf.get(skillAt.get(skill.path) ?? "") ?? null,
         lastCheck: skillCheckOf(skill.lastGate),
         passedTreeSha: skill.passedTreeSha,
-        notice: noticeFor(skill.id),
+        pendingVersion: pendingFor(skill, repository),
         nameOwner:
           skill.name === null ||
           !ownerOf.has(skill.name) ||
@@ -1257,25 +1239,9 @@ export function createPostgresSkillRepositoryStore(
                 eq(skillGitSources.name, skill.name),
               ),
             );
-          // Its notice comes along, acknowledged or not, where the console
-          // and a review look for it.
           await tx
             .update(skillRepositorySkills)
-            .set({
-              notice: moved.notice,
-              acknowledgedAt: moved.acknowledgedAt,
-              acknowledgedBy: moved.acknowledgedBy,
-            })
-            .where(eq(skillRepositorySkills.id, skill.id));
-          await tx
-            .update(skillRepositorySkills)
-            .set({
-              ...SWITCH_OFF,
-              notice: null,
-              acknowledgedAt: null,
-              acknowledgedBy: null,
-              updatedAt: DB_NOW,
-            })
+            .set({ ...SWITCH_OFF, updatedAt: DB_NOW })
             .where(eq(skillRepositorySkills.id, moved.id));
           detached = await detachMovedSkill(tx, input.workspaceId, skill.name);
         }
@@ -1389,84 +1355,18 @@ export function createPostgresSkillRepositoryStore(
       });
     },
 
-    acknowledge(input) {
-      return db.transaction(async (tx) => {
-        const manager = await managerOf(tx, input);
-        if ("outcome" in manager) return manager;
-        // The order a version's write takes them in, which moves the notice.
-        const repository = await lockedShared(tx, input.workspaceId, input.id);
-        if (!repository) return { outcome: "not_found" };
-        if (repository.removedAt !== null) return { outcome: "removed" };
-        if (
-          input.ifMatch !== undefined &&
-          repository.generation !== input.ifMatch
-        ) {
-          return { outcome: "mismatch", current: repository.generation };
-        }
-        const [skill] = await tx
-          .select()
-          .from(skillRepositorySkills)
-          .where(
-            and(
-              eq(skillRepositorySkills.skillRepositoryId, repository.id),
-              eq(skillRepositorySkills.id, input.skillId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!skill) return { outcome: "not_found" };
-        const notice = noticeOf(
-          skill.notice,
-          skill.acknowledgedAt,
-          skill.acknowledgedBy,
-        );
-        if (notice === null || !tells(notice)) return { outcome: "no_notice" };
-        // A uuid in any case names the same version.
-        if (
-          notice.to.versionId.toLowerCase() !== input.versionId.toLowerCase()
-        ) {
-          return { outcome: "changed" };
-        }
-        if (notice.acknowledgedAt !== null) return { outcome: "unchanged" };
-        // One left behind the current version (by a host from before notices,
-        // or a rejection) waits for the next check to catch it up.
-        const [end] = await tx
-          .select({ current: extensionBundles.current })
-          .from(extensionBundles)
-          .where(eq(extensionBundles.id, notice.to.versionId))
-          .limit(1)
-          // A rejection of that version writes this row: one waits for the other.
-          .for("share");
-        if (!end?.current) return { outcome: "changed" };
-        await tx
-          .update(skillRepositorySkills)
-          .set({
-            acknowledgedAt: DB_NOW,
-            acknowledgedBy: manager.userId,
-            updatedAt: DB_NOW,
-          })
-          .where(eq(skillRepositorySkills.id, skill.id));
-        await writeSucceededReceipt(tx, input.principal, {
-          id: input.receiptId,
-          operation: "acknowledge_skill_repository_notice",
-          resource: { kind: "workspace", id: input.workspaceId },
-          workspaceId: input.workspaceId,
-          result: {
-            skill_repository_id: repository.id,
-            repository_id: repository.repositoryId,
-            repository: repository.repository,
-            skill_id: skill.id,
-            path: skill.path,
-            name: skill.name,
-            // Every version the notice spans, one acknowledgement for them all.
-            range: `v${notice.from.version}...v${notice.to.version}`,
-            from: pointJson(notice.from),
-            to: pointJson(notice.to),
-            rules: notice.findings.map((finding) => finding.rule),
-          },
-        });
-        return { outcome: "acknowledged", receiptId: input.receiptId };
-      });
+    async repositoryOf(workspaceId, name) {
+      const [row] = await db
+        .select({ id: skillGitSources.repositorySourceId })
+        .from(skillGitSources)
+        .where(
+          and(
+            eq(skillGitSources.workspaceId, workspaceId),
+            eq(skillGitSources.name, name),
+          ),
+        )
+        .limit(1);
+      return row?.id ?? null;
     },
 
     async usage(workspaceId, id) {

@@ -1392,6 +1392,8 @@ integration("extension bundles on PostgreSQL", () => {
           follows: true,
           bundle: null,
           availability: "ok",
+          ofRepository: false,
+          pinnedBeforeApproval: false,
         },
       ]);
       await service.review({

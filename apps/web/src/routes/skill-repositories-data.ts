@@ -4,7 +4,7 @@ import type {
   SkillGateFindingView,
   SkillRepositoryCheckResult,
   SkillRepositoryDetail,
-  SkillRepositoryNoticeView,
+  SkillRepositoryPendingVersionView,
   SkillRepositorySkillStatus,
   SkillRepositorySkillView,
   SkillRepositorySyncResult,
@@ -120,6 +120,7 @@ export const STATUS_LABEL = {
   checking: "skills.repos.status.checking",
   on: "skills.repos.status.on",
   failed: "skills.repos.status.failed",
+  awaiting_approval: "skills.repos.status.awaiting_approval",
 } as const satisfies Record<SkillRepositorySkillStatus, MessageKey>;
 
 export const STATUS_BADGE = {
@@ -129,6 +130,7 @@ export const STATUS_BADGE = {
   checking: "blue",
   on: "green",
   failed: "red",
+  awaiting_approval: "amber",
 } as const satisfies Record<SkillRepositorySkillStatus, string>;
 
 const CHECK_RESULT_REASON = {
@@ -224,17 +226,23 @@ export function noticeFindingText(
 }
 
 /**
- * A notice the skill's manager has still to see; acknowledged, it is gone.
- * Switched off, the skill is in no new session and asks for no attention.
+ * The version a manager is asked to approve. Switched off, the skill is in
+ * no new session and asks for no approval.
  */
-export const openNotice = (
+export const awaitingApproval = (
   skill: SkillRepositorySkillView,
-): SkillRepositoryNoticeView | null =>
-  skill.enabled &&
-  skill.notice !== null &&
-  skill.notice.acknowledged_at === null
-    ? skill.notice
-    : null;
+): SkillRepositoryPendingVersionView | null =>
+  skill.enabled ? skill.pending_version : null;
+
+export const APPROVAL_REFUSAL = {
+  baseline_changed: "skills.repos.approval.refusal.baseline_changed",
+  not_latest: "skills.repos.approval.refusal.not_latest",
+  repository_changed: "skills.repos.approval.refusal.repository_changed",
+  repository_unreadable: "skills.repos.approval.refusal.repository_unreadable",
+} as const satisfies Record<
+  NonNullable<SkillRepositoryPendingVersionView["refusal"]>,
+  MessageKey
+>;
 
 // Issues whose server sentence tells the reader what to do: this screen's
 // own sentence stands alone, for the switch beside it may be withheld.
@@ -388,8 +396,6 @@ const REFUSALS = {
   repository_removed: "skills.repos.refused.repository_removed",
   skill_name_conflict: "skills.repos.refused.skill_name_conflict",
   repository_changed: "skills.repos.refused.repository_changed",
-  no_notice: "skills.repos.refused.no_notice",
-  notice_changed: "skills.repos.refused.notice_changed",
 } as const satisfies Record<string, MessageKey>;
 
 function issuesOf(error: ApiError): SkillIssue[] {

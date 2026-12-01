@@ -570,8 +570,6 @@ integration("skill repositories against fake GitHub", () => {
       () => service.setSwitch(caller, repository.id, pdf.id, true, read),
       () => service.setRef(caller, repository.id, "v1", read),
       () => service.checkNow(caller, repository.id, read),
-      () =>
-        service.acknowledge(caller, repository.id, pdf.id, randomUUID(), read),
     ]) {
       expect(await told(write())).toEqual(changedTo(3));
     }

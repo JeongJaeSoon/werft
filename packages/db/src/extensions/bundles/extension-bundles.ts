@@ -12,21 +12,22 @@ import type {
   ExtensionBundleStore,
   ExtensionMode,
   GitVersionInput,
-  NoticeRemeasure,
   Principal,
   RegisterExtensionBundleResult,
   RepositoryApprovalInput,
+  ReviewExtensionBundleResult,
   SkillAutoApproval,
   SkillRepositorySkillCheck,
 } from "@werft-ai/platform";
+import { checkBaseline, repositoryVersionUsable } from "@werft-ai/platform";
 import {
   and,
   asc,
   desc,
   eq,
-  inArray,
   isNull,
   lt,
+  ne,
   notInArray,
   or,
   sql,
@@ -56,15 +57,11 @@ import {
   recordCheckInTx,
 } from "../skills/skill-git-sources.ts";
 import {
-  mergeFindings,
-  noticeEndingAt,
-  noticeJson,
-  noticeOf,
-  noticePoint,
-  noticeStepsOf,
+  approvalRefusal,
+  gateRecordJson,
+  gateRecordOf,
   SWITCH_OFF,
   skillCheckJson,
-  tells,
 } from "../skills/skill-repositories.ts";
 
 type Row = typeof extensionBundles.$inferSelect;
@@ -88,9 +85,10 @@ function bundleOf(row: Row): ExtensionBundle {
     version: row.version,
     archivedAt: row.archivedAt,
     current: row.current,
+    gate: gateRecordOf(row.gate),
+    gateAutoApproved: row.gateAutoApproved,
   };
 }
-
 const ofSkill = (workspaceId: string, name: string) =>
   and(
     eq(extensionBundles.workspaceId, workspaceId),
@@ -119,79 +117,18 @@ async function currentOf(
 }
 
 /**
- * The version a notice measured against `rejected`, the first approved one
- * above it, and the approved one before it it is to be measured from now.
- */
-async function remeasureAfter(
-  tx: Database,
-  workspaceId: string,
-  rejected: { id: string; name: string; version: number },
-): Promise<{ remeasure?: NoticeRemeasure }> {
-  const name = rejected.name;
-  const approved = await tx
-    .select({
-      id: extensionBundles.id,
-      version: extensionBundles.version,
-      digest: extensionBundles.digest,
-    })
-    .from(extensionBundles)
-    .where(
-      and(
-        ofSkill(workspaceId, name),
-        eq(extensionBundles.review, "approved"),
-        isNull(extensionBundles.archivedAt),
-      ),
-    )
-    .orderBy(asc(extensionBundles.version));
-  const next = approved.find(
-    (row) => (row.version as number) > rejected.version,
-  );
-  if (!next) return {};
-  const baseline = approved
-    .filter((row) => (row.version as number) < rejected.version)
-    .at(-1);
-  return {
-    remeasure: {
-      name,
-      rejected: { id: rejected.id, version: rejected.version },
-      next: {
-        id: next.id,
-        version: next.version as number,
-        digest: next.digest,
-      },
-      baseline: baseline ? { id: baseline.id, digest: baseline.digest } : null,
-    },
-  };
-}
-
-/** A skill's rejected versions: their steps leave a notice for good. */
-async function rejectedVersions(
-  tx: Database,
-  workspaceId: string,
-  name: string,
-): Promise<Set<number>> {
-  const rows = await tx
-    .select({ version: extensionBundles.version })
-    .from(extensionBundles)
-    .where(
-      and(ofSkill(workspaceId, name), eq(extensionBundles.review, "rejected")),
-    );
-  return new Set(rows.map((row) => row.version as number));
-}
-
-/**
- * The highest approved, not archived version below `below`. `byGateOnly`,
- * for a registered repository's skill: not one a person approved, which no
- * gate passed (a host from before repositories let a person approve).
+ * The highest approved, not archived version below `below`; for a
+ * registered repository's skill (`ofRepository`), the highest of them
+ * `repositoryVersionUsable` says may be handed out.
  */
 async function previousApproved(
   tx: Database,
   workspaceId: string,
   name: string,
   below: number,
-  byGateOnly = false,
+  ofRepository = false,
 ): Promise<Row | undefined> {
-  const [row] = await tx
+  const rows = await tx
     .select()
     .from(extensionBundles)
     .where(
@@ -200,12 +137,61 @@ async function previousApproved(
         eq(extensionBundles.review, "approved"),
         isNull(extensionBundles.archivedAt),
         lt(extensionBundles.version, below),
-        byGateOnly ? isNull(extensionBundles.reviewedBy) : undefined,
       ),
     )
-    .orderBy(desc(extensionBundles.version))
-    .limit(1);
-  return row;
+    .orderBy(desc(extensionBundles.version));
+  return ofRepository
+    ? rows.find((row) => repositoryVersionUsable({ ...bundleOf(row), current: false }))
+    : rows[0];
+}
+
+/**
+ * The version a gate measures the version `id` from (null: content no version
+ * holds yet): the rule the check's gate ran by, `checkBaseline`.
+ */
+async function baselineOf(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+  id: string | null,
+): Promise<string | null> {
+  const named = await tx
+    .select({
+      id: extensionBundles.id,
+      version: extensionBundles.version,
+      review: extensionBundles.review,
+      registeredAt: extensionBundles.registeredAt,
+    })
+    .from(extensionBundles)
+    .where(ofSkill(workspaceId, name));
+  return checkBaseline(named, id)?.id ?? null;
+}
+
+/**
+ * Closes the skill's other versions still waiting: a registered repository's
+ * skill has one version waiting at a time, the one its repository holds now.
+ */
+async function supersedeOthers(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+  keep: string,
+): Promise<{ id: string; version: number }[]> {
+  const rows = await tx
+    .update(extensionBundles)
+    .set({ review: "superseded", reviewedBy: null, reviewedAt: DB_NOW })
+    .where(
+      and(
+        ofSkill(workspaceId, name),
+        eq(extensionBundles.review, "pending"),
+        isNull(extensionBundles.archivedAt),
+        ne(extensionBundles.id, keep),
+      ),
+    )
+    .returning({ id: extensionBundles.id, version: extensionBundles.version });
+  return rows
+    .map((row) => ({ id: row.id, version: row.version as number }))
+    .sort((a, b) => a.version - b.version);
 }
 
 /**
@@ -386,14 +372,15 @@ async function writeReceipt(
 }
 
 /**
- * A version of a registered repository's skill: written approved and
- * current, or not at all. Registering the repository approved it and the
- * gate passed this content, so no person stands behind the version; what
- * stands instead is read again here, under the locks every writer of it
- * takes in this order: the skill's name, its source row, the repository's
- * row (shared) and the listed directory's. A removal, a restore, a ref
- * change, a check taken over, the switch turned off or on again: any of
- * them since the check read GitHub, and nothing is written.
+ * A version of a registered repository's skill. Content the gate passed is
+ * written waiting, the pass kept with it, until a manager approves it (the
+ * review below); content upstream went back to becomes the current version
+ * again only where `repositoryVersionUsable` says so. What a write stands
+ * on is read again here, under the locks every writer of it takes in this
+ * order: the skill's name, its source row, the repository's row (shared)
+ * and the listed directory's. A removal, a restore, a ref change, a check
+ * taken over, the switch turned off or on again: any of them since the
+ * check read GitHub, and nothing is written.
  */
 async function registerRepositoryVersion(
   tx: Database,
@@ -472,97 +459,6 @@ async function registerRepositoryVersion(
       })
       .where(eq(skillRepositorySkills.id, skill.id));
 
-  /**
-   * What an update the gate passed changed, for a manager to acknowledge.
-   * The gate runs only on content no version holds yet, or on one still
-   * waiting, so a version raises its notice once; going back to one that
-   * already was raises none. One not yet acknowledged spans on to this
-   * version; an acknowledged one gives way.
-   */
-  // A notice not yet acknowledged follows every new current version, findings
-  // or not, so an acknowledgement always names the version in use; one whose
-  // current version is back at or before where it started has nothing left
-  // to tell.
-  // With no current version left, an open notice has nothing to end at; the
-  // skill counts for its manager as having no version. Its end folds back to
-  // its start: the steps wait there for approved content coming forward.
-  const dropOpenNotice = async () => {
-    const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
-    if (open === null || open.acknowledgedAt !== null) return;
-    await tx
-      .update(skillRepositorySkills)
-      .set({
-        notice: noticeEndingAt(
-          open.from,
-          noticeStepsOf(skill.notice, open),
-          open.from,
-          open.at,
-        ),
-        updatedAt: DB_NOW,
-      })
-      .where(eq(skillRepositorySkills.id, skill.id));
-  };
-  const raiseNotice = async (to: Row, judged = true) => {
-    const gate = basis.gate;
-    const findings =
-      !judged || gate === null || gate.baselineId === null
-        ? []
-        : mergeFindings(gate.warnings, gate.notices);
-    const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
-    const acknowledged = open !== null && open.acknowledgedAt !== null;
-    // Every step the row holds, acknowledged or not: a version the gate
-    // passed once is not judged again, so what it told stays for its content
-    // coming back.
-    const ledger = open === null ? [] : noticeStepsOf(skill.notice, open);
-    // An acknowledged notice gives way to one starting where it ended.
-    let start = open === null ? null : acknowledged ? open.to : open.from;
-    if (start === null && findings.length === 0) return;
-    if (open !== null && !acknowledged && open.to.versionId === to.id) return;
-    const [baseline] =
-      judged && gate?.baselineId
-        ? await tx
-            .select()
-            .from(extensionBundles)
-            .where(eq(extensionBundles.id, gate.baselineId))
-            .limit(1)
-        : [];
-    // Each step holds what its version told against the one the gate measured
-    // it from, so `from` only bounds the steps told: a gate that measured from
-    // further back widens it, whatever became of the version it names.
-    if (
-      start !== null &&
-      baseline !== undefined &&
-      (baseline.version ?? 0) < start.version
-    ) {
-      start = null;
-    }
-    const from = start ?? (baseline ? noticePoint(baseline) : null);
-    if (from === null) {
-      if (open !== null && !acknowledged) await dropOpenNotice();
-      return;
-    }
-    const end = noticePoint(to);
-    const steps = [
-      ...ledger.filter(
-        (step) => findings.length === 0 || step.version !== end.version,
-      ),
-      ...(findings.length > 0 ? [{ version: end.version, findings }] : []),
-    ];
-    const next = noticeEndingAt(from, steps, end, git.checkedAt);
-    // An acknowledged one stays until another has something to tell.
-    const told = next === null ? null : noticeOf(next, null, null);
-    if (acknowledged && (told === null || !tells(told))) return;
-    await tx
-      .update(skillRepositorySkills)
-      .set({
-        notice: next,
-        acknowledgedAt: null,
-        acknowledgedBy: null,
-        updatedAt: DB_NOW,
-      })
-      .where(eq(skillRepositorySkills.id, skill.id));
-  };
-
   // The name is this directory's when its source row says so, and free when
   // nothing of the workspace carries it. Anything else is another skill's:
   // an upload, a GitHub skill, another repository's or directory's.
@@ -604,22 +500,9 @@ async function registerRepositoryVersion(
     return { outcome: "name_conflict" };
   }
 
-  /** Whether the last approved version below `below` (null: of all) is `id`. */
-  const baselineIs = async (below: number | null, id: string | null) => {
-    const [row] = await tx
-      .select({ id: extensionBundles.id })
-      .from(extensionBundles)
-      .where(
-        and(
-          ofSkill(workspaceId, name),
-          eq(extensionBundles.review, "approved"),
-          below === null ? undefined : lt(extensionBundles.version, below),
-        ),
-      )
-      .orderBy(desc(extensionBundles.version))
-      .limit(1);
-    return (row?.id ?? null) === id;
-  };
+  /** Whether the gate measures the version `id` (null: new content) from `baselineId` now. */
+  const baselineIs = async (id: string | null, baselineId: string | null) =>
+    (await baselineOf(tx, workspaceId, name, id)) === baselineId;
   const sourceChecked = (result: "created" | "unchanged", versionId: string) =>
     recordCheckInTx(tx, workspaceId, name, {
       at: git.checkedAt,
@@ -630,50 +513,68 @@ async function registerRepositoryVersion(
       issues: [],
       autoApproval: null,
     });
-  /** Approves `row` where it is not, and makes it the current version where it is not. */
-  const promote = async (row: Row, from: string | null) => {
-    const version = row.version as number;
-    if (row.review !== "approved") {
-      await tx
-        .update(extensionBundles)
-        .set({ review: "approved", reviewedBy: null, reviewedAt: DB_NOW })
-        .where(eq(extensionBundles.id, row.id));
-    }
+  const gate = basis.gate;
+  // The pass a version is written waiting on, for its approval to check.
+  const passed = (digest: string) =>
+    gate === null
+      ? null
+      : gateRecordJson({
+          digest,
+          baselineId: gate.baselineId,
+          generation: repository.generation,
+          grantId: basis.grantId,
+          treeSha: basis.treeSha,
+          commit: git.location.commit,
+          at: git.checkedAt,
+          warnings: gate.warnings,
+          notices: gate.notices,
+        });
+  /**
+   * Makes `row`, one `repositoryVersionUsable` says may be, the current
+   * version again: upstream went back to it. A version still waiting gives
+   * way, since upstream no longer holds it.
+   */
+  const promote = async (row: Row) => {
     const before = await currentOf(tx, workspaceId, name);
-    const moved = before?.id !== row.id;
-    if (moved) await makeCurrent(tx, workspaceId, name, row.id);
-    const superseded = await supersedeBelow(
-      tx,
-      workspaceId,
-      name,
-      version,
-      null,
-    );
+    await makeCurrent(tx, workspaceId, name, row.id);
+    const superseded = await supersedeOthers(tx, workspaceId, name, row.id);
     await writeReceipt(tx, input.principal, {
       id: randomUUID(),
       operation: "approve_extension",
       target: { kind: "extension_bundle", id: row.id },
       result: {
         digest: row.digest,
-        from,
+        from: "approved",
         review: "approved",
         by: "sync",
         basis: "repository",
         skill_repository_id: repository.id,
         repository_id: repository.repositoryId,
         commit: git.location.commit,
-        // Rule names and how many files, never a file's content.
-        warnings: (basis.gate?.warnings ?? []).map((finding) => ({
-          rule: finding.rule,
-          paths: finding.paths.length,
-        })),
-        license: { repository: repository.license, skill: skill.license },
-        ...(moved
-          ? { current: { from: before?.version ?? null, to: version } }
-          : {}),
+        current: { from: before?.version ?? null, to: row.version },
         ...(superseded.length > 0 ? { superseded } : {}),
       },
     });
+    return reread(tx, row.id);
+  };
+  /**
+   * Leaves `row` the one version of the skill waiting, on this pass of the
+   * gate. One approved that `repositoryVersionUsable` turns down waits for a
+   * manager like new content.
+   */
+  const wait = async (row: Row) => {
+    await tx
+      .update(extensionBundles)
+      .set({
+        review: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        current: false,
+        gate: passed(row.digest),
+        gateAutoApproved: false,
+      })
+      .where(eq(extensionBundles.id, row.id));
+    await supersedeOthers(tx, workspaceId, name, row.id);
     return reread(tx, row.id);
   };
 
@@ -694,55 +595,25 @@ async function registerRepositoryVersion(
     }
     // What a manager rejected or archived stays out, whatever upstream holds.
     if (existing.review === "rejected" || existing.archivedAt !== null) {
-      // An open notice may still end at the version a manager turned down.
-      const current = await currentOf(tx, workspaceId, name);
-      if (current) await raiseNotice(current, false);
-      else await dropOpenNotice();
       await checked("withheld", existing.id);
       await sourceChecked("unchanged", existing.id);
       return { outcome: "withheld", bundle: bundleOf(existing) };
     }
-    if (existing.review === "approved") {
-      // One a person approved never passed a gate (a host from before
-      // repositories let a person approve). While it is the current version
-      // it is left alone; it comes back as the current one only by this
-      // gate's pass against the same baseline, as one still waiting does.
-      if (
-        !existing.current &&
-        existing.reviewedBy !== null &&
-        (basis.gate === null ||
-          !(await baselineIs(existing.version, basis.gate.baselineId)))
-      ) {
-        await checked("baseline_changed", null);
-        return { outcome: "baseline_changed" };
-      }
-      // Already current, or an earlier version upstream went back to.
-      const bundle = existing.current
-        ? existing
-        : await promote(existing, "approved");
-      // Also when it already was: a host from before notices may have made
-      // it current while an open notice pointed at an earlier one.
-      await raiseNotice(bundle);
-      // One kept as the current version with no gate's pass behind it: the
-      // skill's last check is not made to say it passed.
-      if (existing.reviewedBy === null || basis.gate !== null) {
-        await checked("passed", existing.id);
-      }
+    // Already current, or an earlier version upstream went back to.
+    if (repositoryVersionUsable(bundleOf(existing))) {
+      const bundle = existing.current ? existing : await promote(existing);
+      await checked("passed", existing.id);
       await sourceChecked("unchanged", existing.id);
       return { outcome: "already_registered", bundle: bundleOf(bundle) };
     }
-    // Still waiting: written by a host from before repositories, or left
-    // behind by one. Only this gate's pass against the same baseline
-    // approves it; otherwise it stays as it is, out of every session.
-    if (
-      basis.gate === null ||
-      !(await baselineIs(existing.version, basis.gate.baselineId))
-    ) {
+    // Waiting, closed by a newer one, or approved with no manager's approval
+    // over a pass of the gate: it waits again, on this gate's pass against
+    // the same baseline only.
+    if (gate === null || !(await baselineIs(existing.id, gate.baselineId))) {
       await checked("baseline_changed", null);
       return { outcome: "baseline_changed" };
     }
-    const bundle = await promote(existing, existing.review);
-    await raiseNotice(bundle);
+    const bundle = await wait(existing);
     await checked("passed", existing.id);
     await sourceChecked("unchanged", existing.id);
     return { outcome: "already_registered", bundle: bundleOf(bundle) };
@@ -750,7 +621,7 @@ async function registerRepositoryVersion(
 
   // New content: the gate must have passed it against the version that is
   // the last approved one now.
-  if (basis.gate === null || !(await baselineIs(null, basis.gate.baselineId))) {
+  if (gate === null || !(await baselineIs(null, gate.baselineId))) {
     await checked("baseline_changed", null);
     return { outcome: "baseline_changed" };
   }
@@ -807,8 +678,7 @@ async function registerRepositoryVersion(
       registeredBy: source === undefined ? by : null,
       git: gitVersionJson(git.location, git.trigger),
       version,
-      review: "approved",
-      reviewedAt: DB_NOW,
+      gate: passed(input.digest),
     })
     .returning();
   if (!inserted) throw new Error("extension bundle vanished in its tx");
@@ -829,14 +699,101 @@ async function registerRepositoryVersion(
       git: gitVersionJson(git.location, git.trigger),
     },
   });
-  const bundle = await promote(inserted, null);
-  await raiseNotice(bundle);
+  await supersedeOthers(tx, workspaceId, name, inserted.id);
   await checked("passed", inserted.id);
   await sourceChecked("created", inserted.id);
   return {
     outcome: "registered",
-    bundle: bundleOf(bundle),
+    bundle: bundleOf(inserted),
     receiptId: input.receiptId,
+  };
+}
+
+/**
+ * A manager's approval of a registered repository's version, under the locks
+ * the review took: the skill's name, its source row, the repository's row
+ * (shared), the listed directory's and the version's. It is the one version
+ * waiting, on a pass of the gate that holds now (`approvalRefusal`); it
+ * becomes the current version, with who approved it.
+ */
+async function approveRepositoryVersion(
+  tx: Database,
+  input: { receiptId: string; workspaceId: string; principal: Principal },
+  locked: {
+    actor: { userId: string };
+    row: Row;
+    repository?: typeof skillRepositories.$inferSelect;
+    directory?: typeof skillRepositorySkills.$inferSelect;
+  },
+): Promise<ReviewExtensionBundleResult> {
+  const { row, repository, directory } = locked;
+  const [highest] = await tx
+    .select({ id: extensionBundles.id })
+    .from(extensionBundles)
+    .where(
+      and(
+        ofSkill(input.workspaceId, row.name),
+        eq(extensionBundles.review, "pending"),
+        isNull(extensionBundles.archivedAt),
+      ),
+    )
+    .orderBy(desc(extensionBundles.version))
+    .limit(1);
+  const gate = gateRecordOf(row.gate);
+  const refusal = approvalRefusal({
+    version: { id: row.id, digest: row.digest, review: row.review, gate },
+    highestWaitingId: highest?.id ?? null,
+    baselineId: await baselineOf(tx, input.workspaceId, row.name, row.id),
+    repository,
+    directory,
+  });
+  if (refusal !== null || gate === null || repository === undefined) {
+    return { outcome: refusal ?? "baseline_changed" };
+  }
+  const before = await currentOf(tx, input.workspaceId, row.name);
+  await tx
+    .update(extensionBundles)
+    .set({
+      review: "approved",
+      reviewedBy: locked.actor.userId,
+      reviewedAt: DB_NOW,
+    })
+    .where(eq(extensionBundles.id, row.id));
+  await makeCurrent(tx, input.workspaceId, row.name, row.id);
+  const superseded = await supersedeOthers(
+    tx,
+    input.workspaceId,
+    row.name,
+    row.id,
+  );
+  await writeReceipt(tx, input.principal, {
+    id: input.receiptId,
+    operation: "approve_extension",
+    target: { kind: "extension_bundle", id: row.id },
+    result: {
+      digest: row.digest,
+      from: row.review,
+      review: "approved",
+      basis: "repository",
+      skill_repository_id: repository.id,
+      repository_id: repository.repositoryId,
+      commit: gate.commit,
+      baseline_id: gate.baselineId,
+      // Rule names and how many files, never a file's content.
+      warnings: gate.warnings.map((finding) => ({
+        rule: finding.rule,
+        paths: finding.paths.length,
+      })),
+      license: { repository: repository.license, skill: directory?.license ?? null },
+      current: { from: before?.version ?? null, to: row.version },
+      ...(superseded.length > 0 ? { superseded } : {}),
+    },
+  });
+  return {
+    outcome: "reviewed",
+    bundle: bundleOf(await reread(tx, row.id)),
+    receiptId: input.receiptId,
+    selfReview: false,
   };
 }
 
@@ -881,6 +838,7 @@ export function createPostgresExtensionBundleStore(
         row: Row;
         /** Whether the bundle is a version of a registered repository's skill. */
         repositorySkill: boolean;
+        repository?: typeof skillRepositories.$inferSelect;
         directory?: typeof skillRepositorySkills.$inferSelect;
       }
   > {
@@ -899,9 +857,10 @@ export function createPostgresExtensionBundleStore(
         ? undefined
         : await lockSkill(tx, input.workspaceId, found.name);
     let directory: typeof skillRepositorySkills.$inferSelect | undefined;
+    let repository: typeof skillRepositories.$inferSelect | undefined;
     if (withDirectory && source?.repositorySourceId) {
-      await tx
-        .select({ id: skillRepositories.id })
+      [repository] = await tx
+        .select()
         .from(skillRepositories)
         .where(eq(skillRepositories.id, source.repositorySourceId))
         .limit(1)
@@ -938,6 +897,7 @@ export function createPostgresExtensionBundleStore(
       row,
       repositorySkill:
         source !== undefined && source.repositorySourceId !== null,
+      ...(repository ? { repository } : {}),
       ...(directory ? { directory } : {}),
     };
   }
@@ -1079,9 +1039,15 @@ export function createPostgresExtensionBundleStore(
             : { result: "approved", reason: null, checks: [] };
         };
         const approveBySync = async (row: Row, version: number) => {
+          // The manager who consented to auto-approve stands behind it: a
+          // GitHub version is never approved with no one (the DB checks).
           await tx
             .update(extensionBundles)
-            .set({ review: "approved", reviewedAt: DB_NOW })
+            .set({
+              review: "approved",
+              reviewedBy: source?.autoApproveConsentedBy ?? null,
+              reviewedAt: DB_NOW,
+            })
             .where(eq(extensionBundles.id, row.id));
           const before = await currentOf(tx, input.workspaceId, input.name);
           const advances =
@@ -1274,242 +1240,6 @@ export function createPostgresExtensionBundleStore(
       });
     },
 
-    restepNotice(input) {
-      const { remeasure } = input;
-      return db.transaction(async (tx) => {
-        // The locks a version's write takes, in its order.
-        const source = await lockSkill(tx, input.workspaceId, remeasure.name);
-        if (!source?.repositorySourceId) return false;
-        await tx
-          .select({ id: skillRepositories.id })
-          .from(skillRepositories)
-          .where(eq(skillRepositories.id, source.repositorySourceId))
-          .limit(1)
-          .for("share");
-        const [directory] = await tx
-          .select()
-          .from(skillRepositorySkills)
-          .where(
-            and(
-              eq(
-                skillRepositorySkills.skillRepositoryId,
-                source.repositorySourceId,
-              ),
-              eq(skillRepositorySkills.path, source.path),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!directory) return false;
-        const open = noticeOf(directory.notice, directory.acknowledgedAt, null);
-        const held = open === null ? [] : noticeStepsOf(directory.notice, open);
-        // Every rejected version's step goes, whether the measure holds or
-        // not: also one a plan a later review made void left behind.
-        const rejected = await rejectedVersions(
-          tx,
-          input.workspaceId,
-          remeasure.name,
-        );
-        const kept = held.filter((step) => !rejected.has(step.version));
-        const write = (notice: unknown, reopen = false) =>
-          tx
-            .update(skillRepositorySkills)
-            .set({
-              notice,
-              ...(reopen ? { acknowledgedAt: null, acknowledgedBy: null } : {}),
-              updatedAt: DB_NOW,
-            })
-            .where(eq(skillRepositorySkills.id, directory.id));
-        // The open notice with `steps`, ending at `to`; an acknowledged one
-        // stays as it was but for them, and an end moved off a rejected
-        // version: what it told is still what was acknowledged.
-        const restepped = (
-          steps: typeof held,
-          to: ReturnType<typeof noticePoint> | null,
-        ) =>
-          open === null
-            ? null
-            : open.acknowledgedAt === null
-              ? noticeEndingAt(open.from, steps, to, open.at)
-              : to === null || to.versionId === open.to.versionId
-                ? { ...(directory.notice as Record<string, unknown>), steps }
-                : {
-                    ...noticeJson({ at: open.at, from: open.from, to, steps }),
-                    findings: (directory.notice as Record<string, unknown>)
-                      .findings,
-                  };
-        const planned = await tx
-          .select()
-          .from(extensionBundles)
-          .where(
-            and(
-              ofSkill(input.workspaceId, remeasure.name),
-              inArray(extensionBundles.id, [
-                remeasure.rejected.id,
-                remeasure.next.id,
-              ]),
-            ),
-          );
-        const nextRow = planned.find((row) => row.id === remeasure.next.id);
-        const [before] = await tx
-          .select()
-          .from(extensionBundles)
-          .where(
-            and(
-              ofSkill(input.workspaceId, remeasure.name),
-              eq(extensionBundles.review, "approved"),
-              isNull(extensionBundles.archivedAt),
-              lt(extensionBundles.version, remeasure.next.version),
-            ),
-          )
-          .orderBy(desc(extensionBundles.version))
-          .limit(1);
-        const [current] = await tx
-          .select()
-          .from(extensionBundles)
-          .where(
-            and(
-              ofSkill(input.workspaceId, remeasure.name),
-              eq(extensionBundles.current, true),
-            ),
-          )
-          .limit(1);
-        // An end on a rejected version, or past the current one, moves to the
-        // current version; with none, back to the start: its steps wait there
-        // for approved content coming forward again.
-        const endFor = (to: ReturnType<typeof noticePoint> | null) =>
-          to !== null &&
-          current !== undefined &&
-          !rejected.has(to.version) &&
-          to.version <= (current.version ?? 0)
-            ? to
-            : current
-              ? noticePoint(current)
-              : (open?.from ?? null);
-        // As planned still: a later review, version or archive had its say
-        // otherwise. A current version gone back below the one measured does
-        // not void it: the end stays there, and the measured step waits past
-        // it for the content coming forward again.
-        // With no current version left the measure still writes, its end at
-        // its start. A last round keeps what it measured, versions changed or
-        // not: a warning shown more is better than one lost.
-        const stands =
-          planned.find((row) => row.id === remeasure.rejected.id)?.review ===
-          "rejected";
-        if (
-          !stands ||
-          nextRow === undefined ||
-          nextRow.review === "rejected" ||
-          // Measured from no version, with none current to hold it to, the
-          // measure says nothing: the steps stay.
-          (current === undefined && remeasure.baseline === null) ||
-          (input.keep !== true &&
-            (nextRow.review !== "approved" ||
-              nextRow.archivedAt !== null ||
-              (before?.id ?? null) !== (remeasure.baseline?.id ?? null)))
-        ) {
-          const to = open === null ? null : endFor(open.to);
-          if (
-            open !== null &&
-            (kept.length !== held.length || to?.versionId !== open.to.versionId)
-          ) {
-            await write(restepped(kept, to));
-          }
-          // The rejection standing, the version above it is measured again
-          // from what is next and the baseline now.
-          const again = stands
-            ? (
-                await remeasureAfter(tx, input.workspaceId, {
-                  id: remeasure.rejected.id,
-                  name: remeasure.name,
-                  version: remeasure.rejected.version,
-                })
-              ).remeasure
-            : undefined;
-          return again === undefined ||
-            (again.next.id === remeasure.next.id &&
-              (again.baseline?.id ?? null) === (remeasure.baseline?.id ?? null))
-            ? false
-            : { remeasure: again };
-        }
-        // A notice this measure opens or opens again ends at the current
-        // version.
-        const end = current ? noticePoint(current) : null;
-        const version = remeasure.next.version;
-        if (open === null) {
-          // Measured from further back, the version tells what no step did.
-          // A last round whose baselines all went meanwhile starts at the
-          // one it measured from.
-          const [start] =
-            before !== undefined
-              ? [before]
-              : input.keep === true && remeasure.baseline !== null
-                ? await tx
-                    .select()
-                    .from(extensionBundles)
-                    .where(
-                      and(
-                        ofSkill(input.workspaceId, remeasure.name),
-                        eq(extensionBundles.id, remeasure.baseline.id),
-                      ),
-                    )
-                    .limit(1)
-                : [];
-          if (input.findings.length === 0 || !start) return false;
-          await write(
-            noticeEndingAt(
-              noticePoint(start),
-              [{ version, findings: input.findings }],
-              end ?? noticePoint(start),
-              nextRow.registeredAt,
-            ),
-          );
-          return true;
-        }
-        const prior =
-          kept.find((step) => step.version === version)?.findings ?? [];
-        const findings = [
-          ...prior.filter(
-            (finding) =>
-              input.keep === true || !input.rules.includes(finding.rule),
-          ),
-          ...input.findings.filter(
-            (finding) =>
-              input.keep !== true ||
-              !prior.some(
-                (held) => JSON.stringify(held) === JSON.stringify(finding),
-              ),
-          ),
-        ];
-        const next = [
-          ...kept.filter((step) => step.version !== version),
-          ...(findings.length > 0 ? [{ version, findings }] : []),
-        ].sort((a, b) => a.version - b.version);
-        // Measured from further back than the notice starts, it starts there.
-        const from =
-          before &&
-          input.findings.length > 0 &&
-          (before.version ?? 0) < open.from.version
-            ? noticePoint(before)
-            : open.from;
-        if (open.acknowledgedAt === null) {
-          await write(noticeEndingAt(from, next, endFor(open.to), open.at));
-          return true;
-        }
-        // A rule the acknowledged notice did not tell opens it again: what
-        // the manager closed did not say it.
-        const told = new Set(open.findings.map((finding) => finding.rule));
-        const reopened = noticeEndingAt(from, next, end ?? from, open.at);
-        const shown = reopened === null ? null : noticeOf(reopened, null, null);
-        if (shown?.findings.some((finding) => !told.has(finding.rule))) {
-          await write(reopened, true);
-        } else {
-          await write(restepped(next, endFor(open.to)));
-        }
-        return true;
-      });
-    },
-
     revert(input) {
       return db.transaction(async (tx) => {
         const actor = await managerCheck(
@@ -1577,25 +1307,12 @@ export function createPostgresExtensionBundleStore(
         const { actor, row } = locked;
         if (row.archivedAt !== null) return { outcome: "archived" };
         if (row.review === input.review) {
-          return {
-            outcome: "unchanged",
-            bundle: bundleOf(row),
-            ...(input.review === "rejected" &&
-            row.version !== null &&
-            locked.directory
-              ? await remeasureAfter(tx, input.workspaceId, {
-                  id: row.id,
-                  name: row.name,
-                  version: row.version,
-                })
-              : {}),
-          };
+          return { outcome: "unchanged", bundle: bundleOf(row) };
         }
-        // Only the gate approves a registered repository's version: a person
-        // could otherwise approve one it never passed (left waiting by a host
-        // from before repositories) or one a manager took back.
+        // Any manager approves a registered repository's version, once: no
+        // person registered it.
         if (locked.repositorySkill && input.review === "approved") {
-          return { outcome: "repository_skill" };
+          return approveRepositoryVersion(tx, input, locked);
         }
         const selfReview = row.registeredBy === actor.userId;
         if (selfReview && actor.another) return { outcome: "self_review" };
@@ -1618,7 +1335,6 @@ export function createPostgresExtensionBundleStore(
         // rejecting the current one falls back a step.
         // Undefined: no current version after this; null: unchanged.
         let after: Row | undefined | null = null;
-        let plan: { remeasure?: NoticeRemeasure } = {};
         if (row.version !== null) {
           if (
             input.review === "approved" &&
@@ -1641,65 +1357,6 @@ export function createPostgresExtensionBundleStore(
               row.name,
               after?.id ?? null,
             );
-          }
-          // The version above a rejected one is measured again, its step
-          // dropped in the same write (restepNotice).
-          plan =
-            input.review === "rejected" && locked.directory
-              ? await remeasureAfter(tx, input.workspaceId, {
-                  id: row.id,
-                  name: row.name,
-                  version: row.version,
-                })
-              : {};
-          // A rejection takes the current version back, and what that
-          // version brought out of the notice's steps for good.
-          const open = locked.directory
-            ? noticeOf(
-                locked.directory.notice,
-                locked.directory.acknowledgedAt,
-                null,
-              )
-            : null;
-          // A rejection below the current one leaves the end where it is.
-          if (
-            locked.directory &&
-            open !== null &&
-            input.review === "rejected" &&
-            plan.remeasure === undefined
-          ) {
-            const rejected = await rejectedVersions(
-              tx,
-              input.workspaceId,
-              row.name,
-            );
-            const steps = noticeStepsOf(locked.directory.notice, open).filter(
-              (step) =>
-                step.version !== row.version && !rejected.has(step.version),
-            );
-            await tx
-              .update(skillRepositorySkills)
-              .set({
-                notice:
-                  open.acknowledgedAt === null
-                    ? noticeEndingAt(
-                        open.from,
-                        steps,
-                        after === null
-                          ? open.to
-                          : after
-                            ? noticePoint(after)
-                            : null,
-                        open.at,
-                      )
-                    : // What was acknowledged stays as it was.
-                      {
-                        ...(locked.directory.notice as Record<string, unknown>),
-                        steps,
-                      },
-                updatedAt: DB_NOW,
-              })
-              .where(eq(skillRepositorySkills.id, locked.directory.id));
           }
         }
         const moved = after !== null;
@@ -1738,7 +1395,6 @@ export function createPostgresExtensionBundleStore(
           bundle: bundleOf(await reread(tx, row.id)),
           receiptId: input.receiptId,
           selfReview,
-          ...plan,
         };
       });
     },
@@ -1842,15 +1498,13 @@ export function createPostgresExtensionBundleStore(
           if (mode !== "forbidden" && bundle.review !== "approved") {
             return { outcome: "not_approved" };
           }
-          // A registered repository's version a person approved passed no
-          // gate (a host from before repositories let a person approve). Its
-          // current version is left as that host made it; any other is not
-          // handed to an agent anew.
+          // A registered repository's version is handed to an agent anew only
+          // where a manager approved it over a pass of the gate, or it is the
+          // current version a gate approved before managers did.
           if (
             mode !== "forbidden" &&
             ofRepository &&
-            bundle.reviewedBy !== null &&
-            !bundle.current
+            !repositoryVersionUsable(bundleOf(bundle))
           ) {
             return { outcome: "not_approved" };
           }
@@ -1982,6 +1636,7 @@ export function createPostgresExtensionBundleStore(
           mode: extensionAttachments.mode,
           name: extensionAttachments.name,
           follows: extensionAttachments.follows,
+          pinnedBeforeApproval: extensionAttachments.pinnedBeforeApproval,
           bundle: extensionBundles,
           current,
         })
@@ -2021,6 +1676,8 @@ export function createPostgresExtensionBundleStore(
           follows: row.follows,
           bundle: bundle === null ? null : bundleOf(bundle),
           availability: skills.get(row.name) ?? "ok",
+          ofRepository: skills.has(row.name),
+          pinnedBeforeApproval: row.pinnedBeforeApproval,
         };
       });
     },

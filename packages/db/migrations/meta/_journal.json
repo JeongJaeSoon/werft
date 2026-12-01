@@ -2262,6 +2262,13 @@
       "when": 1796068522389,
       "tag": "0413_agent_admin_min_one",
       "breakpoints": true
+    },
+    {
+      "idx": 414,
+      "version": "7",
+      "when": 1796082698637,
+      "tag": "0414_extension_bundle_gate",
+      "breakpoints": true
     }
   ]
 }
