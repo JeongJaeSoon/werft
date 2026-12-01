@@ -419,7 +419,7 @@ integration("login-recovery on PostgreSQL", () => {
         passwordHash: "argon2id$operator",
         receiptId: randomUUID(),
       }),
-    ).toEqual({ userId: owner.id, workspaceId });
+    ).toEqual({ outcome: "reset", userId: owner.id, workspaceId });
     expect(await settingsRow()).toMatchObject({
       passwordLogin: "emergency_only",
       emergencyAdminUserId: owner.id,

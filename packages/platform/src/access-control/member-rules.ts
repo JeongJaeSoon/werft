@@ -50,6 +50,24 @@ export function passwordResetIssueDenial(
   return null;
 }
 
+/**
+ * Whether a reset link from an issuer whose live role in the link's workspace
+ * is `issuerRole` (null: none) may reset a live member of it. Issuing and
+ * spending both ask it on the rows they read, so a link dies when either side
+ * changes into what the issuer could no longer reset. The target's own role
+ * there does not count: an owner resets anyone in the workspace, owners too.
+ */
+export function passwordResetVerdict(
+  issuerRole: WorkspaceRole | null,
+  target: {
+    /** A live owner of another workspace: accounts are global, this power is not. */
+    ownsElsewhere: boolean;
+  },
+): "issuer" | "target" | null {
+  if (issuerRole !== "owner") return "issuer";
+  return target.ownsElsewhere ? "target" : null;
+}
+
 export type MemberTarget = {
   userId: string;
   role: WorkspaceRole;

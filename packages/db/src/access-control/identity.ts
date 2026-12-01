@@ -1,9 +1,14 @@
-import { clampDisplayName, type UserLocale } from "@werft-ai/contracts";
+import {
+  clampDisplayName,
+  type UserLocale,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   BootstrapDoneError,
   type BootstrapInput,
   type BootstrapResult,
   type ConsumePasswordResetInput,
+  type ConsumePasswordResetResult,
   type ExternalSignInInput,
   type ExternalSignInResult,
   type IdentityUser,
@@ -16,6 +21,7 @@ import {
   type IssueSetupLinkResult,
   type LiveMembership,
   type MembershipRole,
+  passwordResetVerdict,
   type ResolvedWebSession,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
@@ -404,16 +410,11 @@ export async function issuePasswordReset(
         ),
       );
     const issuer = locked.find((row) => row.id === input.issuedBy);
-    const issuerOwns = roles.some(
-      (row) =>
-        row.userId === input.issuedBy &&
-        row.workspaceId === input.workspaceId &&
-        row.role === "owner",
-    );
+    const verdict = resetVerdictOn(roles, input.issuedBy, input);
     if (
       !issuer ||
       issuer.passwordHash !== input.issuerPasswordHash ||
-      !issuerOwns
+      verdict === "issuer"
     ) {
       return { outcome: "issuer_changed" };
     }
@@ -429,16 +430,7 @@ export async function issuePasswordReset(
     ) {
       return { outcome: "not_found" };
     }
-    // Accounts are global but this power is per workspace: a link would
-    // hand the issuer an owner of a workspace they have no role in.
-    if (
-      roles.some(
-        (row) =>
-          row.userId === input.userId &&
-          row.workspaceId !== input.workspaceId &&
-          row.role === "owner",
-      )
-    ) {
+    if (verdict === "target") {
       return { outcome: "owner_elsewhere" };
     }
     // A password nobody may sign in with is not handed out.
@@ -578,7 +570,7 @@ export async function issueOperatorPasswordReset(
 export async function consumePasswordReset(
   db: Database,
   input: ConsumePasswordResetInput,
-): Promise<{ userId: string; workspaceId: string } | null> {
+): Promise<ConsumePasswordResetResult> {
   return db.transaction(async (tx) => {
     // Who a link is for and who issued it never change, so both are read
     // ahead of the locks they choose.
@@ -605,19 +597,24 @@ export async function consumePasswordReset(
     }
     // Disabled after the link was issued: the link dies with the account.
     // An owner's link resets a password that exists; the operator's may be
-    // the account's first.
-    const [user] = await tx
-      .select({ id: users.id })
+    // the account's first. The issuer's row is held too, in id order as
+    // issuePasswordReset takes both, so a disable of the issuer waits.
+    const locked = await tx
+      .select({ id: users.id, passwordHash: users.passwordHash })
       .from(users)
       .where(
         and(
-          eq(users.id, candidate.userId),
+          inArray(users.id, [
+            candidate.userId,
+            ...(candidate.issuedBy === null ? [] : [candidate.issuedBy]),
+          ]),
           isNull(users.disabledAt),
-          byOperator ? undefined : isNotNull(users.passwordHash),
         ),
       )
+      .orderBy(asc(users.id))
       .for("update");
-    if (!user) {
+    const user = locked.find((row) => row.id === candidate.userId);
+    if (!user || (!byOperator && user.passwordHash === null)) {
       return null;
     }
     const [reset] = await tx
@@ -643,18 +640,42 @@ export async function consumePasswordReset(
     // A password nobody can log in with is not worth setting. Read without a
     // lock: recovery holds the membership before the user row, the reverse
     // of this transaction.
-    const [member] = await tx
-      .select({ role: memberships.role })
+    const roles = await tx
+      .select({
+        userId: memberships.userId,
+        workspaceId: memberships.workspaceId,
+        role: memberships.role,
+      })
       .from(memberships)
       .where(
         and(
-          eq(memberships.workspaceId, reset.workspaceId),
-          eq(memberships.userId, reset.userId),
+          inArray(
+            memberships.userId,
+            locked.map((row) => row.id),
+          ),
           isNull(memberships.disabledAt),
         ),
       );
+    const member = roles.find(
+      (row) =>
+        row.userId === reset.userId && row.workspaceId === reset.workspaceId,
+    );
     if (!member) {
       return null;
+    }
+    // What the issuer could issue is asked again as it is now: a link from
+    // someone who has since lost the power, or for someone who has since
+    // become out of their reach, is withdrawn for good, so giving the power
+    // back does not bring it back.
+    if (
+      reset.issuedBy !== null &&
+      resetVerdictOn(roles, reset.issuedBy, member) !== null
+    ) {
+      await tx
+        .update(passwordResets)
+        .set({ revokedAt: DB_NOW })
+        .where(eq(passwordResets.id, reset.id));
+      return { outcome: "withdrawn" };
     }
     // The operator's link is for an owner, and still for one when used: it
     // names them the emergency admin, who must sign in as an owner.
@@ -714,7 +735,34 @@ export async function consumePasswordReset(
           : {}),
       },
     });
-    return { userId: reset.userId, workspaceId: reset.workspaceId };
+    return {
+      outcome: "reset",
+      userId: reset.userId,
+      workspaceId: reset.workspaceId,
+    };
+  });
+}
+
+/**
+ * passwordResetVerdict on live membership rows of the issuer and the target:
+ * `target` is the target's row in the link's workspace.
+ */
+function resetVerdictOn(
+  roles: readonly { userId: string; workspaceId: string; role: string }[],
+  issuerId: string,
+  target: { userId: string; workspaceId: string },
+) {
+  const issuer = roles.find(
+    (row) => row.userId === issuerId && row.workspaceId === target.workspaceId,
+  );
+  // The memberships CHECK holds role to the workspace roles.
+  return passwordResetVerdict((issuer?.role as WorkspaceRole) ?? null, {
+    ownsElsewhere: roles.some(
+      (row) =>
+        row.userId === target.userId &&
+        row.workspaceId !== target.workspaceId &&
+        row.role === "owner",
+    ),
   });
 }
 
