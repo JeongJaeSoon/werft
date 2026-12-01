@@ -8,7 +8,7 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import { adoptParent, parentOfSession } from "../sessions/index.ts";
+import { adoptParent, sessionsJoined } from "../sessions/index.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 
 /**
@@ -60,6 +60,7 @@ export async function fillSessionParents(
   options: { batchSize?: number } = {},
 ): Promise<SessionParentsFilled> {
   const batchSize = options.batchSize ?? 500;
+  const linked = sessionsJoined();
   const result: SessionParentsFilled = {
     filled: 0,
     skipped: { no_person: 0, no_membership: 0 },
@@ -69,7 +70,7 @@ export async function fillSessionParents(
   for (;;) {
     const rows = await db
       .select({
-        sessionId: parentOfSession.id,
+        sessionId: linked.id,
         workspaceId: sessionLinks.workspaceId,
         agentId: sessionLinks.agentId,
         channelId: sessionLinks.channelId,
@@ -80,17 +81,14 @@ export async function fillSessionParents(
           sessionLinks.workspaceId,
           sessionLinks.createdBy,
         ),
-        sessionCreator: parentOfSession.createdByUserId,
+        sessionCreator: linked.createdByUserId,
         sessionCreatorMember: isMember(
           sessionLinks.workspaceId,
-          parentOfSession.createdByUserId,
+          linked.createdByUserId,
         ),
       })
       .from(sessionLinks)
-      .innerJoin(
-        parentOfSession.table,
-        eq(parentOfSession.id, sessionLinks.sessionId),
-      )
+      .innerJoin(linked.table, eq(linked.id, sessionLinks.sessionId))
       .innerJoin(
         surfaceBindings,
         eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
@@ -101,7 +99,7 @@ export async function fillSessionParents(
       )
       .where(
         and(
-          isNull(parentOfSession.parentConversationId),
+          isNull(linked.parentConversationId),
           after === null ? undefined : gt(sessionLinks.sessionId, after),
         ),
       )

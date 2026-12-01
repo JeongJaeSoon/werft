@@ -100,7 +100,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-この値がなくても設置とログインはできます。ただしコンソールでエージェントの Slack アプリを作れず、Slack・GitHub のアカウント連携、コンソールでの GitHub App の作成、[SSO ログイン](/run-server/self-hosting/sso)のプロバイダーの作成もできず、MCP サーバーの OAuth 接続と再認証を始められません。Slack アプリのイベントアドレスはこの値から計算します。Slack は https のアドレスにしかイベントを送らないため、Slack のイベントがコンソールのアドレスに入るなら https の origin にします。コンソールとは別の公開入口から入る場合は、owner がその入口の https アドレスを **設定 > 連携 > Slack** の「イベントの入口アドレス」に保存し、イベントアドレスはその値を使います。設置後に値を追加・変更したら、手順 4 のコマンドを同じ `VERSION` で再実行します。api Pod が新しい値で起動し直します。
+この値がなくても設置とログインはできます。ただしコンソールでエージェントの Slack アプリを作れず、Slack・GitHub のアカウント連携、コンソールでの GitHub App の作成、[SSO ログイン](/run-server/self-hosting/sso)のプロバイダーの作成もできず、MCP サーバーの OAuth 接続と再認証を始められません。Slack アプリのイベントアドレスはこの値から計算します。Slack は https のアドレスにしかイベントを送らないため、Slack のイベントがコンソールのアドレスに入るなら https の origin にします。コンソールとは別の公開入口から入る場合は、admin がその入口の https アドレスを **設定 > 連携 > Slack** の「イベントの入口アドレス」に保存し、イベントアドレスはその値を使います。設置後に値を追加・変更したら、手順 4 のコマンドを同じ `VERSION` で再実行します。api Pod が新しい値で起動し直します。
 
 <a id="4-설치와-rollout" />
 ### 4. 設置と rollout
@@ -238,7 +238,7 @@ NetworkPolicy を強制しない CNI では worker は隔離されません。Se
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-[アクセス経路](/run-server/self-hosting/access) → [最初の owner と key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン変更は [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
+[アクセス経路](/run-server/self-hosting/access) → [最初の admin と key](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン変更は [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
 
 
 ## 以前の URL [#이전-주소-안내]
@@ -280,7 +280,7 @@ NetworkPolicy を強制しない CNI では worker は隔離されません。Se
 <a id="6-最初の-owner-と-api-key" />
 <a id="6-첫-owner와-api-key" />
 
-[最初の owner と利用者 key の発行](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[最初の admin と利用者 key の発行](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="try-it-on-kind-first" />
 <a id="まず-kind-で試す" />

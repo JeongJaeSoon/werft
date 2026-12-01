@@ -107,7 +107,7 @@ XFS を用意できないサーバー（コンテナ型サーバー、隔離 VM 
 - `preflight` と `deploy` は quota probe を省きます。`preflight: passed` の行に `no workspace quota (test mode, not for production)` が出ます。
 - カーネルの quota がないため、worker が自分の作業領域を測ります。測るのは 1 分に 1 回までです。`EXECUTION_WORKSPACE_QUOTA_MB`（既定 4096）または `EXECUTION_WORKSPACE_QUOTA_INODES`（既定 1,000,000）を超えると、コンソールの作業領域の容量設定（`WORKSPACE_ENFORCE`）に関係なくその turn を止めます。セッションは残るので、ファイルを減らしてから再度依頼します。二つの測定の間は一時的に上限を超えることがあります。
 - `/readyz` は 200 のままで、本文の `detail.no_disk_quota` が `true` になります。
-- コンソールは owner・admin にワークスペース設定の一般画面で「試験モード: ディスク quota なし、運用不可」を表示します。この通知は閉じられません。
+- コンソールは admin にワークスペース設定の一般画面で「試験モード: ディスク quota なし、運用不可」を表示します。この通知は閉じられません。
 - api は起動時に、scheduler は pass ごとにログへ警告を残します。
 
 `off` は LocalStack ストアでだけ受け付けます。`TEST_OPS_OBJECT_STORE=s3` なら `preflight` が `off is for the LocalStack store only` で止まります。
@@ -127,7 +127,7 @@ quota 検査（試験モードでは省きます）とサービス health が成
 <a id="확인" />
 ## 確認
 
-`scripts/test-ops.sh status`、ready の本文と 200、docs 200 を確認します。[最初の owner と key](/run-server/self-hosting/users-and-keys)で認証を確認します。この試験では運用 AWS S3 の権限やデータがある状態での復元を証明しません。
+`scripts/test-ops.sh status`、ready の本文と 200、docs 200 を確認します。[最初の admin と key](/run-server/self-hosting/users-and-keys)で認証を確認します。この試験では運用 AWS S3 の権限やデータがある状態での復元を証明しません。
 
 <a id="자주-막히는-곳" />
 ## よくある問題
@@ -148,11 +148,11 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
 
 LocalStack はコンテナが再起動すると（ホストの再起動、Docker の再起動、コンテナの再作成）メモリの object を失います。bucket は起動のたびに作り直されますが、空です。この試験設置の API はその状態でも起動を拒否せず、DB に残った未回収 checkpoint を諦めてから起動します。予告のない再起動の後にすることはなく、`reset` は使いません。
 
-- owner、key、設定、セッション一覧は残ります。
+- admin アカウント、key、設定、セッション一覧は残ります。
 - 失った checkpoint を復元地点としていたセッションは、閉じたものを除いて `recovery_required` になります。以前の文脈なしで続けるか（`start_fresh`）、閉じるか（`close`）を決めます（[API ガイド](/reference/api-guide)の復旧判断）。
 - API のログに `The object store came back empty` で始まる警告が 1 行残り、セッション数と id を記録します。
 - `/readyz` は 200 のままで、本文の `detail.checkpoints_forgotten_on_boot` にそのセッション数が入ります。
-- コンソールは owner・admin に、すべての画面の最上部で「試験インストール: 再起動でセッションN件のコンテキストを失いました」と表示します。そのうちの一人が**閉じる**を押すと全員の画面から消え、`/readyz` の数からも除かれます。セッションは `recovery_required` のままです。
+- コンソールは admin に、すべての画面の最上部で「試験インストール: 再起動でセッションN件のコンテキストを失いました」と表示します。そのうちの一人が**閉じる**を押すと全員の画面から消え、`/readyz` の数からも除かれます。セッションは `recovery_required` のままです。
 
 LocalStack のコンテナだけを再起動しないでください。API が整理するのは起動時だけで、動いている間は整理しません。その間に新しい checkpoint が書かれると bucket が空ではなくなり、次の起動でも整理されず、object を失ったセッションは復元時に失敗します。そうなった場合は、すぐに `scripts/test-ops.sh stop` の後 `start` で設置全体を再起動します。
 

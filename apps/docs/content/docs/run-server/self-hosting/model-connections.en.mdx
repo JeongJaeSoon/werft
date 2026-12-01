@@ -15,7 +15,7 @@ Configure the installation's model connections and the models each one offers, t
 <a id="준비물" />
 ## Before you begin
 
-You need an owner login, a key for the model or a private model endpoint, and the repository sessions will access. Review cost limits and the [configuration contract](/run-server/self-hosting/reference/configuration).
+You need an admin login, a key for the model or a private model endpoint, and the repository sessions will access. Review cost limits and the [configuration contract](/run-server/self-hosting/reference/configuration).
 
 <a id="단계" />
 ## Steps
@@ -24,7 +24,7 @@ You need an owner login, a key for the model or a private model endpoint, and th
 <a id="1-콘솔-연결과-모델-목록" />
 ### 1. Console connections and model lists
 
-A session calls its model through the model connection its agent release chose. A connection needs a key and the list of models in use. Signed in as owner:
+A session calls its model through the model connection its agent release chose. A connection needs a key and the list of models in use. Signed in as an admin:
 
 1. In **Settings > Agent connections > Model connections**, choose **Add connection**. Use kind `anthropic`, keep the default address (`https://api.anthropic.com`), paste the Anthropic key, and choose **Create**. **Create** stays off until the key has at least 8 characters. The key is sealed in the database; the console shows only its last four characters.
 2. Once it is made, the **Models in use** dialog opens and the server reads the provider's model list (`GET /v1/models`) with that key. The dialog shows the connection's id and address. Check the models to use (for example `claude-sonnet-5`) and choose **Save models**. To change them later, choose **Models** from the ⋯ menu at the end of the same row; **Refresh list** reads the list again. A connection holds up to 64 models.
@@ -66,7 +66,7 @@ You can also add connections through the [settings document from single-server s
 }
 ```
 
-A connection imported this way is `needs_value` (**Needs a value** on screen) until it has a value, and sessions released on it do not run. From the ⋯ menu of its **Model connections** row, choose **Set API key** (**Set Bearer token** on a bearer-token connection) and enter the key. Through the API, call `POST /v1/installation/settings/connections/{id}/credential` with an owner session. The value must be at least 8 bytes, with no control characters and no leading or trailing whitespace. It is encrypted with `PLATFORM_SECRET_KEY` and kept in the database. After that, an import that still names the same connection leaves the database row unchanged.
+A connection imported this way is `needs_value` (**Needs a value** on screen) until it has a value, and sessions released on it do not run. From the ⋯ menu of its **Model connections** row, choose **Set API key** (**Set Bearer token** on a bearer-token connection) and enter the key. Through the API, call `POST /v1/installation/settings/connections/{id}/credential` with an admin session. The value must be at least 8 bytes, with no control characters and no leading or trailing whitespace. It is encrypted with `PLATFORM_SECRET_KEY` and kept in the database. After that, an import that still names the same connection leaves the database row unchanged.
 
 <a id="3-설정-문서-가져오기내보내기" />
 ### 3. Import and export settings

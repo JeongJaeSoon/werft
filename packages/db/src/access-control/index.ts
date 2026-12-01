@@ -1,6 +1,8 @@
 export {
   enqueueActionNotice,
   enqueueEndedIntentNotices,
+  enqueueNoApproverNotice,
+  noApproverNoticeDedupeKey,
   sessionNoticeThread,
 } from "./action-notices.ts";
 export { reachesBeforePublishNow } from "./administers.ts";

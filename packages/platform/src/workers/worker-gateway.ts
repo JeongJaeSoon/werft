@@ -6,6 +6,7 @@ import type {
   ApiErrorCode,
   AppendEventsRequest,
   AppendEventsResponse,
+  ApprovalPlace,
   AttemptState,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
@@ -766,13 +767,14 @@ export function createWorkerGateway(deps: {
   // Absent, the pending routes answer 404 and the worker denies what it
   // cannot put to anyone; heartbeat then never reports an answer waiting.
   pending?: WorkerPendingStore;
-  // Whether anyone may answer a request the turn is about to register.
-  // Absent, every request waits for an answer or its expiry.
-  hasApprover?: (turn: {
+  // Where a request the turn is about to register was asked, when no one
+  // may answer it there; null when someone may. Absent, every request waits
+  // for an answer or its expiry.
+  noApprover?: (turn: {
     sessionId: string;
     attemptId: string;
     turnId: string;
-  }) => Promise<boolean>;
+  }) => Promise<{ place: ApprovalPlace } | null>;
   // Issues the credential of a GitHub repository. Absent, a repository
   // whose credential GitHub issues (`github_app`) is refused.
   github?: GitHubGate;
@@ -3269,13 +3271,14 @@ export function createWorkerGateway(deps: {
       );
       // Read before the transaction too: it may ask Slack who is in a
       // private channel. A replay keeps its row whatever this says now.
-      const answerable =
-        deps.hasApprover === undefined ||
-        (await deps.hasApprover({
-          sessionId: fence.sessionId,
-          attemptId: fence.attemptId,
-          turnId: request.turn_id,
-        }));
+      const noApprover =
+        deps.noApprover === undefined
+          ? null
+          : await deps.noApprover({
+              sessionId: fence.sessionId,
+              attemptId: fence.attemptId,
+              turnId: request.turn_id,
+            });
       const result = await requirePending().registerAtomic({
         fence,
         turnId: request.turn_id,
@@ -3293,7 +3296,7 @@ export function createWorkerGateway(deps: {
         ...(request.checkpoint_failure === undefined
           ? {}
           : { checkpointFailure: request.checkpoint_failure }),
-        ...(answerable ? {} : { noApprover: true }),
+        ...(noApprover === null ? {} : { noApprover }),
       });
       if (result.outcome === "no_approver") {
         // Not retryable: the worker denies the call at once rather than

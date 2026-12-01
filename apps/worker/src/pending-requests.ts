@@ -705,7 +705,7 @@ export class PendingRequestRegistry {
           on.refused();
           continue;
         }
-        // Only a request the gateway answered as refused wrote nothing.
+        // Only a request the gateway answered as refused wrote no request row.
         if (
           !(
             error instanceof WorkerGatewayRequestError &&

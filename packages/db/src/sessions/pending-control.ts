@@ -48,6 +48,7 @@ import {
 } from "../schema.ts";
 import { DRAINING_STATES, drainOf, openDrainReceipt } from "./drain.ts";
 import { acquireFence, leaseHeld } from "./fence.ts";
+import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
@@ -221,7 +222,17 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "turn_interrupted" };
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
-        if (input.noApprover === true) return { outcome: "no_approver" };
+        if (input.noApprover !== undefined) {
+          await noteNoApprover(tx, {
+            sessionId: fence.sessionId,
+            attemptId: fence.attemptId,
+            turnRowId: turn.id,
+            requestId: input.requestId,
+            place: input.noApprover.place,
+            now: at,
+          });
+          return { outcome: "no_approver" };
+        }
         const ttlMs = input.ttlMs();
         const expiresAt = new Date(at.getTime() + ttlMs);
         // Read before the insert: whether the stream already says this
