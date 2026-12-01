@@ -88,7 +88,7 @@ test("an agent whose active release runs a removed runtime stays in the summary 
   const claude = await agentOf(
     await makeFixtureRelease(db, { workspaceId, card }),
   );
-  const owner = await person(db, workspaceId, "owner");
+  const owner = await person(db, workspaceId, "admin");
   const agentsService = createAgentService({
     authorization: createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),

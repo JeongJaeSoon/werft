@@ -13,8 +13,13 @@ import type {
 import { IN_FLIGHT_STATUSES } from "@werft-ai/platform";
 import { exists, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessions } from "../schema.ts";
-import { actionableOfSession } from "../sessions/index.ts";
+import {
+  actionableOfSession,
+  sessionExecutionRevoked,
+  sessionsJoined,
+  sessionsRowId,
+  sessionTurnIn,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { channelLeft } from "./slack-channel-left.ts";
@@ -57,26 +62,24 @@ const fenced = (fence: SurfaceThreadStatusFence) =>
 
 const RELEASED = sql`claim_token = NULL, lease_expires_at = NULL, inflight_at = NULL`;
 
-// Drizzle leaves a column of the only table unqualified, which a subquery
-// over another table with an `id` would take for its own.
-const SESSION_ID = sql.raw(`"sessions"."id"`);
-
 export function createPostgresSlackThreadStatusStore(
   db: Database,
 ): SurfaceThreadStatusStore {
   const factsOf = async (sessionIds: string[]) => {
     if (sessionIds.length === 0)
       return new Map<string, SurfaceThreadStatusFacts>();
-    const turnIs = (statuses: SQL) =>
-      sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${SESSION_ID} AND t.status IN (${statuses}))`;
+    const sessions = sessionsJoined();
+    const SESSION_ID = sessionsRowId();
+    const turnIs = (statuses: readonly string[]) =>
+      sessionTurnIn('"sessions"."id"', statuses);
     const rows = await db
       .select({
         id: sessions.id,
         admissionState: sessions.admissionState,
-        executionRevoked: sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`,
-        unknownTurn: turnIs(sql`'outcome_unknown'`),
-        runningTurn: turnIs(sqlLiterals(IN_FLIGHT_STATUSES)),
-        queuedTurn: turnIs(sql`'queued'`),
+        executionRevoked: sessionExecutionRevoked(),
+        unknownTurn: turnIs(["outcome_unknown"]),
+        runningTurn: turnIs(IN_FLIGHT_STATUSES),
+        queuedTurn: turnIs(["queued"]),
         answerableRequest: exists(actionableOfSession(db)),
         actionStages: sql<
           { kind: "push_intent" | "pull_request"; id: string; state: string }[]
@@ -92,7 +95,7 @@ export function createPostgresSlackThreadStatusStore(
           ) stage
         ), '[]'::json)`,
       })
-      .from(sessions)
+      .from(sessions.table)
       .where(
         sql`${sessions.id} IN (${sql.join(
           sessionIds.map((id) => sql`${id}::uuid`),

@@ -12,7 +12,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const NOTICE = "019a0000-0000-7000-8000-0000000000b1";
 const LATER = "019a0000-0000-7000-8000-0000000000b2";
 
-function person(role: "owner" | "admin" | "member") {
+function person(role: "admin" | "member") {
   return callerFor(
     {
       kind: "user",
@@ -32,7 +32,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -67,7 +67,7 @@ const refused = (run: Promise<unknown>) =>
 test("owners and admins read the open notices, each with its session count", async () => {
   const forgottenAt = new Date("2026-11-24T09:12:44.000Z");
   const { admin } = setup([{ id: NOTICE, forgottenAt, sessions: 3 }]);
-  for (const role of ["owner", "admin"] as const) {
+  for (const role of ["admin"] as const) {
     expect(await admin.read(person(role))).toEqual({
       notices: [
         { id: NOTICE, forgotten_at: "2026-11-24T09:12:44.000Z", sessions: 3 },

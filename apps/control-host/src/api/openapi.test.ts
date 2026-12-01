@@ -703,7 +703,7 @@ describe("OpenAPI document", () => {
     expect(bootstrap?.responses["409"]).toEqual(
       expect.objectContaining({
         description: expect.stringMatching(
-          /^- `BOOTSTRAP_DONE`: An owner already exists/,
+          /^- `BOOTSTRAP_DONE`: An admin already exists/,
         ),
       }),
     );

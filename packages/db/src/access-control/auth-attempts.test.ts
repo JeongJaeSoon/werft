@@ -162,7 +162,7 @@ describe("createPostgresAuthAttemptStore", () => {
       );
     await db.insert(schema.memberships).values([
       { workspaceId: kept, userId, role: "member" as const },
-      { workspaceId: also, userId, role: "owner" as const },
+      { workspaceId: also, userId, role: "admin" as const },
       {
         workspaceId: left,
         userId,

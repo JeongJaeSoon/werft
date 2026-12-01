@@ -178,7 +178,7 @@ integration("session share scopes on PostgreSQL", () => {
       await person(ws),
       await person(ws),
       await person(ws),
-      await person(ws, "owner"),
+      await person(ws, "admin"),
     ];
     const id = await session(ws, { userId: idOf(a) });
 
@@ -241,7 +241,7 @@ integration("session share scopes on PostgreSQL", () => {
     const otherKey = await agentKey(ws);
     const mine = await session(ws, { apiKeyId: keyId });
     const theirs = await session(ws, { userId: idOf(a) });
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     await share(owner, mine, "private");
     await share(a, theirs, "private");
     const asKey = (apiKeyId: string) => ({ userId: null, apiKeyId });

@@ -32,7 +32,6 @@ describe("the branch head read over the real policy (a1/S3)", () => {
   const agents = { a: crypto.randomUUID(), b: crypto.randomUUID() };
   const repositoryOf = { [agents.a]: "repo-a", [agents.b]: "repo-b" };
   const ids = {
-    owner: crypto.randomUUID(),
     admin: crypto.randomUUID(),
     adminOfA: crypto.randomUUID(),
     adminOfB: crypto.randomUUID(),
@@ -96,7 +95,7 @@ describe("the branch head read over the real policy (a1/S3)", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "owner" ? "owner" : who === "admin" ? "admin" : "member",
+        role: who === "admin" ? "admin" : "member",
       });
     }
     const managingTeamId = await fixtureTeam(db, workspaceId);
@@ -116,12 +115,8 @@ describe("the branch head read over the real policy (a1/S3)", () => {
     await pool?.close();
   });
 
-  test("owner, admin and the agent's admin read its repository's head", async () => {
-    for (const caller of [
-      user("owner", "owner"),
-      user("admin", "admin"),
-      user("adminOfA", "member"),
-    ]) {
+  test("an admin and the agent's admin read its repository's head", async () => {
+    for (const caller of [user("admin", "admin"), user("adminOfA", "member")]) {
       reads.length = 0;
       expect(await heads.getSlackInstructionsHead(caller, agents.a)).toEqual({
         state: "read",
@@ -132,10 +127,10 @@ describe("the branch head read over the real policy (a1/S3)", () => {
     }
   });
 
-  test("an agent this workspace does not have is NOT_FOUND, even for its owner", async () => {
+  test("an agent this workspace does not have is NOT_FOUND, even for an admin", async () => {
     reads.length = 0;
     const missing = await heads
-      .getSlackInstructionsHead(user("owner", "owner"), crypto.randomUUID())
+      .getSlackInstructionsHead(user("admin", "admin"), crypto.randomUUID())
       .catch((error: unknown) => error);
     expect((missing as SessionServiceError).code).toBe("NOT_FOUND");
     expect(reads).toEqual([]);

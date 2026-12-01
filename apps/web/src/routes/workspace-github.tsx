@@ -240,7 +240,7 @@ function useSetupReturn(onOutcome: OnOutcome) {
   }, [sent, workspaceId, navigate, client, queryClient, onOutcome, t]);
 }
 
-/** The keys' dates and who saved them; only owners and admins read these. */
+/** The keys' dates and who saved them; only admins read these. */
 function useKeyLines(enabled: boolean) {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id ?? "";

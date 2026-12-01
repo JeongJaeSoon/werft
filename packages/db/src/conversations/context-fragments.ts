@@ -24,6 +24,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { leftJoinSession } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
@@ -222,7 +223,7 @@ export function createPostgresContextFragmentSource(
               e.team_id AS e_team_id, e.channel_id AS e_channel_id, e.ts,
               ${conversationColumns("c")}
             FROM conversation_engagements e
-            LEFT JOIN sessions s ON s.id = e.session_id
+            ${leftJoinSession("e.session_id")}
             LEFT JOIN conversation_turns ct ON ct.id = e.conversation_turn_id
             JOIN conversations c
               ON c.id = COALESCE(s.parent_conversation_id, ct.conversation_id)

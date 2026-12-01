@@ -84,10 +84,10 @@ const secretView = (secret: LoginProviderSecretSummary | null) =>
   };
 
 /**
- * How people sign in is the signed-in owner's to change: not an admin's, and
+ * How people sign in is a signed-in admin's to change, and
  * not an API key's, whatever it holds. Returns who to record the change as.
  */
-export async function requireSignInOwner(
+export async function requireSignInAdmin(
   authorization: AuthorizationPolicy,
   caller: Caller,
 ): Promise<LoginProviderAudit> {
@@ -114,7 +114,7 @@ export async function requireSignInOwner(
 }
 
 /**
- * The owner's side of the sign-in providers: make one from its discovery
+ * The admins' side of the sign-in providers: make one from its discovery
  * document, fill in the client, test it, turn it on and off. Every method
  * re-checks the caller; a secret's value goes in and never comes back.
  */
@@ -128,7 +128,7 @@ export function createProviderAdmin(deps: {
 }) {
   const { store } = deps;
   const owner = (caller: Caller) =>
-    requireSignInOwner(deps.authorization, caller);
+    requireSignInAdmin(deps.authorization, caller);
 
   const viewOf = (record: LoginProviderRecord): LoginProviderView => ({
     id: record.id,

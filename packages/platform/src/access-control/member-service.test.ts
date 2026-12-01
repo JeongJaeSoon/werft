@@ -9,7 +9,7 @@ import {
 } from "./ports/member-store.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
-const OWNER = "019a0000-0000-7000-8000-0000000000a1";
+const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000a2";
 const KEY = "019a0000-0000-7000-8000-0000000000c1";
 
@@ -42,13 +42,13 @@ function serviceAnswering(result: SetAccessResult) {
   return { service, calls, recorded };
 }
 
-function asOwner() {
+function asAdmin() {
   return callerFor(
     {
       kind: "user",
-      id: OWNER,
+      id: ADMIN,
       workspace_id: WORKSPACE,
-      role: "owner",
+      role: "admin",
       scopes: ["sessions:read"],
     },
     { kind: "api" },
@@ -61,10 +61,10 @@ describe("member access", () => {
     const { service, calls } = serviceAnswering({ outcome: "self_protected" });
     for (const disable of [service.disableMember, service.disableUser]) {
       await expect(
-        disable(asOwner(), OWNER.toUpperCase()),
+        disable(asAdmin(), ADMIN.toUpperCase()),
       ).rejects.toMatchObject({ code: "SELF_PROTECTED" });
     }
-    expect(calls).toMatchObject([{ userId: OWNER }, { userId: OWNER }]);
+    expect(calls).toMatchObject([{ userId: ADMIN }, { userId: ADMIN }]);
   });
 
   test("a member and an API key never reach the store", async () => {
@@ -95,7 +95,7 @@ describe("member access", () => {
       { creatorId: null },
     );
     for (const caller of [asMember, asKey]) {
-      await expect(service.disableMember(caller, OWNER)).rejects.toMatchObject({
+      await expect(service.disableMember(caller, ADMIN)).rejects.toMatchObject({
         code: "FORBIDDEN",
       });
     }
@@ -112,7 +112,7 @@ describe("member access", () => {
     const { service, calls, recorded } = serviceAnswering({
       outcome: "self_protected",
     });
-    await expect(service.disableMember(asOwner(), OWNER)).rejects.toThrow();
+    await expect(service.disableMember(asAdmin(), ADMIN)).rejects.toThrow();
     expect(recorded).toEqual([]);
     expect(calls[0]?.decision).toMatchObject({
       request: {
@@ -131,9 +131,8 @@ describe("member access", () => {
       "account_disabled",
       "actor_inactive",
       "elsewhere",
-      "outranked",
       "self_protected",
-      "last_owner",
+      "last_admin",
       "emergency_admin",
     ];
     expect(
@@ -145,20 +144,19 @@ describe("member access", () => {
       account_disabled: null,
       actor_inactive: "role",
       elsewhere: "role",
-      outranked: "owner_protected",
       self_protected: "self_protected",
-      last_owner: "last_owner",
+      last_admin: "last_admin",
       emergency_admin: "emergency_admin",
     });
   });
 
-  test("the store is asked as the acting owner, in the caller's workspace, with the reason", async () => {
+  test("the store is asked as the acting admin, in the caller's workspace, with the reason", async () => {
     const { service, calls } = serviceAnswering({
       outcome: "unchanged",
       member,
     });
     const done = await service.enableUser(
-      asOwner(),
+      asAdmin(),
       MEMBER.toUpperCase(),
       "back",
     );
@@ -176,7 +174,7 @@ describe("member access", () => {
     });
     expect(calls).toMatchObject([
       {
-        actor: { workspaceId: WORKSPACE, userId: OWNER },
+        actor: { workspaceId: WORKSPACE, userId: ADMIN },
         userId: MEMBER,
         scope: "account",
         disabled: false,
@@ -188,9 +186,8 @@ describe("member access", () => {
   test("each refusal from the store keeps its own error code", async () => {
     const cases = [
       ["not_found", "NOT_FOUND"],
-      ["last_owner", "LAST_OWNER"],
+      ["last_admin", "LAST_ADMIN"],
       ["elsewhere", "FORBIDDEN"],
-      ["outranked", "OWNER_PROTECTED"],
       ["self_protected", "SELF_PROTECTED"],
       ["account_disabled", "ACCOUNT_DISABLED"],
       ["actor_inactive", "FORBIDDEN"],
@@ -198,7 +195,7 @@ describe("member access", () => {
     for (const [outcome, code] of cases) {
       const { service } = serviceAnswering({ outcome });
       await expect(
-        service.disableMember(asOwner(), MEMBER),
+        service.disableMember(asAdmin(), MEMBER),
       ).rejects.toMatchObject({ code });
     }
   });
@@ -206,8 +203,8 @@ describe("member access", () => {
   test("the emergency admin is turned off in neither scope: a conflict that names why", async () => {
     const { service } = serviceAnswering({ outcome: "emergency_admin" });
     for (const attempt of [
-      () => service.disableMember(asOwner(), MEMBER),
-      () => service.disableUser(asOwner(), MEMBER),
+      () => service.disableMember(asAdmin(), MEMBER),
+      () => service.disableUser(asAdmin(), MEMBER),
     ]) {
       await expect(attempt()).rejects.toMatchObject({
         code: "REVISION_CONFLICT",

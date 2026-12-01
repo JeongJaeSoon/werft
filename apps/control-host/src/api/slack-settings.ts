@@ -14,7 +14,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { slackEventsUrl } from "../wiring/chat-slack.ts";
-import { requireSignInOwner } from "./provider-admin.ts";
+import { requireSignInAdmin } from "./provider-admin.ts";
 import { computedEventsBase, parseEventsPublicUrl } from "./slack-config.ts";
 
 /**
@@ -45,7 +45,7 @@ function resendWaitMs(): number {
 }
 
 /**
- * The owner's Slack settings for the whole installation. A changed address
+ * The admins' Slack settings for the whole installation. A changed address
  * commits first; then every created agent app of every workspace is sent
  * the address in effect, and what Slack said comes back per app. A failed
  * app keeps its old address and is retried from the answer.
@@ -75,7 +75,7 @@ export function createSlackSettingsAdmin(deps: {
   };
   return {
     async read(caller: Caller): Promise<SlackSettings> {
-      await requireSignInOwner(deps.authorization, caller);
+      await requireSignInAdmin(deps.authorization, caller);
       return viewOf((await deps.store.read())?.eventsPublicUrl ?? null);
     },
 
@@ -83,7 +83,7 @@ export function createSlackSettingsAdmin(deps: {
       caller: Caller,
       body: UpdateSlackSettingsRequest,
     ): Promise<UpdateSlackSettingsResponse> {
-      const audit = await requireSignInOwner(deps.authorization, caller);
+      const audit = await requireSignInAdmin(deps.authorization, caller);
       const raw = body.events_public_url?.trim() || null;
       const value = raw === null ? null : parseEventsPublicUrl(raw);
       if (raw !== null && value === null) {
@@ -119,7 +119,7 @@ export function createSlackSettingsAdmin(deps: {
       caller: Caller,
       body: RetrySlackEventsUpdatesRequest,
     ): Promise<RetrySlackEventsUpdatesResponse> {
-      await requireSignInOwner(deps.authorization, caller);
+      await requireSignInAdmin(deps.authorization, caller);
       return {
         updates: await deps.resend(
           [...new Set(body.slack_app_ids)],

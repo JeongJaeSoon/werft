@@ -256,7 +256,7 @@ integration("agent access on PostgreSQL", () => {
   // Every subject of the design's table, plus a member holding the session.
   async function cast() {
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const lead = await person(ws);
     const member = await person(ws);
     const admin = await person(ws);
@@ -429,7 +429,7 @@ integration("agent access on PostgreSQL", () => {
         "ok",
       );
     }
-    expect(await reaches(c.ws, c.id, viewer(c.owner), "owner")).toBe("ok");
+    expect(await reaches(c.ws, c.id, viewer(c.owner), "admin")).toBe("ok");
     // A session with no agent is not limited.
     const plain = await session(c.ws, c.holder, null);
     expect(await sees(c.ws, plain, viewer(c.outsider))).toBe(true);
@@ -512,7 +512,7 @@ integration("agent access on PostgreSQL", () => {
       expect(await reaches(c.ws, c.id, viewer(c.outsider), "member")).toBe(
         "not_found",
       );
-      expect(await reaches(c.ws, c.id, viewer(c.owner), "owner")).toBe("ok");
+      expect(await reaches(c.ws, c.id, viewer(c.owner), "admin")).toBe("ok");
       expect(await reaches(c.ws, c.id, viewer(c.admin), "member")).toBe("ok");
     }
   });

@@ -55,7 +55,7 @@ export function fakeWebSessions(workspaceId: string) {
         kind: "personal" as const,
         agentId: null,
         createdByUserId: crypto.randomUUID(),
-        creatorRole: "owner" as const,
+        creatorRole: "admin" as const,
         scopes: ["sessions:read" as const, "sessions:write" as const],
       };
     },

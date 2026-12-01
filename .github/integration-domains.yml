@@ -165,6 +165,8 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/server-file-read.
+      - tests/server-auth-wiring.
+      - tests/no-owner-role.
       - tests/codex-purge-setting.
       - tests/message-keys.
       - tests/korean-copy.

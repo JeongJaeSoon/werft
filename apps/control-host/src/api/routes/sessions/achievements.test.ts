@@ -217,7 +217,7 @@ const app = createApiApp({
             workspaceId: WORKSPACE,
             kind: "personal" as const,
             createdByUserId: USER,
-            creatorRole: "owner" as const,
+            creatorRole: "admin" as const,
             scopes: ["sessions:read", "sessions:write"],
           }
         : null;
@@ -242,7 +242,7 @@ const app = createApiApp({
                 : {
                     status: "ok",
                     principal,
-                    keyCreator: { userId: USER, role: "owner" },
+                    keyCreator: { userId: USER, role: "admin" },
                   };
             },
           },
@@ -311,7 +311,7 @@ beforeEach(() => {
 describe("achievement rule management", () => {
   test("without a decision model every write is 409 DECISION_MODEL_REQUIRED and nothing reaches the store", async () => {
     lunaIds = [];
-    for (const role of ["owner", "admin"] as const) {
+    for (const role of ["admin"] as const) {
       for (const [method, path, body] of WRITES) {
         const response = await call(method, path, role, body);
         expect(response.status, `${role} ${method} ${path}`).toBe(409);
@@ -344,7 +344,7 @@ describe("achievement rule management", () => {
   });
 
   test("owners and admins write; each write asks for achievement_rule.manage", async () => {
-    for (const role of ["owner", "admin"] as const) {
+    for (const role of ["admin"] as const) {
       for (const [method, path, body] of WRITES) {
         recorded.length = 0;
         const response = await call(method, path, role, body);
@@ -405,7 +405,7 @@ describe("achievement rule management", () => {
       const response = await call(
         "PATCH",
         `/v1/achievement-types/${ID}`,
-        "owner",
+        "admin",
         body,
       );
       expect(response.status, JSON.stringify(body)).toBe(400);
@@ -414,7 +414,7 @@ describe("achievement rule management", () => {
     const renamed = await call(
       "PATCH",
       `/v1/achievement-types/${ID}`,
-      "owner",
+      "admin",
       {
         name: "Pull request",
       },
@@ -432,12 +432,12 @@ describe("achievement rule management", () => {
   });
 
   test("a rule takes only null agent_ids, and its writes answer with a receipt", async () => {
-    const perAgent = await call("POST", "/v1/achievement-rules", "owner", {
+    const perAgent = await call("POST", "/v1/achievement-rules", "admin", {
       ...RULE_BODY,
       agent_ids: [ID],
     });
     expect(perAgent.status).toBe(400);
-    const created = await call("POST", "/v1/achievement-rules", "owner", {
+    const created = await call("POST", "/v1/achievement-rules", "admin", {
       ...RULE_BODY,
       agent_ids: null,
     });
@@ -646,7 +646,7 @@ describe("achievement rule management", () => {
       reason,
     ] of cases) {
       next = { [method]: outcome };
-      const response = await call(verb, path, "owner", body);
+      const response = await call(verb, path, "admin", body);
       const label = `${method} ${JSON.stringify(outcome)}`;
       expect(response.status, label).toBe(status);
       const error = await refusal(response);
@@ -667,7 +667,7 @@ describe("achievement rule management", () => {
       ["POST", `/v1/achievement-categories/${ID}/archive`],
       ["POST", `/v1/achievement-rules/${ID}/disable`],
     ] as const) {
-      const response = await call(method, path, "owner");
+      const response = await call(method, path, "admin");
       expect(response.status).toBe(200);
       expect(
         ((await response.json()) as { receipt_id: unknown }).receipt_id,
@@ -687,18 +687,18 @@ describe("achievement rule management", () => {
       ["GET", "/v1/workspaces/nope/achievement-judge", undefined],
       ["PUT", "/v1/workspaces/nope/achievement-judge", {}],
     ] as const) {
-      expect((await call(method, path, "owner", body)).status, path).toBe(404);
+      expect((await call(method, path, "admin", body)).status, path).toBe(404);
     }
     const huge = "a".repeat(REQUEST_BODY_MAX_BYTES);
     for (const [method, path, body] of WRITES) {
       if (body === undefined) continue;
       expect(
-        (await call(method, path, "owner", { ...(body as object), title: 1 }))
+        (await call(method, path, "admin", { ...(body as object), title: 1 }))
           .status,
         `${method} ${path}`,
       ).toBe(400);
       expect(
-        (await call(method, path, "owner", { ...(body as object), huge }))
+        (await call(method, path, "admin", { ...(body as object), huge }))
           .status,
         `${method} ${path}`,
       ).toBe(413);
@@ -711,7 +711,7 @@ describe("achievement rule management", () => {
       const response = await call(
         method,
         `/v1/workspaces/${OTHER_WORKSPACE}/achievement-judge`,
-        "owner",
+        "admin",
         method === "PUT" ? {} : undefined,
       );
       expect(response.status, method).toBe(404);
@@ -722,7 +722,7 @@ describe("achievement rule management", () => {
         await call(
           "GET",
           `/v1/workspaces/${WORKSPACE}/achievement-judge`,
-          "owner",
+          "admin",
         )
       ).status,
     ).toBe(404);
@@ -736,7 +736,7 @@ describe("achievement rule management", () => {
       const response = await call(
         "PUT",
         `/v1/workspaces/${WORKSPACE}/achievement-judge`,
-        "owner",
+        "admin",
         body,
       );
       expect(response.status, JSON.stringify(body)).toBe(400);
@@ -767,7 +767,7 @@ describe("achievement rule management", () => {
     const refused = await call(
       "PUT",
       `/v1/workspaces/${WORKSPACE}/achievement-judge`,
-      "owner",
+      "admin",
       { connection_id: "anthropic-main" },
     );
     expect(refused.status).toBe(400);
@@ -780,7 +780,7 @@ describe("achievement rule management", () => {
     const named = await call(
       "PUT",
       `/v1/workspaces/${WORKSPACE}/achievement-judge`,
-      "owner",
+      "admin",
       { connection_id: LUNA_CONNECTION },
     );
     expect(named.status).toBe(200);
@@ -789,7 +789,7 @@ describe("achievement rule management", () => {
     const kept = await call(
       "PUT",
       `/v1/workspaces/${WORKSPACE}/achievement-judge`,
-      "owner",
+      "admin",
       { connection_id: "luna-old", on_idle: true },
     );
     expect(kept.status).toBe(200);
@@ -797,9 +797,9 @@ describe("achievement rule management", () => {
 
   test("a storage outage answers 503", async () => {
     storageDown = true;
-    expect((await call("GET", READS[0] ?? "", "owner")).status).toBe(503);
+    expect((await call("GET", READS[0] ?? "", "admin")).status).toBe(503);
     const [method, path, body] = WRITES[0] as [string, string, unknown];
-    expect((await call(method, path, "owner", body)).status).toBe(503);
+    expect((await call(method, path, "admin", body)).status).toBe(503);
   });
 });
 
@@ -996,7 +996,7 @@ describe("POST /v1/sessions/{id}/achievement-judgments", () => {
               workspaceId: WORKSPACE,
               kind: "personal" as const,
               createdByUserId: USER,
-              creatorRole: "owner" as const,
+              creatorRole: "admin" as const,
               scopes: ["sessions:read", "sessions:write"],
             }
           : null;
@@ -1014,7 +1014,7 @@ describe("POST /v1/sessions/{id}/achievement-judgments", () => {
                   ? {
                       status: "ok",
                       principal,
-                      keyCreator: { userId: USER, role: "owner" },
+                      keyCreator: { userId: USER, role: "admin" },
                     }
                   : { status: "ok", principal };
               },
@@ -1054,7 +1054,7 @@ describe("POST /v1/sessions/{id}/achievement-judgments", () => {
   };
 
   test("an owner or an admin queues a manual judgment and gets its id and the rejudge_session receipt", async () => {
-    for (const who of ["owner", "admin"] as const) {
+    for (const who of ["admin"] as const) {
       const response = await rejudge(SESSION.toUpperCase(), who);
       expect(response.status).toBe(202);
       const body = rejudgeSessionResponseSchema.parse(await response.json());
@@ -1069,7 +1069,7 @@ describe("POST /v1/sessions/{id}/achievement-judgments", () => {
 
   test("without a decision model a manager's rejudge is 409 DECISION_MODEL_REQUIRED and nothing is queued", async () => {
     lunaIds = [];
-    for (const who of ["owner", "admin"] as const) {
+    for (const who of ["admin"] as const) {
       const response = await rejudge(SESSION, who);
       expect(response.status).toBe(409);
       expect((await refusal(response)).code).toBe("DECISION_MODEL_REQUIRED");
@@ -1086,11 +1086,11 @@ describe("POST /v1/sessions/{id}/achievement-judgments", () => {
 
   test("an unseen session is 404, a manager who lost the role 403, a store outage 503", async () => {
     outcome = "not_found";
-    expect((await rejudge(SESSION, "owner")).status).toBe(404);
-    expect((await rejudge("not-a-uuid", "owner")).status).toBe(404);
+    expect((await rejudge(SESSION, "admin")).status).toBe(404);
+    expect((await rejudge("not-a-uuid", "admin")).status).toBe(404);
     outcome = "actor_inactive";
-    expect((await rejudge(SESSION, "owner")).status).toBe(403);
-    expect((await rejudge(DOWN, "owner")).status).toBe(503);
+    expect((await rejudge(SESSION, "admin")).status).toBe(403);
+    expect((await rejudge(DOWN, "admin")).status).toBe(503);
   });
 });
 
@@ -1155,7 +1155,7 @@ describe("POST /v1/achievements/{id}/review", () => {
               workspaceId: WORKSPACE,
               kind: "personal" as const,
               createdByUserId: USER,
-              creatorRole: "owner" as const,
+              creatorRole: "admin" as const,
               scopes: ["sessions:read", "sessions:write"],
             }
           : null;
@@ -1174,7 +1174,7 @@ describe("POST /v1/achievements/{id}/review", () => {
                   ? {
                       status: "ok",
                       principal,
-                      keyCreator: { userId: USER, role: "owner" },
+                      keyCreator: { userId: USER, role: "admin" },
                     }
                   : { status: "ok", principal };
               },
@@ -1241,7 +1241,7 @@ describe("POST /v1/achievements/{id}/review", () => {
   };
 
   test("an owner or an admin confirms or rejects, with a note, and gets the achievement and the receipt", async () => {
-    for (const who of ["owner", "admin"] as const) {
+    for (const who of ["admin"] as const) {
       const response = await review(ACHIEVEMENT.toUpperCase(), who, {
         action: "confirm",
         note: "checked the file",
@@ -1258,14 +1258,14 @@ describe("POST /v1/achievements/{id}/review", () => {
       });
     }
     expect(
-      (await review(ACHIEVEMENT, "owner", { action: "reject" })).status,
+      (await review(ACHIEVEMENT, "admin", { action: "reject" })).status,
     ).toBe(200);
     expect(asked.at(-1)?.note).toBeNull();
   });
 
   test("without a decision model a review is 409 DECISION_MODEL_REQUIRED and nothing is written", async () => {
     lunaIds = [];
-    for (const who of ["owner", "admin"] as const) {
+    for (const who of ["admin"] as const) {
       const response = await review(ACHIEVEMENT, who, { action: "reject" });
       expect(response.status).toBe(409);
       expect((await refusal(response)).code).toBe("DECISION_MODEL_REQUIRED");
@@ -1305,13 +1305,13 @@ describe("POST /v1/achievements/{id}/review", () => {
   test("an unknown achievement or an unseen session is 404 and nothing is written", async () => {
     expect(
       (
-        await review("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "owner", {
+        await review("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "admin", {
           action: "confirm",
         })
       ).status,
     ).toBe(404);
     expect(
-      (await review("not-a-uuid", "owner", { action: "confirm" })).status,
+      (await review("not-a-uuid", "admin", { action: "confirm" })).status,
     ).toBe(404);
     visible = false;
     agentAdmin = true;
@@ -1323,7 +1323,7 @@ describe("POST /v1/achievements/{id}/review", () => {
 
   test("a decided achievement is 409 not_reviewable; a lost role 403; a gone row 404; an outage 503", async () => {
     outcome = "not_reviewable";
-    const conflict = await review(ACHIEVEMENT, "owner", {
+    const conflict = await review(ACHIEVEMENT, "admin", {
       action: "confirm",
     });
     expect(conflict.status).toBe(409);
@@ -1332,13 +1332,13 @@ describe("POST /v1/achievements/{id}/review", () => {
     expect(body.error.details).toEqual({ reason_code: "not_reviewable" });
     outcome = "actor_inactive";
     expect(
-      (await review(ACHIEVEMENT, "owner", { action: "reject" })).status,
+      (await review(ACHIEVEMENT, "admin", { action: "reject" })).status,
     ).toBe(403);
     outcome = "not_found";
     expect(
-      (await review(ACHIEVEMENT, "owner", { action: "reject" })).status,
+      (await review(ACHIEVEMENT, "admin", { action: "reject" })).status,
     ).toBe(404);
-    expect((await review(DOWN, "owner", { action: "reject" })).status).toBe(
+    expect((await review(DOWN, "admin", { action: "reject" })).status).toBe(
       503,
     );
   });
@@ -1346,7 +1346,7 @@ describe("POST /v1/achievements/{id}/review", () => {
   test("an action other than confirm or reject, an empty or long note, or another field is 400; an oversized body 413", async () => {
     expect(
       (
-        await review(ACHIEVEMENT, "owner", {
+        await review(ACHIEVEMENT, "admin", {
           action: "confirm",
           note: "x".repeat(REQUEST_BODY_MAX_BYTES),
         })
@@ -1360,7 +1360,7 @@ describe("POST /v1/achievements/{id}/review", () => {
       { action: "confirm", note: "x".repeat(501) },
       { action: "confirm", review_state: "confirmed" },
     ]) {
-      expect((await review(ACHIEVEMENT, "owner", body)).status).toBe(400);
+      expect((await review(ACHIEVEMENT, "admin", body)).status).toBe(400);
     }
     expect(asked).toEqual([]);
   });

@@ -72,8 +72,6 @@ worker の入る空きがなく起動を待っているセッションでは、`
 
 空きが出ると worker が起動し、2 つの値は `null` に戻る。15 分以内に空きが出なければ、待っていた turn は `failed` で終わり、その入力の受付は `NO_CAPACITY` で失敗する。セッション自体は失敗にならない。`idle` に戻って次のメッセージを受け付け、次のメッセージが新しい worker を起動して前の会話から続ける。resume 中（`resuming`）だったセッションは checkpoint をそのまま残して `paused` に戻り、resume の受付も `NO_CAPACITY` で失敗する。しばらくしてもう一度 resume すれば、その checkpoint から続ける。どちらの場合も `recovery_required` にはならない。
 
-Kubernetes の環境では、Codex エージェントの worker は Pod を作る前に Codex サンドボックスがあるかを確かめる。chart の `codexSandbox.provider` が `disabled`（既定）なら、その入力の受付はすぐに `CODEX_SANDBOX_NOT_INSTALLED` で失敗する。待たず、セッションは `NO_CAPACITY` と同じく `idle` に戻って次のメッセージを受け、launch の失敗には数えない。管理者が `installer` や `external` にする方法は[設定リファレンス](/run-server/self-hosting/reference/configuration)にある。
-
 ## admission_state
 
 | 値 | 意味 |
@@ -236,14 +234,14 @@ curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
 
 コストは請求額ではなく、価格表で計算した推定値である。`complete` が `false` なら、合計はまだ確定していない。開いているターンがある(`open_turn_count`)か、終了したターンのうちコストが報告されていないものがある(`unreported_turn_count`)。後者の場合は、すべてのターンが終了しても `false` のままである。
 
-期間中に自分が始めたセッションをすべて合計するには `GET /v1/usage/summary` を使う。この合計と `GET /v1/limits?scope=me` は SDK のメソッドがないので、HTTP API で読む。SDK の `limits.get()` はインストール全体の上限(`GET /v1/limits`)を読むが、これはログインした workspace owner だけが読めるため、API キーで呼ぶと 403 になる。リファレンス: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits) `since` は日付(その日の 00:00 UTC)か offset 付きの時刻で、`until` を省くと現在までになる。
+期間中に自分が始めたセッションをすべて合計するには `GET /v1/usage/summary` を使う。この合計と `GET /v1/limits?scope=me` は SDK のメソッドがないので、HTTP API で読む。SDK の `limits.get()` はインストール全体の上限(`GET /v1/limits`)を読むが、これはログインした workspace admin だけが読めるため、API キーで呼ぶと 403 になる。リファレンス: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits) `since` は日付(その日の 00:00 UTC)か offset 付きの時刻で、`until` を省くと現在までになる。
 
 ```bash
 curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01" -H "Authorization: Bearer $KEY" \
   | jq '{session_count, cost_usd, cost_complete, token_count, run_seconds}'
 ```
 
-対象は期間内に作成したセッションで、`cost_usd` はそれらの `/usage` の `cost.amount_usd` の合計である。そのうち一つでも `complete: false` なら `cost_complete` も `false` になる。個人キーは作成した人のセッションを合計する。`scope=installation`(すべての owner のセッション)と `GET /v1/limits` はログインした workspace の owner と admin だけが読め、ほかのメンバーとすべての API キーは 403 になる。`scope=agent&agent_id=…` は、誰が始めたかにかかわらず、そのエージェントのいずれかの release から始まったセッションを合計する。workspace の owner・admin とそのエージェントの管理者が読め、ほかのメンバーとすべての API キーは 403、別の workspace のエージェントや存在しないエージェントは誰に対しても 404 になる。`group_by` とは併用できない。
+対象は期間内に作成したセッションで、`cost_usd` はそれらの `/usage` の `cost.amount_usd` の合計である。そのうち一つでも `complete: false` なら `cost_complete` も `false` になる。個人キーは作成した人のセッションを合計する。`scope=installation`(すべての owner のセッション)と `GET /v1/limits` はログインした workspace の admin だけが読め、ほかのメンバーとすべての API キーは 403 になる。`scope=agent&agent_id=…` は、誰が始めたかにかかわらず、そのエージェントのいずれかの release から始まったセッションを合計する。workspace の admin とそのエージェントの管理者が読め、ほかのメンバーとすべての API キーは 403、別の workspace のエージェントや存在しないエージェントは誰に対しても 404 になる。`group_by` とは併用できない。
 
 `GET /v1/limits` の `usage.outputs` は、セッションの成果物(`out/` 以下のファイル)が object store で占めるバイト数である(`used_bytes`)。後の checkpoint が前の checkpoint の成果物をそのまま引き継いだ場合は一度だけ数え、大きすぎてアップロードしなかったファイルは数えず、checkpoint の整理がオブジェクトを削除するとその分だけ減る。`updated_at` は値が最後に変わった時刻で、変わったことがなければ null である。この値は `usage.storage`(入力メッセージ)とは別で、`storage_limit_bytes` の適用には含まれない。成果物を記録する前に作られた checkpoint が残っている間は、その成果物は含まれず `complete` が `false` になる。
 

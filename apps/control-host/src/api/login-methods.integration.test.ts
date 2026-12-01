@@ -520,7 +520,7 @@ integration(
         });
         await db
           .insert(memberships)
-          .values({ workspaceId, userId: id, role: "owner" });
+          .values({ workspaceId, userId: id, role: "admin" });
         await db
           .insert(loginMethods)
           .values({ id: randomUUID(), userId: id, kind: "password" });

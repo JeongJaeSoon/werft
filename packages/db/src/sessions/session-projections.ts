@@ -21,11 +21,37 @@ export const columnAsJoined = <C extends Column>(c: C) =>
 export const sessionsJoined = () => ({
   table: sql`${sessions}`,
   id: columnAsJoined(sessions.id),
+  admissionState: columnAsJoined(sessions.admissionState),
   ownerId: columnAsJoined(sessions.ownerId),
+  createdByUserId: columnAsJoined(sessions.createdByUserId),
+  parentConversationId: columnAsJoined(sessions.parentConversationId),
 });
 
-/** The outer statement's sessions rows under `as`, as its FROM names them. */
-export const fromSessions = (as: "s") => sql`FROM sessions ${sql.raw(as)}`;
+/**
+ * Whether the session row of a statement over sessions alone had its
+ * execution revoked: a column of its selection, which names it unqualified.
+ */
+export const sessionExecutionRevoked = () =>
+  sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`;
+
+/**
+ * The id of the outer statement's sessions row, qualified: a builder
+ * statement over sessions alone leaves its columns unqualified, which a
+ * subquery over another table with an `id` would take for its own.
+ */
+export const sessionsRowId = () => sql.raw(`"sessions"."id"`);
+
+/** A sessions row as the outer statement names it: an alias, or the table's name. */
+export type SessionRowName = "s" | "ss" | "sessions";
+
+/**
+ * The outer statement's sessions rows under `as`, as its FROM names them;
+ * under the table's own name when `as` is it.
+ */
+export const fromSessions = (as: "s" | "sessions") =>
+  as === "sessions"
+    ? sql.raw("FROM sessions")
+    : sql`FROM sessions ${sql.raw(as)}`;
 
 /**
  * `session`'s row joined to the outer statement, under `as`; the table
@@ -43,6 +69,33 @@ export const joinSession = (
     ? sql`JOIN ${table} ON ${at}.id = ${of}`
     : sql`JOIN ${table} ${at} ON ${at}.id = ${of}`;
 };
+
+/** The session the outer row's `session` names, if any, left-joined as `s`. */
+export const leftJoinSession = (session: "e.session_id") =>
+  sql`LEFT JOIN sessions s ON s.id = ${sql.raw(session)}`;
+
+/**
+ * The share scope of the outer statement's `session` row; workspace when it
+ * has no share row.
+ */
+export const shareScopeOf = (session: "sessions") =>
+  sql`coalesce((SELECT ss.scope FROM session_shares ss WHERE ss.session_id = ${sql.raw(session)}.id), 'workspace')`;
+
+/** The workspace of the session `session` names: a query to put in parentheses. */
+export const workspaceOfSession = (session: "s.id") =>
+  sql`SELECT ss.workspace_id FROM sessions ss WHERE ss.id = ${sql.raw(session)}`;
+
+/** The admission state of `sessionId`; none when no session has that id. */
+export async function sessionAdmission(
+  tx: Database,
+  sessionId: string,
+): Promise<string | undefined> {
+  const [session] = rowsOf<{ admission_state: string }>(
+    await tx.execute(sql`
+        SELECT admission_state FROM sessions WHERE id = ${sessionId}::uuid`),
+  );
+  return session?.admission_state;
+}
 
 /**
  * The conversation of the session the outer row's `"session_id"` names, if

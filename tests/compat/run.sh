@@ -36,10 +36,10 @@
 #
 # A release that read keys from Secrets Manager gets the fake GitHub App's
 # key handed into its secrets service after stage 1 comes up, and the keys
-# of its connections and repositories are stored as the first owner after
-# the migrate, the way an operator does after this upgrade. The migrate
-# retires its catalog MCP servers with their stored values, so none is
-# stored for them.
+# of its connections and repositories are stored as the first owner before
+# the migrate: the migrate makes every owner an admin, whom the old release
+# no longer lets write installation settings. The migrate retires its
+# catalog MCP servers with their stored values, so none is stored for them.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -77,12 +77,14 @@ done
 
 # The services of a checkout's stack that run each app image, read from its
 # own compose files: a role the release has and this checkout lacks (or the
-# reverse) is named only where it exists.
+# reverse) is named only where it exists. Arguments after the checkout are more
+# `-f` pairs, read on top of `files`.
 roles() {
   local dir="$1"
+  shift
   (cd "$dir" && API_IMAGE=compat-control-host WORKER_IMAGE=compat-worker \
     EGRESS_PROXY_IMAGE=compat-egress-proxy \
-    docker compose "${files[@]}" --profile apps config --format json) |
+    docker compose "${files[@]}" "$@" --profile apps config --format json) |
     jq -r '.services | to_entries[]
       | (.value.build.dockerfile // "") as $file
       | if .key == "fake-git" then "fake \(.key)"
@@ -98,9 +100,10 @@ roles() {
 # build of its own compose files.
 overlay() {
   local dir="$1" control_host="$2" egress_proxy="$3" path="$4"
+  shift 4
   {
     echo "services:"
-    roles "$dir" | while read -r role service; do
+    roles "$dir" "$@" | while read -r role service; do
       local image=""
       case "$role" in
         control-host) image="$control_host" ;;
@@ -134,7 +137,8 @@ cleanup() {
   local status=$?
   rm -f "$out/old/vars.sh"
   if [ -n "$project" ]; then
-    # Either overlay names every service; only the images differ.
+    # Either overlay is enough for `down`: a container whose service it does
+    # not name goes as an orphan.
     local overlays=(-f "$out/overlay-old.yml")
     [ ! -f "$out/overlay-new.yml" ] || overlays=(-f "$out/overlay-new.yml")
     docker compose -p "$project" "${files[@]}" "${overlays[@]}" --profile apps \
@@ -169,7 +173,14 @@ drive() {
 
 started=$SECONDS
 echo "== stage 1: ${COMPAT_OLD_CONTROL_HOST}" >&2
-overlay "$old" "$COMPAT_OLD_CONTROL_HOST" "$COMPAT_OLD_EGRESS_PROXY" "$out/overlay-old.yml"
+# From v0.6.4 the old run.sh also lays its cleanup overlay on the stack, and
+# that service runs the control-host image. Only the old overlay reads it: in
+# `files`, stages 3 and 4 would take it for a role of this checkout.
+old_only=()
+[ ! -f "$old/tests/e2e/compose.cleanup.yml" ] ||
+  old_only=(-f tests/e2e/compose.cleanup.yml)
+overlay "$old" "$COMPAT_OLD_CONTROL_HOST" "$COMPAT_OLD_EGRESS_PROXY" "$out/overlay-old.yml" \
+  ${old_only[@]+"${old_only[@]}"}
 # run.sh lays E2E_COMPOSE_OVERRIDE, then E2E_COMPOSE_CACHE, over its stack.
 if [ -n "$old_mirror" ]; then
   overlays_old=(E2E_COMPOSE_OVERRIDE="$old_mirror" E2E_COMPOSE_CACHE="$out/overlay-old.yml")
@@ -227,15 +238,6 @@ if [ -n "$secrets" ]; then
   sleep 25
 fi
 drive 1
-
-echo "== stage 2: migrate of ${new_control_host:-this checkout}" >&2
-built=()
-[ -n "$new_control_host" ] || built+=(migrate api)
-[ -n "$new_egress_proxy" ] || built+=("${proxies[@]}")
-[ "${#built[@]}" = 0 ] || dc build "${built[@]}" >"$out/build.log" 2>&1 ||
-  { tail -50 "$out/build.log" >&2; exit 1; }
-dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
-  { tail -50 "$out/migrate.log" >&2; exit 1; }
 compat_owner_cookie() { env -u ANTHROPIC_API_KEY bun run tests/e2e/owner-cookie.ts; }
 # The fake providers take any key.
 placeholder_key=compat-placeholder-key
@@ -246,6 +248,27 @@ esac
 seed_credentials compat_owner_cookie "${seeds[@]}" -- \
   docker exec -i -e SEED_COOKIE "$fake_git" bun run packages/testkit/src/seed-credentials-main.ts \
   >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; exit 1; }
+
+echo "== stage 2: migrate of ${new_control_host:-this checkout}" >&2
+built=()
+[ -n "$new_control_host" ] || built+=(migrate api)
+[ -n "$new_egress_proxy" ] || built+=("${proxies[@]}")
+[ "${#built[@]}" = 0 ] || dc build "${built[@]}" >"$out/build.log" 2>&1 ||
+  { tail -50 "$out/build.log" >&2; exit 1; }
+dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
+  { tail -50 "$out/migrate.log" >&2; exit 1; }
+# The old release reads the first owner as an admin now and refuses its
+# owner-only settings writes until stage 4 replaces it: a connection's key,
+# not a repository's, which it lets an admin write. The cookie goes on stdin,
+# not in a process listing.
+refused="$(compat_owner_cookie | sed 's/^/cookie: /' |
+  curl -sS -o /dev/null -w '%{http_code}' -X POST -H @- \
+    -H 'content-type: application/json' -H 'x-requested-with: werft-web' \
+    -H "idempotency-key: compat-after-migrate-$project" \
+    --data '{"value":"compat-placeholder-key"}' \
+    "$E2E_API_URL/v1/installation/settings/connections/fake-messages/credential")"
+[ "$refused" = 403 ] ||
+  { echo "compat: the old release answered $refused, not 403, to a former owner's settings write after the migrate" >&2; exit 1; }
 drive 2
 
 echo "== stage 3: the proxy of ${new_egress_proxy:-this checkout}" >&2

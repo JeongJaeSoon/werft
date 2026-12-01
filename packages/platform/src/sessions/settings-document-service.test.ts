@@ -16,7 +16,6 @@ import { createSettingsDocumentService } from "./settings-document-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
-  owner: "019a0000-0000-7000-8000-0000000000c1",
   admin: "019a0000-0000-7000-8000-0000000000c2",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
@@ -36,7 +35,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -102,20 +101,20 @@ const DOCUMENT = {
 };
 
 describe("settings document service", () => {
-  test("only a signed-in owner exports or imports: admin, member and an API key are refused", async () => {
+  test("only a signed-in admin exports or imports: a member and an API key are refused", async () => {
     const { settings, asked } = service({
       ...PLAN,
       outcome: "dry_run",
       receipt_ids: [],
     });
-    for (const who of [caller("admin"), caller("member"), apiKey]) {
+    for (const who of [caller("member"), apiKey]) {
       expect((await refusal(settings.export(who))).code).toBe("FORBIDDEN");
       expect(
         (await refusal(settings.import(who, DOCUMENT, { dryRun: true }))).code,
       ).toBe("FORBIDDEN");
     }
     expect(asked).toEqual([]);
-    const exported = await settings.export(caller("owner"));
+    const exported = await settings.export(caller("admin"));
     expect(exported.document.connections.console).toEqual({
       kind: "anthropic",
       endpoint: "https://api.anthropic.invalid",
@@ -125,7 +124,7 @@ describe("settings document service", () => {
     expect(JSON.stringify(exported)).not.toContain("connection:console");
   });
 
-  test("an owner's import names its actor", async () => {
+  test("an admin's import names its actor", async () => {
     const { settings, asked, rereads } = service({
       ...PLAN,
       add: [
@@ -139,7 +138,7 @@ describe("settings document service", () => {
       outcome: "applied",
       receipt_ids: [RECEIPT],
     });
-    const answered = await settings.import(caller("owner"), DOCUMENT, {
+    const answered = await settings.import(caller("admin"), DOCUMENT, {
       dryRun: false,
     });
     expect(answered).toEqual({
@@ -153,7 +152,7 @@ describe("settings document service", () => {
     const [entries, options] = asked[0] ?? [];
     expect(entries).toEqual(ENTRIES);
     expect(options?.dryRun).toBe(false);
-    expect(options?.actor?.userId).toBe(USERS.owner);
+    expect(options?.actor?.userId).toBe(USERS.admin);
     expect(rereads()).toBe(1);
   });
 
@@ -166,7 +165,7 @@ describe("settings document service", () => {
     });
     expect(
       await refusal(
-        conflict.settings.import(caller("owner"), DOCUMENT, { dryRun: false }),
+        conflict.settings.import(caller("admin"), DOCUMENT, { dryRun: false }),
       ),
     ).toEqual({
       code: "REVISION_CONFLICT",
@@ -182,7 +181,7 @@ describe("settings document service", () => {
     ]) {
       const bad = await refusal(
         conflict.settings.import(
-          caller("owner"),
+          caller("admin"),
           {
             ...DOCUMENT,
             connections: {
@@ -218,7 +217,7 @@ describe("settings document service", () => {
     };
     for (const dryRun of [true, false]) {
       expect(
-        await refusal(settings.import(caller("owner"), document, { dryRun })),
+        await refusal(settings.import(caller("admin"), document, { dryRun })),
       ).toEqual({
         code: "BAD_REQUEST",
         details: { reason_code: "invalid_document" },
@@ -228,12 +227,12 @@ describe("settings document service", () => {
     expect(rereads()).toBe(0);
   });
 
-  test("an owner demoted before the write commits is refused", async () => {
+  test("an admin demoted before the write commits is refused", async () => {
     const { settings } = service({ outcome: "actor_inactive" });
     expect(
       (
         await refusal(
-          settings.import(caller("owner"), DOCUMENT, { dryRun: false }),
+          settings.import(caller("admin"), DOCUMENT, { dryRun: false }),
         )
       ).code,
     ).toBe("FORBIDDEN");

@@ -181,14 +181,14 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     return db.select().from(receipts).where(eq(receipts.operation, operation));
   }
 
-  async function liveOwners() {
+  async function liveAdmins() {
     const rows = await db
       .select({ userId: memberships.userId })
       .from(memberships)
       .where(
         and(
           eq(memberships.workspaceId, workspaceId),
-          eq(memberships.role, "owner"),
+          eq(memberships.role, "admin"),
         ),
       );
     return rows.length;
@@ -198,7 +198,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
   let ownerId = "";
   let ownerCookie = "";
 
-  test("setup: an owner and their cookie", async () => {
+  test("setup: the first admin and their cookie", async () => {
     const boot = await send("POST", "/v1/auth/bootstrap", {
       setup_token: await liveSetupToken(db),
       email: "owner@example.com",
@@ -444,7 +444,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       ),
       send("GET", "/v1/invites", undefined, headers),
       send("GET", "/v1/members", undefined, headers),
-      send("PATCH", `/v1/members/${memberId}`, { role: "owner" }, headers),
+      send("PATCH", `/v1/members/${memberId}`, { role: "admin" }, headers),
       send("DELETE", `/v1/invites/${crypto.randomUUID()}`, undefined, headers),
     ]);
     expect(refused.map((response) => response.status)).toEqual([
@@ -452,7 +452,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     ]);
   });
 
-  test("an agent admin still may not list members; owners see what each administers", async () => {
+  test("an agent admin still may not list members; admins see what each administers", async () => {
     const agentId = crypto.randomUUID();
     await fixtureAgent(
       db,
@@ -561,16 +561,16 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     const promoted = await send(
       "PATCH",
       `/v1/members/${memberId}`,
-      { role: "owner" },
+      { role: "admin" },
       as(ownerCookie),
     );
     expect(promoted.status).toBe(200);
-    expect((await promoted.json()).role).toBe("owner");
+    expect((await promoted.json()).role).toBe("admin");
     const [receipt] = await receiptsOf("change_member_role");
     expect(receipt?.actor).toMatchObject({ actor_user_id: ownerId });
-    expect(receipt?.result).toEqual({ from: "member", to: "owner" });
+    expect(receipt?.result).toEqual({ from: "member", to: "admin" });
 
-    // Ownership handed over: the new owner demotes the old one. The old one
+    // Handed over: the new admin demotes the old one. The old one
     // set the installation up, so they are its emergency admin, and that has
     // to be handed over first.
     const demote = () =>
@@ -605,24 +605,24 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     );
     expect(last.status).toBe(403);
     expect((await last.json()).error.code).toBe("SELF_PROTECTED");
-    expect(await liveOwners()).toBe(1);
+    expect(await liveAdmins()).toBe(1);
 
-    // The demoted owner lost the right at once, with their session intact.
+    // The demoted admin lost the right at once, with their session intact.
     const after = await send("GET", "/v1/members", undefined, as(ownerCookie));
     expect(after.status).toBe(403);
     const restored = await send(
       "PATCH",
       `/v1/members/${ownerId}`,
-      { role: "owner" },
+      { role: "admin" },
       as(memberCookie),
     );
     expect(restored.status).toBe(200);
-    // Back as the tests below found it: the first owner is the one who cannot
+    // Back as the tests below found it: the first admin is the one who cannot
     // be turned off or demoted.
     expect((await emergencyAdmin(ownerId)).status).toBe(200);
   });
 
-  describe("races: an invite is spent once, a workspace keeps an owner", () => {
+  describe("races: an invite is spent once, a workspace keeps an admin", () => {
     test("two tabs accepting one token: one wins, one conflicts", async () => {
       const issued = await invite(ownerCookie, "twotabs@example.com");
       const results = await Promise.all([
@@ -715,15 +715,15 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       expect(row?.acceptedAt).toBeNull();
     });
 
-    test("two owners demoting each other or themselves: an owner remains", async () => {
-      const issued = await invite(ownerCookie, "co-owner@example.com", "owner");
+    test("two admins demoting each other or themselves: an admin remains", async () => {
+      const issued = await invite(ownerCookie, "co-admin@example.com", "admin");
       const joined = await accept(issued.invite_token);
       expect(joined.status).toBe(200);
       const coOwnerCookie = cookieOf(joined);
       const coOwnerId = acceptInviteResponseSchema.parse(
         await joined.json(),
       ).user_id;
-      // Down to exactly two owners first.
+      // Down to exactly two admins first.
       await db
         .update(memberships)
         .set({ role: "member" })
@@ -733,10 +733,10 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
             sql`${memberships.userId} NOT IN (${ownerId}, ${coOwnerId})`,
           ),
         );
-      expect(await liveOwners()).toBe(2);
-      // The first owner is the emergency admin, whom nobody demotes. For the
-      // race to be between equals, an owner of another workspace holds that
-      // while it runs, named as that workspace's own owner would name them.
+      expect(await liveAdmins()).toBe(2);
+      // The first admin is the emergency admin, whom nobody demotes. For the
+      // race to be between equals, an admin of another workspace holds that
+      // while it runs, named as that workspace's own admin would name them.
       const elsewhere = {
         workspaceId: crypto.randomUUID(),
         userId: crypto.randomUUID(),
@@ -752,7 +752,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         passwordHash: await hashPassword(PASSWORD),
         displayName: "Owner elsewhere",
       });
-      await db.insert(memberships).values({ ...elsewhere, role: "owner" });
+      await db.insert(memberships).values({ ...elsewhere, role: "admin" });
       await db.insert(loginMethods).values({
         id: crypto.randomUUID(),
         userId: elsewhere.userId,
@@ -780,12 +780,12 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         ),
       ]);
       expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
-      expect(await liveOwners()).toBe(1);
+      expect(await liveAdmins()).toBe(1);
 
       // Stepping down yourself is refused outright, so both stay.
       await db
         .update(memberships)
-        .set({ role: "owner" })
+        .set({ role: "admin" })
         .where(sql`${memberships.userId} IN (${ownerId}, ${coOwnerId})`);
       const stepDowns = await Promise.all([
         send(
@@ -805,9 +805,9 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         expect(response.status).toBe(403);
         expect((await response.json()).error.code).toBe("SELF_PROTECTED");
       }
-      expect(await liveOwners()).toBe(2);
+      expect(await liveAdmins()).toBe(2);
 
-      // The first owner again, and with it they are not demoted at all: the
+      // The first admin again, and with it they are not demoted at all: the
       // refusal comes before the question of who is left.
       const back = await send(
         "PATCH",
@@ -826,7 +826,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       expect((await kept.json()).error.details).toEqual({
         reason_code: "emergency_admin",
       });
-      expect(await liveOwners()).toBe(2);
+      expect(await liveAdmins()).toBe(2);
     });
   });
 });

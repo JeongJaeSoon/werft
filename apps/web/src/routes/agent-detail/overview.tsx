@@ -67,7 +67,7 @@ type Reading = string | { readonly missing: string } | undefined;
 /**
  * The overview's figures: who waits on an answer, what runs, what it cost.
  * The counts are the agent list's summary of this one agent (GET /v1/agents
- * with `ids`, owners and admins only).
+ * with `ids`, admins only).
  */
 export function AgentGlance({ detail }: { readonly detail: AgentDetail }) {
   const { t } = useI18n();

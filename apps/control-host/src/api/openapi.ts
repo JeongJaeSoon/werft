@@ -910,17 +910,17 @@ export const OPENAPI_TAGS = [
   {
     name: "Admin",
     description:
-      "See and stop every session of the workspace, read a session outside its share with an audited reason, decide recovery for any session, and take over the sessions of members who were offboarded. Owners and admins, signed in; only an owner decides recovery. Every operation here refuses an API key except the recovery decision, which also takes a key holding `sessions:recover`, but only for sessions the key can already see.",
+      "See and stop every session of the workspace, read a session outside its share with an audited reason, decide recovery for any session, and take over the sessions of members who were offboarded. Admins, signed in. Every operation here refuses an API key except the recovery decision, which also takes a key holding `sessions:recover`, but only for sessions the key can already see.",
   },
   {
     name: "Members",
     description:
-      "Invite people, change member roles and issue password reset links. Owners and admins, from a browser session; only an owner grants or changes the owner role or issues a password reset link.",
+      "Invite people, change member roles and issue password reset links. Admins, from a browser session.",
   },
   {
     name: "Teams",
     description:
-      "Group people into teams; a team named an agent's admin makes every member of it one. Owners and admins change teams, from a browser session. A person added joins at once, without accepting.",
+      "Group people into teams; a team named an agent's admin makes every member of it one. Admins change teams, from a browser session. A person added joins at once, without accepting.",
   },
   {
     name: "Workspace settings",
@@ -930,17 +930,17 @@ export const OPENAPI_TAGS = [
   {
     name: "Audit log",
     description:
-      "The workspace's access decisions and command receipts, newest first, as pages or as one NDJSON export. The owner's alone, signed in; reading it is itself recorded.",
+      "The workspace's access decisions and command receipts, newest first, as pages or as one NDJSON export. Admins only, signed in; reading it is itself recorded.",
   },
   {
     name: "Achievements",
     description:
-      "The workspace's achievement categories, types and rules, and the judge that decides the rules it asks. Every member reads them; owners and admins change them, signed in.",
+      "The workspace's achievement categories, types and rules, and the judge that decides the rules it asks. Every member reads them; admins change them, signed in.",
   },
   {
     name: "Installation settings",
     description:
-      "Provider connections, repository credentials and the remote MCP server catalog of the whole installation, the settings document that exports and imports them, where Slack's events enter, and the execution limits every workspace runs under. The operator (the workspace owner), signed in; owners and admins also set a repository's credential. API keys are refused.",
+      "Provider connections, repository credentials and the remote MCP server catalog of the whole installation, the settings document that exports and imports them, where Slack's events enter, and the execution limits every workspace runs under. A workspace admin, signed in. API keys are refused.",
   },
   {
     name: "Slack callbacks",
@@ -955,12 +955,12 @@ export const OPENAPI_TAGS = [
   {
     name: "Agents",
     description:
-      "Write agent cards, release a version on a provider connection, activate a release and bind the credential names it runs with. Owners, admins, and each agent's own admins.",
+      "Write agent cards, release a version on a provider connection, activate a release and bind the credential names it runs with. Admins, and each agent's own admins.",
   },
   {
     name: "Variables",
     description:
-      "Environment variables the workspace or one agent holds and a session's engine and tools read. Owners and admins manage the workspace's own and choose which agents receive them; an agent's admins manage that agent's. Signed-in people only.",
+      "Environment variables the workspace or one agent holds and a session's engine and tools read. Admins manage the workspace's own and choose which agents receive them; an agent's admins manage that agent's. Signed-in people only.",
   },
   {
     name: "Linked accounts",
@@ -1241,7 +1241,7 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
   tool_count: 1,
 };
 const WORKSPACE_MCP_MANAGERS =
-  "Owners and admins signed in to the console as a person; never an API key.";
+  "Admins signed in to the console as a person; never an API key.";
 const EXAMPLE_SKILL_REPOSITORY_ID = "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79";
 const EXAMPLE_SKILL_REPOSITORY = {
   id: EXAMPLE_SKILL_REPOSITORY_ID,
@@ -1307,9 +1307,9 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
 const SKILL_REPOSITORY_LISTING =
   "The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing.";
 const SKILL_REPOSITORY_CHECK =
-  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an owner's or admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
+  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
 const SKILL_MANAGERS =
-  "Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`.";
+  "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`.";
 const SKILL_REPOSITORY_IF_MATCH =
   "The repository's `generation` as last read, as a number (an entity tag's quotes are allowed). One the repository has left since (it was removed, registered again or pointed at another ref) answers `412 VERSION_MISMATCH` and nothing is written or started. A repository removed and not registered again answers `400` `repository_removed` first, whatever this says. Optional for now: a call without it is not checked against a generation. A later release requires it.";
 const SKILL_REPOSITORY_MISMATCH =
@@ -1569,7 +1569,7 @@ const ACHIEVEMENT_RULE_EXAMPLE = {
 };
 const ACHIEVEMENT_JUDGE_EXAMPLE = EXAMPLE_WORKSPACE.settings.achievement_judge;
 const ACHIEVEMENT_MANAGERS =
-  "Owners and admins (`achievement_rule.manage`), signed in; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED.";
+  "Admins (`achievement_rule.manage`), signed in; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED.";
 
 const SETTINGS_DOCUMENT_EXAMPLE = {
   version: 1,
@@ -1595,7 +1595,7 @@ const SETTINGS_DOCUMENT_EXAMPLE = {
 };
 
 const NOTICE_MANAGER =
-  "Owners and admins (`workspace.manage`), signed in; an API key is 403 whatever its scopes.";
+  "Admins (`workspace.manage`), signed in; an API key is 403 whatever its scopes.";
 
 const EXAMPLE_LOST_CHECKPOINT_NOTICE_ID =
   "5b2e8c1d-4f7a-4a3b-9e6d-0c1f2a3b4d5e";
@@ -1609,8 +1609,8 @@ const LOST_CHECKPOINT_NOTICES_EXAMPLE = {
   ],
 };
 
-const SETTINGS_OWNER =
-  "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes.";
+const SETTINGS_MANAGERS =
+  "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes.";
 
 /** Every key at its default, nothing saved, on an installation that archives. */
 const INSTALLATION_CONFIG_EXAMPLE = {
@@ -1627,9 +1627,9 @@ const INSTALLATION_CONFIG_EXAMPLE = {
   ),
   session_archive: { available: true, reason: null },
 };
-const LOGIN_PROVIDER_OWNER = SETTINGS_OWNER;
+const LOGIN_PROVIDER_MANAGERS = SETTINGS_MANAGERS;
 const EMERGENCY_ADMIN_NOTE =
-  "The person is the emergency admin (`details.reason_code: emergency_admin`): name another owner with PATCH /v1/login-settings first.";
+  "The person is the emergency admin (`details.reason_code: emergency_admin`): name another admin with PATCH /v1/login-settings first.";
 const LOGIN_SETTINGS_EXAMPLE = {
   password_login: "on",
   emergency_admin: {
@@ -1925,9 +1925,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/auth/setup-link/check",
     operationId: "checkSetupLink",
     tag: "Auth",
-    summary: "Whether a setup link can still make the first owner",
+    summary: "Whether a setup link can still make the first admin",
     description:
-      "The console asks this before it shows the first-owner form. A setup link is issued by the `setup-link` command only while no live owner exists, and stays valid for 24 hours, until it is used, or until the command issues a newer one. Does not spend the link.",
+      "The console asks this before it shows the first-admin form. A setup link is issued by the `setup-link` command only while no live admin exists, and stays valid for 24 hours, until it is used, or until the command issues a newer one. Does not spend the link.",
     auth: "public",
     body: "SetupLinkCheckRequest",
     requestExample: {
@@ -1947,9 +1947,9 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "bootstrap",
     tag: "Auth",
     summary:
-      "Create the first owner and default workspace, or recover an owner",
+      "Create the first admin and default workspace, or recover an admin",
     description:
-      "Allowed only with a live setup link, which the `admin bootstrap-owner` command issues for one email address only while no live owner exists (an owner whose account or membership is disabled is not live). `email` must be the address the link was issued for. The link is spent in the same transaction that makes the owner. On an empty installation it creates the workspace and writes a `bootstrap_owner` receipt naming the link. On an installation that already has users it adds or restores the owner in the existing workspace, ignores workspace_name and workspace_slug, revokes every web session in the workspace and writes a `recover_owner` receipt.",
+      "Allowed only with a live setup link, which the `admin bootstrap-owner` command issues for one email address only while no live admin exists (an admin whose account or membership is disabled is not live). `email` must be the address the link was issued for. The link is spent in the same transaction that makes the admin. On an empty installation it creates the workspace and writes a `bootstrap_admin` receipt naming the link. On an installation that already has users it adds or restores the admin in the existing workspace, ignores workspace_name and workspace_slug, revokes every web session in the workspace and writes a `recover_admin` receipt.",
     auth: "public",
     body: "BootstrapRequest",
     requestExample: {
@@ -1964,11 +1964,11 @@ export const API_ROUTE_DECLARATIONS = [
       status: 201,
       schema: "BootstrapResponse",
       description:
-        "The owner, the workspace and the membership are created, or the owner is restored in the existing workspace.",
+        "The admin, the workspace and the membership are created, or the admin is restored in the existing workspace.",
       example: {
         user_id: EXAMPLE_USER_ID,
         workspace: EXAMPLE_WORKSPACE,
-        role: "owner",
+        role: "admin",
       },
     },
     errors: [400, 401, 403, 409, 413, 429, 503],
@@ -1980,7 +1980,7 @@ export const API_ROUTE_DECLARATIONS = [
       FORBIDDEN:
         "`email` is not the address the setup link was issued for. The link stays live.",
       BOOTSTRAP_DONE:
-        "The loser of two concurrent bootstraps with the same link: the other one made the owner.",
+        "The loser of two concurrent bootstraps with the same link: the other one made the admin.",
     },
     idempotent: false,
   },
@@ -2019,7 +2019,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         user_id: EXAMPLE_USER_ID,
         workspace_id: EXAMPLE_WORKSPACE.id,
-        role: "owner",
+        role: "admin",
         scopes: ALL_SCOPES,
         expires_at: "2026-10-25T09:00:00Z",
       },
@@ -2124,7 +2124,7 @@ export const API_ROUTE_DECLARATIONS = [
         outcome: "signed_in",
         user_id: EXAMPLE_USER_ID,
         workspace_id: EXAMPLE_WORKSPACE.id,
-        role: "owner",
+        role: "admin",
         scopes: ALL_SCOPES,
         expires_at: "2026-10-25T09:00:00Z",
       },
@@ -2151,14 +2151,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Auth",
     summary: "Set a new password with a one-time reset link",
     description:
-      "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an owner issued for anyone but the emergency admin answers 401 like a spent one; one issued for the emergency admin, who still signs in with a password, is taken. A link from the operator's recovery command is taken either way, for an owner with or without a password, and in the same transaction makes that owner the emergency admin. A link an owner issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live owner of the link's workspace, or the user has since become someone that issuer could not issue a link for (an owner of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an owner again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.",
+      "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an admin issued for anyone but the emergency admin answers 401 like a spent one; one issued for the emergency admin, who still signs in with a password, is taken. A link from the operator's recovery command is taken either way, for an admin with or without a password, and in the same transaction makes that admin the emergency admin. A link an admin issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live admin of the link's workspace, or the user has since become someone that issuer could not issue a link for (an admin of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an admin again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.",
     auth: "public",
     body: "PasswordResetRequest",
     success: { status: 200, schema: "PasswordResetResponse" },
     errors: [400, 401, 403, 413, 429, 503],
     errorNotes: {
       FORBIDDEN:
-        "`details.reason_code` is `reset_link_withdrawn`: the link was withdrawn as it was used. A new link comes only from an owner who may issue one, and no owner may issue one for someone who owns a workspace other than the link's. With no such owner, the operator's `reset-password` recovery command issues one for a user whose oldest live membership is an owner.",
+        "`details.reason_code` is `reset_link_withdrawn`: the link was withdrawn as it was used. A new link comes only from an admin who may issue one, and no admin may issue one for someone who administers a workspace other than the link's. With no such admin, the operator's `reset-password` recovery command issues one for a user whose oldest live membership is an admin.",
       RATE_LIMITED: `${TOKEN_REQUESTS_LIMITED} Or too many passwords are being hashed at once (\`Retry-After: 1\`).`,
     },
     idempotent: false,
@@ -2168,9 +2168,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/members/{userId}/password-reset",
     operationId: "issuePasswordReset",
     tag: "Members",
-    summary: "Issue a one-time password reset link for a member (owner only)",
+    summary: "Issue a one-time password reset link for a member (admin only)",
     description:
-      "Requires the issuer's current password, counted against the issuer's login failure window. An owner cannot issue a link for themselves, nor for a member who owns another workspace. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed a link is issued only for the emergency admin, who still signs in with a password; for anyone else only the operator's recovery command issues one then, for an owner.",
+      "Requires the issuer's current password, counted against the issuer's login failure window. An admin cannot issue a link for themselves, nor for a member who administers another workspace. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed a link is issued only for the emergency admin, who still signs in with a password; for anyone else only the operator's recovery command issues one then, for an admin.",
     auth: "session",
     body: "IssuePasswordResetRequest",
     success: { status: 201, schema: "IssuePasswordResetResponse" },
@@ -2189,7 +2189,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/audit-retention",
     operationId: "setAuditRetention",
     tag: "Workspace settings",
-    summary: "Set how many days authorization decisions are kept (owner only)",
+    summary: "Set how many days authorization decisions are kept (admin only)",
     description:
       "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
     auth: "session",
@@ -2203,9 +2203,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/audit/events",
     operationId: "listAuditEvents",
     tag: "Audit log",
-    summary: "List or export the workspace's audit log (owner only)",
+    summary: "List or export the workspace's audit log (admin only)",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The last line is `{"kind":"end","rows":N,"truncated":bool,"next_cursor":…}`; a stream without it was cut short (the owner signed out, lost the role, storage failed, or the export ran 10 minutes) and resumes with the `cursor` of the last row received. One export holds at most 100,000 rows; past that `truncated` is true and `next_cursor` continues it. One export per workspace runs at a time.\n\nOnly the workspace owner, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The last line is `{"kind":"end","rows":N,"truncated":bool,"next_cursor":…}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the export ran 10 minutes) and resumes with the `cursor` of the last row received. One export holds at most 100,000 rows; past that `truncated` is true and `next_cursor` continues it. One export per workspace runs at a time.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
     scope: "read",
     // An API key reaches the policy, which refuses it whatever its scopes
     // and records the refusal.
@@ -2236,7 +2236,7 @@ export const API_ROUTE_DECLARATIONS = [
               id: "019a0000-0000-7000-8000-0000000000a1",
             },
             outcome: "deny",
-            reason_code: "owner_protected",
+            reason_code: "last_admin",
             surface: "web",
           },
         ],
@@ -2255,9 +2255,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/audit/events/counts",
     operationId: "countAuditEvents",
     tag: "Audit log",
-    summary: "Count the audit rows a list would return, per kind (owner only)",
+    summary: "Count the audit rows a list would return, per kind (admin only)",
     description:
-      "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Only the workspace owner, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.",
+      "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Only a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.",
     scope: "read",
     // As the list: the policy refuses an API key and records it.
     scopeCheckedBy: "service",
@@ -2281,7 +2281,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/slack-guest",
     operationId: "setSlackGuest",
     tag: "Workspace settings",
-    summary: "Let Slack guests call agents, or stop them (owner or admin)",
+    summary: "Let Slack guests call agents, or stop them (admin)",
     description:
       "Off by default. While off, a Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`; while on, a guest still has to link their Slack account. Slack Connect users from other organizations are refused either way. An app with Slack's agent features on is closed to guests by Slack itself. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.",
     auth: "session",
@@ -2296,7 +2296,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setWebFetchPreflight",
     tag: "Workspace settings",
     summary:
-      "Turn the engine's WebFetch host check with Anthropic on or off (owner or admin)",
+      "Turn the engine's WebFetch host check with Anthropic on or off (admin)",
     description:
       "On by default. While on, the engine asks api.anthropic.com whether it may fetch a host before WebFetch dials it, so the worker must reach that host; when the check cannot be made, the call fails without fetching. While off, sessions the workspace starts or resumes from then on skip the check. Either way the egress allowlist decides which hosts a session may reach. Writes a `set_web_fetch_preflight` receipt. The current value is `workspace.settings.web_fetch_preflight` in GET /v1/auth/me.",
     auth: "session",
@@ -2310,10 +2310,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/slack/config-token",
     operationId: "getSlackConfigToken",
     tag: "Workspace settings",
-    summary:
-      "Whether the Slack App Configuration Token is set (owner or admin)",
+    summary: "Whether the Slack App Configuration Token is set (admin)",
     description:
-      "Says whether a token is set, its last four characters, when it was last set and by whom, when the current access token expires and which Slack user issued it. `state` is `unset`, `active`, or `needs_reentry` when Slack no longer takes the stored token or a rotation's answer was lost: paste a new one. The token itself is never returned. `urls` are the addresses to copy into a Slack app made by hand, computed from the console's public origin (`CONSOLE_ORIGIN`) and fixed paths: `redirect_url` for Sign in with Slack and `events_url_template` with `{agent_id}` for the agent's id, on the events address an owner saved (PUT /v1/slack-settings) when there is one. Each is null when it cannot be computed: no origin, or (events) no saved address and an origin that is not https. API keys are refused.",
+      "Says whether a token is set, its last four characters, when it was last set and by whom, when the current access token expires and which Slack user issued it. `state` is `unset`, `active`, or `needs_reentry` when Slack no longer takes the stored token or a rotation's answer was lost: paste a new one. The token itself is never returned. `urls` are the addresses to copy into a Slack app made by hand, computed from the console's public origin (`CONSOLE_ORIGIN`) and fixed paths: `redirect_url` for Sign in with Slack and `events_url_template` with `{agent_id}` for the agent's id, on the events address an admin saved (PUT /v1/slack-settings) when there is one. Each is null when it cannot be computed: no origin, or (events) no saved address and an origin that is not https. API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -2328,8 +2327,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/slack/config-token",
     operationId: "putSlackConfigToken",
     tag: "Workspace settings",
-    summary:
-      "Set or replace the Slack App Configuration Token (owner or admin)",
+    summary: "Set or replace the Slack App Configuration Token (admin)",
     description:
       "Paste the refresh token from api.slack.com/apps. It is rotated with Slack at once (`tooling.tokens.rotate`), which proves Slack takes it; the new access and refresh tokens are stored encrypted together and the pasted one is spent. A token Slack refuses changes nothing stored (409 CONFIG_TOKEN_INVALID, `rejected`). When the token belongs to another Slack user than before, `warnings` says so: that user becomes the collaborator of every app made from now on. The response and the `set_slack_secret` receipt carry the last four characters only, and the value is in no log or error. API keys are refused.",
     auth: "session",
@@ -2359,7 +2357,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/slack/config-token",
     operationId: "deleteSlackConfigToken",
     tag: "Workspace settings",
-    summary: "Delete the Slack App Configuration Token (owner or admin)",
+    summary: "Delete the Slack App Configuration Token (admin)",
     description:
       "Deletes the stored token and writes a `delete_slack_secret` receipt with its last four characters. 404 when none is set. API keys are refused.",
     auth: "session",
@@ -2377,8 +2375,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-app",
     operationId: "getGitHubApp",
     tag: "Workspace settings",
-    summary:
-      "The workspace's GitHub App and where it is installed (owner or admin)",
+    summary: "The workspace's GitHub App and where it is installed (admin)",
     description:
       "The App registered in the console (its id, name and page, and when and by whom the private key was last set; never the key), then GitHub's answer for it now, asked with the App's own JWT: its installations, and for each catalog repository written as `auth: { kind: github_app }` the installation that covers it (null when the App is not installed there). `check` is null with no App registered, and `failed` when GitHub did not answer (`github_unreachable`) or refused the App (`github_rejected`: a revoked key or a deleted App). API keys are refused.",
     auth: "session",
@@ -2414,7 +2411,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-app",
     operationId: "putGitHubApp",
     tag: "Workspace settings",
-    summary: "Register or replace the workspace's GitHub App (owner or admin)",
+    summary: "Register or replace the workspace's GitHub App (admin)",
     description:
       "The author App's route; `…/github-apps/author` is the same. Takes the App's id and the private key GitHub issued for it (the PEM file's text). The key must be an RSA private key (400 `invalid_private_key`), and GitHub must accept a JWT signed with it for that id (400 `github_app_rejected`); only then is it stored, encrypted under the master key, with the App's name and page as GitHub reports them. A workspace has one author App: this replaces the one before, and repositories written as `auth: { kind: github_app }` use the new one from their next token. Writes a `set_github_app` receipt naming the App id. The key is in no response, receipt, log or error. API keys are refused.",
     auth: "session",
@@ -2446,7 +2443,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-app",
     operationId: "deleteGitHubApp",
     tag: "Workspace settings",
-    summary: "Remove the workspace's GitHub App (owner or admin)",
+    summary: "Remove the workspace's GitHub App (admin)",
     description:
       "Deletes the App and its private key and writes a `delete_github_app` receipt. Repositories written as `auth: { kind: github_app }` can no longer be cloned, pushed to or get pull requests until an App is registered again. The App stays on GitHub. 404 when none is registered. API keys are refused.",
     auth: "session",
@@ -2465,7 +2462,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getWorkspaceGitHubApp",
     tag: "Workspace settings",
     summary:
-      "One of the workspace's GitHub Apps and where it is installed (owner or admin)",
+      "One of the workspace's GitHub Apps and where it is installed (admin)",
     description:
       "`role` is `author` (the App that clones, pushes and opens pull requests; `…/github-app` is the same) or `reviewer` (an optional second App that only submits pull request reviews, since GitHub refuses an approval from the App that opened the pull request), served while the role has at most one connection (else 409 `GITHUB_APP_CONFLICT` `ambiguous_role`), or a connection id (`GET …/github-apps` lists them; 404 for one not the workspace's). `usage` says what removing it affects: repositories pinned to it, agents with GitHub on whose active release names one, sessions not ended on one, and whether people link their accounts with it. Answers as `GET …/github-app` does for that role's App: the App as registered, its permissions as GitHub reports them now, its installations, and for each catalog repository written as `auth: { kind: github_app }` the installation that covers it and what that installation grants (`installation_permissions`; it trails the App's own permissions until an owner approves a raise on GitHub). API keys are refused.",
     auth: "session",
@@ -2507,8 +2504,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-apps/{role}",
     operationId: "putWorkspaceGitHubApp",
     tag: "Workspace settings",
-    summary:
-      "Register or replace one of the workspace's GitHub Apps (owner or admin)",
+    summary: "Register or replace one of the workspace's GitHub Apps (admin)",
     description:
       "Takes the App's id and private key as `PUT …/github-app` does, checks the key with GitHub the same way, and stores it. `role` is a role or a connection id. A role registers the role's first connection, or replaces it while the role has exactly one; with several it is 409 `GITHUB_APP_CONFLICT` `ambiguous_role` (name one by id, or add with `POST …/github-apps`). Replacing it with another App drops the repository pins it held (`pins_cleared`). A connection id rotates that connection's key: the `app_id` must be its App (400 `app_id_mismatch`). Each connection has its own key: changing one never touches another. One App is one connection in a workspace, whatever the role (409 `same_app`), and a reviewer App needs an author App first (409 `no_author_app`); both are decided under the workspace's lock. A reviewer App needs `pull_requests: write` and `contents`, `metadata` read; wider permissions are kept and listed in `warnings`. Writes a `set_github_app` receipt naming the App id and role. The key is in no response, receipt, log or error. API keys are refused.",
     auth: "session",
@@ -2539,8 +2535,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-apps/author/manifest",
     operationId: "startGitHubAppManifest",
     tag: "Workspace settings",
-    summary:
-      "Start making the author GitHub App from a manifest (owner or admin)",
+    summary: "Start making the author GitHub App from a manifest (admin)",
     description: `Returns the manifest for a new author App and the GitHub URL the browser form-POSTs it to (field \`manifest\`), with a new single-use \`state\` in that URL, valid ${GITHUB_APP_MANIFEST_STATE_TTL_SECONDS / 60} minutes and bound to the caller and the workspace. \`owner\` picks an organization (its owners can create the App) or the caller's own account; a private App (\`public: false\`, the default) installs only on that account. The manifest asks for \`contents\`, \`pull_requests\` and \`workflows\` write and \`metadata\`, \`checks\` and \`actions\` read (editing workflow files and reading CI); \`actions: true\` asks for \`actions\` write instead, to run workflows directly; its webhook is off, its redirect is the console's \`/settings/workspace/integrations/github/new-app\` and its callback the account-link page. The App it makes is always another author connection, beside any registered: \`replace\` is ignored, and moving to the new App is removing the old connection afterwards. API keys are refused.`,
     auth: "session",
     body: "StartGitHubAppManifestRequest",
@@ -2625,8 +2620,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-apps/{connectionId}/installations/start",
     operationId: "startGitHubInstallation",
     tag: "Workspace settings",
-    summary:
-      "Start installing a connection's GitHub App on an account (owner or admin)",
+    summary: "Start installing a connection's GitHub App on an account (admin)",
     description: `Returns the App's \`/installations/new\` page with a new single-use \`state\`, valid ${GITHUB_INSTALLATION_STATE_TTL_SECONDS / 60} minutes and bound to the caller, the workspace and the connection; only its SHA-256 is stored. GitHub sends the browser back to the App's setup URL with \`installation_id\` and the state, and \`POST …/github-apps/installations/complete\` records who connected it. 404 for a connection not the workspace's. API keys are refused.`,
     auth: "session",
     success: {
@@ -2678,7 +2672,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceGitHubAppWebhookSecret",
     tag: "Workspace settings",
     summary:
-      "Store the push webhook secret of one of the workspace's GitHub Apps (owner or admin)",
+      "Store the push webhook secret of one of the workspace's GitHub Apps (admin)",
     description:
       "For an App added with its key, or made before this server had a public address: the manager sets the App's webhook on GitHub to the URL the App's `webhook.url` shows, turns on the push event, and enters the same secret here. An App made from the console's manifest while a webhook address is saved (PUT /v1/github-webhook-settings) already has both. `role` is a role or a connection id, as for PUT …/github-apps/{role}. The secret is sealed like the App's key and is in no response, receipt, log or error; a push delivery is read only when a stored secret of its App verifies `X-Hub-Signature-256`. Writes a `set_github_app` receipt with `purpose: webhook_secret`. API keys are refused.",
     auth: "session",
@@ -2698,7 +2692,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-apps/{role}",
     operationId: "deleteWorkspaceGitHubApp",
     tag: "Workspace settings",
-    summary: "Remove one of the workspace's GitHub Apps (owner or admin)",
+    summary: "Remove one of the workspace's GitHub Apps (admin)",
     description:
       "Deletes a connection and its private key and writes a `delete_github_app` receipt naming the role. `role` is a role while it has exactly one connection (else 409 `GITHUB_APP_CONFLICT` `ambiguous_role`), or a connection id. Repositories pinned to it keep their pin, emptied: their work for that role is refused (`pinned_app_removed`) until an admin pins another connection, or the same App is added again. The connection people link their accounts with is refused while another author connection exists (409 `in_use_for_user_link`; choose another with `PUT …/github-settings/user-link-app` first); the last author connection is removed with the link. Without a reviewer App, review work is refused from the next request on (409 `GITHUB_REFUSED` `no_reviewer_app`). `GET` on it answers `usage` first. The App stays on GitHub. 404 when none is registered. API keys are refused.",
     auth: "session",
@@ -2717,7 +2711,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-apps",
     operationId: "listWorkspaceGitHubApps",
     tag: "Workspace settings",
-    summary: "Every GitHub App connection of the workspace (owner or admin)",
+    summary: "Every GitHub App connection of the workspace (admin)",
     description:
       "Each registered App connection, author ones first and oldest first within a role, with its `connection_id`, as stored: nothing is asked of GitHub. A role may have several connections; `…/github-apps/{connection_id}` reads, rotates the key of, or removes one. API keys are refused.",
     auth: "session",
@@ -2734,7 +2728,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-apps",
     operationId: "addWorkspaceGitHubApp",
     tag: "Workspace settings",
-    summary: "Add a GitHub App connection for a role (owner or admin)",
+    summary: "Add a GitHub App connection for a role (admin)",
     description:
       "Takes `role`, the App's id and private key, checks the key with GitHub as `PUT …/github-apps/{role}` does and stores a new connection; a role may have any number. An App already registered in the workspace, in either role, is 409 `GITHUB_APP_CONFLICT` `same_app`; a reviewer App needs an author App first (409 `no_author_app`). The first author connection is the one people link their accounts with. Pins that the same App held before it was removed are filled again with the new connection (`pins_restored`). Writes a `set_github_app` receipt. API keys are refused.",
     auth: "session",
@@ -2789,7 +2783,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listGitHubRepositories",
     tag: "Workspace settings",
     summary:
-      "A page of the GitHub Apps' repositories, and the catalog's (owner or admin)",
+      "A page of the GitHub Apps' repositories, and the catalog's (admin)",
     description:
       "The repositories one installation of the workspace's GitHub Apps reaches, a page at a time as GitHub pages them (`GET /installation/repositories`): `installation_id` picks the installation (absent: the first not suspended, the author App's before the reviewer App's, by account; while the role read first has several connections, absent is 400 `installation_required`), `page` and `per_page` (at most 100) the page, and `total_count` is GitHub's count. `installations` lists the author App's installations, then the reviewer App's, each with its App's `connection_id` and `role`, the `permissions` the account approved, and `repository_count` (GitHub's count, asked for the first 20 installations; null past them or when GitHub did not give it). An App GitHub does not answer for leaves its installations out. Nothing is registered: a repository becomes a catalog row when an agent's manager picks it (`POST /v1/agents/{id}/github/repositories`), and `catalog_id` then names it; `agent_count` counts agents whose active release names it, and on a reviewer App's page only those that turn review on. `unavailable` says why the page is empty: `no_author_app`, `no_installation`, or, with no `installation_id` named, GitHub not answering (`github_unavailable` or `github_app_auth_failed`, the author App's cause first) or every installation suspended (`installation_suspended`); then `catalog` and the installations that were read still come back, to name one. `catalog` lists the rows picks resolved or a seed left (`source` `selection`, `console` or `seed`; their branch is changed with PATCH), each with its `agent_count`; `installed` says whether an installation of any author App covers a row now (asked for the first 100 rows; null past them, or when GitHub could not answer for an App and none said yes), and a row's `pins` names the connection each role's work uses (`GET …/app-pins` for the choices). An installation id no registered App has, or one GitHub no longer has, is 404 `installation_not_found`; a suspended one is 409 `INSTALLATION_SUSPENDED`; GitHub not answering for the App that may hold a named installation is 502 `GITHUB_UNAVAILABLE` (`github_unavailable` is worth retrying, `github_app_auth_failed` is not). API keys are refused.",
     auth: "session",
@@ -2842,7 +2836,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-repositories/{repositoryId}",
     operationId: "updateGitHubRepository",
     tag: "Workspace settings",
-    summary: "Change a repository's default branch (owner or admin)",
+    summary: "Change a repository's default branch (admin)",
     description:
       "Sets the branch sessions start from. `version` is the one last read; another is 409 `REVISION_CONFLICT`. A session already running on the repository is refused its next repository request (`CATALOG_MISMATCH`). Writes a `set_repository_branch` receipt with the branch before and after. API keys are refused.",
     auth: "session",
@@ -2877,7 +2871,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getGitHubRepositoryAppPins",
     tag: "Workspace settings",
     summary:
-      "Which App connection a repository uses per role, and the choices (owner or admin)",
+      "Which App connection a repository uses per role, and the choices (admin)",
     description:
       "`pins` names the connection each role's work on the repository uses (null: none yet, or the pinned one was removed, which the gate then refuses as `pinned_app_removed`). `candidates` lists every connection with `installed`: whether an installation of its App covers the repository now (null when GitHub did not answer). API keys are refused.",
     auth: "session",
@@ -2910,7 +2904,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putGitHubRepositoryAppPin",
     tag: "Workspace settings",
     summary:
-      "Pin the App connection a repository's work uses for a role (owner or admin)",
+      "Pin the App connection a repository's work uses for a role (admin)",
     description:
       "Sets the connection `role`'s tokens for the repository are issued from. The connection must be the workspace's and of that role (else 404, or 400 `role_mismatch`), and an installation of its App must cover the repository now (400 `not_installed`); GitHub not answering is 502 `GITHUB_UNAVAILABLE`. Tokens already issued keep working until they expire; the next one comes from the new connection. Writes a `set_repository_github_app` receipt with the connection before and after; `receipt_id` is null when it was already pinned there. API keys are refused.",
     auth: "session",
@@ -2938,7 +2932,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "The workspace's GitHub ceiling (members)",
     description:
-      "What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. Until an owner or admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent or release holds it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's release may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active release turns it on; sessions still running an earlier release are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to owners and admins only; a member reads null. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.",
+      "What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent or release holds it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's release may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active release turns it on; sessions still running an earlier release are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -2990,7 +2984,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-settings",
     operationId: "putGitHubSettings",
     tag: "Workspace settings",
-    summary: "Change the workspace's GitHub ceiling (owner or admin)",
+    summary: "Change the workspace's GitHub ceiling (admin)",
     description:
       "Replaces the ceiling. `revision` is the one last read; a stale one is 409 `REVISION_CONFLICT` and nothing changes. Lowering a feature refuses it from the next GitHub token on (409 `GITHUB_REFUSED` `over_workspace_ceiling`), for sessions of every release that turns it on; raising it lets the same releases use it again. `merge` is read on every merge call, so turning it on needs no new release and applies from the next call, and turning it off refuses the next call before GitHub is called (the `merge_pull_request` tool answers `github_refused` with `details.reason_code` `merge_off`); a body without `merge` saves it as false. An agent merges only with its own `features.merge` on as well (`PUT /v1/agents/{id}/github/settings`); the refusal's `details.off_in` (`agent`, `ceiling` or `both`) names the side that is off. Writes a `set_github_ceiling` receipt with the ceiling before and after. API keys are refused.",
     auth: "session",
@@ -3049,7 +3043,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putGitHubPullRequestSettings",
     tag: "Workspace settings",
     summary:
-      "Change how the workspace's pull request bodies are laid out (owner or admin)",
+      "Change how the workspace's pull request bodies are laid out (admin)",
     description:
       "Replaces `formatting` (`off` leaves every template out, so the fields land on the platform's default layout), `template_mode` (`repository_first`: the repository's template, else `default_template`; `override`: `default_template` always, the repository's is not read), `default_template` (markdown up to 16 KiB, or null for the platform's default) and `session_link` (`id` leaves the console's address out of the pull request tail and the `Agent-Session` trailer). `revision` is `pull_request_revision` as last read; a stale one is 409 `REVISION_CONFLICT` and nothing changes. It is separate from the ceiling's `revision`. A template the platform will not lay text around is 400 with `reason_code` `template_too_large`, `template_not_utf8` or `template_unsupported`. A change reaches pull requests opened or updated afterwards and commits made after a worker's next claim; text already on GitHub is not rewritten. Writes a `set_github_pull_request_settings` receipt with the values before and after (a template as its size and hash, never its text); `receipt_id` is null when nothing changed. API keys are refused.",
     auth: "session",
@@ -3089,7 +3083,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List the Slack apps this console made in the workspace",
     description:
-      "Every agent app and the account-link app the platform made here and still keeps (`creating`, `created` or `deleting`): the link app first, then agent apps by agent name. Manual apps and ones failed, abandoned or deleted are left out. Each agent app names its agent and whether the agent's bot is installed now. Owners and admins only; API keys are refused.",
+      "Every agent app and the account-link app the platform made here and still keeps (`creating`, `created` or `deleting`): the link app first, then agent apps by agent name. Manual apps and ones failed, abandoned or deleted are left out. Each agent app names its agent and whether the agent's bot is installed now. Admins only; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -3116,8 +3110,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-settings/oauth-client-secret",
     operationId: "putGitHubOAuthClientSecret",
     tag: "Workspace settings",
-    summary:
-      "Set the author App's client secret for user linking (owner or admin)",
+    summary: "Set the author App's client secret for user linking (admin)",
     description:
       "Stores the client secret of the author GitHub App people link their accounts with (`oauth.connection_id`), made in GitHub under the App's settings, so people can link their GitHub account. It is kept encrypted like the App's private key and never returned, logged or echoed; the answer carries only whether one is set. Setting it again replaces it. Registering a different App, or deleting the author App, drops it. Refused with 409 `GITHUB_LINK_NOT_CONFIGURED` (`reason_code` `no_author_app`) while the workspace has no author App. `client_id` names the App the secret was made for, as `oauth.client_id` showed it; when the author App's client id is another one by the time the secret is stored (the App was replaced meanwhile), nothing is stored and the answer is 409 `REVISION_CONFLICT` (`reason_code` `github_app_changed`). Writes a `set_github_app` receipt with the secret's last four characters. Does not change the ceiling's `revision`. API keys are refused.",
     auth: "session",
@@ -3150,7 +3143,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putGitHubUserLinkApp",
     tag: "Workspace settings",
     summary:
-      "Choose the author App people link their GitHub accounts with (owner or admin)",
+      "Choose the author App people link their GitHub accounts with (admin)",
     description:
       "Names the author connection (`connection_id`) whose OAuth client people link their accounts with. The client secret belongs to that connection: after a change, `oauth.client_secret_set` is that connection's, so a secret may need setting again (`PUT …/oauth-client-secret`). A link started before the change cannot finish with the old connection's state. A reviewer connection is 400 `role_mismatch`; an unknown one 404. Writes a `set_github_app` receipt with the connection before and after; `receipt_id` is null when nothing changed. API keys are refused.",
     auth: "session",
@@ -3216,8 +3209,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-packages/token",
     operationId: "putGitHubPackagesToken",
     tag: "Workspace settings",
-    summary:
-      "Register or replace the GitHub Packages bot token (owner or admin)",
+    summary: "Register or replace the GitHub Packages bot token (admin)",
     description:
       "Stores a bot account's classic personal access token whose only scope is `read:packages`; GitHub Packages accepts no GitHub App token. Before storing, the API calls GitHub's `GET /user` with it: a token GitHub refuses is 400 `BAD_REQUEST` (`reason_code` `token_invalid`), and one with any other scope, or a fine-grained token, which has no classic scopes, is 400 (`reason_code` `token_scopes`). The login and expiry GitHub reports are kept beside it. The token is kept encrypted and never returned, logged or echoed; only the egress proxy's requests to GitHub Packages carry it. Setting it again replaces it. Writes a `set_github_packages_token` receipt with its last four characters. API keys are refused.",
     auth: "session",
@@ -3252,7 +3244,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-packages/token",
     operationId: "deleteGitHubPackagesToken",
     tag: "Workspace settings",
-    summary: "Remove the GitHub Packages bot token (owner or admin)",
+    summary: "Remove the GitHub Packages bot token (admin)",
     description:
       "Drops the stored token; from the next request on, the proxy refuses every GitHub Packages request. The allowlist stays. Writes a `delete_github_packages_token` receipt with the token's last four characters; 404 when none is stored. API keys are refused.",
     auth: "session",
@@ -3282,7 +3274,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-packages/allowlist",
     operationId: "putGitHubPackagesAllowlist",
     tag: "Workspace settings",
-    summary: "Replace the GitHub Packages allowlist (owner or admin)",
+    summary: "Replace the GitHub Packages allowlist (admin)",
     description:
       "Replaces the whole allowlist, at most 200 entries. Each entry names a registry (`npm` or `rubygems`), a GitHub owner and a package name or `*`; `repository_id` (a catalog repository id) or `agent_id` narrows it to sessions of that repository or agent. Owners compare case-insensitively. `revision` is the one last read: a stale one is 409 `REVISION_CONFLICT`. Takes effect from the next request; a session's npm scopes and gem sources follow the owners named here from its next claim. Writes a `set_github_packages_allowlist` receipt. API keys are refused.",
     auth: "session",
@@ -3336,7 +3328,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Delete one of the workspace's Slack apps",
     description:
-      "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed, the app stays `deleting` and the same request deletes it again. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then, once each and never again, Slack is asked to revoke the bot token (`auth.revoke`) and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps: delete the app in Slack's app management page. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes an owner, an admin or that agent's admin; any other app an owner or admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.",
+      "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed, the app stays `deleting` and the same request deletes it again. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then, once each and never again, Slack is asked to revoke the bot token (`auth.revoke`) and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps: delete the app in Slack's app management page. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes a workspace admin or that agent's admin; any other app a workspace admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -3380,7 +3372,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
     operationId: "putSlackAppSecret",
     tag: "Workspace settings",
-    summary: "Set a secret of a Slack app made by hand (owner or admin)",
+    summary: "Set a secret of a Slack app made by hand (admin)",
     description:
       "`purpose` is `slack_signing_secret`, `slack_client_secret` or `slack_bot_token`. Only an app of kind `manual` takes values from a person: the platform writes the secrets of the apps it created (403 `server_managed_secret`), since whoever knew an app's signing secret could sign events as Slack. The value is stored encrypted under the app; the response and the `set_slack_secret` receipt carry its last four characters only. API keys are refused.",
     auth: "session",
@@ -3411,7 +3403,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listLoginProviders",
     tag: "Auth",
     summary: "List the sign-in providers and where each stands",
-    description: `${LOGIN_PROVIDER_OWNER} Every provider, on or off, with the redirect URI to register at it, the endpoints discovery named, and \`state\`: \`draft\` (no client ID or secret yet), \`needs_test\`, \`ready\`, \`enabled\`, or \`enabled_secret_pending\` (on, with a new secret waiting for a test sign-in). A client secret is never returned, only its last four characters.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Every provider, on or off, with the redirect URI to register at it, the endpoints discovery named, and \`state\`: \`draft\` (no client ID or secret yet), \`needs_test\`, \`ready\`, \`enabled\`, or \`enabled_secret_pending\` (on, with a new secret waiting for a test sign-in). A client secret is never returned, only its last four characters.`,
     auth: "session",
     success: {
       status: 200,
@@ -3431,7 +3423,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "discoverLoginProvider",
     tag: "Auth",
     summary: "Check an issuer's discovery document without saving anything",
-    description: `${LOGIN_PROVIDER_OWNER} Reads \`<issuer>/.well-known/openid-configuration\` now and says whether this server can sign people in with it. A document that cannot be used answers 200 with \`outcome: "failed"\` and the problem; the provider's response body is never returned.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Reads \`<issuer>/.well-known/openid-configuration\` now and says whether this server can sign people in with it. A document that cannot be used answers 200 with \`outcome: "failed"\` and the problem; the provider's response body is never returned.`,
     auth: "session",
     body: "DiscoverLoginProviderRequest",
     requestExample: { issuer: "https://idp.example.com/realms/acme" },
@@ -3460,7 +3452,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createLoginProvider",
     tag: "Auth",
     summary: "Make a sign-in provider from its issuer; it starts off",
-    description: `${LOGIN_PROVIDER_OWNER} Checks the issuer's discovery document and, when it can be used, keeps the endpoints it names. The provider is made off, with no client ID and no secret: register the returned \`redirect_uri\` at the provider first.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Checks the issuer's discovery document and, when it can be used, keeps the endpoints it names. The provider is made off, with no client ID and no secret: register the returned \`redirect_uri\` at the provider first.`,
     auth: "session",
     body: "CreateLoginProviderRequest",
     requestExample: {
@@ -3498,7 +3490,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateLoginProvider",
     tag: "Auth",
     summary: "Change a sign-in provider's settings",
-    description: `${LOGIN_PROVIDER_OWNER} Name only the fields to change, with \`If-Match: <revision>\`. Anything but \`display_name\` makes the settings a new revision, so a provider that is off has to pass a test sign-in again before it can be turned on. On a provider that is on, \`client_id\` and \`token_auth_method\` cannot change: turn it off first. A request naming \`jit_role\` or \`allowed_domains\` that would leave a \`jit_role\` with no \`allowed_domains\` is refused with 400 and \`details.problem: jit_requires_domains\`, whatever the issuer; a provider saved that way before keeps its other fields editable. For Google (\`https://accounts.google.com\`), where anyone can make an account, \`require_verified_email: false\` is refused too (\`verified_email_required\`).`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Name only the fields to change, with \`If-Match: <revision>\`. Anything but \`display_name\` makes the settings a new revision, so a provider that is off has to pass a test sign-in again before it can be turned on. On a provider that is on, \`client_id\` and \`token_auth_method\` cannot change: turn it off first. A request naming \`jit_role\` or \`allowed_domains\` that would leave a \`jit_role\` with no \`allowed_domains\` is refused with 400 and \`details.problem: jit_requires_domains\`, whatever the issuer; a provider saved that way before keeps its other fields editable. For Google (\`https://accounts.google.com\`), where anyone can make an account, \`require_verified_email: false\` is refused too (\`verified_email_required\`).`,
     auth: "session",
     body: "UpdateLoginProviderRequest",
     requestExample: { client_id: "werft-console" },
@@ -3529,7 +3521,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshLoginProviderDiscovery",
     tag: "Auth",
     summary: "Read the provider's discovery document again",
-    description: `${LOGIN_PROVIDER_OWNER} Replaces the kept endpoints with what the issuer names now. Only on a provider that is off; the settings become a new revision.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Replaces the kept endpoints with what the issuer names now. Only on a provider that is off; the settings become a new revision.`,
     auth: "session",
     success: {
       status: 200,
@@ -3554,7 +3546,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setLoginProviderSecret",
     tag: "Auth",
     summary: "Set the provider's client secret",
-    description: `${LOGIN_PROVIDER_OWNER} Write-only. On a provider that is off the value becomes its secret and the settings a new revision. On a provider that is on the value waits as a replacement: sign-ins keep the secret they have until a test sign-in passes with the new one. The value a provider that is off already has, or the one that already waits (on with none waiting: the one in use), changes nothing: no revision, no receipt, and a test that passed stands. The value in use, sent while another waits, withdraws the one that waits.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Write-only. On a provider that is off the value becomes its secret and the settings a new revision. On a provider that is on the value waits as a replacement: sign-ins keep the secret they have until a test sign-in passes with the new one. The value a provider that is off already has, or the one that already waits (on with none waiting: the one in use), changes nothing: no revision, no receipt, and a test that passed stands. The value in use, sent while another waits, withdraws the one that waits.`,
     auth: "session",
     body: "SetLoginProviderSecretRequest",
     requestExample: { value: "example-client-secret" },
@@ -3574,7 +3566,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "startLoginProviderTest",
     tag: "Auth",
     summary: "Begin a test sign-in with the provider as it is set now",
-    description: `${LOGIN_PROVIDER_OWNER} Works on a provider that is off. Sets the flow cookie and answers the provider's URL to open; the browser comes back to the redirect URI and POST /v1/auth/oidc/callback answers \`outcome: "tested"\`. A test makes no account and no session. A pass is written down only if the settings and the secret are still the ones the test started with.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Works on a provider that is off. Sets the flow cookie and answers the provider's URL to open; the browser comes back to the redirect URI and POST /v1/auth/oidc/callback answers \`outcome: "tested"\`. A test makes no account and no session. A pass is written down only if the settings and the secret are still the ones the test started with.`,
     auth: "session",
     success: {
       status: 200,
@@ -3603,7 +3595,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "enableLoginProvider",
     tag: "Auth",
     summary: "Turn a sign-in provider on",
-    description: `${LOGIN_PROVIDER_OWNER} Only when a test sign-in passed with the settings as they are now. The provider then shows on the login page.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Only when a test sign-in passed with the settings as they are now. The provider then shows on the login page.`,
     auth: "session",
     success: {
       status: 200,
@@ -3625,7 +3617,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "disableLoginProvider",
     tag: "Auth",
     summary: "Turn a sign-in provider off and end its sessions",
-    description: `${LOGIN_PROVIDER_OWNER} In one transaction the provider goes off and every live session made through it ends, the caller's own included when they signed in with it. A replacement secret that was waiting is dropped.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} In one transaction the provider goes off and every live session made through it ends, the caller's own included when they signed in with it. A replacement secret that was waiting is dropped.`,
     auth: "session",
     success: {
       status: 200,
@@ -3650,7 +3642,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "deleteLoginProvider",
     tag: "Auth",
     summary: "Delete a sign-in provider that is off",
-    description: `${LOGIN_PROVIDER_OWNER} Its client secret goes with it. The login methods people made through it stay, so they sign in as the same users if a provider with the same issuer is made again.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} Its client secret goes with it. The login methods people made through it stay, so they sign in as the same users if a provider with the same issuer is made again.`,
     auth: "session",
     success: { status: 204, description: "The provider is deleted." },
     errors: [401, 403, 404, 409, 503],
@@ -3667,7 +3659,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getLoginSettings",
     tag: "Auth",
     summary: "Who may sign in with a password, and the emergency admin",
-    description: `${LOGIN_PROVIDER_OWNER} \`password_login\` is \`on\` (everyone with a password) or \`emergency_only\` (the emergency admin alone; everyone else comes in through a provider). The emergency admin is the one owner whose password sign-in stays open either way; \`eligible: false\` says they are no longer an owner who can sign in with a password, so another has to be named before passwords can be closed. \`emergency_admin_candidates\` are the owners of the caller's workspace who can be named (on, with a password), oldest membership first, at most 100; the one named is listed like any other, while still eligible and within those 100. \`caller_has_provider_account\` says whether the caller has an account of a provider that is on; without one, PATCH refuses to close passwords (\`locks_out_actor\`) unless the caller is the emergency admin. The emergency admin's password is their own way back, not the caller's.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} \`password_login\` is \`on\` (everyone with a password) or \`emergency_only\` (the emergency admin alone; everyone else comes in through a provider). The emergency admin is the one admin whose password sign-in stays open either way; \`eligible: false\` says they are no longer an admin who can sign in with a password, so another has to be named before passwords can be closed. \`emergency_admin_candidates\` are the admins of the caller's workspace who can be named (on, with a password), oldest membership first, at most 100; the one named is listed like any other, while still eligible and within those 100. \`caller_has_provider_account\` says whether the caller has an account of a provider that is on; without one, PATCH refuses to close passwords (\`locks_out_actor\`) unless the caller is the emergency admin. The emergency admin's password is their own way back, not the caller's.`,
     auth: "session",
     success: {
       status: 200,
@@ -3694,7 +3686,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateLoginSettings",
     tag: "Auth",
     summary: "Close or open password sign-in, or name the emergency admin",
-    description: `${LOGIN_PROVIDER_OWNER} One change a request: \`password_login\` or \`emergency_admin_user_id\`, each one transaction and one receipt. Closing passwords (\`emergency_only\`) ends, in that transaction, every password session but the emergency admin's; from then on a password sign-in, a password invite acceptance and an owner-issued reset link are refused for everyone else. Naming another emergency admin while passwords are closed ends the former one's password sessions. The designation is replaced, never cleared. A value that is already set answers 200 with \`sessions_revoked: 0\` and leaves no receipt.`,
+    description: `${LOGIN_PROVIDER_MANAGERS} One change a request: \`password_login\` or \`emergency_admin_user_id\`, each one transaction and one receipt. Closing passwords (\`emergency_only\`) ends, in that transaction, every password session but the emergency admin's; from then on a password sign-in, a password invite acceptance and an admin-issued reset link are refused for everyone else. Naming another emergency admin while passwords are closed ends the former one's password sessions. The designation is replaced, never cleared. A value that is already set answers 200 with \`sessions_revoked: 0\` and leaves no receipt.`,
     auth: "session",
     body: "UpdateLoginSettingsRequest",
     requestExample: { password_login: "emergency_only" },
@@ -3715,7 +3707,7 @@ export const API_ROUTE_DECLARATIONS = [
     errorCodes: { 409: ["REVISION_CONFLICT"] },
     errorNotes: {
       REVISION_CONFLICT:
-        "`details.reason_code` says why. Closing passwords: `no_provider` (no provider is on), `no_emergency_admin` (none is named, or the one named can no longer sign in with a password), `locks_out_actor` (the caller is not the emergency admin and has no account of a provider that is on; GET answers this ahead as `caller_has_provider_account: false`). Naming the emergency admin: `not_eligible` (not an owner who is on and has a password), `locks_out_actor` (passwords are closed, and the caller is the one being replaced with no provider account to come back with).",
+        "`details.reason_code` says why. Closing passwords: `no_provider` (no provider is on), `no_emergency_admin` (none is named, or the one named can no longer sign in with a password), `locks_out_actor` (the caller is not the emergency admin and has no account of a provider that is on; GET answers this ahead as `caller_has_provider_account: false`). Naming the emergency admin: `not_eligible` (not an admin who is on and has a password), `locks_out_actor` (passwords are closed, and the caller is the one being replaced with no provider account to come back with).",
     },
     idempotent: false,
   },
@@ -3725,7 +3717,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getSlackSettings",
     tag: "Installation settings",
     summary: "Where Slack's events enter, for the whole installation",
-    description: `${SETTINGS_OWNER} \`events_public_url\` is the https base an owner saved because Slack's event and interaction requests enter apart from the console (another ingress, a funnel); null means \`computed_events_base\`, the console's origin from \`CONSOLE_ORIGIN\` (null when there is none or it is not https). \`events_url_template\` is what an agent app's event subscription is sent, \`{agent_id}\` standing for the agent's id; its interactions address is beside it under \`/v1/slack/interactions/\`. The value applies to every workspace of the installation.`,
+    description: `${SETTINGS_MANAGERS} \`events_public_url\` is the https base an admin saved because Slack's event and interaction requests enter apart from the console (another ingress, a funnel); null means \`computed_events_base\`, the console's origin from \`CONSOLE_ORIGIN\` (null when there is none or it is not https). \`events_url_template\` is what an agent app's event subscription is sent, \`{agent_id}\` standing for the agent's id; its interactions address is beside it under \`/v1/slack/interactions/\`. The value applies to every workspace of the installation.`,
     auth: "session",
     success: {
       status: 200,
@@ -3747,7 +3739,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateSlackSettings",
     tag: "Installation settings",
     summary: "Save or clear where Slack's events enter",
-    description: `${SETTINGS_OWNER} \`events_public_url\`: an absolute https URL without a query, fragment or credentials, at most 2048 characters; a path prefix is kept and a trailing slash dropped. Null or an empty string clears it, and the base is computed from \`CONSOLE_ORIGIN\` again. A change is one transaction and one receipt (\`update_slack_settings\`, the saved and the previous address); the value already saved answers 200 without \`receipt_id\`, leaves no receipt and sends no app. After a changed address commits, every \`created\` agent app of every workspace is sent its manifest with the events address in effect (the saved one, or \`computed_events_base\` after clearing), as POST /v1/agents/{id}/slack/app/events/recheck sends it: all at once, each through its workspace's App Configuration Token. The answer waits at most 20 seconds. \`updates\` says per app what happened: \`updated\` (\`reinstall_required\` when Slack took new permissions with it), \`sending\` (Slack had not answered when the wait ended; the outcome lands on the app's \`manifest_sync\` once it does), or \`failed\` with \`reason_code\` \`config_token_inactive\`, \`events_url_unset\`, \`slack_refused\` (a rate limit included: its Retry-After is not waited out) or \`no_answer\`, the same reason the app's \`manifest_sync\` records. A failed app keeps the address it was sent before; the new address stays saved either way, and POST /v1/slack-settings/retry sends it again. \`updates\` is empty when nothing changed, or when clearing leaves no https address.`,
+    description: `${SETTINGS_MANAGERS} \`events_public_url\`: an absolute https URL without a query, fragment or credentials, at most 2048 characters; a path prefix is kept and a trailing slash dropped. Null or an empty string clears it, and the base is computed from \`CONSOLE_ORIGIN\` again. A change is one transaction and one receipt (\`update_slack_settings\`, the saved and the previous address); the value already saved answers 200 without \`receipt_id\`, leaves no receipt and sends no app. After a changed address commits, every \`created\` agent app of every workspace is sent its manifest with the events address in effect (the saved one, or \`computed_events_base\` after clearing), as POST /v1/agents/{id}/slack/app/events/recheck sends it: all at once, each through its workspace's App Configuration Token. The answer waits at most 20 seconds. \`updates\` says per app what happened: \`updated\` (\`reinstall_required\` when Slack took new permissions with it), \`sending\` (Slack had not answered when the wait ended; the outcome lands on the app's \`manifest_sync\` once it does), or \`failed\` with \`reason_code\` \`config_token_inactive\`, \`events_url_unset\`, \`slack_refused\` (a rate limit included: its Retry-After is not waited out) or \`no_answer\`, the same reason the app's \`manifest_sync\` records. A failed app keeps the address it was sent before; the new address stays saved either way, and POST /v1/slack-settings/retry sends it again. \`updates\` is empty when nothing changed, or when clearing leaves no https address.`,
     auth: "session",
     body: "UpdateSlackSettingsRequest",
     requestExample: { events_public_url: "https://events.example.com/werft" },
@@ -3792,7 +3784,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "retrySlackEventsUpdates",
     tag: "Installation settings",
     summary: "Send apps whose events address update failed the address again",
-    description: `${SETTINGS_OWNER} \`slack_app_ids\` (1 to 100) are app ids from a save's \`updates\`; each is sent the events address in effect again, as the save sends it, and \`updates\` answers per app. An id that is no longer a \`created\` agent app answers \`failed\` with \`reason_code: not_found\`, \`agent_id\` and \`name\` null. Writes no receipt: the saved address does not change.`,
+    description: `${SETTINGS_MANAGERS} \`slack_app_ids\` (1 to 100) are app ids from a save's \`updates\`; each is sent the events address in effect again, as the save sends it, and \`updates\` answers per app. An id that is no longer a \`created\` agent app answers \`failed\` with \`reason_code: not_found\`, \`agent_id\` and \`name\` null. Writes no receipt: the saved address does not change.`,
     auth: "session",
     body: "RetrySlackEventsUpdatesRequest",
     requestExample: {
@@ -3823,7 +3815,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getGitHubWebhookSettings",
     tag: "Installation settings",
     summary: "Where GitHub's App webhooks enter, for the whole installation",
-    description: `${SETTINGS_OWNER} \`webhook_public_url\` is the https base an owner saved, where GitHub reaches this API; null when none is, and then Apps made from the console's manifest get no webhook and Git skills sync without push deliveries. \`webhook_url\` is what an App's webhook is set to (\`<base>/v1/github/webhook\`). \`apps\` are the Apps a save sets: one per App that a connection in any workspace holds a webhook secret for; \`other_workspaces\` counts the workspaces besides the caller's that hold it. An App added with its key and no webhook secret is not set. The value applies to every workspace of the installation.`,
+    description: `${SETTINGS_MANAGERS} \`webhook_public_url\` is the https base an admin saved, where GitHub reaches this API; null when none is, and then Apps made from the console's manifest get no webhook and Git skills sync without push deliveries. \`webhook_url\` is what an App's webhook is set to (\`<base>/v1/github/webhook\`). \`apps\` are the Apps a save sets: one per App that a connection in any workspace holds a webhook secret for; \`other_workspaces\` counts the workspaces besides the caller's that hold it. An App added with its key and no webhook secret is not set. The value applies to every workspace of the installation.`,
     auth: "session",
     success: {
       status: 200,
@@ -3846,7 +3838,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateGitHubWebhookSettings",
     tag: "Installation settings",
     summary: "Save or clear where GitHub's App webhooks enter",
-    description: `${SETTINGS_OWNER} \`webhook_public_url\`: an absolute https URL without a query, fragment or credentials, at most 2048 characters; a path prefix is kept and a trailing slash dropped. Null or an empty string clears it. A change is one transaction and one receipt (\`update_github_webhook_settings\`, the saved and the previous address); the value already saved answers 200 without \`receipt_id\`, leaves no receipt and sets no App. After a changed address commits, each App in \`apps\` is set to the new \`webhook_url\` on GitHub with its own JWT (\`PATCH /app/hook/config\`, the URL only: the secret and content type stay), and \`updates\` says what GitHub answered per App: \`updated\`, or \`failed\` with \`reason_code\` \`github_rejected\` (GitHub refused the App's token), \`url_refused\` (GitHub refused the URL), \`github_unreachable\`, or \`key_unreadable\` (no key of the App opens under this server's master key). A failed App keeps its old URL; the address stays saved either way, and POST /v1/github-webhook-settings/retry sends it again. What GitHub answered is in no receipt and is not kept. Clearing sets no App: GitHub's hook config cannot turn a webhook off.`,
+    description: `${SETTINGS_MANAGERS} \`webhook_public_url\`: an absolute https URL without a query, fragment or credentials, at most 2048 characters; a path prefix is kept and a trailing slash dropped. Null or an empty string clears it. A change is one transaction and one receipt (\`update_github_webhook_settings\`, the saved and the previous address); the value already saved answers 200 without \`receipt_id\`, leaves no receipt and sets no App. After a changed address commits, each App in \`apps\` is set to the new \`webhook_url\` on GitHub with its own JWT (\`PATCH /app/hook/config\`, the URL only: the secret and content type stay), and \`updates\` says what GitHub answered per App: \`updated\`, or \`failed\` with \`reason_code\` \`github_rejected\` (GitHub refused the App's token), \`url_refused\` (GitHub refused the URL), \`github_unreachable\`, or \`key_unreadable\` (no key of the App opens under this server's master key). A failed App keeps its old URL; the address stays saved either way, and POST /v1/github-webhook-settings/retry sends it again. What GitHub answered is in no receipt and is not kept. Clearing sets no App: GitHub's hook config cannot turn a webhook off.`,
     auth: "session",
     body: "UpdateGitHubWebhookSettingsRequest",
     requestExample: { webhook_public_url: "https://hooks.example.com" },
@@ -3880,7 +3872,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "retryGitHubWebhookUpdates",
     tag: "Installation settings",
     summary: "Set Apps whose webhook update failed to the saved address again",
-    description: `${SETTINGS_OWNER} \`app_ids\` (1 to 100) are App ids from a save's \`updates\`; each is set to the saved \`webhook_url\` on GitHub again, as the save does, and \`updates\` answers per App. An id that is no longer an App in \`apps\` answers \`failed\` with \`reason_code: not_found\` and \`name: null\`. Writes no receipt: the saved address does not change.`,
+    description: `${SETTINGS_MANAGERS} \`app_ids\` (1 to 100) are App ids from a save's \`updates\`; each is set to the saved \`webhook_url\` on GitHub again, as the save does, and \`updates\` answers per App. An id that is no longer an App in \`apps\` answers \`failed\` with \`reason_code: not_found\` and \`name: null\`. Writes no receipt: the saved address does not change.`,
     auth: "session",
     body: "RetryGitHubWebhookUpdatesRequest",
     requestExample: { app_ids: [123456] },
@@ -3908,7 +3900,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getInstallationConfig",
     tag: "Installation settings",
     summary: "Execution limits for the whole installation",
-    description: `${SETTINGS_OWNER} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an owner saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. \`queued_input_limit_per_session\` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and \`storage_limit_bytes\` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.`,
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. \`queued_input_limit_per_session\` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and \`storage_limit_bytes\` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.`,
     auth: "session",
     success: {
       status: 200,
@@ -3924,7 +3916,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateInstallationConfig",
     tag: "Installation settings",
     summary: "Save execution limits",
-    description: `${SETTINGS_OWNER} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
+    description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
     auth: "session",
     body: "UpdateInstallationConfigRequest",
     requestExample: {
@@ -4047,7 +4039,7 @@ export const API_ROUTE_DECLARATIONS = [
           kind: "user",
           id: EXAMPLE_USER_ID,
           workspace_id: EXAMPLE_WORKSPACE.id,
-          role: "owner",
+          role: "admin",
           scopes: ALL_SCOPES,
         },
         user: {
@@ -4204,7 +4196,7 @@ export const API_ROUTE_DECLARATIONS = [
         "The caller is not a cookie session, or the session is older than ten minutes (`details.reason_code: session_too_old`).",
       NOT_FOUND: "The user has no way to sign in with this id.",
       REVISION_CONFLICT:
-        "It is the only usable way to sign in the user has (`details.reason_code: last_login_method`): while password sign-in is closed a password counts as one only for the emergency admin. Or it is the emergency admin's password (`details.reason_code: emergency_admin`): name another owner first.",
+        "It is the only usable way to sign in the user has (`details.reason_code: last_login_method`): while password sign-in is closed a password counts as one only for the emergency admin. Or it is the emergency admin's password (`details.reason_code: emergency_admin`): name another admin first.",
     },
     idempotent: false,
   },
@@ -4215,7 +4207,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
-      "Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's owners and admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's owners and admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the release's spec: its connection, runtime and the card's model. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored), with `details.reason_code` `release_unreadable` and its `release_id`, and only the release named is read. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and a release no activation ever approved answers it with `release_unapproved`. An active agent no one administers (`ownerless`) is not refused for that. An older release that was approved still starts while the agent is active, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, `failed` when it fails or is interrupted or cancelled, `unknown` when its outcome is unknown.",
+      "Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the release's spec: its connection, runtime and the card's model. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored), with `details.reason_code` `release_unreadable` and its `release_id`, and only the release named is read. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and a release no activation ever approved answers it with `release_unapproved`. An active agent no one administers (`ownerless`) is not refused for that. An older release that was approved still starts while the agent is active, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, `failed` when it fails or is interrupted or cancelled, `unknown` when its outcome is unknown.",
     scope: "write",
     body: "CreateSessionRequest",
     requestExample: {
@@ -4336,7 +4328,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Rename the session",
     description:
-      "Sets `title`, in any admission state; the session's `revision` does not change and no receipt is written. Allowed to the session's creator (for a session an API key made, that key), the workspace's owners and admins, and the admins of its agent; since the answer is the session's detail, a key also needs `sessions:read`. Anyone else the session is visible to, through its share, gets 403; anyone it is not visible to, 404. A changed title is a `status` event on the stream carrying `title`; naming the title the session already has writes none. Answers with the session as `GET /v1/sessions/{id}` reads it.",
+      "Sets `title`, in any admission state; the session's `revision` does not change and no receipt is written. Allowed to the session's creator (for a session an API key made, that key), the workspace's admins, and the admins of its agent; since the answer is the session's detail, a key also needs `sessions:read`. Anyone else the session is visible to, through its share, gets 403; anyone it is not visible to, 404. A changed title is a `status` event on the stream carrying `title`; naming the title the session already has writes none. Answers with the session as `GET /v1/sessions/{id}` reads it.",
     scope: "write",
     body: "UpdateSessionRequest",
     requestExample: { title: "Fix the flaky checkout test" },
@@ -4368,7 +4360,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Change who sees the session",
     description:
-      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by owners, admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).",
+      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).",
     auth: "session",
     body: "SetSessionShareRequest",
     success: { status: 200, schema: "SetSessionShareResponse" },
@@ -4383,7 +4375,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Read a session outside its share, with a reason",
     description:
-      "Owners and admins. The session detail and a page of its turns, whatever the share; nothing on the session changes and no other action is opened by it. Every read is recorded with its `justification`.",
+      "Admins. The session detail and a page of its turns, whatever the share; nothing on the session changes and no other action is opened by it. Every read is recorded with its `justification`.",
     auth: "session",
     body: "AuditReadRequest",
     success: { status: 200, schema: "AuditReadResponse" },
@@ -4397,7 +4389,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Every session of the workspace, metadata only",
     description:
-      "Owners and admins. Who made each session, its agent release, state and share scope, newest first; no content, title or summary.",
+      "Admins. Who made each session, its agent release, state and share scope, newest first; no content, title or summary.",
     auth: "session",
     success: { status: 200, schema: "ListAdminSessionsResponse" },
     errors: [401, 403, 503],
@@ -4409,7 +4401,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Stop any session of the workspace, with a reason",
     description:
-      "Owners and admins, whatever the session's share. The `justification` is recorded with the decision and becomes the stop reason. Otherwise as `POST /v1/sessions/{id}/terminate`.",
+      "Admins, whatever the session's share. The `justification` is recorded with the decision and becomes the stop reason. Otherwise as `POST /v1/sessions/{id}/terminate`.",
     auth: "session",
     body: "AdminTerminateSessionRequest",
     success: { status: 202, schema: "TerminateSessionResponse" },
@@ -4433,7 +4425,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Decide recovery for any session of the workspace",
     description:
-      "Owners only, whatever the session's share. The decision's `reason` is the justification, recorded with the decision. Otherwise as `POST /v1/sessions/{id}/recovery-decisions`.",
+      "Admins only, whatever the session's share. The decision's `reason` is the justification, recorded with the decision. Otherwise as `POST /v1/sessions/{id}/recovery-decisions`.",
     auth: "session",
     body: "RecoveryDecisionRequest",
     success: { status: 202, schema: "ReceiptAcceptedResponse" },
@@ -4764,7 +4756,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
     scope: "read",
     success: {
       status: 200,
@@ -4838,7 +4830,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Answer a pending permission or question request",
     description:
-      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.",
+      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.",
     scope: "approve",
     body: "PostSessionAnswerRequest",
     requestExample: {
@@ -5359,7 +5351,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Confirm or reject one of a session's achievements",
     description:
-      "Owners, admins and the admins of the achievement's agent (`achievement.review`), signed in, who can also read its session; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED. `confirm` counts a `needs_review` achievement (`review_state: confirmed`); `reject` drops an `auto` or `needs_review` one from the count (`rejected`). A review is final: a later judgment never changes it, and a second review, or confirming an `auto` one, is 409 REVISION_CONFLICT with `details.reason_code: not_reviewable`. `note` is kept on the achievement as `review_note`, not in the receipt. Writes a `review_achievement` receipt naming the achievement and its new state. An achievement of another owner, or one a later judgment replaced, is 404.",
+      "Admins and the admins of the achievement's agent (`achievement.review`), signed in, who can also read its session; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED. `confirm` counts a `needs_review` achievement (`review_state: confirmed`); `reject` drops an `auto` or `needs_review` one from the count (`rejected`). A review is final: a later judgment never changes it, and a second review, or confirming an `auto` one, is 409 REVISION_CONFLICT with `details.reason_code: not_reviewable`. `note` is kept on the achievement as `review_note`, not in the receipt. Writes a `review_achievement` receipt naming the achievement and its new state. An achievement of another owner, or one a later judgment replaced, is 404.",
     auth: "session",
     body: "ReviewAchievementRequest",
     requestExample: { action: "confirm" },
@@ -5734,7 +5726,7 @@ export const API_ROUTE_DECLARATIONS = [
     success: { status: 201, schema: "CreateInviteResponse" },
     errors: [400, 401, 403, 409, 413, 503],
     errorCodes: {
-      403: ["FORBIDDEN", "OWNER_PROTECTED"],
+      403: ["FORBIDDEN"],
       409: ["ALREADY_EXISTS"],
     },
     errorNotes: {
@@ -5790,7 +5782,7 @@ export const API_ROUTE_DECLARATIONS = [
       FORBIDDEN:
         "Also while password sign-in is closed (`details.reason_code: password_login_closed`): the invite is not spent, and is accepted through a sign-in provider instead (POST /v1/auth/providers/{id}/invite/start). The answer is the same whoever the invite is for, the emergency admin included, and whatever password was sent.",
       REVISION_CONFLICT:
-        "The account is the emergency admin and the invite would turn back on a membership older than the one they sign in through as an owner, in a role other than owner (`details.reason_code: emergency_admin`). The invite is not spent.",
+        "The account is the emergency admin and the invite would turn back on a membership older than the one they sign in through as an admin, in a role other than admin (`details.reason_code: emergency_admin`). The invite is not spent.",
       RATE_LIMITED: `${TOKEN_REQUESTS_LIMITED} An existing account's password is also counted against its login failure window and the network's (see POST /v1/auth/login).`,
     },
     idempotent: false,
@@ -5815,17 +5807,17 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Change a member's role",
     description:
-      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), an owner targeted, or the owner role granted, by an admin (403 OWNER_PROTECTED), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live owner (409 LAST_OWNER), demoting the emergency admin (409 REVISION_CONFLICT). Writes a `change_member_role` receipt when the role changes.",
+      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live admin (409 LAST_ADMIN), demoting the emergency admin (409 REVISION_CONFLICT). Writes a `change_member_role` receipt when the role changes.",
     auth: "session",
     body: "UpdateMemberRequest",
     success: { status: 200, schema: "MemberView" },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
-      403: ["FORBIDDEN", "SELF_PROTECTED", "OWNER_PROTECTED"],
+      403: ["FORBIDDEN", "SELF_PROTECTED"],
       409: [
         "ACCOUNT_DISABLED",
         "MEMBER_DISABLED",
-        "LAST_OWNER",
+        "LAST_ADMIN",
         "REVISION_CONFLICT",
       ],
     },
@@ -5841,14 +5833,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an owner's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Only an owner disables an owner: an admin targeting one answers 403 OWNER_PROTECTED and nothing changes. Disabling yourself answers 403 SELF_PROTECTED, the last live owner 409 LAST_OWNER. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), an owner targeted by an admin (403 OWNER_PROTECTED), already disabled (200, nothing written), the last live owner (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null).",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an admin's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
-      403: ["FORBIDDEN", "SELF_PROTECTED", "OWNER_PROTECTED"],
-      409: ["LAST_OWNER", "REVISION_CONFLICT"],
+      403: ["FORBIDDEN", "SELF_PROTECTED"],
+      409: ["LAST_ADMIN", "REVISION_CONFLICT"],
     },
     errorNotes: {
       REVISION_CONFLICT: EMERGENCY_ADMIN_NOTE,
@@ -5862,13 +5854,13 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Enable a disabled member again",
     description:
-      "Revoked web sessions and personal keys stay revoked: the person signs in again. Sessions no owner took over go back to them. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), an owner targeted by an admin (403 OWNER_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
+      "Revoked web sessions and personal keys stay revoked: the person signs in again. Sessions no admin took over go back to them. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
-      403: ["FORBIDDEN", "SELF_PROTECTED", "OWNER_PROTECTED"],
+      403: ["FORBIDDEN", "SELF_PROTECTED"],
       409: ["ACCOUNT_DISABLED"],
     },
     idempotent: false,
@@ -5880,13 +5872,13 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Suspend an account",
     description:
-      "Allowed only when every live membership of the account is in a workspace the caller owns or administers; otherwise 403 FORBIDDEN. An account that is an owner, even with that membership disabled, in any workspace the caller is not a live owner of answers 403 OWNER_PROTECTED first. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null).",
+      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
-      403: ["FORBIDDEN", "SELF_PROTECTED", "OWNER_PROTECTED"],
+      403: ["FORBIDDEN", "SELF_PROTECTED"],
       409: ["REVISION_CONFLICT"],
     },
     errorNotes: {
@@ -5901,12 +5893,12 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Lift an account suspension",
     description:
-      "The same rules as suspending, OWNER_PROTECTED included. Revoked web sessions and personal keys stay revoked. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).",
+      "The same rules as suspending. Revoked web sessions and personal keys stay revoked. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
     errors: [400, 401, 403, 404, 413, 503],
-    errorCodes: { 403: ["FORBIDDEN", "OWNER_PROTECTED"] },
+    errorCodes: { 403: ["FORBIDDEN"] },
     idempotent: false,
   },
   {
@@ -5914,9 +5906,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/takeovers",
     operationId: "listTakeovers",
     tag: "Admin",
-    summary: "Sessions waiting for an owner to take them over",
+    summary: "Sessions waiting for an admin to take them over",
     description:
-      "Sessions whose requester was offboarded, oldest wait first, at most 200; `total` counts them all. Each takes no further input until an owner takes it over. `agent_id` keeps the sessions created for that agent, and `session_id` that one session if it is waiting. API keys are refused.",
+      "Sessions whose requester was offboarded, oldest wait first, at most 200; `total` counts them all. Each takes no further input until an admin takes it over. `agent_id` keeps the sessions created for that agent, and `session_id` that one session if it is waiting. API keys are refused.",
     auth: "session",
     query: "ListTakeoversQuery",
     success: { status: 200, schema: "ListTakeoversResponse" },
@@ -5929,7 +5921,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Become the requester of an offboarded member's session",
     description:
-      "The caller becomes the session's requester and its queued input runs again. A session shared with less than the whole workspace and not with the caller needs a `justification`, kept on the decision and the receipt; without one it answers 403 with `reason_code` `justification_required`. A `private_channel` session is taken over instead by a current member of its channel who may write to it, with no justification asked; anyone else, an owner included, gets 404. The body may be empty. API keys are refused.",
+      "The caller becomes the session's requester and its queued input runs again. A session shared with less than the whole workspace and not with the caller needs a `justification`, kept on the decision and the receipt; without one it answers 403 with `reason_code` `justification_required`. A `private_channel` session is taken over instead by a current member of its channel who may write to it, with no justification asked; anyone else, an admin included, gets 404. The body may be empty. API keys are refused.",
     auth: "session",
     body: "TakeOverSessionRequest",
     success: { status: 200, schema: "ReceiptAcceptedResponse" },
@@ -5987,7 +5979,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Linked accounts",
     summary: "Start linking the caller's GitHub account",
     description:
-      "Returns GitHub's consent URL for the workspace's author GitHub App (its user authorization, not a separate OAuth App) and sets a one-time state cookie for the callback, valid ten minutes. Refused with 409 `GITHUB_LINK_NOT_CONFIGURED` (`reason_code` `github_oauth_unset`) until an owner or admin has registered the author App, GitHub has given its client id, its client secret is set and the console has an origin to be called back on. API keys are refused.",
+      "Returns GitHub's consent URL for the workspace's author GitHub App (its user authorization, not a separate OAuth App) and sets a one-time state cookie for the callback, valid ten minutes. Refused with 409 `GITHUB_LINK_NOT_CONFIGURED` (`reason_code` `github_oauth_unset`) until an admin has registered the author App, GitHub has given its client id, its client secret is set and the console has an origin to be called back on. API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -6074,7 +6066,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The workspace's agents",
     description:
-      "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (owners and admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace owners and admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find the `active_release_id` to send as `agent_release_id` to `POST /v1/sessions`; it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.",
+      "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find the `active_release_id` to send as `agent_release_id` to `POST /v1/sessions`; it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.",
     // A key needs sessions:write here, the right to start a session on the
     // agent it finds; a person's role holds it.
     scope: "write",
@@ -6125,7 +6117,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create an agent and its first card version",
     description:
-      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an owner or admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. API keys are refused.",
+      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. API keys are refused.",
     auth: "session",
     body: "CreateAgentRequest",
     success: { status: 201, schema: "SaveAgentResponse" },
@@ -6140,7 +6132,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "An agent with its versions, releases and active release",
     description:
-      "The agent's settings: its card versions, releases and active release. Read by the workspace's owners and admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. A release row this build cannot read (one a newer build stored, which the insert-only table keeps) is left out of `releases` and named in `unreadable_releases` by its id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never its values; while it is the active release, `active_release` is null and `agent.active_release_id` still names it. It changes nothing.",
+      "The agent's settings: its card versions, releases and active release. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. A release row this build cannot read (one a newer build stored, which the insert-only table keeps) is left out of `releases` and named in `unreadable_releases` by its id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never its values; while it is the active release, `active_release` is null and `agent.active_release_id` still names it. It changes nothing.",
     auth: "session",
     success: { status: 200, schema: "AgentDetail" },
     errors: [401, 403, 404, 503],
@@ -6167,7 +6159,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Delete an agent",
     description:
-      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked. Its sessions stay readable, with the agent's name. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Owners, admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.",
+      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked. Its sessions stay readable, with the agent's name. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.",
     auth: "session",
     success: {
       status: 200,
@@ -6221,7 +6213,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The credential names bound to an agent",
     description:
-      "Owners, admins and those inside the agent: its admins and the live members of its managing team, who read it without binding. Each binding carries `running_sessions`, the sessions of this agent that name it and have not closed, with the `revoke_notice` the unbind screen shows: unbinding stops the next session and the next message of a running one, and cuts its remote MCP calls within 30 seconds. Names only; no value is ever stored.",
+      "Admins and those inside the agent: its admins and the live members of its managing team, who read it without binding. Each binding carries `running_sessions`, the sessions of this agent that name it and have not closed, with the `revoke_notice` the unbind screen shows: unbinding stops the next session and the next message of a running one, and cuts its remote MCP calls within 30 seconds. Names only; no value is ever stored.",
     auth: "session",
     success: { status: 200, schema: "ListCredentialBindingsResponse" },
     errors: [401, 403, 404, 503],
@@ -6233,7 +6225,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Bind a credential name to an agent",
     description:
-      "Owners, admins and the agent's admins; never an API key. `credential_ref` names a credential held outside Werft (a secret store entry, a remote MCP server connection). Binding a name already bound answers `created: false` and a null `receipt_id`; otherwise writes a `bind_credential` receipt. A name an agent identity holds answers 409 CREDENTIAL_REF_IN_USE.",
+      "Admins and the agent's admins; never an API key. `credential_ref` names a credential held outside Werft (a secret store entry, a remote MCP server connection). Binding a name already bound answers `created: false` and a null `receipt_id`; otherwise writes a `bind_credential` receipt. A name an agent identity holds answers 409 CREDENTIAL_REF_IN_USE.",
     auth: "session",
     body: "CreateCredentialBindingRequest",
     success: { status: 200, schema: "CreateCredentialBindingResponse" },
@@ -6261,7 +6253,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Variables",
     summary: "The workspace's own variables",
     description:
-      "Owners and admins; never an API key. A plain variable carries its `value`; a secret never does. `granted_agents` is who may receive it, `grant_all` that every agent may (plain only).",
+      "Admins; never an API key. A plain variable carries its `value`; a secret never does. `granted_agents` is who may receive it, `grant_all` that every agent may (plain only).",
     auth: "session",
     success: {
       status: 200,
@@ -6278,7 +6270,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Variables",
     summary: "Create or replace a workspace variable",
     description:
-      "Owners and admins, signed in as a person; never an API key. `If-None-Match: *` creates, `If-Match: <version>` replaces the value. A new variable reaches no agent until it is granted. Only `kind: plain` is accepted for now: a secret answers 400 SECRET_ENV_UNSUPPORTED. The value is text of at most 48 KB without NUL bytes. Writes a `set_env_variable` receipt that names the variable and its version, never the value.",
+      "Admins, signed in as a person; never an API key. `If-None-Match: *` creates, `If-Match: <version>` replaces the value. A new variable reaches no agent until it is granted. Only `kind: plain` is accepted for now: a secret answers 400 SECRET_ENV_UNSUPPORTED. The value is text of at most 48 KB without NUL bytes. Writes a `set_env_variable` receipt that names the variable and its version, never the value.",
     auth: "session",
     body: "PutEnvVariableRequest",
     requestExample: VARIABLE_PUT_REQUEST,
@@ -6320,7 +6312,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Variables",
     summary: "Replace the agents that may receive a workspace variable",
     description:
-      "Owners and admins; never an API key. The whole set is replaced. `grant_all: true` takes no `agents`. `If-Match: <grant_version>` is required, so two edits of the same grants cannot overwrite each other: the later one answers 412. Writes a `set_env_variable_grants` receipt with the set before and after.",
+      "Admins; never an API key. The whole set is replaced. `grant_all: true` takes no `agents`. `If-Match: <grant_version>` is required, so two edits of the same grants cannot overwrite each other: the later one answers 412. Writes a `set_env_variable_grants` receipt with the set before and after.",
     auth: "session",
     body: "PutEnvVariableGrantsRequest",
     requestExample: { grant_all: false, agents: [{ id: EXAMPLE_AGENT_ID }] },
@@ -6630,7 +6622,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "registerSkill",
     tag: "Workspace settings",
     summary: "Upload a skill as its next version",
-    description: `${SKILL_MANAGERS} \`files\` is one skill directory: \`SKILL.md\` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an owner or admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check, since its transport limit is one value for every route and is not raised for one. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 \`reason_code\` \`skill_invalid\` and \`details.issues\` (each with the uploaded \`path\` and a \`code\`): a second \`SKILL.md\` (\`multiple_skills\`), an engine manifest such as \`.claude-plugin/plugin.json\` (\`engine_manifest\`), a frontmatter \`name\` other than the request's \`name\` (\`bad_frontmatter\`), \`allowed-tools\` or any key outside \`name\`, \`description\`, \`license\`, \`compatibility\`, \`metadata\`, \`disable-model-invocation\` and \`user-invocable\`, or both \`disable-model-invocation: true\` and \`user-invocable: false\`, which leave a skill no one can call (\`bad_frontmatter\`). \`metadata\` is a one-level map of one-line strings, up to 32 keys. Content the workspace already has answers 200 with \`already_registered\` and that version, archived or not; a name an older multi-skill bundle holds is 409 \`ALREADY_EXISTS\`. A new version is \`pending\` until another manager reviews it, and writes a \`register_extension\` receipt.`,
+    description: `${SKILL_MANAGERS} \`files\` is one skill directory: \`SKILL.md\` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check, since its transport limit is one value for every route and is not raised for one. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 \`reason_code\` \`skill_invalid\` and \`details.issues\` (each with the uploaded \`path\` and a \`code\`): a second \`SKILL.md\` (\`multiple_skills\`), an engine manifest such as \`.claude-plugin/plugin.json\` (\`engine_manifest\`), a frontmatter \`name\` other than the request's \`name\` (\`bad_frontmatter\`), \`allowed-tools\` or any key outside \`name\`, \`description\`, \`license\`, \`compatibility\`, \`metadata\`, \`disable-model-invocation\` and \`user-invocable\`, or both \`disable-model-invocation: true\` and \`user-invocable: false\`, which leave a skill no one can call (\`bad_frontmatter\`). \`metadata\` is a one-level map of one-line strings, up to 32 keys. Content the workspace already has answers 200 with \`already_registered\` and that version, archived or not; a name an older multi-skill bundle holds is 409 \`ALREADY_EXISTS\`. A new version is \`pending\` until another manager reviews it, and writes a \`register_extension\` receipt.`,
     auth: "session",
     body: "RegisterSkillRequest",
     requestExample: {
@@ -6776,7 +6768,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List the workspace's skill repositories",
     description:
-      "Every GitHub repository the workspace registered for its skills, oldest first, removed ones too (`state` `removed`). Each carries the ref it follows, the commit and result of its last listing (`last_sync`) and how many skill directories that listing found. Owners and admins read it.",
+      "Every GitHub repository the workspace registered for its skills, oldest first, removed ones too (`state` `removed`). Each carries the ref it follows, the commit and result of its last listing (`last_sync`) and how many skill directories that listing found. Admins read it.",
     auth: "session",
     success: {
       status: 200,
@@ -6817,7 +6809,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "One skill repository and the skills it lists",
     description:
-      "The repository and every skill directory its listings found, by path. A directory gone from the repository stays with `present: false`. `status` is `off`, `unavailable` (with `issues`) or `conflict` (`name_owner` is the source of the workspace skill that holds the name); `name_shared` says another listed directory, here or in another registered repository, reads the same name. Owners and admins read it.",
+      "The repository and every skill directory its listings found, by path. A directory gone from the repository stays with `present: false`. `status` is `off`, `unavailable` (with `issues`) or `conflict` (`name_owner` is the source of the workspace skill that holds the name); `name_shared` says another listed directory, here or in another registered repository, reads the same name. Admins read it.",
     auth: "session",
     success: {
       status: 200,
@@ -6917,7 +6909,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putSkillRepositorySkillSwitch",
     tag: "Workspace settings",
     summary: "Switch a repository's skill on or off",
-    description: `${SKILL_MANAGERS} On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an owner or admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: \`check\` says whether that ended (\`checked\`), waits behind a running check (\`queued\`) or was taken over (\`lease_lost\`), and the skill's \`status\` and \`last_check\` hold the result: \`on\` with a current version, \`awaiting_approval\` with none current and a version waiting for approval, \`failed\` with neither, \`checking\` before the first check has written. ${SKILL_REPOSITORY_CHECK} A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 \`skill_listing_refused\` (the listing's \`issues\`), \`skill_missing\` (the directory is gone from the repository) or \`repository_removed\`, and with 409 \`ALREADY_EXISTS\` \`skill_name_conflict\` when another skill of the workspace holds the name (\`details.name_owner\`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (\`name_conflict\`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (\`detached_agents\`, present only when there were any, and the receipt's \`detached\` beside \`moved_from\`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose \`SKILL.md\` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 \`repository_skill\`, and a workspace-wide attachment \`repository_skill_workspace\`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a \`set_skill_repository_switch\` receipt (\`action\` \`on\` or \`off\`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers \`receipt_id: null\` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An \`Idempotency-Key\` is not read.`,
+    description: `${SKILL_MANAGERS} On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: \`check\` says whether that ended (\`checked\`), waits behind a running check (\`queued\`) or was taken over (\`lease_lost\`), and the skill's \`status\` and \`last_check\` hold the result: \`on\` with a current version, \`awaiting_approval\` with none current and a version waiting for approval, \`failed\` with neither, \`checking\` before the first check has written. ${SKILL_REPOSITORY_CHECK} A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 \`skill_listing_refused\` (the listing's \`issues\`), \`skill_missing\` (the directory is gone from the repository) or \`repository_removed\`, and with 409 \`ALREADY_EXISTS\` \`skill_name_conflict\` when another skill of the workspace holds the name (\`details.name_owner\`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (\`name_conflict\`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (\`detached_agents\`, present only when there were any, and the receipt's \`detached\` beside \`moved_from\`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose \`SKILL.md\` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 \`repository_skill\`, and a workspace-wide attachment \`repository_skill_workspace\`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a \`set_skill_repository_switch\` receipt (\`action\` \`on\` or \`off\`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers \`receipt_id: null\` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An \`Idempotency-Key\` is not read.`,
     auth: "session",
     body: "PutSkillRepositorySkillSwitchRequest",
     requestExample: { enabled: true },
@@ -6976,7 +6968,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Who uses a skill repository's skills",
     description:
-      "The agents and the sessions not ended that use the repository's skills now, in total and for each listed directory: what removing the repository, or switching a skill off, takes from them. An agent counts where a skill is attached to it as `required` or `optional` and it is not archived. A session counts where it started with a version of the skill and has not ended; it keeps that version to its end. The totals count an agent or a session once, however many of the repository's skills it has. A removed repository answers too. Owners and admins read it.",
+      "The agents and the sessions not ended that use the repository's skills now, in total and for each listed directory: what removing the repository, or switching a skill off, takes from them. An agent counts where a skill is attached to it as `required` or `optional` and it is not archived. A session counts where it started with a version of the skill and has not ended; it keeps that version to its end. The totals count an agent or a session once, however many of the repository's skills it has. A removed repository answers too. Admins read it.",
     auth: "session",
     success: {
       status: 200,
@@ -7026,7 +7018,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Read a skill version's files and its diff from the last approved one",
     description:
-      "Every file of the stored tree with its text (null for a binary file), its hash, and how it differs from the previous approved version of the name: `added`, `changed` with a unified line diff, or `unchanged`; `removed` lists what that version had and this one drops. `checks` holds the fixed-rule checks the version fails against that same version, one per rule (the ones that hold back protected-branch auto-approve); they never approve or reject. Owners and admins read it from a signed-in console session, where they review it; an API key is refused with 403 `web_session_required`.",
+      "Every file of the stored tree with its text (null for a binary file), its hash, and how it differs from the previous approved version of the name: `added`, `changed` with a unified line diff, or `unchanged`; `removed` lists what that version had and this one drops. `checks` holds the fixed-rule checks the version fails against that same version, one per rule (the ones that hold back protected-branch auto-approve); they never approve or reject. Admins read it from a signed-in console session, where they review it; an API key is refused with 403 `web_session_required`.",
     auth: "session",
     success: {
       status: 200,
@@ -7064,7 +7056,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "reviewSkillVersion",
     tag: "Workspace settings",
     summary: "Approve or reject a skill version",
-    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live owner or admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records \`current\` with both version numbers. A registered repository's version is approved by any owner or admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out.`,
+    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records \`current\` with both version numbers. A registered repository's version is approved by any admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out.`,
     auth: "session",
     body: "ReviewSkillVersionRequest",
     requestExample: { decision: "approved" },
@@ -7178,7 +7170,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putAgentSkillAttachment",
     tag: "Agents",
     summary: "Name the skill version the agent gets",
-    description: `The agent's managers (owners, admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 \`reason_code\` \`web_session_required\`. The version rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 \`skill_unavailable\`, with its \`availability\`) unless the mode is \`forbidden\`. Writes an \`attach_extension\` receipt on the agent.`,
+    description: `The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 \`reason_code\` \`web_session_required\`. The version rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 \`skill_unavailable\`, with its \`availability\`) unless the mode is \`forbidden\`. Writes an \`attach_extension\` receipt on the agent.`,
     auth: "session",
     body: "PutSkillAttachmentRequest",
     requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID, mode: "optional" },
@@ -7206,7 +7198,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "deleteAgentSkillAttachment",
     tag: "Agents",
     summary: "Take a skill back from the agent",
-    description: `The agent's managers signed in to the console. Writes a \`detach_extension\` receipt on the agent; when it names nothing for \`name\`, nothing is written and \`receipt_id\` is null. An agent that never existed holds nothing, so an owner or admin gets the same answer; a deleted agent is 404, as on every agent route, and one deleted while the request runs gets the answer for nothing named.`,
+    description: `The agent's managers signed in to the console. Writes a \`detach_extension\` receipt on the agent; when it names nothing for \`name\`, nothing is written and \`receipt_id\` is null. An agent that never existed holds nothing, so an admin gets the same answer; a deleted agent is 404, as on every agent route, and one deleted while the request runs gets the answer for nothing named.`,
     auth: "session",
     success: {
       status: 200,
@@ -7229,7 +7221,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Variables",
     summary: "The variables an agent has",
     description:
-      "Owners, admins and that agent's admins; never an API key. `items` are the agent's own; `granted_workspace_values` are the workspace values granted to it, the only workspace values this answer shows. `effective` lists each name once with its `source`; `workspace_value_ungranted` says a workspace variable of the same name exists but is not granted to this agent, with no value. A secret never carries a value.",
+      "Admins and that agent's admins; never an API key. `items` are the agent's own; `granted_workspace_values` are the workspace values granted to it, the only workspace values this answer shows. `effective` lists each name once with its `source`; `workspace_value_ungranted` says a workspace variable of the same name exists but is not granted to this agent, with no value. A secret never carries a value.",
     auth: "session",
     success: {
       status: 200,
@@ -7261,7 +7253,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Variables",
     summary: "Create or replace an agent's own variable",
     description:
-      "Owners, admins and that agent's admins, signed in as a person; never an API key. Preconditions, limits and receipt as for the workspace's variables; an agent holds 50. The agent's value wins over a workspace value of the same name.",
+      "Admins and that agent's admins, signed in as a person; never an API key. Preconditions, limits and receipt as for the workspace's variables; an agent holds 50. The agent's value wins over a workspace value of the same name.",
     auth: "session",
     body: "PutEnvVariableRequest",
     requestExample: VARIABLE_PUT_REQUEST,
@@ -7303,7 +7295,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Pin the agent to its Slack app's install in one team",
     description:
-      "Slack events from that app and team then resolve to this agent and no other; events from another app, or after the identity or the install is revoked, are dropped. The install must be verified for the workspace (409 SLACK_NOT_INSTALLED); one already pinned to another agent answers 409 AGENT_IDENTITY_TAKEN, and to this agent 409 ALREADY_EXISTS. `credential_ref` names the bot token in the secret store, never its value, and is this identity's alone: a name bound to an agent or another identity answers 409 CREDENTIAL_REF_IN_USE, and the name is freed when the identity is revoked. Owners, admins and the agent's admins; API keys are refused. Writes a `link_agent_identity` receipt.",
+      "Slack events from that app and team then resolve to this agent and no other; events from another app, or after the identity or the install is revoked, are dropped. The install must be verified for the workspace (409 SLACK_NOT_INSTALLED); one already pinned to another agent answers 409 AGENT_IDENTITY_TAKEN, and to this agent 409 ALREADY_EXISTS. `credential_ref` names the bot token in the secret store, never its value, and is this identity's alone: a name bound to an agent or another identity answers 409 CREDENTIAL_REF_IN_USE, and the name is freed when the identity is revoked. Admins and the agent's admins; API keys are refused. Writes a `link_agent_identity` receipt.",
     auth: "session",
     body: "LinkAgentIdentityRequest",
     success: { status: 201, schema: "LinkAgentIdentityResponse" },
@@ -7325,7 +7317,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's Slack app identities",
     description:
-      "Active first, then revoked, newest first within each; up to 50. Owners, admins, the agent's admins and the live members of its managing team.",
+      "Active first, then revoked, newest first within each; up to 50. Admins, the agent's admins and the live members of its managing team.",
     auth: "session",
     success: { status: 200, schema: "ListAgentIdentitiesResponse" },
     errors: [401, 403, 404, 503],
@@ -7350,7 +7342,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's Slack channel bindings",
     description:
-      "Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's admins) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Owners, admins, the agent's admins and the live members of its managing team.",
+      "Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's admins) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Admins, the agent's admins and the live members of its managing team.",
     auth: "session",
     success: { status: 200, schema: "ListSlackBindingsResponse" },
     errors: [401, 403, 404, 503],
@@ -7363,7 +7355,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "M1's judgments in the agent's Slack channels",
     description:
-      "What the conversation layer's first judge (M1) decided in the agent's Slack channels in the last 7 days (`since`), judged records only. Per channel (`channels`, most judgments first): how many judgments had a result (`judgments`), how many of them were `speak`, how many had each reason code (`reasons`, most first; `rate_limited` and `budget_refused` among them), the kind the channel's live binding records and that binding's `m1_judgments_per_hour` (null without one). Then the newest 50 judgments (`recent`); when `reason` names a reason code, `answer` names an answer, or both, the newest 50 of the judgments that have them (an unknown, empty or repeated `reason` or `answer` is 400; the counts above stay whole). Each carries its reason code, its `answer` (what became of a judgment that spoke once the agent's rollout is on, as recorded when its unasked turn ended or when none was made: `replied` and `no_reply` are the turn's decision, not proof that a Slack message was delivered; `no_decision`, `budget_refused`, `source_deleted`, `channel_stopped` or `not_started` say why there was none; null while no result is recorded, including a turn still running) and `url`, the link to the newest message the judgment read, made from its channel and `ts`: the message's text is read in Slack, never here. Private channels are in both like the rest, whether or not the caller is a member of them. Owners, admins and the agent's admins; API keys are refused. It changes nothing.",
+      "What the conversation layer's first judge (M1) decided in the agent's Slack channels in the last 7 days (`since`), judged records only. Per channel (`channels`, most judgments first): how many judgments had a result (`judgments`), how many of them were `speak`, how many had each reason code (`reasons`, most first; `rate_limited` and `budget_refused` among them), the kind the channel's live binding records and that binding's `m1_judgments_per_hour` (null without one). Then the newest 50 judgments (`recent`); when `reason` names a reason code, `answer` names an answer, or both, the newest 50 of the judgments that have them (an unknown, empty or repeated `reason` or `answer` is 400; the counts above stay whole). Each carries its reason code, its `answer` (what became of a judgment that spoke once the agent's rollout is on, as recorded when its unasked turn ended or when none was made: `replied` and `no_reply` are the turn's decision, not proof that a Slack message was delivered; `no_decision`, `budget_refused`, `source_deleted`, `channel_stopped` or `not_started` say why there was none; null while no result is recorded, including a turn still running) and `url`, the link to the newest message the judgment read, made from its channel and `ts`: the message's text is read in Slack, never here. Private channels are in both like the rest, whether or not the caller is a member of them. Admins and the agent's admins; API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -7413,7 +7405,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's conversation turns, newest first",
     description:
-      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Owners, admins and the agent's admins; API keys are refused. It changes nothing.",
+      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Admins and the agent's admins; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListConversationTurnsQuery",
     success: {
@@ -7461,7 +7453,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Whether the repository has newer instructions than the release",
     description:
-      "The commit the active release's repository branch is at now (`commit`), read from GitHub through the release-read gate with a contents:read token, and whether it differs from the commit the release's instruction snapshot was taken at (`newer`). A new release takes the newer file; this makes none. `unread` names why nothing was compared: no active release (`no_release`), a snapshot without a commit (`no_commit`: none taken, no repository, or the read failed when the release was made), a repository not on GitHub or with no App to read it (`not_on_github`), or the branch gone (`branch_missing`). GitHub failing or not answering within 10 seconds is 503. Read only when asked. Owners, admins and the agent's admins; API keys are refused.",
+      "The commit the active release's repository branch is at now (`commit`), read from GitHub through the release-read gate with a contents:read token, and whether it differs from the commit the release's instruction snapshot was taken at (`newer`). A new release takes the newer file; this makes none. `unread` names why nothing was compared: no active release (`no_release`), a snapshot without a commit (`no_commit`: none taken, no repository, or the read failed when the release was made), a repository not on GitHub or with no App to read it (`not_on_github`), or the branch gone (`branch_missing`). GitHub failing or not answering within 10 seconds is 503. Read only when asked. Admins and the agent's admins; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -7483,7 +7475,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set how the agent answers in one Slack channel or its DMs",
     description:
-      "Replaces the binding of `channel_id` in the agent's Slack app install, or the install's one DM binding when `channel_id` is null, creating it the first time. The channel's kind is what Slack's `conversations.info` answers with the bot token; `channel_kind`, when sent, only has to agree on whether this is the DM row (400 when Slack names a DM or does not know the channel, 503 when Slack cannot be read). `mode` is `off` (the channel takes nothing; a mention there is refused) or `on` (in use; the agent's `mention_only` setting says whether it also answers a top-level message without a mention). `m1_judgments_per_hour` (1 to 60) is how many M1 judgments the channel may have in an hour; a missing one keeps the channel's, and a new channel starts at 12. `report_mode` is how the channel's threads hear of their work: `notify_only` (one line when it starts, then only its end), `progress` (one progress message kept up to date, then its end) or `per_step` (a reply for every turn); a thread's own mode wins. `null` picks none, and the threads then hear by the agent's default: `progress` while the agent answers in conversations (`conversation_rollout` `on`), `per_step` otherwise. A missing one keeps the channel's; a new channel picks none. A DM's is kept but never read: a DM hears by the agent's default. A change applies at once to the open threads that pick none; a closed thread keeps the mode it closed under. `home: true` makes this channel the agent's home and clears the previous one; a DM is never home. A missing `ceiling` is the default: every Slack action, shown in full. The agent needs a live Slack app identity (409 SLACK_NOT_INSTALLED); a concurrent change to the same channel or home answers 409 REVISION_CONFLICT. The bot does not join the channel here. A binding that is `left` stays `left` when saved for its private channel (its `mode` and `ceiling` are edited, `home: true` answers 400); saved for a channel Slack now calls public, it is `ready` again. A channel under an emergency stop (`emergency_stop` set) stays `off` until a save sets `mode` `on` with a `reason` (400 without one); that save ends the stop on every binding of the channel it covered (each of the agent's installs in the Slack team), and its receipt keeps the reason and the stop it ended with those bindings. A binding saved while the stop holds starts stopped. Owners, admins and the agent's admins; API keys are refused. Writes a `set_surface_binding` receipt.",
+      "Replaces the binding of `channel_id` in the agent's Slack app install, or the install's one DM binding when `channel_id` is null, creating it the first time. The channel's kind is what Slack's `conversations.info` answers with the bot token; `channel_kind`, when sent, only has to agree on whether this is the DM row (400 when Slack names a DM or does not know the channel, 503 when Slack cannot be read). `mode` is `off` (the channel takes nothing; a mention there is refused) or `on` (in use; the agent's `mention_only` setting says whether it also answers a top-level message without a mention). `m1_judgments_per_hour` (1 to 60) is how many M1 judgments the channel may have in an hour; a missing one keeps the channel's, and a new channel starts at 12. `report_mode` is how the channel's threads hear of their work: `notify_only` (one line when it starts, then only its end), `progress` (one progress message kept up to date, then its end) or `per_step` (a reply for every turn); a thread's own mode wins. `null` picks none, and the threads then hear by the agent's default: `progress` while the agent answers in conversations (`conversation_rollout` `on`), `per_step` otherwise. A missing one keeps the channel's; a new channel picks none. A DM's is kept but never read: a DM hears by the agent's default. A change applies at once to the open threads that pick none; a closed thread keeps the mode it closed under. `home: true` makes this channel the agent's home and clears the previous one; a DM is never home. A missing `ceiling` is the default: every Slack action, shown in full. The agent needs a live Slack app identity (409 SLACK_NOT_INSTALLED); a concurrent change to the same channel or home answers 409 REVISION_CONFLICT. The bot does not join the channel here. A binding that is `left` stays `left` when saved for its private channel (its `mode` and `ceiling` are edited, `home: true` answers 400); saved for a channel Slack now calls public, it is `ready` again. A channel under an emergency stop (`emergency_stop` set) stays `off` until a save sets `mode` `on` with a `reason` (400 without one); that save ends the stop on every binding of the channel it covered (each of the agent's installs in the Slack team), and its receipt keeps the reason and the stop it ended with those bindings. A binding saved while the stop holds starts stopped. Admins and the agent's admins; API keys are refused. Writes a `set_surface_binding` receipt.",
     auth: "session",
     body: "PutSlackBindingRequest",
     success: { status: 200, schema: "PutSlackBindingResponse" },
@@ -7498,7 +7490,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Approve a private Slack channel",
     description:
-      "A binding of a private channel starts as `pending_approval` and takes no input until one of the agent's admins approves it here: it becomes `ready` and `approved_at` is set, and a message sent before `approved_at` is not answered. `revision` is the revision the caller read; a binding that is not waiting (a `left` one included: the bot is not in the channel, and is invited again first, which makes it wait), or changed since, answers 409 REVISION_CONFLICT. The same approval again, after it landed, answers the binding as it is with a null `receipt_id`. Only the agent's admins (an admin of their own, a live member of a team that administers it, or the lead of its managing team): a workspace owner or admin who does not administer the agent answers 403, and so does an API key. Writes a `resolve_surface_binding` receipt.",
+      "A binding of a private channel starts as `pending_approval` and takes no input until one of the agent's admins approves it here: it becomes `ready` and `approved_at` is set, and a message sent before `approved_at` is not answered. `revision` is the revision the caller read; a binding that is not waiting (a `left` one included: the bot is not in the channel, and is invited again first, which makes it wait), or changed since, answers 409 REVISION_CONFLICT. The same approval again, after it landed, answers the binding as it is with a null `receipt_id`. Only the agent's admins (an admin of their own, a live member of a team that administers it, or the lead of its managing team): a workspace admin who does not administer the agent answers 403, and so does an API key. Writes a `resolve_surface_binding` receipt.",
     auth: "session",
     body: "ResolveSlackBindingRequest",
     success: { status: 200, schema: "ResolveSlackBindingResponse" },
@@ -7513,7 +7505,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Reject a private Slack channel",
     description:
-      "Revokes a binding that waits for approval, so its channel slot is free again. The bot stays in the channel and takes no input; remove it in Slack to make it leave. `revision` is the revision the caller read; a binding that is not waiting (a `left` one included), or changed since, answers 409 REVISION_CONFLICT. The same rejection again answers the binding as it is with a null `receipt_id`. Only the agent's admins, as for approval: a workspace owner or admin who does not administer the agent answers 403, and so does an API key. Writes a `resolve_surface_binding` receipt.",
+      "Revokes a binding that waits for approval, so its channel slot is free again. The bot stays in the channel and takes no input; remove it in Slack to make it leave. `revision` is the revision the caller read; a binding that is not waiting (a `left` one included), or changed since, answers 409 REVISION_CONFLICT. The same rejection again answers the binding as it is with a null `receipt_id`. Only the agent's admins, as for approval: a workspace admin who does not administer the agent answers 403, and so does an API key. Writes a `resolve_surface_binding` receipt.",
     auth: "session",
     body: "ResolveSlackBindingRequest",
     success: { status: 200, schema: "ResolveSlackBindingResponse" },
@@ -7528,7 +7520,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop the agent in one Slack channel at once",
     description:
-      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), which ends the stop on every binding it covers. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Owners, admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
+      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), which ends the stop on every binding it covers. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
     auth: "session",
     body: "EmergencyStopSlackBindingRequest",
     requestExample: { reason: "A customer's data may be leaking here" },
@@ -7605,7 +7597,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Search the channels the agent's Slack bot can see",
     description:
-      "Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Owners, admins and the agent's admins.",
+      "Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Admins and the agent's admins.",
     auth: "session",
     query: "SearchSlackChannelsQuery",
     success: {
@@ -7649,7 +7641,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Read the agent app manifest as YAML",
     description:
-      "Builds the manifest from the agent and server configuration without reading secret values. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
+      "Builds the manifest from the agent and server configuration without reading secret values. Admins, the agent's admins and the live members of its managing team, with a web session only.",
     auth: "session",
     success: {
       status: 200,
@@ -7666,7 +7658,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Read whether the agent answers only when mentioned in Slack",
     description:
-      "Returns `mention_only`: `true` (the initial value) answers only a mention, `false` also any person's top-level message without one. Either way, a reply in a thread already linked to the agent's session continues it without a mention. It covers every channel in use, connected before or after; DMs do not follow it. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
+      "Returns `mention_only`: `true` (the initial value) answers only a mention, `false` also any person's top-level message without one. Either way, a reply in a thread already linked to the agent's session continues it without a mention. It covers every channel in use, connected before or after; DMs do not follow it. Admins, the agent's admins and the live members of its managing team, with a web session only.",
     auth: "session",
     success: {
       status: 200,
@@ -7702,7 +7694,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Read the agent's conversation switch",
     description:
-      "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace owner or admin). The Slack notice approval this route once answered is retired, and its `notice`, `state` and `approvals` fields are gone. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
+      "The agent's conversation switch (`rollout`: `off`, `shadow`, `on`) and whether the reader may change it (`can_approve`: a workspace admin). The Slack notice approval this route once answered is retired, and its `notice`, `state` and `approvals` fields are gone. Admins, the agent's admins and the live members of its managing team, with a web session only.",
     auth: "session",
     success: {
       status: 200,
@@ -7719,7 +7711,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Change the agent's conversation switch",
     description:
-      "Sets the agent's conversation switch to `off`, `shadow` or `on`. In `shadow` the agent holds for judgment the messages its work path does not take: in a channel it listens to every message of (`free`), unmentioned messages and replies in threads not tied to its work; in any channel it listens to, replies in a thread it took part in lately that no work holds. Each one judged before it expires gets a judgment record; nothing is posted to Slack for them. Once raised, it posts one line in each such `free` channel it may post in, once per notice version that asks channels to be told again; the post can fail. In `on` the agent answers: a mention, a DM or a message M1 chose to step into gets a conversation turn, and a thread that picks no report mode hears its work as one progress message. `on` is taken from `shadow` only: from `off` it is refused 400 BAD_REQUEST with `details.reason_code` `rollout_on_requires_shadow`, and nothing changes. `rollout_on_unavailable`, which refused `on` before it opened, is no longer sent. Leaving `on` (to `shadow` or `off`) cancels the agent's Slack conversation turns no runtime has taken yet (they end as `rollout_lowered`, with no reply and no try again, and each Slack thread they were in (one with a thread ts) gets one line queued, in the agent's card language or else the product's, saying the agent is off; the line is sent after the change commits and its send can fail, and a thread with no Slack app to say it, or whose line cannot be queued, is counted in the receipt's `untold_threads` and leaves the change as it is); a turn already running and a task session go on to their end. A change into or out of `on` gives each open thread that took its report mode from the rollout (no mode of its own, and a DM or a channel that picks none) the mode it had: `per_step` going to `on`, `progress` leaving it. No approval is asked: the 409 answers this route gave while the Slack notice approval stood (`notice_not_approved`, `no_notice`, SLACK_NOT_INSTALLED) are no longer sent, and the switch no longer goes to `off` by itself. A change writes one `set_conversation_rollout` receipt in its transaction; setting the value it holds writes nothing. `off` removes every message the agent holds for judgment and stops new judgments; its judgment records and channel summaries stay. Answers the switch as GET does. Workspace owners and admins only, not the agent's admins (403 with `details.reason_code` `workspace_admin_required`), with a web session only.",
+      "Sets the agent's conversation switch to `off`, `shadow` or `on`. In `shadow` the agent holds for judgment the messages its work path does not take: in a channel it listens to every message of (`free`), unmentioned messages and replies in threads not tied to its work; in any channel it listens to, replies in a thread it took part in lately that no work holds. Each one judged before it expires gets a judgment record; nothing is posted to Slack for them. Once raised, it posts one line in each such `free` channel it may post in, once per notice version that asks channels to be told again; the post can fail. In `on` the agent answers: a mention, a DM or a message M1 chose to step into gets a conversation turn, and a thread that picks no report mode hears its work as one progress message. `on` is taken from `shadow` only: from `off` it is refused 400 BAD_REQUEST with `details.reason_code` `rollout_on_requires_shadow`, and nothing changes. `rollout_on_unavailable`, which refused `on` before it opened, is no longer sent. Leaving `on` (to `shadow` or `off`) cancels the agent's Slack conversation turns no runtime has taken yet (they end as `rollout_lowered`, with no reply and no try again, and each Slack thread they were in (one with a thread ts) gets one line queued, in the agent's card language or else the product's, saying the agent is off; the line is sent after the change commits and its send can fail, and a thread with no Slack app to say it, or whose line cannot be queued, is counted in the receipt's `untold_threads` and leaves the change as it is); a turn already running and a task session go on to their end. A change into or out of `on` gives each open thread that took its report mode from the rollout (no mode of its own, and a DM or a channel that picks none) the mode it had: `per_step` going to `on`, `progress` leaving it. No approval is asked: the 409 answers this route gave while the Slack notice approval stood (`notice_not_approved`, `no_notice`, SLACK_NOT_INSTALLED) are no longer sent, and the switch no longer goes to `off` by itself. A change writes one `set_conversation_rollout` receipt in its transaction; setting the value it holds writes nothing. `off` removes every message the agent holds for judgment and stops new judgments; its judgment records and channel summaries stay. Answers the switch as GET does. Workspace admins only, not the agent's admins (403 with `details.reason_code` `workspace_admin_required`), with a web session only.",
     auth: "session",
     body: "SetConversationRolloutRequest",
     requestExample: { rollout: "on" },
@@ -7739,7 +7731,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "List the Slack bots the agent may answer",
     description:
-      "Reads the bot accounts of the agent's installed Slack workspace from Slack (`users.list`) now, without the bots of this Werft install's agents (the agent's own among them) or bots of other teams. Agents of one install do not call each other over Slack. Each says whether the agent answers it (`allowed`). The live bots come first, by name; then the allowed bots Slack deleted, deactivated or no longer lists (`state: gone`, `name` null when Slack lists it no longer). The agent answers an allowed bot only when that bot mentions it directly outside a DM; an empty list answers no bot. `truncated` is true when the workspace has more members than one read covers (20 pages of `users.list`): an allowed bot is then still read by its id, and a bot missing from `items` can be added by its Slack user id. 409 SLACK_NOT_INSTALLED while the agent's app is not installed; 503 while Slack limits or does not answer. Owners, admins, the agent's admins and the live members of its managing team, with a web session only.",
+      "Reads the bot accounts of the agent's installed Slack workspace from Slack (`users.list`) now, without the bots of this Werft install's agents (the agent's own among them) or bots of other teams. Agents of one install do not call each other over Slack. Each says whether the agent answers it (`allowed`). The live bots come first, by name; then the allowed bots Slack deleted, deactivated or no longer lists (`state: gone`, `name` null when Slack lists it no longer). The agent answers an allowed bot only when that bot mentions it directly outside a DM; an empty list answers no bot. `truncated` is true when the workspace has more members than one read covers (20 pages of `users.list`): an allowed bot is then still read by its id, and a bot missing from `items` can be added by its Slack user id. 409 SLACK_NOT_INSTALLED while the agent's app is not installed; 503 while Slack limits or does not answer. Admins, the agent's admins and the live members of its managing team, with a web session only.",
     auth: "session",
     success: {
       status: 200,
@@ -8121,7 +8113,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's Slack app, if the platform made one",
     description:
-      "The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active release's connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the release names a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an owner or admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, so an admin sends the manifest (`POST /v1/agents/{id}/slack/app/events/recheck`) and then installs again (`POST /v1/agents/{id}/slack/install/start`); until then only what needs a missing scope is off. Owners, admins, the agent's admins and the live members of its managing team; API keys are refused.",
+      "The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active release's connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the release names a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, so an admin sends the manifest (`POST /v1/agents/{id}/slack/app/events/recheck`) and then installs again (`POST /v1/agents/{id}/slack/install/start`); until then only what needs a missing scope is off. Admins, the agent's admins and the live members of its managing team; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -8154,7 +8146,7 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
     summary: "Send the agent app's Request URL to Slack again",
     description:
-      "Sends the app's whole manifest again with its Request URL (`apps.manifest.update`), as the install does. Slack may not check an unchanged URL again; Retry (or Verify) on the app's Event Subscriptions page makes it check. Slack's check arrives as a signed `url_verification`, which the events route answers with its challenge and nothing else; the app then reads `events.state: verified`. An app already verified stays verified, also when the URL changes, since Slack carries a verified Request URL over a manifest update without checking it again; a refused update of a changed URL reads `failed`. `events.url` is the Request URL last sent to Slack, null before any. `reinstall_required: true` means Slack answered that the manifest asks for a scope the install lacks: the app must be installed again before the new scopes apply. The send is recorded in `manifest_sync`, so an app that needed an update reads `error: null` after it. Owners, admins and the agent's admins from a signed-in console; API keys are refused.",
+      "Sends the app's whole manifest again with its Request URL (`apps.manifest.update`), as the install does. Slack may not check an unchanged URL again; Retry (or Verify) on the app's Event Subscriptions page makes it check. Slack's check arrives as a signed `url_verification`, which the events route answers with its challenge and nothing else; the app then reads `events.state: verified`. An app already verified stays verified, also when the URL changes, since Slack carries a verified Request URL over a manifest update without checking it again; a refused update of a changed URL reads `failed`. `events.url` is the Request URL last sent to Slack, null before any. `reinstall_required: true` means Slack answered that the manifest asks for a scope the install lacks: the app must be installed again before the new scopes apply. The send is recorded in `manifest_sync`, so an app that needed an update reads `error: null` after it. Admins and the agent's admins from a signed-in console; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -8190,7 +8182,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create the agent's Slack app",
     description:
-      "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain`, check api.slack.com/apps, delete any app made then, and retry with `replace_uncertain: true`. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active release cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs an active release. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Owners, admins and the agent's admins from a signed-in console; API keys are refused.",
+      "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain`, check api.slack.com/apps, delete any app made then, and retry with `replace_uncertain: true`. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active release cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs an active release. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.",
     auth: "session",
     body: "CreateSlackAppRequest",
     requestExample: { replace_uncertain: false },
@@ -8227,7 +8219,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "startSlackInstall",
     tag: "Agents",
     summary: "Get a single-use link that installs the agent's Slack app",
-    description: `Returns Slack's consent URL for the agent's app with a new OAuth \`state\`, valid ${SLACK_INSTALL_STATE_TTL_SECONDS / 60} minutes; every call makes another. The state is bound to the caller, the workspace, the agent and the app, and only that caller can complete it (\`POST /v1/slack/install/complete\`). The app must be \`created\`: none answers 404, one still being created 409 SLACK_APP_CREATING, one being deleted 409 REVISION_CONFLICT. When the config token belongs to the Slack user who made the app, Slack is first asked whether the app still exists (\`apps.manifest.export\`): when Slack says it does not, the answer is 409 SLACK_APP_GONE; when the check fails any other way, or the token is another Slack user's (GET warns with \`config_token_issuer_changed\`), the link is made anyway. The Slack team it must be installed in is the one the workspace's App Configuration Token belongs to (409 CONFIG_TOKEN_INVALID when none is set). Owners, admins and the agent's admins from a signed-in console; API keys are refused.`,
+    description: `Returns Slack's consent URL for the agent's app with a new OAuth \`state\`, valid ${SLACK_INSTALL_STATE_TTL_SECONDS / 60} minutes; every call makes another. The state is bound to the caller, the workspace, the agent and the app, and only that caller can complete it (\`POST /v1/slack/install/complete\`). The app must be \`created\`: none answers 404, one still being created 409 SLACK_APP_CREATING, one being deleted 409 REVISION_CONFLICT. When the config token belongs to the Slack user who made the app, Slack is first asked whether the app still exists (\`apps.manifest.export\`): when Slack says it does not, the answer is 409 SLACK_APP_GONE; when the check fails any other way, or the token is another Slack user's (GET warns with \`config_token_issuer_changed\`), the link is made anyway. The Slack team it must be installed in is the one the workspace's App Configuration Token belongs to (409 CONFIG_TOKEN_INVALID when none is set). Admins and the agent's admins from a signed-in console; API keys are refused.`,
     auth: "session",
     success: {
       status: 200,
@@ -8259,7 +8251,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Finish installing an agent's Slack app with what Slack returned",
     description:
-      "The console's callback page sends the `state` and the `code` (or Slack's `error`) from Slack's redirect, with the agent it is for. The state is spent first, whatever happens next: unknown, spent, expired, or issued to another caller, workspace, agent or app answers 409 SLACK_INSTALL_STATE_INVALID with `error.details.reason_code`. An `error` from Slack (e.g. `access_denied`) answers 409 SLACK_INSTALL_DENIED. The code is exchanged with `oauth.v2.access`; unless the answer names the agent's app, the workspace's Slack team, no enterprise install and every bot scope, nothing is stored (409 SLACK_INSTALL_REJECTED). Then the bot token is sealed under the app (never returned), the install is verified with the token itself (`auth.test` and `bots.info`), the agent's identity is linked, and the steps after an install run; `finalized: false` says those failed and the install stands. Installing again with a new link replaces the bot token and keeps the one install. Every answer carries `Referrer-Policy: no-referrer`. Owners, admins and the agent's admins from a signed-in console; API keys are refused. A new identity writes a `link_agent_identity` receipt.",
+      "The console's callback page sends the `state` and the `code` (or Slack's `error`) from Slack's redirect, with the agent it is for. The state is spent first, whatever happens next: unknown, spent, expired, or issued to another caller, workspace, agent or app answers 409 SLACK_INSTALL_STATE_INVALID with `error.details.reason_code`. An `error` from Slack (e.g. `access_denied`) answers 409 SLACK_INSTALL_DENIED. The code is exchanged with `oauth.v2.access`; unless the answer names the agent's app, the workspace's Slack team, no enterprise install and every bot scope, nothing is stored (409 SLACK_INSTALL_REJECTED). Then the bot token is sealed under the app (never returned), the install is verified with the token itself (`auth.test` and `bots.info`), the agent's identity is linked, and the steps after an install run; `finalized: false` says those failed and the install stands. Installing again with a new link replaces the bot token and keeps the one install. Every answer carries `Referrer-Policy: no-referrer`. Admins and the agent's admins from a signed-in console; API keys are refused. A new identity writes a `link_agent_identity` receipt.",
     auth: "session",
     body: "CompleteSlackInstallRequest",
     requestExample: {
@@ -8431,7 +8423,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "API keys",
     summary: "Issue a personal key or an agent key",
     description:
-      "A personal key is the caller's own; an agent key names its agent in `agent_id` and takes an owner, an admin, or that agent's admin. No key reaches a whole workspace: an agent key without `agent_id` is a 400. `name` (1-64 characters once trimmed) is optional. `scopes` may not exceed what the caller holds now (403 SCOPE_NOT_GRANTABLE); within that, either kind may hold any scope, `sessions:approve` included. A personal or agent key holding `sessions:approve` still never approves a session it started itself. An API key never issues one. The secret is returned once; only its sha256 is stored. Writes a `create_api_key` receipt.",
+      "A personal key is the caller's own; an agent key names its agent in `agent_id` and takes an admin or that agent's admin. No key reaches a whole workspace: an agent key without `agent_id` is a 400. `name` (1-64 characters once trimmed) is optional. `scopes` may not exceed what the caller holds now (403 SCOPE_NOT_GRANTABLE); within that, either kind may hold any scope, `sessions:approve` included. A personal or agent key holding `sessions:approve` still never approves a session it started itself. An API key never issues one. The secret is returned once; only its sha256 is stored. Writes a `create_api_key` receipt.",
     auth: "session",
     body: "CreateApiKeyRequest",
     success: { status: 201, schema: "CreateApiKeyResponse" },
@@ -8446,7 +8438,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "API keys",
     summary: "The caller's personal keys and the agent keys they manage",
     description:
-      "Owners and admins see every agent key; an agent's admin sees that agent's keys. Who sees which agent keys is read from the caller's role on every page, so a page read after a role change follows the new role. Newest `created_at` first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. Secrets are never returned.",
+      "Admins see every agent key; an agent's admin sees that agent's keys. Who sees which agent keys is read from the caller's role on every page, so a page read after a role change follows the new role. Newest `created_at` first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. Secrets are never returned.",
     auth: "session",
     query: "ListApiKeysQuery",
     success: { status: 200, schema: "ListApiKeysResponse" },
@@ -8472,7 +8464,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Create a team",
     description:
-      "Owners and admins (`team.manage`). A live team's name is unique in its workspace (409 ALREADY_EXISTS). Writes a `create_team` receipt.",
+      "Admins (`team.manage`). A live team's name is unique in its workspace (409 ALREADY_EXISTS). Writes a `create_team` receipt.",
     auth: "session",
     body: "CreateTeamRequest",
     requestExample: { name: EXAMPLE_TEAM.name },
@@ -8496,7 +8488,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listTeams",
     tag: "Teams",
     summary: "The workspace's teams, by name",
-    description: `Owners and admins. Archived teams are left out. \`q\` keeps the teams whose name contains it, ignoring case. ${TEAM_PAGES}`,
+    description: `Admins. Archived teams are left out. \`q\` keeps the teams whose name contains it, ignoring case. ${TEAM_PAGES}`,
     auth: "session",
     query: "ListTeamsQuery",
     success: {
@@ -8540,7 +8532,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team and its members",
     description:
-      "An owner or an admin reads any team. Anyone else reads only a team they are in now, read only: changing it stays with owners and admins. Any other team is 403.",
+      "An admin reads any team. Anyone else reads only a team they are in now, read only: changing it stays with admins. Any other team is 403.",
     auth: "session",
     success: {
       status: 200,
@@ -8670,7 +8662,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Make a team member a lead or a member",
     description:
-      "Owners and admins. A `lead` administers every agent whose managing team this is, from their next request; a `member` works with those agents and does not administer them. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
+      "Admins. A `lead` administers every agent whose managing team this is, from their next request; a `member` works with those agents and does not administer them. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetTeamMemberRoleRequest",
     requestExample: { role: "lead" },
@@ -8691,7 +8683,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team's monthly budget limit",
     description:
-      "Owners and admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit.",
+      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit.",
     auth: "session",
     success: {
       status: 200,
@@ -8711,7 +8703,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Set a team's monthly budget limit",
     description:
-      "Owners and admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).",
+      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null).",
     auth: "session",
     body: "PutTeamBudgetLimitRequest",
     requestExample: { cost_usd: 50, tokens: null },
@@ -8734,7 +8726,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The people and teams who administer an agent",
     description:
-      "Owners, admins, the agent's own admins and the live members of its managing team (`agent.settings_read`).",
+      "Admins, the agent's own admins and the live members of its managing team (`agent.settings_read`).",
     auth: "session",
     success: {
       status: 200,
@@ -8751,7 +8743,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Name a person or a team an agent's admin",
     description:
-      "Owners, admins and the agent's own admins name a person. A team's members administer the agent while they are in it, so naming a team needs `team.manage` (owners and admins): anyone else gets 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still administers the agent, `role` once they no longer do. Taking a team off stays with the agent's admins; admin teams added before stay. Writes an `add_agent_admin` receipt unless they already were one (`receipt_id` null).",
+      "Admins and the agent's own admins name a person. A team's members administer the agent while they are in it, so naming a team needs `team.manage` (admins): anyone else gets 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still administers the agent, `role` once they no longer do. Taking a team off stays with the agent's admins; admin teams added before stay. Writes an `add_agent_admin` receipt unless they already were one (`receipt_id` null).",
     auth: "session",
     body: "AddAgentAdminRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -8793,7 +8785,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set an agent's managing team",
     description:
-      "The managing team's leads administer the agent; its other members do not. Owners, admins and the agent's own admins. An owner or admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an owner or admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. The former team's leads lose the agent from their next request. Writes a `set_agent_managing_team` receipt unless the team is unchanged (`receipt_id` null).",
+      "The managing team's leads administer the agent; its other members do not. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. The former team's leads lose the agent from their next request. Writes a `set_agent_managing_team` receipt unless the team is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetAgentManagingTeamRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -8813,7 +8805,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Who may use an agent",
     description:
-      "`scope` is `workspace` (every member of the workspace) or `private` (the members of `teams`). Owners, admins and the agent's own admins read it, as they edit it; never an API key. `revision` is the `If-Match` of the next edit; it moves with every change, and with the archive of a team the agent lists. Reading it changes no session: this is the setting, not a decision.",
+      "`scope` is `workspace` (every member of the workspace) or `private` (the members of `teams`). Admins and the agent's own admins read it, as they edit it; never an API key. `revision` is the `If-Match` of the next edit; it moves with every change, and with the archive of a team the agent lists. Reading it changes no session: this is the setting, not a decision.",
     auth: "session",
     success: {
       status: 200,
@@ -8834,7 +8826,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Replace who may use an agent",
     description:
-      "Owners, admins and the agent's own admins; never an API key. The whole setting is replaced and `If-Match: <revision>` is required, so two edits cannot overwrite each other: the later one answers 412. `private` names at least one team and `workspace` none (400). An owner or admin names any live team; anyone else adds only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`), and removing a team needs only this right. A team that is not in the workspace or is deleted is 404. Archiving a team removes it from every list and moves those agents' `revision`; an agent left `private` with no team admits no one but the people who manage it. Writes a `set_agent_usage` receipt with the setting before and after unless nothing changed (`receipt_id` null, `revision` kept).",
+      "Admins and the agent's own admins; never an API key. The whole setting is replaced and `If-Match: <revision>` is required, so two edits cannot overwrite each other: the later one answers 412. `private` names at least one team and `workspace` none (400). An admin names any live team; anyone else adds only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`), and removing a team needs only this right. A team that is not in the workspace or is deleted is 404. Archiving a team removes it from every list and moves those agents' `revision`; an agent left `private` with no team admits no one but the people who manage it. Writes a `set_agent_usage` receipt with the setting before and after unless nothing changed (`receipt_id` null, `revision` kept).",
     auth: "session",
     body: "PutAgentUsageRequest",
     requestExample: {
@@ -8869,7 +8861,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "What callers may do through an agent",
     description:
-      "One rule per caller target: the whole `workspace`, a `team` or a Slack `channel`. A rule's `tools_deny` and `credentials_deny` name what the caller may not use; `repositories` and `mcp_servers` name all the caller may use, `null` meaning no limit and `[]` none. Owners, admins and the agent's own admins read it, as they edit it; never an API key. `revision` is the `If-Match` of the next edit; it moves with every change, and with the archive of a team the agent has a rule for. Reading it changes no session: these are stored rules, not a decision.",
+      "One rule per caller target: the whole `workspace`, a `team` or a Slack `channel`. A rule's `tools_deny` and `credentials_deny` name what the caller may not use; `repositories` and `mcp_servers` name all the caller may use, `null` meaning no limit and `[]` none. Admins and the agent's own admins read it, as they edit it; never an API key. `revision` is the `If-Match` of the next edit; it moves with every change, and with the archive of a team the agent has a rule for. Reading it changes no session: these are stored rules, not a decision.",
     auth: "session",
     success: {
       status: 200,
@@ -8897,7 +8889,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Replace what callers may do through an agent",
     description:
-      "Owners, admins and the agent's own admins; never an API key. The whole set is replaced and `If-Match: <revision>` is required, so two edits cannot overwrite each other: the later one answers 412. A target is a `workspace`, a `team` or a Slack `channel`, once each; a person is not a target here (400). Tool, MCP server and credential names are not checked. A repository id this edit adds to a target must be in the catalog (400, `details.reason_code` `repository_not_in_catalog`, `details.repository_ids`); an id the target already holds stays, whatever the catalog says now, and counts as no allowance. An owner or admin names any live team; anyone else adds a rule only for a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`), and removing a rule needs only this right. A team that is not in the workspace or is deleted is 404. Archiving a team deletes its rules and moves the `revision` of the agents that had one. This changes no session by itself. Writes a `set_agent_caller_limits` receipt with the rules before and after unless nothing changed (`receipt_id` null, `revision` kept).",
+      "Admins and the agent's own admins; never an API key. The whole set is replaced and `If-Match: <revision>` is required, so two edits cannot overwrite each other: the later one answers 412. A target is a `workspace`, a `team` or a Slack `channel`, once each; a person is not a target here (400). Tool, MCP server and credential names are not checked. A repository id this edit adds to a target must be in the catalog (400, `details.reason_code` `repository_not_in_catalog`, `details.repository_ids`); an id the target already holds stays, whatever the catalog says now, and counts as no allowance. An admin names any live team; anyone else adds a rule only for a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`), and removing a rule needs only this right. A team that is not in the workspace or is deleted is 404. Archiving a team deletes its rules and moves the `revision` of the agents that had one. This changes no session by itself. Writes a `set_agent_caller_limits` receipt with the rules before and after unless nothing changed (`receipt_id` null, `revision` kept).",
     auth: "session",
     body: "PutAgentCallerLimitsRequest",
     requestExample: {
@@ -8958,7 +8950,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agents no one administers",
     description:
-      "Owners and admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace owners and admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before a later pass clears `ownerless_since`. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. Earliest `ownerless_since` first, then those not yet marked, at most 100; `count` is how many there are.",
+      "Admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before a later pass clears `ownerless_since`. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. Earliest `ownerless_since` first, then those not yet marked, at most 100; `count` is how many there are.",
     auth: "session",
     success: {
       status: 200,
@@ -8987,7 +8979,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Name an admin of an agent no one administers",
     description:
-      "Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.",
+      "Admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.",
     auth: "session",
     body: "AddAgentAdminRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -9022,7 +9014,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agents the caller could start a session with now",
     description:
-      "Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest first, at most 200: the agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace owner or admin), the release's connection is still in the catalog and its spec verified, and every credential the release names is bound. Only agents the caller is inside are listed: owners, admins, the agent's admins and its managing team's live members. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. An agent whose active release needs a credential that the caller's caller limits (`GET /v1/agents/{id}/caller-limits`: the workspace's rule, or that of a team the caller is in) deny in `credentials_deny` is not listed either, since every start would be refused; a limit on repositories never removes an agent, for a session without a repository still starts. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.",
+      "Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest first, at most 200: the agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), the release's connection is still in the catalog and its spec verified, and every credential the release names is bound. Only agents the caller is inside are listed: admins, the agent's admins and its managing team's live members. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. An agent whose active release needs a credential that the caller's caller limits (`GET /v1/agents/{id}/caller-limits`: the workspace's rule, or that of a team the caller is in) deny in `credentials_deny` is not listed either, since every start would be refused; a limit on repositories never removes an agent, for a session without a repository still starts. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.",
     scope: "write",
     success: {
       status: 200,
@@ -9424,7 +9416,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "The installation's settings as one document, without a value",
     description:
-      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -9444,7 +9436,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "Add the entries of a settings document the installation lacks",
     description:
-      "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. `dry_run=true` answers the same without writing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. `dry_run=true` answers the same without writing.",
     auth: "session",
     query: "ImportSettingsQuery",
     body: "SettingsDocument",
@@ -9475,7 +9467,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listSettingsConnections",
     tag: "Installation settings",
     summary: "The provider connections, from the file and the console",
-    description: `${SETTINGS_OWNER} ${SETTINGS_LIST}`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_LIST}`,
     auth: "session",
     success: {
       status: 200,
@@ -9496,7 +9488,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createSettingsConnection",
     tag: "Installation settings",
     summary: "Make a provider connection with a key typed in",
-    description: `${SETTINGS_OWNER} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. Writes a \`create_connection\` receipt.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. Writes a \`create_connection\` receipt.`,
     auth: "session",
     body: "CreateSettingsConnectionRequest",
     requestExample: {
@@ -9522,7 +9514,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getSettingsConnectionImpact",
     tag: "Installation settings",
     summary: "What disabling a connection would leave without a model",
-    description: `${SETTINGS_OWNER} Counts, read when the confirmation opens: the active agents whose active release runs on this connection, the sessions not yet failed or stopped that run on it, and whether a workspace's achievement judge setting names the connection. Counts only, no names. Changes nothing; disabling is never blocked by it. \`404\` for an id the console does not hold.`,
+    description: `${SETTINGS_MANAGERS} Counts, read when the confirmation opens: the active agents whose active release runs on this connection, the sessions not yet failed or stopped that run on it, and whether a workspace's achievement judge setting names the connection. Counts only, no names. Changes nothing; disabling is never blocked by it. \`404\` for an id the console does not hold.`,
     auth: "session",
     success: {
       status: 200,
@@ -9543,7 +9535,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionCredential",
     tag: "Installation settings",
     summary: "Replace a connection's stored key",
-    description: `${SETTINGS_OWNER} ${SETTINGS_CREDENTIAL} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_CREDENTIAL} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`.`,
     auth: "session",
     body: "SetSettingsCredentialRequest",
     requestExample: { value: "example-key" },
@@ -9563,7 +9555,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Set the models agents may name on a connection",
-    description: `${SETTINGS_OWNER} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
+    description: `${SETTINGS_MANAGERS} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
@@ -9586,7 +9578,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "discoverSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Read the models a connection's provider lists now",
-    description: `${SETTINGS_OWNER} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one or a stored one of a kind this release no longer runs 409 \`kind_unsupported\`, before any provider call; an id the console does not hold is 404.`,
+    description: `${SETTINGS_MANAGERS} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one or a stored one of a kind this release no longer runs 409 \`kind_unsupported\`, before any provider call; an id the console does not hold is 404.`,
     auth: "session",
     success: {
       status: 200,
@@ -9621,7 +9613,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "disableSettingsConnection",
     tag: "Installation settings",
     summary: "Disable a provider connection",
-    description: `${SETTINGS_OWNER} ${SETTINGS_DISABLE_CONNECTION} A connection of a kind this release no longer runs is still disabled, and is not enabled again. Writes a \`disable_connection\` receipt.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_DISABLE_CONNECTION} A connection of a kind this release no longer runs is still disabled, and is not enabled again. Writes a \`disable_connection\` receipt.`,
     auth: "session",
     success: {
       status: 200,
@@ -9639,7 +9631,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "enableSettingsConnection",
     tag: "Installation settings",
     summary: "Enable a disabled provider connection again",
-    description: `${SETTINGS_OWNER} ${SETTINGS_ENABLE_CONNECTION} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`: it may only be disabled.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_ENABLE_CONNECTION} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`: it may only be disabled.`,
     auth: "session",
     success: {
       status: 200,
@@ -9657,7 +9649,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsRepositoryCredential",
     tag: "Installation settings",
     summary: "Replace a repository's stored credential",
-    description: `Owners and admins (\`workspace.manage\`), signed in; an API key is 403 whatever its scopes. ${SETTINGS_CREDENTIAL} For a repository naming its own GitHub App the value is the App's private key: anything but an RSA private key PEM is 400 \`invalid_private_key\`, and the repository's id, App and installation stay as they are. A repository using the App registered in the console is 404. The value is in no response, log or error.`,
+    description: `Admins (\`workspace.manage\`), signed in; an API key is 403 whatever its scopes. ${SETTINGS_CREDENTIAL} For a repository naming its own GitHub App the value is the App's private key: anything but an RSA private key PEM is 400 \`invalid_private_key\`, and the repository's id, App and installation stay as they are. A repository using the App registered in the console is 404. The value is in no response, log or error.`,
     auth: "session",
     body: "SetSettingsCredentialRequest",
     requestExample: { value: "example-token" },
@@ -9678,7 +9670,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Installation limits and installation-wide usage",
     description:
-      "Reads the limits this installation runs under (execution slots, queued input per session, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED`, a full input queue, or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\nWithout `scope`, or with `scope=installation`, only the workspace's owner and admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`queued_input_limit_per_session`, `max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
+      "Reads the limits this installation runs under (execution slots, queued input per session, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED`, a full input queue, or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`queued_input_limit_per_session`, `max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
     scope: "read",
     query: "LimitsQuery",
     success: {
@@ -9726,7 +9718,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Cost, tokens and run time of the sessions created in a period",
     description:
-      "Adds up the sessions created in `[since, until)`: how many, their estimated provider cost, their tokens, and how long their turns ran. `since` and `until` take a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, which is moved to UTC; without `until` the period ends when the figures are read, so `since` must then be in the past.\n\n- `scope=me`: the sessions the caller started. A personal API key counts as the person who created it; a key nobody created counts the sessions it started itself. Sessions shared with the caller are not added. A key bound to an agent gets 403, as it does from `GET /v1/sessions`.\n- `scope=installation`: every session of every owner. Only the workspace's owner and admins, signed in, read it: any other member and every API key get 403.\n- `scope=agent` with `agent_id`: the sessions started from any release of that agent, whoever started them. The workspace's owner and admins and the agent's admins read it; anyone else, and every API key, gets 403, and an agent of another workspace, or none, is 404 for everyone. `agent_id` is required with it and refused with any other scope, and `group_by` is refused with it.\n\n`cost_usd` is the sum of `cost.amount_usd` from `GET /v1/sessions/{id}/usage` over the same sessions: an estimate, not a bill, of the calls whose price is known. `unknown_price` counts the sessions' calls no price is known for (a model neither the price tables nor the LiteLLM snapshot names, or a call outside the entry of one a table names) and their tokens: those calls have no amount and are not in `cost_usd`. `cost_complete: false` means one of them has a turn still open or one that ended without reporting its cost, so the true total is unknown. `run_seconds` is wall-clock turn time, waiting for an answer included; an open turn counts up to `refreshed_at`. Sessions from before tokens were metered count 0 tokens.\n\n`group_by=agent` or `group_by=user` adds `groups`: the same sessions, each once, under its agent or the user holding it, largest cost first, read in the same statement as the totals. The groups' `session_count`, `cost_usd` and `run_seconds` add up to the totals (`run_seconds` is the floor of the running total minus the floor of the one before it, so two groups of 1.5 seconds read 1 and 2), and `cost_complete` is false when any group's is. `id` is the agent id or user id; it is null for sessions without an agent, or started by a key no person created. `name` is the agent's name or the user's display name (never an email); under `scope=me` a user other than the caller is null. Without `group_by` there is no `groups`. It changes nothing.",
+      "Adds up the sessions created in `[since, until)`: how many, their estimated provider cost, their tokens, and how long their turns ran. `since` and `until` take a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, which is moved to UTC; without `until` the period ends when the figures are read, so `since` must then be in the past.\n\n- `scope=me`: the sessions the caller started. A personal API key counts as the person who created it; a key nobody created counts the sessions it started itself. Sessions shared with the caller are not added. A key bound to an agent gets 403, as it does from `GET /v1/sessions`.\n- `scope=installation`: every session of every owner. Only the workspace's admins, signed in, read it: any other member and every API key get 403.\n- `scope=agent` with `agent_id`: the sessions started from any release of that agent, whoever started them. the workspace's admins and the agent's admins read it; anyone else, and every API key, gets 403, and an agent of another workspace, or none, is 404 for everyone. `agent_id` is required with it and refused with any other scope, and `group_by` is refused with it.\n\n`cost_usd` is the sum of `cost.amount_usd` from `GET /v1/sessions/{id}/usage` over the same sessions: an estimate, not a bill, of the calls whose price is known. `unknown_price` counts the sessions' calls no price is known for (a model neither the price tables nor the LiteLLM snapshot names, or a call outside the entry of one a table names) and their tokens: those calls have no amount and are not in `cost_usd`. `cost_complete: false` means one of them has a turn still open or one that ended without reporting its cost, so the true total is unknown. `run_seconds` is wall-clock turn time, waiting for an answer included; an open turn counts up to `refreshed_at`. Sessions from before tokens were metered count 0 tokens.\n\n`group_by=agent` or `group_by=user` adds `groups`: the same sessions, each once, under its agent or the user holding it, largest cost first, read in the same statement as the totals. The groups' `session_count`, `cost_usd` and `run_seconds` add up to the totals (`run_seconds` is the floor of the running total minus the floor of the one before it, so two groups of 1.5 seconds read 1 and 2), and `cost_complete` is false when any group's is. `id` is the agent id or user id; it is null for sessions without an agent, or started by a key no person created. `name` is the agent's name or the user's display name (never an email); under `scope=me` a user other than the caller is null. Without `group_by` there is no `groups`. It changes nothing.",
     scope: "read",
     query: "UsageSummaryQuery",
     success: {
@@ -10001,7 +9993,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "What each person's conversation calls cost in a period",
     description:
-      "Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight, timed out or resolved without a report adds 0 and makes `cost_complete` false, a report that came after its call was resolved is added as its adjustment, and a released call is not one. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.\n\nWithout `agent_id` it reads the whole workspace: its owner and admins only. With `agent_id` it reads that agent's calls: the workspace's owner and admins and the agent's admins; an agent of another workspace, or none, is 404 for everyone. Anyone else, and every API key, gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.\n\nIt changes nothing.",
+      "Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight, timed out or resolved without a report adds 0 and makes `cost_complete` false, a report that came after its call was resolved is added as its adjustment, and a released call is not one. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.\n\nWithout `agent_id` it reads the whole workspace: its admins only. With `agent_id` it reads that agent's calls: the workspace's admins and the agent's admins; an agent of another workspace, or none, is 404 for everyone. Anyone else, and every API key, gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.\n\nIt changes nothing.",
     scope: "read",
     query: "UsagePeopleQuery",
     success: {
@@ -10130,7 +10122,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Current outcome of an accepted command",
     description:
-      "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `request_push`, `resolve_push`, `push`: `{push_request_id, action, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`; `verdict` is `allow` or `refuse`, a refused attempt is `failed` with the reason in `refusal` and `error`, and fields the attempt never read are null. `actor` names who made it. Receipts written before the rename say `decide_push`, `decision`, `already_decided` and `PUSH_REQUEST_DECIDED` instead.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{push_request_id, verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always, for `update_pull_request`) changed the title or body of the pull request with the built-in `github` MCP server's `update_pull_request`.\n- `close_pull_request`, `reopen_pull_request`: the same fields plus `{state, changed}`, written when the session's agent closes or reopens the pull request of its push request with the built-in `github` MCP server's tools of those names; `state` is the pull request's state after the call and `changed` is false when it was already in that state. A merged pull request is refused with `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent squash-merges the pull request of its push request with the built-in `github` MCP server's `merge_pull_request`; `method` is `squash`, or null when the pull request was already merged on the pushed commit (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session's push request, such as one it found on the branch and adopted; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session keeps the release it started with, and a new session can attach it; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for a change made with the `slack-app.ts` bot commands; both write it only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace owner or admin, the receipt's `actor`) or `operator_cli` (`slack-notice.ts set-rollout`), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message}` as the delete answered. No token is in it.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings: its workspace's owners and admins, its admins, the live members of its managing team, and their personal keys; anyone else gets 403. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.",
+      "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `request_push`, `resolve_push`, `push`: `{push_request_id, action, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`; `verdict` is `allow` or `refuse`, a refused attempt is `failed` with the reason in `refusal` and `error`, and fields the attempt never read are null. `actor` names who made it. Receipts written before the rename say `decide_push`, `decision`, `already_decided` and `PUSH_REQUEST_DECIDED` instead.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{push_request_id, verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always, for `update_pull_request`) changed the title or body of the pull request with the built-in `github` MCP server's `update_pull_request`.\n- `close_pull_request`, `reopen_pull_request`: the same fields plus `{state, changed}`, written when the session's agent closes or reopens the pull request of its push request with the built-in `github` MCP server's tools of those names; `state` is the pull request's state after the call and `changed` is false when it was already in that state. A merged pull request is refused with `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent squash-merges the pull request of its push request with the built-in `github` MCP server's `merge_pull_request`; `method` is `squash`, or null when the pull request was already merged on the pushed commit (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session's push request, such as one it found on the branch and adopted; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session keeps the release it started with, and a new session can attach it; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for a change made with the `slack-app.ts` bot commands; both write it only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`) or `operator_cli` (`slack-notice.ts set-rollout`), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message}` as the delete answered. No token is in it.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings: its workspace's admins, its admins, the live members of its managing team, and their personal keys; anyone else gets 403. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.",
     scope: "read",
     success: {
       status: 200,

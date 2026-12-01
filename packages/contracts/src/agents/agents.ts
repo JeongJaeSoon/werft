@@ -1595,7 +1595,7 @@ export const createAgentRequestSchema = z
       .transform((description) => description ?? undefined)
       .optional(),
     /**
-     * Owners and admins name any live team; anyone else only a team they are
+     * Admins name any live team; anyone else only a team they are
      * in.
      */
     managing_team_id: z.uuid({

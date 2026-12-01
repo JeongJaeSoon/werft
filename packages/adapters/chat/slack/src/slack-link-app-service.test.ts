@@ -83,9 +83,9 @@ async function setup(
   if (options.register !== false) {
     for (const workspace of [WORKSPACE, OTHER_WORKSPACE]) {
       await tokens.register(workspace, slack.issueRefresh(), {
-        principal: user("owner", { workspace }),
+        principal: user("admin", { workspace }),
         receiptId: crypto.randomUUID(),
-        roles: ["owner", "admin"],
+        roles: ["admin"],
       });
     }
   }
@@ -269,7 +269,7 @@ describe("making the link app on purpose", () => {
     const first = await service.createLinkApp(user("admin"), {
       replace_uncertain: false,
     });
-    const again = await service.createLinkApp(user("owner"), {
+    const again = await service.createLinkApp(user("admin"), {
       replace_uncertain: false,
     });
     expect(first.created).toBe(true);
@@ -302,7 +302,7 @@ describe("making the link app on purpose", () => {
     ).toBe("FORBIDDEN");
     expect(
       await refusal(
-        service.createLinkApp(user("owner", { surface: "api" }), {
+        service.createLinkApp(user("admin", { surface: "api" }), {
           replace_uncertain: false,
         }),
       ),

@@ -59,30 +59,33 @@ describe("principal and scopes", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: null,
-        role: "owner",
+        role: "admin",
         scopes: [],
       }).success,
     ).toBe(false);
   });
 
-  test("a member and an admin get everything but recovery", () => {
-    expect(scopesForRole("owner")).toEqual(SESSION_SCOPE_VALUES);
-    for (const role of ["admin", "member"] as const) {
-      expect(scopesForRole(role)).not.toContain("sessions:recover");
-      expect(scopesForRole(role)).toContain("sessions:approve");
-    }
+  test("an admin gets every scope; a member everything but recovery", () => {
+    expect(scopesForRole("admin")).toEqual(SESSION_SCOPE_VALUES);
+    expect(scopesForRole("member")).not.toContain("sessions:recover");
+    expect(scopesForRole("member")).toContain("sessions:approve");
   });
 
-  test("an admin cannot hold recovery", () => {
-    expect(
-      principalSchema.safeParse({
-        kind: "user",
-        id: USER_ID,
-        workspace_id: WORKSPACE_ID,
-        role: "admin",
-        scopes: ["sessions:recover"],
-      }).success,
-    ).toBe(false);
+  test("only an admin can hold recovery", () => {
+    for (const [role, holds] of [
+      ["admin", true],
+      ["member", false],
+    ] as const) {
+      expect(
+        principalSchema.safeParse({
+          kind: "user",
+          id: USER_ID,
+          workspace_id: WORKSPACE_ID,
+          role,
+          scopes: ["sessions:recover"],
+        }).success,
+      ).toBe(holds);
+    }
   });
 
   test("a signed chat webhook authenticates the installation, not the typist", () => {
@@ -151,7 +154,7 @@ describe("principal and scopes", () => {
     expect(
       principalSchema.safeParse({
         ...member,
-        role: "owner",
+        role: "admin",
         scopes: ["sessions:recover"],
       }).success,
     ).toBe(true);

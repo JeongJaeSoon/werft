@@ -13,7 +13,7 @@ import { createInviteService, INVITE_TTL_MS } from "./invite-service.ts";
 import { type Caller, callerFor, createAuthorizationPolicy } from "./policy.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
-const OWNER = "019a0000-0000-7000-8000-0000000000a1";
+const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000a2";
 const KEY = "019a0000-0000-7000-8000-0000000000k1";
 
@@ -22,7 +22,7 @@ const INVITE: InviteRecord = {
   workspaceId: WORKSPACE,
   email: "invitee@example.com",
   role: "member",
-  invitedBy: OWNER,
+  invitedBy: ADMIN,
   status: "pending",
   expiresAt: new Date("2026-10-18T00:00:00.000Z"),
   acceptedAt: null,
@@ -34,7 +34,7 @@ const MEMBER_ROW: MemberRecord = {
   userId: MEMBER,
   email: "member@example.com",
   displayName: "Member",
-  role: "owner",
+  role: "admin",
   disabledAt: null,
   createdAt: new Date("2026-10-11T00:00:00.000Z"),
 };
@@ -91,7 +91,7 @@ const EVERY_ENTRY = {
   listMembers: (s: ReturnType<typeof service>, c: Caller) =>
     s.listMembers(c, { limit: 50 }),
   changeMemberRole: (s: ReturnType<typeof service>, c: Caller) =>
-    s.changeMemberRole(c, MEMBER, "owner"),
+    s.changeMemberRole(c, MEMBER, "admin"),
 };
 
 describe("invite service", () => {
@@ -107,7 +107,7 @@ describe("invite service", () => {
     });
   }
 
-  test("an invite expires seven days out and is written as the calling owner", async () => {
+  test("an invite expires seven days out and is written as the calling admin", async () => {
     let asked: Parameters<InviteStore["createInvite"]>[0] | undefined;
     const s = service({
       createInvite: async (input) => {
@@ -116,12 +116,12 @@ describe("invite service", () => {
       },
     });
     await expect(
-      EVERY_ENTRY.issueInvite(s, user(OWNER, "owner")),
+      EVERY_ENTRY.issueInvite(s, user(ADMIN, "admin")),
     ).resolves.toEqual(INVITE);
     expect(INVITE_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
     expect(asked?.ttlMs).toBe(INVITE_TTL_MS);
     expect(asked?.actor).toMatchObject({
-      userId: OWNER,
+      userId: ADMIN,
       workspaceId: WORKSPACE,
     });
     expect(asked?.receiptId).not.toBe(asked?.id);
@@ -134,17 +134,11 @@ describe("invite service", () => {
     const table = <O extends string>(of: (o: O) => unknown, outcomes: O[]) =>
       Object.fromEntries(outcomes.map((o) => [o, of(o)]));
     expect(
-      table(inviteRefusal, [
-        "created",
-        "already_member",
-        "actor_inactive",
-        "owner_protected",
-      ]),
+      table(inviteRefusal, ["created", "already_member", "actor_inactive"]),
     ).toEqual({
       created: null,
       already_member: null,
       actor_inactive: "role",
-      owner_protected: "owner_protected",
     });
     expect(
       table(revokeRefusal, [
@@ -169,9 +163,8 @@ describe("invite service", () => {
         "member_disabled",
         "account_disabled",
         "actor_inactive",
-        "owner_protected",
         "self_protected",
-        "last_owner",
+        "last_admin",
         "emergency_admin",
       ]),
     ).toEqual({
@@ -181,19 +174,18 @@ describe("invite service", () => {
       member_disabled: null,
       account_disabled: null,
       actor_inactive: "role",
-      owner_protected: "owner_protected",
       self_protected: "self_protected",
-      last_owner: "last_owner",
+      last_admin: "last_admin",
       emergency_admin: "emergency_admin",
     });
   });
 
   test("store outcomes become the API's error codes", async () => {
-    const owner = user(OWNER, "owner");
+    const admin = user(ADMIN, "admin");
     await expect(
       EVERY_ENTRY.issueInvite(
         service({ createInvite: async () => ({ outcome: "already_member" }) }),
-        owner,
+        admin,
       ),
     ).rejects.toMatchObject({
       code: "ALREADY_EXISTS",
@@ -202,65 +194,50 @@ describe("invite service", () => {
     await expect(
       EVERY_ENTRY.issueInvite(
         service({ createInvite: async () => ({ outcome: "actor_inactive" }) }),
-        owner,
+        admin,
       ),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       EVERY_ENTRY.revokeInvite(
         service({ revokeInvite: async () => ({ outcome: "accepted" }) }),
-        owner,
+        admin,
       ),
     ).rejects.toMatchObject({ code: "INVITE_USED" });
     await expect(
       EVERY_ENTRY.revokeInvite(
         service({ revokeInvite: async () => ({ outcome: "not_found" }) }),
-        owner,
+        admin,
       ),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(
       EVERY_ENTRY.revokeInvite(
         service({ revokeInvite: async () => ({ outcome: "already_revoked" }) }),
-        owner,
+        admin,
       ),
     ).resolves.toBeUndefined();
     await expect(
       EVERY_ENTRY.changeMemberRole(
-        service({ changeMemberRole: async () => ({ outcome: "last_owner" }) }),
-        owner,
+        service({ changeMemberRole: async () => ({ outcome: "last_admin" }) }),
+        admin,
       ),
-    ).rejects.toMatchObject({ code: "LAST_OWNER" });
+    ).rejects.toMatchObject({ code: "LAST_ADMIN" });
     await expect(
       EVERY_ENTRY.changeMemberRole(
         service({
           changeMemberRole: async () => ({ outcome: "emergency_admin" }),
         }),
-        owner,
+        admin,
       ),
     ).rejects.toMatchObject({
       code: "REVISION_CONFLICT",
       details: { reason_code: "emergency_admin" },
     });
-    const admin = user(MEMBER, "admin");
-    await expect(
-      EVERY_ENTRY.changeMemberRole(
-        service({
-          changeMemberRole: async () => ({ outcome: "owner_protected" }),
-        }),
-        admin,
-      ),
-    ).rejects.toMatchObject({ code: "OWNER_PROTECTED" });
-    await expect(
-      EVERY_ENTRY.issueInvite(
-        service({ createInvite: async () => ({ outcome: "owner_protected" }) }),
-        admin,
-      ),
-    ).rejects.toMatchObject({ code: "OWNER_PROTECTED" });
     await expect(
       EVERY_ENTRY.changeMemberRole(
         service({
           changeMemberRole: async () => ({ outcome: "actor_inactive" }),
         }),
-        owner,
+        admin,
       ),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
@@ -271,9 +248,9 @@ describe("invite service", () => {
             member: MEMBER_ROW,
           }),
         }),
-        owner,
+        admin,
       ),
-    ).resolves.toMatchObject({ user_id: MEMBER, role: "owner" });
+    ).resolves.toMatchObject({ user_id: MEMBER, role: "admin" });
   });
 
   test("lists read the caller's workspace and render API views", async () => {
@@ -296,15 +273,15 @@ describe("invite service", () => {
         next_cursor: "next",
       }),
     });
-    const owner = user(OWNER, "owner");
-    expect(await s.listInvites(owner)).toEqual([
+    const admin = user(ADMIN, "admin");
+    expect(await s.listInvites(admin)).toEqual([
       expect.objectContaining({
         id: INVITE.id,
         status: "pending",
         expires_at: "2026-10-18T00:00:00.000Z",
       }),
     ]);
-    expect(await s.listMembers(owner, { limit: 50, q: "x" })).toEqual({
+    expect(await s.listMembers(admin, { limit: 50, q: "x" })).toEqual({
       items: [
         expect.objectContaining({
           user_id: MEMBER,
@@ -313,17 +290,7 @@ describe("invite service", () => {
         }),
       ],
       next_cursor: "next",
-      assignable_roles: ["owner", "admin", "member"],
+      assignable_roles: ["admin", "member"],
     });
-    // The row is an owner's: what it offers follows the caller's role.
-    const seenByAdmin = await s.listMembers(user(OWNER, "admin"), {
-      limit: 50,
-      q: "x",
-    });
-    expect(seenByAdmin.items[0]?.actions.disable).toEqual({
-      allowed: false,
-      reason: "owner_protected",
-    });
-    expect(seenByAdmin.assignable_roles).toEqual(["admin", "member"]);
   });
 });

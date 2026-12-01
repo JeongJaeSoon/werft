@@ -391,7 +391,7 @@ describe("decimalUsd", () => {
 
 describe("usage service", () => {
   test("a limit finer than the column survives into the contract", async () => {
-    const body = await service().getInstallationLimits(user("owner"));
+    const body = await service().getInstallationLimits(user("admin"));
     expect(installationLimitsResponseSchema.parse(body).limits).toMatchObject({
       session_cost_limit_usd: "0.0000005",
       execution_slot_limit: 0,
@@ -459,7 +459,7 @@ describe("usage service", () => {
   });
 
   test("a signed-in member reads the per-session limits alone; a key reads none", async () => {
-    for (const role of ["member", "admin", "owner"] as const) {
+    for (const role of ["member", "admin"] as const) {
       const body = memberLimitsResponseSchema.parse(
         await service().getMemberLimits(user(role)),
       );
@@ -503,7 +503,7 @@ describe("usage service", () => {
       expect(asked).toEqual([]);
     }
     asked.length = 0;
-    await service().getUsageSummary(user("owner"), query("installation"));
+    await service().getUsageSummary(user("admin"), query("installation"));
     await service().getUsageTools(user("admin"), toolsQuery("installation"));
     expect(asked).toEqual([{ kind: "installation" }, { kind: "installation" }]);
   });
@@ -588,7 +588,7 @@ describe("usage service", () => {
     asked.length = 0;
     for (const [caller, agentId, code] of [
       [user("member"), crypto.randomUUID(), "NOT_FOUND"],
-      [user("owner"), crypto.randomUUID(), "NOT_FOUND"],
+      [user("admin"), crypto.randomUUID(), "NOT_FOUND"],
       [user("member"), AGENT, "FORBIDDEN"],
       [serviceKey(), AGENT, "FORBIDDEN"],
     ] as const) {
@@ -773,7 +773,7 @@ describe("usage service", () => {
       expect(summary.cost_complete).toBe(false);
       return summary.groups?.map((group) => group.name);
     };
-    expect(await names(user("owner"), "installation", "user")).toEqual([
+    expect(await names(user("admin"), "installation", "user")).toEqual([
       "나",
       "남",
     ]);
@@ -782,7 +782,7 @@ describe("usage service", () => {
     expect(await names(user("member"), "me", "agent")).toEqual(["나", "남"]);
     expect(await names(serviceKey(), "me", "agent")).toEqual(["나", "남"]);
     const [mine, theirs] =
-      (await service().getUsageSummary(user("owner"), grouped("me", "user")))
+      (await service().getUsageSummary(user("admin"), grouped("me", "user")))
         .groups ?? [];
     expect(mine).toEqual({
       id: USER,
@@ -817,7 +817,7 @@ describe("usage service", () => {
     }
     const response = usageBreakdownResponseSchema.parse(
       await service().getUsageBreakdown(
-        user("owner"),
+        user("admin"),
         breakdownQuery("installation"),
       ),
     );
@@ -913,7 +913,7 @@ describe("usage service", () => {
     });
     const response = usageBreakdownResponseSchema.parse(
       await bound.getUsageBreakdown(
-        user("owner"),
+        user("admin"),
         usageBreakdownQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -1010,7 +1010,7 @@ describe("usage service", () => {
     });
     const response = usageBreakdownResponseSchema.parse(
       await bound.getUsageBreakdown(
-        user("owner"),
+        user("admin"),
         usageBreakdownQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -1055,7 +1055,7 @@ describe("usage service", () => {
       [user("member"), undefined, "FORBIDDEN"],
       [serviceKey(), undefined, "FORBIDDEN"],
       [user("member"), AGENT, "FORBIDDEN"],
-      [user("owner"), crypto.randomUUID(), "NOT_FOUND"],
+      [user("admin"), crypto.randomUUID(), "NOT_FOUND"],
     ] as const) {
       const error = await service()
         .getUsagePeople(caller, peopleQuery(agentId))
@@ -1092,7 +1092,7 @@ describe("usage service", () => {
       ],
       totals: { call_count: 3, cost_usd: "0.060000", cost_complete: false },
     });
-    await service().getUsagePeople(user("owner"), peopleQuery(AGENT));
+    await service().getUsagePeople(user("admin"), peopleQuery(AGENT));
     expect(peopleAsked).toEqual([
       { ownerId: WORKSPACE },
       { ownerId: WORKSPACE, agentId: AGENT },
@@ -1111,7 +1111,7 @@ describe("usage service", () => {
     unknownPrice = { callCount: 2, tokens: 900 };
     const response = usageSeriesResponseSchema.parse(
       await service(record, 1)
-        .getUsageSeries(user("owner"), seriesQuery("me"))
+        .getUsageSeries(user("admin"), seriesQuery("me"))
         .finally(() => {
           unknownPrice = { callCount: 0, tokens: 0 };
         }),

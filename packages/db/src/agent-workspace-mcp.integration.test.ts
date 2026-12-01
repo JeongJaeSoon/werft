@@ -85,7 +85,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
       store: createPostgresAgentWorkspaceMcpStore(db),
     });
 
-  async function person(workspaceId: string, role: "owner" | "member") {
+  async function person(workspaceId: string, role: "admin" | "member") {
     const userId = randomUUID();
     await db.insert(users).values({
       id: userId,
@@ -100,7 +100,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
   const callerOf = (
     workspaceId: string,
     userId: string,
-    role: "owner" | "member",
+    role: "admin" | "member",
   ): Caller =>
     callerFor(
       {
@@ -131,7 +131,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
     await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
-    const ownerId = await person(workspaceId, "owner");
+    const ownerId = await person(workspaceId, "admin");
     const memberId = await person(workspaceId, "member");
     const agentId = randomUUID();
     await fixtureAgent(db, {
@@ -186,7 +186,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
       ownerId,
       tracker,
       wiki,
-      owner: callerOf(workspaceId, ownerId, "owner"),
+      owner: callerOf(workspaceId, ownerId, "admin"),
       member: callerOf(workspaceId, memberId, "member"),
     };
   }
@@ -222,7 +222,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         name: "tracker",
         on: false,
         state: "active",
-        connected_by: { user_id: ownerId, display_name: "owner" },
+        connected_by: { user_id: ownerId, display_name: "admin" },
         tool_count: 2,
       },
       {
@@ -236,7 +236,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     ]);
   });
 
-  test("an owner saves the whole set with a receipt; the same set again writes none", async () => {
+  test("an admin saves the whole set with a receipt; the same set again writes none", async () => {
     const { agentId, owner, ownerId, tracker, wiki } = await setup();
     const saved = await service().put(owner, agentId, {
       server_ids: [wiki, tracker.toUpperCase()],

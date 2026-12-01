@@ -209,7 +209,7 @@ describe("the agent workspace MCP servers API", () => {
 
   test("an id outside the workspace or named twice answers 400 with its place", async () => {
     const { call, puts } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const unknown = await call("PUT", serversPath(), {
       cookie: owner,
       body: { server_ids: [TRACKER, ELSEWHERE] },
@@ -230,7 +230,7 @@ describe("the agent workspace MCP servers API", () => {
 
   test("an unknown agent is not found; a malformed, too long or huge body is refused", async () => {
     const { call } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect(
       (await call("GET", serversPath(MISSING), { cookie: owner })).status,
     ).toBe(404);

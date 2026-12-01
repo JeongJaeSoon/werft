@@ -192,13 +192,12 @@ export const memberViewSchema = z
 /**
  * Why the caller may not do something to a member: the lower-cased error code
  * the write answers with, or `unchanged` when it would answer 200 and change
- * nothing. A list never says `last_owner`: only two owners demoting or
+ * nothing. A list never says `last_admin`: only two admins demoting or
  * disabling each other at once reach it, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
-  "owner_protected",
-  "last_owner",
+  "last_admin",
   "member_disabled",
   "account_disabled",
   "unchanged",
@@ -210,14 +209,32 @@ export const memberVerdictSchema = z.discriminatedUnion("allowed", [
   z.object({ allowed: z.literal(false), reason: memberRefusalSchema }).strict(),
 ]);
 
+/**
+ * The verdict on a role that no longer exists. A console tab loaded before the
+ * server was upgraded reads it for every member it edits, and fails without
+ * it. It can only refuse.
+ */
+const removedRoleVerdictSchema = z
+  .object({
+    allowed: z.literal(false),
+    // `self_protected` is what a replica of the previous release, still up
+    // during an upgrade, answers on the caller's own row.
+    reason: z.enum(["owner_protected", "self_protected"]),
+  })
+  .strict();
+
 /** What the caller may do to one member, worked out when the list was read. */
 export const memberActionsSchema = z
   .object({
     change_role: z
       .object({
-        owner: memberVerdictSchema,
         admin: memberVerdictSchema,
         member: memberVerdictSchema,
+        owner: removedRoleVerdictSchema.optional().meta({
+          deprecated: true,
+          description:
+            "Always refused: the role is gone. Sent for one release so a console loaded before the upgrade still opens its member dialog. Do not read it.",
+        }),
       })
       .strict(),
     disable: memberVerdictSchema,
@@ -400,7 +417,7 @@ export const listMembersResponseSchema = pageSchema(memberRowSchema)
   .extend({
     assignable_roles: z.array(workspaceRoleSchema).meta({
       description:
-        "The roles the caller may invite someone as now (POST /v1/invites refuses any other with OWNER_PROTECTED). The same on every page and search.",
+        "The roles the caller may invite someone as now. The same on every page and search.",
     }),
   })
   .strict();

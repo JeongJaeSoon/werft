@@ -140,7 +140,7 @@ export function ConversationsTab({
   mounted,
 }: {
   readonly agentId: string;
-  /** Owner, admin or the agent's admin: who the server answers. */
+  /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
   readonly mounted: boolean;

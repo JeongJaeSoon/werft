@@ -119,7 +119,7 @@ integration("settings console writes", () => {
       .where(eq(receipts.operation, operation as never));
 
   test("a console connection is its row, its own sealed value and one receipt in one go, and the registry reads it", async () => {
-    const owner = await person("owner");
+    const owner = await person("admin");
     const made = await store().create(
       add("connections", "console-fake", CONNECTION),
       "example-key-1234",
@@ -159,7 +159,7 @@ integration("settings console writes", () => {
   });
 
   test("an id ever taken or a value already sealed under it is refused, and nothing is written", async () => {
-    const owner = await person("owner");
+    const owner = await person("admin");
     expect(
       await store().create(
         add("connections", "console-fake", CONNECTION),
@@ -198,7 +198,7 @@ integration("settings console writes", () => {
   });
 
   test("two creates of one id at once: one row, one receipt, and the other refused", async () => {
-    const owner = await person("owner");
+    const owner = await person("admin");
     const outcomes = await Promise.all(
       ["first-key-0001", "second-key-0002"].map((value) =>
         store().create(add("connections", "raced", CONNECTION), value, owner),
@@ -236,7 +236,7 @@ integration("settings console writes", () => {
       );
 
     test("a connection registered as private keeps that on its row, and its one receipt says it was acknowledged", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       const made = await store().create(
         add("connections", "inside", CONNECTION),
         "example-key-1234",
@@ -267,7 +267,7 @@ integration("settings console writes", () => {
         acknowledged_private: true,
         billing: "none",
       });
-      // The owner who acknowledged it, not the system.
+      // The admin who acknowledged it, not the system.
       expect(audit[0]?.actor).not.toBeNull();
 
       // Disabling and enabling it say what it is held to as well.
@@ -284,7 +284,7 @@ integration("settings console writes", () => {
     });
 
     test("a public one says so with no acknowledgement; one made without a network holds none", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await store().create(
         add("connections", "outside", {
           kind: "anthropic",
@@ -313,24 +313,21 @@ integration("settings console writes", () => {
       ).not.toHaveProperty("network");
     });
 
-    test("an admin or a member writes no connection, private or not", async () => {
-      for (const role of ["admin", "member"] as const) {
-        const actor = await person(role);
-        const id = "by-" + role;
-        expect(
-          await store().create(
-            add("connections", id, CONNECTION),
-            "example-key-1234",
-            actor,
-            { network: "private", acknowledgedPrivate: true },
-          ),
-        ).toEqual({ outcome: "actor_inactive" });
-        expect(await rowOf(id)).toBeUndefined();
-      }
+    test("a member writes no connection, private or not", async () => {
+      const member = await person("member");
+      expect(
+        await store().create(
+          add("connections", "by-member-private", CONNECTION),
+          "example-key-1234",
+          member,
+          { network: "private", acknowledgedPrivate: true },
+        ),
+      ).toEqual({ outcome: "actor_inactive" });
+      expect(await rowOf("by-member-private")).toBeUndefined();
     });
 
     test("a row the operator's private allowlist names is carried to private once, with a system receipt", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await store().create(
         add("connections", "listed", CONNECTION),
         "example-key-1234",
@@ -363,7 +360,7 @@ integration("settings console writes", () => {
     });
 
     test("a row that already says its network, or no row at all, is not carried", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await store().create(
         add("connections", "said-public", {
           kind: "anthropic",
@@ -406,7 +403,7 @@ integration("settings console writes", () => {
       );
 
     test("a judge that names none takes it with a receipt; one that names a connection keeps it", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await noJudge();
       expect(await judgeReceipts()).toEqual([]);
       expect(
@@ -444,7 +441,7 @@ integration("settings console writes", () => {
     });
 
     test("a judge a person saves while the create waits on the workspace row is never overwritten", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await noJudge();
       let held: () => void = () => {};
       const holding = new Promise<void>((resolve) => {
@@ -497,7 +494,7 @@ integration("settings console writes", () => {
     });
 
     test("a judge stored as JSON null, or naming no connection, takes the new decision model", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       for (const [id, judge] of [
         ["luna-after-null", "null"],
         ["luna-after-unset", '{"connection_id":null,"threshold":0.8}'],
@@ -526,17 +523,15 @@ integration("settings console writes", () => {
     });
   });
 
-  test("an admin or member may not write a connection", async () => {
-    for (const role of ["admin", "member"] as const) {
-      const someone = await person(role);
-      expect(
-        await store().create(
-          add("connections", `by-${role}`, CONNECTION),
-          "v",
-          someone,
-        ),
-      ).toEqual({ outcome: "actor_inactive" });
-    }
+  test("a member may not write a connection", async () => {
+    const member = await person("member");
+    expect(
+      await store().create(
+        add("connections", "by-member", CONNECTION),
+        "v",
+        member,
+      ),
+    ).toEqual({ outcome: "actor_inactive" });
   });
 
   test("a document naming an env or Secrets Manager reference is refused, naming the field", () => {
@@ -612,7 +607,7 @@ integration("settings console writes", () => {
       store().disable({ kind: "connection", id }, owner);
 
     test("a disabled stored connection is live again, with one receipt, and the registry reads it", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await store().create(
         add("connections", "en-stored", CONNECTION),
         "stored-key-1111",
@@ -659,7 +654,7 @@ integration("settings console writes", () => {
     });
 
     test("a row written before the endpoint check keeps its credential out of the receipts", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       // Only a direct write holds such an endpoint: the catalog refuses
       // userinfo and a query string.
       await db.insert(providerConnections).values({
@@ -719,9 +714,9 @@ integration("settings console writes", () => {
       }
     });
 
-    test("one in use, a missing one, and a role that is not an owner's change nothing", async () => {
-      const owner = await person("owner");
-      const admin = await person("admin");
+    test("one in use, a missing one, and a role that is not an admin's change nothing", async () => {
+      const owner = await person("admin");
+      const member = await person("member");
       await store().create(
         add("connections", "en-live", CONNECTION),
         "live-key-2222",
@@ -736,7 +731,7 @@ integration("settings console writes", () => {
       });
 
       await off(owner, "en-live");
-      expect(await store().enableConnection("en-live", admin)).toEqual({
+      expect(await store().enableConnection("en-live", member)).toEqual({
         outcome: "actor_inactive",
       });
       expect((await rowOf("en-live"))?.disabledAt).not.toBeNull();
@@ -744,7 +739,7 @@ integration("settings console writes", () => {
     });
 
     test("another connection in use holding the same definition refuses it; one disabled does not", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await twins(["en-twin-a", "en-twin-b"]);
       await off(owner, "en-twin-a");
       expect(await store().enableConnection("en-twin-a", owner)).toEqual({
@@ -766,7 +761,7 @@ integration("settings console writes", () => {
     });
 
     test("a connection whose value is gone, or an imported one never given one, needs one first", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await store().create(
         add("connections", "en-lost", CONNECTION),
         "lost-key-4444",
@@ -811,7 +806,7 @@ integration("settings console writes", () => {
     });
 
     test("two twins enabled at once: one is done and the other sees it, so never two live", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await twins(["en-pair-a", "en-pair-b"]);
       await off(owner, "en-pair-a");
       await off(owner, "en-pair-b");
@@ -830,7 +825,7 @@ integration("settings console writes", () => {
     });
 
     test("two enables at once: one is done, one is told it is no longer disabled, one receipt", async () => {
-      const owner = await person("owner");
+      const owner = await person("admin");
       await store().create(
         add("connections", "en-race", CONNECTION),
         "race-key-5555",

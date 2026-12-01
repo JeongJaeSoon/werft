@@ -70,7 +70,7 @@ export interface CredentialBindingStore {
   unboundRefs(workspaceId: string, releaseId: string): Promise<string[]>;
   /**
    * Who to ask about an agent's bindings: its live admins, or, when it has
-   * none left, the workspace's owners and admins.
+   * none left, the workspace's admins.
    */
   contacts(workspaceId: string, agentId: string): Promise<AgentContact[]>;
 }

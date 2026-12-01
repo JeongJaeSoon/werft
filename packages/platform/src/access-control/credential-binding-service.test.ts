@@ -111,7 +111,7 @@ describe("credential binding service", () => {
       binding: { credential_ref: "notion_token", running_sessions: 3 },
     });
     expect(made.receipt_id).not.toBeNull();
-    await service.bind(user(OWNER, "owner"), AGENT, body);
+    await service.bind(user(OWNER, "admin"), AGENT, body);
     expect(calls).toEqual([`bind:${AGENT_ADMIN}`, `bind:${OWNER}`]);
   });
 

@@ -13,13 +13,13 @@ description: 에이전트를 정의하고, release를 만들어 활성화하고,
 
 로컬 스택의 웹 콘솔은 `http://127.0.0.1:3000/`이다.
 
-1. 처음 한 번은 운영자가 받은 일회용 설정 링크(`/bootstrap#setup=…`)를 열어 첫 owner와 워크스페이스를 만든다. 링크는 owner가 없을 때 설치 쪽 명령으로 파일에 받는다(단일 서버 설치는 `scripts/test-ops.sh setup-link --email <owner-email> --out <file>`). 자세한 내용은 [첫 owner와 key](/run-server/self-hosting/users-and-keys)에 있다.
+1. 처음 한 번은 운영자가 받은 일회용 설정 링크(`/bootstrap#setup=…`)를 열어 첫 admin과 워크스페이스를 만든다. 링크는 admin이 없을 때 설치 쪽 명령으로 파일에 받는다(단일 서버 설치는 `scripts/test-ops.sh setup-link --email <admin-email> --out <file>`). 자세한 내용은 [첫 admin과 key](/run-server/self-hosting/users-and-keys)에 있다.
 2. 로그인한 뒤 왼쪽 사이드바의 "에이전트"를 열고 오른쪽 위의 "새 에이전트"를 누른다. "새 에이전트" 화면이 세 단계(이름 → 하는 일 → 채널 연결)로 열린다.
 3. "이름" 단계에서 이름을 넣는다. 식별자(slug)는 이름에서 채워지고 고칠 수 있다. 필요하면 "설명 (선택)"에 사람이 읽을 소개를 적는다. 이름과 설명은 모델에게 전해지지 않는다. 담당 팀을 고르고 "다음"을 누른다.
-4. "하는 일" 단계에서 모델 연결과 모델을 고르고 답변 언어를 정한 뒤 "저장하고 다음"을 누른다. 에이전트가 저장되고, 그 연결로 첫 release가 만들어져 바로 켜진다. 이제 새 세션은 이 release로 시작한다. 모델은 고른 연결의 모델 목록에서 고른다. 연결과 모델 목록은 owner가 설정 → 모델 연결에서 관리한다([모델 연결](/run-server/self-hosting/model-connections)). 동작 지시는 저장소의 `AGENTS.md`나 `CLAUDE.md`에 적는다.
+4. "하는 일" 단계에서 모델 연결과 모델을 고르고 답변 언어를 정한 뒤 "저장하고 다음"을 누른다. 에이전트가 저장되고, 그 연결로 첫 release가 만들어져 바로 켜진다. 이제 새 세션은 이 release로 시작한다. 모델은 고른 연결의 모델 목록에서 고른다. 연결과 모델 목록은 admin이 설정 → 모델 연결에서 관리한다([모델 연결](/run-server/self-hosting/model-connections)). 동작 지시는 저장소의 `AGENTS.md`나 `CLAUDE.md`에 적는다.
 5. "채널 연결" 단계에서 "Slack 앱 만들고 설치"로 Slack 앱을 붙이거나 "나중에 하기"를 누른다. 이 단계에서 나가도 에이전트는 켜진 채 남는다.
 
-owner·admin·member 모두 에이전트를 만들 수 있고, 만든 사람이 그 에이전트의 관리자가 된다.
+admin·member 모두 에이전트를 만들 수 있고, 만든 사람이 그 에이전트의 관리자가 된다.
 
 ## API로
 
@@ -44,7 +44,7 @@ curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq '{role: .principal.role, workspace: 
 
 ### 만들기
 
-에이전트에는 담당 팀이 꼭 있어야 한다. owner·admin은 `GET /v1/teams`의 아무 팀이나, 그 밖의 사람은 `GET /v1/my-teams`에 나오는 자기 팀을 고른다. 아래는 owner로 팀을 하나 만들어 쓴다(같은 이름의 팀이 이미 있으면 409이니 그 팀의 `id`를 쓴다).
+에이전트에는 담당 팀이 꼭 있어야 한다. admin은 `GET /v1/teams`의 아무 팀이나, 그 밖의 사람은 `GET /v1/my-teams`에 나오는 자기 팀을 고른다. 아래는 admin으로 팀을 하나 만들어 쓴다(같은 이름의 팀이 이미 있으면 409이니 그 팀의 `id`를 쓴다).
 
 ```bash
 TEAM=$(curl -sS "$API/v1/teams" "${WEB[@]}" -d '{"name": "Research"}' | jq -r .team.id)
@@ -73,7 +73,7 @@ echo "$agent" | jq '{slug: .agent.slug, version: .versions[0].version_no, active
 
 같은 워크스페이스에 같은 slug가 있으면 409 `ALREADY_EXISTS`다. 만들기만으로는 아무것도 활성화되지 않는다.
 
-`managing_team_id`에 넣은 팀이 담당 팀이 된다. 빠지면 400 `BAD_REQUEST`이고 `error.details.issues`에 `{"path": "managing_team_id", "message": "managing_team_id is required"}`가 있다. owner·admin이 없는 팀을 넣으면 404다. 그 밖의 사람이 자기가 속하지 않은 팀을 넣으면, 없는 팀이어도 403(`details.reason_code: team_not_allowed`)이다. 그래서 속한 팀이 없는 member는 에이전트를 만들 수 없다. 응답의 `agent.managing_team_name`은 그 팀의 이름이다.
+`managing_team_id`에 넣은 팀이 담당 팀이 된다. 빠지면 400 `BAD_REQUEST`이고 `error.details.issues`에 `{"path": "managing_team_id", "message": "managing_team_id is required"}`가 있다. admin이 없는 팀을 넣으면 404다. 그 밖의 사람이 자기가 속하지 않은 팀을 넣으면, 없는 팀이어도 403(`details.reason_code: team_not_allowed`)이다. 그래서 속한 팀이 없는 member는 에이전트를 만들 수 없다. 응답의 `agent.managing_team_name`은 그 팀의 이름이다.
 
 모든 에이전트에는 담당 팀이 하나 있다. 담당 팀은 `PUT /v1/agents/{id}/managing-team`으로 바꿀 수만 있고 비울 수는 없다. 담당 팀을 필수로 받기 전에 만든 에이전트는 마이그레이션이 담당 팀을 채웠다. 담당 팀이 없던 에이전트는 모두 워크스페이스마다 하나씩 만든 구성원 없는 `Unassigned agents` 팀이 맡았다(같은 이름의 팀이 이미 있으면 `Unassigned agents (1a2b3c4d)`처럼 뒤에 8자리 식별자가 붙는다). 그 팀은 보통 팀과 같아서 이름을 바꾸거나 에이전트를 다른 팀으로 옮길 수 있다.
 
@@ -152,7 +152,7 @@ curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status
 
 ## 게시하기 전에 미리 써 보기
 
-활성 release가 있는 에이전트는 **게시됨**이고, 없으면 **미게시**다. 미게시 에이전트는 그 에이전트의 관리자(개인 관리자, 관리자 팀 구성원, 담당 팀의 팀 관리자)와 워크스페이스 owner·admin에게만 보인다. 담당 팀 구성원과 사용 범위 팀에게는 목록과 개수에 없고, 상세는 404다. 게시되면 지금 규칙대로 보인다.
+활성 release가 있는 에이전트는 **게시됨**이고, 없으면 **미게시**다. 미게시 에이전트는 그 에이전트의 관리자(개인 관리자, 관리자 팀 구성원, 담당 팀의 팀 관리자)와 워크스페이스 admin에게만 보인다. 담당 팀 구성원과 사용 범위 팀에게는 목록과 개수에 없고, 상세는 404다. 게시되면 지금 규칙대로 보인다.
 
 저장 요청(`POST /v1/agents`, `PATCH /v1/agents/{id}`)에 `"activate": false`를 보내면 release를 만들되 켜지 않는다. 응답의 `release.status`는 `saved`이고 `release_id`가 그 release다. 바뀐 내용은 에이전트의 `draft`에 남는다. 다음 저장이 카드나 연결을 빼면 활성 release가 아니라 이 `draft`에서 이어 간다. 그 사이 더 새 저장이 들어왔으면 `superseded`이고, release를 만들지 못하면 `failed`와 이유가 온다. `activate`를 빼면 지금처럼 바로 켠다.
 
@@ -174,7 +174,7 @@ curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
 
 담당 팀은 에이전트를 맡는 팀이다. 그 팀의 팀 관리자는 에이전트를 관리하고, 구성원은 설정을 보고 쓴다([권한](/agents/permissions#에이전트-관리자)).
 
-- **새 에이전트**: 첫 단계에서 담당 팀을 반드시 고른다. owner·admin은 모든 팀에서, member는 자기가 속한 팀에서 고른다. 고를 팀이 하나면 미리 골라 둔다. 속한 팀이 없는 member는 “속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.”만 보고 다음으로 가지 못한다.
+- **새 에이전트**: 첫 단계에서 담당 팀을 반드시 고른다. admin은 모든 팀에서, member는 자기가 속한 팀에서 고른다. 고를 팀이 하나면 미리 골라 둔다. 속한 팀이 없는 member는 “속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.”만 보고 다음으로 가지 못한다.
 - **에이전트 목록**: 표에는 이름·엔진·상태·연결 채널·실행 중인 세션이 있고 담당 팀은 없다. 담당 팀은 상세 화면의 관리자 탭에서 본다.
 - **관리자 탭**: 맨 위 `담당 팀` 묶음에 지금 담당 팀 이름이 팀 상세로 가는 링크로 보인다. 에이전트를 관리하는 사람은 그 옆 `바꾸기`에서 팀을 고르면 바로 바뀌고, 비울 수는 없다. 담당 팀에 팀 관리자가 없으면 그렇다고 알린다. 아래 `에이전트 관리자` 목록은 사람과 팀을 같은 한 줄 행으로 보이고, 검색 결과에서 고르면 바로 추가된다. 담당 팀이 관리자 팀이기도 하면 그 행에 구성원 모두가 관리자라고 적힌다.
 - **담당 팀 구성원**: 상세 화면의 설정을 모두 읽지만 편집·릴리스·연결 단추는 없고, 화면 위에 읽기만 할 수 있다는 안내가 있다.

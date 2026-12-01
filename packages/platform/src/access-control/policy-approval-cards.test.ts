@@ -41,7 +41,7 @@ const ROLES: Record<Who, WorkspaceRole> = {
   starter: "member",
   asker: "member",
   agentAdmin: "member",
-  owner: "owner",
+  owner: "admin",
   member: "member",
 };
 

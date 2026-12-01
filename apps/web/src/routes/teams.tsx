@@ -96,7 +96,7 @@ function ListError({
   );
 }
 
-/** Teams: groups of people an owner or admin manages. */
+/** Teams: groups of people an admin manages. */
 export function TeamsScreen() {
   const { t } = useI18n();
   const { client } = useWerft();

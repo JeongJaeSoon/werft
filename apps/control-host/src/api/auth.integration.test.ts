@@ -30,7 +30,7 @@ import {
   createSessionService,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
@@ -201,6 +201,30 @@ integration("auth API on PostgreSQL", () => {
 
   let cookie = "";
   let workspaceId = "";
+  let signedInId = "";
+
+  // Adds a second admin once, so the workspace keeps a live admin while the
+  // one these tests sign in as is demoted or disabled; returns that one's id.
+  async function keepAnotherAdmin(): Promise<string> {
+    if (signedInId !== "") return signedInId;
+    const keeperId = crypto.randomUUID();
+    await db.insert(users).values({
+      id: keeperId,
+      email: "keeper@example.com",
+      passwordHash: null,
+      displayName: "Keeper",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: keeperId, role: "admin" });
+    const [signedIn] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, "owner@example.com"));
+    if (!signedIn) throw new Error("no signed-in admin");
+    signedInId = signedIn.id;
+    return signedInId;
+  }
 
   test("a link issued for one address refuses another with 403 and stays live", async () => {
     const issued = await issueSetupToken(
@@ -225,7 +249,7 @@ integration("auth API on PostgreSQL", () => {
     expect(check.status).toBe(204);
   });
 
-  test("a setup link creates owner + workspace + membership once; reusing it is 401 and no new link is issued", async () => {
+  test("a setup link creates admin + workspace + membership once; reusing it is 401 and no new link is issued", async () => {
     const setupToken = await liveSetupToken(db);
     // Checking the link does not spend it.
     const check = await json("/v1/auth/setup-link/check", {
@@ -246,7 +270,7 @@ integration("auth API on PostgreSQL", () => {
     expect(membership).toMatchObject({
       userId: body.user_id,
       workspaceId,
-      role: "owner",
+      role: "admin",
     });
 
     expect(await db.$count(setupLinks)).toBe(0);
@@ -261,12 +285,12 @@ integration("auth API on PostgreSQL", () => {
     expect(await db.$count(setupLinks)).toBe(0);
   });
 
-  test("the first workspace's first receipt names the setup link that made its owner", async () => {
+  test("the first workspace's first receipt names the setup link that made its admin", async () => {
     const written = await db
       .select()
       .from(receipts)
       .where(eq(receipts.ownerId, workspaceId));
-    expect(written.map((r) => r.operation)).toEqual(["bootstrap_owner"]);
+    expect(written.map((r) => r.operation)).toEqual(["bootstrap_admin"]);
     const [user] = await db.select().from(users);
     expect(written[0]?.result).toMatchObject({
       user_id: user?.id,
@@ -307,7 +331,7 @@ integration("auth API on PostgreSQL", () => {
       kind: "user",
       id: body.user_id,
       workspace_id: workspaceId,
-      role: "owner",
+      role: "admin",
     });
     expect(view.workspace?.slug).toBe("acme");
     expect(view.user?.email).toBe("owner@example.com");
@@ -535,13 +559,16 @@ integration("auth API on PostgreSQL", () => {
   }
 
   test("a cookie stream ends within one keepalive of a role change or a logout elsewhere", async () => {
+    const id = await keepAnotherAdmin();
+    const setRole = (role: "admin" | "member") =>
+      db.update(memberships).set({ role }).where(eq(memberships.userId, id));
     const value = cookieOf(await login());
     const demoted = await cookieStream(value);
-    await db.update(memberships).set({ role: "member" });
+    await setRole("member");
     const demotedAt = Date.now();
     // The re-check runs every half interval, so one interval is the bound.
     expect(await endOf(demoted, demotedAt)).toBeLessThan(KEEPALIVE_MS + 50);
-    await db.update(memberships).set({ role: "owner" });
+    await setRole("admin");
 
     const loggedOut = await cookieStream(value);
     const logout = await app.request("/v1/auth/logout", {
@@ -568,13 +595,22 @@ integration("auth API on PostgreSQL", () => {
   test("a disabled user or membership cannot log in and its cookie stops working", async () => {
     const me = async (value: string) =>
       (await app.request("/v1/auth/me", { headers: { Cookie: value } })).status;
-    for (const table of [users, memberships]) {
+    const id = await keepAnotherAdmin();
+    for (const setDisabledAt of [
+      (disabledAt: SQL | null) =>
+        db.update(users).set({ disabledAt }).where(eq(users.id, id)),
+      (disabledAt: SQL | null) =>
+        db
+          .update(memberships)
+          .set({ disabledAt })
+          .where(eq(memberships.userId, id)),
+    ]) {
       const value = cookieOf(await login());
       expect(await me(value)).toBe(200);
-      await db.update(table).set({ disabledAt: sql`clock_timestamp()` });
+      await setDisabledAt(sql`clock_timestamp()`);
       expect((await login()).status).toBe(401);
       expect(await me(value)).toBe(401);
-      await db.update(table).set({ disabledAt: null });
+      await setDisabledAt(null);
       expect(await me(value)).toBe(200);
     }
   });

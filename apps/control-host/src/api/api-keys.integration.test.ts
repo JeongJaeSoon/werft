@@ -617,10 +617,11 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     ]);
   });
 
-  test("never above the issuer's scopes: an admin cannot hand out recover", async () => {
-    const refused = await issue(asCookie(cookies.admin), {
+  test("never above the issuer's scopes: a member cannot hand out recover", async () => {
+    // The member administers its agent but holds no recover scope.
+    const refused = await issue(asCookie(cookies.member), {
       kind: "agent",
-      agent_id: agentIds.owners,
+      agent_id: agentIds.mine,
       scopes: ["sessions:read", "sessions:recover"],
     });
     expect(refused.status).toBe(403);

@@ -34,7 +34,7 @@ import { notDeleted } from "../soft-delete.ts";
 
 const olderMembership = alias(memberships, "older_membership");
 
-/** How many owners the emergency admin's change offers at most. */
+/** How many admins the emergency admin's change offers at most. */
 export const EMERGENCY_ADMIN_CANDIDATES = 100;
 
 export type LockedLoginSettings = {
@@ -76,26 +76,26 @@ export const passwordOpenTo = (
   settings.passwordLogin === "on" || settings.emergencyAdminUserId === userId;
 
 /**
- * Whether the user is an owner who can sign in with a password: account and
+ * Whether the user is an admin who can sign in with a password: account and
  * membership on, a password set.
  */
-async function ownerWithPassword(
+async function adminWithPassword(
   db: Database,
   userId: string,
   workspaceId?: string,
 ): Promise<boolean> {
-  const owner = await ownerBySignIn(db, userId);
-  if (!owner?.hasPassword) return false;
-  return workspaceId === undefined || owner.workspaceId === workspaceId;
+  const admin = await adminBySignIn(db, userId);
+  if (!admin?.hasPassword) return false;
+  return workspaceId === undefined || admin.workspaceId === workspaceId;
 }
 
 /**
- * The workspace a sign-in makes this user an owner of, or null. A session
- * acts through the oldest live membership (findLiveMembership), so an owner
- * membership behind an older one gives nobody an owner's powers: whoever is
- * to recover the installation must be an owner by this rule.
+ * The workspace a sign-in makes this user an admin of, or null. A session
+ * acts through the oldest live membership (findLiveMembership), so an admin
+ * membership behind an older one gives nobody an admin's powers: whoever is
+ * to recover the installation must be an admin by this rule.
  */
-export async function ownerBySignIn(
+export async function adminBySignIn(
   db: Database,
   userId: string,
 ): Promise<{ workspaceId: string; hasPassword: boolean } | null> {
@@ -116,7 +116,7 @@ export async function ownerBySignIn(
     )
     .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
     .limit(1);
-  return first?.role === "owner"
+  return first?.role === "admin"
     ? { workspaceId: first.workspaceId, hasPassword: first.hasPassword }
     : null;
 }
@@ -124,10 +124,10 @@ export async function ownerBySignIn(
 /**
  * Whether the user's sign-in stays where it lands once their membership of
  * `workspaceId`, now off, is on again with `role`. A membership older than
- * the one they sign in through takes its place (ownerBySignIn), so one that
- * is not an owner's does not come back to the emergency admin.
+ * the one they sign in through takes its place (adminBySignIn), so one that
+ * is not an admin's does not come back to the emergency admin.
  */
-export async function keepsOwnerSignIn(
+export async function keepsAdminSignIn(
   db: Database,
   userId: string,
   revived: { workspaceId: string; role: string },
@@ -147,7 +147,7 @@ export async function keepsOwnerSignIn(
     .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
     .limit(1);
   return (
-    landing?.workspaceId !== revived.workspaceId || revived.role === "owner"
+    landing?.workspaceId !== revived.workspaceId || revived.role === "admin"
   );
 }
 
@@ -270,7 +270,7 @@ async function recordOf(
         ? {
             userId: adminId,
             ...admin,
-            eligible: await ownerWithPassword(db, adminId),
+            eligible: await adminWithPassword(db, adminId),
           }
         : null,
     enabledProviders: await db.$count(
@@ -345,9 +345,9 @@ export function createPostgresLoginSettingsStore(
     },
 
     emergencyAdminCandidates(workspaceId) {
-      // ownerWithPassword as one query, so the cap counts people the naming
-      // takes and not owners it would refuse: no older live membership
-      // means this one is where their sign-in lands (ownerBySignIn).
+      // adminWithPassword as one query, so the cap counts people the naming
+      // takes and not admins it would refuse: no older live membership
+      // means this one is where their sign-in lands (adminBySignIn).
       return db
         .select({
           userId: users.id,
@@ -359,7 +359,7 @@ export function createPostgresLoginSettingsStore(
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
-            eq(memberships.role, "owner"),
+            eq(memberships.role, "admin"),
             isNull(memberships.disabledAt),
             isNull(users.disabledAt),
             isNotNull(users.passwordHash),
@@ -401,7 +401,7 @@ export function createPostgresLoginSettingsStore(
           const issuers = await enabledIssuers(tx);
           if (issuers.length === 0) return { outcome: "no_provider" as const };
           const admin = settings.emergencyAdminUserId;
-          if (admin === null || !(await ownerWithPassword(tx, admin))) {
+          if (admin === null || !(await adminWithPassword(tx, admin))) {
             return { outcome: "no_emergency_admin" as const };
           }
           if (
@@ -439,13 +439,13 @@ export function createPostgresLoginSettingsStore(
             settings: await recordOf(tx, settings),
           };
         }
-        if (!(await ownerWithPassword(tx, userId, audit.workspaceId))) {
+        if (!(await adminWithPassword(tx, userId, audit.workspaceId))) {
           return { outcome: "not_eligible" as const };
         }
         let sessionsRevoked = 0;
         if (settings.passwordLogin === "emergency_only" && previous !== null) {
           // The one who was the emergency admin is now like everyone else:
-          // their password sessions end, and the owner asking must still
+          // their password sessions end, and the admin asking must still
           // have a way back in.
           if (
             audit.userId !== userId &&

@@ -74,7 +74,7 @@ function cookieFor(userId: string): string {
     displayName: "owner",
     locale: null,
     workspaceId: WORKSPACE,
-    role: "owner",
+    role: "admin",
     expiresAt: new Date(Date.now() + 60_000),
   });
   return `${WEB_SESSION_COOKIE_NAME}=${token}`;
@@ -95,7 +95,7 @@ const keyIssuers: IdentityReader = {
       ? {
           status: "ok",
           principal,
-          keyCreator: { userId: ISSUER, role: "owner" },
+          keyCreator: { userId: ISSUER, role: "admin" },
         }
       : authenticatedIdentity.reread(subject);
   },
@@ -225,7 +225,7 @@ function app(
               : ("operator" as const),
           agentId: agent ? AGENT : null,
           createdByUserId: personal ? ISSUER : null,
-          creatorRole: personal ? ("owner" as const) : null,
+          creatorRole: personal ? ("admin" as const) : null,
           scopes: [
             ...(KEYS[token] ?? [
               "sessions:read",
