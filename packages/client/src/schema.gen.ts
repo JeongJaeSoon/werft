@@ -1287,7 +1287,7 @@ export interface paths {
         };
         /**
          * Execution limits for the whole installation
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `unknown_price_session_token_limit` (1 or more; it cannot be switched off) is how many provider tokens a session may use on models nothing prices, whose calls have no amount for the cost limit to count: a provider call is refused once the tokens of the session's calls marked as of unknown price, with the reserves of its calls still in flight, reach it. It is judged when a provider call opens and by no other gate; while it is blocked, no provider call is opened. A conversation's calls outside a session, and a conversation turn's calls, are held to the same value per budget account (per agent for a call held on none) and month (UTC): once that month's tokens of the calls marked as of unknown price, with the reserves of those still held, reach it, every such call is refused, a priced one too, until the month ends or the month's tokens fall back under it, as a held call of unknown price is released unused or settles for fewer tokens than it held (a turn's call refused so ends a turn that has not decided yet); calls on a connection with `billing: none` are not counted. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -1691,7 +1691,7 @@ export interface paths {
         };
         /**
          * Estimated cost of a session and whether every turn reported it
-         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count, their tokens and the session's limit on such tokens (`token_limit`, judged when a call opens, apart from `budget_exceeded`); while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.
+         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -3890,7 +3890,7 @@ export interface paths {
         };
         /**
          * The agent's conversation turns, newest first
-         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: this month's tokens of unknown price of its account, with none its agent's; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Owners, admins and the agent's admins; API keys are refused. It changes nothing.
+         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Owners, admins and the agent's admins; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -6272,7 +6272,6 @@ export interface components {
             storage_limit_bytes?: number;
             session_cost_limit_usd?: number;
             session_token_limit?: number;
-            unknown_price_session_token_limit?: number;
             /** @enum {string} */
             workspace_enforce?: "warn" | "fail" | "off";
             max_turn_seconds?: number;
@@ -9642,12 +9641,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            unknown_price_session_token_limit: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
             workspace_enforce: {
                 /** @enum {string} */
                 value: "warn" | "fail" | "off";
@@ -9729,12 +9722,6 @@ export interface components {
                 blocked: boolean;
             };
             session_token_limit: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            unknown_price_session_token_limit: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -11069,7 +11056,6 @@ export interface components {
             unknown_price: {
                 call_count: number;
                 token_count: number;
-                token_limit: number;
             };
             budget_exceeded: boolean;
             queued_input_count: number;
@@ -24399,12 +24385,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "unknown_price_session_token_limit": {
-                     *         "value": 5000000,
-                     *         "default": 5000000,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "workspace_enforce": {
                      *         "value": "warn",
                      *         "default": "warn",
@@ -24569,12 +24549,6 @@ export interface operations {
                      *       "session_token_limit": {
                      *         "value": 0,
                      *         "default": 0,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "unknown_price_session_token_limit": {
-                     *         "value": 5000000,
-                     *         "default": 5000000,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -27314,8 +27288,7 @@ export interface operations {
                      *       "token_limit": null,
                      *       "unknown_price": {
                      *         "call_count": 0,
-                     *         "token_count": 0,
-                     *         "token_limit": 5000000
+                     *         "token_count": 0
                      *       },
                      *       "budget_exceeded": false,
                      *       "queued_input_count": 1,

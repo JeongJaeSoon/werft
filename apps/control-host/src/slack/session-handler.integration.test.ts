@@ -6746,7 +6746,6 @@ describe.each(ENGINES)(
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
       return {
         outcome: granted.outcome,
@@ -7022,7 +7021,6 @@ describe.each(ENGINES)(
             unmetered: false,
             pricedBy: "table",
           }),
-          unknownPriceTokenLimit: 5_000_000,
         });
         if (granted.outcome !== "ok") throw new Error(granted.outcome);
         held.push({ callId, exchangeId });
@@ -7587,7 +7585,7 @@ describe.each(ENGINES)(
       expect((await triesOf(fixture)).at(-1)?.attempt).toBe(6);
     });
 
-    test("a try the month's tokens of unknown price refused says so, and never that a raised limit lifts it", async () => {
+    test("a try a model of unknown price refused says so, and never that a raised limit lifts it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -7618,7 +7616,7 @@ describe.each(ENGINES)(
       [null, "ja", "ja"],
       [null, null, "en"],
     ] as const) {
-      test(`a try its account's limit and the month's tokens of unknown price both refused names both, in the card's language ${language}, else the requester's ${requester} (${locale})`, async () => {
+      test(`a try its account's limit and a model of unknown price both refused names both, in the card's language ${language}, else the requester's ${requester} (${locale})`, async () => {
         const fixture = await agentInSlack("main", {
           rollout: "on",
           ...(language === null ? {} : { language }),
@@ -9807,7 +9805,6 @@ describe.each(ENGINES)(
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
       expect(granted.outcome).toBe("ok");
       const calls = await db

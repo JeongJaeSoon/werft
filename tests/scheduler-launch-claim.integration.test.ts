@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { UNKNOWN_PRICE_SESSION_TOKEN_LIMIT } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   attempts,
@@ -268,7 +267,6 @@ integration(
               admitsReservations({
                 costUsd: 25,
                 tokens: null,
-                unknownPriceTokens: UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
               }),
           }),
           logger: createLogger({ sinks: [] }),
