@@ -21,14 +21,15 @@ export function parseRunState(text) {
 // Throws when the run, or the Docker endpoint in the environment, is the 4620
 // demo stack or werft-fresh (protected.sh holds the shell scripts' copy).
 export function refuseProtected(state) {
-  for (const [name, value] of [
-    ["COMPOSE_PROJECT_NAME", state.COMPOSE_PROJECT_NAME],
-    ["EXECUTION_INSTALLATION_ID", state.EXECUTION_INSTALLATION_ID],
-    ["DOCKER_CONTEXT", process.env.DOCKER_CONTEXT],
-    ["DOCKER_HOST", process.env.DOCKER_HOST],
+  for (const name of [
+    "COMPOSE_PROJECT_NAME",
+    "EXECUTION_INSTALLATION_ID",
+    "DOCKER_CONTEXT",
+    "DOCKER_HOST",
   ])
-    if (/20261031-094644-90075|werft-fresh/.test(value ?? ""))
-      throw new Error(
-        `${name} is the 4620 demo stack or werft-fresh; nothing was run`,
-      );
+    for (const value of [state[name], process.env[name]])
+      if (/20261031-094644-90075|werft-fresh/.test(value ?? ""))
+        throw new Error(
+          `${name} is the 4620 demo stack or werft-fresh; nothing was run`,
+        );
 }

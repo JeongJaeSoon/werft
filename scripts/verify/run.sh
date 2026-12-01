@@ -52,7 +52,8 @@ fi
 # reads, in a subshell, so a refused run leaves nothing in the caller's shell.
 if (
   . "$VERIFY_RUN_DIR/state.env" >/dev/null 2>&1
-  verify_protected "${COMPOSE_PROJECT_NAME:-} ${EXECUTION_INSTALLATION_ID:-}"
+  verify_protected "${COMPOSE_PROJECT_NAME:-} ${EXECUTION_INSTALLATION_ID:-}" ||
+    verify_protected_docker
 ); then
   _verify_refuse "$VERIFY_RUN_DIR"
   return 1

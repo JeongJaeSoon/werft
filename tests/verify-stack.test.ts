@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain .mjs in scripts/verify
@@ -935,6 +942,47 @@ esac
     ]);
   });
 
+  test("ap_compose does not follow a project name exported after sourcing", async () => {
+    const own = `verify-ap-${otherId}`;
+    const run = await runNaming(otherId, own, own);
+    const { exitCode, stderr, calls } = await exec([
+      "bash",
+      "-c",
+      '. "$1/lib.sh" "$2" && export COMPOSE_PROJECT_NAME="$3" && ap_compose stop api',
+      "bash",
+      scripts,
+      run,
+      demo,
+    ]);
+
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(refusal);
+    expect(calls).toEqual([]);
+  });
+
+  test.each(["DOCKER_CONTEXT", "DOCKER_HOST"])(
+    "a %s saved in the run's state is refused too",
+    async (variable) => {
+      const own = `verify-ap-${otherId}`;
+      const run = await runNaming(otherId, own, own);
+      await appendFile(
+        join(run, "state.env"),
+        `export ${variable}=werft-fresh\n`,
+      );
+      for (const command of [
+        ["bash", join(scripts, "down.sh"), run],
+        ["bash", join(scripts, "rm-volumes.sh"), run],
+        ["node", join(scripts, "web-user.mjs"), run, "bootstrap", "owner"],
+        ["node", join(scripts, "run-urls.mjs"), run],
+      ]) {
+        const { exitCode, stderr, calls } = await exec(command);
+        expect(exitCode).not.toBe(0);
+        expect(stderr).toContain(refusal);
+        expect(calls).toEqual([]);
+      }
+    },
+  );
+
   test.each(["DOCKER_CONTEXT", "DOCKER_HOST"])(
     "no script runs against a %s that names one",
     async (variable) => {
@@ -942,6 +990,7 @@ esac
       const run = await runNaming(otherId, own, own);
       for (const command of [
         ["bash", join(scripts, "up.sh")],
+        ["bash", join(scripts, "address-pool.sh"), "4"],
         ["bash", join(scripts, "janitor.sh"), "--apply"],
         ["bash", join(scripts, "down.sh"), run],
         ["bash", join(scripts, "rm-volumes.sh"), run],

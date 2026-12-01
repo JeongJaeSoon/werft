@@ -27,9 +27,10 @@ API=$VERIFY_API
 # follow, this shell's $API does not, hence the notice.
 ap_compose() {
   local word
-  for word in "$@"; do
-    if verify_protected "$word" || verify_protected_docker; then
-      _verify_refuse "$word ${DOCKER_CONTEXT:-} ${DOCKER_HOST:-}"
+  for word in "" "$@"; do
+    # The shell's project too: an export after sourcing would take over.
+    if verify_protected "$word ${COMPOSE_PROJECT_NAME:-}" || verify_protected_docker; then
+      _verify_refuse "$word ${COMPOSE_PROJECT_NAME:-} ${DOCKER_CONTEXT:-} ${DOCKER_HOST:-}"
       return 1
     fi
   done
