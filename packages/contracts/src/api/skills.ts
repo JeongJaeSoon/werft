@@ -455,7 +455,13 @@ export const agentSkillParamsSchema = z
   .strict();
 
 export const reviewSkillVersionRequestSchema = z
-  .object({ decision: z.enum(["approved", "rejected"]) })
+  .object({
+    decision: z.enum(["approved", "rejected"]),
+    checked_at: timestampSchema.optional().meta({
+      description:
+        "For a registered repository's version: the pending version's checked_at the approver saw. The approval is refused with 409 repository_changed when a later check replaced it.",
+    }),
+  })
   .strict();
 export type ReviewSkillVersionRequest = z.infer<
   typeof reviewSkillVersionRequestSchema

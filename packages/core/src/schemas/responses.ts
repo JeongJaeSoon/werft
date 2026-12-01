@@ -6,7 +6,6 @@ import {
   achievementJudgeResponseSchema,
   achievementRuleChangeResponseSchema,
   achievementTypeChangeResponseSchema,
-  acknowledgeSkillRepositoryNoticeResponseSchema,
   activateAgentResponseSchema,
   agentAdminChangeResponseSchema,
   agentAdminsViewSchema,
@@ -20,6 +19,7 @@ import {
   agentUsageSchema,
   agentWorkspaceMcpServerListSchema,
   apiRootResponseSchema,
+  assignOwnerlessAgentAdminResponseSchema,
   auditReadResponseSchema,
   auditRetentionResponseSchema,
   authMeResponseSchema,
@@ -103,6 +103,7 @@ import {
   listMembersResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsResponseSchema,
+  listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
@@ -484,8 +485,6 @@ export const responseSchemas = {
     putSkillRepositoryRefResponseSchema,
   "PUT /v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch":
     putSkillRepositorySkillSwitchResponseSchema,
-  "POST /v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge":
-    acknowledgeSkillRepositoryNoticeResponseSchema,
   "GET /v1/workspace/skill-repositories/{id}/usage": skillRepositoryUsageSchema,
   "POST /v1/workspace/skills/{name}/revert": revertSkillResponseSchema,
   "GET /v1/workspace/skills/versions/{id}/files": skillVersionFilesSchema,
@@ -543,6 +542,9 @@ export const responseSchemas = {
   "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}":
     agentAdminChangeResponseSchema,
   "GET /v1/administered-agents": listAdministeredAgentsResponseSchema,
+  "GET /v1/ownerless-agents": listOwnerlessAgentsResponseSchema,
+  "POST /v1/ownerless-agents/{id}/admins":
+    assignOwnerlessAgentAdminResponseSchema,
   "GET /v1/connections": listConnectionOptionsResponseSchema,
   "GET /v1/usable-agents": listUsableAgentsResponseSchema,
   "GET /v1/achievement-categories": listAchievementCategoriesResponseSchema,

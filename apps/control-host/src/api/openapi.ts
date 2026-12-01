@@ -14,8 +14,6 @@ import {
   achievementRuleRequestSchema,
   achievementTypeChangeResponseSchema,
   achievementTypeParamsSchema,
-  acknowledgeSkillRepositoryNoticeRequestSchema,
-  acknowledgeSkillRepositoryNoticeResponseSchema,
   activateAgentRequestSchema,
   activateAgentResponseSchema,
   activationCredentialUnboundDetailsSchema,
@@ -41,6 +39,7 @@ import {
   apiErrorResponseSchema,
   apiKeyIdParamsSchema,
   apiRootResponseSchema,
+  assignOwnerlessAgentAdminResponseSchema,
   auditExportLineSchema,
   auditReadRequestSchema,
   auditReadResponseSchema,
@@ -183,6 +182,7 @@ import {
   listMyLoginMethodsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
+  listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
@@ -785,6 +785,8 @@ const responseComponents = {
   AgentAdminChangeResponse: agentAdminChangeResponseSchema,
   SetAgentManagingTeamResponse: setAgentManagingTeamResponseSchema,
   ListAdministeredAgentsResponse: listAdministeredAgentsResponseSchema,
+  ListOwnerlessAgentsResponse: listOwnerlessAgentsResponseSchema,
+  AssignOwnerlessAgentAdminResponse: assignOwnerlessAgentAdminResponseSchema,
   ListConnectionOptionsResponse: listConnectionOptionsResponseSchema,
   ListUsableAgentsResponse: listUsableAgentsResponseSchema,
   ListMyTeamsResponse: listMyTeamsResponseSchema,
@@ -827,10 +829,6 @@ const responseComponents = {
     putSkillRepositorySkillSwitchRequestSchema,
   PutSkillRepositorySkillSwitchResponse:
     putSkillRepositorySkillSwitchResponseSchema,
-  AcknowledgeSkillRepositoryNoticeRequest:
-    acknowledgeSkillRepositoryNoticeRequestSchema,
-  AcknowledgeSkillRepositoryNoticeResponse:
-    acknowledgeSkillRepositoryNoticeResponseSchema,
   SkillRepositoryUsage: skillRepositoryUsageSchema,
   CheckSkillResponse: checkSkillResponseSchema,
   PutSkillSyncRequest: putSkillSyncRequestSchema,
@@ -1296,6 +1294,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
       present: true,
       enabled: false,
       current_version_id: null,
+      pending_version: null,
       notice: null,
       last_check: null,
       tree_sha: "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
@@ -1308,7 +1307,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
 const SKILL_REPOSITORY_LISTING =
   "The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing.";
 const SKILL_REPOSITORY_CHECK =
-  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, approved and current with no person's review. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier approved version of the skill becomes its current version again. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
+  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an owner's or admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
 const SKILL_MANAGERS =
   "Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`.";
 const SKILL_REPOSITORY_IF_MATCH =
@@ -4071,6 +4070,7 @@ export const API_ROUTE_DECLARATIONS = [
           "agent.manage",
           "agent.restore",
           "agent.admin.manage",
+          "agent.ownerless.manage",
           "credential.bind",
           "binding.manage",
           "session.audit_read",
@@ -6917,7 +6917,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putSkillRepositorySkillSwitch",
     tag: "Workspace settings",
     summary: "Switch a repository's skill on or off",
-    description: `${SKILL_MANAGERS} On: the skill becomes one agents can be given, once its content passes. The call takes a new grant for the switch, then reads the listing again and checks this one skill: \`check\` says whether that ended (\`checked\`), waits behind a running check (\`queued\`) or was taken over (\`lease_lost\`), and the skill's \`status\` and \`last_check\` hold the result: \`on\` with a current version, \`failed\` without one, \`checking\` before the first check has written. ${SKILL_REPOSITORY_CHECK} A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 \`skill_listing_refused\` (the listing's \`issues\`), \`skill_missing\` (the directory is gone from the repository) or \`repository_removed\`, and with 409 \`ALREADY_EXISTS\` \`skill_name_conflict\` when another skill of the workspace holds the name (\`details.name_owner\`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (\`name_conflict\`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (\`detached_agents\`, present only when there were any, and the receipt's \`detached\` beside \`moved_from\`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose \`SKILL.md\` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no approval, revert or sync setting of its own: those calls answer 400 \`repository_skill\`, and a workspace-wide attachment \`repository_skill_workspace\`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a \`set_skill_repository_switch\` receipt (\`action\` \`on\` or \`off\`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers \`receipt_id: null\` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An \`Idempotency-Key\` is not read.`,
+    description: `${SKILL_MANAGERS} On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an owner or admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: \`check\` says whether that ended (\`checked\`), waits behind a running check (\`queued\`) or was taken over (\`lease_lost\`), and the skill's \`status\` and \`last_check\` hold the result: \`on\` with a current version, \`awaiting_approval\` with none current and a version waiting for approval, \`failed\` with neither, \`checking\` before the first check has written. ${SKILL_REPOSITORY_CHECK} A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 \`skill_listing_refused\` (the listing's \`issues\`), \`skill_missing\` (the directory is gone from the repository) or \`repository_removed\`, and with 409 \`ALREADY_EXISTS\` \`skill_name_conflict\` when another skill of the workspace holds the name (\`details.name_owner\`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (\`name_conflict\`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (\`detached_agents\`, present only when there were any, and the receipt's \`detached\` beside \`moved_from\`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose \`SKILL.md\` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 \`repository_skill\`, and a workspace-wide attachment \`repository_skill_workspace\`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a \`set_skill_repository_switch\` receipt (\`action\` \`on\` or \`off\`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers \`receipt_id: null\` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An \`Idempotency-Key\` is not read.`,
     auth: "session",
     body: "PutSkillRepositorySkillSwitchRequest",
     requestExample: { enabled: true },
@@ -6966,35 +6966,6 @@ export const API_ROUTE_DECLARATIONS = [
         "Here no key is read; nothing was changed, so send the request again.",
       BACKEND_UNAVAILABLE:
         "Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if the switch is still not as wanted.",
-    },
-    idempotent: false,
-  },
-  {
-    method: "post",
-    path: "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
-    operationId: "acknowledgeSkillRepositoryNotice",
-    tag: "Workspace settings",
-    summary: "Acknowledge a repository skill's update notice",
-    description: `${SKILL_MANAGERS} An update the gate passed is already the skill's current version; its \`notice\` says what it changed that a manager should know, and acknowledging approves nothing. Send the notice's \`to.version_id\` as it was read: a notice that has spanned on to a later version since answers 409 \`REVISION_CONFLICT\` \`notice_changed\`, so read it again. One acknowledgement covers every version the notice spans. The repository's \`attention_count\` drops by one unless the skill also has a held-back update or no version. Refused with 400 \`no_notice\` for a skill without one and \`repository_removed\`. Writes an \`acknowledge_skill_repository_notice\` receipt with the versions and commits the notice spans (\`range\`, for example \`v3...v5\`) and its rules; a notice already acknowledged answers \`receipt_id: null\`. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and acknowledges nothing. An \`Idempotency-Key\` is not read.`,
-    auth: "session",
-    body: "AcknowledgeSkillRepositoryNoticeRequest",
-    requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID },
-    success: {
-      status: 200,
-      schema: "AcknowledgeSkillRepositoryNoticeResponse",
-      description: "The repository and its skills, the notice acknowledged.",
-      example: {
-        ...EXAMPLE_SKILL_REPOSITORY_DETAIL,
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    ifMatchSent: SKILL_REPOSITORY_IF_MATCH,
-    errors: [400, 401, 403, 404, 409, 412, 503],
-    errorCodes: { 409: ["REVISION_CONFLICT"], 412: ["VERSION_MISMATCH"] },
-    errorNotes: {
-      VERSION_MISMATCH: SKILL_REPOSITORY_MISMATCH,
-      REVISION_CONFLICT:
-        "Here no revision is sent, and an `If-Match` that matches does not prevent it: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows.",
     },
     idempotent: false,
   },
@@ -7093,7 +7064,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "reviewSkillVersion",
     tag: "Workspace settings",
     summary: "Approve or reject a skill version",
-    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live owner or admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none. The receipt then records \`current\` with both version numbers.`,
+    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live owner or admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records \`current\` with both version numbers. A registered repository's version is approved by any owner or admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out.`,
     auth: "session",
     body: "ReviewSkillVersionRequest",
     requestExample: { decision: "approved" },
@@ -7106,7 +7077,12 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here no revision is sent: an approval of a registered repository's version that does not hold now (`reason_code` `baseline_changed`, `not_latest`, `repository_changed` or `repository_unreadable`). The `reason_code` explains this request. Read the repository again: `pending_version.refusal` tells whether the version waiting now can be approved, and that may be a newer version or the same one after a newer check; open the approval again to review what is waiting now.",
+    },
     idempotent: false,
   },
   {
@@ -8977,6 +8953,70 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/ownerless-agents",
+    operationId: "listOwnerlessAgents",
+    tag: "Agents",
+    summary: "The agents no one administers",
+    description:
+      "Owners and admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace owners and admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before a later pass clears `ownerless_since`. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. Earliest `ownerless_since` first, then those not yet marked, at most 100; `count` is how many there are.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListOwnerlessAgentsResponse",
+      description: "The agents no one administers now, and how many.",
+      example: {
+        items: [
+          {
+            agent: {
+              ...EXAMPLE_AGENT,
+              ownerless: true,
+              ownerless_since: "2026-11-30T09:00:00Z",
+            },
+            reason: "admins_inactive",
+          },
+        ],
+        count: 1,
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/ownerless-agents/{id}/admins",
+    operationId: "assignOwnerlessAgentAdmin",
+    tag: "Agents",
+    summary: "Name an admin of an agent no one administers",
+    description:
+      "Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.",
+    auth: "session",
+    body: "AddAgentAdminRequest",
+    requestExample: { team_id: EXAMPLE_TEAM_ID },
+    success: {
+      status: 200,
+      schema: "AssignOwnerlessAgentAdminResponse",
+      description: "The agent, now administered, and its admins.",
+      example: {
+        agent: EXAMPLE_AGENT,
+        admins: EXAMPLE_AGENT_ADMINS,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: {
+      409: [
+        "ADMIN_SUBJECT_INACTIVE",
+        "AGENT_NOT_OWNERLESS",
+        "REVISION_CONFLICT",
+      ],
+    },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "The session wording above does not apply: this request takes no revision, so do not add `expected_revision`. Three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/usable-agents",
     operationId: "listUsableAgents",
     tag: "Agents",
@@ -10423,6 +10463,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
+  if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))
     return teamMemberParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}")) return teamIdParamsSchema;

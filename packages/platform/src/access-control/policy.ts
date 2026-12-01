@@ -379,6 +379,7 @@ export const MANAGEMENT_ROLES: Partial<
   "agent.manage": ["owner", "admin"],
   "agent.restore": ["owner"],
   "agent.admin.manage": ["owner", "admin"],
+  "agent.ownerless.manage": ["owner", "admin"],
   "agent.usage.manage": ["owner", "admin"],
   "credential.bind": ["owner", "admin"],
   "variable.workspace.manage": ["owner", "admin"],

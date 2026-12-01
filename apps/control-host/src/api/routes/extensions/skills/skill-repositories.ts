@@ -1,6 +1,4 @@
 import {
-  acknowledgeSkillRepositoryNoticeRequestSchema,
-  acknowledgeSkillRepositoryNoticeResponseSchema,
   checkSkillRepositoryResponseSchema,
   putSkillRepositoryRefRequestSchema,
   putSkillRepositoryRefResponseSchema,
@@ -184,28 +182,6 @@ export function registerSkillRepositoryRoutes(
       context,
       putSkillRepositorySkillSwitchResponseSchema,
       changed,
-    );
-  });
-
-  apiRoute(router, "acknowledgeSkillRepositoryNotice", async (context) => {
-    const params = requireParams(context, skillRepositorySkillParamsSchema);
-    const body = await parseJsonBody(
-      context,
-      acknowledgeSkillRepositoryNoticeRequestSchema,
-    );
-    const acknowledged = await mapped(() =>
-      service.acknowledge(
-        context.get("caller"),
-        params.id,
-        params.skill_id,
-        body.version_id,
-        context.req.header("If-Match"),
-      ),
-    );
-    return jsonWithSchema(
-      context,
-      acknowledgeSkillRepositoryNoticeResponseSchema,
-      acknowledged,
     );
   });
 

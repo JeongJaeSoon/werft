@@ -21,11 +21,13 @@ import {
   type EgressGrant,
   hostKey,
   installationHosts,
+  installationRefusal,
   isPushAdvertisement,
   mcpCallOf,
   parseGrant,
   privateRefusal,
   registeredPrivate,
+  registeredPublicDeny,
   responseHeaders,
   routeOf,
   secretGuard,
@@ -648,9 +650,9 @@ describe("the registered-private mark", () => {
     expect(grant({ url: "/mcp/github", allow: "private" })).toBeNull();
   });
 
-  test("without the private mark a deny list is not read", () => {
-    // An API from before the mark sends neither; one that sent only the
-    // list would get what it gets today.
+  test("without the private mark a deny list holds off more and opens nothing", () => {
+    // An API from before the list sends none, and its grant is read as it
+    // was. One sent with a grant under the public rules is kept for them.
     for (const allow of [
       undefined,
       "public_https",
@@ -658,17 +660,82 @@ describe("the registered-private mark", () => {
       "private_http",
       true,
     ]) {
-      const parsed = grant({
+      const fields = {
         url: "http://inside.test:4000/v1",
-        deny: ["db:5432"],
         ...(allow === undefined ? {} : { allow }),
+      };
+      const bare = grant(fields) as EgressGrant;
+      expect("deny" in bare).toBe(false);
+      const parsed = grant({
+        ...fields,
+        deny: ["DB.", "10.0.0.7"],
       }) as EgressGrant;
       expect(parsed).not.toBeNull();
-      expect("deny" in parsed).toBe(false);
+      expect(parsed.deny).toEqual(["db", "10.0.0.7"]);
       for (const purpose of ROUTES) {
         expect(registeredPrivate(purpose, parsed)).toBe(false);
-        expect(upstreamPolicy(purpose, parsed, operator)).toBe(operator);
+        expect(registeredPublicDeny(purpose, parsed)).toBe(true);
+        expect(registeredPublicDeny(purpose, bare)).toBe(false);
+        expect(upstreamPolicy(purpose, parsed, operator)).toEqual(
+          upstreamPolicy(purpose, bare, operator),
+        );
       }
+      // A route no workspace registers keeps to the operator's lists alone.
+      expect(registeredPublicDeny("packages", parsed)).toBe(false);
+      // A list it cannot read is a grant it cannot keep to.
+      expect(grant({ ...fields, deny: ["db:5432"] })).toBeNull();
+      expect(grant({ ...fields, deny: null })).toBeNull();
+    }
+    // Nor does the built-in server, which is the API's own listener.
+    const builtin = grant({ url: "/mcp/github", deny: ["db"] }) as EgressGrant;
+    expect(registeredPublicDeny("mcp", builtin)).toBe(false);
+  });
+
+  test("installationRefusal refuses a name or any one answer the deny list holds, in any spelling", () => {
+    const installation = installationHosts(
+      ["db", "10.0.0.7", "93.184.215.30", "2001:db8::30"],
+      "api",
+      [],
+    );
+    expect(
+      installationRefusal("models.example", ["93.184.216.34"], installation),
+    ).toBeNull();
+    expect(installationRefusal("DB.", [], installation)).toBe(
+      "DB. is the installation's own",
+    );
+    // One of several answers is enough; it need not be the first.
+    expect(
+      installationRefusal(
+        "models.example",
+        ["93.184.216.34", "93.184.215.30"],
+        installation,
+      ),
+    ).toBe("93.184.215.30 is the installation's own");
+    // IPv6 in another spelling, and IPv4 carried inside IPv6.
+    expect(
+      installationRefusal("models.example", ["2001:DB8:0:0::30"], installation),
+    ).toBe("2001:DB8:0:0::30 is the installation's own");
+    expect(
+      installationRefusal(
+        "models.example",
+        ["::ffff:93.184.215.30"],
+        installation,
+      ),
+    ).toBe("::ffff:93.184.215.30 is the installation's own");
+    // A NAT64 answer arrives at the IPv4 address it carries.
+    for (const nat64 of ["64:ff9b::5db8:d71e", "64:FF9B:0:0:0:0:5DB8:D71E"]) {
+      expect(installationRefusal("models.example", [nat64], installation)).toBe(
+        `${nat64} is the installation's own`,
+      );
+    }
+    for (const other of [
+      "2001:db8::31",
+      "64:ff9b::5db8:d71f",
+      "64:ff9b:1::5db8:d71e",
+    ]) {
+      expect(
+        installationRefusal("models.example", [other], installation),
+      ).toBeNull();
     }
   });
 
@@ -4765,8 +4832,8 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(200);
         expect((await messages(server.port)).status).toBe(403);
         expect(features).toEqual([
-          "registered-upstream,registered-private-upstream",
-          "registered-upstream,registered-private-upstream",
+          "registered-upstream,registered-private-upstream,registered-public-deny",
+          "registered-upstream,registered-private-upstream,registered-public-deny",
         ]);
       });
     });
@@ -5482,6 +5549,204 @@ describe("startCredentialProxy", () => {
         expect(lines.join("\n")).toContain(`localhost ${OWN}`);
       });
 
+      describe("a grant under the public rules with the installation's deny list", () => {
+        // The API judged the name public before it granted; here it answers
+        // with what the list holds: a component's NIC on a public network,
+        // a front VIP the operator listed, a public IPv6 address.
+        const NIC = "93.184.215.30";
+        const VIP = "93.184.215.40";
+        const V6 = "2606:2800:220:1::30";
+        const DENY = ["api", "postgres", NIC, "vip.example", VIP, V6];
+        const REGISTERED = "registered.example";
+        const publicOnly: EgressPolicy = {
+          allow: [{ host: "models.example", port: 443 }],
+          allowPrivate: [],
+        };
+        const OWN = "is the installation's own";
+
+        test("a name that answers this proxy with an installation address is refused, not dialled, for an MCP server and a model alike", async () => {
+          const mcp = marked(
+            () =>
+              grantOf(`https://${REGISTERED}/mcp`, {
+                allow: "public_https",
+                deny: DENY,
+              }),
+            async () => [NIC],
+          );
+          const refused = await call(mcp.server.port, TOOLS_CALL);
+          expect(refused.status).toBe(403);
+          expect(await refused.text()).toContain(
+            "the destination is one of the installation's own",
+          );
+          expect(mcp.lines.join("\n")).toContain(`${NIC} ${OWN}`);
+          const model = marked(
+            () => grantOf("https://models.example/base", { deny: DENY }),
+            async () => [NIC],
+            { selfAddresses: () => [], policy: publicOnly },
+          );
+          expect((await messages(model.server.port)).status).toBe(403);
+          expect(model.lines.join("\n")).toContain(`${NIC} ${OWN}`);
+          // Refused when judged, before the body is waited for: no usage
+          // ledger entry is opened for a call that never goes out.
+          expect(model.auth.ledgered).toEqual([]);
+        });
+
+        test("one installation address among several answers, IPv6 in any spelling and a listed VIP are refused", async () => {
+          let url = `https://${REGISTERED}/mcp`;
+          let answer = ["93.184.216.34", NIC];
+          const { server, lines } = marked(
+            () => grantOf(url, { allow: "public_https", deny: DENY }),
+            async () => answer,
+          );
+          const ask = async () => {
+            lines.length = 0;
+            return (await call(server.port, TOOLS_CALL)).status;
+          };
+          expect(await ask()).toBe(403);
+          expect(lines.join("\n")).toContain(`${NIC} ${OWN}`);
+          for (const v6 of [
+            V6,
+            "2606:2800:220:1:0:0:0:30",
+            "2606:2800:0220:0001::0030",
+          ]) {
+            answer = ["93.184.216.34", v6];
+            expect([v6, await ask()]).toEqual([v6, 403]);
+            expect(lines.join("\n")).toContain(`${v6} ${OWN}`);
+          }
+          // A NAT64 answer for the NIC reaches the NIC.
+          answer = ["93.184.216.34", "64:ff9b::5db8:d71e"];
+          expect(await ask()).toBe(403);
+          expect(lines.join("\n")).toContain(`64:ff9b::5db8:d71e ${OWN}`);
+          // A VIP by the address another name now answers with, and by name.
+          answer = [VIP];
+          expect(await ask()).toBe(403);
+          expect(lines.join("\n")).toContain(`${VIP} ${OWN}`);
+          url = "https://VIP.Example./mcp";
+          answer = ["93.184.216.34"];
+          expect(await ask()).toBe(403);
+          expect(lines.join("\n")).toContain(`vip.example ${OWN}`);
+        });
+
+        test("an answer the list does not hold passes the judgment, though the API saw an installation address before", async () => {
+          // An https upstream named by an address is refused only after the
+          // judgment, and so tells that it was passed without a dial.
+          const url = "https://93.184.216.34/mcp";
+          const { server, lines } = marked(
+            () => grantOf(url, { allow: "public_https", deny: DENY }),
+            async (host) => [host],
+          );
+          const passed = await call(server.port, TOOLS_CALL);
+          expect(passed.status).toBe(502);
+          expect(await passed.text()).toContain("must be named");
+          expect(lines.join("\n")).not.toContain(OWN);
+        });
+
+        test("the authorizer's addresses count when its name answers, and not knowing them refuses nothing the list does not", async () => {
+          let authorizerAnswer: () => Promise<string[]> = async () => [
+            "93.184.215.50",
+          ];
+          let url = `https://${REGISTERED}/mcp`;
+          let answer = ["93.184.215.50"];
+          const lines: string[] = [];
+          const auth = authorizer(() =>
+            Response.json(grantOf(url, { allow: "public_https", deny: DENY })),
+          );
+          const server = proxy(await byName(auth.url), 1, {
+            logger: createProxyLogger("warn", (line) => lines.push(line)),
+            resolve: async (host) =>
+              host === "localhost" ? authorizerAnswer() : answer,
+            selfAddresses: () => [],
+          });
+          const ask = async () => {
+            lines.length = 0;
+            return call(server.port, TOOLS_CALL);
+          };
+          expect((await ask()).status).toBe(403);
+          expect(lines.join("\n")).toContain(`93.184.215.50 ${OWN}`);
+          // By this exchange's own answer too, when nothing is remembered.
+          const forgetting = proxy(await byName(auth.url), 1, {
+            logger: createProxyLogger("warn", (line) => lines.push(line)),
+            resolve: async (host) =>
+              host === "localhost" ? authorizerAnswer() : answer,
+            selfAddresses: () => [],
+            authorizerAddressMemoryMs: 0,
+          });
+          lines.length = 0;
+          expect((await call(forgetting.port, TOOLS_CALL)).status).toBe(403);
+          expect(lines.join("\n")).toContain(`93.184.215.50 ${OWN}`);
+          // Unknown: what the list holds is still refused, and nothing else
+          // is turned away for it, as a list the grant lacked would be.
+          for (const unknown of [
+            async () => [],
+            async () => {
+              throw new Error("getaddrinfo ENOTFOUND localhost");
+            },
+            // A lookup that never answers holds nothing up either.
+            () => new Promise<string[]>(() => {}),
+          ]) {
+            authorizerAnswer = unknown;
+            answer = [NIC];
+            expect((await ask()).status).toBe(403);
+            expect(lines.join("\n")).toContain(`${NIC} ${OWN}`);
+            url = "https://93.184.216.34/mcp";
+            answer = ["93.184.216.34"];
+            const passed = await ask();
+            expect(passed.status).toBe(502);
+            expect(await passed.text()).toContain("must be named");
+            expect(lines.join("\n")).not.toContain("addresses are unknown");
+            url = `https://${REGISTERED}/mcp`;
+          }
+        });
+
+        test("an address a regrant names while the body is still arriving is refused where the connection starts", async () => {
+          let deny: string[] = ["postgres"];
+          let asks = 0;
+          const made = marked(
+            () => {
+              asks += 1;
+              return grantOf("http://models.example:4010", { deny });
+            },
+            async () => ["93.184.215.31"],
+            {
+              selfAddresses: () => [],
+              regrantIntervalMs: 20,
+              policy: {
+                allow: [{ host: "models.example", port: 4010 }],
+                allowPrivate: [],
+              },
+            },
+          );
+          const asked = async (count: number) => {
+            while (asks < count) await Bun.sleep(5);
+          };
+          let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+          const slow = fetch(
+            `http://127.0.0.1:${made.server.port}/provider/v1/messages`,
+            {
+              method: "POST",
+              headers: { "x-api-key": PROVIDER_KEY },
+              body: new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(new TextEncoder().encode('{"model":'));
+                  body = controller;
+                },
+              }),
+            },
+          );
+          // Judged with the address off the list; then two regrants name it.
+          await asked(1);
+          deny = ["postgres", "93.184.215.31"];
+          await asked(3);
+          // A later grant that no longer names it does not let it back in.
+          deny = ["postgres"];
+          await asked(asks + 2);
+          body?.enqueue(new TextEncoder().encode('"m"}'));
+          body?.close();
+          expect((await slow).status).toBe(403);
+          expect(made.lines.join("\n")).toContain(`93.184.215.31 ${OWN}`);
+        });
+      });
+
       test("what another exchange learns of the authorizer counts for one already under way", async () => {
         let authorizerAnswer = ["10.0.0.7"];
         const upstreamAnswers: Array<Promise<string[]>> = [];
@@ -5952,8 +6217,8 @@ describe("startCredentialProxy", () => {
       });
       // A regrant says what the first ask said: the API may judge it alike.
       expect(auth.features.slice(0, 2)).toEqual([
-        "registered-upstream,registered-private-upstream",
-        "registered-upstream,registered-private-upstream",
+        "registered-upstream,registered-private-upstream,registered-public-deny",
+        "registered-upstream,registered-private-upstream,registered-public-deny",
       ]);
       await response.body?.cancel().catch(() => {});
     });
