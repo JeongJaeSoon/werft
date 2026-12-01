@@ -178,12 +178,12 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
       "demo-permission",
       [
         {
-          tool: "Bash",
-          // Outside the workspace, so the built-in policy's ask stops it on a
-          // permission card even in auto mode.
+          tool: "Write",
+          // Agent configuration: the built-in policy sends a write there to a
+          // person in every mode, auto included.
           input: {
-            command: "mkdir /tmp/deps-check",
-            description: "의존성 확인용 임시 폴더 만들기",
+            file_path: ".claude/deps-check.md",
+            content: "의존성 업데이트 확인 메모\n",
           },
         },
       ],

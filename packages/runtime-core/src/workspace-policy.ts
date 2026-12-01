@@ -130,6 +130,21 @@ export type WorkspacePolicy = {
     ask: string[];
   };
   /**
+   * A shell started on a command line of its own (`bash -c '…'`, `sh` fed
+   * from a pipe or a here-document, `eval`). The engine matches its rules
+   * against the outer command, so a refused line wrapped this way would pass
+   * the deny rules; the Claude adapter refuses the wrapper itself. The same
+   * command written without the wrapper does the same work.
+   */
+  shellWrappers: string[];
+  /**
+   * The only allowed programs in auto mode: one whose shapes carved out of
+   * the allow are all refused. Every other allowed program has a shape a
+   * person or the classifier judges, and the rule syntax cannot carve a
+   * flag out of an allow, so in auto that program goes to the classifier.
+   */
+  autoShellAllow: string[];
+  /**
    * What the Claude adapter refuses outright instead of asking: a key or
    * certificate written, a secret read or copied by its name, git's config
    * changed, and `gh`'s credential, extension and download commands. Every
@@ -176,6 +191,8 @@ const SHAPE = {
   },
   rgHidden: { ask: "list", letterBeforeUU: "text" },
   dev: { commands: "list", ask: "list" },
+  shellWrappers: "list",
+  autoShellAllow: "list",
   refused: {
     gitShapes: "list",
     editPaths: "list",
