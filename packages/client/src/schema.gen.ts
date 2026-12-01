@@ -4833,7 +4833,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The agents no one can approve for
+         * The agents no one administers
          * @description Owners and admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace owners and admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before a later pass clears `ownerless_since`. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. Earliest `ownerless_since` first, then those not yet marked, at most 100; `count` is how many there are.
          *
          *     **Auth:** cookie session only; no scope.
@@ -4857,8 +4857,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Name an admin of an agent no one can approve for
-         * @description Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.
+         * Name an admin of an agent no one administers
+         * @description Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -51052,7 +51052,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, or the team is deleted or has no enabled member: naming them would still leave the agent with no one to approve for it. `details.reason_code` says which.
+             * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, or the team is deleted or has no enabled member: naming them would still leave the agent with no live admin. `details.reason_code` says which.
              *     - `AGENT_NOT_OWNERLESS`: Someone administers the agent again, or its row is archived without being deleted. Read the list of agents no one administers again.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The session wording above does not apply: this request takes no revision, so do not add `expected_revision`. Three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.
              */

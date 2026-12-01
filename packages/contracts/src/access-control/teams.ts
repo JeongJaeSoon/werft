@@ -219,7 +219,7 @@ export const setAgentManagingTeamResponseSchema = z
 export const OWNERLESS_AGENTS_LIMIT = 100;
 
 /**
- * Why no one can approve for the agent: no admin row at all, or admin rows
+ * Why no one administers the agent: no admin row at all, or admin rows
  * that name only disabled people and teams with no active member.
  */
 export const OWNERLESS_REASON_VALUES = ["no_admin", "admins_inactive"] as const;

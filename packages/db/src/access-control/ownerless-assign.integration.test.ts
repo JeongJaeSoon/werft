@@ -36,7 +36,7 @@ const ROUNDS = 20;
 // team to an ownerless agent, at once: the naming lands with someone in the
 // team still live (an archive after it goes through the archive's own
 // exception), or reads the other write and is refused. Never a naming
-// committed with no one left to approve.
+// committed with no live admin left.
 integration(
   "naming a team to an ownerless agent while the team is archived or its member disabled",
   () => {

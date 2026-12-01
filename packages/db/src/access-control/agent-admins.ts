@@ -493,7 +493,7 @@ async function change(
   });
 }
 
-/** The agent has no one to approve for it now (`ownerlessNow`). */
+/** No one live administers the agent now (`ownerlessNow`). */
 async function ownerlessAgent(tx: Database, agentId: string) {
   const [row] = await tx
     .select({ ownerless: ownerlessNow(tx) })
@@ -502,7 +502,7 @@ async function ownerlessAgent(tx: Database, agentId: string) {
   return row?.ownerless === true;
 }
 
-// Thrown to roll back an admin row that still left no one to approve.
+// Thrown to roll back an admin row that still left no live admin.
 class StillOwnerless extends Error {}
 
 // Thrown when every sampled team member went between the unlocked read and
@@ -661,8 +661,8 @@ async function assignOwnerlessOnce(
         // above, so the agent is not ownerless and this naming adds nothing.
         if (!added) return { outcome: "not_ownerless" };
       }
-      // The one rule the list reads: whoever was named must leave someone
-      // live to approve, whatever committed since the checks above.
+      // The one rule the list reads: whoever was named must leave a live
+      // admin, whatever committed since the checks above.
       if (await ownerlessAgent(tx, agentId)) throw new StillOwnerless();
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,

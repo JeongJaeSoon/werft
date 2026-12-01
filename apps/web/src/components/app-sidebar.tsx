@@ -286,7 +286,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       icon: KeyRound,
     });
   }
-  // Naming an admin where no one can approve is the workspace managers'.
+  // Naming an admin of an agent no one administers is the workspace managers'.
   if (useHasPermission("agent.ownerless.manage")) {
     workspace.push({
       to: "/settings/workspace/ownerless-agents",

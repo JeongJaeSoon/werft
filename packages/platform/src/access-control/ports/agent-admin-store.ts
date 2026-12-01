@@ -60,7 +60,7 @@ export type SetManagingTeamResult =
 
 /**
  * `subject_not_found`: no member or team by that id in the workspace.
- * `subject_inactive`: one that would leave the agent with no one to approve.
+ * `subject_inactive`: one that would leave the agent with no live admin.
  * `not_ownerless`: the agent is archived, or someone administers it now.
  * `subject_changing`: the team's members kept changing under the naming
  * (a full sample it read had no active team member left once locked,
@@ -121,7 +121,7 @@ export interface AgentAdminStore {
   /**
    * Names an admin of an agent no one administers, in one transaction that
    * re-reads the actor's role against `managerRoles` and refuses unless the
-   * agent has someone to approve for it afterwards.
+   * agent has a live admin afterwards.
    */
   assignOwnerless(input: {
     actor: TeamActor;

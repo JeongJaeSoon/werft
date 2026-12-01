@@ -203,7 +203,7 @@ export function createAgentAdminService(deps: {
     },
 
     /**
-     * The agents no one can approve for, read now: an owner's or admin's list
+     * The agents no one administers, read now: an owner's or admin's list
      * to name someone from. Never an API key.
      */
     async listOwnerlessAgents(
@@ -216,7 +216,7 @@ export function createAgentAdminService(deps: {
 
     /**
      * Names a person or a team admin of an agent no one administers. Refused
-     * when that would still leave no one to approve for it: a disabled
+     * when that would still leave it with no live admin: a disabled
      * person, a deleted team, a team with no active member.
      */
     async assignOwnerlessAgentAdmin(

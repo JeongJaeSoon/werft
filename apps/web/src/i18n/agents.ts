@@ -475,10 +475,9 @@ export const agentsKo = {
   "ownerlessAgents.nav": "관리자 없는 에이전트",
   "ownerlessAgents.title": "관리자 없는 에이전트",
   "ownerlessAgents.description":
-    "승인할 수 있는 관리자가 한 명도 없는 에이전트입니다. 관리자가 모두 비활성이거나, 관리자 팀에 활성 구성원이 없거나, 관리자가 아예 없는 경우입니다. 보관된 에이전트는 보이지 않습니다.",
+    "활성 관리자가 한 명도 없는 에이전트입니다. 관리자가 모두 비활성이거나, 관리자 팀에 활성 구성원이 없거나, 관리자가 아예 없는 경우입니다. 보관된 에이전트는 보이지 않습니다.",
   "ownerlessAgents.empty": "관리자가 없는 에이전트가 없습니다.",
-  "ownerlessAgents.emptyHint":
-    "모든 에이전트에 승인할 수 있는 관리자가 있습니다.",
+  "ownerlessAgents.emptyHint": "모든 에이전트에 활성 관리자가 있습니다.",
   "ownerlessAgents.reason.no_admin": "관리자 없음",
   "ownerlessAgents.reason.admins_inactive": "관리자 비활성",
   "ownerlessAgents.since": "{at}부터 관리자 없음",
@@ -1007,9 +1006,9 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "ownerlessAgents.nav": "Agents without admins",
   "ownerlessAgents.title": "Agents without admins",
   "ownerlessAgents.description":
-    "Agents that no one can approve for: every admin is disabled, the admin teams have no active member, or there is no admin at all. Archived agents are not shown.",
+    "Agents with no active admin: every admin is disabled, the admin teams have no active member, or there is no admin at all. Archived agents are not shown.",
   "ownerlessAgents.empty": "No agent is without an admin.",
-  "ownerlessAgents.emptyHint": "Every agent has an admin who can approve.",
+  "ownerlessAgents.emptyHint": "Every agent has an active admin.",
   "ownerlessAgents.reason.no_admin": "No admin",
   "ownerlessAgents.reason.admins_inactive": "Admins inactive",
   "ownerlessAgents.since": "Without an admin since {at}",
@@ -1540,10 +1539,9 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "ownerlessAgents.nav": "管理者のいないエージェント",
   "ownerlessAgents.title": "管理者のいないエージェント",
   "ownerlessAgents.description":
-    "承認できる管理者が一人もいないエージェントです。管理者が全員無効、管理者チームに有効なメンバーがいない、または管理者がまったくいない場合です。アーカイブしたエージェントは表示されません。",
+    "有効な管理者が一人もいないエージェントです。管理者が全員無効、管理者チームに有効なメンバーがいない、または管理者がまったくいない場合です。アーカイブしたエージェントは表示されません。",
   "ownerlessAgents.empty": "管理者のいないエージェントはありません。",
-  "ownerlessAgents.emptyHint":
-    "すべてのエージェントに承認できる管理者がいます。",
+  "ownerlessAgents.emptyHint": "すべてのエージェントに有効な管理者がいます。",
   "ownerlessAgents.reason.no_admin": "管理者なし",
   "ownerlessAgents.reason.admins_inactive": "管理者が無効",
   "ownerlessAgents.since": "{at}から管理者なし",

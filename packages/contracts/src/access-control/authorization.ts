@@ -356,7 +356,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Bringing an archived agent back is the owner's alone.
   "agent.restore",
   "agent.admin.manage",
-  // The workspace's agents no one can approve for, and naming an admin of one:
+  // The workspace's agents no one administers, and naming an admin of one:
   // the workspace's owner and admins.
   "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.

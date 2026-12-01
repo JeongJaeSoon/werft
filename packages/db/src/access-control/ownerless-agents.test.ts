@@ -120,7 +120,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
         .where(eq(receipts.id, id))
     ).length;
 
-  test("ownerless means no one live can approve: disabled admins, empty teams, teams of disabled people; archived agents are not listed", async () => {
+  test("ownerless means no one live administers: disabled admins, empty teams, teams of disabled people; archived agents are not listed", async () => {
     const w = await world();
     const live = await person(db, w.ws, "member");
     const gone = await person(db, w.ws, "member");
@@ -141,7 +141,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       .update(agents)
       .set({ status: "archived" })
       .where(eq(agents.id, archived));
-    // A live lead of the managing team approves too.
+    // A live lead of the managing team administers too.
     const byLead = await agentIn(w, { teamId: emptyTeam });
     const [managing] = await db
       .select({ id: agents.managingTeamId })

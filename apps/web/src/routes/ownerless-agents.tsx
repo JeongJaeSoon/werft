@@ -52,7 +52,7 @@ type Agent = ListOwnerlessAgentsResponse["items"][number]["agent"];
 const ownerlessKey = (client: Parameters<typeof scopedKey>[0]) =>
   scopedKey(client, "ownerless-agents");
 
-/** Settings > Workspace: the agents no one can approve for, and naming one. */
+/** Settings > Workspace: the agents no one administers, and naming an admin. */
 export function OwnerlessAgentsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("agent.ownerless.manage")) {
@@ -238,7 +238,8 @@ function AssignDialog({
     members.data?.pages
       .flatMap((page) => page.items)
       .filter((member) => member.disabled_at === null) ?? [];
-  // A team with no members could never approve; the server refuses it too.
+  // A team with no members would leave the agent with no live admin; the
+  // server refuses it too.
   const groups =
     teams.data?.pages
       .flatMap((page) => page.items)
