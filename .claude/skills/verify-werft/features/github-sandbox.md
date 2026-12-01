@@ -153,9 +153,10 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, s
 기대: 저장소 지시 파일을 읽는 릴리스(저장소가 있고 `project_settings.claude_md`가 켜진 릴리스)를 만들면 `mint_github_token` succeeded가 하나 남는다. `result.purpose: "release_instructions"`, `permissions: {"contents": "read"}`, `agent_id`·`repository_id`가 있고, 자리(`target_ref`)는 세션이 아니라 그 릴리스의 workspace(`resource.kind: "workspace"`)다. 그래서 에이전트 activity가 아니라 DB에서 본다(`operation = 'mint_github_token' AND result->>'purpose' = 'release_instructions'`). 같은 api 프로세스에서 10분 안에 다시 만든 릴리스는 캐시 토큰을 써서 늘지 않는다. 릴리스 읽기 토큰은 세션 clone과 나누어 캐시하므로, 릴리스 바로 뒤 첫 세션에도 `mint_github_token` `clone` receipt가 있다.
 
 ```sh
-# 7. 정리: 자기 PR 닫기, 스택 내리기(volume 유지), 잠금 놓기
+# 7. 정리: 자기 PR 닫기, 스택과 volume 내리기, 잠금 놓기
 gh pr close <n> -R JeongJaeSoon/werft-sandbox --delete-branch
-orch heavy <program> -- scripts/verify/down.sh <run id>
+# SKILL.md Cleanup의 한 줄과 "지워지지 않는 것" 확인을 함께 한다.
+orch heavy <program> -- docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml -f scripts/verify/github-sandbox/overlay.yml --profile apps --profile fake-model down --volumes
 orch release verify-stack
 ```
 

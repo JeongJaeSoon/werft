@@ -9,6 +9,7 @@
 #   janitor.sh --apply               delete what the list shows
 #
 # Safety, in this order:
+#   - the 4620 demo stack is skipped, running or not (protected.sh);
 #   - a project is judged by its exact name, never by a prefix;
 #   - a project with a running container is skipped (a stack in use);
 #   - a project with any resource labelled werft.keep is skipped;
@@ -35,6 +36,7 @@ case "$hours" in '' | 0* | *[!0-9]*) echo "janitor.sh: --hours must be a positiv
 
 # shellcheck disable=SC1091
 . "$(dirname "$0")/teardown-lib.sh"
+! verify_protected_docker || { echo "janitor.sh: DOCKER_CONTEXT or DOCKER_HOST is the 4620 demo stack or werft-fresh; nothing was listed" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "janitor.sh: Docker does not answer; nothing was listed" >&2; exit 1; }
 
 # RFC 3339 → seconds; empty when unreadable. Containers, images and networks
@@ -71,6 +73,7 @@ listed=0
 skipped=0
 for project in $projects; do
   skip=
+  ! verify_protected "$project" || skip="the 4620 demo stack, never a target"
   for ex in ${excludes[@]+"${excludes[@]}"}; do
     [ "$ex" = "$project" ] || [ "verify-ap-$ex" = "$project" ] && skip="excluded"
   done

@@ -2,8 +2,10 @@
 // the same file in a shell; a line both readers agree on is `NAME=value` or
 // `export NAME=value` with a value that needs no shell quoting, which is all
 // up.sh writes.
+//
+// It throws for a protected run (refuseProtected), so no helper acts on one.
 export function parseRunState(text) {
-  return Object.fromEntries(
+  const state = Object.fromEntries(
     text
       .split("\n")
       .map((line) =>
@@ -12,4 +14,22 @@ export function parseRunState(text) {
       .filter(Boolean)
       .map(([, name, value]) => [name, value.replace(/^"(.*)"$/, "$1")]),
   );
+  refuseProtected(state);
+  return state;
+}
+
+// Throws when the run, or the Docker endpoint in the environment, is the 4620
+// demo stack or werft-fresh (protected.sh holds the shell scripts' copy).
+export function refuseProtected(state) {
+  for (const name of [
+    "COMPOSE_PROJECT_NAME",
+    "EXECUTION_INSTALLATION_ID",
+    "DOCKER_CONTEXT",
+    "DOCKER_HOST",
+  ])
+    for (const value of [state[name], process.env[name]])
+      if (/20261031-094644-90075|werft-fresh/.test(value ?? ""))
+        throw new Error(
+          `${name} is the 4620 demo stack or werft-fresh; nothing was run`,
+        );
 }
