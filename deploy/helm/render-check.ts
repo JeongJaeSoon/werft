@@ -3123,6 +3123,15 @@ errors.push(
     ? []
     : [`package: release-images.json is not the Claude image alone`]),
   ...checkUpgradeHook("package", packagedManifests, true, []),
+  // What api and scheduler check at start, on every workload of the default
+  // render (the upgrade check's Job too): no image of the Codex engine.
+  ...packagedManifests.flatMap((m) =>
+    JSON.stringify(m).match(/\\"engine\\":\\"codex\\"/)
+      ? [
+          `package: ${m.kind}/${m.metadata.name} hands a worker image of the codex engine over`,
+        ]
+      : [],
+  ),
   // An installation's own list replaces the package's as a whole.
   ...checkWorkerImages(
     "package, an installation's list",
@@ -4113,15 +4122,13 @@ function checkNoClusterScopedByDefault(): string[] {
       `the opt-ins do not render their cluster-scoped objects alone: installer ${installer.join(", ")}; node reader ${reader.join(", ")}`,
     );
   }
-  if (!notesOf([]).includes("codexSandbox.provider is disabled")) {
-    found.push("NOTES do not say the installation has no Codex sandbox");
-  }
-  if (
-    notesOf(["--set", "codexSandbox.provider=installer"]).includes(
-      "provider is disabled",
-    )
-  ) {
-    found.push("NOTES say the sandbox is disabled when it is not");
+  // No control host installs the Codex engine, so NOTES offer no way to use it.
+  for (const provider of ["disabled", "installer", "external"]) {
+    if (
+      /codex/i.test(notesOf(["--set", `codexSandbox.provider=${provider}`]))
+    ) {
+      found.push(`NOTES with codexSandbox.provider=${provider} mention Codex`);
+    }
   }
   return found;
 }

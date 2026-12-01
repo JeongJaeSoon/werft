@@ -618,4 +618,39 @@ describe("next-workers.jq, Codex images", () => {
       ]),
     ).toContain(`${digest("d")} is listed with the codex engine`);
   });
+  test("the control phase also stops on one digest under the codex engine and another runtime", () => {
+    expect(
+      refusal(
+        "control",
+        listed(codexOnly.slice(0, 1).concat(mixed.slice(0, 1))),
+        [image("c", claude, "2026-11-20T00:00:00Z")],
+      ),
+    ).toContain(
+      `${digest("c")} is listed with the codex engine and with another runtime`,
+    );
+  });
+
+  test("a single image with images.workerPrevious missing or null passes the control phase as before", () => {
+    for (const previous of [undefined, null]) {
+      const deployed = {
+        images: {
+          worker: {
+            repository: "reg/werft-worker",
+            digest: digest("a"),
+            runtime: claudeOld,
+          },
+          ...(previous === undefined ? {} : { workerPrevious: previous }),
+          workers: [],
+          egressProxy,
+        },
+      };
+      const control = run("control", deployed, []);
+      if (!control.ok) throw new Error(control.error);
+      expect(control.images.workerPrevious).toEqual({
+        repository: null,
+        digest: "",
+        runtime: null,
+      });
+    }
+  });
 });

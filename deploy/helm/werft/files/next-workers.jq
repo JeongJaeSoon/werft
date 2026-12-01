@@ -48,7 +48,20 @@ def cleared: {worker: {digest: "", runtime: null}, workerPrevious: {digest: "", 
 # An image's runtime as the values give it, else as $known gives it by digest.
 def resolved: ($known[.digest // ""] // {}) * (if (.runtime // {}) == {} then del(.runtime) else . end);
 
-def codex: resolved | (.runtime | type) == "object" and .runtime.engine == "codex";
+def codex: type == "object" and (resolved | (.runtime | type) == "object" and .runtime.engine == "codex");
+
+# One digest under the codex engine and another runtime is a wrong record
+# whichever side goes, so both phases look before leaving Codex images out.
+def same_digest_check($images):
+  ($images | map(select(codex) | .digest)) as $codexDigests
+  | ($images | map(select((codex | not) and (.digest as $digest | any($codexDigests[]; . == $digest)))) | first | .digest) as $mixed
+  | if $mixed != null then fail("\($mixed) is listed with the codex engine and with another runtime") else . end;
+
+# The deployed images and the release's, for that look.
+def all_images($images; $listed):
+  (if $listed then $images.workers else [$images.worker, $images.workerPrevious] end
+   | map(select(type == "object" and (.digest // "") != "")))
+  + ($release[0] | if type == "array" then map(select(type == "object")) else [] end);
 
 def without_codex($where):
   map(if codex
@@ -67,6 +80,7 @@ def entry($where):
 
 ($deployed[0].images // fail("the deployed values have no images")) as $images
 | (($images.workers // []) | length > 0) as $listed
+| same_digest_check(all_images($images; $listed))
 | if $phase == "control" then
     if $listed then
       ($images.workers | without_codex("deployed image")) as $kept
@@ -97,13 +111,6 @@ def entry($where):
     # Left out before entry: an image going away needs no releasedAt.
     | ($deployedImages | without_codex("deployed image") | map(entry("deployed image"))) as $old
     | ($release[0] | if type != "array" or length == 0 then fail("the release images are not a list of entries") else . end) as $releaseImages
-    # Before Codex images are left out: one digest under the codex engine and
-    # another runtime is a wrong record whichever side goes.
-    | ($deployedImages + $releaseImages | map(select(codex) | .digest)) as $codexDigests
-    | ($deployedImages + $releaseImages
-       | map(select((codex | not) and (.digest as $digest | any($codexDigests[]; . == $digest))))
-       | first | .digest) as $mixed
-    | if $mixed != null then fail("\($mixed) is listed with the codex engine and with another runtime") else . end
     | ($releaseImages
        | map(del(.retracted)) | without_codex("release image") | map(entry("release image"))
        | if . == [] then fail("the release images list no image of an engine a control host installs") else . end) as $new
