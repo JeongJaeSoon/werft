@@ -561,12 +561,27 @@ describe("stack-cleanup stays out of product installs", () => {
     for (const script of [
       "tests/e2e/restore-resume.sh",
       "tests/e2e/db-restart.sh",
-      "tests/compat/run.sh",
     ])
       expect(read(script)).not.toContain("compose.cleanup.yml");
     expect(read("scripts/verify/up.sh")).toContain(
       "scripts/verify/compose.cleanup.yml",
     );
+  });
+
+  // This checkout's run.sh is a later compat run's old release. A compose file
+  // it names that compat does not read keeps that file's services on images
+  // nothing builds, and the old stack fails to pull them.
+  test("compat reads every compose file run.sh names, the cleanup one for the old release only", () => {
+    const compat = read("tests/compat/run.sh");
+    const [dc = ""] =
+      /^dc\(\) \{\n[\s\S]*?^\}/m.exec(read("tests/e2e/run.sh")) ?? [];
+    const named = [...dc.matchAll(/-f ([\w./-]+\.yml)/g)].map(
+      (m) => m[1] ?? "",
+    );
+    expect(named).toContain("tests/e2e/compose.cleanup.yml");
+    for (const path of named) expect(compat).toContain(path);
+    expect(compat).toContain("old_only=(-f tests/e2e/compose.cleanup.yml)");
+    expect(compat).not.toMatch(/files\+?=\([^)]*compose\.cleanup/);
   });
 });
 

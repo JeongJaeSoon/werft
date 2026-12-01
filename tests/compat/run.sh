@@ -77,12 +77,14 @@ done
 
 # The services of a checkout's stack that run each app image, read from its
 # own compose files: a role the release has and this checkout lacks (or the
-# reverse) is named only where it exists.
+# reverse) is named only where it exists. Arguments after the checkout are more
+# `-f` pairs, read on top of `files`.
 roles() {
   local dir="$1"
+  shift
   (cd "$dir" && API_IMAGE=compat-control-host WORKER_IMAGE=compat-worker \
     EGRESS_PROXY_IMAGE=compat-egress-proxy \
-    docker compose "${files[@]}" --profile apps config --format json) |
+    docker compose "${files[@]}" "$@" --profile apps config --format json) |
     jq -r '.services | to_entries[]
       | (.value.build.dockerfile // "") as $file
       | if .key == "fake-git" then "fake \(.key)"
@@ -98,9 +100,10 @@ roles() {
 # build of its own compose files.
 overlay() {
   local dir="$1" control_host="$2" egress_proxy="$3" path="$4"
+  shift 4
   {
     echo "services:"
-    roles "$dir" | while read -r role service; do
+    roles "$dir" "$@" | while read -r role service; do
       local image=""
       case "$role" in
         control-host) image="$control_host" ;;
@@ -134,7 +137,8 @@ cleanup() {
   local status=$?
   rm -f "$out/old/vars.sh"
   if [ -n "$project" ]; then
-    # Either overlay names every service; only the images differ.
+    # Either overlay is enough for `down`: a container whose service it does
+    # not name goes as an orphan.
     local overlays=(-f "$out/overlay-old.yml")
     [ ! -f "$out/overlay-new.yml" ] || overlays=(-f "$out/overlay-new.yml")
     docker compose -p "$project" "${files[@]}" "${overlays[@]}" --profile apps \
@@ -169,7 +173,14 @@ drive() {
 
 started=$SECONDS
 echo "== stage 1: ${COMPAT_OLD_CONTROL_HOST}" >&2
-overlay "$old" "$COMPAT_OLD_CONTROL_HOST" "$COMPAT_OLD_EGRESS_PROXY" "$out/overlay-old.yml"
+# From v0.6.4 the old run.sh also lays its cleanup overlay on the stack, and
+# that service runs the control-host image. Only the old overlay reads it: in
+# `files`, stages 3 and 4 would take it for a role of this checkout.
+old_only=()
+[ ! -f "$old/tests/e2e/compose.cleanup.yml" ] ||
+  old_only=(-f tests/e2e/compose.cleanup.yml)
+overlay "$old" "$COMPAT_OLD_CONTROL_HOST" "$COMPAT_OLD_EGRESS_PROXY" "$out/overlay-old.yml" \
+  ${old_only[@]+"${old_only[@]}"}
 # run.sh lays E2E_COMPOSE_OVERRIDE, then E2E_COMPOSE_CACHE, over its stack.
 if [ -n "$old_mirror" ]; then
   overlays_old=(E2E_COMPOSE_OVERRIDE="$old_mirror" E2E_COMPOSE_CACHE="$out/overlay-old.yml")
