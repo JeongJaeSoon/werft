@@ -45,7 +45,7 @@ import {
   anthropicSkillsMarketplace,
   MARKETPLACE_REFUSALS,
 } from "@werft-ai/testkit/skill-marketplace-fixtures";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
@@ -1013,6 +1013,11 @@ integration("skill repositories against fake GitHub", () => {
     });
     expect(refused.repository.plugins).toEqual(named.repository.plugins);
     expect(rows(refused)).toEqual(rows(named));
+    expect(refused.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: false,
+      current_version_id: versionId,
+    });
 
     // Gone again: every folder, on the same rows, the one left out back.
     await repo.write({ [MARKETPLACE]: null });
@@ -1029,6 +1034,20 @@ integration("skill repositories against fake GitHub", () => {
       present: true,
       current_version_id: versionId,
     });
+
+    // A host from before the listing key writes the sync without it: how the
+    // rows were found reads as unknown, and nothing else changes.
+    await db
+      .update(schema.skillRepositories)
+      .set({ lastSync: sql`${schema.skillRepositories.lastSync} - 'listing'` })
+      .where(eq(schema.skillRepositories.id, id));
+    const old = await service.get(caller, id);
+    expect(old.repository).toMatchObject({
+      discovery: null,
+      plugins: [],
+      last_sync: { result: "listed" },
+    });
+    expect(rows(old)).toEqual(rows(folders));
   });
 
   test("a marketplace file that refuses the listing refuses the registration, whatever folders the repository holds", async () => {

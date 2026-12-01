@@ -23,7 +23,7 @@ import type {
 // back to every directory. Without it every directory holding a SKILL.md is
 // one entry. It reads the tree once and, of the contents, only that file and
 // the SKILL.md files. What paths, modes and sizes can refuse is judged on the
-// tree, before anything is fetched; the full check runs when a skill is
+// tree, before any SKILL.md is fetched; the full check runs when a skill is
 // switched on.
 
 export const SKILL_REPOSITORY_LIMITS = {
@@ -41,6 +41,8 @@ export const SKILL_REPOSITORY_LIMITS = {
   maxPlugins: 200,
   /** A plugin's name, in characters. */
   maxPluginNameLength: 200,
+  /** Paths the plugins of one marketplace file name, each plugin's counted. */
+  maxPluginPaths: 1000,
 } as const;
 
 export const MARKETPLACE_FILE = ".claude-plugin/marketplace.json";
@@ -132,8 +134,11 @@ async function marketplaceOf(
   const folder = byPath.get(".claude-plugin");
   const file = byPath.get(MARKETPLACE_FILE);
   if (folder === undefined) return null;
+  // A plain file of that name holds no marketplace file; a symlink or a
+  // submodule might, and neither is followed.
+  if (folder.type === "blob" && folder.mode !== SYMLINK) return null;
   if (folder.type !== "tree")
-    return invalid(".claude-plugin is not a directory");
+    return invalid(".claude-plugin is a symlink or a submodule");
   if (file === undefined) return null;
   if (file.type !== "blob" || file.mode === SYMLINK)
     return invalid("The marketplace file is not a regular file");
@@ -168,16 +173,28 @@ async function marketplaceOf(
     );
   const paths = new Set<string>();
   const plugins: SkillListingPlugin[] = [];
+  let namedPaths = 0;
   for (const plugin of json.plugins as unknown[]) {
     if (!isObject(plugin)) return invalid("A plugin is not an object");
     const { name, source, skills } = plugin;
     if (
       typeof name !== "string" ||
-      name.trim() === "" ||
+      storable(name).trim() === "" ||
       name.length > SKILL_REPOSITORY_LIMITS.maxPluginNameLength
     ) {
       return invalid(
         `A plugin's "name" is text of 1 to ${SKILL_REPOSITORY_LIMITS.maxPluginNameLength} characters`,
+      );
+    }
+    if (
+      skills !== undefined &&
+      !(
+        Array.isArray(skills) &&
+        skills.every((skill) => typeof skill === "string")
+      )
+    ) {
+      return invalid(
+        `Plugin "${storable(name)}" has "skills" that are not paths`,
       );
     }
     if (isObject(source)) {
@@ -212,22 +229,22 @@ async function marketplaceOf(
             /^[^/]+\/SKILL\.md$/.test(entry.path.slice(prefix.length)),
         )
         .map((entry) => directoryOf(entry.path));
-    } else if (
-      Array.isArray(skills) &&
-      skills.every((skill) => typeof skill === "string")
-    ) {
+    } else {
       named = [];
       for (const skill of skills as string[]) {
         const path = repositoryPath(base, skill);
         if (path === null) return outside(skill);
         named.push(path);
       }
-    } else {
-      return invalid(
-        `Plugin "${storable(name)}" has "skills" that are not paths`,
-      );
     }
     const own = [...new Set(named)];
+    namedPaths += own.length;
+    if (namedPaths > SKILL_REPOSITORY_LIMITS.maxPluginPaths) {
+      return refused(
+        "too_many_skills",
+        `The plugins of a marketplace file name at most ${SKILL_REPOSITORY_LIMITS.maxPluginPaths} paths together`,
+      );
+    }
     for (const path of own) paths.add(path);
     plugins.push({ name: storable(name), external: false, paths: own });
   }

@@ -681,6 +681,11 @@ describe("a repository with a marketplace file", () => {
       marketplaceJson(["p"]),
       marketplaceJson([{ ...plugin, name: "" }]),
       marketplaceJson([{ ...plugin, name: 7 }]),
+      marketplaceJson([{ ...plugin, name: String.fromCharCode(0) }]),
+      marketplaceJson([
+        { name: "p", source: { source: "github", repo: "a/b" }, skills: 42 },
+      ]),
+      { text: '{"plugins":[]}', size: 15 },
       marketplaceJson([
         {
           ...plugin,
@@ -714,6 +719,10 @@ describe("a repository with a marketplace file", () => {
       },
       {
         "skills/pdf/SKILL.md": skillFile("pdf"),
+        ".claude-plugin": { type: "commit" as const, text: "" },
+      },
+      {
+        "skills/pdf/SKILL.md": skillFile("pdf"),
         [`${MARKETPLACE_FILE}/inner.json`]: "{}",
       },
     ]) {
@@ -721,13 +730,46 @@ describe("a repository with a marketplace file", () => {
     }
   });
 
-  test("a .claude-plugin directory without the marketplace file lists folders", async () => {
-    const { discovery, entries } = await listedOnly({
-      "skills/pdf/SKILL.md": skillFile("pdf"),
-      ".claude-plugin/plugin.json": "{}",
+  test("a .claude-plugin directory without the marketplace file, or a plain file of that name, lists folders", async () => {
+    for (const beside of [
+      { ".claude-plugin/plugin.json": "{}" },
+      { ".claude-plugin": "not a directory\n" },
+    ]) {
+      const { discovery, entries } = await listedOnly({
+        "skills/pdf/SKILL.md": skillFile("pdf"),
+        ...beside,
+      });
+      expect(discovery).toBe("folders");
+      expect(entries.map((entry) => entry.path)).toEqual(["skills/pdf"]);
+    }
+  });
+
+  test("the plugins of one marketplace file name at most 1000 paths together", async () => {
+    const folders = Object.fromEntries(
+      Array.from({ length: 6 }, (_, i) => [
+        `skills/s${i}/SKILL.md`,
+        skillFile(`s${i}`),
+      ]),
+    );
+    const plugins = (count: number) =>
+      marketplaceJson(
+        Array.from({ length: count }, (_, i) => ({
+          name: `p${i}`,
+          source: "./",
+        })),
+      );
+    const fits = Math.floor(SKILL_REPOSITORY_LIMITS.maxPluginPaths / 6);
+    const { entries, plugins: listed } = await listedOnly({
+      ...folders,
+      [MARKETPLACE_FILE]: plugins(fits),
     });
-    expect(discovery).toBe("folders");
-    expect(entries.map((entry) => entry.path)).toEqual(["skills/pdf"]);
+    expect(entries).toHaveLength(6);
+    expect(listed).toHaveLength(fits);
+    const { codes } = await refusedWith({
+      ...folders,
+      [MARKETPLACE_FILE]: plugins(fits + 1),
+    });
+    expect(codes).toEqual(["too_many_skills"]);
   });
 
   test("a path that could leave the repository refuses it", async () => {
