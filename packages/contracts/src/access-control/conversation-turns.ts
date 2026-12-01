@@ -88,8 +88,8 @@ export const conversationTurnItemSchema = z
       .nullable(),
     /**
      * What refused a `no_decision` turn's provider call: its budget
-     * account's limit, or the month's tokens of unknown price of its account
-     * (with none, its agent's).
+     * account's limit, or a model of unknown price: asked for, or answering
+     * a call of its account (with none, its agent) this month.
      */
     refusal: z.enum(CONVERSATION_CALL_REFUSED_BY_VALUES).nullable(),
     requester: conversationTurnRequesterSchema,

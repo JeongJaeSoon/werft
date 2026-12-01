@@ -55,9 +55,10 @@ const PROVIDER = {
     ref: { stored: "connection:test-connection" },
   },
 };
-const CARD_MODEL = "claude-opus-5-1";
-const SMALL = "claude-haiku-5-0";
-const OTHER_SMALL = "claude-haiku-5-1";
+// Models the price table knows: a connection that bills calls no other.
+const CARD_MODEL = "claude-opus-5";
+const SMALL = "claude-haiku-5-5";
+const OTHER_SMALL = "claude-haiku-4-5";
 const ALL = [CARD_MODEL, SMALL, OTHER_SMALL];
 
 const catalogOf = (models: string[]): SessionCatalog =>
@@ -74,7 +75,7 @@ const catalogOf = (models: string[]): SessionCatalog =>
   });
 const FAMILIES = {
   [CARD_MODEL]: { family: "opus", rank: 1 },
-  "claude-opus-5-2": { family: "opus", rank: 2 },
+  "claude-opus-5-5": { family: "opus", rank: 2 },
 };
 const NO_CONNECTION = {
   connections: {},
@@ -337,7 +338,7 @@ integration("an agent's judgment model on PostgreSQL", () => {
       store: createPostgresAgentStore(db),
       catalog: testSessionCatalog({
         provider: PROVIDER,
-        models: ["claude-opus-5-2", SMALL],
+        models: ["claude-opus-5-5", SMALL],
         model_families: FAMILIES,
         repositories: {},
       }),
