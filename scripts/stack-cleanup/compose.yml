@@ -1,0 +1,45 @@
+# The cleanup service of a test stack, extended by scripts/verify/compose.cleanup.yml,
+# tests/e2e/compose.cleanup.yml and scripts/d2-gate/compose.yml, never by a
+# product file. Paths here are relative to this file (extends resolves them so).
+#
+# It waits; when compose stops it (`down`, or a stop of the whole stack) it
+# removes the scheduler's worker containers, worker networks and workspace
+# volumes of this stack's installation (main.ts). Each extending file makes the
+# scheduler depend on it, so a `down` stops the scheduler first. To stop the
+# whole stack and keep the workspaces, kill this service with SIGKILL first.
+services:
+  stack-cleanup:
+    # Built by the stack's own api service, as the scheduler's image is; bun
+    # and nothing to pull.
+    image: ${API_IMAGE:-werft-control-host:dev}
+    profiles: ["apps"]
+    # Root, as the scheduler: whoever holds the Docker socket is root on the
+    # daemon host anyway, and its group id differs per daemon.
+    user: "0:0"
+    init: true
+    entrypoint: ["bun", "/stack-cleanup/main.ts"]
+    command: []
+    network_mode: none
+    stop_grace_period: 60s
+    # Not required here: the one-line `down` is typed without the stack's
+    # environment. An empty id at start is refused by main.ts instead.
+    environment:
+      STACK_PROJECT: ${COMPOSE_PROJECT_NAME:-}
+      EXECUTION_INSTALLATION_ID: ${EXECUTION_INSTALLATION_ID:-}
+      EXECUTION_VOLUME_LABEL_NAMESPACE: ${EXECUTION_VOLUME_LABEL_NAMESPACE:-}
+    volumes:
+      - ./main.ts:/stack-cleanup/main.ts:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Empty at every start: a restarted container is not healthy before
+    # main.ts has its signal handlers again. The arming time lives in /tmp,
+    # which a restart keeps.
+    tmpfs:
+      - /run/stack-cleanup
+    # Healthy once the guard in main.ts let it start: the scheduler waits on
+    # that, so a refused cleanup holds the stack down instead of leaving it
+    # without one.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/run/stack-cleanup/armed"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
