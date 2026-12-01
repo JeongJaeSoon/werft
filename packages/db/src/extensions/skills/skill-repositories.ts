@@ -749,7 +749,8 @@ export function createPostgresSkillRepositoryStore(
         return {
           versionId: row.id,
           version: row.version ?? 0,
-          commit: commitOf(row.git),
+          // The commit this pass read: a re-staged version may sit elsewhere now.
+          commit: gate?.commit ?? commitOf(row.git),
           baseline:
             baseline === undefined
               ? null
