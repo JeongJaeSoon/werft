@@ -113,6 +113,10 @@ export * from "./schema.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
+export {
+  type CodexPurged,
+  purgeStoredCodex,
+} from "./sessions/codex-purge.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
