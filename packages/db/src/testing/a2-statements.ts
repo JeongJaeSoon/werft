@@ -15,6 +15,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   conversationIdSchema,
+  type JudgmentRule,
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
@@ -64,6 +65,7 @@ import {
 } from "../sessions/private-channel-scope.ts";
 import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
 import { createPostgresTaskCloses } from "../sessions/task-close.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
 import { createPostgresConversationTasks } from "../surface/conversation-tasks.ts";
@@ -611,8 +613,11 @@ export async function a2Statements(
   });
 
   // What the conversation side reads of a session: a DM's context, a
-  // reply's judgment in a session, the tasks a read tool lists, a deleted
-  // source's checks, the thread's work, and a turn's input.
+  // reply's judgment, the tasks a read tool lists, a deleted source's
+  // checks, the thread's work, and a turn's input. A path is checked by what
+  // it returns too, so a moved read that comes back empty fails here.
+  await db.execute(sql`
+    UPDATE agents SET conversation_rollout = 'on' WHERE id = ${agentId}::uuid`);
   const topicId = randomUUID() as ConversationTopicId;
   await db.execute(sql`
     INSERT INTO conversation_topics (id, workspace_id, agent_id,
@@ -620,6 +625,22 @@ export async function a2Statements(
       slack_thread_ts)
     VALUES (${topicId}::uuid, ${ws}::uuid, ${agentId}::uuid, ${dm}::uuid,
       'dm', ${TEAM}, ${DM_CHANNEL}, '600.970001')`);
+  // The thread's work: a session linked before its replies came.
+  const working = await standalone();
+  await linkOf(working, dmBinding, DM_CHANNEL, "600.970001");
+  let inputs = 0;
+  const replyIn = async (ts: string) => {
+    const id = randomUUID() as ConversationInputId;
+    inputs += 1;
+    await db.execute(sql`
+      INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+        requester_id, body, received_at, buffer_expires_at)
+      VALUES (${id}::uuid, ${ws}::uuid, ${agentId}::uuid, ${topicId}::uuid,
+        ${inputs}, ${TEAM}, ${DM_CHANNEL}, ${ts}, 'slack_user', 'U0A2STMT',
+        'a reply', now() + interval '1 minute', now() + interval '10 minutes')`);
+    return id;
+  };
   await path("contexts.read (the DM)", () =>
     createPostgresContextFragmentSource(db).read({
       kind: "dm",
@@ -628,23 +649,56 @@ export async function a2Statements(
       personUserId: person,
     }),
   );
+  const rule: JudgmentRule = { decision: "reply", reason: "default_reply" };
+  const reply = { workspaceId: ws, agentId, teamId: TEAM, topicId, rule };
+  const inSession = await replyIn("600.970002");
   await path("requestReplyJudgment (in a session)", () =>
     db.transaction((tx) =>
       requestReplyJudgment(tx, {
-        workspaceId: ws,
-        agentId,
-        teamId: TEAM,
+        ...reply,
         channelId: DM_CHANNEL,
         ts: "600.970002",
-        topicId,
-        inputId: randomUUID() as ConversationInputId,
-        sessionId: kept,
-        rule: { decision: "judge", reason: "a2" } as never,
+        inputId: inSession,
+        sessionId: working,
       }),
     ),
   );
-  await path("readTools.openTasks (the DM's person)", () =>
-    createPostgresConversationReadToolStore(db).openTasks({
+  const [judged] = rowsOf<{ grade: string; work_session_id: string | null }>(
+    await db.execute(sql`
+      SELECT grade, work_session_id FROM conversation_judgments
+      WHERE input_id = ${inSession}::uuid`),
+  );
+  if (judged?.grade !== "m1_to_task" || judged.work_session_id !== working) {
+    throw new Error("the reply's judgment did not wait on its open session");
+  }
+  // A task of the DM's person, shared with the workspace, its title cut
+  // from its first message.
+  const task = await standalone();
+  await db
+    .update(sessionShares)
+    .set({ scope: "workspace" })
+    .where(eq(sessionShares.sessionId, task));
+  await db
+    .update(sessions)
+    .set({ title: "the task", titleSource: "derived" })
+    .where(eq(sessions.id, task));
+  await db.insert(turns).values({
+    sessionId: task,
+    sequence: 1,
+    message: "the task",
+    status: "completed",
+    sources: {
+      direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.970004" }],
+      inherited: [],
+    },
+  });
+  let listed: {
+    sessionId: string;
+    title: string | null;
+    titleSources: unknown[];
+  }[] = [];
+  await path("readTools.openTasks (the DM's person)", async () => {
+    listed = await createPostgresConversationReadToolStore(db).openTasks({
       turn: {
         workspaceId: ws,
         agentId,
@@ -656,22 +710,50 @@ export async function a2Statements(
       } as never,
       viewer: null,
       limit: 10,
-    }),
-  );
-  await path("lockedDeletedSource (an overflowed set)", () =>
-    db.transaction((tx) =>
+    });
+  });
+  if (
+    listed
+      .map((t) => `${t.sessionId} ${t.title} ${t.titleSources.length}`)
+      .join() !== `${task} the task 1`
+  ) {
+    throw new Error("the read tool did not list the person's task");
+  }
+  // An overflowed set whose earlier turn's source was deleted: found only
+  // through the turns before it.
+  const overflowed = await standalone();
+  await db.insert(turns).values({
+    sessionId: overflowed,
+    sequence: 1,
+    message: "before",
+    status: "completed",
+    sources: {
+      direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.970006" }],
+      inherited: [],
+    },
+  });
+  await db.execute(sql`
+    INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+      deleted_at)
+    VALUES (${ws}::uuid, ${TEAM}, ${DM_CHANNEL}, '600.970006', now())`);
+  let deleted: { ts?: string } | null = null;
+  await path("lockedDeletedSource (an overflowed set)", async () => {
+    deleted = await db.transaction((tx) =>
       lockedDeletedSource(tx, {
         workspaceId: ws,
-        sessionId: kept,
+        sessionId: overflowed,
         sources: {
-          direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.000002" }],
+          direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.970007" }],
           inherited: [],
           overflow: true,
         },
         throughTurn: 1,
       }),
-    ),
-  );
+    );
+  });
+  if ((deleted as { ts?: string } | null)?.ts !== "600.970006") {
+    throw new Error("the overflowed set missed its earlier turn's delete");
+  }
   // A place no turn holds: the check reads, and stops nothing.
   await path("stopSessionsOnDeletedSource (no session holds it)", () =>
     stopSessionsOnDeletedSource(db, {
@@ -681,14 +763,33 @@ export async function a2Statements(
       ts: "600.970009",
     }),
   );
-  await path("boundReplies.heldWorkSession", () =>
-    createPostgresBoundReplyStore(db).heldWorkSession({
+  // A reply held for the thread's work, recorded with no session: its work
+  // is the session the thread's link named when it was held.
+  const heldReply = await replyIn("600.970003");
+  await db.transaction((tx) =>
+    requestReplyJudgment(tx, {
+      ...reply,
+      channelId: DM_CHANNEL,
+      ts: "600.970003",
+      inputId: heldReply,
+      sessionId: null,
+      heldAs: "m1_to_task",
+    }),
+  );
+  let heldWork: { sessionId: string | null } | null = null;
+  await path("boundReplies.heldWorkSession", async () => {
+    heldWork = await createPostgresBoundReplyStore(db).heldWorkSession({
       agentId,
       teamId: TEAM,
       channelId: DM_CHANNEL,
-      ts: "600.970002",
-    } as never),
-  );
+      ts: "600.970003",
+    } as never);
+  });
+  if (
+    (heldWork as { sessionId: string | null } | null)?.sessionId !== working
+  ) {
+    throw new Error("the held reply's work is not the thread's session");
+  }
   // A turn the session does not have: the take reads it and stops there.
   await path("takeSlackTurnInput (no such turn)", () =>
     db.transaction((tx) =>

@@ -286,7 +286,8 @@
   "lockedDeletedSource (an overflowed set)": [
     "SELECT sources FROM turns WHERE session_id = $1::uuid AND sources IS NOT NULL AND ($2::int IS NULL OR sequence <= $3::int)",
     "SELECT pg_advisory_xact_lock(hashtext('slack_source_marks'), hashtext(concat_ws('|', $1::text, $2::text, $3::text, $4::text)))",
-    "SELECT team_id, channel_id, ts FROM deleted_sources WHERE workspace_id = $1::uuid AND (team_id, channel_id, ts) IN (($2::text, $3::text, $4::text)) LIMIT 1"
+    "SELECT pg_advisory_xact_lock(hashtext('slack_source_marks'), hashtext(concat_ws('|', $1::text, $2::text, $3::text, $4::text)))",
+    "SELECT team_id, channel_id, ts FROM deleted_sources WHERE workspace_id = $1::uuid AND (team_id, channel_id, ts) IN (($2::text, $3::text, $4::text), ($5::text, $6::text, $7::text)) LIMIT 1"
   ],
   "stopSessionsOnDeletedSource (no session holds it)": [
     "SELECT s.id::text AS id FROM sessions s WHERE s.workspace_id = $1::uuid AND s.source_deleted_at IS NULL AND s.admission_state NOT IN ('closing', 'closed') AND EXISTS ( SELECT 1 FROM turns st WHERE st.session_id = s.id AND st.sources IS NOT NULL AND ((st.sources @> jsonb_build_object('direct', jsonb_build_array(jsonb_build_object('team_id', $2::text, 'channel_id', $3::text, 'ts', $4::text))) OR st.sources @> jsonb_build_object('inherited', jsonb_build_array(jsonb_build_object('team_id', $5::text, 'channel_id', $6::text, 'ts', $7::text)))) OR EXISTS ( SELECT 1 FROM conversation_inputs ci WHERE ci.workspace_id = ( SELECT ss.workspace_id FROM sessions ss WHERE ss.id = s.id) AND ci.slack_team_id = $8 AND ci.slack_channel_id = $9 AND ci.slack_ts = $10 AND (st.sources @> jsonb_build_object('direct', jsonb_build_array(jsonb_build_object('input_id', ci.id::text))) OR st.sources @> jsonb_build_object('inherited', jsonb_build_array(jsonb_build_object('input_id', ci.id::text))))))) ORDER BY s.id"
