@@ -35,9 +35,9 @@ describe("RuntimeRegistry", () => {
   test("refuses a kind nobody installed, naming what is", () => {
     const registry = new RuntimeRegistry([moduleFor("claude_agent_sdk")]);
 
-    expect(() => registry.require("codex_app_server")).toThrow(
+    expect(() => registry.require("pi_coding_agent")).toThrow(
       new UnsupportedRuntime(
-        "This worker runs claude_agent_sdk, not codex_app_server",
+        "This worker runs claude_agent_sdk, not pi_coding_agent",
       ),
     );
   });
