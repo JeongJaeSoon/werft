@@ -6,6 +6,7 @@ export {
 export { reachesBeforePublishNow } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
 export {
+  agentIdentityOfInstall,
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";

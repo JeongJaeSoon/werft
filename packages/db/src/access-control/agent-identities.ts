@@ -515,3 +515,13 @@ export function createPostgresAgentIdentityStore(
     resolveSlackEvent: (key) => resolveSlackEventAgent(db, key),
   };
 }
+
+/**
+ * That the agent has an identity, revoked or not, in the outer statement's
+ * install named `install`.
+ */
+export const agentIdentityOfInstall = (install: "i", agentId: string) =>
+  sql`EXISTS (
+          SELECT 1 FROM agent_identities a
+          WHERE a.installation_id = ${sql.raw(install)}.id
+            AND a.agent_id = ${agentId}::uuid)`;

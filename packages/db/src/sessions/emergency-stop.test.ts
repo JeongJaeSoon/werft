@@ -24,7 +24,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
@@ -51,6 +51,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { stopChannelWork } from "../surface/channel-stop.ts";
 import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -66,7 +67,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { stopChannelWork } from "./emergency-stop.ts";
+import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import { decideRecoveryAtomic, resumeAtomic } from "./recovery-control.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
@@ -1750,6 +1751,93 @@ describe("two installs of one Slack team in the channel", () => {
     expect(await stopsOf([s.bindingId, saved.binding.id])).toEqual([
       false,
       false,
+    ]);
+  });
+});
+
+describe("a stop of a session without its surface's part", () => {
+  async function running() {
+    const session = await claimedSession(db, gateway, OWNER);
+    const next = await gateway.nextInput(session.principal, session.scope);
+    if (!next.input) throw new Error("no input delivered");
+    // A key's session has no workspace; a channel's always has one.
+    const workspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, session.sessionId));
+    return { sessionId: session.sessionId, workspaceId };
+  }
+  const state = async (sessionId: string) => ({
+    session: await db
+      .select({
+        admissionState: sessions.admissionState,
+        status: sessions.status,
+        revision: sessions.revision,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId)),
+    turns: await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId)),
+  });
+
+  test("is refused before it changes anything", async () => {
+    const { sessionId, workspaceId } = await running();
+    const before = await state(sessionId);
+    expect(before.turns.map((turn) => turn.status)).toContain("running");
+    const now = new Date();
+    await expect(
+      db.transaction((tx) =>
+        stopSessionsWork(
+          tx as unknown as Database,
+          {
+            workspaceId,
+            guard: (s) => sql`${sql.raw(s)}.id = ${sessionId}::uuid`,
+          },
+          { now, attempt: 0 },
+          undefined as never,
+        ),
+      ),
+    ).rejects.toThrow("a stop of a session needs its surface's part");
+    await expect(
+      db.transaction((tx) =>
+        stopJoiningSession(
+          tx as unknown as Database,
+          sessionId,
+          undefined as never,
+        ),
+      ),
+    ).rejects.toThrow("a stop of a session needs its surface's part");
+    expect(await state(sessionId)).toEqual(before);
+  });
+
+  test("with it, the surface hears of each session whose turns the stop cut", async () => {
+    const { sessionId, workspaceId } = await running();
+    const told: string[] = [];
+    const counts = await db.transaction((tx) =>
+      stopSessionsWork(
+        tx as unknown as Database,
+        {
+          workspaceId,
+          guard: (s) => sql`${sql.raw(s)}.id = ${sessionId}::uuid`,
+        },
+        { now: new Date(), attempt: 0 },
+        {
+          turnsCut: async (_tx, id) => {
+            told.push(id);
+          },
+        },
+      ),
+    );
+    expect(counts).toEqual({ sessions: 1, turns: 1 });
+    expect(told).toEqual([sessionId]);
+    expect((await state(sessionId)).turns.map((turn) => turn.status)).toEqual([
+      "failed",
     ]);
   });
 });

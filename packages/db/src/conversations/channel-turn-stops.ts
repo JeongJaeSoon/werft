@@ -1,0 +1,200 @@
+import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
+import { type SQL, sql } from "drizzle-orm";
+import { expireTurnCalls } from "../limits/index.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
+
+/** One agent's place in one Slack channel. */
+export type ChannelTurnPlace = {
+  workspaceId: string;
+  agentId: string;
+  channelId: string;
+};
+
+/** The ids of the agent's conversations in the channel of Slack team `team`. */
+export const channelConversationIds = (place: ChannelTurnPlace, team: SQL) =>
+  sql`SELECT c.id FROM conversations c
+            WHERE c.workspace_id = ${place.workspaceId}::uuid
+              AND c.agent_id = ${place.agentId}::uuid
+              AND c.channel_id = ${place.channelId}
+              -- The same channel id in another team is another channel.
+              AND c.team_id = ${team}`;
+
+/**
+ * The agent's conversation turns in the channel of Slack team `team` end
+ * without a decision:
+ * one running (its permit takes no more provider calls), and one still
+ * waiting in the queue or leased to a runtime (it is never handed out or
+ * taken). The queue's lock first, as every queue change takes it, then
+ * each turn's permit before the turn, as a provider call and a turn's end
+ * take them.
+ */
+export async function stopChannelConversationTurns(
+  tx: Database,
+  place: ChannelTurnPlace,
+  team: SQL,
+): Promise<number> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
+  );
+  const open = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT ct.id::text AS id FROM conversation_turns ct
+      JOIN conversations c ON c.id = ct.conversation_id
+      WHERE ct.workspace_id = ${place.workspaceId}::uuid
+        AND ct.agent_id = ${place.agentId}::uuid
+        AND c.channel_id = ${place.channelId}
+        AND c.team_id = ${team}
+        AND (ct.state = 'running' OR EXISTS (
+          SELECT 1 FROM conversation_turn_queue q
+          WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased')))
+      ORDER BY ct.id`),
+  ).map((row) => row.id);
+  if (open.length === 0)
+    return (await endWaitingMentionTries(tx, place, team, [])).length;
+  const ids = sql.join(
+    open.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turn_permits
+    WHERE turn_id IN (${ids}) ORDER BY turn_id FOR UPDATE`);
+  const ended = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE conversation_turns SET state = 'no_decision',
+        ended_at = clock_timestamp()
+      WHERE id IN (${ids}) AND state = 'running'
+      RETURNING id::text AS id`),
+  );
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id IN (${ids})`);
+  // A call under way (a decided turn's closing one too) is regranted no more.
+  await expireTurnCalls(tx, open);
+  const dequeued = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+    UPDATE conversation_turn_queue
+    SET state = 'ended',
+      outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
+      ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL
+    WHERE turn_id IN (${ids}) AND state IN ('queued', 'leased')
+    RETURNING turn_id::text AS id`),
+  );
+  const waiting = await endWaitingMentionTries(
+    tx,
+    place,
+    team,
+    ended.map((row) => row.id),
+  );
+  return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
+}
+
+/**
+ * The agent's Slack turns not started yet end with no decision for
+ * `reason`: one queued, and one written but not queued yet (the
+ * queue then finds it ended and never queues it). A turn a runtime leased
+ * goes on to its answer, as a task session does. The queue's lock first, as
+ * every queue change takes it, then each turn's permit before the turn, as a
+ * turn's end takes them. Answers the turns it ended.
+ */
+export async function endUnstartedAgentTurns(
+  tx: Database,
+  agentId: string,
+  reason: string,
+): Promise<string[]> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
+  );
+  const unstarted = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT ct.id::text AS id FROM conversation_turns ct
+      LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id
+      WHERE ct.agent_id = ${agentId}::uuid
+        AND ct.origin = 'm2'
+        -- A Slack turn's, not an operator's, which the rollout does not gate.
+        AND ct.slack_installation_id IS NOT NULL
+        AND ct.state = 'running'
+        AND (q.turn_id IS NULL OR q.state = 'queued')
+      ORDER BY ct.id`),
+  ).map((row) => row.id);
+  if (unstarted.length === 0) return [];
+  const ids = sql.join(
+    unstarted.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turn_permits
+    WHERE turn_id IN (${ids}) ORDER BY turn_id FOR UPDATE`);
+  const ended = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE conversation_turns SET state = 'no_decision',
+        ended_at = clock_timestamp()
+      WHERE id IN (${ids}) AND state = 'running'
+      RETURNING id::text AS id`),
+  ).map((row) => row.id);
+  if (ended.length === 0) return [];
+  const endedIds = sql.join(
+    ended.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id IN (${endedIds})`);
+  await tx.execute(sql`
+    UPDATE conversation_turn_queue
+    SET state = 'ended',
+      outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
+      ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL,
+      input_kept_until = NULL
+    WHERE turn_id IN (${endedIds}) AND state = 'queued'
+    RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
+  return ended;
+}
+
+/**
+ * A mention's try in the channel that ended with no decision and is not
+ * done with is ended by the stop: one it ended just above whose runtime
+ * reported first, and one that keeps its input for a try again (waiting
+ * out its delay). No try or line follows it once the channel is on, and
+ * its input goes.
+ */
+async function endWaitingMentionTries(
+  tx: Database,
+  place: ChannelTurnPlace,
+  team: SQL,
+  endedHere: readonly string[],
+): Promise<{ id: string }[]> {
+  const here =
+    endedHere.length === 0
+      ? sql`false`
+      : sql`q.turn_id IN (${sql.join(
+          endedHere.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )})`;
+  // Counted as stopped only while it holds its mention (or ended here):
+  // one whose mention a next try holds already is that try's.
+  return rowsOf<{ id: string; held: boolean }>(
+    await tx.execute(sql`
+    UPDATE conversation_turn_queue q
+    SET outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
+      turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL
+    FROM conversation_turns ct
+    JOIN conversations c ON c.id = ct.conversation_id
+    WHERE q.turn_id = ct.id AND q.state = 'ended'
+      AND (q.turn_ciphertext IS NOT NULL OR ${here})
+      AND ct.origin = 'm2' AND ct.state = 'no_decision'
+      -- A Slack mention's, not an operator's: its report stays as it came.
+      AND ct.slack_installation_id IS NOT NULL
+      AND ct.workspace_id = ${place.workspaceId}::uuid
+      AND ct.agent_id = ${place.agentId}::uuid
+      AND c.channel_id = ${place.channelId}
+      AND c.team_id = ${team}
+    RETURNING q.turn_id::text AS id,
+      (${here} OR EXISTS (SELECT 1 FROM conversation_engagements e
+        WHERE e.conversation_turn_id = q.turn_id AND e.kind = 'mention')) AS held`),
+  ).filter((row) => row.held);
+}

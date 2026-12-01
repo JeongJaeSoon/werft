@@ -22,6 +22,7 @@ import {
 import type { PendingConversationRoute } from "@werft-ai/platform";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { endUnstartedAgentTurns } from "../conversations/channel-turn-stops.ts";
 import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
@@ -50,15 +51,7 @@ import {
   users,
 } from "../schema.ts";
 import { CLOSE } from "../sessions/drain.ts";
-import {
-  cancelChannelPosts,
-  endUnstartedAgentTurns,
-  enqueueEmergencyStopNotice,
-  lockStopScope,
-  markCutTurnsTold,
-  stopChannelWork,
-  stopJoiningSession,
-} from "../sessions/emergency-stop.ts";
+import { stopJoiningSession } from "../sessions/emergency-stop.ts";
 import {
   channelBindingKind,
   channelSessionPlaces,
@@ -70,6 +63,14 @@ import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
 import { createPostgresTaskCloses } from "../sessions/task-close.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
+import {
+  cancelChannelPosts,
+  enqueueEmergencyStopNotice,
+  lockStopScope,
+  markCutTurnsTold,
+  slackSessionStopParticipation,
+  stopChannelWork,
+} from "../surface/channel-stop.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
 import { createPostgresConversationTasks } from "../surface/conversation-tasks.ts";
@@ -465,7 +466,9 @@ export async function a2Statements(
     ),
   );
   await path("stopJoiningSession", () =>
-    db.transaction((tx) => stopJoiningSession(tx, kept)),
+    db.transaction((tx) =>
+      stopJoiningSession(tx, kept, slackSessionStopParticipation),
+    ),
   );
   await path("markCutTurnsTold", () =>
     db.transaction((tx) => markCutTurnsTold(tx, kept)),

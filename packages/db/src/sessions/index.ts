@@ -3,9 +3,12 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
-  endUnstartedAgentTurns,
-  markCutTurnsTold,
+  cutTurnsOf,
+  type SessionStopParticipation,
+  type StoppedSessionGuard,
+  sessionMadeUnderLinkKey,
   stopJoiningSession,
+  stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";

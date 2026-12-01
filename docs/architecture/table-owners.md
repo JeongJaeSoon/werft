@@ -64,6 +64,7 @@
 | `conversation_inputs` | `conversations` | Wache |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_permits` | `conversations` | Wache |
+| `conversation_turn_queue` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
 | `judgment_batches` | `conversations` | Wache |
@@ -120,7 +121,6 @@
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_outputs` | `sessions` | Kiel |
 | `control_intents` | `sessions` | Kiel |
-| `conversation_turn_queue` | `sessions` | Kiel |
 | `egress_denials` | `sessions` | Kiel |
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
