@@ -43,6 +43,7 @@ export * from "./access-control/invite-service.ts";
 export * from "./access-control/linked-account-service.ts";
 export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
+export * from "./access-control/approvers.ts";
 export * from "./access-control/policy.ts";
 export * from "./memory/visibility.ts";
 export * from "./access-control/require-permitted.ts";
@@ -196,7 +197,6 @@ export * from "./action/change-request/pull-request-service.ts";
 export * from "./action/change-request/pull-request-text.ts";
 export * from "./action/change-request/push-executor.ts";
 export * from "./action/change-request/push-intent-runner.ts";
-export * from "./decision/push-approvability.ts";
 export {
   mayDecidePush,
   type PushActor,
@@ -232,6 +232,7 @@ export * from "./extensions/bundles/secret-scan.ts";
 export * from "./extensions/bundles/session-extensions.ts";
 export * from "./extensions/skills/skill-service.ts";
 export {
+  checkBaseline,
   checkSkillVersion,
   type HostExtractor,
   plainTextHostExtractor,
@@ -247,6 +248,7 @@ export {
 } from "./extensions/skills/skill-gate.ts";
 export * from "./extensions/skills/skill-gate-runner.ts";
 export * from "./extensions/skills/skill-git-sync.ts";
+export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-repositories.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {

@@ -1,4 +1,5 @@
 import {
+  listAnswerablePendingRequestsResponseSchema,
   listPendingRequestsResponseSchema,
   postSessionAnswerInputSchema,
   postSessionAnswerResponseSchema,
@@ -18,6 +19,17 @@ export function registerPendingRoutes(
   router: ApiRouter,
   service: PendingRequestService,
 ) {
+  apiRoute(router, "listAnswerablePendingRequests", async (context) => {
+    const page = await mapped(() =>
+      service.listAnswerable(context.get("caller")),
+    );
+    return jsonWithSchema(
+      context,
+      listAnswerablePendingRequestsResponseSchema,
+      page,
+    );
+  });
+
   apiRoute(router, "listPendingRequests", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
     const page = await mapped(() =>

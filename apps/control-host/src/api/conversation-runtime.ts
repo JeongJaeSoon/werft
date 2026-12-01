@@ -32,6 +32,7 @@ import {
   type MentionTurnStart,
   type MentionTurnStatusStore,
   type SessionCatalog,
+  storedRuntimeRuns,
   type UnsolicitedTurnRequest,
   type UnsolicitedTurnStart,
 } from "@werft-ai/platform";
@@ -177,6 +178,19 @@ export type OperatorTurnResult =
     };
 
 /**
+ * Whether a turn may start on the agent's active release: the runtime its
+ * stored snapshot names, read raw, is one this build installs. An older
+ * replica's Codex release on a connection that took its id since is not, and
+ * gets no permit to call that connection.
+ */
+function turnRunsHere(
+  release: { runtime_config_snapshot: Readonly<Record<string, unknown>> },
+  runtimeKinds: readonly string[],
+): boolean {
+  return storedRuntimeRuns(release.runtime_config_snapshot, runtimeKinds);
+}
+
+/**
  * Starts one conversation turn for an operator: writes the turn and its
  * permit, queues the turn for the runtime, waits for how it ends and then
  * ends the turn's row and permit. Each provider call the turn makes is
@@ -189,6 +203,8 @@ export function createOperatorConversationTurns(deps: {
   calls: Pick<ConversationCalls, "issueOperatorTurn" | "endTurn">;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
+  /** The runtime kinds this build installs; see `turnRunsHere`. */
+  runtimeKinds: readonly string[];
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -212,8 +228,8 @@ export function createOperatorConversationTurns(deps: {
       const model = release.runtime_config_snapshot.model;
       if (
         connection === undefined ||
-        connection.provider.kind === "openai_responses" ||
-        typeof model !== "string"
+        typeof model !== "string" ||
+        !turnRunsHere(release, deps.runtimeKinds)
       ) {
         return { outcome: "connection_unavailable" };
       }
@@ -324,6 +340,8 @@ export function createMentionConversationTurns(deps: {
   statuses: Pick<MentionTurnStatusStore, "releaseReset">;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
+  /** The runtime kinds this build installs; see `turnRunsHere`. */
+  runtimeKinds: readonly string[];
   /** Where a try again reads its input; unset, nothing is tried again. */
   retries?: MentionTurnRetryRequests;
   now?: () => Date;
@@ -352,8 +370,8 @@ export function createMentionConversationTurns(deps: {
     const model = release.runtime_config_snapshot.model;
     if (
       connection === undefined ||
-      connection.provider.kind === "openai_responses" ||
-      typeof model !== "string"
+      typeof model !== "string" ||
+      !turnRunsHere(release, deps.runtimeKinds)
     ) {
       return { outcome: "connection_unavailable" };
     }
@@ -499,6 +517,8 @@ export function createUnsolicitedConversationTurns(deps: {
   statuses: Pick<MentionTurnStatusStore, "releaseReset">;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
+  /** The runtime kinds this build installs; see `turnRunsHere`. */
+  runtimeKinds: readonly string[];
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -517,8 +537,8 @@ export function createUnsolicitedConversationTurns(deps: {
       const model = release.runtime_config_snapshot.model;
       if (
         connection === undefined ||
-        connection.provider.kind === "openai_responses" ||
-        typeof model !== "string"
+        typeof model !== "string" ||
+        !turnRunsHere(release, deps.runtimeKinds)
       ) {
         return { outcome: "connection_unavailable" };
       }

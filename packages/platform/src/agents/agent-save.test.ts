@@ -13,7 +13,6 @@ import {
   TEST_CONNECTION_ID,
   TEST_RUNTIMES,
   testCatalog,
-  testConnection,
 } from "../testing/catalog-fakes.ts";
 import { createAgentService } from "./agent-service.ts";
 import type {
@@ -59,7 +58,6 @@ const version: AgentVersion = {
 
 const GITHUB: AgentGitHub = {
   repositories: ["app"],
-  push_approval: true,
   features: {
     workflows: false,
     actions: false,
@@ -137,8 +135,6 @@ type Script = {
   holds?: boolean[];
   record?: AgentRecord;
   instructions?: ReleaseInstructionsSource;
-  /** The image ships codex too, and the catalog has a `codex` connection. */
-  codex?: boolean;
 };
 
 function scripted(script: Script) {
@@ -234,29 +230,9 @@ function scripted(script: Script) {
       }),
     },
     store,
-    catalog: script.codex
-      ? {
-          ...CATALOG,
-          connections: {
-            ...CATALOG.connections,
-            codex: testConnection({
-              provider: {
-                kind: "openai_responses",
-                endpoint: "https://api.openai.invalid",
-                auth: {
-                  kind: "api_key",
-                  value: "resolved-key",
-                  ref: { stored: "connection:codex" },
-                },
-              },
-            }),
-          },
-        }
-      : CATALOG,
+    catalog: CATALOG,
     credentials: { unboundRefs: async () => [] },
-    runtimes: script.codex
-      ? { ...TEST_RUNTIMES, codex_app_server: "0.167.0" }
-      : TEST_RUNTIMES,
+    runtimes: TEST_RUNTIMES,
     ...(script.instructions === undefined
       ? {}
       : { releaseInstructions: script.instructions }),
@@ -340,27 +316,6 @@ describe("a save with activate: false makes the release and leaves it off", () =
     expect(calls.failure).toHaveLength(1);
   });
 
-  test("a release on an openai_responses connection is a failed draft, though the image ships codex", async () => {
-    const { calls, result } = save(
-      { codex: true },
-      { card, connection_id: "codex", activate: false },
-    );
-    const saved = await result;
-    expect(saved.release).toMatchObject({
-      status: "failed",
-      reason: "runtime_unsupported",
-      release_id: null,
-    });
-    expect(calls.insert).toEqual([]);
-    expect(calls.failure).toHaveLength(1);
-    // The same image still releases on the Claude connection.
-    const other = save(
-      { codex: true },
-      { card, connection_id: TEST_CONNECTION_ID, activate: false },
-    );
-    expect((await other.result).release.status).toBe("saved");
-  });
-
   test("a save leaving the card out goes on from the draft, not the active release", async () => {
     const draftCard = agentCardSchema.parse({
       rules: [{ id: "r1", text: "draft", source: "user" }],
@@ -404,7 +359,10 @@ describe("a card save asks releaseAgent for what the request changes", () => {
       release: AgentRelease;
       refuseGitHubWhenSettings: boolean;
     }[];
-    expect(insert?.release.policy_pins.github).toEqual(GITHUB);
+    expect(insert?.release.policy_pins.github).toEqual({
+      ...GITHUB,
+      push_approval: false,
+    });
     expect(insert?.release.repository_id).toBe("app");
     // The lock re-checks a first settings row saved since the read.
     expect(insert?.refuseGitHubWhenSettings).toBe(true);
@@ -426,7 +384,10 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     });
     expect((await result).release.status).toBe("applied");
     const [insert] = calls.insert as { release: AgentRelease }[];
-    expect(insert?.release.policy_pins.github).toEqual(GITHUB);
+    expect(insert?.release.policy_pins.github).toEqual({
+      ...GITHUB,
+      push_approval: false,
+    });
   });
 
   test("it snapshots the carried repository's instruction file into the release it makes", async () => {

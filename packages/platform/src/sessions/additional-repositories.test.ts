@@ -26,7 +26,6 @@ const github = (repositories: string[]): AgentGitHub => ({
     review: false,
   },
   actions_allow: [],
-  push_approval: true,
 });
 
 const context = (

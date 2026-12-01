@@ -14,7 +14,6 @@ import {
   type CreatePushRequestInput,
   createAuthorizationPolicy,
   createPushRequestService,
-  type DecidePushRequestInput,
   type IdentityReader,
   type IdentityStore,
   type PushRefusalRecord,
@@ -41,8 +40,14 @@ const NO_GITHUB = {
   github: null,
   repositoryCeiling: null,
   githubEnabled: false,
-  push: "ask" as const,
+  push: "allow" as const,
   policyFields: { policy_source: "release" as const },
+};
+// The approval findSession gives a session whose policy lets it push.
+const APPROVAL = {
+  releaseId: "019a0000-0000-7000-8000-0000000000f1",
+  source: "release" as const,
+  settingsRevision: null,
 };
 const KEYS: Record<string, readonly SessionScope[]> = {
   csp_writer: ["sessions:read", "sessions:write"],
@@ -143,7 +148,6 @@ const CATALOG = {
 
 type Seen = {
   created: CreatePushRequestInput[];
-  decided: DecidePushRequestInput[];
   refusals: PushRefusalRecord[];
 };
 
@@ -155,11 +159,11 @@ function app(
     startedBy?: string | null;
   } = {},
 ) {
-  const seen: Seen = { created: [], decided: [], refusals: [] };
+  const seen: Seen = { created: [], refusals: [] };
   const store: PushRequestStore = {
     findSession: async (ownerId, sessionId) =>
       ownerId === "owner-a" && sessionId === SESSION
-        ? { ...NO_GITHUB, repositoryId: "sample-app", policyApproval: null }
+        ? { ...NO_GITHUB, repositoryId: "sample-app", policyApproval: APPROVAL }
         : null,
     recordRefusal: async (input) => {
       seen.refusals.push(input);
@@ -175,13 +179,6 @@ function app(
     snapshot: async () => null,
     get: async (ownerId, _sessionId, id) =>
       ownerId === "owner-a" && id === PUSH ? PINNED : null,
-    decide: async (input) => {
-      seen.decided.push(input);
-      return {
-        outcome: "written",
-        request: { ...PINNED, state: "approved" },
-      };
-    },
     claimNextApproved: async () => null,
     finish: async () => false,
     ...options.store,
@@ -263,14 +260,6 @@ function post(
   });
 }
 
-const resolve = (
-  target: ReturnType<typeof app>,
-  action: "approve" | "reject",
-  body: unknown,
-  token = "csp_approver",
-  headers?: Record<string, string>,
-) => post(target, `/${PUSH}/${action}`, body, token, headers);
-
 async function errorOf(response: Response | Promise<Response>) {
   const settled = await response;
   const { error } = apiErrorResponseSchema.parse(await settled.json());
@@ -299,7 +288,7 @@ describe("push request routes", () => {
         targetBranch: `agent/${SESSION}`,
         checkpointRevision: 2,
         gitCommit: COMMIT,
-        policyApproval: null,
+        policyApproval: APPROVAL,
         policyFields: { policy_source: "release" },
       },
     ]);
@@ -330,7 +319,6 @@ describe("push request routes", () => {
         review: false,
       },
       actions_allow: [],
-      push_approval: true,
     };
     const toDocs = (target: ReturnType<typeof app>, key: string) =>
       post(target, "", { repository_id: "docs" }, undefined, {
@@ -343,8 +331,8 @@ describe("push request routes", () => {
       github,
       repositoryCeiling: null,
       githubEnabled: true,
-      policyApproval: null,
-      push: "ask" as const,
+      policyApproval: APPROVAL,
+      push: "allow" as const,
       policyFields: {},
     };
 
@@ -385,24 +373,30 @@ describe("push request routes", () => {
     expect((await toDocs(off, "other-3")).status).toBe(403);
   });
 
-  test("POST from a session whose release pushes without approval passes that release on", async () => {
-    const approval = {
-      releaseId: "019a0000-0000-7000-8000-0000000000f1",
-      source: "release" as const,
-      settingsRevision: null,
-    };
-    const target = app({
-      store: {
-        findSession: async () => ({
-          ...NO_GITHUB,
-          repositoryId: "sample-app",
-          push: "allow" as const,
-          policyApproval: approval,
-        }),
-      },
-    });
-    expect((await post(target, "", {})).status).toBe(201);
-    expect(target.seen.created).toMatchObject([{ policyApproval: approval }]);
+  test("POST from a session whose policy denies push, or names no release, is refused with a receipt", async () => {
+    for (const session of [
+      { push: "deny" as const, policyApproval: APPROVAL },
+      { push: "allow" as const, policyApproval: null },
+    ]) {
+      const target = app({
+        store: {
+          findSession: async () => ({
+            ...NO_GITHUB,
+            repositoryId: "sample-app",
+            ...session,
+          }),
+        },
+      });
+      expect(await errorOf(post(target, "", {}))).toEqual({
+        status: 403,
+        code: "FORBIDDEN",
+        details: { refusal: "repository_not_allowed", receipt_id: RECEIPT },
+      });
+      expect(target.seen.refusals).toMatchObject([
+        { operation: "request_push", refusal: "repository_not_allowed" },
+      ]);
+      expect(target.seen.created).toEqual([]);
+    }
   });
 
   test("an agent key's request and its receipt name the agent, and a refusal's too", async () => {
@@ -563,57 +557,20 @@ describe("push request routes", () => {
     expect(unknown.status).toBe(404);
   });
 
-  test("approve: a holder of sessions:approve approves the reviewed commit", async () => {
+  test("the approve, reject and decision routes are gone: 404, nothing written", async () => {
     const target = app();
-    const response = await resolve(target, "approve", {
-      git_commit: COMMIT,
-      reason: "looks right",
-    });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Deprecation")).toBeNull();
-    expect(pushRequestSchema.parse(await response.json()).state).toBe(
-      "approved",
-    );
-    expect(target.seen.decided).toMatchObject([
-      {
-        ownerId: "owner-a",
-        sessionId: SESSION,
-        pushRequestId: PUSH,
-        decision: "approve",
-        gitCommit: COMMIT,
-        reason: "looks right",
-        idempotencyKey: "key-1",
-      },
-    ]);
+    for (const action of ["approve", "reject", "decision"]) {
+      const response = await post(target, `/${PUSH}/${action}`, {
+        git_commit: COMMIT,
+      });
+      expect(response.status).toBe(404);
+    }
+    expect(target.seen).toEqual({ created: [], refusals: [] });
   });
 
-  test("approve: a credential without sessions:approve is refused with a receipt, body unread", async () => {
-    const target = app();
-    expect(
-      await errorOf(resolve(target, "approve", "{not json", "csp_writer")),
-    ).toEqual({
-      status: 403,
-      code: "FORBIDDEN",
-      details: { refusal: "missing_scope", receipt_id: RECEIPT },
-    });
-    expect(target.seen.refusals).toMatchObject([
-      {
-        operation: "resolve_push",
-        refusal: "missing_scope",
-        actor: { principal: { kind: "api_key", id: "key-csp_writer" } },
-        result: { push_request_id: PUSH, verdict: "refuse" },
-      },
-    ]);
-    expect(target.seen.decided).toEqual([]);
-  });
-
-  test("approve: an unverified caller (AUTH_MODE=none) approves nothing and writes nothing", async () => {
+  test("an unverified caller (AUTH_MODE=none) requests nothing and writes nothing", async () => {
     const target = app({ authMode: "none" });
     for (const response of [
-      resolve(target, "approve", { git_commit: COMMIT }, "", {
-        "Idempotency-Key": "key-1",
-        "X-Owner-Id": "owner-a",
-      }),
       target.api.request(`/v1/sessions/${SESSION}/push-requests`, {
         method: "POST",
         headers: {
@@ -630,135 +587,7 @@ describe("push request routes", () => {
         details: { refusal: "unverified_principal" },
       });
     }
-    expect(target.seen).toEqual({ created: [], decided: [], refusals: [] });
-  });
-
-  test("every path maps the store's refusals to 409 and 404", async () => {
-    const cases = [
-      ["already_resolved", 409, "PUSH_REQUEST_RESOLVED"],
-      ["checkpoint_moved", 409, "CHECKPOINT_MOVED"],
-      ["commit_mismatch", 409, "CHECKPOINT_MOVED"],
-      ["not_found", 404, "NOT_FOUND"],
-    ] as const;
-    for (const [refusal, status, code] of cases) {
-      const target = app({
-        store: {
-          decide: async () => ({
-            outcome: "refused",
-            refusal,
-            receiptId: RECEIPT,
-          }),
-        },
-      });
-      for (const [path, body] of [
-        ["approve", { git_commit: COMMIT }],
-        ["reject", { git_commit: COMMIT }],
-      ] as const) {
-        expect(await errorOf(resolve(target, path, body))).toEqual({
-          status,
-          code,
-          details: { refusal, receipt_id: RECEIPT },
-        });
-      }
-    }
-  });
-
-  test("approve, reject: body, key and size are checked; the old /decision path is gone", async () => {
-    const target = app();
-    for (const body of [
-      {},
-      { git_commit: "HEAD" },
-      // The path names the action; the body may not.
-      { decision: "approve", git_commit: COMMIT },
-    ]) {
-      expect(await errorOf(resolve(target, "approve", body))).toMatchObject({
-        status: 400,
-        code: "BAD_REQUEST",
-      });
-    }
-    expect(
-      await errorOf(
-        resolve(target, "reject", { git_commit: COMMIT }, undefined, {}),
-      ),
-    ).toMatchObject({ status: 400, code: "BAD_REQUEST" });
-    for (const path of ["approve", "reject"] as const) {
-      expect(
-        await errorOf(
-          resolve(target, path, {
-            git_commit: COMMIT,
-            reason: "x".repeat(65 * 1024),
-          }),
-        ),
-      ).toMatchObject({ status: 413, code: "PAYLOAD_TOO_LARGE" });
-    }
-    const conflict = app({
-      store: { decide: async () => ({ outcome: "conflict" }) },
-    });
-    expect(
-      await errorOf(resolve(conflict, "reject", { git_commit: COMMIT })),
-    ).toMatchObject({ status: 409, code: "IDEMPOTENCY_CONFLICT" });
-    expect(
-      (
-        await post(target, `/${PUSH}/decision`, {
-          decision: "approve",
-          git_commit: COMMIT,
-        })
-      ).status,
-    ).toBe(404);
-    expect(target.seen.decided).toEqual([]);
-  });
-});
-
-describe("a key approving the session it started (GA-8)", () => {
-  test("is refused 403 self_approval with a resolve_push receipt naming the key and its issuer, body unread", async () => {
-    const owners = new Set(["owner-a", WORKSPACE]);
-    const target = app({
-      startedBy: `key-${PERSONAL}`,
-      store: {
-        findSession: async (ownerId) =>
-          owners.has(ownerId)
-            ? {
-                ...NO_GITHUB,
-                repositoryId: "sample-app",
-                policyApproval: null,
-              }
-            : null,
-      },
-    });
-    const response = await target.api.request(
-      `/v1/sessions/${SESSION}/push-requests/${PUSH}/approve`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${PERSONAL}`,
-          "Content-Type": "application/json",
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        body: JSON.stringify({ git_commit: COMMIT }),
-      },
-    );
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({
-      error: {
-        code: "FORBIDDEN",
-        details: { refusal: "self_approval", receipt_id: RECEIPT },
-      },
-    });
-    expect(target.seen.decided).toEqual([]);
-    expect(target.seen.refusals).toMatchObject([
-      {
-        operation: "resolve_push",
-        refusal: "self_approval",
-        actor: { principal: { kind: "api_key", id: `key-${PERSONAL}` } },
-        result: {
-          decider_key: {
-            id: `key-${PERSONAL}`,
-            kind: "personal",
-            issued_by_user_id: ISSUER,
-          },
-        },
-      },
-    ]);
+    expect(target.seen).toEqual({ created: [], refusals: [] });
   });
 });
 
@@ -798,7 +627,7 @@ describe("push receipts name the person behind the credential", () => {
               ? {
                   ...NO_GITHUB,
                   repositoryId: "sample-app",
-                  policyApproval: null,
+                  policyApproval: APPROVAL,
                 }
               : null,
           get: async (ownerId) => (owners.has(ownerId) ? PINNED : null),
@@ -815,12 +644,8 @@ describe("push receipts name the person behind the credential", () => {
           body: JSON.stringify(body),
         });
       expect((await send("", {})).status).toBe(201);
-      expect(
-        (await send(`/${PUSH}/approve`, { git_commit: COMMIT })).status,
-      ).toBe(200);
       const actor = { principal, actor_user_id: person, agent_id: null };
       expect(target.seen.created.map((input) => input.actor)).toEqual([actor]);
-      expect(target.seen.decided.map((input) => input.actor)).toEqual([actor]);
     });
   }
 });

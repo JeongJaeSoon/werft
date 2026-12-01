@@ -170,17 +170,6 @@ test("an entry within 30 minutes of the change may hold the commit before it", (
   expect(run("2026-11-28T03:55:00Z", 0, {}, changed).stdout).toBe("to=\n");
 });
 
-test("worker-codex is dated by the worker's Dockerfile", () => {
-  expect(
-    run(
-      "2026-11-28T00:39:50Z",
-      0,
-      { APP: "worker-codex" },
-      changedAt("apps/worker/Dockerfile"),
-    ).stdout,
-  ).toBe(write.replace("images-worker-", "images-worker-codex-"));
-});
-
 test("another image's Dockerfile or other source leaves the day's entry", () => {
   for (const path of ["apps/control-host/Dockerfile", "apps/worker/main.ts"])
     expect(run("2026-11-28T00:39:50Z", 0, {}, changedAt(path)).stdout).toBe(

@@ -15,11 +15,6 @@ const anthropic: CatalogProvider = {
   endpoint: "https://api.anthropic.invalid/",
   auth: { kind: "api_key", value: KEY, ref },
 };
-const openai: CatalogProvider = {
-  kind: "openai_responses",
-  endpoint: "https://api.openai.invalid",
-  auth: { kind: "api_key", value: KEY, ref },
-};
 const litellm = (kind: "api_key" | "bearer"): CatalogProvider => ({
   kind: "litellm",
   endpoint: "http://litellm.internal:4000",
@@ -119,43 +114,6 @@ describe("listProviderModels", () => {
     expect(listed.truncated).toBe(true);
   });
 
-  test("OpenAI: a bearer key, families an agent cannot talk to skipped and counted", async () => {
-    const { sent, http } = fake([
-      answer({
-        object: "list",
-        data: [
-          { id: "gpt-5.5", object: "model" },
-          { id: "text-embedding-3-large" },
-          { id: "tts-1-hd" },
-          { id: "whisper-1" },
-          { id: "gpt-4o-transcribe" },
-          { id: "dall-e-3" },
-          { id: "gpt-image-1" },
-          { id: "omni-moderation-latest" },
-          { id: "gpt-realtime" },
-          { id: "gpt-audio" },
-          { id: "davinci-002" },
-          { id: "babbage-002" },
-          { id: "o4-mini" },
-          { id: "gpt-5.5" },
-        ],
-      }),
-    ]);
-    expect(await listProviderModels(openai, http)).toEqual({
-      models: [
-        { id: "gpt-5.5", display_name: null },
-        { id: "o4-mini", display_name: null },
-      ],
-      skipped: 11,
-      truncated: false,
-    });
-    expect(sent.map((request) => request.url)).toEqual([
-      "https://api.openai.invalid/v1/models",
-    ]);
-    expect(sent[0]?.headers?.authorization).toBe(`Bearer ${KEY}`);
-    expect(sent[0]?.headers?.["x-api-key"]).toBeUndefined();
-  });
-
   test("LiteLLM: ids only, nothing filtered, the auth shape the sessions use", async () => {
     for (const [kind, header, value] of [
       ["api_key", "x-api-key", KEY],
@@ -218,7 +176,7 @@ describe("listProviderModels", () => {
     ];
     for (const [given, expected, status] of cases) {
       const refused = await reason(
-        listProviderModels(openai, fake([given]).http),
+        listProviderModels(litellm("api_key"), fake([given]).http),
       );
       expect<unknown[]>([refused.reason, refused.status]).toEqual([
         expected,

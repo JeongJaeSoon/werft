@@ -92,6 +92,7 @@ function harness(
         },
       },
     } as never,
+    runtimeKinds: ["claude_agent_sdk"],
   });
   const request: UnsolicitedTurnRequest = {
     judgmentId: conversationJudgmentIdSchema.parse(crypto.randomUUID()),
@@ -112,6 +113,29 @@ function harness(
 }
 
 describe("an unasked turn's start (v1-b/U1)", () => {
+  test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
+    const on = (kind: string) =>
+      harness({
+        release: {
+          id: "release-1",
+          connection_id: "anthropic",
+          runtime_config_snapshot: {
+            model: "claude-haiku-5",
+            runtime: { kind, version: "0.9.0" },
+          },
+        },
+      });
+    const codex = on("codex_app_server");
+    expect(await codex.turns.start(codex.request)).toEqual({
+      outcome: "connection_unavailable",
+    });
+    expect(codex.issued).toEqual([]);
+    expect(codex.enqueued).toEqual([]);
+    const claude = on("claude_agent_sdk");
+    expect((await claude.turns.start(claude.request)).outcome).toBe("queued");
+    expect(claude.issued).toHaveLength(1);
+  });
+
   test("writes it on the judgment, queues it as the named post's first try, answer or quiet only", async () => {
     const h = harness();
     const started = await h.turns.start(h.request);

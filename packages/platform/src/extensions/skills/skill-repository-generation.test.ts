@@ -19,7 +19,6 @@ const USER = "019a0000-0000-7000-8000-0000000000d1";
 const CONNECTION = "019a0000-0000-7000-8000-0000000000b1";
 const ID = "019a0000-0000-7000-8000-0000000000c1";
 const SKILL = "019a0000-0000-7000-8000-0000000000c2";
-const VERSION = "019a0000-0000-7000-8000-0000000000c3";
 
 const caller = (role: "owner" | "member" = "owner") =>
   callerFor(
@@ -48,6 +47,7 @@ const REPOSITORY: SkillRepository = {
   generation: 3,
   lastCommit: null,
   lastSync: null,
+  listing: null,
   skillCount: 0,
   createdBy: USER,
   createdAt: new Date(0),
@@ -68,10 +68,6 @@ function setup(answer: "mismatch" | "through") {
     find: async () => REPOSITORY,
     skills: async () => [],
     setSwitch: async (input) => {
-      handed.push(input.ifMatch);
-      return told ?? { outcome: "unchanged" };
-    },
-    acknowledge: async (input) => {
       handed.push(input.ifMatch);
       return told ?? { outcome: "unchanged" };
     },
@@ -110,7 +106,6 @@ function setup(answer: "mismatch" | "through") {
   // Each write once, sent with `ifMatch` as the header's raw value.
   const writes = (ifMatch?: string, who = caller()) => [
     () => service.setSwitch(who, ID, SKILL, true, ifMatch),
-    () => service.acknowledge(who, ID, SKILL, VERSION, ifMatch),
     () => service.checkNow(who, ID, ifMatch),
     () => service.setRef(who, ID, "v2", ifMatch),
   ];
@@ -130,7 +125,7 @@ describe("the generation a repository write was read at", () => {
     const { handed, writes } = setup("through");
     for (const write of writes('"3"')) await write();
     for (const write of writes("3")) await write();
-    expect(handed).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
+    expect(handed).toEqual([3, 3, 3, 3, 3, 3]);
   });
 
   test("one the repository has left is 412 repository_changed, with the generation now", async () => {
@@ -156,11 +151,10 @@ describe("the generation a repository write was read at", () => {
   test("a write without one is not checked against a generation, and is logged as such", async () => {
     const { handed, unguarded, writes } = setup("through");
     for (const write of writes()) await write();
-    expect(handed).toEqual([undefined, undefined, undefined, undefined]);
+    expect(handed).toEqual([undefined, undefined, undefined]);
     expect(unguarded).toEqual(
       [
         "putSkillRepositorySkillSwitch",
-        "acknowledgeSkillRepositoryNotice",
         "checkSkillRepository",
         "putSkillRepositoryRef",
       ].map((operation) => ({

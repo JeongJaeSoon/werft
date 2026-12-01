@@ -47,7 +47,6 @@ export type TurnEventMessageKey =
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
   | "session.event.noCapacityPaused"
-  | "session.event.codexSandboxNotInstalled"
   | "session.event.workerOwnershipLost"
   | "session.event.modelMigrated"
   | "session.event.workerImageReplaced"
@@ -436,17 +435,19 @@ function present(
           error: true,
         };
       }
-      if (data.code === "CODEX_SANDBOX_NOT_INSTALLED") {
-        return {
-          label: message("session.event.kind.status"),
-          summary: [message("session.event.codexSandboxNotInstalled")],
-          error: true,
-        };
-      }
       if (data.code === "WORKER_OWNERSHIP_LOST") {
         return {
           label: message("session.event.kind.status"),
           summary: [message("session.event.workerOwnershipLost")],
+          error: true,
+        };
+      }
+      // A status event names a code only for a failure: one this build no
+      // longer words (a removed engine's) still reads as one, by its code.
+      if (typeof data.code === "string" && data.code !== "") {
+        return {
+          label: message("session.event.kind.status"),
+          summary: text(clip(data.code)),
           error: true,
         };
       }

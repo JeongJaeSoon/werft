@@ -3,7 +3,7 @@ title: "Client settings and errors"
 description: "Options of the Werft client, error types, retries and timeouts"
 ---
 
-This page covers the rest of the settings of the client you created in [Install the SDK](/getting-started/install), and what the SDK does when a call fails. The methods for each feature are in the [Sessions](/sessions/start), [Messages](/messages/send) and [Approvals and push](/approvals/request) docs.
+This page covers the rest of the settings of the client you created in [Install the SDK](/getting-started/install), and what the SDK does when a call fails. The methods for each feature are in the [Sessions](/sessions/start), [Messages](/messages/send) and [Push](/approvals/request) docs.
 
 ## Client options
 
@@ -31,7 +31,7 @@ const werft = new Werft({
 
 ## A separate key for approvals
 
-A workspace key (personal or agent) cannot approve requests from a session it started. Approval needs another key or a person. `withOptions` creates a second client that inherits the settings.
+A person signed in to the web console or Slack answers permission requests and questions. An answer sent with a workspace key (personal or agent) gets 403 `FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). `withOptions` creates a second client that inherits the settings.
 
 ```ts
 const approver = werft.withOptions({
@@ -39,7 +39,7 @@ const approver = werft.withOptions({
 });
 ```
 
-An agent key creates sessions with its own agent's `agent_release_id`. The agent key needs `sessions:read`, `sessions:write` and `sessions:control`, the approver key needs `sessions:read` and `sessions:approve`, and the approver must be in the session's sharing scope. The settings and real output are in the [sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-approver/README.md).
+An agent key creates sessions with its own agent's `agent_release_id`. The agent key needs `sessions:read`, `sessions:write` and `sessions:control`, the key that opens the pull request needs `sessions:read` and `sessions:approve`, and the approver must be in the session's sharing scope. The settings and real output are in the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md).
 
 ## Errors
 
@@ -93,14 +93,14 @@ The error codes are listed per operation in the [HTTP API reference](/reference/
 | `sessions.requests.list` · `answer` | Permission requests and questions | [Waiting for approval and resuming](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | Control | [Status and lifecycle](/sessions/lifecycle), [Close](/sessions/close) |
 | `sessions.recoveryDecisions.create` | Recovery decisions | [Status and lifecycle](/sessions/lifecycle) |
-| `sessions.pushRequests.create` · `list` · `get` · `approve` · `reject` · `openPullRequest` · `commentPullRequest` | Push approval and PRs | [Request](/approvals/request) |
+| `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | Push and PRs | [Request](/approvals/request) |
 | `receipts.get`, `auth.me`, `limits.get`, `root.get` | Receipts, who you are, limits, status | [receipt](/approvals/receipt) |
 
 `await` on `sessions.list` or `turns.list` gives the first page, and `for await` gives every item. Field names are snake_case, as in the HTTP API. APIs that only a web login can call, such as managing agents, members and keys, are not wrapped. `limits.get` is readable only by a logged-in workspace owner, so with an API key it returns 403.
 
 ## Examples in the repository
 
-[examples](/reference/examples) has samples per use case: checking the key and the catalog, listing sessions, resuming an event stream, retries and Idempotency-Key, answering questions and permission requests, session control and recovery, a blocked close, and push approval and PRs, with a table of which sample uses which SDK API. Run them from the root of a repository checkout after `bun install`.
+[examples](/reference/examples) has samples per use case: checking the key and the catalog, listing sessions, resuming an event stream, retries and Idempotency-Key, session control and recovery, a blocked close and interrupt, and push and PRs, with a table of which sample uses which SDK API. Run them from the root of a repository checkout after `bun install`.
 
 ## Next steps
 

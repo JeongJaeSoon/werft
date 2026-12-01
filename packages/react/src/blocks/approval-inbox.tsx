@@ -5,6 +5,7 @@ import type {
   SessionSummary,
 } from "@werft-ai/contracts";
 import {
+  answerablePendingRequestsQuery,
   pendingRequestsQuery,
   waitingSessionsByQuery,
   waitingSessionsQuery,
@@ -55,6 +56,34 @@ export interface ApprovalInboxProps extends SessionActionProps {
    * first page: `count` is how many, with "+" when the page has more.
    */
   readonly more?: ((count: string) => ReactNode) | undefined;
+  /**
+   * "answerable" lists every open request the reader may answer, sessions
+   * not shared with them included (an agent's admin answers without seeing
+   * the session); the default lists the waiting sessions the reader sees.
+   */
+  readonly source?: "waiting" | "answerable" | undefined;
+}
+
+/** What a line shows of its session; the whole session may be unseen. */
+interface InboxSession {
+  readonly id: string;
+  readonly title: string | null;
+  readonly agent: string;
+}
+
+function inboxSession(
+  session: SessionSummary,
+  t: ReturnType<typeof useBlockText>["t"],
+): InboxSession {
+  return {
+    id: session.id,
+    title:
+      session.title ??
+      (session.title_deleted_at ? t("session.sourceDeleted") : null),
+    agent:
+      session.agent?.name ??
+      t(session.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
+  };
 }
 
 // Framed like the list it stands in for, one placeholder per line at a
@@ -118,18 +147,46 @@ export function ApprovalInbox({
   now: givenNow,
   limit,
   more: moreLine,
+  source = "waiting",
 }: ApprovalInboxProps) {
   const { t } = useBlockText();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const titleId = useId();
-  const waiting = useQuery(waitingSessionsQuery(client));
+  const across = source === "answerable";
+  const waiting = useQuery({
+    ...waitingSessionsQuery(client),
+    enabled: !across,
+  });
+  const answerable = useQuery({
+    ...answerablePendingRequestsQuery(client),
+    enabled: across,
+  });
+  const read = across ? answerable : waiting;
   const now = useMinute(layout === "summary" && givenNow === undefined);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const drawnBefore = useRef<readonly string[]>([]);
   const [sent, setSent] = useState(0);
 
-  const sessions = waiting.data?.items ?? [];
+  // Across the workspace the requests come with the list, grouped under
+  // their session in the order they were asked.
+  const groups = new Map<
+    string,
+    { session: InboxSession; items: PendingRequest[] }
+  >();
+  for (const item of answerable.data?.items ?? []) {
+    const group = groups.get(item.session_id) ?? {
+      session: {
+        id: item.session_id,
+        title: item.session_title,
+        agent: item.agent_name ?? t("session.agent.none"),
+      },
+      items: [],
+    };
+    group.items.push(item.request);
+    groups.set(item.session_id, group);
+  }
+  const sessions = across ? [] : (waiting.data?.items ?? []);
   // The same reads each line makes, so the block knows which sessions still
   // hold a request before it draws or counts them.
   const lists = useQueries({
@@ -140,16 +197,22 @@ export function ApprovalInbox({
   // A session listed as waiting whose own list came back empty was answered
   // or lapsed since the waiting list was read: it is left out, and the
   // waiting list read again so the count and the shell's badge catch up.
-  const shown = sessions.filter(
-    (_, index) => lists[index]?.data?.items.length !== 0,
-  );
+  const shown: readonly {
+    session: InboxSession;
+    items?: readonly PendingRequest[];
+  }[] = across
+    ? [...groups.values()]
+    : sessions
+        .filter((_, index) => lists[index]?.data?.items.length !== 0)
+        .map((session) => ({ session: inboxSession(session, t) }));
   // Past `limit` a session is not drawn: it leaves the list as an answered
   // one does.
   const drawn = limit === undefined ? shown : shown.slice(0, limit);
   const summary = layout === "summary";
   // Read only once a line is drawn, so a reader with nothing waiting pays
   // for none of them.
-  const lineDrawn = lists.some((list) => (list.data?.items.length ?? 0) > 0);
+  const lineDrawn =
+    groups.size > 0 || lists.some((list) => (list.data?.items.length ?? 0) > 0);
   const related = useQueries({
     queries: REASONS.map((relation) => ({
       ...waitingSessionsByQuery(client, relation),
@@ -158,7 +221,7 @@ export function ApprovalInbox({
   });
   // The waiting list is read again after an answer or a status change; the
   // relation lists follow it, so a session that just arrived has its reason.
-  const waitedAt = waiting.dataUpdatedAt;
+  const waitedAt = read.dataUpdatedAt;
   useEffect(() => {
     if (waitedAt === 0) return;
     for (const relation of REASONS) {
@@ -173,7 +236,7 @@ export function ApprovalInbox({
       related[index]?.data?.items.some((session) => session.id === id),
     );
   // Answer forms move focus within their session themselves.
-  const lineKey = drawn.map((session) => session.id).join();
+  const lineKey = drawn.map((line) => line.session.id).join();
   const emptyKey = sessions
     .filter((_, index) => lists[index]?.data?.items.length === 0)
     .map((session) => session.id)
@@ -197,13 +260,15 @@ export function ApprovalInbox({
 
   let body: ReactNode;
   let count: ReactNode = null;
-  if (waiting.data === undefined) {
-    body = waiting.isPending
+  if (read.data === undefined) {
+    body = read.isPending
       ? (loading ?? <InboxSkeleton rows={2} label={t("inbox.loading")} />)
       : // The host's error state carries its own frame.
-        renderError(waiting.error, () => void waiting.refetch());
+        renderError(read.error, () => void read.refetch());
   } else {
-    const more = waiting.data.next_cursor !== null;
+    const more = across
+      ? answerable.data?.more === true
+      : waiting.data?.next_cursor != null;
     const left = shown.length - drawn.length;
     if (shown.length > 0) {
       count = (
@@ -240,10 +305,11 @@ export function ApprovalInbox({
             summary ? cn("divide-y", FRAME) : "gap-[var(--werft-space-block)]",
           )}
         >
-          {drawn.map((session) => (
+          {drawn.map(({ session, items }) => (
             <WaitingSession
               key={session.id}
               session={session}
+              items={items}
               unavailable={unavailable}
               refusal={refusal}
               renderError={renderError}
@@ -294,6 +360,7 @@ export function ApprovalInbox({
 
 function WaitingSession({
   session,
+  items,
   unavailable,
   refusal,
   renderError,
@@ -302,7 +369,9 @@ function WaitingSession({
   onAnswered,
   reason,
 }: SessionActionProps & {
-  readonly session: SessionSummary;
+  readonly session: InboxSession;
+  /** Its requests when the inbox already read them; else the line reads them. */
+  readonly items?: readonly PendingRequest[] | undefined;
   readonly renderError: ApprovalInboxProps["renderError"];
   readonly layout: ApprovalInboxProps["layout"];
   readonly now: number;
@@ -313,7 +382,19 @@ function WaitingSession({
   const { t } = useBlockText();
   const { renderLink, client } = useWerft();
   const queryClient = useQueryClient();
-  const pending = useQuery(pendingRequestsQuery(client, session.id));
+  const read = useQuery({
+    ...pendingRequestsQuery(client, session.id),
+    enabled: items === undefined,
+  });
+  // Only someone who may answer them is handed requests with the list.
+  const pending =
+    items === undefined
+      ? read
+      : {
+          data: { items, answerable: true },
+          error: null,
+          refetch: read.refetch,
+        };
   const link = renderLink({
     to: "session",
     id: session.id,
@@ -322,9 +403,7 @@ function WaitingSession({
     children: <code>{shortSessionId(session.id)}…</code>,
   });
   const short = shortSessionId(session.id);
-  const title =
-    session.title ??
-    (session.title_deleted_at ? t("session.sourceDeleted") : null);
+  const { title } = session;
   const summary = layout === "summary";
   const heading = summary
     ? renderLink({
@@ -346,16 +425,7 @@ function WaitingSession({
     // why the request came to the reader. A long agent name or reason wraps;
     // the id and the wait stay whole.
     const parts = [
-      {
-        key: "agent",
-        text:
-          session.agent?.name ??
-          t(
-            session.agent_hidden
-              ? "session.agent.hidden"
-              : "session.agent.none",
-          ),
-      },
+      { key: "agent", text: session.agent },
       { key: "id", text: title ? short : undefined, whole: true },
       { key: "waited", text: waited, whole: true },
       { key: "reason", text: reason && t(`inbox.why.${reason}`) },
@@ -381,7 +451,7 @@ function WaitingSession({
       {pending.data ? (
         <PendingAnswers
           sessionId={session.id}
-          items={pending.data.items}
+          items={[...pending.data.items]}
           answerable={pending.data.answerable}
           subject={link}
           layout={layout}
@@ -396,6 +466,10 @@ function WaitingSession({
             onAnswered();
             void queryClient.invalidateQueries({
               ...waitingSessionsQuery(client),
+              exact: true,
+            });
+            void queryClient.invalidateQueries({
+              ...answerablePendingRequestsQuery(client),
               exact: true,
             });
           }}

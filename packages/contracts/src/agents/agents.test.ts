@@ -600,7 +600,6 @@ describe("agent, version and release", () => {
   test("a sent pin may not allow a workflow on an agent/ branch or twice; a stored one still reads", () => {
     const github = (actions_allow: unknown[]) => ({
       repositories: ["sample-app"],
-      push_approval: true,
       features: {
         workflows: false,
         actions: true,
@@ -617,6 +616,16 @@ describe("agent, version and release", () => {
         github: github(actions_allow),
       }).success;
     expect(request([{ workflow: "ci.yml", ref: "release/*" }])).toBe(true);
+    // The retired approval switch is no longer a field a client sends.
+    for (const push_approval of [true, false]) {
+      expect(
+        createAgentReleaseRequestSchema.safeParse({
+          version_id: VERSION_ID,
+          connection_id: "fake-messages",
+          github: { ...github([]), push_approval },
+        }).success,
+      ).toBe(false);
+    }
     expect(request([{ workflow: "ci.yml", ref: "agent/fix" }])).toBe(false);
     expect(request([{ workflow: "ci.yml" }, { workflow: "ci.yml" }])).toBe(
       false,
@@ -973,7 +982,7 @@ describe("agent list summary", () => {
     needs_input_count: 1,
     running_count: 2,
     slack_action: "home_unset" as const,
-    engine: "codex_app_server" as const,
+    engine: "pi_coding_agent" as const,
     channels: ["slack" as const, "github" as const],
   };
 

@@ -27,7 +27,6 @@ import type {
   PushRequestId,
   ReceiptAccepted,
   RecoveryDecisionParams,
-  ResolvePushParams,
   ResumeParams,
   SendMessageParams,
   Session,
@@ -110,7 +109,12 @@ export interface Sessions {
   };
   requests: {
     list(id: SessionId, options?: RequestOptions): Promise<PendingRequest[]>;
-    /** The key defaults to `answer:<request_id>`: one request has one answer. */
+    /**
+     * The key defaults to `answer:<request_id>`: one request has one answer.
+     * A workspace key (personal or agent) gets 403 (`reason_code: role`):
+     * only callers outside a workspace (the operator key, `AUTH_MODE=none`)
+     * answer here. A person answers in the web console or Slack.
+     */
     answer(
       id: SessionId,
       body: AnswerBody,
@@ -124,18 +128,6 @@ export interface Sessions {
       id: SessionId,
       pushRequestId: PushRequestId,
       options?: RequestOptions,
-    ): Promise<PushRequest>;
-    approve(
-      id: SessionId,
-      pushRequestId: PushRequestId,
-      params: ResolvePushParams,
-      options?: MutationOptions,
-    ): Promise<PushRequest>;
-    reject(
-      id: SessionId,
-      pushRequestId: PushRequestId,
-      params: ResolvePushParams,
-      options?: MutationOptions,
     ): Promise<PushRequest>;
     /** No Idempotency-Key in the API: retried on a retryable answer, never after a lost one. */
     openPullRequest(
@@ -158,48 +150,6 @@ export function sessions(context: Context): Sessions {
   const header = (idempotencyKey: string) => ({
     "Idempotency-Key": idempotencyKey,
   });
-  const approve: Sessions["pushRequests"]["approve"] = (
-    id,
-    pushRequestId,
-    params,
-    options,
-  ) =>
-    call(
-      policy,
-      "keyed",
-      ({ signal, headers, idempotencyKey }) =>
-        api.POST("/v1/sessions/{id}/push-requests/{push_request_id}/approve", {
-          params: {
-            path: { id, push_request_id: pushRequestId },
-            header: header(idempotencyKey),
-          },
-          body: params,
-          signal,
-          headers,
-        }),
-      options,
-    );
-  const reject: Sessions["pushRequests"]["reject"] = (
-    id,
-    pushRequestId,
-    params,
-    options,
-  ) =>
-    call(
-      policy,
-      "keyed",
-      ({ signal, headers, idempotencyKey }) =>
-        api.POST("/v1/sessions/{id}/push-requests/{push_request_id}/reject", {
-          params: {
-            path: { id, push_request_id: pushRequestId },
-            header: header(idempotencyKey),
-          },
-          body: params,
-          signal,
-          headers,
-        }),
-      options,
-    );
 
   return {
     create: (params, options) =>
@@ -456,8 +406,6 @@ export function sessions(context: Context): Sessions {
             }),
           options,
         ),
-      approve,
-      reject,
       // The SDK never sends `?schedule=true`, so the scheduled form of the
       // documented answer cannot come back; the cast narrows the union.
       openPullRequest: (id, pushRequestId, params, options) =>

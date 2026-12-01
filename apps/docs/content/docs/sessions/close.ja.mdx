@@ -237,4 +237,4 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 - [receipt](/approvals/receipt): 制御コマンドの結果を読む
 - [リポジトリなしのセッション](/sessions/without-repository)
-- [`session-close.ts` サンプル](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-approver/src/session-close.ts): セッション作成、イベントを受信しながらのターン待機、権限リクエストの許可、close、閉じた後のメッセージ拒否(409 `SESSION_CLOSED`)までを一度に実行する SDK スクリプト
+- [`close-drain.ts` サンプル](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): 開いた質問で止まる close と `CLOSE_BLOCKED`、質問に答えた後の close のコミット、待機していたターンのキャンセルまでを一度に実行する SDK スクリプト

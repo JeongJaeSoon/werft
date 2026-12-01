@@ -29,7 +29,7 @@ export const skillsKo = {
   "skills.tabs.library": "라이브러리",
   "skills.tabs.repositories": "저장소",
   "skills.repos.description":
-    "GitHub 공개 저장소를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 추가가 곧 승인이라 버전마다 사람이 승인하지 않습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전만 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다.",
+    "GitHub 공개 저장소를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 관리자가 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
   "skills.repos.add": "저장소 추가",
   "skills.repos.empty": "추가한 저장소가 없습니다.",
   "skills.repos.table": "스킬 저장소",
@@ -45,7 +45,7 @@ export const skillsKo = {
   "skills.repos.sync.listed": "목록을 읽음",
   "skills.repos.sync.github_unavailable": "GitHub를 읽지 못함",
   "skills.repos.sync.source_missing": "저장소나 ref가 없거나 공개가 아님",
-  "skills.repos.sync.rejected": "목록 한도를 넘음",
+  "skills.repos.sync.rejected": "목록을 거절함",
   "skills.repos.sync.owner_changed": "소유자가 바뀜",
   "skills.repos.trigger.register": "추가",
   "skills.repos.trigger.manual": "지금 확인",
@@ -72,7 +72,7 @@ export const skillsKo = {
   "skills.repos.refused.repository_not_public":
     "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
   "skills.repos.refused.listing_refused":
-    "저장소가 목록으로 읽을 수 있는 한도를 넘습니다.",
+    "저장소의 skill 목록을 읽을 수 없습니다.",
   "skills.repos.refused.repository_already_registered":
     "이 워크스페이스가 이미 따라가는 저장소입니다. ref를 바꾸려면 그 저장소 화면에서 바꿉니다.",
   "skills.repos.refused.skill_listing_refused":
@@ -96,6 +96,13 @@ export const skillsKo = {
   "skills.repos.info.noCommit": "아직 없음",
   "skills.repos.info.license": "저장소 라이선스",
   "skills.repos.info.noLicense": "GitHub가 알려 주는 라이선스가 없습니다.",
+  "skills.repos.info.discovery": "찾는 방법",
+  "skills.repos.discovery.marketplace": "marketplace.json",
+  "skills.repos.discovery.folders": "SKILL.md 폴더",
+  "skills.repos.discovery.unknown": "모름",
+  "skills.repos.plugins.unlisted": "marketplace.json에 없음",
+  "skills.repos.plugins.external":
+    "저장소 밖 출처의 플러그인은 받지 않습니다: {names}",
   "skills.repos.info.lastSync": "마지막 확인",
   "skills.repos.info.checkNow": "지금 확인",
   "skills.repos.info.checking": "확인하는 중…",
@@ -113,7 +120,7 @@ export const skillsKo = {
   "skills.repos.syncAlert.owner_changed":
     "저장소 소유자가 추가할 때와 달라 업데이트를 멈췄습니다. 유효한 버전은 계속 씁니다. 다시 받으려면 저장소를 제거한 뒤 다시 추가합니다.",
   "skills.repos.syncAlert.rejected":
-    "저장소가 목록으로 읽을 수 있는 한도를 넘어, 마지막 확인이 목록을 읽지 않았습니다.",
+    "저장소의 skill 목록을 읽을 수 없어, 마지막 확인이 목록을 읽지 않았습니다.",
   "skills.repos.refDialog.title": "ref 바꾸기",
   "skills.repos.refDialog.description":
     "바꾸면 목록을 새 ref에서 다시 읽고, 켠 스킬은 새 ref의 내용으로 다시 자동 검사를 받습니다.",
@@ -145,6 +152,7 @@ export const skillsKo = {
   "skills.repos.status.checking": "검사 중",
   "skills.repos.status.on": "유효",
   "skills.repos.status.failed": "실패",
+  "skills.repos.status.awaiting_approval": "승인 대기",
   "skills.repos.status.withdrawn": "회수됨",
   "skills.repos.switch.onKept":
     "{name} 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보입니다. 새 내용을 검사하면 그 결과가 표의 이 행에 보입니다.",
@@ -223,13 +231,26 @@ export const skillsKo = {
   "skills.repos.issue.unsafe_path": "안전하지 않은 경로입니다.",
   "skills.repos.issue.unsupported_entry_kind":
     "symlink와 submodule은 받지 않습니다.",
-  "skills.repos.issue.missing_skill_file": "SKILL.md를 읽지 못했습니다.",
+  "skills.repos.issue.missing_skill_file": "SKILL.md가 없거나 읽지 못했습니다.",
+  "skills.repos.issue.marketplace_too_large":
+    "marketplace.json이 너무 큽니다(64 KiB 초과).",
+  "skills.repos.issue.marketplace_invalid":
+    "marketplace.json의 형식이 맞지 않습니다.",
+  "skills.repos.issue.external_source": "저장소 밖 출처는 받지 않습니다.",
+  "skills.repos.issue.path_outside_repository":
+    "marketplace.json이 저장소 밖 경로를 가리킵니다.",
   "skills.repos.issue.too_many_files": "파일이 너무 많습니다.",
   "skills.repos.issue.file_too_large": "파일이 너무 큽니다.",
   "skills.repos.issue.bundle_too_large": "스킬 전체가 너무 큽니다.",
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
     "{name} 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+  "skills.repos.switch.onAwaiting":
+    "{name} 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트 설정 화면에 보입니다.",
+  "skills.repos.switch.onAwaitingRefused":
+    "{name} 스킬을 켰습니다. 승인 대기에 오른 버전은 지금은 승인할 수 없습니다. 아래 승인 대기에 이유가 보입니다.",
+  "skills.repos.switch.onWithPending":
+    "{name} 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보이고, 새 버전은 아래 승인 대기에서 승인을 기다립니다.",
   "skills.repos.switch.onFailed":
     "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
   "skills.repos.switch.onChecking":
@@ -271,38 +292,48 @@ export const skillsKo = {
     "스킬이 지정된 에이전트와 세션 수를 읽지 못했습니다.",
   "skills.repos.onDialog.title": "스킬 켜기",
   "skills.repos.onDialog.consequence":
-    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 자동 검사를 통과한 버전을 받고, 이미 시작한 세션은 그대로입니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션은 그대로입니다.",
   "skills.repos.onDialog.unknown":
-    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 자동 검사를 통과한 버전을 받고, 이미 시작한 세션은 그대로입니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션은 그대로입니다.",
   "skills.repos.onDialog.confirm": "켜기",
-  "skills.repos.notices.title": "업데이트 알림",
-  "skills.repos.notices.description":
-    "자동 검사를 통과해 이미 반영된 업데이트 가운데 관리자가 알아야 할 변화입니다. 확인함은 승인이 아니라 봤다는 기록이며, 누르면 알림이 사라집니다. 막힌 업데이트와 실패는 스킬 표에 보이고, 다음 확인이 풀어야 사라집니다.",
-  "skills.repos.notice.title": "{name} v{from} → v{to} 반영됨",
-  "skills.repos.notice.compare": "GitHub에서 바뀐 내용 보기",
-  "skills.repos.notice.acknowledge": "확인함",
-  "skills.repos.notice.acknowledgeFor": "{name} 알림 확인함",
-  "skills.repos.notice.acknowledging": "확인하는 중…",
-  "skills.repos.notice.acknowledged":
-    "{name} 스킬의 업데이트 알림을 확인했습니다.",
-  "skills.repos.notice.already":
-    "{name} 스킬의 업데이트 알림은 이미 확인돼 있었습니다.",
-  "skills.repos.refused.no_notice":
-    "이 스킬에는 확인할 알림이 없습니다. 그사이 알림이 사라졌습니다.",
-  "skills.repos.refused.notice_changed":
-    "그사이 알림이 바뀌었습니다. 지금의 알림을 읽은 뒤 다시 확인합니다.",
+  "skills.repos.approvals.title": "승인 대기",
+  "skills.repos.approvals.description":
+    "자동 검사를 통과한 새 버전은 관리자가 승인해야 현재 버전이 됩니다. 승인하기 전까지 에이전트는 지금의 버전을 그대로 씁니다. 거절하려면 버전 기록에서 그 버전을 엽니다.",
+  "skills.repos.approval.title": "{name} v{version} 승인 대기",
+  "skills.repos.approval.first":
+    "첫 버전입니다. 승인하면 이 스킬의 현재 버전이 됩니다.",
+  "skills.repos.approval.since": "승인된 v{version}에서 바뀐 내용입니다.",
+  "skills.repos.approval.noFindings":
+    "자동 검사가 알릴 변화를 찾지 못했습니다.",
+  "skills.repos.approval.compare": "GitHub에서 바뀐 내용 보기",
+  "skills.repos.approval.review": "검토하고 승인",
+  "skills.repos.approval.reviewFor": "{name} v{version} 검토하고 승인",
+  "skills.repos.approval.dialogTitle": "{name} v{version}을(를) 승인할까요?",
+  "skills.repos.approval.dialogConsequence":
+    "승인하면 이 버전이 현재 버전이 되고, 이 스킬을 쓰는 에이전트의 새 세션이 이 버전을 받습니다. 이미 시작한 세션은 그대로입니다.",
+  "skills.repos.approval.confirm": "승인",
+  "skills.repos.approval.approving": "승인하는 중…",
+  "skills.repos.approval.approved": "{name} v{version}을(를) 승인했습니다.",
+  "skills.repos.approval.refusal.baseline_changed":
+    "자동 검사의 기준이던 승인 버전이 그사이 바뀌었습니다. 지금 확인을 눌러 새 기준으로 다시 검사한 뒤 승인합니다.",
+  "skills.repos.approval.refusal.repository_changed":
+    "검사한 뒤 저장소의 ref나 연결이 바뀌었습니다. 지금 확인을 눌러 다시 검사한 뒤 승인합니다.",
+  "skills.repos.approval.refusal.repository_unreadable":
+    "지금은 이 저장소를 읽을 수 없어 승인하지 않습니다. 저장소의 공개 여부와 App 연결을 확인한 뒤 지금 확인을 누릅니다.",
+  "skills.repos.approval.refusal.not_latest":
+    "이 버전보다 새 버전이 기다리고 있습니다. 화면을 다시 읽은 뒤 가장 새 버전을 승인합니다.",
   "skills.repos.rule.license_changed": "라이선스 변경",
   "skills.repos.rule.binary_added": "이진 파일 추가",
   "skills.repoSkill.title": "스킬 저장소",
   "skills.repoSkill.description":
-    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 새 버전은 저장소 확인에서 자동 검사를 통과한 내용이며, 사람의 승인을 거치지 않습니다. 켜고 끄기와 지금 확인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
+    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 관리자가 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
   "skills.repoSkill.repository": "저장소",
   "skills.repoSkill.path": "디렉터리",
   "skills.repoSkill.open": "저장소 화면 열기",
   "skills.workspace.repositorySkill":
     "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트 설정 화면에서 에이전트마다 지정합니다.",
   "skills.reviewPage.repositorySkill":
-    "저장소 스킬의 버전은 사람이 승인하지 않습니다. 원본이 바뀌어 자동 검사를 통과하면 새 버전이 생깁니다.",
+    "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
   "skills.review.pending": "승인 대기",
   "skills.review.approved": "승인됨",
   "skills.review.rejected": "거절됨",
@@ -592,7 +623,7 @@ export const skillsEn = {
   "skills.tabs.library": "Library",
   "skills.tabs.repositories": "Repositories",
   "skills.repos.description":
-    "Add a public GitHub repository and every skill in it is listed, switched off. Adding is the approval: no person approves each version. A skill you switch on shows in agent settings once a version passes the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill.",
+    "Add a public GitHub repository and every skill in it is listed, switched off. A skill you switch on shows in agent settings once a manager approves a version that passed the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill. Each new version becomes current only once approved.",
   "skills.repos.add": "Add repository",
   "skills.repos.empty": "No repository has been added.",
   "skills.repos.table": "Skill repositories",
@@ -609,7 +640,7 @@ export const skillsEn = {
   "skills.repos.sync.github_unavailable": "GitHub could not be read",
   "skills.repos.sync.source_missing":
     "Repository or ref gone, or no longer public",
-  "skills.repos.sync.rejected": "Past the listing limits",
+  "skills.repos.sync.rejected": "Listing refused",
   "skills.repos.sync.owner_changed": "Owner changed",
   "skills.repos.trigger.register": "Added",
   "skills.repos.trigger.manual": "Check now",
@@ -636,7 +667,7 @@ export const skillsEn = {
   "skills.repos.refused.repository_not_public":
     "Only a public repository can be followed. Private and internal repositories are refused.",
   "skills.repos.refused.listing_refused":
-    "The repository is past what a listing reads.",
+    "The repository's skill listing cannot be read.",
   "skills.repos.refused.repository_already_registered":
     "The workspace already follows that repository. To change its ref, change it on the repository's page.",
   "skills.repos.refused.skill_listing_refused":
@@ -660,6 +691,13 @@ export const skillsEn = {
   "skills.repos.info.noCommit": "None yet",
   "skills.repos.info.license": "Repository license",
   "skills.repos.info.noLicense": "GitHub names no license.",
+  "skills.repos.info.discovery": "Discovery",
+  "skills.repos.discovery.marketplace": "marketplace.json",
+  "skills.repos.discovery.folders": "SKILL.md folders",
+  "skills.repos.discovery.unknown": "Unknown",
+  "skills.repos.plugins.unlisted": "Not in marketplace.json",
+  "skills.repos.plugins.external":
+    "Plugins from outside the repository are not accepted: {names}",
   "skills.repos.info.lastSync": "Last check",
   "skills.repos.info.checkNow": "Check now",
   "skills.repos.info.checking": "Checking…",
@@ -676,7 +714,7 @@ export const skillsEn = {
   "skills.repos.syncAlert.owner_changed":
     "The repository's owner is not the one it had when it was added, so updates have stopped. Active versions stay in use. To take updates again, remove the repository and add it again.",
   "skills.repos.syncAlert.rejected":
-    "The repository is past what a listing reads, so the last check did not read it.",
+    "The repository's skill listing cannot be read, so the last check did not read it.",
   "skills.repos.refDialog.title": "Change the ref",
   "skills.repos.refDialog.description":
     "The listing is read again at the new ref, and each skill that is switched on goes through the automatic check again with the content there.",
@@ -708,6 +746,7 @@ export const skillsEn = {
   "skills.repos.status.checking": "Checking",
   "skills.repos.status.on": "Active",
   "skills.repos.status.failed": "Failed",
+  "skills.repos.status.awaiting_approval": "Awaiting approval",
   "skills.repos.status.withdrawn": "Withdrawn",
   "skills.repos.switch.onKept":
     "{name} is switched on. Its current version shows in agent settings. When its new content is checked, the result shows in its row.",
@@ -789,13 +828,28 @@ export const skillsEn = {
   "skills.repos.issue.unsafe_path": "An unsafe path.",
   "skills.repos.issue.unsupported_entry_kind":
     "Symlinks and submodules are not accepted.",
-  "skills.repos.issue.missing_skill_file": "SKILL.md could not be read.",
+  "skills.repos.issue.missing_skill_file":
+    "SKILL.md is missing or could not be read.",
+  "skills.repos.issue.marketplace_too_large":
+    "marketplace.json is too large (over 64 KiB).",
+  "skills.repos.issue.marketplace_invalid":
+    "marketplace.json is not in the expected form.",
+  "skills.repos.issue.external_source":
+    "Sources outside the repository are not accepted.",
+  "skills.repos.issue.path_outside_repository":
+    "marketplace.json points to a path outside the repository.",
   "skills.repos.issue.too_many_files": "Too many files.",
   "skills.repos.issue.file_too_large": "A file is too large.",
   "skills.repos.issue.bundle_too_large": "The skill is too large as a whole.",
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
     "{name} is switched on. It passed the automatic check and shows in agent settings.",
+  "skills.repos.switch.onAwaiting":
+    "{name} is switched on. A version passed the automatic check and is awaiting approval; approved under Awaiting approval below, it shows in agent settings.",
+  "skills.repos.switch.onAwaitingRefused":
+    "{name} is switched on. Its version awaiting approval cannot be approved now; Awaiting approval below shows why.",
+  "skills.repos.switch.onWithPending":
+    "{name} is switched on. Its current version shows in agent settings, and a new version waits for approval under Awaiting approval below.",
   "skills.repos.switch.onFailed":
     "{name} is switched on but has no version to use. The table shows why. The switch stays on.",
   "skills.repos.switch.onChecking":
@@ -836,38 +890,48 @@ export const skillsEn = {
     "Could not read how many agents have it attached and how many sessions hold it.",
   "skills.repos.onDialog.title": "Switch skill on",
   "skills.repos.onDialog.consequence":
-    "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the version that passed the automatic check; sessions already started stay as they are.",
+    "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the current version a manager approved; sessions already started stay as they are.",
   "skills.repos.onDialog.unknown":
-    "Switched on, this skill applies again to any agents it is attached to. Their new sessions take the version that passed the automatic check; sessions already started stay as they are.",
+    "Switched on, this skill applies again to any agents it is attached to. Their new sessions take the current version a manager approved; sessions already started stay as they are.",
   "skills.repos.onDialog.confirm": "Switch on",
-  "skills.repos.notices.title": "Update notices",
-  "skills.repos.notices.description":
-    "Updates that passed the automatic check and are already in use, with changes a manager should know about. Acknowledging approves nothing: it records that you saw the notice and clears it. Held-back updates and failures show in the skills table and clear only when a later check resolves them.",
-  "skills.repos.notice.title": "{name} v{from} → v{to} applied",
-  "skills.repos.notice.compare": "See the changes on GitHub",
-  "skills.repos.notice.acknowledge": "Acknowledge",
-  "skills.repos.notice.acknowledgeFor": "Acknowledge the {name} notice",
-  "skills.repos.notice.acknowledging": "Acknowledging…",
-  "skills.repos.notice.acknowledged":
-    "Acknowledged the update notice of {name}.",
-  "skills.repos.notice.already":
-    "The update notice of {name} was already acknowledged.",
-  "skills.repos.refused.no_notice":
-    "This skill has no notice to acknowledge. It cleared in the meantime.",
-  "skills.repos.refused.notice_changed":
-    "The notice changed meanwhile. Read it as it stands now, then acknowledge it.",
+  "skills.repos.approvals.title": "Awaiting approval",
+  "skills.repos.approvals.description":
+    "A new version that passed the automatic check becomes the current version only once a manager approves it. Until then, agents keep using the version they have. To reject one, open it in the version history.",
+  "skills.repos.approval.title": "{name} v{version} awaiting approval",
+  "skills.repos.approval.first":
+    "The first version. Approved, it becomes this skill's current version.",
+  "skills.repos.approval.since": "Changes since the approved v{version}.",
+  "skills.repos.approval.noFindings":
+    "The automatic check found no change to point out.",
+  "skills.repos.approval.compare": "See the changes on GitHub",
+  "skills.repos.approval.review": "Review and approve",
+  "skills.repos.approval.reviewFor": "Review and approve {name} v{version}",
+  "skills.repos.approval.dialogTitle": "Approve {name} v{version}?",
+  "skills.repos.approval.dialogConsequence":
+    "Approved, this version becomes the current version, and new sessions of agents using this skill take it. Sessions already started stay as they are.",
+  "skills.repos.approval.confirm": "Approve",
+  "skills.repos.approval.approving": "Approving…",
+  "skills.repos.approval.approved": "Approved {name} v{version}.",
+  "skills.repos.approval.refusal.baseline_changed":
+    "The approved version the automatic check measured from changed meanwhile. Select Check now to check it again against the new one, then approve.",
+  "skills.repos.approval.refusal.repository_changed":
+    "The repository's ref or connection changed after the check. Select Check now to check it again, then approve.",
+  "skills.repos.approval.refusal.repository_unreadable":
+    "This repository cannot be read now, so nothing is approved. Make sure it is public and the App connection works, then select Check now.",
+  "skills.repos.approval.refusal.not_latest":
+    "A newer version is waiting. Read the page again and approve the newest one.",
   "skills.repos.rule.license_changed": "License changed",
   "skills.repos.rule.binary_added": "Binary file added",
   "skills.repoSkill.title": "Skill repository",
   "skills.repoSkill.description":
-    "This skill is a directory of a registered GitHub skill repository. Its new versions are content that passed the automatic check when the repository was checked, with no person's approval. Switch it on or off and check it on the repository page; to reject the current version, open it in the version history.",
+    "This skill is a directory of a registered GitHub skill repository. A new version that passed the automatic check when the repository was checked becomes the current version once a manager approves it. Switch it on or off, check it and approve it on the repository page; to reject the current version, open it in the version history.",
   "skills.repoSkill.repository": "Repository",
   "skills.repoSkill.path": "Directory",
   "skills.repoSkill.open": "Open the repository page",
   "skills.workspace.repositorySkill":
     "A repository skill is not attached at the workspace scope. Attach it to each agent in the agent's settings.",
   "skills.reviewPage.repositorySkill":
-    "No person approves a repository skill's versions. When the source changes and passes the automatic check, a new version appears.",
+    "A repository skill's version. It is approved under Awaiting approval on the repository page, with what the automatic check pointed out.",
   "skills.review.pending": "Awaiting review",
   "skills.review.approved": "Approved",
   "skills.review.rejected": "Rejected",
@@ -1159,7 +1223,7 @@ export const skillsJa = {
   "skills.tabs.library": "ライブラリ",
   "skills.tabs.repositories": "リポジトリ",
   "skills.repos.description":
-    "GitHub の公開リポジトリを追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。追加がそのまま承認なので、バージョンごとに人が承認することはありません。オンにしたスキルは、自動検査を通ったバージョンだけがエージェントの設定画面に表示され、使うかどうかはエージェントごとに選びます。",
+    "GitHub の公開リポジトリを追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。オンにしたスキルは、自動検査を通ったバージョンを管理者が承認するとエージェントの設定画面に表示され、使うかどうかはエージェントごとに選びます。新しいバージョンも承認して初めて現在のバージョンになります。",
   "skills.repos.add": "リポジトリを追加",
   "skills.repos.empty": "追加したリポジトリはありません。",
   "skills.repos.table": "スキルリポジトリ",
@@ -1175,7 +1239,7 @@ export const skillsJa = {
   "skills.repos.sync.listed": "一覧を読み込み",
   "skills.repos.sync.github_unavailable": "GitHub を読めず",
   "skills.repos.sync.source_missing": "リポジトリか ref がない、または非公開",
-  "skills.repos.sync.rejected": "一覧の上限を超過",
+  "skills.repos.sync.rejected": "一覧を拒否",
   "skills.repos.sync.owner_changed": "所有者が変わった",
   "skills.repos.trigger.register": "追加",
   "skills.repos.trigger.manual": "今すぐ確認",
@@ -1202,7 +1266,7 @@ export const skillsJa = {
   "skills.repos.refused.repository_not_public":
     "追従できるのは公開リポジトリだけです。private と internal のリポジトリは受け付けません。",
   "skills.repos.refused.listing_refused":
-    "リポジトリが一覧として読める上限を超えています。",
+    "リポジトリのスキル一覧を読めません。",
   "skills.repos.refused.repository_already_registered":
     "このワークスペースがすでに追従しているリポジトリです。ref を変えるには、そのリポジトリの画面で変更します。",
   "skills.repos.refused.skill_listing_refused":
@@ -1226,6 +1290,13 @@ export const skillsJa = {
   "skills.repos.info.noCommit": "まだありません",
   "skills.repos.info.license": "リポジトリのライセンス",
   "skills.repos.info.noLicense": "GitHub が示すライセンスはありません。",
+  "skills.repos.info.discovery": "検出方法",
+  "skills.repos.discovery.marketplace": "marketplace.json",
+  "skills.repos.discovery.folders": "SKILL.md フォルダー",
+  "skills.repos.discovery.unknown": "不明",
+  "skills.repos.plugins.unlisted": "marketplace.json にない",
+  "skills.repos.plugins.external":
+    "リポジトリ外のソースのプラグインは受け付けません: {names}",
   "skills.repos.info.lastSync": "最後の確認",
   "skills.repos.info.checkNow": "今すぐ確認",
   "skills.repos.info.checking": "確認中…",
@@ -1242,7 +1313,7 @@ export const skillsJa = {
   "skills.repos.syncAlert.owner_changed":
     "リポジトリの所有者が追加時と異なるため、更新を止めました。有効なバージョンは引き続き使われます。再び受け取るには、リポジトリの登録を解除してから追加し直します。",
   "skills.repos.syncAlert.rejected":
-    "リポジトリが一覧として読める上限を超えているため、最後の確認では一覧を読みませんでした。",
+    "リポジトリのスキル一覧を読めないため、最後の確認では一覧を読みませんでした。",
   "skills.repos.refDialog.title": "ref を変更",
   "skills.repos.refDialog.description":
     "変更すると、新しい ref で一覧を読み直し、オンのスキルは新しい ref の内容でもう一度自動検査を受けます。",
@@ -1274,6 +1345,7 @@ export const skillsJa = {
   "skills.repos.status.checking": "検査中",
   "skills.repos.status.on": "有効",
   "skills.repos.status.failed": "失敗",
+  "skills.repos.status.awaiting_approval": "承認待ち",
   "skills.repos.status.withdrawn": "回収済み",
   "skills.repos.switch.onKept":
     "{name} スキルをオンにしました。現在のバージョンがエージェントの設定画面に表示されます。新しい内容を検査すると、その結果が表のこの行に表示されます。",
@@ -1356,13 +1428,28 @@ export const skillsJa = {
   "skills.repos.issue.unsafe_path": "安全でないパスです。",
   "skills.repos.issue.unsupported_entry_kind":
     "symlink と submodule は受け付けません。",
-  "skills.repos.issue.missing_skill_file": "SKILL.md を読めませんでした。",
+  "skills.repos.issue.missing_skill_file":
+    "SKILL.md がないか、読めませんでした。",
+  "skills.repos.issue.marketplace_too_large":
+    "marketplace.json が大きすぎます（64 KiB 超）。",
+  "skills.repos.issue.marketplace_invalid":
+    "marketplace.json の形式が正しくありません。",
+  "skills.repos.issue.external_source":
+    "リポジトリ外のソースは受け付けません。",
+  "skills.repos.issue.path_outside_repository":
+    "marketplace.json がリポジトリ外のパスを指しています。",
   "skills.repos.issue.too_many_files": "ファイルが多すぎます。",
   "skills.repos.issue.file_too_large": "ファイルが大きすぎます。",
   "skills.repos.issue.bundle_too_large": "スキル全体が大きすぎます。",
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
     "{name} スキルをオンにしました。自動検査を通り、エージェントの設定画面に表示されます。",
+  "skills.repos.switch.onAwaiting":
+    "{name} スキルをオンにしました。自動検査を通ったバージョンが承認待ちになりました。下の承認待ちで承認すると、エージェントの設定画面に表示されます。",
+  "skills.repos.switch.onAwaitingRefused":
+    "{name} スキルをオンにしました。承認待ちのバージョンは今は承認できません。理由は下の承認待ちに表示されます。",
+  "skills.repos.switch.onWithPending":
+    "{name} スキルをオンにしました。現在のバージョンがエージェントの設定画面に表示され、新しいバージョンは下の承認待ちで承認を待っています。",
   "skills.repos.switch.onFailed":
     "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままです。",
   "skills.repos.switch.onChecking":
@@ -1404,38 +1491,48 @@ export const skillsJa = {
     "指定しているエージェントとセッションの数を読み込めませんでした。",
   "skills.repos.onDialog.title": "スキルをオンにする",
   "skills.repos.onDialog.consequence":
-    "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは自動検査を通過したバージョンを受け取り、すでに始まったセッションはそのままです。",
+    "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションはそのままです。",
   "skills.repos.onDialog.unknown":
-    "オンにすると、このスキルを指定しているエージェントがあれば、そのエージェントに再び適用されます。そのエージェントの新しいセッションは自動検査を通過したバージョンを受け取り、すでに始まったセッションはそのままです。",
+    "オンにすると、このスキルを指定しているエージェントがあれば、そのエージェントに再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションはそのままです。",
   "skills.repos.onDialog.confirm": "オンにする",
-  "skills.repos.notices.title": "更新のお知らせ",
-  "skills.repos.notices.description":
-    "自動検査を通過してすでに反映された更新のうち、管理者が知っておくべき変化です。確認済みにしても承認にはならず、見たことを記録してお知らせを消します。止められた更新と失敗はスキルの表に表示され、後の確認で解消されるまで消えません。",
-  "skills.repos.notice.title": "{name} v{from} → v{to} を反映",
-  "skills.repos.notice.compare": "GitHub で変更を見る",
-  "skills.repos.notice.acknowledge": "確認済みにする",
-  "skills.repos.notice.acknowledgeFor": "{name} のお知らせを確認済みにする",
-  "skills.repos.notice.acknowledging": "確認中…",
-  "skills.repos.notice.acknowledged":
-    "{name} の更新のお知らせを確認済みにしました。",
-  "skills.repos.notice.already":
-    "{name} の更新のお知らせはすでに確認済みでした。",
-  "skills.repos.refused.no_notice":
-    "このスキルに確認するお知らせはありません。その間にお知らせが消えました。",
-  "skills.repos.refused.notice_changed":
-    "その間にお知らせが変わりました。今のお知らせを読んでから、もう一度確認済みにします。",
+  "skills.repos.approvals.title": "承認待ち",
+  "skills.repos.approvals.description":
+    "自動検査を通過した新しいバージョンは、管理者が承認して初めて現在のバージョンになります。承認するまで、エージェントは今のバージョンをそのまま使います。却下するには、バージョン履歴からそのバージョンを開きます。",
+  "skills.repos.approval.title": "{name} v{version} 承認待ち",
+  "skills.repos.approval.first":
+    "最初のバージョンです。承認すると、このスキルの現在のバージョンになります。",
+  "skills.repos.approval.since": "承認済みの v{version} からの変更です。",
+  "skills.repos.approval.noFindings":
+    "自動検査が知らせる変化は見つかりませんでした。",
+  "skills.repos.approval.compare": "GitHub で変更を見る",
+  "skills.repos.approval.review": "確認して承認",
+  "skills.repos.approval.reviewFor": "{name} v{version} を確認して承認",
+  "skills.repos.approval.dialogTitle": "{name} v{version} を承認しますか？",
+  "skills.repos.approval.dialogConsequence":
+    "承認すると、このバージョンが現在のバージョンになり、このスキルを使うエージェントの新しいセッションがこのバージョンを受け取ります。すでに始まったセッションはそのままです。",
+  "skills.repos.approval.confirm": "承認",
+  "skills.repos.approval.approving": "承認中…",
+  "skills.repos.approval.approved": "{name} v{version} を承認しました。",
+  "skills.repos.approval.refusal.baseline_changed":
+    "自動検査の基準だった承認済みのバージョンがその間に変わりました。今すぐ確認を押して新しい基準で検査し直してから承認します。",
+  "skills.repos.approval.refusal.repository_changed":
+    "検査の後にリポジトリの ref または接続が変わりました。今すぐ確認を押して検査し直してから承認します。",
+  "skills.repos.approval.refusal.repository_unreadable":
+    "今はこのリポジトリを読めないため、承認しません。リポジトリが公開されているか、App の接続を確かめてから今すぐ確認を押します。",
+  "skills.repos.approval.refusal.not_latest":
+    "このバージョンより新しいバージョンが待っています。画面を読み直してから、いちばん新しいバージョンを承認します。",
   "skills.repos.rule.license_changed": "ライセンスの変更",
   "skills.repos.rule.binary_added": "バイナリファイルの追加",
   "skills.repoSkill.title": "スキルリポジトリ",
   "skills.repoSkill.description":
-    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。新しいバージョンはリポジトリの確認で自動検査を通過した内容で、人の承認は通りません。オン・オフと今すぐ確認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
+    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。リポジトリの確認で自動検査を通過した新しいバージョンは、管理者が承認すると現在のバージョンになります。オン・オフと今すぐ確認、承認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
   "skills.repoSkill.repository": "リポジトリ",
   "skills.repoSkill.path": "ディレクトリ",
   "skills.repoSkill.open": "リポジトリの画面を開く",
   "skills.workspace.repositorySkill":
     "リポジトリのスキルはワークスペースの範囲には指定しません。エージェントの設定画面でエージェントごとに指定します。",
   "skills.reviewPage.repositorySkill":
-    "リポジトリのスキルのバージョンは人が承認しません。元のリポジトリが変わり自動検査を通過すると、新しいバージョンができます。",
+    "リポジトリのスキルのバージョンです。自動検査が知らせた変化を見て承認するのは、リポジトリの画面の承認待ちです。",
   "skills.review.pending": "承認待ち",
   "skills.review.approved": "承認済み",
   "skills.review.rejected": "却下",

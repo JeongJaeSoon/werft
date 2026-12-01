@@ -1,5 +1,7 @@
 import {
+  ANSWERABLE_PENDING_REQUESTS_MAX,
   answerTextRefusal,
+  type ListAnswerablePendingRequestsResponse,
   type ListPendingRequestsResponse,
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
@@ -30,6 +32,29 @@ export function createPendingRequestService(deps: {
   store: PendingRequestStore;
 }) {
   const { authorization, store } = deps;
+  // What a screen offers, so nothing is recorded.
+  const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
+    authorization
+      .authorize(
+        {
+          subject: actor.subject,
+          action: "session.approve",
+          resource: {
+            kind: "session",
+            id: sessionId,
+            owner_scope: actor.ownerId,
+            ...(requestId === undefined
+              ? {}
+              : { pending_request_id: requestId }),
+          },
+          request_id: actor.requestId,
+        },
+        { record: false },
+      )
+      .then(
+        (answer) => answer.outcome === "allow",
+        (error: unknown) => refusedUnlessUndecided(error) ?? false,
+      );
 
   return {
     async listPendingRequests(
@@ -44,43 +69,50 @@ export function createPendingRequestService(deps: {
       if (items === null) {
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
       }
-      const mayAnswer = (pendingRequestId?: string) =>
-        authorization
-          .authorize(
-            {
-              subject: actor.subject,
-              action: "session.approve",
-              resource: {
-                kind: "session",
-                id: sessionId,
-                owner_scope: actor.ownerId,
-                ...(pendingRequestId === undefined
-                  ? {}
-                  : { pending_request_id: pendingRequestId }),
-              },
-              request_id: actor.requestId,
-            },
-            { record: false },
-          )
-          .then(
-            (answer) => answer.outcome === "allow",
-            (error: unknown) => refusedUnlessUndecided(error) ?? false,
-          );
-      const answerable = await mayAnswer();
-      // Judged per request as its answer and its Slack card are: a private
-      // channel's member may answer one whose requester left. Naming the
-      // request only ever lifts a refusal, so an allow above covers them all.
-      const each = answerable
-        ? items.map(() => true)
-        : await Promise.all(
-            items.map((request) => mayAnswer(request.request_id)),
-          );
+      // The session's rule stays for clients that read only the list's
+      // flag; each request is judged as its answer is, by where its turn was
+      // asked, so it can say no where the list says yes.
+      const answerable = await mayAnswer(actor, sessionId);
+      const each = await Promise.all(
+        items.map((request) => mayAnswer(actor, sessionId, request.request_id)),
+      );
       return {
         items: items.map((request, index) => ({
           ...request,
           answerable: each[index] === true,
         })),
         answerable,
+      };
+    },
+
+    /**
+     * The open requests of the caller's workspace they may answer, wherever
+     * the session is shared: an agent's admin answers a request without
+     * seeing the rest of the session.
+     */
+    async listAnswerable(
+      actor: Caller,
+    ): Promise<ListAnswerablePendingRequestsResponse> {
+      const open = await store.listOpenAcross(
+        actor.ownerId,
+        ANSWERABLE_PENDING_REQUESTS_MAX + 1,
+      );
+      const looked = open.slice(0, ANSWERABLE_PENDING_REQUESTS_MAX);
+      const each = await Promise.all(
+        looked.map((item) =>
+          mayAnswer(actor, item.sessionId, item.request.request_id),
+        ),
+      );
+      return {
+        items: looked
+          .filter((_, index) => each[index] === true)
+          .map((item) => ({
+            session_id: item.sessionId,
+            session_title: item.sessionTitle,
+            agent_name: item.agentName,
+            request: { ...item.request, answerable: true },
+          })),
+        more: open.length > ANSWERABLE_PENDING_REQUESTS_MAX,
       };
     },
 
@@ -143,7 +175,6 @@ export function createPendingRequestService(deps: {
           surface: actor.subject.surface.kind,
           decisionId: decision.decision_id,
         },
-        ...(decision.requester_left === true ? { requesterLeft: true } : {}),
         sessionAllowSubject: actor.subject,
       });
       switch (result.outcome) {

@@ -4,7 +4,7 @@
 #
 # A build writes it until the ref has an entry made that UTC day that counts
 # (the two rules below); later builds that day only read it. Every write stores the release stage again, and its
-# `COPY --from=pruned /app` layer (about 190 MB for worker and worker-codex)
+# `COPY --from=pruned /app` layer (about 190 MB for worker)
 # changes with every commit, so a write per main push filled the 10 GB
 # repository cache with layers nothing reads again. The layers later builds
 # reuse (apt upgrade, git-lfs, gh, git hooks) change with the Dockerfiles'
@@ -60,7 +60,7 @@ status=$?
 latest="$(cat "$out")"
 rm -f "$out"
 
-inputs=("apps/${APP%-codex}/Dockerfile" scripts/fetch-pinned.ts)
+inputs=("apps/${APP}/Dockerfile" scripts/fetch-pinned.ts)
 
 # True only when git shows that main has moved the inputs away from HEAD's.
 superseded() {

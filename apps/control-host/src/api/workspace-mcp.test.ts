@@ -8,10 +8,6 @@ import {
   startFakeAnthropicServer,
   textReply,
 } from "@werft-ai/testkit/fake-anthropic";
-import {
-  startFakeResponsesServer,
-  textResponse,
-} from "@werft-ai/testkit/fake-responses";
 import { OidcUnavailableError } from "./oidc/errors.ts";
 import {
   createProviderRequest,
@@ -493,39 +489,14 @@ describe("a connection's model list over the outbound policy", () => {
     }
   });
 
-  test("reads the fake OpenAI list with a bearer key, leaving out what no agent talks to", async () => {
-    const server = startFakeResponsesServer(textResponse("ok"));
-    try {
-      const listed = await listProviderModels(
-        {
-          kind: "openai_responses",
-          endpoint: `${server.url}/`,
-          auth: { kind: "api_key", value: KEY, ref },
-        },
-        connectionModelsOutbound(privateTo(server.url)),
-      );
-      expect(listed).toEqual({
-        models: [
-          { id: "gpt-5.5", display_name: null },
-          { id: "o4-mini", display_name: null },
-        ],
-        skipped: 4,
-        truncated: false,
-      });
-      expect(server.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
-    } finally {
-      server.stop();
-    }
-  });
-
   test("a loopback provider off the private list is never called", async () => {
-    const server = startFakeResponsesServer(textResponse("ok"));
+    const server = startFakeAnthropicServer(textReply("x"));
     try {
       let refused: unknown;
       try {
         await listProviderModels(
           {
-            kind: "openai_responses",
+            kind: "anthropic",
             endpoint: server.url,
             auth: { kind: "api_key", value: KEY, ref },
           },
@@ -542,7 +513,7 @@ describe("a connection's model list over the outbound policy", () => {
       expect((refused as ModelDiscoveryError).reason).toBe(
         "address_not_allowed",
       );
-      expect(server.requests).toHaveLength(0);
+      expect(server.modelRequests).toHaveLength(0);
     } finally {
       server.stop();
     }

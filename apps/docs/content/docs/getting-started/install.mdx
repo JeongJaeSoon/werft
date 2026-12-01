@@ -10,7 +10,7 @@ Werft는 TypeScript SDK `@werft-ai/sdk`로 쓴다. SDK는 이미 떠 있는 Werf
 | 항목 | 설명 |
 | --- | --- |
 | 서버 주소 | Werft 서버의 URL. 예: `https://werft.example.com`. 개발용 서버는 `http://127.0.0.1:3000`이다 |
-| API key | `csp_`로 시작하는 key. 세션을 만들려면 `sessions:read`, `sessions:write`가, 권한 요청에 답하고 세션을 닫으려면 `sessions:approve`, `sessions:control`도 필요하다 |
+| API key | `csp_`로 시작하는 key. 세션을 만들려면 `sessions:read`, `sessions:write`가, 세션을 닫으려면 `sessions:control`도 필요하다. workspace의 key로는 권한 요청에 답하지 못한다 |
 | Node 20.3 이상 또는 Bun | SDK가 도는 런타임 |
 
 <Callout type="info">

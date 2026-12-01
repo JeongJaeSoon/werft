@@ -178,7 +178,7 @@ describe("ApprovalRow", () => {
         now={now}
       />,
     );
-    expect(container.querySelectorAll("button").length).toBe(3);
+    expect(container.querySelectorAll("button").length).toBe(2);
     getByRole("button", { name: ALLOW }).focus();
     await waitFor(() =>
       expect(document.activeElement === getByText("expired")).toBe(true),

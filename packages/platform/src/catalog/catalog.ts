@@ -138,14 +138,6 @@ export const catalogProviderSchema = z.discriminatedUnion("kind", [
       billing: billingSchema,
     })
     .strict(),
-  z
-    .object({
-      kind: z.literal("openai_responses"),
-      endpoint: webUrl,
-      auth: credentialRef(z.literal("api_key")),
-      billing: billingSchema,
-    })
-    .strict(),
   // The achievement judge's Luna, never an agent's:
   // no runtime speaks the Decisions API. A judgment is always priced.
   z
@@ -173,7 +165,6 @@ export const CONNECTION_ENDPOINT_DEFAULTS: Readonly<
   Partial<Record<z.infer<typeof catalogProviderSchema>["kind"], string>>
 > = {
   anthropic: "https://api.anthropic.com",
-  openai_responses: "https://api.openai.com",
   openai_decisions: "https://api.openai.com",
 };
 
@@ -367,12 +358,6 @@ export type CatalogProvider =
         value: string;
         ref: CredentialRef;
       };
-    }
-  | {
-      kind: "openai_responses";
-      endpoint: string;
-      auth: { kind: "api_key"; value: string; ref: CredentialRef };
-      billing?: "none" | undefined;
     };
 
 /**
@@ -710,13 +695,11 @@ export function usesConsoleApp(
 
 /** Where a provider route goes and how it authenticates there. */
 export function providerUpstreamOf(provider: CatalogProvider): EgressUpstream {
-  const { auth, endpoint, kind } = provider;
+  const { auth, endpoint } = provider;
   return {
     url: endpoint,
-    // OpenAI takes its API key as a bearer token, whatever the connection
-    // calls the credential.
     headers:
-      auth.kind === "bearer" || kind === "openai_responses"
+      auth.kind === "bearer"
         ? [["authorization", `Bearer ${auth.value}`]]
         : [["x-api-key", auth.value]],
   };
@@ -728,23 +711,6 @@ export function judgeUpstreamOf(provider: JudgeProvider): EgressUpstream {
     url: provider.endpoint,
     headers: [["authorization", `Bearer ${provider.auth.value}`]],
   };
-}
-
-/** The one provider path only an `openai_responses` connection serves. */
-export const RESPONSES_PROVIDER_PATH = "/v1/responses";
-
-/**
- * Whether a session on a connection of this kind may call the provider route
- * at `path`. The proxy names a path only for `/v1/responses` (none means a
- * Messages call), so the rule is that the Responses path and an
- * `openai_responses` connection go together: a Claude or LiteLLM session is
- * refused the Responses path, and an OpenAI one the Messages paths.
- */
-export function providerPathAllowed(
-  kind: ProviderKind,
-  path: string | undefined,
-): boolean {
-  return (kind === "openai_responses") === (path === RESPONSES_PROVIDER_PATH);
 }
 
 /**
@@ -898,16 +864,6 @@ export function connectionOf<C extends CatalogConnectionView>(
 export function runtimeKindOfProvider(kind: ProviderKind): RuntimeKind {
   return RUNTIME_KIND_OF_PROVIDER[kind];
 }
-
-/**
- * The Codex engine is leaving Werft. Through the console, the API and a
- * settings document, no `openai_responses` connection is created, imported,
- * given a key or models, or enabled again, and no new release is made on
- * `codex_app_server`. Stored connections and releases keep the reading they
- * have, so their sessions still run, and a connection may still be disabled.
- */
-export const CODEX_PROVIDER_KIND = "openai_responses" satisfies ProviderKind;
-export const CODEX_RUNTIME_KIND = "codex_app_server" satisfies RuntimeKind;
 
 /**
  * Why a session on `model` over `connectionId` cannot run here, or null when

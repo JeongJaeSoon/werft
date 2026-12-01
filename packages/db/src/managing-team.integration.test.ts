@@ -34,7 +34,7 @@ import { createPostgresAgentIdentityStore } from "./access-control/agent-identit
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
-import { lockSessionReach } from "./access-control/requester-locks.ts";
+import { lockApprover } from "./access-control/requester-locks.ts";
 import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
@@ -1071,10 +1071,11 @@ integration("the managing team on PostgreSQL", () => {
       release_id: release.id,
       expected_revision: -1,
     });
-    const reach = (who: Caller) =>
+    const reach = (who: Caller, place: "console" | "dm" = "console") =>
       db.transaction((tx) =>
-        lockSessionReach(
+        lockApprover(
           tx,
+          who,
           {
             userId: idOf(who),
             apiKeyId: null,
@@ -1082,18 +1083,13 @@ integration("the managing team on PostgreSQL", () => {
             keyAgentId: null,
             slackBotUserId: null,
           },
-          {
-            id: randomUUID(),
-            workspaceId,
-            createdByUserId: idOf(owner),
-            createdByApiKeyId: null,
-            agentReleaseId: release.id,
-          },
-          { answer: true },
+          { workspaceId, place, agentId, requesterUserId: idOf(owner) },
         ),
       );
     expect(await reach(lead)).toBe("ok");
     expect(await reach(member)).toBe("role");
+    // A DM is its requester's alone, whoever administers the agent.
+    expect(await reach(lead, "dm")).toBe("role");
     await setRole(owner, teamId, lead, "member");
     expect(await reach(lead)).toBe("role");
   });

@@ -6,8 +6,7 @@ import type { ObservedToolDecision } from "@werft-ai/runtime-core";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
-// The shell-line readers in runtime-core (asked-line.test.ts) are no longer
-// wired here: no permission prompt is answered without a person.
+// No permission prompt is answered without a person.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-answers-")));
 const workspace = join(root, "workspace");
 mkdirSync(join(workspace, "notes"), { recursive: true });

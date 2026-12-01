@@ -37,11 +37,8 @@ images:
     digest: ""
     # The `runtime` images.yml recorded with this digest, as given, e.g.
     # {engine: claude, sdkVersion: 0.3.280, cliVersion: 2.1.280,
-    # profileDigestScheme: 1}; the Codex worker image (apps/worker built with
-    # WORKER_RUNTIME=codex_app_server, ghcr.io/jeongjaesoon/werft-worker-codex)
-    # names {engine: codex, sdkVersion: 0.167.0, cliVersion: 0.167.0, ...}.
-    # One worker image holds one engine, so a deployment sets repository,
-    # digest and runtime for the engine it runs. An image that also resumes older checkpoints
+    # profileDigestScheme: 1}. api and scheduler refuse to start on an image
+    # whose runtime says engine codex: no control host installs it. An image that also resumes older checkpoints
     # adds restorableSchemes: [1, 2] (it must include profileDigestScheme). Empty launches every session on this image, and
     # an upgrade can then keep this image but not replace it
     # (the Kubernetes install page of the docs site (operate/kubernetes-deployment)).
@@ -58,15 +55,14 @@ images:
     runtime: {}
   # The worker images as one list (WORKER_IMAGES), each engine's newest first,
   # instead of images.worker and images.workerPrevious, whose digest and
-  # runtime must then be empty. A packaged release sets it to its Claude and
-  # Codex images, the entries of files/release-images.json. Helm replaces a
+  # runtime must then be empty. A packaged release sets it to its Claude
+  # image, the entry of files/release-images.json. Helm replaces a
   # list as a whole, so a list in an installation's values stays as it is on
   # every upgrade, with no image of the new release. Each entry: {repository, digest, runtime,
   # releasedAt, retracted?}, runtime as images.yml recorded it and releasedAt
   # an RFC 3339 time with seconds (at most milliseconds), strictly decreasing
   # down the list among one engine's entries. Each session launches on an
-  # image of its own engine, so a list of a Claude and a Codex image runs
-  # both kinds of agent. retracted: true keeps an image listed but launches
+  # image of its own engine. retracted: true keeps an image listed but launches
   # nothing on it; its sessions move to an unretracted image of the same
   # engine, SDK and CLI, or stop as runtime_retired. At most two unretracted
   # images per engine. files/next-workers.jq builds the next list from a
@@ -476,8 +472,8 @@ worker:
 # does not): where the sandbox cannot start, auto sessions are refused.
 # Auto mode never runs outside the sandbox.
 codexSandbox:
-  # false: auto mode off. No profile and no installer, CODEX_SANDBOX=disabled
-  # on the workers, and every auto session is refused, naming this value;
+  # false: auto mode off. No profile and no installer, and every auto
+  # session is refused, naming this value;
   # the other permission modes run under RuntimeDefault.
   enabled: true
   # Who puts the profile on the nodes (with enabled: true):
@@ -485,8 +481,9 @@ codexSandbox:
   #             cluster-scoped objects (a ClusterRole that patches Nodes, its
   #             binding and an admission policy), which an installer holding
   #             namespace permissions alone cannot create. The chart creates
-  #             none, and a session on a Codex image fails at once with
-  #             CODEX_SANDBOX_NOT_INSTALLED, naming this value.
+  #             none. This build runs no Codex session at all: api and
+  #             scheduler refuse to start beside a worker image of the Codex
+  #             engine.
   #   installer The DaemonSet below. Needs cluster-scoped permissions.
   #   external  A cluster administrator put the profile on the nodes and
   #             labelled them (the Security Profiles Operator, a node image).

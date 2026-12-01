@@ -13,7 +13,7 @@ export function releasePolicy(
     currentRepositories: null,
     startActionsAllow: null,
     enabledAtStart: true,
-    pushAttached: "ask",
+    pushAttached: "allow",
   };
 }
 
@@ -34,7 +34,7 @@ export function agentPolicy(
     currentRepositories: null,
     startActionsAllow: null,
     enabledAtStart: true,
-    pushAttached: options.pushAttached ?? "ask",
+    pushAttached: options.pushAttached ?? "allow",
   };
 }
 

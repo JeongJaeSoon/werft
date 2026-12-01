@@ -264,8 +264,8 @@ const SESSION_REFUSALS = [
   "CHECKPOINT_UNAVAILABLE",
 ] as const;
 
-// Why the API refused an allow's instruction, from `error.details.reason_code`.
-const NOTE_REFUSALS = ["note_not_accepted", "answer_too_long"] as const;
+// Why the API refused an answer's text, from `error.details.reason_code`.
+const NOTE_REFUSALS = ["answer_too_long"] as const;
 
 function noteRefusal(error: ApiError) {
   if (error.code !== "BAD_REQUEST") return undefined;
@@ -764,23 +764,12 @@ export function PendingAnswers({
                     denyReason: t("session.answer.denyReason"),
                     denySubmit: t("session.answer.denySubmit"),
                     cancel: t("session.answer.cancel"),
-                    allowNote: t("session.answer.allowNote"),
-                    allowNoteName: (tool) =>
-                      t("session.answer.allowNoteFor", {
-                        tool,
-                        session: short,
-                      }),
-                    note: t("session.answer.note"),
-                    noteSubmit: t("session.answer.noteSubmit"),
-                    noteRequired: t("session.answer.noteRequired"),
-                    noteTooLong: t("session.answer.noteTooLong"),
                   }}
-                  onAllow={(text) =>
+                  onAllow={() =>
                     send({
                       request_id: request.request_id,
                       kind: "permission",
                       action: "allow",
-                      ...(text ? { reason: text } : {}),
                     })
                   }
                   onDeny={(text) =>

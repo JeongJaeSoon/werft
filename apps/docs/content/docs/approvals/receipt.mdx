@@ -14,13 +14,13 @@ description: 명령 하나가 어떻게 끝났는지 남는 기록을 읽는다
 
 ## 읽기
 
-응답의 `receipt_id`로 `receipts.get`(`GET /v1/receipts/{id}`)을 부른다. [거부](/approvals/reject)에서 만든 요청의 receipt를 읽는다.
+응답의 `receipt_id`로 `receipts.get`(`GET /v1/receipts/{id}`)을 부른다. [요청](/approvals/request)에서 만든 요청의 receipt를 읽는다. 정책이 내린 승인은 `resolve_push` receipt로 남고, 사람이 결정하지 않았으므로 `actor`는 `null`이다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
 ```ts
-const pr = await werft.sessions.pushRequests.get(sessionId, second.id);
+const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
 for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
   if (!id) continue;
   const receipt = await werft.receipts.get(id);
@@ -31,7 +31,7 @@ for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
 
 ```text
 request_push succeeded null
-resolve_push succeeded reject
+resolve_push succeeded approve
 ```
 
 </Tab>
@@ -47,7 +47,7 @@ done
 
 ```text
 {"operation":"request_push","status":"succeeded","actor":"api_key","action":null}
-{"operation":"resolve_push","status":"succeeded","actor":"api_key","action":"reject"}
+{"operation":"resolve_push","status":"succeeded","actor":null,"action":"approve"}
 ```
 
 레퍼런스: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)

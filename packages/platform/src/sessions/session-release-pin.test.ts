@@ -356,7 +356,6 @@ describe("a session pinned to an agent release", () => {
   test("a repository outside the release's GitHub repositories is refused as repository_not_allowed before acceptance", async () => {
     const github: AgentGitHub = {
       repositories: ["other"],
-      push_approval: true,
       features: GITHUB_FEATURES_NONE,
       actions_allow: [],
     };
@@ -406,7 +405,6 @@ describe("a session pinned to an agent release", () => {
     });
     const github: AgentGitHub = {
       repositories: ["app", "docs", "tools", "elsewhere"],
-      push_approval: true,
       features: GITHUB_FEATURES_NONE,
       actions_allow: [],
     };
@@ -1164,7 +1162,6 @@ describe("which policy a new session runs on", () => {
   };
   const PIN: AgentGitHub = {
     repositories: ["app"],
-    push_approval: true,
     features: GITHUB_FEATURES_NONE,
     actions_allow: [],
   };

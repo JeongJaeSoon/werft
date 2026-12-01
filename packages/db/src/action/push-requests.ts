@@ -30,9 +30,17 @@ import {
   type PushWriteResult,
   type ToolSummaryContext,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { enqueueActionNotice } from "../access-control/action-notices.ts";
-import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -265,67 +273,113 @@ function resultOf(
 
 const claimable = sql`${pushRequests.state} = 'approved' OR (${pushRequests.state} = 'pushing' AND (${pushRequests.leaseExpiresAt} IS NULL OR ${pushRequests.leaseExpiresAt} < now()))`;
 
+type SessionPushPolicy = {
+  allows: boolean;
+  source: GitHubPolicySource;
+  /** Recorded on a request no one decided yet, when the policy closes it. */
+  decider: PushDecider;
+};
+
 /**
- * The policy source of a session whose policy approval its settings no
- * longer give, else null. A `release` session lapses too: a person's row
- * can now require approval of a pin that waived it.
+ * The session's push policy as the executor judges a claimable request,
+ * whoever approved it: a person's approval from before push approval was
+ * retired gives nothing on its own.
  */
-async function approvalLapsed(
+async function sessionPushPolicy(
   tx: Database,
   row: Row,
-): Promise<GitHubPolicySource | null> {
-  if (row.approvalBasis !== "policy") return null;
+): Promise<SessionPushPolicy> {
   const [session] = await tx
-    .select(githubPolicyColumns)
+    .select({ ...githubPolicyColumns, releaseId: sessions.agentReleaseId })
     .from(sessions)
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .leftJoin(agents, eq(agents.id, agentReleases.agentId))
     .leftJoin(agentGitHubSettings, eq(agentGitHubSettings.agentId, agents.id))
     .where(eq(sessions.id, row.sessionId))
     .limit(1);
-  if (session === undefined) return null;
+  const requester = row.requestedBy as ReceiptActor;
+  // A session gone with its rows leaves nothing to push for.
+  if (session === undefined) {
+    return { allows: false, source: "agent", decider: requester };
+  }
   const policy = githubPolicyOfRow(session);
-  const stillGiven = pushDecisionOf(policy) === "allow";
-  return stillGiven ? null : policy.source;
+  return {
+    // Without a release no policy stands in for a person's approval given
+    // before push approval was retired.
+    allows:
+      pushDecisionOf(policy) === "allow" &&
+      (session.releaseId !== null || row.approvalBasis === "policy"),
+    source: policy.source,
+    // A session without a release has no policy to name: its requester
+    // stands in only to keep the decision columns together.
+    decider:
+      session.releaseId === null
+        ? requester
+        : {
+            kind: "policy",
+            agent_release_id: session.releaseId,
+            policy_source: policy.source,
+            agent_settings_revision: policy.agentSettingsRevision,
+          },
+  };
 }
 
-/** Back to `requested`, for a person; nothing was pushed under this claim. */
-async function returnToPerson(
+/**
+ * Ends a request that will not be pushed, with a `resolve_push` refusal
+ * receipt no one signed: one still waiting for a person, which an image from
+ * before push approval was retired may still make, or an approval the
+ * session's push policy no longer gives. Its attempts stay counted, so a
+ * pusher still alive from before cannot finish it.
+ */
+async function closeUnpushed(
   tx: Database,
   row: Row,
-  source: GitHubPolicySource,
+  refusal: "push_approval_removed" | "repository_not_allowed",
+  policy: SessionPushPolicy,
 ): Promise<void> {
-  await insertRefusal(tx, {
+  const receiptId = await insertRefusal(tx, {
     ownerId: row.ownerId,
     sessionId: row.sessionId,
     actor: null,
     operation: "resolve_push",
-    refusal: "approval_required",
+    refusal,
     result: {
-      ...resultOf(row, {
-        action: null,
-        verdict: "refuse",
-        refusal: "approval_required",
-      }),
+      ...resultOf(row, { action: null, verdict: "refuse", refusal }),
       approved_by: (row.decidedBy as PushDecider | null) ?? null,
-      policy_source: source,
+      policy_source: policy.source,
       agent_settings_revision: row.approvalSettingsRevision,
     },
   });
   await tx
     .update(pushRequests)
     .set({
-      state: "requested",
-      decidedBy: null,
-      decidedAt: null,
-      decisionReason: null,
-      decisionReceiptId: null,
-      approvalBasis: null,
-      approvalSettingsRevision: null,
+      state: "rejected",
+      decidedAt: sql`now()`,
+      decidedBy: row.decidedBy ?? policy.decider,
+      decisionReason: refusal,
+      decisionReceiptId: receiptId,
       pushStartedAt: null,
       leaseExpiresAt: null,
+      ...(row.flow === "actions" &&
+      row.pullRequestIntent !== null &&
+      row.prState === null
+        ? { prState: "cancelled", prError: refusal }
+        : {}),
     })
     .where(eq(pushRequests.id, row.id));
+  if (row.flow === "actions") {
+    await enqueueActionNotice(tx, {
+      sessionId: row.sessionId,
+      pushRequestId: row.id,
+      notice: {
+        result: "push_cancelled",
+        repository: row.repositoryId,
+        branch: row.targetBranch,
+        commit: row.gitCommit,
+        reason: refusal,
+      },
+    });
+  }
 }
 
 async function insertRefusal(
@@ -427,7 +481,8 @@ export function createPostgresPushRequests(
         repositoryCeiling: repositoryCeilingOf(row.repositoryCeiling),
         // Off now, or off as the session started: both close it.
         githubEnabled: (row.githubEnabled ?? false) && policy.enabledAtStart,
-        push: pushDecisionOf(policy),
+        // Without a release no approver can be recorded, so nothing pushes.
+        push: row.releaseId === null ? "deny" : pushDecisionOf(policy),
         policyApproval:
           row.releaseId === null
             ? null
@@ -566,45 +621,40 @@ export function createPostgresPushRequests(
           payloadHash: input.payloadHash,
           receiptId,
         });
-        // A policy that pushes without a person's approval decides here,
-        // in the request's own transaction; the executor sees an approved row as for any other.
+        // The policy that allows the push decides here, in the request's own
+        // transaction; the executor judges it again before it pushes.
         const approval = input.policyApproval;
-        const policy =
-          approval === null
-            ? null
-            : {
-                decider: {
-                  kind: "policy",
-                  agent_release_id: approval.releaseId,
-                  policy_source: approval.source,
-                  agent_settings_revision: approval.settingsRevision,
-                } satisfies PushDecider,
-                receiptId: randomUUID(),
-                settingsRevision: approval.settingsRevision,
-              };
-        if (policy !== null) {
-          await tx.insert(receipts).values({
-            id: policy.receiptId,
-            ownerId: input.ownerId,
-            operation: "resolve_push",
-            targetRef: { session_id: sessionId, turn_id: null, request_id: id },
-            status: "succeeded",
-            result: {
-              push_request_id: id,
-              action: "approve",
-              verdict: "allow",
-              refusal: null,
-              repository_id: input.repositoryId,
-              checkpoint_revision: input.checkpointRevision,
-              git_commit: input.gitCommit,
-              target_branch: targetBranch,
-              approved_by: policy.decider,
-              ...input.policyFields,
-            } satisfies PushReceiptResult,
-            // No one decided: the policy did.
-            actor: null,
-          });
-        }
+        const policy = {
+          decider: {
+            kind: "policy",
+            agent_release_id: approval.releaseId,
+            policy_source: approval.source,
+            agent_settings_revision: approval.settingsRevision,
+          } satisfies PushDecider,
+          receiptId: randomUUID(),
+          settingsRevision: approval.settingsRevision,
+        };
+        await tx.insert(receipts).values({
+          id: policy.receiptId,
+          ownerId: input.ownerId,
+          operation: "resolve_push",
+          targetRef: { session_id: sessionId, turn_id: null, request_id: id },
+          status: "succeeded",
+          result: {
+            push_request_id: id,
+            action: "approve",
+            verdict: "allow",
+            refusal: null,
+            repository_id: input.repositoryId,
+            checkpoint_revision: input.checkpointRevision,
+            git_commit: input.gitCommit,
+            target_branch: targetBranch,
+            approved_by: policy.decider,
+            ...input.policyFields,
+          } satisfies PushReceiptResult,
+          // No one decided: the policy did.
+          actor: null,
+        });
         const [row] = await tx
           .insert(pushRequests)
           .values({
@@ -629,16 +679,12 @@ export function createPostgresPushRequests(
             flow:
               input.origin === "intent" ? "actions" : (input.flow ?? "legacy"),
             pullRequestIntent: input.pullRequestIntent ?? null,
-            ...(policy === null
-              ? {}
-              : {
-                  state: "approved",
-                  decidedBy: policy.decider,
-                  decidedAt: sql`now()`,
-                  decisionReceiptId: policy.receiptId,
-                  approvalBasis: "policy",
-                  approvalSettingsRevision: policy.settingsRevision,
-                }),
+            state: "approved",
+            decidedBy: policy.decider,
+            decidedAt: sql`now()`,
+            decisionReceiptId: policy.receiptId,
+            approvalBasis: "policy",
+            approvalSettingsRevision: policy.settingsRevision,
           })
           .returning();
         if (!row) throw new Error("push request insert returned no row");
@@ -808,202 +854,48 @@ export function createPostgresPushRequests(
       };
     },
 
-    decide(input): Promise<PushWriteResult> {
-      const sessionId = input.sessionId.toLowerCase();
-      const pushRequestId = input.pushRequestId.toLowerCase();
-      const scope: IdempotencyScope = {
-        principal: input.ownerId,
-        // The name before the receipt rename, so a retry across it replays.
-        operation: "decide_push",
-        resource: pushRequestId,
-        key: input.idempotencyKey,
-        actor: null,
-        requestId: null,
-      };
-      return db.transaction(async (tx) => {
-        const refuse = async (
-          refusal:
-            | "not_found"
-            | "already_resolved"
-            | "checkpoint_moved"
-            | "commit_mismatch"
-            | "preview_role",
-          row: Row | null,
-        ): Promise<PushWriteResult> => ({
-          outcome: "refused",
-          refusal,
-          receiptId: await insertRefusal(tx, {
-            ownerId: input.ownerId,
-            sessionId,
-            actor: input.actor,
-            operation: "resolve_push",
-            refusal,
-            result: resultOf(row, {
-              action: input.decision,
-              verdict: "refuse",
-              refusal,
-              decider_key: input.deciderKey ?? null,
-            }),
-          }),
-        });
-        await lockIdempotencyScope(tx, scope);
-        const existing = await findIdempotent(tx, scope);
-        if (existing) {
-          if (existing.payloadHash !== input.payloadHash) {
-            return { outcome: "conflict" };
-          }
-          const [row] = await tx
-            .select()
-            .from(pushRequests)
-            .where(
-              and(
-                eq(pushRequests.decisionReceiptId, existing.receiptId),
-                eq(pushRequests.sessionId, sessionId),
-                eq(pushRequests.ownerId, input.ownerId),
-              ),
-            )
-            .limit(1);
-          if (row)
-            return { outcome: "replayed", request: publicPushRequest(row) };
-        }
-        // Fixed at create, so read before the session lock: a preview's
-        // decider rows are taken first, in the order requester-locks.ts gives.
-        const [kind] = await tx
-          .select({
-            preview: sessions.preview,
-            workspaceId: sessions.workspaceId,
-            agentReleaseId: sessions.agentReleaseId,
-          })
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.id, sessionId),
-              eq(sessions.ownerId, input.ownerId),
-            ),
-          )
-          .limit(1);
-        const requester =
-          kind?.preview && input.principal !== undefined
-            ? await lockRequester(tx, input.principal, "sessions:approve")
-            : null;
-        // FOR SHARE holds the checkpoint pointer still until the decision
-        // commits, so an approval can never land on a moved pointer.
-        const [session] = await tx
-          .select({
-            checkpointRevision: sessions.checkpointRevision,
-            githubPolicySource: sessions.githubPolicySource,
-          })
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.id, sessionId),
-              eq(sessions.ownerId, input.ownerId),
-            ),
-          )
-          .limit(1)
-          .for("share");
-        if (!session) return refuse("not_found", null);
-        if (
-          kind?.preview &&
-          (input.principal === undefined ||
-            !(await lockPreviewFeed(tx, input.principal, requester, kind)))
-        ) {
-          return refuse("preview_role", null);
-        }
-        const [row] = await tx
-          .select()
-          .from(pushRequests)
-          .where(
-            and(
-              eq(pushRequests.id, pushRequestId),
-              eq(pushRequests.sessionId, sessionId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!row) return refuse("not_found", null);
-        if (row.state !== "requested") return refuse("already_resolved", row);
-        if (input.decision === "approve") {
-          if (input.gitCommit !== row.gitCommit) {
-            return refuse("commit_mismatch", row);
-          }
-          // A later checkpoint of the same commit still pushes what the
-          // person approved: the push runs from the pinned revision.
-          const sameCommit =
-            input.latest?.revision === session.checkpointRevision &&
-            input.latest.gitCommit === row.gitCommit;
-          // An intent request is pinned to a past revision on purpose; the
-          // service checks that revision (refusing with
-          // `pinned_source_invalid`) before this runs, and the pointer moving
-          // is not a reason to refuse.
-          if (
-            row.origin !== "intent" &&
-            session.checkpointRevision !== row.checkpointRevision &&
-            !sameCommit
-          ) {
-            return refuse("checkpoint_moved", row);
-          }
-        }
-        const receiptId = randomUUID();
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: input.ownerId,
-          operation: "resolve_push",
-          targetRef: {
-            session_id: sessionId,
-            turn_id: null,
-            request_id: row.id,
-          },
-          status: "succeeded",
-          result: {
-            ...resultOf(row, {
-              action: input.decision,
-              verdict: "allow",
-              refusal: null,
-              decider_key: input.deciderKey ?? null,
-            }),
-            policy_source: githubPolicySourceOf(session.githubPolicySource),
-          },
-          actor: input.actor,
-        });
-        await tx.insert(idempotencyKeys).values({
-          ...scope,
-          payloadHash: input.payloadHash,
-          receiptId,
-        });
-        const [decided] = await tx
-          .update(pushRequests)
-          .set({
-            state: input.decision === "approve" ? "approved" : "rejected",
-            decidedBy: input.actor,
-            decidedAt: sql`now()`,
-            decisionReason: input.reason,
-            decisionReceiptId: receiptId,
-            approvalBasis: "human",
-            approvalSettingsRevision: null,
-          })
-          .where(eq(pushRequests.id, row.id))
-          .returning();
-        if (!decided) throw new Error("push request update returned no row");
-        return { outcome: "written", request: publicPushRequest(decided) };
-      });
-    },
-
     claimNextApproved(leaseMs): Promise<PushJob | null> {
       return db.transaction(async (tx) => {
-        // Each lapsed approval leaves the candidates, so this ends.
+        // Requests whose session is held elsewhere, left for a later claim.
+        const skipped: string[] = [];
+        // Each closed or skipped request leaves the candidates, so this ends.
         for (;;) {
           const [candidate] = await tx
             .select()
             .from(pushRequests)
-            .where(claimable)
+            .where(
+              and(
+                or(eq(pushRequests.state, "requested"), claimable),
+                skipped.length === 0
+                  ? undefined
+                  : notInArray(pushRequests.id, skipped),
+              ),
+            )
             .orderBy(pushRequests.createdAt)
             .limit(1)
             .for("update", { skipLocked: true });
           if (!candidate) return null;
-          const lapsed = await approvalLapsed(tx, candidate);
-          if (lapsed !== null) {
-            await returnToPerson(tx, candidate, lapsed);
+          const policy = await sessionPushPolicy(tx, candidate);
+          const refusal =
+            candidate.state === "requested"
+              ? "push_approval_removed"
+              : policy.allows
+                ? null
+                : "repository_not_allowed";
+          if (refusal !== null) {
+            // Closing writes rows that reference the session, which every
+            // writer takes before the request (see finish). Holding the
+            // request, this waits for no one.
+            const [free] = await tx
+              .select({ id: sessions.id })
+              .from(sessions)
+              .where(eq(sessions.id, candidate.sessionId))
+              .for("key share", { skipLocked: true });
+            if (free === undefined) {
+              skipped.push(candidate.id);
+              continue;
+            }
+            await closeUnpushed(tx, candidate, refusal, policy);
             continue;
           }
           const [row] = await tx
