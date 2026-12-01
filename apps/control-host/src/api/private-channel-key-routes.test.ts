@@ -146,6 +146,7 @@ function app(reached: Record<string, unknown> = {}) {
       isMember: async () => true,
       membership: async () => "member",
       cachedMembership: async () => "member",
+      answerMembership: async () => "member",
     },
     decisions: log,
   });
