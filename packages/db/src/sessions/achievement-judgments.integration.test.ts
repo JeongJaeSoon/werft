@@ -41,7 +41,6 @@ import {
   achievementJudgmentUsage,
   achievementTypes,
   agentAdmins,
-  agents,
   attempts,
   checkpoints,
   memberships,
@@ -57,6 +56,7 @@ import {
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { backendPid, waitsOn } from "../testing/lock-wait.ts";
 import {
@@ -3010,7 +3010,7 @@ integration("achievement judgments on PostgreSQL", () => {
     const ws = await workspace();
     const { pull, file } = await decided(ws);
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws.workspaceId,
       managingTeamId: await fixtureTeam(db, ws.workspaceId),
@@ -3059,7 +3059,7 @@ integration("achievement judgments on PostgreSQL", () => {
     const ws = await workspace();
     const { sessionId, file } = await decided(ws);
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws.workspaceId,
       managingTeamId: await fixtureTeam(db, ws.workspaceId),

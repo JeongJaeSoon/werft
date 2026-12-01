@@ -18,13 +18,8 @@ import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
-import {
-  agentAdmins,
-  agents,
-  memberships,
-  users,
-  workspaces,
-} from "../schema.ts";
+import { memberships, users, workspaces } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresWorkspaceKeyStore } from "./api-keys.ts";
 import { createDatabaseIdentityReader } from "./identity-reader.ts";
@@ -99,18 +94,17 @@ integration("GET /v1/api-keys pages on PostgreSQL", () => {
 
   async function agent(workspaceId: string, adminId?: string) {
     const id = randomUUID();
-    await db.insert(agents).values({
-      id,
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug: `a-${id.slice(0, 8)}`,
-      name: "a",
-    });
-    if (adminId) {
-      await db
-        .insert(agentAdmins)
-        .values({ workspaceId, agentId: id, userId: adminId });
-    }
+    await fixtureAgent(
+      db,
+      {
+        id,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug: `a-${id.slice(0, 8)}`,
+        name: "a",
+      },
+      adminId ? { userId: adminId } : undefined,
+    );
     return id;
   }
 

@@ -6,8 +6,8 @@ import type { ObservedToolDecision } from "@werft-ai/runtime-core";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
-// What the adapter answers for is read in runtime-core (asked-line.test.ts);
-// here: which calls reach that reading, and what is recorded.
+// The shell-line readers in runtime-core (asked-line.test.ts) are no longer
+// wired here: no permission prompt is answered without a person.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-answers-")));
 const workspace = join(root, "workspace");
 mkdirSync(join(workspace, "notes"), { recursive: true });
@@ -31,7 +31,7 @@ describe("the permission callback", () => {
         auth: { kind: "api_key", value: "placeholder" },
         principal: { ownerScope: "owner-a" },
       },
-      tools: ["Bash", "Write", "Edit"],
+      tools: ["Bash", "Write", "Edit", "AskUserQuestion"],
       ...extra,
     }) as ClaudeRuntimeConfig;
 
@@ -82,6 +82,7 @@ describe("the permission callback", () => {
     return {
       asked,
       behavior: answer?.behavior,
+      message: answer?.behavior === "deny" ? answer.message : undefined,
       audit: observed.map(({ decision, basis }) => `${decision}:${basis}`),
     };
   }
@@ -93,112 +94,85 @@ describe("the permission callback", () => {
   ) => call("Bash", { command, ...more }, extra, shell);
   const TEE = "echo alpha | tee notes/a.txt";
   const FORCED = "git status && git add -f notes/sample.txt";
+  type Mode = Partial<ClaudeRuntimeConfig>;
 
-  test("a line the policy does not keep runs without a person, recorded as the sandbox's", async () => {
-    for (const command of [OWNER, TEE, "curl -s https://example.test"]) {
-      expect(await bash(command)).toEqual({
-        asked: 0,
-        behavior: "allow",
-        audit: ["allow:sandbox_boundary"],
+  // Lines the readers used to let through, lines they kept for a person, and
+  // paths either side of the workspace: each goes to a person.
+  const PROMPTS: [string, (mode: Mode) => ReturnType<typeof call>][] = [
+    ["a line the readers passed", (mode) => bash(OWNER, mode)],
+    ["a tee inside the workspace", (mode) => bash(TEE, mode)],
+    ["a network call", (mode) => bash("curl -s https://example.test", mode)],
+    ["a part an ask rule named", (mode) => bash(FORCED, mode)],
+    ["a secret path written", (mode) => bash("echo x > .env.local", mode)],
+    [
+      "a path outside the workspace",
+      (mode) => bash("echo x > ../out.txt", mode),
+    ],
+    ["a call the gate never saw", (mode) => bash(TEE, mode, null)],
+    [
+      "a call that asks to leave the sandbox",
+      (mode) => bash(TEE, mode, workspace, { dangerouslyDisableSandbox: true }),
+    ],
+    [
+      "a file written inside the workspace",
+      (mode) =>
+        call(
+          "Write",
+          {
+            file_path: join(workspace, ".vscode", "settings.json"),
+            content: "x",
+          },
+          mode,
+        ),
+    ],
+    [
+      "a file written outside the workspace",
+      (mode) =>
+        call(
+          "Write",
+          { file_path: join(root, "outside.txt"), content: "x" },
+          mode,
+        ),
+    ],
+    [
+      "a question with nothing to show",
+      (mode) => call("AskUserQuestion", { questions: [] }, mode),
+    ],
+  ];
+
+  for (const permissionMode of ["default", "auto"] as const) {
+    test(`${permissionMode}: every permission prompt goes to a person, whatever it asks for`, async () => {
+      for (const [name, prompt] of PROMPTS) {
+        expect([name, await prompt({ permissionMode })]).toEqual([
+          name,
+          {
+            asked: 1,
+            behavior: "deny",
+            message: "needs a person",
+            audit: [],
+          },
+        ]);
+      }
+    });
+  }
+
+  test("a question still goes to a person", async () => {
+    for (const permissionMode of ["default", "auto"] as const) {
+      const result = await call(
+        "AskUserQuestion",
+        {
+          questions: [
+            { question: "Which branch?", options: [{ label: "main" }] },
+          ],
+        },
+        { permissionMode },
+      );
+      expect(result).toEqual({
+        asked: 1,
+        behavior: "deny",
+        message: "needs a person",
+        audit: [],
       });
     }
-  });
-
-  test("a file write inside the workspace runs without a person; a kept path asks", async () => {
-    const write = (path: string, extra: Partial<ClaudeRuntimeConfig> = {}) =>
-      call("Write", { file_path: path, content: "x" }, extra);
-    expect(await write(join(workspace, ".vscode", "settings.json"))).toEqual({
-      asked: 0,
-      behavior: "allow",
-      audit: ["allow:sandbox_boundary"],
-    });
-    expect((await write(join(workspace, ".env"))).asked).toBe(1);
-    expect((await write(join(root, "outside.txt"))).asked).toBe(1);
-    expect(
-      (
-        await call("Edit", {
-          file_path: join(workspace, ".git", "config"),
-          old_string: "a",
-          new_string: "b",
-        })
-      ).asked,
-    ).toBe(1);
-    // In auto the classifier stands behind the ask.
-    expect(
-      (
-        await write(join(workspace, ".vscode", "settings.json"), {
-          permissionMode: "auto",
-        })
-      ).asked,
-    ).toBe(1);
-  });
-
-  test.each<[string, string, Partial<ClaudeRuntimeConfig>, string | null]>([
-    ["a part an ask rule names", FORCED, {}, workspace],
-    ["a secret path written", "echo x > .env.local", {}, workspace],
-    ["a path outside the workspace", "echo x > ../out.txt", {}, workspace],
-    [
-      "a release that denies a Bash shape",
-      TEE,
-      { disallowedTools: ["Bash(git push *)"] },
-      workspace,
-    ],
-    [
-      "a release whose deny rule is written with blanks",
-      TEE,
-      { disallowedTools: [" Bash (git push *) "] },
-      workspace,
-    ],
-    [
-      "a release that denies a file tool",
-      TEE,
-      { disallowedTools: ["Write"] },
-      workspace,
-    ],
-    ["plan mode", TEE, { permissionMode: "plan" }, workspace],
-    ["a call the gate never saw", TEE, {}, null],
-    [
-      "a command in no list, in auto mode",
-      TEE,
-      { permissionMode: "auto" },
-      workspace,
-    ],
-    [
-      "a runner, in auto mode",
-      "git status && bun test notes",
-      { permissionMode: "auto" },
-      workspace,
-    ],
-    [
-      "an ask rule, in auto mode",
-      FORCED,
-      { permissionMode: "auto" },
-      workspace,
-    ],
-  ])("%s still goes to a person", async (_name, command, extra, shell) => {
-    const { asked, behavior, audit } = await bash(command, extra, shell);
-    expect([asked, behavior, audit]).toEqual([1, "deny", []]);
-  });
-
-  test("auto mode answers for a line that is plainly the policy's own work", async () => {
-    expect(await bash(OWNER, { permissionMode: "auto" })).toEqual({
-      asked: 0,
-      behavior: "allow",
-      audit: ["allow:sandbox_boundary"],
-    });
-  });
-
-  test("a call that asks to leave the engine's sandbox still goes to a person", async () => {
-    expect(
-      (await bash(TEE, {}, workspace, { dangerouslyDisableSandbox: true }))
-        .asked,
-    ).toBe(1);
-    expect(
-      (await bash(TEE, {}, workspace, { run_in_background: true })).asked,
-    ).toBe(0);
-  });
-
-  test("a deny rule for another tool leaves the answer to the policy", async () => {
-    expect((await bash(TEE, { disallowedTools: ["WebSearch"] })).asked).toBe(0);
   });
 });

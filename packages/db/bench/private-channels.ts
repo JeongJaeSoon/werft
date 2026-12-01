@@ -18,6 +18,7 @@ import {
 } from "../src/index.ts";
 import { migrate } from "../src/migrate.ts";
 import type { Database } from "../src/queries.ts";
+import { withAdminTeam } from "../src/testing/fixture-agent.ts";
 import { fixtureTeam } from "../src/testing/fixture-team.ts";
 import { timedMs } from "./lib.ts";
 
@@ -58,7 +59,9 @@ await client.query(
 const team = await fixtureTeam(db, ws);
 const agentId = randomUUID();
 await client.query(
-  `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, 'bench', 'bench')`,
+  withAdminTeam(
+    `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, 'bench', 'bench')`,
+  ),
   [agentId, ws, team],
 );
 const installationId = randomUUID();

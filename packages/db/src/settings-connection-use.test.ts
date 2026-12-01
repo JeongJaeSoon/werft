@@ -5,6 +5,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "./schema.ts";
 import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
+import { withAdminTeam } from "./testing/fixture-agent.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
@@ -83,7 +84,9 @@ async function release(
 async function agent(connectionId: string, status = "active", past?: string) {
   const agentId = randomUUID();
   await client.query(
-    "INSERT INTO agents (id, workspace_id, slug, name, status, managing_team_id) VALUES ($1, $2, $3, 'a', $4, $5)",
+    withAdminTeam(
+      "INSERT INTO agents (id, workspace_id, slug, name, status, managing_team_id) VALUES ($1, $2, $3, 'a', $4, $5)",
+    ),
     [
       agentId,
       workspaceId,

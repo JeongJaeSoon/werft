@@ -27,6 +27,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,
@@ -103,7 +104,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
       .insert(schema.memberTeams)
       .values({ id: teamId, workspaceId, name: "t" });
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: teamId,

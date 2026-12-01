@@ -39,7 +39,6 @@ import { createPostgresConversationCalls } from "../limits/conversation-calls.ts
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  agents,
   conversationTurns,
   memberships,
   receipts,
@@ -61,6 +60,7 @@ import {
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
@@ -172,7 +172,7 @@ async function stage(options: { checkpoint?: boolean } = {}) {
   const admin = await person(workspaceId, "admin");
   const member = await person(workspaceId, "member");
   const agentId = randomUUID();
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),
@@ -1343,7 +1343,7 @@ describe("the stop's own line", () => {
       .where(eq(slackApps.agentId, s.agentId));
     if (!app) throw new Error("no app");
     const other = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: other,
       workspaceId: s.workspaceId,
       managingTeamId: await fixtureTeam(db, s.workspaceId),
@@ -1697,7 +1697,7 @@ describe("two installs of one Slack team in the channel", () => {
     if (!app) throw new Error("no app");
     // An install that went on to another agent keeps its id.
     const other = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: other,
       workspaceId: s.workspaceId,
       managingTeamId: await fixtureTeam(db, s.workspaceId),

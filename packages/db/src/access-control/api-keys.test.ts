@@ -3,7 +3,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
-import { agents, apiKeys, memberships, users, workspaces } from "../schema.ts";
+import { apiKeys, memberships, users, workspaces } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresWorkspaceKeyStore } from "./api-keys.ts";
 
@@ -52,7 +53,7 @@ test("a list names every key's issuer in one statement, departed ones included",
   const left = await person("Left", { membership: true });
   const disabled = await person("Disabled", { account: true });
   const agentId = crypto.randomUUID();
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),

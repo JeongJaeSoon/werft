@@ -35,6 +35,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresSessionReader } from "./sessions/postgres-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -148,7 +149,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       [agentX, releaseX, "Checkout fixer", 3, "2026-10-30T05:30:28.100Z"],
       [agentY, releaseY, "Docs writer", 1, "2026-10-29T15:00:00.000Z"],
     ] as const) {
-      await db.insert(agents).values({
+      await fixtureAgent(db, {
         id: agentId,
         workspaceId,
         managingTeamId: await fixtureTeam(db, workspaceId),
