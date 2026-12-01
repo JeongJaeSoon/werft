@@ -3,10 +3,12 @@ import {
   SLACK_CHANNEL_MEMBER_LIMIT,
   SLACK_MEMBER_CACHE_TTL_MS,
 } from "@werft-ai/contracts";
-import type {
-  ChannelMemberStore,
-  SlackEventAgent,
-  SurfaceInboundClaim,
+import {
+  anyApprover,
+  type ChannelMemberStore,
+  type RequestPlace,
+  type SlackEventAgent,
+  type SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
 import {
@@ -395,6 +397,152 @@ describe("Slack channel member check", () => {
     expect(t.memory.rows.size).toBe(0);
   });
 });
+// Whether someone may answer a request: what waiting will not change (no
+// link, no bot token, a channel past the limit) is unknowable; what may
+// answer later stays unconfirmed. The other reads answer as before.
+describe("Slack channel member check for an answer", () => {
+  const question = (t: ReturnType<typeof setup>, userId: string) => ({
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    channelId: t.inside.id,
+    userId,
+  });
+  const reads = async (t: ReturnType<typeof setup>, userId: string) => ({
+    answer: await t.members.answerMembership(question(t, userId)),
+    membership: await t.members.membership(question(t, userId)),
+    isMember: await t.members.isMember(question(t, userId)),
+  });
+
+  test("a member and a non-member answer as membership does", async () => {
+    const t = setup();
+    expect(await reads(t, MEMBER)).toEqual({
+      answer: "member",
+      membership: "member",
+      isMember: true,
+    });
+    expect(await reads(t, STRANGER)).toEqual({
+      answer: "not_member",
+      membership: "not_member",
+      isMember: false,
+    });
+  });
+
+  test("no Slack link, no bot token and a channel past the limit are unknowable; membership stays unconfirmed", async () => {
+    const unlinked = setup();
+    expect(await reads(unlinked, UNLINKED)).toEqual({
+      answer: "unknowable",
+      membership: "unconfirmed",
+      isMember: false,
+    });
+    expect(
+      await unlinked.members.cachedMembership(question(unlinked, UNLINKED)),
+    ).toBe("unconfirmed");
+    expect(unlinked.memberCalls()).toBe(0);
+
+    const tokenless = setup({ botToken: false });
+    expect(await reads(tokenless, MEMBER)).toEqual({
+      answer: "unknowable",
+      membership: "unconfirmed",
+      isMember: false,
+    });
+
+    const crowded = setup();
+    crowded.inside.people = [
+      ...Array.from(
+        { length: SLACK_CHANNEL_MEMBER_LIMIT },
+        (_, i) => `U0P${i}`,
+      ),
+      "U0MEMBER",
+    ];
+    expect(
+      await crowded.members.answerMembership(question(crowded, MEMBER)),
+    ).toBe("unknowable");
+    expect(await crowded.members.membership(question(crowded, MEMBER))).toBe(
+      "unconfirmed",
+    );
+  });
+
+  test("Slack failing or rate limiting, and a store that throws, may answer later: unconfirmed", async () => {
+    const limited = setup();
+    limited.slack.rateLimit("conversations.members", 30);
+    expect(
+      await limited.members.answerMembership(question(limited, MEMBER)),
+    ).toBe("unconfirmed");
+
+    const failing = setup();
+    failing.slack.failures.set("conversations.members", "internal_error");
+    expect(await reads(failing, MEMBER)).toEqual({
+      answer: "unconfirmed",
+      membership: "unconfirmed",
+      isMember: false,
+    });
+
+    // The link lookup failing is not the person having no link.
+    const storeDown = setup();
+    storeDown.memory.store.subject = async () => {
+      throw new Error("database down");
+    };
+    expect(await reads(storeDown, MEMBER)).toEqual({
+      answer: "unconfirmed",
+      membership: "unconfirmed",
+      isMember: false,
+    });
+    expect(
+      await storeDown.members.cachedMembership(question(storeDown, MEMBER)),
+    ).toBe("unconfirmed");
+    expect(storeDown.warnings).toEqual([]);
+  });
+
+  test("a cached list answers while Slack fails", async () => {
+    const t = setup();
+    expect(await t.ask(MEMBER)).toBe(true);
+    t.slack.failures.set("conversations.members", "internal_error");
+    expect(await t.members.answerMembership(question(t, MEMBER))).toBe(
+      "member",
+    );
+    expect(await t.members.answerMembership(question(t, STRANGER))).toBe(
+      "not_member",
+    );
+  });
+
+  test("a private channel request over this check: only unlinked approvers is nobody; Slack not answering waits", async () => {
+    const at = (t: ReturnType<typeof setup>): RequestPlace => ({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      place: "private_channel",
+      requesterUserId: STRANGER,
+      channels: [
+        { conversationId: "conv-1", agentId: AGENT, channelId: t.inside.id },
+      ],
+    });
+    const admin = (userId: string) => ({
+      userId,
+      role: "admin" as const,
+      agentAdmin: false,
+    });
+    const unlinked = setup();
+    expect(
+      await anyApprover(at(unlinked), [admin(UNLINKED)], unlinked.members),
+    ).toBe(false);
+    expect(
+      await anyApprover(
+        at(unlinked),
+        [admin(UNLINKED), admin(MEMBER)],
+        unlinked.members,
+      ),
+    ).toBe(true);
+    const limited = setup();
+    limited.slack.rateLimit("conversations.members", 30);
+    expect(
+      await anyApprover(
+        at(limited),
+        [admin(UNLINKED), admin(MEMBER)],
+        limited.members,
+      ),
+    ).toBe(true);
+  });
+});
+
 // Answer 15 (PR2): a session's direct message is checked against the account
 // it is addressed to. MEMBER is linked to U0MEMBER now; a row queued for an
 // account MEMBER linked before is asked about as that account.

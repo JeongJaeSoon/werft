@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { turnHasApprover } from "../access-control/approvers.ts";
 import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import type {
   RegisterPendingInput,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
+import type { RequestPlace } from "../sessions/ports/session-share-store.ts";
+import type {
+  AnswerMembership,
+  ChannelMemberCheckable,
+} from "../surface/ports/channel-member-checkable.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { createWorkerGateway, WorkerGatewayError } from "./worker-gateway.ts";
 
@@ -81,6 +87,72 @@ describe("a request no one may answer", () => {
   test("with someone to answer it, or no table to read, waits as before", async () => {
     for (const hasApprover of [async () => true, undefined]) {
       const { instance, registered } = gateway(hasApprover);
+      const response = await instance.registerPending(principal, request);
+      expect(response).toMatchObject({ expires_in_ms: 3_600_000 });
+      expect(registered.map((input) => input.noApprover)).toEqual([undefined]);
+    }
+  });
+});
+
+describe("a private channel request, judged by the approver table", () => {
+  const REQUESTER = "019a0000-0000-7000-8000-00000000e0c1";
+  const ADMIN = "019a0000-0000-7000-8000-00000000e0c2";
+  const place: RequestPlace = {
+    workspaceId: "019a0000-0000-7000-8000-00000000e0d1",
+    agentId: "019a0000-0000-7000-8000-00000000e0d2",
+    place: "private_channel",
+    requesterUserId: REQUESTER,
+    channels: [
+      {
+        conversationId: "conv-1",
+        agentId: "019a0000-0000-7000-8000-00000000e0d2",
+        channelId: "C0PRIV",
+      },
+    ],
+  };
+  // The requester left the channel; one admin of the workspace remains.
+  const viaTable = (answer: AnswerMembership) => {
+    const of = (userId: string): AnswerMembership =>
+      userId === ADMIN ? answer : "not_member";
+    const plain = (userId: string) => {
+      const got = of(userId);
+      return got === "unknowable" ? "unconfirmed" : got;
+    };
+    const channelMembers: ChannelMemberCheckable = {
+      isMember: async (input) => of(input.userId) === "member",
+      membership: async (input) => plain(input.userId),
+      cachedMembership: async (input) => plain(input.userId),
+      answerMembership: async (input) => of(input.userId),
+    };
+    return gateway(() =>
+      turnHasApprover(
+        {
+          sessions: {
+            turnPlace: async () => place,
+            approverCandidates: async () => [
+              { userId: REQUESTER, role: "member", agentAdmin: false },
+              { userId: ADMIN, role: "admin", agentAdmin: false },
+            ],
+          },
+          channelMembers,
+        },
+        { sessionId: SESSION, attemptId: "att_1", turnId: "3" },
+      ),
+    );
+  };
+
+  test("an admin with no Slack link is refused at once as NO_APPROVER", async () => {
+    const { instance, registered } = viaTable("unknowable");
+    const refused = await instance
+      .registerPending(principal, request)
+      .catch((error: unknown) => error);
+    expect(refused).toMatchObject({ status: 409, code: "NO_APPROVER" });
+    expect(registered.map((input) => input.noApprover)).toEqual([true]);
+  });
+
+  test("an admin in the channel, or one Slack cannot tell about now, waits", async () => {
+    for (const answer of ["member", "unconfirmed"] as const) {
+      const { instance, registered } = viaTable(answer);
       const response = await instance.registerPending(principal, request);
       expect(response).toMatchObject({ expires_in_ms: 3_600_000 });
       expect(registered.map((input) => input.noApprover)).toEqual([undefined]);
