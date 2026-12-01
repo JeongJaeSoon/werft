@@ -62,8 +62,25 @@ const CODEX_SPEC = {
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 
+// The pin an older build wrote on a session of a Codex release: this build
+// no longer verifies a Codex spec, so it starts the session with no pin and
+// the copy comes from the release row, before `sessions_pin_required` runs.
+const OLDER_BUILD_PIN = `
+CREATE FUNCTION older_build_pin() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  SELECT r.runtime_spec, r.spec_source, r.spec_source_digest, r.spec_digest
+    INTO NEW.runtime_spec, NEW.spec_source, NEW.spec_source_digest, NEW.spec_digest
+    FROM agent_releases r
+    WHERE r.id = NEW.agent_release_id AND r.runtime_spec ->> 'model' = NEW.model;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER sessions_a_older_build_pin BEFORE INSERT ON sessions
+  FOR EACH ROW WHEN (NEW.agent_release_id IS NOT NULL AND NEW.runtime_spec IS NULL)
+  EXECUTE FUNCTION older_build_pin();`;
+
 beforeEach(async () => {
   client = await migratedPGlite();
+  await client.exec(OLDER_BUILD_PIN);
   db = drizzle(client, { schema });
 }, 60_000);
 
