@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { turnHasApprover } from "../access-control/approvers.ts";
+import { turnNoApprover } from "../access-control/approvers.ts";
 import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import type {
   RegisterPendingInput,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
-import type { RequestPlace } from "../sessions/ports/session-share-store.ts";
+import type {
+  ApprovalPlace,
+  RequestPlace,
+} from "../sessions/ports/session-share-store.ts";
 import type {
   AnswerMembership,
   ChannelMemberCheckable,
@@ -34,7 +37,9 @@ const request = {
   request: { kind: "permission" as const, tool: "Bash", input: {} },
 };
 
-function gateway(hasApprover: (() => Promise<boolean>) | undefined) {
+function gateway(
+  noApprover: (() => Promise<{ place: ApprovalPlace } | null>) | undefined,
+) {
   const registered: RegisterPendingInput[] = [];
   const asked: unknown[] = [];
   const instance = createWorkerGateway({
@@ -53,12 +58,12 @@ function gateway(hasApprover: (() => Promise<boolean>) | undefined) {
             };
       },
     } as unknown as WorkerPendingStore,
-    ...(hasApprover === undefined
+    ...(noApprover === undefined
       ? {}
       : {
-          hasApprover: async (turn) => {
+          noApprover: async (turn) => {
             asked.push(turn);
-            return hasApprover();
+            return noApprover();
           },
         }),
     options: {
@@ -71,8 +76,10 @@ function gateway(hasApprover: (() => Promise<boolean>) | undefined) {
 }
 
 describe("a request no one may answer", () => {
-  test("is refused at once as NO_APPROVER, not held for an answer, and the store is told", async () => {
-    const { instance, registered, asked } = gateway(async () => false);
+  test("is refused at once as NO_APPROVER, not held for an answer, and the store is told where", async () => {
+    const { instance, registered, asked } = gateway(async () => ({
+      place: "scheduled",
+    }));
     const refused = await instance
       .registerPending(principal, request)
       .catch((error: unknown) => error);
@@ -81,12 +88,14 @@ describe("a request no one may answer", () => {
     expect(asked).toEqual([
       { sessionId: SESSION, attemptId: "att_1", turnId: "3" },
     ]);
-    expect(registered.map((input) => input.noApprover)).toEqual([true]);
+    expect(registered.map((input) => input.noApprover)).toEqual([
+      { place: "scheduled" },
+    ]);
   });
 
   test("with someone to answer it, or no table to read, waits as before", async () => {
-    for (const hasApprover of [async () => true, undefined]) {
-      const { instance, registered } = gateway(hasApprover);
+    for (const noApprover of [async () => null, undefined]) {
+      const { instance, registered } = gateway(noApprover);
       const response = await instance.registerPending(principal, request);
       expect(response).toMatchObject({ expires_in_ms: 3_600_000 });
       expect(registered.map((input) => input.noApprover)).toEqual([undefined]);
@@ -125,7 +134,7 @@ describe("a private channel request, judged by the approver table", () => {
       answerMembership: async (input) => of(input.userId),
     };
     return gateway(() =>
-      turnHasApprover(
+      turnNoApprover(
         {
           sessions: {
             turnPlace: async () => place,
@@ -147,7 +156,9 @@ describe("a private channel request, judged by the approver table", () => {
       .registerPending(principal, request)
       .catch((error: unknown) => error);
     expect(refused).toMatchObject({ status: 409, code: "NO_APPROVER" });
-    expect(registered.map((input) => input.noApprover)).toEqual([true]);
+    expect(registered.map((input) => input.noApprover)).toEqual([
+      { place: "private_channel" },
+    ]);
   });
 
   test("an admin in the channel, or one Slack cannot tell about now, waits", async () => {

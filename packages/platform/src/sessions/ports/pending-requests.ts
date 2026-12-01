@@ -17,6 +17,7 @@ import type {
   FenceRejection,
   WorkerFence,
 } from "../../ports/worker-unit-of-work.ts";
+import type { ApprovalPlace } from "./session-share-store.ts";
 
 export type AnswerRequestInput = {
   principal: Principal;
@@ -189,9 +190,10 @@ export type RegisterPendingInput = {
   // Why it waits without one the worker tried to take: a new row records
   // the `approval_checkpoint_failed` event with it.
   checkpointFailure?: RegisterPendingRequest["checkpoint_failure"];
-  // Nobody may answer it: a new row is refused with `no_approver` and
-  // nothing written; a replay of a row already written stands.
-  noApprover?: true;
+  // Nobody may answer it where it was asked: a new row is refused with
+  // `no_approver`, and only the people's notice of the refusal is written,
+  // once per request; a replay of a row already written stands.
+  noApprover?: { place: ApprovalPlace };
 };
 
 export type ApprovalCheckpointCommit = {

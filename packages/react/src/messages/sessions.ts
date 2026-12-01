@@ -315,6 +315,10 @@ export const sessionsKo = {
   "session.event.backgroundTasksStopped":
     "쉬는 동안 배경 작업을 멈췄습니다: {commands}. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
+  "session.event.noApprover":
+    "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
+  "session.event.noApproverChannel":
+    "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
   "session.event.vcsChanged": "작업 트리 변경",
   "session.event.thinkingTokens": "생각 중 ({count})",
@@ -652,6 +656,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Background work was stopped while the session was idle: {commands}. Ask the agent to start it again if you still need it.",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
+  "session.event.noApprover":
+    "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
+  "session.event.noApproverChannel":
+    "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
   "session.event.vcsChanged": "Working tree changed",
   "session.event.thinkingTokens": "Thinking ({count})",
@@ -979,6 +987,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "アイドル中にバックグラウンド作業を停止しました: {commands}。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
+  "session.event.noApprover":
+    "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
+  "session.event.noApproverChannel":
+    "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",
   "session.event.vcsChanged": "作業ツリーの変更",
   "session.event.thinkingTokens": "思考中（{count}）",
