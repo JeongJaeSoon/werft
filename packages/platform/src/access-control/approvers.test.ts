@@ -80,9 +80,10 @@ const answers = (
   place: ApprovalPlace,
   who: Who,
   channelMembers: ChannelMemberCheckable | undefined = everyoneIn,
+  at: RequestPlace = placeAt(place),
 ) =>
   approves(
-    placeAt(place),
+    at,
     {
       userId: PEOPLE[who],
       role: ROLES[who],
@@ -184,6 +185,49 @@ describe("who answers a tool permission or question, by where it was asked", () 
     expect(await approves(placeAt("console"), person, everyoneIn)).toBe(true);
     expect(asked).toBe(1);
   });
+});
+
+describe("a session in more than one private channel", () => {
+  const place: RequestPlace = {
+    ...placeAt("private_channel"),
+    channels: ["C0ONE", "C0TWO"].map((channelId) => ({
+      conversationId: channelId,
+      agentId: AGENT,
+      channelId,
+    })),
+  };
+  const inChannels = (
+    first: AnswerMembership,
+    second: AnswerMembership,
+  ): ChannelMemberCheckable => ({
+    ...everyoneIn,
+    async answerMembership(input) {
+      return input.channelId === "C0ONE" ? first : second;
+    },
+  });
+
+  // answers: may answer now. waits: the registration has someone to wait on.
+  test.each<[AnswerMembership, AnswerMembership, boolean, boolean]>([
+    ["member", "member", true, true],
+    ["member", "not_member", false, false],
+    ["member", "unconfirmed", false, true],
+    ["member", "unknowable", false, false],
+    ["not_member", "unconfirmed", false, false],
+    ["not_member", "unknowable", false, false],
+    ["unconfirmed", "unknowable", false, false],
+  ])(
+    "%s and %s, in either order: answers %p, waits %p",
+    async (a, b, mayAnswerNow, waits) => {
+      for (const check of [inChannels(a, b), inChannels(b, a)]) {
+        expect(
+          await answers("private_channel", "requester", check, place),
+        ).toBe(mayAnswerNow);
+        expect(await anyApprover(place, [candidate("requester")], check)).toBe(
+          waits,
+        );
+      }
+    },
+  );
 });
 
 describe("whether anyone may answer, before the turn waits", () => {
