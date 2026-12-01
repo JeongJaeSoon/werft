@@ -3125,13 +3125,32 @@ errors.push(
   ...checkUpgradeHook("package", packagedManifests, true, []),
   // What api and scheduler check at start, on every workload of the default
   // render (the upgrade check's Job too): no image of the Codex engine.
-  ...packagedManifests.flatMap((m) =>
-    JSON.stringify(m).match(/\\"engine\\":\\"codex\\"/)
+  ...packagedManifests.flatMap((m) => {
+    const containers = [
+      ...((m.spec?.template?.spec?.containers ?? []) as Array<{
+        env?: Array<{ name: string; value?: string }>;
+      }>),
+    ];
+    const engines = containers.flatMap((c) =>
+      (c.env ?? []).flatMap(({ name, value }) => {
+        if (value === undefined || value === "") return [];
+        if (name === "WORKER_IMAGES") {
+          return (
+            JSON.parse(value) as Array<{ runtime?: { engine?: string } }>
+          ).map((e) => e.runtime?.engine);
+        }
+        return name === "WORKER_IMAGE_RUNTIME" ||
+          name === "WORKER_IMAGE_PREVIOUS_RUNTIME"
+          ? [(JSON.parse(value) as { engine?: string }).engine]
+          : [];
+      }),
+    );
+    return engines.includes("codex")
       ? [
           `package: ${m.kind}/${m.metadata.name} hands a worker image of the codex engine over`,
         ]
-      : [],
-  ),
+      : [];
+  }),
   // An installation's own list replaces the package's as a whole.
   ...checkWorkerImages(
     "package, an installation's list",
