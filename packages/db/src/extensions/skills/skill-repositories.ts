@@ -662,6 +662,10 @@ export const SWITCH_OFF = {
   enabledBy: null,
   enabledAt: null,
   enableGrantId: null,
+  // A name conflict a switch on kept held back only an update: left, it
+  // would read as the reason the switch is off. One a check turned the
+  // switch off with stays.
+  lastGate: sql`CASE WHEN ${skillRepositorySkills.enabled} AND ${skillRepositorySkills.lastGate} ->> 'result' = 'name_conflict' THEN NULL ELSE ${skillRepositorySkills.lastGate} END`,
 } as const;
 
 export function createPostgresSkillRepositoryStore(
@@ -1368,15 +1372,7 @@ export function createPostgresSkillRepositoryStore(
                   lastGate: null,
                   updatedAt: DB_NOW,
                 }
-              : {
-                  ...SWITCH_OFF,
-                  // On until now, so a name conflict it kept held back only
-                  // an update: left, it would read as the reason it is off.
-                  ...(skillCheckOf(skill.lastGate)?.result === "name_conflict"
-                    ? { lastGate: null }
-                    : {}),
-                  updatedAt: DB_NOW,
-                },
+              : { ...SWITCH_OFF, updatedAt: DB_NOW },
           )
           .where(eq(skillRepositorySkills.id, skill.id));
         // The skill moves here: its versions and name come along, the

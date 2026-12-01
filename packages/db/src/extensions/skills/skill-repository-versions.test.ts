@@ -636,41 +636,80 @@ describe("the switch", () => {
     ).toEqual({ outcome: "source_mismatch" });
   });
 
-  test("an update whose bytes another name's version carries is a name conflict for that check alone: the switch and the current version stay", async () => {
-    const ws = await switchedOn();
-    const first = await written(ws, "First.");
-    await approve(ws, first.id);
-    const uploads = createExtensionBundleService({
-      store: createPostgresExtensionBundleStore(db),
-      objects: createMemoryCheckpointObjectStore(),
-      hosts: plainTextHostExtractor,
-    });
-    const kept = await uploads.register({
-      principal: ws.owner.caller,
-      name: "older:pdf",
-      slug: "skills",
-      files: files("pdf", "Second."),
-      label: "older:pdf",
-      source: "upload",
-      skill: true,
-    });
-    expect(kept.outcome).toBe("registered");
-    expect(await ws.check("Second.", { commit: COMMIT_B })).toEqual({
-      outcome: "name_conflict",
-    });
-    expect((await ws.skill()).enabled).toBe(true);
-    expect(await ws.lastCheck()).toMatchObject({
-      result: "name_conflict",
-      versionId: null,
-    });
-    expect(
-      (await ws.versions()).find((one) => one.id === first.id),
-    ).toMatchObject({ current: true });
-    // Turned off by hand, that check is not why it is off.
-    const off = await ws.turn(false);
-    if (off.outcome !== "updated") throw new Error(off.outcome);
-    expect(await ws.skill()).toMatchObject({ enabled: false, lastCheck: null });
-  });
+  test.each([
+    "turned off by hand",
+    "its repository removed and registered again",
+  ] as const)(
+    "an update whose bytes another name's version carries is a name conflict for that check alone: the switch and the current version stay; %s, that check is not why it is off",
+    async (how) => {
+      const ws = await switchedOn();
+      const first = await written(ws, "First.");
+      await approve(ws, first.id);
+      const uploads = createExtensionBundleService({
+        store: createPostgresExtensionBundleStore(db),
+        objects: createMemoryCheckpointObjectStore(),
+        hosts: plainTextHostExtractor,
+      });
+      const kept = await uploads.register({
+        principal: ws.owner.caller,
+        name: "older:pdf",
+        slug: "skills",
+        files: files("pdf", "Second."),
+        label: "older:pdf",
+        source: "upload",
+        skill: true,
+      });
+      expect(kept.outcome).toBe("registered");
+      expect(await ws.check("Second.", { commit: COMMIT_B })).toEqual({
+        outcome: "name_conflict",
+      });
+      expect((await ws.skill()).enabled).toBe(true);
+      expect(await ws.lastCheck()).toMatchObject({
+        result: "name_conflict",
+        versionId: null,
+      });
+      expect(
+        (await ws.versions()).find((one) => one.id === first.id),
+      ).toMatchObject({ current: true });
+      if (how === "turned off by hand") {
+        const off = await ws.turn(false);
+        if (off.outcome !== "updated") throw new Error(off.outcome);
+      } else {
+        const removed = await ws.repositories.remove({
+          ...ws.managed(),
+          id: ws.id,
+        });
+        if (removed.outcome !== "removed") throw new Error(removed.outcome);
+        const back = await ws.repositories.register({
+          ...ws.managed(),
+          id: randomUUID(),
+          url: "https://github.com/anthropics/skills",
+          github: {
+            repositoryId: 7,
+            repository: "anthropics/skills",
+            ownerId: 70,
+          },
+          sourceNames: ["skills"],
+          ref: "main",
+          connectionId: ws.connectionId,
+          installationId: 40,
+          read: {
+            discovery: "folders" as const,
+            plugins: [],
+            commit: COMMIT_B,
+            license: "Apache-2.0",
+            entries: [entry("skills/pdf")],
+          },
+          at: AT,
+        });
+        if (back.outcome !== "restored") throw new Error(back.outcome);
+      }
+      expect(await ws.skill()).toMatchObject({
+        enabled: false,
+        lastCheck: null,
+      });
+    },
+  );
 
   test("an upload of skills is refused while the repository's skills:skills holds the engine's name", async () => {
     const ws = await registered([entry("skills/skills")]);
