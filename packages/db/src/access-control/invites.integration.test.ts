@@ -295,7 +295,7 @@ integration("invite store on PostgreSQL", () => {
           eq(memberships.userId, input.account.userId),
         ),
       );
-    expect(joined?.role).toBe("owner");
+    expect(joined?.role).toBe("admin");
     const [session] = await db
       .select()
       .from(webSessions)

@@ -235,7 +235,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
   async function addUser(
     target: string,
     email: string,
-    role: "member" | "owner",
+    role: "member" | "admin",
   ) {
     const [user] = await db
       .insert(users)
@@ -478,7 +478,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
     const install = { appId: "A0OTHER", teamId: OTHER_TEAM };
     await registerSlackInstallation(db, { ...install, workspaceId: otherId });
     await verifySlackInstallation(db, { ...install, botUserId: "U0BOT2" });
-    const ownerId = await addUser(otherId, "globex@example.com", "owner");
+    const ownerId = await addUser(otherId, "globex@example.com", "admin");
     const stored = await tokens.register(otherId, webApi.issueConfigToken(), {
       principal: callerFor(
         {

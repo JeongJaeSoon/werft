@@ -1033,7 +1033,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       ...asCookie(cookies.owner),
       "Idempotency-Key": crypto.randomUUID(),
     });
-    // Recovery: owners only, past the share only with the decision's reason.
+    // Recovery: admins only, past the share only with the decision's reason.
     const decision = {
       decision: "close",
       expected_revision: revision,
@@ -1067,7 +1067,8 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       { ...asCookie(cookies.admin), "Idempotency-Key": crypto.randomUUID() },
       decision,
     );
-    expect(byAdmin.status).toBe(403);
+    // Every admin recovers, as the first one does.
+    expect(byAdmin.status).toBe(409);
     expect(
       (await decisionsOf("session.recover", "owner")).map((d) => [
         d.outcome,

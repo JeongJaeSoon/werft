@@ -348,7 +348,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     });
   }
 
-  // Offboarding as a fresh owner of the workspace.
+  // Offboarding as a fresh admin of the workspace.
   async function offboardBy(workspaceId: string, userId: string) {
     return setAccess(workspaceId, await member(workspaceId, "admin"), userId);
   }
@@ -617,11 +617,11 @@ integration("members, identity and takeover on PostgreSQL", () => {
       });
     });
 
-    test("two owners offboarding each other leave one owner standing", async () => {
+    test("two admins offboarding each other leave one admin standing", async () => {
       const ws = await workspace();
       const first = await member(ws, "admin");
       const second = await member(ws, "admin");
-      // The first owner's offboarding of the second is under way.
+      // The first admin's offboarding of the second is under way.
       const commit = await offboardingInFlight(ws, second);
       const reverse = setAccess(ws, second, first);
       await lockWaiter();
@@ -852,7 +852,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       expect(await membershipDisabledAt(ws, owner)).toBeNull();
     });
 
-    test("a member, a disabled owner and a stranger's workspace are refused", async () => {
+    test("a member, a disabled admin and a stranger's workspace are refused", async () => {
       const ws = await workspace();
       const owner = await member(ws, "admin");
       const plain = await member(ws, "member");
@@ -915,7 +915,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       });
       expect(await cookieRevoked(cookie)).toBe(false);
 
-      // An owner there too, the account is theirs to stop.
+      // An admin there too, the account is theirs to stop.
       await db
         .insert(memberships)
         .values({ workspaceId: other, userId: owner, role: "admin" });
@@ -1096,7 +1096,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       expect(queued).toEqual([{ sequence: 2, status: "queued" }]);
     });
 
-    test("is listed for its workspace and taken over by the owner, who becomes its requester", async () => {
+    test("is listed for its workspace and taken over by an admin, who becomes its requester", async () => {
       const { ws, owner, leaver, sessionId } = await awaiting();
       const store = createPostgresMemberStore(db);
       const listed = await store.listAwaitingTakeover(ws, 200);
@@ -1144,7 +1144,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       ).toEqual({ outcome: "not_awaiting" });
     });
 
-    test("an owner offboarded while taking over does not become the requester", async () => {
+    test("an admin offboarded while taking over does not become the requester", async () => {
       const { ws, owner, leaver, sessionId } = await awaiting();
       const commit = await offboardingInFlight(ws, owner);
       const taking = createPostgresMemberStore(db).takeOver({

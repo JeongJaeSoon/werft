@@ -284,7 +284,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
   });
 
   test("rule 2: a live invite creates a passwordless account, accepts the invite and signs in", async () => {
-    const inviteId = await invite("bob@example.com", "owner");
+    const inviteId = await invite("bob@example.com", "admin");
     const { app, signIn } = await google();
     const response = await signIn({
       sub: "sub-bob",
