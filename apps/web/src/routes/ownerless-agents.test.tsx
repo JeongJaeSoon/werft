@@ -39,7 +39,6 @@ const person = (user_id: string, display_name: string, disabled = false) => ({
   created_at: SINCE,
   actions: {
     change_role: {
-      owner: { allowed: true },
       admin: { allowed: true },
       member: { allowed: true },
     },
@@ -80,7 +79,7 @@ function server(refusal?: (drop: () => void) => Response) {
           person("0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f59", "Gone", true),
         ].filter((m) => matches(request, m.display_name, m.email)),
         next_cursor: null,
-        assignable_roles: ["owner", "admin", "member"],
+        assignable_roles: ["admin", "member"],
       }),
     "GET /v1/teams": (request: Request) =>
       json(200, {
