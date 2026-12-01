@@ -89,35 +89,6 @@ export type KubernetesBackendConfig = {
   command?: string[];
   workerLimits?: { maxTurnSeconds: number; providerMaxRetries: number };
   logLevel?: string;
-  /**
-   * Codex `auto` mode's sandbox, from the scheduler's `CODEX_SANDBOX`. While
-   * it is on, a Pod running one of `images` (the ones declared as Codex)
-   * gets the seccomp profile bubblewrap needs, `CODEX_SECCOMP_PROFILE` under
-   * the kubelet's seccomp directory, which must be on every node it lands on.
-   * Turned off, every worker is told so and refuses auto sessions. Absent, as
-   * in tests: nothing changes.
-   */
-  codexSandbox?:
-    | {
-        mode: "enabled";
-        images: readonly string[];
-        /**
-         * Who puts the profile on the nodes (the scheduler's
-         * `CODEX_SANDBOX_PROVIDER`):
-         * `installer` (the chart's DaemonSet), `external` (a cluster
-         * administrator did), or `disabled` (nobody: no Codex worker can
-         * start). Absent: not said, nothing is refused.
-         */
-        provider?: "installer" | "external" | "disabled";
-      }
-    | { mode: "disabled" };
-  /**
-   * The scheduler may read Nodes (the chart's scheduler.nodeCapacityCheck,
-   * which grants the ClusterRole): a Codex sandbox Pod waiting for room then
-   * frees it through any idle worker on a node labelled for the profile, not
-   * only through a sandbox worker.
-   */
-  readsNodes?: boolean;
 };
 
 /** Shaped like the process environment so it can be passed straight through. */
