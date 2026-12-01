@@ -29,6 +29,7 @@ import {
   type ListUsableAgentsResponse,
   RETIRED_CATALOG_MCP_MESSAGE,
   type RepositoryCeiling,
+  RUNTIME_KIND_VALUES,
   releaseModel,
   type SaveAgentResponse,
   type SaveRelease,
@@ -92,7 +93,11 @@ import {
   type ReleaseInstructionsSource,
   snapshotReleaseInstructions,
 } from "./release-instructions.ts";
-import { type InstalledRuntimes, releaseRunOf } from "./release-run.ts";
+import {
+  type InstalledRuntimes,
+  releaseRunOf,
+  storedRuntimeRuns,
+} from "./release-run.ts";
 import { buildSpecSource, releaseSpecRecord } from "./release-spec.ts";
 
 /**
@@ -129,6 +134,11 @@ export async function resolveAgentRelease(
       { reason_code: "connection_missing", connection_id: connectionId },
     );
   }
+  if (
+    !storedRuntimeRuns(release.runtime_config_snapshot, RUNTIME_KIND_VALUES)
+  ) {
+    throw removedRuntime(connectionId);
+  }
   const model = releaseModel(release);
   if (
     model !== undefined &&
@@ -144,6 +154,19 @@ export async function resolveAgentRelease(
     );
   }
   return release;
+}
+
+/**
+ * A release a runtime this build does not run made: its connection is gone as
+ * it was, even when another of a current kind took the id since.
+ */
+function removedRuntime(connectionId: string): SessionServiceError {
+  return new SessionServiceError(
+    "RELEASE_SPEC_UNAVAILABLE",
+    `Connection ${connectionId} of this release ran a runtime this build does not run; release the version again on an enabled connection`,
+    undefined,
+    { reason_code: "connection_missing", connection_id: connectionId },
+  );
 }
 
 /**
@@ -304,6 +327,7 @@ export function createAgentService(deps: {
   extensions?: SessionExtensionsDeps;
 }) {
   const { authorization, store, catalog, credentials } = deps;
+  const installedKinds = Object.keys(deps.runtimes);
   async function extensionRefusal(
     workspaceId: string,
     agentId: string,
@@ -726,10 +750,13 @@ export function createAgentService(deps: {
         : { requireRoles: input.requireRoles }),
       intent: input.intent,
       reason: input.reason,
+      runtimeKinds: installedKinds,
     });
     switch (activated.outcome) {
       case "not_found":
         throw NOT_FOUND();
+      case "runtime_unsupported":
+        return failed("runtime_unsupported");
       case "actor_inactive":
         throw ACTOR_INACTIVE();
       case "outranked":
@@ -1514,10 +1541,13 @@ export function createAgentService(deps: {
         // behavior revision.
         intent: { kind: "direct" },
         reason: "direct",
+        runtimeKinds: installedKinds,
       });
       switch (result.outcome) {
         case "superseded":
           throw new Error("a direct activation was superseded");
+        case "runtime_unsupported":
+          throw removedRuntime(release.connection_id);
         case "not_found":
           throw NOT_FOUND();
         case "actor_inactive":
