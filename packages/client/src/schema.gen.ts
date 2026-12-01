@@ -1860,6 +1860,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/pending-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open requests you may answer
+         * @description Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.
+         *
+         *     **Scope:** `sessions:read` (API key or cookie session).
+         */
+        get: operations["listAnswerablePendingRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}/pending-requests": {
         parameters: {
             query?: never;
@@ -1897,7 +1919,7 @@ export interface paths {
          *
          *     A parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.
          *
-         *     Seeing a session is not answering for it: only its creator, its agent's admins, the workspace's owners and admins, and the keys of its agent that hold `sessions:approve` answer. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. No workspace key (personal or agent) answers a session that key started: 403 (`reason_code: self_approval`) with a failed `answer` receipt named by `error.details.receipt_id`, and the request stays open for another key or a person.
+         *     Seeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's owners and admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.
          *
          *     **Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -1925,7 +1947,7 @@ export interface paths {
         put?: never;
         /**
          * Ask for the session's latest checkpoint to be pushed
-         * @description Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's release lists in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The request starts `requested` and nothing is pushed until a holder of `sessions:approve` approves it (`POST .../push-requests/{push_request_id}/approve`); the push itself is the platform's, never the worker's.
+         * @description Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's release lists in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The session's push policy decides at once: a push it allows is created `approved` (its `resolved_by` is the policy) and the platform pushes it within seconds; one it refuses is 403 `repository_not_allowed`. No person approves a push. The push itself is the platform's, never the worker's.
          *
          *     A session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.
          *
@@ -1947,7 +1969,7 @@ export interface paths {
         };
         /**
          * Read one push request
-         * @description One push request: what it pinned, its state (`requested`, `approved`, `rejected`, then `pushing`, `pushed` or `failed` once the platform pushes an approved one), and who resolved it (`resolved_by`).
+         * @description One push request: what it pinned, its state (`approved`, then `pushing`, `pushed` or `failed` once the platform pushes it; `rejected` when it ended unpushed), and who resolved it (`resolved_by`). `requested` and a person in `resolved_by` appear only on requests from before push approval was retired: a `requested` one is closed as `rejected` (`resolution_reason: push_approval_removed`), and an approved one the session's push policy no longer allows ends `rejected` (`repository_not_allowed`) before it is pushed, each with a `resolve_push` receipt.
          *
          *     The API pushes an approved request within seconds: exactly the pinned commit, to `refs/heads/agent/<session-id>` on the repository the request pinned, never by force. It refuses, as `failed`, when the catalog entry for the repository changed after the request, the target is the repository's default branch, or the remote branch holds a commit the pinned one does not build on. `finished_at` and `push_receipt_id` are set once it ends; that `push` receipt (`GET /v1/receipts/{receipt_id}`) names the remote, the ref, the commit it replaced, the approver, and on failure the `refusal`.
          *
@@ -1956,54 +1978,6 @@ export interface paths {
         get: operations["getPushRequest"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/sessions/{id}/push-requests/{push_request_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve a push request
-         * @description Approves a `requested` push request: the platform pushes the pinned commit to the request's branch. `git_commit` must be the commit the approver reviewed; an approval naming any other is refused. An approval is also refused when the session has checkpointed since the request was made, so what is approved is what the session last committed; reject the request and ask again.
-         *
-         *     Only a verified credential that holds `sessions:approve` approves or rejects: an API key or a signed-in user. A workspace key (personal or agent) that started the session never approves or rejects its requests (403, `refusal: self_approval`); another key or a person does. Worker credentials are not accepted on `/v1` at all (401). Every attempt, refused ones included, leaves a `resolve_push` receipt carrying the actor, the verdict and the refusal reason; a refusal's `error.details.receipt_id` names it. A request is approved or rejected once: a second answer, by either path, is 409 `PUSH_REQUEST_RESOLVED`. An Idempotency-Key is shared with `/reject`: replayed on either with the same answer and body, it answers the request as it is now (once the platform has taken it to push, `state` reads `pushing`, `pushed` or `failed`, while `resolved_by`, `resolved_at` and `resolution_receipt_id` still name this answer); with another answer or body it is 409 `IDEMPOTENCY_CONFLICT`.
-         *
-         *     **Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.
-         */
-        post: operations["approvePushRequest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/sessions/{id}/push-requests/{push_request_id}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Reject a push request
-         * @description Rejects a `requested` push request; nothing is pushed. `git_commit` is required as for an approval but not compared: a rejection is not refused when the session has moved on.
-         *
-         *     Only a verified credential that holds `sessions:approve` approves or rejects: an API key or a signed-in user. A workspace key (personal or agent) that started the session never approves or rejects its requests (403, `refusal: self_approval`); another key or a person does. Worker credentials are not accepted on `/v1` at all (401). Every attempt, refused ones included, leaves a `resolve_push` receipt carrying the actor, the verdict and the refusal reason; a refusal's `error.details.receipt_id` names it. A request is approved or rejected once: a second answer, by either path, is 409 `PUSH_REQUEST_RESOLVED`. An Idempotency-Key is shared with `/approve`: replayed on either with the same answer and body, it answers the request as it is now (once the platform has taken it to push, `state` reads `pushing`, `pushed` or `failed`, while `resolved_by`, `resolved_at` and `resolution_receipt_id` still name this answer); with another answer or body it is 409 `IDEMPOTENCY_CONFLICT`.
-         *
-         *     **Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.
-         */
-        post: operations["rejectPushRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3416,7 +3390,7 @@ export interface paths {
         put?: never;
         /**
          * Register a public GitHub repository for its skills
-         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_found`, `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_found`, `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3466,7 +3440,7 @@ export interface paths {
         put?: never;
         /**
          * Read a skill repository's listing again now
-         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, approved and current with no person's review. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier approved version of the skill becomes its current version again. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
+         * @description Owners and admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, approved and current with no person's review. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier approved version of the skill becomes its current version again. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -4166,7 +4140,7 @@ export interface paths {
         };
         /**
          * The agent's GitHub switch, settings and what may be turned on
-         * @description `enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active release's pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, push approval off, nothing optional; until settings are saved the release pushes without a person unless its own pin turns approval on). `settings_revision` is the row's revision (null without a row) and `start_repository_id` a repository kept for compatibility: once the agent has a settings row, a session naming none starts without a repository whatever this holds, and attaches what the task needs. `push_attached` (`allow`, `ask` or `deny`) says whether a push to a repository the session attached needs a person: the row's value, and `allow` for a row saved before the field existed or while there is no row (nobody chose to be asked). Settings are saved with `PUT …/github/settings`, never as a release. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.
+         * @description `enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active release's pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, nothing optional). `settings_revision` is the row's revision (null without a row) and `start_repository_id` a repository kept for compatibility: once the agent has a settings row, a session naming none starts without a repository whatever this holds, and attaches what the task needs. `push_attached` (`allow` or `deny`) is the push policy for every repository, as a new session would read it: `allow` for a row saved before the field existed or while there is no row, and `deny` where the retired push approval switch or `ask` was saved (on the row or the active release's pin). No person approves a push. Settings are saved with `PUT …/github/settings`, never as a release. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -4217,7 +4191,7 @@ export interface paths {
         get?: never;
         /**
          * Save the agent's GitHub settings
-         * @description Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, and a change that narrows reaches running sessions too. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` is optional: left out, a first save writes `allow` and a later save keeps the row's value. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = "settings"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.
+         * @description Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, and a change that narrows reaches running sessions too. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active release's policy (`allow` without a release or its GitHub settings, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = "settings"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5945,7 +5919,7 @@ export interface components {
             request_id: string;
             /** @constant */
             kind: "permission";
-            /** @description On `deny`, why the call was refused. On `allow`, an instruction the model is given once the approved call has run, marked as the approver's. A waiting request whose session cannot hand it to the model refuses an allow with a reason (400) instead of dropping it. At most 8192 bytes of UTF-8, not whitespace alone. */
+            /** @description On `deny`, why the call was refused; the model is given it. An `allow` with a reason is refused (400, `error.details.reason_code` `note_not_accepted`) and the request stays open: the model would read the words as an instruction from whoever answered. At most 8192 bytes of UTF-8, not whitespace alone. */
             reason?: string;
             /** @constant */
             remember?: "session";
@@ -6041,10 +6015,6 @@ export interface components {
             repository_id?: string;
             branch?: string;
             checkpoint_revision?: number;
-        };
-        ResolvePushRequestRequest: {
-            git_commit: string;
-            reason?: string;
         };
         OpenPullRequestRequest: {
             title?: string;
@@ -6146,7 +6116,6 @@ export interface components {
             expected_revision: number | null;
             settings: {
                 repositories: string[];
-                push_approval: boolean;
                 features: {
                     workflows: boolean;
                     actions: boolean;
@@ -6162,7 +6131,7 @@ export interface components {
             };
             start_repository_id: string | null;
             /** @enum {string} */
-            push_attached?: "allow" | "ask" | "deny";
+            push_attached?: "allow" | "deny";
         };
         PutAgentGitHubRepositoryAccessRequest: {
             repository: {
@@ -6616,7 +6585,6 @@ export interface components {
             repository_id?: string;
             github?: {
                 repositories: string[];
-                push_approval: boolean;
                 features: {
                     workflows: boolean;
                     actions: boolean;
@@ -6759,7 +6727,7 @@ export interface components {
         ApiErrorResponse: {
             error: {
                 /** @enum {string} */
-                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "CODEX_SANDBOX_NOT_INSTALLED" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_OWNER" | "LAST_AGENT_ADMIN" | "OWNER_PROTECTED" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
+                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "CODEX_SANDBOX_NOT_INSTALLED" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_OWNER" | "LAST_AGENT_ADMIN" | "OWNER_PROTECTED" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
                 message: string;
                 retryable: boolean;
                 request_id: string;
@@ -7739,7 +7707,7 @@ export interface components {
                 park_at?: string | null;
                 /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                 group?: string;
-                /** @description Whether this caller may answer this request: as the list's `answerable`, and also a private channel's member with sessions:approve once the requester left the channel. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /** @constant */
                 kind: "permission";
@@ -7774,7 +7742,7 @@ export interface components {
                 park_at?: string | null;
                 /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                 group?: string;
-                /** @description Whether this caller may answer this request: as the list's `answerable`, and also a private channel's member with sessions:approve once the requester left the channel. A hint; the answer is judged again. */
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /** @constant */
                 kind: "question";
@@ -7789,8 +7757,87 @@ export interface components {
                     allow_free_text: boolean;
                 }[];
             })[];
-            /** @description Whether this caller may answer the session's requests: its creator, its agent's admins and the workspace's owners and admins may; someone who only sees it through its share may not (POST /answers is then 403). Each item's `answerable` can say yes where this says no. A hint for what to offer; the answer is judged again. */
+            /** @description Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's owners and admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again. */
             answerable: boolean;
+        };
+        ListAnswerablePendingRequestsResponse: {
+            items: {
+                /** Format: uuid */
+                session_id: string;
+                /** @description The session's title. With `agent_name`, all the list shows of the session: answering a request does not need the session shared with you. */
+                session_title: string | null;
+                /** @description The name of the agent the session runs; null when the session has none. */
+                agent_name: string | null;
+                request: {
+                    request_id: string;
+                    turn_id: string;
+                    attempt_id: string;
+                    /** Format: date-time */
+                    created_at: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    /**
+                     * @description `waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.
+                     * @enum {string}
+                     */
+                    state?: "waiting" | "parked";
+                    /** @description When the platform parks the turn if this is still unanswered. Null when it does not park: it waits for its worker until it expires. */
+                    park_at?: string | null;
+                    /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
+                    group?: string;
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    answerable?: boolean;
+                    /** @constant */
+                    kind: "permission";
+                    tool: string;
+                    input: unknown;
+                    /** @description What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`. */
+                    summary?: {
+                        verb: {
+                            /** @enum {string} */
+                            key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.requestPush" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.attachRepository" | "action.tool.useTool" | "action.tool.useMcpTool";
+                            params?: {
+                                [key: string]: string;
+                            };
+                        };
+                        target: string | null;
+                        excerpt: string | null;
+                    };
+                } | {
+                    request_id: string;
+                    turn_id: string;
+                    attempt_id: string;
+                    /** Format: date-time */
+                    created_at: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    /**
+                     * @description `waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.
+                     * @enum {string}
+                     */
+                    state?: "waiting" | "parked";
+                    /** @description When the platform parks the turn if this is still unanswered. Null when it does not park: it waits for its worker until it expires. */
+                    park_at?: string | null;
+                    /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
+                    group?: string;
+                    /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                    answerable?: boolean;
+                    /** @constant */
+                    kind: "question";
+                    questions: {
+                        question_id: string;
+                        prompt: string;
+                        options: {
+                            option_id: string;
+                            label: string;
+                        }[];
+                        multi_select: boolean;
+                        allow_free_text: boolean;
+                    }[];
+                };
+            }[];
+            /** @description True when the workspace holds more than 100 open requests: only the oldest of them were looked through. */
+            more: boolean;
         };
         ListTakeoversResponse: {
             items: {
@@ -8144,80 +8191,8 @@ export interface components {
             /** @default null */
             pr_url: string | null;
         };
-        PushRequestView: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            session_id: string;
-            repository_id: string;
-            checkpoint_revision: number;
-            git_commit: string;
-            target_branch: string;
-            /** @enum {string} */
-            state: "requested" | "approved" | "rejected" | "pushing" | "pushed" | "failed";
-            requested_by: {
-                principal: {
-                    /** @enum {string} */
-                    kind: "api_key" | "user" | "installation";
-                    id: string;
-                };
-                actor_user_id: string | null;
-                agent_id: string | null;
-            };
-            /** Format: date-time */
-            requested_at: string;
-            resolved_by: ({
-                principal: {
-                    /** @enum {string} */
-                    kind: "api_key" | "user" | "installation";
-                    id: string;
-                };
-                actor_user_id: string | null;
-                agent_id: string | null;
-            } | {
-                /** @constant */
-                kind: "policy";
-                agent_release_id: string;
-                /** @enum {string} */
-                policy_source?: "release" | "agent";
-                agent_settings_revision?: number | null;
-            }) | null;
-            resolved_at: string | null;
-            resolution_reason: string | null;
-            /** Format: uuid */
-            request_receipt_id: string;
-            resolution_receipt_id: string | null;
-            finished_at: string | null;
-            push_receipt_id: string | null;
-            /**
-             * @default direct
-             * @enum {string}
-             */
-            origin: "direct" | "intent";
-            /**
-             * @default legacy
-             * @enum {string}
-             */
-            flow: "legacy" | "actions";
-            /** @default null */
-            pr_state: ("due" | "opening" | "opened" | "closed_unrecorded" | "uncertain" | "failed" | "cancelled") | null;
-            /** @default null */
-            pr_error: string | null;
-            /** @default null */
-            pr_number: number | null;
-            /** @default null */
-            pr_url: string | null;
-            /** @description Whether an approval would pass the server's decision check now, and if not why (`presentPushRequest`). A hint for what to offer; the approval is judged again. */
-            approvability?: {
-                approvable: boolean;
-                reason: {
-                    /** @enum {string} */
-                    key: "action.push.unapprovable.not_requested" | "action.push.unapprovable.checkpoint_moved" | "action.push.unapprovable.pinned_source_invalid";
-                } | null;
-            };
-        };
         ListPushRequestsResponse: {
-            items: components["schemas"]["PushRequestView"][];
+            items: components["schemas"]["PushRequest"][];
             /** @default [] */
             intents: {
                 /** Format: uuid */
@@ -8762,7 +8737,6 @@ export interface components {
             active_release_id: string | null;
             github: {
                 repositories: string[];
-                push_approval: boolean;
                 features: {
                     workflows: boolean;
                     actions: boolean;
@@ -8785,10 +8759,9 @@ export interface components {
             }[];
             start_repository_id: string | null;
             /** @enum {string} */
-            push_attached: "allow" | "ask" | "deny";
+            push_attached: "allow" | "deny";
             legacy_defaults: {
                 repositories: string[];
-                push_approval: boolean;
                 features: {
                     workflows: boolean;
                     actions: boolean;
@@ -8929,7 +8902,7 @@ export interface components {
             result: unknown | null;
             error: {
                 /** @enum {string} */
-                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "CODEX_SANDBOX_NOT_INSTALLED" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_OWNER" | "LAST_AGENT_ADMIN" | "OWNER_PROTECTED" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
+                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "CODEX_SANDBOX_NOT_INSTALLED" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_OWNER" | "LAST_AGENT_ADMIN" | "OWNER_PROTECTED" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
                 message: string;
             } | null;
             /** Format: date-time */
@@ -8975,7 +8948,7 @@ export interface components {
             result: unknown | null;
             error: {
                 /** @enum {string} */
-                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "CODEX_SANDBOX_NOT_INSTALLED" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_OWNER" | "LAST_AGENT_ADMIN" | "OWNER_PROTECTED" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
+                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "CODEX_SANDBOX_NOT_INSTALLED" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_OWNER" | "LAST_AGENT_ADMIN" | "OWNER_PROTECTED" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "PERMISSION_WAIT_ABOVE_LIMIT" | "TEAM_MANAGES_AGENTS" | "VARIABLE_NAME_INVALID" | "VARIABLE_NAME_RESERVED" | "VARIABLE_VALUE_INVALID" | "VARIABLE_VALUE_TOO_LARGE" | "VARIABLE_QUOTA_EXCEEDED" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "SECRET_ACK_REQUIRED" | "SECRET_GRANT_ALL_FORBIDDEN" | "SECRET_ENV_UNSUPPORTED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
                 message: string;
             } | null;
             /** Format: date-time */
@@ -11535,7 +11508,6 @@ export interface components {
                     };
                     github?: {
                         repositories: string[];
-                        push_approval: boolean;
                         features: {
                             workflows: boolean;
                             actions: boolean;
@@ -11549,6 +11521,7 @@ export interface components {
                             workflow: string;
                             ref?: string;
                         }[];
+                        push_approval?: boolean;
                     };
                 };
                 instructions_snapshot: ({
@@ -11620,7 +11593,6 @@ export interface components {
                     };
                     github?: {
                         repositories: string[];
-                        push_approval: boolean;
                         features: {
                             workflows: boolean;
                             actions: boolean;
@@ -11634,6 +11606,7 @@ export interface components {
                             workflow: string;
                             ref?: string;
                         }[];
+                        push_approval?: boolean;
                     };
                 };
                 instructions_snapshot: ({
@@ -11803,7 +11776,6 @@ export interface components {
                     };
                     github?: {
                         repositories: string[];
-                        push_approval: boolean;
                         features: {
                             workflows: boolean;
                             actions: boolean;
@@ -11817,6 +11789,7 @@ export interface components {
                             workflow: string;
                             ref?: string;
                         }[];
+                        push_approval?: boolean;
                     };
                 };
                 instructions_snapshot: ({
@@ -11888,7 +11861,6 @@ export interface components {
                     };
                     github?: {
                         repositories: string[];
-                        push_approval: boolean;
                         features: {
                             workflows: boolean;
                             actions: boolean;
@@ -11902,6 +11874,7 @@ export interface components {
                             workflow: string;
                             ref?: string;
                         }[];
+                        push_approval?: boolean;
                     };
                 };
                 instructions_snapshot: ({
@@ -12008,7 +11981,6 @@ export interface components {
                     };
                     github?: {
                         repositories: string[];
-                        push_approval: boolean;
                         features: {
                             workflows: boolean;
                             actions: boolean;
@@ -12022,6 +11994,7 @@ export interface components {
                             workflow: string;
                             ref?: string;
                         }[];
+                        push_approval?: boolean;
                     };
                 };
                 instructions_snapshot: ({
@@ -12878,6 +12851,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -12893,7 +12876,7 @@ export interface components {
             skills: {
                 /** Format: uuid */
                 id: string;
-                /** @description The directory holding `SKILL.md`; empty for the root. */
+                /** @description The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root. */
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
@@ -13059,6 +13042,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -13115,6 +13108,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -13130,7 +13133,7 @@ export interface components {
             skills: {
                 /** Format: uuid */
                 id: string;
-                /** @description The directory holding `SKILL.md`; empty for the root. */
+                /** @description The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root. */
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
@@ -13289,6 +13292,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -13347,6 +13360,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -13362,7 +13385,7 @@ export interface components {
             skills: {
                 /** Format: uuid */
                 id: string;
-                /** @description The directory holding `SKILL.md`; empty for the root. */
+                /** @description The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root. */
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
@@ -13529,6 +13552,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -13544,7 +13577,7 @@ export interface components {
             skills: {
                 /** Format: uuid */
                 id: string;
-                /** @description The directory holding `SKILL.md`; empty for the root. */
+                /** @description The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root. */
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
@@ -13710,6 +13743,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -13725,7 +13768,7 @@ export interface components {
             skills: {
                 /** Format: uuid */
                 id: string;
-                /** @description The directory holding `SKILL.md`; empty for the root. */
+                /** @description The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root. */
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
@@ -13902,6 +13945,16 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
                 /** @description Skill directories the last listing found. */
                 skill_count: number;
                 /** @description Skills switched on that a manager should look at: a notice not yet acknowledged, an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. A held-back update and a failure leave the count only when a later check clears them; acknowledging does not. */
@@ -13917,7 +13970,7 @@ export interface components {
             skills: {
                 /** Format: uuid */
                 id: string;
-                /** @description The directory holding `SKILL.md`; empty for the root. */
+                /** @description The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root. */
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
@@ -28414,6 +28467,103 @@ export interface operations {
             };
         };
     };
+    listAnswerablePendingRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requests you may answer now; empty when none. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "session_id": "019a0000-0000-7000-8000-00000000e0a1",
+                     *           "session_title": "Release notes for 2.4",
+                     *           "agent_name": "release-notes",
+                     *           "request": {
+                     *             "request_id": "req_7f3a",
+                     *             "turn_id": "2",
+                     *             "attempt_id": "att_01",
+                     *             "created_at": "2026-10-11T08:14:30Z",
+                     *             "expires_at": "2026-10-12T08:14:30Z",
+                     *             "state": "waiting",
+                     *             "park_at": "2026-10-11T08:44:30Z",
+                     *             "group": "2",
+                     *             "answerable": true,
+                     *             "kind": "permission",
+                     *             "tool": "Bash",
+                     *             "input": {
+                     *               "command": "npm test",
+                     *               "description": "Run the tests"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "more": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAnswerablePendingRequestsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listPendingRequests: {
         parameters: {
             query?: never;
@@ -28854,7 +29004,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request, pinned and waiting for a decision. */
+            /** @description The request, pinned and approved by the push policy. */
             201: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -28921,7 +29071,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off. */
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`). */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -28969,7 +29119,7 @@ export interface operations {
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
              *     - `PUSH_SOURCE_MISSING`: The session has no repository, or no committed checkpoint, to push.
-             *     - `PUSH_REQUEST_OPEN`: The session already has an open push request (`requested`, `approved` or `pushing`) to the same repository and branch; the refusal receipt's `result.push_request_id` names it. Here: the session already has an open request to this repository and branch; requests to other branches or repositories are not held back.
+             *     - `PUSH_REQUEST_OPEN`: The session already has an open push request (`requested`, `approved` or `pushing`) to the same repository and branch; the refusal receipt's `result.push_request_id` names it. Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. Here: the latest checkpoint's manifest did not verify; a push never falls back to an older one.
              *     - `CHECKPOINT_MOVED`: The commit or checkpoint named no longer matches what the push request pinned. Here: the session checkpointed again while the request was being pinned; send it again.
              */
@@ -29069,7 +29219,7 @@ export interface operations {
                      *       "push_receipt_id": null
                      *     }
                      */
-                    "application/json": components["schemas"]["PushRequestView"];
+                    "application/json": components["schemas"]["PushRequest"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -29113,406 +29263,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    approvePushRequest: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
-                /** @description Required with a cookie session: the literal `werft-web`. */
-                "X-Requested-With"?: "werft-web";
-            };
-            path: {
-                /** @description The session's id. */
-                id: string;
-                /** @description The push request's id. */
-                push_request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "git_commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c"
-                 *     }
-                 */
-                "application/json": components["schemas"]["ResolvePushRequestRequest"];
-            };
-        };
-        responses: {
-            /** @description The request as answered. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
-                     *       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                     *       "repository_id": "sample-app",
-                     *       "checkpoint_revision": 3,
-                     *       "git_commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c",
-                     *       "target_branch": "agent/0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                     *       "state": "approved",
-                     *       "requested_by": {
-                     *         "principal": {
-                     *           "kind": "user",
-                     *           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
-                     *         },
-                     *         "actor_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *         "agent_id": null
-                     *       },
-                     *       "requested_at": "2026-10-11T08:30:00Z",
-                     *       "resolved_by": {
-                     *         "principal": {
-                     *           "kind": "user",
-                     *           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
-                     *         },
-                     *         "actor_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *         "agent_id": null
-                     *       },
-                     *       "resolved_at": "2026-10-11T08:35:00Z",
-                     *       "resolution_reason": null,
-                     *       "request_receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
-                     *       "resolution_receipt_id": "e1d2c3b4-a5f6-4789-9abc-def012345678",
-                     *       "finished_at": null,
-                     *       "push_receipt_id": null
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PushRequest"];
-                };
-            };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST";
-                        };
-                    };
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal is not one that may decide, or the deployment does not authenticate callers (`AUTH_MODE=none`). */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
-            408: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            /**
-             * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `PUSH_REQUEST_RESOLVED`: The push request was already approved or rejected.
-             *     - `CHECKPOINT_MOVED`: The commit or checkpoint named no longer matches what the push request pinned. Here: an approval whose `git_commit` is not the pinned one, or a session that checkpointed after the request; the request stays `requested`.
-             */
-            409: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "PUSH_REQUEST_RESOLVED" | "CHECKPOINT_MOVED";
-                        };
-                    };
-                };
-            };
-            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
-            413: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PAYLOAD_TOO_LARGE";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    rejectPushRequest: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
-                "Idempotency-Key": string;
-                /** @description Required with a cookie session: the literal `werft-web`. */
-                "X-Requested-With"?: "werft-web";
-            };
-            path: {
-                /** @description The session's id. */
-                id: string;
-                /** @description The push request's id. */
-                push_request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "git_commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c"
-                 *     }
-                 */
-                "application/json": components["schemas"]["ResolvePushRequestRequest"];
-            };
-        };
-        responses: {
-            /** @description The request as answered. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
-                     *       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                     *       "repository_id": "sample-app",
-                     *       "checkpoint_revision": 3,
-                     *       "git_commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c",
-                     *       "target_branch": "agent/0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                     *       "state": "rejected",
-                     *       "requested_by": {
-                     *         "principal": {
-                     *           "kind": "user",
-                     *           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
-                     *         },
-                     *         "actor_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *         "agent_id": null
-                     *       },
-                     *       "requested_at": "2026-10-11T08:30:00Z",
-                     *       "resolved_by": {
-                     *         "principal": {
-                     *           "kind": "user",
-                     *           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
-                     *         },
-                     *         "actor_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *         "agent_id": null
-                     *       },
-                     *       "resolved_at": "2026-10-11T08:35:00Z",
-                     *       "resolution_reason": null,
-                     *       "request_receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
-                     *       "resolution_receipt_id": "e1d2c3b4-a5f6-4789-9abc-def012345678",
-                     *       "finished_at": null,
-                     *       "push_receipt_id": null
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PushRequest"];
-                };
-            };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST";
-                        };
-                    };
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal is not one that may decide, or the deployment does not authenticate callers (`AUTH_MODE=none`). */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
-            408: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            /**
-             * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `PUSH_REQUEST_RESOLVED`: The push request was already approved or rejected.
-             *     - `CHECKPOINT_MOVED`: The commit or checkpoint named no longer matches what the push request pinned. Here: an approval whose `git_commit` is not the pinned one, or a session that checkpointed after the request; the request stays `requested`.
-             */
-            409: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "PUSH_REQUEST_RESOLVED" | "CHECKPOINT_MOVED";
-                        };
-                    };
-                };
-            };
-            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
-            413: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };
@@ -39275,6 +39025,16 @@ export interface operations {
                      *             "result": "listed",
                      *             "issues": []
                      *           },
+                     *           "discovery": "marketplace",
+                     *           "plugins": [
+                     *             {
+                     *               "name": "release-skills",
+                     *               "external": false,
+                     *               "paths": [
+                     *                 "skills/release-notes"
+                     *               ]
+                     *             }
+                     *           ],
                      *           "skill_count": 1,
                      *           "attention_count": 0,
                      *           "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -39391,6 +39151,16 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
                      *         "skill_count": 1,
                      *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -39579,6 +39349,16 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
                      *         "skill_count": 1,
                      *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -39724,6 +39504,16 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
                      *         "skill_count": 1,
                      *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -39866,6 +39656,16 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
                      *         "skill_count": 1,
                      *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -40067,6 +39867,16 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
                      *         "skill_count": 1,
                      *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -40302,6 +40112,16 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
                      *         "skill_count": 1,
                      *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -40543,6 +40363,16 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
                      *         "skill_count": 1,
                      *         "attention_count": 0,
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -45177,7 +45007,6 @@ export interface operations {
                      *         "repositories": [
                      *           "werft-sandbox"
                      *         ],
-                     *         "push_approval": true,
                      *         "features": {
                      *           "workflows": false,
                      *           "actions": true,
@@ -45644,7 +45473,6 @@ export interface operations {
                  *         "repositories": [
                  *           "werft-sandbox"
                  *         ],
-                 *         "push_approval": true,
                  *         "features": {
                  *           "workflows": false,
                  *           "actions": true,

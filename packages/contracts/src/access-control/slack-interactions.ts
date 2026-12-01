@@ -13,7 +13,10 @@ export const SLACK_INTERACTIONS_BODY_MAX_BYTES = 256 * 1024;
 export const SLACK_INTERACTION_ACTIONS = {
   permissionAllow: "permission.allow",
   permissionAllowSession: "permission.allow_session",
-  /** Opens a modal for an instruction that goes to the model with the allow. */
+  /**
+   * Retired: no card offers it any more. Kept so a press on a card posted
+   * before only tells the presser to use Allow or Deny.
+   */
   permissionAllowNote: "permission.allow_note",
   permissionDeny: "permission.deny",
   questionOption: "question.option",
@@ -32,6 +35,7 @@ export const SLACK_INTERACTION_ACTIONS = {
   taskCancel: "task.cancel",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
+/** Retired with its button: a modal still open submits nothing. */
 export const SLACK_NOTE_VIEW_CALLBACK = "permission.allow_note";
 
 const slackId = z

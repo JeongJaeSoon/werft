@@ -193,14 +193,28 @@ describe("a card's conversation scope", () => {
         AGENT,
       ],
     );
+    const execution = `exec-${crypto.randomUUID()}`;
     await client.query(
-      "INSERT INTO push_requests (id, owner_id, session_id, repository_id, checkpoint_revision, git_commit, target_branch, requested_by, request_receipt_id) VALUES ($1, 'owner', $2, 'repo-1', 1, $3, $4, '{}'::jsonb, $5)",
+      "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 0, 'running', 'running')",
+      [execution, session],
+    );
+    const attempt = `att-${crypto.randomUUID()}`;
+    await client.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, $3, 0, 0, 0, 'running', now() + interval '1 hour')",
+      [attempt, session, execution],
+    );
+    const turn = await client.query<{ id: number }>(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 1, 'run it', 'running') RETURNING id",
+      [session],
+    );
+    await client.query(
+      // Parked, so no live attempt is needed for it to be answerable.
+      "INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, parked_at) VALUES ('req-1', $1, $2, $3, 'permission', $4::jsonb, 'h', now() + interval '1 hour', now())",
       [
-        crypto.randomUUID(),
         session,
-        "a".repeat(40),
-        `agent/${session}`,
-        crypto.randomUUID(),
+        turn.rows[0]?.id,
+        attempt,
+        JSON.stringify({ kind: "permission", tool: "Bash", input: {} }),
       ],
     );
     const outbox = createPostgresSlackOutboxStore(db);

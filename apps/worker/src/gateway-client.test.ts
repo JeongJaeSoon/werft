@@ -190,6 +190,28 @@ describe("HttpWorkerGatewayClient", () => {
     expect(error.retryable).toBe(false);
   });
 
+  // A worker older than an error code reads it as this one reads a code
+  // added after it: an untyped refusal, so a registration is denied at once.
+  test("an error code this worker does not know, at 409, is an untyped refusal it does not retry", async () => {
+    const { gateway } = client(() =>
+      apiError(409, "A_CODE_FROM_A_NEWER_SERVER"),
+    );
+    const error = (await gateway
+      .registerPending({
+        ...scope,
+        turn_id: "1",
+        request_id: "req_1",
+        input_hash: "a".repeat(64),
+        request: { kind: "permission", tool: "Bash", input: {} },
+      })
+      .catch((caught: unknown) => caught)) as WorkerGatewayRequestError;
+
+    expect(error).toBeInstanceOf(WorkerGatewayRequestError);
+    expect(error.code).toBeNull();
+    expect(error.status).toBe(409);
+    expect(isRetryable(error)).toBe(false);
+  });
+
   test("an untyped refusal keeps the first line of what answered, without control characters", async () => {
     const { gateway } = client(
       () =>

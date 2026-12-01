@@ -8,9 +8,10 @@ import {
   waitForTurn,
 } from "@werft-ai/sdk";
 
-// The agent key works the session and asks for the push; another key with
-// sessions:approve decides it, since no workspace key approves a session it
-// started.
+// The agent key works the session and asks for the push, which the agent's
+// push policy approves as it is made; another key with sessions:approve
+// answers the session's permission prompts, since no workspace key answers a
+// session it started.
 const client = new Werft();
 const approver = process.env.WERFT_APPROVER_API_KEY
   ? client.withOptions({ apiKey: process.env.WERFT_APPROVER_API_KEY })
@@ -69,40 +70,15 @@ async function run(): Promise<void> {
   if (turn.status !== "completed")
     throw new Error("the commit turn did not complete");
 
-  // The request pins the session's latest checkpoint and its commit.
-  const first = await client.sessions.pushRequests.create(sessionId, {
+  // The request pins the session's latest checkpoint and its commit; no
+  // person approves it.
+  const request = await client.sessions.pushRequests.create(sessionId, {
     signal,
   });
-  console.log(show(first));
-  const rejected = await approver.sessions.pushRequests.reject(
-    sessionId,
-    first.id,
-    {
-      git_commit: first.git_commit,
-      reason: "review the diff first",
-    },
-    { signal },
-  );
-  console.log(`${show(rejected)}, reason "${rejected.resolution_reason}"`);
-  const late = await approver.sessions.pushRequests
-    .approve(sessionId, first.id, { git_commit: first.git_commit }, { signal })
-    .catch((error: unknown) => error);
-  if (!isApiError(late, "PUSH_REQUEST_RESOLVED")) throw late;
-  console.log(`approve after the reject: ${late.status} ${late.code}`);
+  console.log(show(request));
 
-  // A new request for the same commit; approve only the commit reviewed.
-  const second = await client.sessions.pushRequests.create(sessionId, {
-    signal,
-  });
-  const approved = await approver.sessions.pushRequests.approve(
-    sessionId,
-    second.id,
-    { git_commit: second.git_commit },
-    { signal },
-  );
-  console.log(show(approved));
-  // The platform, not the worker, pushes within seconds of the approval.
-  const done = await waitForPushRequest(client, sessionId, second.id, {
+  // The platform, not the worker, pushes within seconds of the request.
+  const done = await waitForPushRequest(client, sessionId, request.id, {
     signal,
   });
   console.log(show(done));
@@ -124,7 +100,7 @@ async function run(): Promise<void> {
 
   const all = await client.sessions.pushRequests.list(sessionId, { signal });
   console.log(`push requests: ${all.map((push) => push.state).join(", ")}`);
-  const again = await client.sessions.pushRequests.get(sessionId, second.id, {
+  const again = await client.sessions.pushRequests.get(sessionId, request.id, {
     signal,
   });
   console.log(`get ${again.id}: ${again.state}`);
@@ -138,7 +114,7 @@ async function run(): Promise<void> {
     return `${error.status} ${error.code}${reason ? ` ${reason}` : ""}`;
   };
   const early = await approver.sessions.pushRequests
-    .commentPullRequest(sessionId, second.id, { body: "early" }, { signal })
+    .commentPullRequest(sessionId, request.id, { body: "early" }, { signal })
     .then(() => "posted")
     .catch((error: unknown) =>
       refused(error, "PULL_REQUEST_MISSING", "PUSH_NOT_PUSHED", "FORBIDDEN"),
@@ -147,14 +123,14 @@ async function run(): Promise<void> {
   try {
     const pr = await approver.sessions.pushRequests.openPullRequest(
       sessionId,
-      second.id,
+      request.id,
       { title: `Add ${FILE}`, body: "Opened by the SDK push sample." },
       { signal },
     );
     console.log("pull request:", pr);
     const comment = await approver.sessions.pushRequests.commentPullRequest(
       sessionId,
-      second.id,
+      request.id,
       { body: "The sample pushed this branch.", marker: "sdk-sample" },
       { signal },
     );

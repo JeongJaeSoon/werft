@@ -15,6 +15,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import { pushRequests, sessions } from "../schema.ts";
+import { testPolicyApproval } from "../testing/push-approval.ts";
 import { createPostgresPullRequests } from "./pull-requests.ts";
 import { createPostgresPushRequests } from "./push-requests.ts";
 
@@ -95,21 +96,8 @@ integration("scheduling and the push finishing, in each order", () => {
         checkpointRevision: 1,
         gitCommit: COMMIT,
         flow: "actions",
-        policyApproval: null,
+        policyApproval: testPolicyApproval,
         policyFields: {},
-      }),
-    );
-    written(
-      await pushes.decide({
-        ownerId: OWNER,
-        sessionId,
-        pushRequestId: made.id,
-        actor: ACTOR,
-        decision: "approve",
-        gitCommit: COMMIT,
-        reason: null,
-        idempotencyKey: `d-${made.id}`,
-        payloadHash: "h",
       }),
     );
     const job = await pushes.claimNextApproved(60_000);

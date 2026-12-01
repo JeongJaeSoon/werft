@@ -1,7 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
   type PendingQuestion,
-  type PushDecision,
   pushRequestIdSchema,
   type QuestionAnswer,
   requestIdSchema,
@@ -28,9 +27,6 @@ import type {
   AgentIdentityStore,
   LinkedAccountStore,
   PendingRequestService,
-  PushActor,
-  PushFollowUpStore,
-  PushRequestService,
   RequesterCloseReason,
   SurfaceBindingStore,
   SurfaceConversationScope,
@@ -49,7 +45,6 @@ import {
 } from "@werft-ai/platform";
 import {
   SLACK_CARD_SETTLE_TIMING,
-  type SlackRequesterLeft,
   settleSlackCards,
 } from "./slack-card-settle.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
@@ -74,8 +69,6 @@ import {
 import {
   SLACK_PROMPT_MESSAGES,
   type SlackPromptResult,
-  slackNoteText,
-  slackNoteView,
   slackNoticeView,
   slackOptionAnswer,
   slackOwnershipLostNotice,
@@ -87,18 +80,6 @@ import {
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;
-
-/**
- * What the session reads once a push it asked for is decided in Slack.
- */
-export function slackPushFollowUp(
-  decision: PushDecision,
-  push: { id: string; repositoryId: string; targetBranch: string },
-): string {
-  return decision === "approve"
-    ? `A person approved push request ${push.id} (repository ${push.repositoryId}, branch ${push.targetBranch}). The push runs in the background.`
-    : `A person rejected push request ${push.id} (repository ${push.repositoryId}, branch ${push.targetBranch}). Nothing was pushed.`;
-}
 
 export type SlackInteractionOutcome =
   | { kind: "unauthorized" }
@@ -120,12 +101,7 @@ export type SlackInteractionDeps = {
     PendingRequestService,
     "answer" | "listPendingRequests" | "outcome"
   >;
-  pushes: Pick<PushRequestService, "decide" | "get">;
-  sessions: Pick<
-    SessionService,
-    "queuePushFollowUp" | "continueTurn" | "startFreshTurn"
-  >;
-  followUps: PushFollowUpStore;
+  sessions: Pick<SessionService, "continueTurn" | "startFreshTurn">;
   /** Closes a task from its progress message's buttons. */
   tasks?: Pick<TaskClose, "close">;
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -146,7 +122,6 @@ export type SlackInteractionDeps = {
   logger: SlackInboxLogger;
   now?: () => Date;
   newRequestId?: () => string;
-  wait?: (ms: number) => Promise<void>;
   /**
    * Runs a press's work after Slack has its answer: Slack waits three
    * seconds, the card and the session may take longer.
@@ -154,11 +129,9 @@ export type SlackInteractionDeps = {
   defer?: (work: () => Promise<void>) => void;
   /** How long a submitted form waits on its checks before asking again. */
   submitDeadlineMs?: number;
-  requesterLeft?: SlackRequesterLeft;
 };
 
 const OK: SlackInteractionResponse = { ok: true };
-const FOLLOW_UP_ATTEMPTS = 3;
 const CLEAR: SlackInteractionResponse = { response_action: "clear" };
 // The buttons of a request's card, each judged against the card pressed.
 const CARD_ACTIONS: ReadonlySet<string> = new Set([
@@ -219,8 +192,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const now = deps.now ?? (() => new Date());
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
   const submitDeadlineMs = deps.submitDeadlineMs ?? 2500;
-  const wait =
-    deps.wait ?? ((ms: number) => new Promise((done) => setTimeout(done, ms)));
   const defer =
     deps.defer ??
     ((work: () => Promise<void>) => {
@@ -288,9 +259,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           batchSize: 1,
           deadline: Date.now() + SLACK_CARD_SETTLE_TIMING.leaseMs,
           only,
-          ...(deps.requesterLeft === undefined
-            ? {}
-            : { requesterLeft: deps.requesterLeft }),
         });
         return;
       }
@@ -392,7 +360,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   async function admit(
     pressed: Pressed,
     sessionId: string,
-    request: { pushRequestId?: string; pendingRequestId?: string },
+    request: { pendingRequestId?: string },
     action: "session.approve" | "session.submit" = "session.approve",
     judged: {
       channelId?: string;
@@ -448,7 +416,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     linkId: string,
     link: SurfaceProgressLink | null,
     action: "session.approve" | "session.submit",
-    request: { pushRequestId?: string; pendingRequestId?: string } = {},
+    request: { pendingRequestId?: string } = {},
   ): Promise<Allowed | { refused: string }> {
     const parsed = sessionLinkIdSchema.safeParse(linkId);
     const onIt =
@@ -481,7 +449,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     value: SlackInteractionValue,
     card: SurfacePostedCardKey | null,
     action: "session.approve" | "session.submit",
-    request: { pushRequestId?: string; pendingRequestId?: string } = {},
+    request: { pendingRequestId?: string } = {},
   ): Promise<Allowed | { refused: string }> {
     const session = sessionIdSchema.safeParse(value.s);
     const link =
@@ -525,16 +493,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return request?.kind === "question" ? request.questions : null;
   }
 
-  async function permissionOpen(
-    caller: Caller,
-    value: SlackInteractionValue,
-  ): Promise<boolean> {
-    const listed = await deps.pending.listPendingRequests(caller, value.s);
-    return listed.items.some(
-      (item) => item.request_id === value.r && item.kind === "permission",
-    );
-  }
-
   async function standing(
     caller: Caller,
     value: SlackInteractionValue,
@@ -555,7 +513,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           kind: "permission";
           decision: "allow" | "deny";
           remember?: "session";
-          reason?: string;
         }
       | { kind: "question"; answers: QuestionAnswer[] },
     card: SettleCard,
@@ -572,33 +529,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if (error.code === "FORBIDDEN") {
         await notice(pressed, "noApproveRight");
         return "refused";
-      }
-      // A refused note leaves the request open; any other bad request gets
-      // the plain failure below.
-      const reasonCode =
-        error.code === "BAD_REQUEST" &&
-        body.kind === "permission" &&
-        body.reason !== undefined
-          ? (error.details as { reason_code?: unknown } | null)?.reason_code
-          : undefined;
-      if (
-        reasonCode === "note_not_accepted" ||
-        reasonCode === "answer_too_long"
-      ) {
-        deps.logger.warn("Slack note not taken", {
-          agent_id: pressed.agentId,
-          reason_code: reasonCode,
-        });
-        const copy = SLACK_PROMPT_MESSAGES[pressed.locale].note;
-        await tell(
-          pressed,
-          reasonCode === "note_not_accepted"
-            ? copy.refused
-            : copy.tooLongForTurn,
-        );
-        return reasonCode === "note_not_accepted"
-          ? "note_refused"
-          : "note_too_long";
       }
       const now = REQUEST_GONE_CODES.has(error.code)
         ? await standing(caller, value)
@@ -618,164 +548,21 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return "answered";
   }
 
-  async function decidePush(
-    { caller, pressed }: Allowed,
-    value: SlackInteractionValue,
-    decision: PushDecision,
+  /**
+   * A press on a push card posted before push approval was retired: nothing
+   * is decided. The card is redrawn from its request, which the push executor
+   * closes unpushed, and the person is told why.
+   */
+  async function retiredPush(
+    { pressed }: Allowed,
     card: SettleCard,
   ): Promise<string> {
-    if (caller.subject.principal === null) return "refused";
-    const actor: PushActor = {
-      caller,
-      principal: caller.subject.principal,
-      ownerId: caller.ownerId,
-      verified: true,
-    };
-    const read = () =>
-      deps.pushes.get(actor, value.s, value.r).catch((error: unknown) => {
-        if (
-          error instanceof SessionServiceError &&
-          error.code === "NOT_FOUND"
-        ) {
-          return null;
-        }
-        throw error;
-      });
-    const stateOf = async (): Promise<SlackPromptResult | "open"> => {
-      const request = await read();
-      if (request === null) return "closed";
-      if (request.state === "requested") return "open";
-      return request.state === "rejected" ? "rejected" : "approved";
-    };
-    const request = await read();
-    if (request === null || request.state !== "requested") {
-      await card();
-      return "already";
-    }
-    // An `actions` request is finished by the platform (the push, the pull
-    // request when one was asked for, and the notice), and the stored flow
-    // decides, not today's install setting. Its follow-up turn would tell the
-    // model to open a pull request even for a push that asked for none. The
-    // flow is read before the decision: a read that fails leaves the request
-    // open for another press instead of guessing `legacy`.
-    // The request already carries its flow; only a row without one is read.
-    let flow: Awaited<ReturnType<typeof deps.followUps.flowOf>> =
-      request.flow ?? null;
-    try {
-      if (request.flow === undefined) {
-        flow = await deps.followUps.flowOf({
-          sessionId: value.s,
-          pushRequestId: request.id,
-        });
-      }
-    } catch (error) {
-      deps.logger.warn("Slack push flow not read", {
-        agent_id: pressed.agentId,
-        code: messageOf(error),
-      });
-      await notice(pressed, "failed");
-      return "failed";
-    }
-    try {
-      await deps.pushes.decide(actor, value.s, value.r, {
-        idempotencyKey: `slack:${value.r}:${pressed.userId}`,
-        readBody: async () => ({ decision, git_commit: request.git_commit }),
-      });
-    } catch (error) {
-      if (!(error instanceof SessionServiceError)) throw error;
-      const now = await stateOf();
-      if (now !== "open") {
-        await card();
-        return "already";
-      }
-      const refusal = (error.details as { refusal?: unknown } | undefined)
-        ?.refusal;
-      deps.logger.warn("Slack push decision not taken", {
-        agent_id: pressed.agentId,
-        code: error.code,
-        refusal: typeof refusal === "string" ? refusal : null,
-      });
-      await notice(
-        pressed,
-        error.code === "FORBIDDEN" ? "noApproveRight" : "failed",
-      );
-      return "failed";
-    }
-    // An actions-flow push has no continuation turn: the turn that asked for
-    // it already ended, and the platform carries the push on from here.
-    if (flow === "actions") {
-      await card();
-      return decision === "approve" ? "approved" : "rejected";
-    }
-    // The decision stands; the session only learns of it from this turn,
-    // which is the agent's: the platform queues it, whoever pressed. The key
-    // makes a retry a no-op once one attempt has landed.
-    const followUp = {
-      idempotencyKey: `slack-push:${value.r}`,
-      message: slackPushFollowUp(decision, {
-        id: request.id,
-        repositoryId: request.repository_id,
-        targetBranch: request.target_branch,
-      }),
-      pushRequestId: request.id,
-      decision,
-      requestId: caller.requestId,
-    };
-    // A turn running now may open the pull request itself; a second turn
-    // asking for it only repeats the request and the reply.
-    let queued = false;
-    if (decision === "approve") {
-      try {
-        const hold = await deps.followUps.hold({
-          sessionId: value.s,
-          pushRequestId: request.id,
-          message: followUp.message,
-        });
-        if (hold !== "now") {
-          queued = true;
-          deps.logger.info("Slack push follow-up turn not queued now", {
-            agent_id: pressed.agentId,
-            reason: hold,
-          });
-        }
-      } catch (error) {
-        deps.logger.warn("Slack push follow-up hold failed", {
-          agent_id: pressed.agentId,
-          code: messageOf(error),
-        });
-      }
-    }
-    for (
-      let attempt = 1;
-      !queued && attempt <= FOLLOW_UP_ATTEMPTS;
-      attempt += 1
-    ) {
-      try {
-        await deps.sessions.queuePushFollowUp(
-          caller.ownerId,
-          value.s,
-          followUp,
-        );
-        queued = true;
-      } catch (error) {
-        deps.logger.warn("Slack push follow-up turn not queued", {
-          agent_id: pressed.agentId,
-          attempt,
-          code:
-            error instanceof SessionServiceError
-              ? error.code
-              : error instanceof Error
-                ? error.message
-                : String(error),
-        });
-        if (attempt < FOLLOW_UP_ATTEMPTS) await wait(attempt * 500);
-      }
-    }
-    if (!queued) {
-      await tell(pressed, SLACK_PROMPT_MESSAGES[pressed.locale].followUpFailed);
-    }
     await card();
-    return decision === "approve" ? "approved" : "rejected";
+    await tell(
+      pressed,
+      SLACK_PROMPT_MESSAGES[pressed.locale].pushApprovalRemoved,
+    );
+    return "push_approval_removed";
   }
 
   function handled(agentId: string, outcome: SlackInteractionOutcome) {
@@ -842,13 +629,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     // The token is read first, like the signing secret, so a press that
     // cannot reach Slack fails where Slack shows it; the language, the
     // decision and the card come after the answer.
-    const form =
-      action.action_id === SLACK_INTERACTION_ACTIONS.questionOpen
-        ? "question"
-        : action.action_id === SLACK_INTERACTION_ACTIONS.permissionAllowNote
-          ? "note"
-          : null;
-    if (form === null) {
+    if (action.action_id !== SLACK_INTERACTION_ACTIONS.questionOpen) {
       const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
       if (botToken === null) return ok("refused:no_bot_token");
       defer(async () => {
@@ -873,10 +654,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     const copy = SLACK_PROMPT_MESSAGES[loading];
     const { viewId } = await deps.slack.openView(botToken, {
       triggerId: payload.trigger_id,
-      view:
-        form === "note"
-          ? slackNoticeView(copy.note.loading, loading, copy.note.title)
-          : slackNoticeView(copy.loading, loading),
+      view: slackNoticeView(copy.loading, loading),
     });
     defer(async () =>
       handled(
@@ -892,7 +670,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           viewId,
           payload,
           value,
-          form,
         ),
       ),
     );
@@ -910,7 +687,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     viewId: string,
     payload: SlackBlockActionsPayload,
     value: SlackInteractionValue,
-    form: "question" | "note",
   ): Promise<SlackInteractionOutcome> {
     const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
     const metadata = {
@@ -924,10 +700,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       deps.slack
         .updateView(pressed.botToken, {
           viewId,
-          view:
-            form === "note"
-              ? slackNoticeView(text, pressed.locale, copy.note.title)
-              : slackNoticeView(text, pressed.locale),
+          view: slackNoticeView(text, pressed.locale),
         })
         .catch((error: unknown) => {
           failedQuietly(pressed, error, value);
@@ -946,15 +719,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         await show(copy.unavailable);
         return ok(`refused:${admitted.refused}`);
       }
-      const questions =
-        form === "question"
-          ? await pendingQuestions(admitted.caller, value)
-          : null;
-      const open =
-        form === "note"
-          ? await permissionOpen(admitted.caller, value)
-          : questions !== null;
-      if (!open) {
+      const questions = await pendingQuestions(admitted.caller, value);
+      if (questions === null) {
         const state = await standing(admitted.caller, value);
         const result = state === "open" ? "closed" : state;
         await cardOf(pressed, payload)(value)();
@@ -962,24 +728,18 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         return ok("already");
       }
       // The card's row names the scope its questions were first shown in.
-      const posted =
-        questions === null
-          ? null
-          : await deps.outbox.promptCard({
-              sessionId: value.s,
-              requestId: value.r,
-              channelId: pressed.channelId,
-              slackTs: payload.message.ts,
-            });
-      const view =
-        questions === null
-          ? slackNoteView(metadata, pressed.locale)
-          : slackQuestionView(
-              questions,
-              metadata,
-              pressed.locale,
-              cardGuard(pressed, posted?.conversationScope),
-            );
+      const posted = await deps.outbox.promptCard({
+        sessionId: value.s,
+        requestId: value.r,
+        channelId: pressed.channelId,
+        slackTs: payload.message.ts,
+      });
+      const view = slackQuestionView(
+        questions,
+        metadata,
+        pressed.locale,
+        cardGuard(pressed, posted?.conversationScope),
+      );
       if (view === null) {
         await show(copy.unavailable);
         return ok("failed");
@@ -1012,6 +772,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if (actionId === SLACK_INTERACTION_ACTIONS.taskCancel) {
         return ok(await closeTask(pressed, value, "cancelled"));
       }
+      if (actionId === SLACK_INTERACTION_ACTIONS.permissionAllowNote) {
+        await notice(pressed, "noteRetired");
+        return ok("note_retired");
+      }
       // Option buttons share a block, where Slack wants each id once.
       const kind = actionId.startsWith(
         `${SLACK_INTERACTION_ACTIONS.questionOption}:`,
@@ -1019,8 +783,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         ? SLACK_INTERACTION_ACTIONS.questionOption
         : actionId;
       if (!CARD_ACTIONS.has(kind)) return ok("ignored");
-      // A press names its request, which the policy reads for a requester
-      // who left a private channel.
+      // A press names its request, so the policy reads where a tool
+      // permission or question was asked. A retired push button names none.
       const push =
         kind === SLACK_INTERACTION_ACTIONS.pushApprove ||
         kind === SLACK_INTERACTION_ACTIONS.pushReject;
@@ -1030,7 +794,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         value,
         push ? pushKey(value.r) : promptKey(value.r),
         "session.approve",
-        push ? { pushRequestId: value.r } : { pendingRequestId: value.r },
+        push ? {} : { pendingRequestId: value.r },
       );
       if ("refused" in admitted) return ok(`refused:${admitted.refused}`);
       const card = cardOf(pressed, payload)(value);
@@ -1074,16 +838,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         }
         case SLACK_INTERACTION_ACTIONS.pushApprove:
         case SLACK_INTERACTION_ACTIONS.pushReject:
-          return ok(
-            await decidePush(
-              admitted,
-              value,
-              kind === SLACK_INTERACTION_ACTIONS.pushApprove
-                ? "approve"
-                : "reject",
-              card,
-            ),
-          );
+          return ok(await retiredPush(admitted, card));
         default:
           return ok("ignored");
       }
@@ -1263,13 +1018,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackViewSubmissionPayload,
   ): Promise<SlackInteractionOutcome> {
-    const form =
-      payload.view.callback_id === SLACK_QUESTION_VIEW_CALLBACK
-        ? "question"
-        : payload.view.callback_id === SLACK_NOTE_VIEW_CALLBACK
-          ? "note"
-          : null;
-    if (form === null) return ok("ignored", CLEAR);
+    if (payload.view.callback_id === SLACK_NOTE_VIEW_CALLBACK) {
+      return ok("note_retired", CLEAR);
+    }
+    if (payload.view.callback_id !== SLACK_QUESTION_VIEW_CALLBACK) {
+      return ok("ignored", CLEAR);
+    }
     let metadata: SlackQuestionViewMetadata;
     try {
       metadata = slackQuestionViewMetadataSchema.parse(
@@ -1307,15 +1061,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if ("refused" in admitted) {
         return ok(`refused:${admitted.refused}`, CLEAR);
       }
-      const questions =
-        form === "question"
-          ? await pendingQuestions(admitted.caller, value)
-          : null;
-      const open =
-        form === "note"
-          ? await permissionOpen(admitted.caller, value)
-          : questions !== null;
-      if (!open) {
+      const questions = await pendingQuestions(admitted.caller, value);
+      if (questions === null) {
         const state = await standing(admitted.caller, value);
         defer(() =>
           tell(
@@ -1327,37 +1074,23 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         );
         return ok("already", CLEAR);
       }
-      const values = payload.view.state.values;
-      const parsed =
-        questions === null
-          ? slackNoteText(values, pressed.locale)
-          : slackQuestionAnswers(questions, values, pressed.locale);
+      const parsed = slackQuestionAnswers(
+        questions,
+        payload.view.state.values,
+        pressed.locale,
+      );
       if (!parsed.ok) {
         return ok("invalid", {
           response_action: "errors",
           errors: parsed.errors,
         });
       }
-      const body =
-        "text" in parsed
-          ? {
-              kind: "permission" as const,
-              decision: "allow" as const,
-              reason: parsed.text,
-            }
-          : { kind: "question" as const, answers: parsed.answers };
+      const body = { kind: "question" as const, answers: parsed.answers };
       return async () => {
         try {
           const result = await answer(admitted, value, body, () =>
             settle(pressed, metadata.m, value),
           );
-          // The form closed on an open request; its note went nowhere.
-          if (result === "already" && body.kind === "permission") {
-            await tell(
-              pressed,
-              SLACK_PROMPT_MESSAGES[pressed.locale].note.lost,
-            );
-          }
           handled(agentId, ok(result));
         } catch (error) {
           failedQuietly(pressed, error, value);

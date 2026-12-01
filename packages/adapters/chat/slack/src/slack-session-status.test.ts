@@ -12,7 +12,6 @@ import {
 
 const idle: SlackSessionStatusMaterial = {
   lifecycle: "open",
-  approvablePush: false,
   answerableRequest: false,
   runningTurn: false,
   queuedTurn: false,
@@ -29,26 +28,10 @@ describe("slackSessionStatus", () => {
       "closed beats everything",
       {
         lifecycle: "closed",
-        approvablePush: true,
         answerableRequest: true,
         runningTurn: true,
       },
       "closed",
-    ],
-    [
-      "an approvable push waits on a person",
-      { approvablePush: true, runningTurn: true },
-      "suspended",
-    ],
-    [
-      "an approvable push in recovery still waits on a person",
-      { lifecycle: "recovery", approvablePush: true },
-      "suspended",
-    ],
-    [
-      "an approvable push while paused waits on a person",
-      { lifecycle: "paused", approvablePush: true },
-      "suspended",
     ],
     [
       "recovery with only a pending request is active",
@@ -95,19 +78,17 @@ describe("slackStatusMaterial", () => {
     admissionState: "active",
     executionRevoked: false,
     unknownTurn: false,
-    checkpointRevision: 3,
     answerableRequest: false,
     runningTurn: false,
     queuedTurn: false,
-    requestedPushes: [],
     actionStages: [
       { kind: "push_intent", id: "i", state: "pinned" },
       { kind: "pull_request", id: "p", state: "opening" },
     ],
   };
 
-  test("carries the open intents and pull request stages, and they leave the thread active", async () => {
-    const material = await slackStatusMaterial("s", facts);
+  test("carries the open intents and pull request stages, and they leave the thread active", () => {
+    const material = slackStatusMaterial(facts);
     expect(material.actionStages).toEqual(facts.actionStages);
     expect(slackSessionStatus(material)).toBe("active");
   });

@@ -558,6 +558,9 @@ describe("pending requests after the requester left", () => {
           async listOpen() {
             return [];
           },
+          async listOpenAcross() {
+            return [];
+          },
           async answerAtomic() {
             throw new Error("never reached");
           },

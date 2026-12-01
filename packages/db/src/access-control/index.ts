@@ -15,10 +15,12 @@ export {
   enqueueRuntimeRetiredNotices,
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
+export { sessionAllowCovers } from "./request-places.ts";
 export {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
+  lockApprover,
   lockPreviewFeed,
   lockPreviewManager,
   lockRequester,
@@ -28,5 +30,7 @@ export {
 export {
   behindPrivateChannel,
   channelKindOf,
+  requestPlace,
   sessionVisibleTo,
+  turnPlace,
 } from "./session-shares.ts";

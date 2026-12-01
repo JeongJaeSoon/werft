@@ -4441,7 +4441,7 @@ describe("session runtime", () => {
     ).toBe(true);
     expect(
       screen.getByText(
-        "이 세션을 시작한 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -4451,7 +4451,7 @@ describe("session runtime", () => {
     ).toBe(false);
   });
 
-  test("a member answers the request whose requester left a private channel, and only that one (94S-2219)", async () => {
+  test("each request is judged on its own: only the one the list marks answerable takes an answer", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
@@ -4483,7 +4483,7 @@ describe("session runtime", () => {
     // Said at the request it holds for, not over the list.
     expect(
       screen.getAllByText(
-        "이 세션을 시작한 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toHaveLength(1);
   });
@@ -4730,7 +4730,7 @@ describe("세션 상세 레이아웃", () => {
     });
     expect(
       await screen.findByText(
-        "이 세션을 시작한 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
   });

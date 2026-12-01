@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PushRequest, ReceiptActor } from "@werft-ai/contracts";
 import type {
-  DecidePushRequestInput,
   PushRequestDisplayReader,
   PushRequestStore,
   PushWriteResult,
@@ -21,6 +20,7 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
+import { testPolicyApproval } from "../testing/push-approval.ts";
 import {
   createPostgresPushRequests,
   toolSummaryContext,
@@ -42,11 +42,12 @@ const REQUESTER: ReceiptActor = {
   actor_user_id: null,
   agent_id: null,
 };
-const APPROVER: ReceiptActor = {
-  principal: { kind: "user", id: "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35" },
-  actor_user_id: "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-  agent_id: null,
-};
+const POLICY_DECIDER = {
+  kind: "policy",
+  agent_release_id: testPolicyApproval.releaseId,
+  policy_source: testPolicyApproval.source,
+  agent_settings_revision: null,
+} as const;
 
 function written(result: PushWriteResult) {
   if (result.outcome !== "written" && result.outcome !== "replayed") {
@@ -97,27 +98,24 @@ integration("postgres push requests", () => {
       repositoryBinding: "sha256:binding",
       checkpointRevision: revision,
       gitCommit: COMMIT,
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
 
-  const decide = (
-    sessionId: string,
-    pushRequestId: string,
-    overrides: Partial<DecidePushRequestInput> = {},
-  ) =>
-    store.decide({
-      ownerId: OWNER,
-      sessionId,
-      pushRequestId,
-      actor: APPROVER,
-      decision: "approve",
-      gitCommit: COMMIT,
-      reason: null,
-      idempotencyKey: "k-decide",
-      payloadHash: "h-decide",
-      ...overrides,
-    });
+  // A request an image from before push approval was retired left for a
+  // person: no decision yet.
+  const leftForPerson = (pushRequestId: string) =>
+    db
+      .update(pushRequests)
+      .set({
+        state: "requested",
+        decidedAt: null,
+        decidedBy: null,
+        decisionReceiptId: null,
+        approvalBasis: null,
+        approvalSettingsRevision: null,
+      })
+      .where(eq(pushRequests.id, pushRequestId));
 
   async function receipt(id: string) {
     const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
@@ -134,9 +132,20 @@ integration("postgres push requests", () => {
       checkpoint_revision: 2,
       git_commit: COMMIT,
       target_branch: `agent/${sessionId}`,
-      state: "requested",
+      state: "approved",
       requested_by: REQUESTER,
-      resolved_by: null,
+      resolved_by: POLICY_DECIDER,
+    });
+    // The policy approves in the request's own write; no one signs it.
+    expect(await receipt(request.resolution_receipt_id ?? "")).toMatchObject({
+      operation: "resolve_push",
+      status: "succeeded",
+      actor: null,
+      result: {
+        action: "approve",
+        verdict: "allow",
+        approved_by: POLICY_DECIDER,
+      },
     });
     const row = await receipt(request.request_receipt_id);
     expect(row).toMatchObject({
@@ -176,7 +185,7 @@ integration("postgres push requests", () => {
     expect(await store.get("someone-else", sessionId, request.id)).toBeNull();
   });
 
-  test("displayOf names the catalog repository and who decided, to its owner only", async () => {
+  test("displayOf names the catalog repository, and no person for a policy's approval, to its owner only", async () => {
     const sessionId = await session();
     const request = written(await create(sessionId, "k-display"));
     // No catalog row yet: the id stands in for the name.
@@ -185,7 +194,7 @@ integration("postgres push requests", () => {
       repositoryName: null,
       targetBranch: `agent/${sessionId}`,
       gitCommit: COMMIT,
-      state: "requested",
+      state: "approved",
       decidedByUserId: null,
       createdAt: expect.any(String),
     });
@@ -200,11 +209,10 @@ integration("postgres push requests", () => {
         source: "seed",
       })
       .onConflictDoNothing();
-    written(await decide(sessionId, request.id, { idempotencyKey: "k-dd" }));
     expect(await store.displayOf(OWNER, sessionId, request.id)).toMatchObject({
       repositoryName: "JeongJaeSoon/werft-sandbox",
       state: "approved",
-      decidedByUserId: APPROVER.actor_user_id,
+      decidedByUserId: null,
     });
     expect(await store.displayOf("someone-else", sessionId, request.id)).toBe(
       null,
@@ -296,131 +304,6 @@ integration("postgres push requests", () => {
     expect(await store.list(OWNER, sessionId)).toEqual([]);
   });
 
-  test("approve once; a second decision is refused and recorded", async () => {
-    const sessionId = await session();
-    const request = written(await create(sessionId));
-    const approved = written(
-      await decide(sessionId, request.id, { reason: "reviewed" }),
-    );
-    expect(approved).toMatchObject({
-      state: "approved",
-      resolved_by: APPROVER,
-      resolution_reason: "reviewed",
-    });
-    expect(approved).not.toHaveProperty("decided_by");
-    expect(approved.resolved_at).not.toBeNull();
-    expect(await receipt(approved.resolution_receipt_id ?? "")).toMatchObject({
-      operation: "resolve_push",
-      status: "succeeded",
-      actor: APPROVER,
-      result: {
-        action: "approve",
-        verdict: "allow",
-        git_commit: COMMIT,
-        checkpoint_revision: 2,
-      },
-    });
-    expect(
-      written(await decide(sessionId, request.id)).resolution_receipt_id,
-    ).toBe(approved.resolution_receipt_id);
-    expect(
-      await decide(sessionId, request.id, { payloadHash: "other" }),
-    ).toEqual({ outcome: "conflict" });
-    const again = await decide(sessionId, request.id, {
-      decision: "reject",
-      idempotencyKey: "k-again",
-    });
-    expect(again).toMatchObject({
-      outcome: "refused",
-      refusal: "already_resolved",
-    });
-    if (again.outcome !== "refused") throw new Error("unreachable");
-    expect(await receipt(again.receiptId)).toMatchObject({
-      status: "failed",
-      error: { code: "PUSH_REQUEST_RESOLVED" },
-      result: { action: "reject", verdict: "refuse", git_commit: COMMIT },
-    });
-    expect((await store.get(OWNER, sessionId, request.id))?.state).toBe(
-      "approved",
-    );
-  });
-
-  test("a decision by a key names that key and its issuer in the receipt (GA-8)", async () => {
-    const sessionId = await session();
-    const request = written(await create(sessionId));
-    const deciderKey = {
-      id: crypto.randomUUID(),
-      kind: "agent",
-      issued_by_user_id: crypto.randomUUID(),
-    } as const;
-    const decided = written(
-      await decide(sessionId, request.id, {
-        actor: {
-          principal: { kind: "api_key", id: deciderKey.id },
-          actor_user_id: null,
-          agent_id: crypto.randomUUID(),
-        },
-        deciderKey,
-        idempotencyKey: "k-key",
-      }),
-    );
-    expect(
-      (await receipt(decided.resolution_receipt_id ?? "")).result,
-    ).toMatchObject({ verdict: "allow", decider_key: deciderKey });
-    const again = await decide(sessionId, request.id, {
-      deciderKey,
-      idempotencyKey: "k-key-again",
-    });
-    if (again.outcome !== "refused") throw new Error("expected a refusal");
-    expect((await receipt(again.receiptId)).result).toMatchObject({
-      verdict: "refuse",
-      decider_key: deciderKey,
-    });
-    const person = await session();
-    const asked = written(await create(person));
-    const byPerson = written(await decide(person, asked.id));
-    expect(
-      (await receipt(byPerson.resolution_receipt_id ?? "")).result,
-    ).toMatchObject({ decider_key: null });
-  });
-
-  test("an approval of another commit, or after the session checkpointed again, is refused", async () => {
-    const sessionId = await session();
-    const request = written(await create(sessionId));
-    expect(
-      await decide(sessionId, request.id, { gitCommit: "c".repeat(40) }),
-    ).toMatchObject({ outcome: "refused", refusal: "commit_mismatch" });
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: 3 })
-      .where(eq(sessions.id, sessionId));
-    const moved = await decide(sessionId, request.id, {
-      idempotencyKey: "k-moved",
-    });
-    expect(moved).toMatchObject({
-      outcome: "refused",
-      refusal: "checkpoint_moved",
-    });
-    if (moved.outcome !== "refused") throw new Error("unreachable");
-    expect(await receipt(moved.receiptId)).toMatchObject({
-      error: { code: "CHECKPOINT_MOVED" },
-      result: { checkpoint_revision: 2, verdict: "refuse" },
-    });
-    expect((await store.get(OWNER, sessionId, request.id))?.state).toBe(
-      "requested",
-    );
-    const rejected = written(
-      await decide(sessionId, request.id, {
-        decision: "reject",
-        idempotencyKey: "k-reject",
-      }),
-    );
-    expect(rejected.state).toBe("rejected");
-    expect(
-      written(await create(sessionId, "k-new", 3)).checkpoint_revision,
-    ).toBe(3);
-  });
-
   test("a replay answers only on the session it was made on", async () => {
     const sessionId = await session();
     const request = written(await create(sessionId, "k-replay"));
@@ -440,69 +323,15 @@ integration("postgres push requests", () => {
         payloadHash: "h-create",
       }),
     ).toBeNull();
-    written(await decide(sessionId, request.id, { idempotencyKey: "k-dr" }));
     const elsewhere = await session();
     expect(
-      await decide(elsewhere, request.id, { idempotencyKey: "k-dr" }),
-    ).toMatchObject({ outcome: "refused", refusal: "not_found" });
-  });
-
-  test("decisions on an unknown request or another owner's session are refused", async () => {
-    const sessionId = await session();
-    expect(
-      await decide(sessionId, crypto.randomUUID(), { idempotencyKey: "k-x" }),
-    ).toMatchObject({ outcome: "refused", refusal: "not_found" });
-    const request = written(await create(sessionId));
-    expect(
-      await decide(sessionId, request.id, {
-        ownerId: "someone-else",
-        idempotencyKey: "k-y",
+      await store.replayCreate({
+        ownerId: OWNER,
+        sessionId: elsewhere,
+        idempotencyKey: "k-replay",
+        payloadHash: "h-create",
       }),
-    ).toMatchObject({ outcome: "refused", refusal: "not_found" });
-  });
-
-  test("an approval after a checkpoint of the same commit stands, and pushes the pinned revision", async () => {
-    const sessionId = await session();
-    const request = written(await create(sessionId));
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: 3 })
-      .where(eq(sessions.id, sessionId));
-    expect(
-      await decide(sessionId, request.id, {
-        idempotencyKey: "k-other",
-        latest: { revision: 3, gitCommit: "c".repeat(40) },
-      }),
-    ).toMatchObject({ outcome: "refused", refusal: "checkpoint_moved" });
-    // Read at 3, but the session checkpointed again before the decision.
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: 4 })
-      .where(eq(sessions.id, sessionId));
-    expect(
-      await decide(sessionId, request.id, {
-        idempotencyKey: "k-raced",
-        latest: { revision: 3, gitCommit: COMMIT },
-      }),
-    ).toMatchObject({ outcome: "refused", refusal: "checkpoint_moved" });
-    const approved = written(
-      await decide(sessionId, request.id, {
-        idempotencyKey: "k-same",
-        latest: { revision: 4, gitCommit: COMMIT },
-      }),
-    );
-    expect(approved).toMatchObject({
-      state: "approved",
-      checkpoint_revision: 2,
-      git_commit: COMMIT,
-    });
-    for (;;) {
-      const job = await store.claimNextApproved(LEASE_MS);
-      if (job === null) throw new Error("the approval was never claimed");
-      if (job.sessionId !== sessionId) continue;
-      expect(job).toMatchObject({ checkpointRevision: 2, gitCommit: COMMIT });
-      break;
-    }
+    ).toBeNull();
   });
 
   test("the pusher claims each approved request once and records the outcome", async () => {
@@ -510,8 +339,7 @@ integration("postgres push requests", () => {
     const failed = await session();
     const approvals = new Map<string, PushRequest>();
     for (const sessionId of [pushed, failed]) {
-      const request = written(await create(sessionId));
-      approvals.set(sessionId, written(await decide(sessionId, request.id)));
+      approvals.set(sessionId, written(await create(sessionId)));
     }
     const claimed = new Set<string>();
     for (;;) {
@@ -570,37 +398,35 @@ integration("postgres push requests", () => {
         remote_url: "https://example.invalid/app.git",
         remote_ref: `refs/heads/agent/${pushed}`,
         previous_commit: null,
-        approved_by: APPROVER,
+        approved_by: POLICY_DECIDER,
       },
     });
-    // A decision's replay shows the request as it is now, still naming
-    // that decision.
+    // A replay shows the request as it is now, still naming its approval.
     const approval = approvals.get(pushed);
-    expect(await decide(pushed, approval?.id ?? "")).toMatchObject({
+    expect(
+      await store.replayCreate({
+        ownerId: OWNER,
+        sessionId: pushed,
+        idempotencyKey: "k-create",
+        payloadHash: "h-create",
+      }),
+    ).toMatchObject({
       outcome: "replayed",
       request: {
         state: "pushed",
-        resolved_by: APPROVER,
+        resolved_by: POLICY_DECIDER,
         resolution_receipt_id: approval?.resolution_receipt_id,
         push_receipt_id: ok?.pushReceiptId,
       },
     });
   });
 
-  test("only approved requests are claimed: requested, rejected and finished ones never are", async () => {
+  test("a request left for a person is closed unpushed, with a refusal no one signed, and never claimed", async () => {
     const waiting = await session();
-    written(await create(waiting));
-    const rejected = await session();
-    const toReject = written(await create(rejected));
-    written(
-      await decide(rejected, toReject.id, {
-        decision: "reject",
-        idempotencyKey: "k-reject",
-      }),
-    );
+    const asked = written(await create(waiting));
+    await leftForPerson(asked.id);
     const finished = await session();
-    const done = written(await create(finished));
-    written(await decide(finished, done.id));
+    written(await create(finished));
     const drain = async () => {
       const seen: string[] = [];
       for (;;) {
@@ -613,14 +439,53 @@ integration("postgres push requests", () => {
     const first = await drain();
     expect(first).toContain(finished);
     expect(first).not.toContain(waiting);
-    expect(first).not.toContain(rejected);
     expect(await drain()).toEqual([]);
+    const closed = await store.get(OWNER, waiting, asked.id);
+    // A session without a release names its requester, keeping the
+    // decision columns together.
+    expect(closed).toMatchObject({
+      state: "rejected",
+      resolved_by: REQUESTER,
+      resolution_reason: "push_approval_removed",
+    });
+    expect(await receipt(closed?.resolution_receipt_id ?? "")).toMatchObject({
+      operation: "resolve_push",
+      status: "failed",
+      actor: null,
+      result: {
+        verdict: "refuse",
+        refusal: "push_approval_removed",
+        approved_by: null,
+      },
+    });
+    // Closed, it no longer holds the branch.
+    written(await create(waiting, "k-after"));
+  });
+
+  test("a person's approval from before is closed on a session without a release, which no policy stands for", async () => {
+    const sessionId = await session();
+    const approved = written(await create(sessionId));
+    await db
+      .update(pushRequests)
+      .set({ approvalBasis: "human", decidedBy: REQUESTER })
+      .where(eq(pushRequests.id, approved.id));
+    const claimed: string[] = [];
+    for (;;) {
+      const next = await store.claimNextApproved(LEASE_MS);
+      if (next === null) break;
+      claimed.push(next.sessionId);
+      expect(await store.finish(next, PUSHED)).toBe(true);
+    }
+    expect(claimed).not.toContain(sessionId);
+    expect(await store.get(OWNER, sessionId, approved.id)).toMatchObject({
+      state: "rejected",
+      resolution_reason: "repository_not_allowed",
+    });
   });
 
   test("a push refused for attribution says which commits in its receipt", async () => {
     const sessionId = await session();
     const request = written(await create(sessionId));
-    written(await decide(sessionId, request.id));
     const job = await store.claimNextApproved(LEASE_MS);
     if (job === null) throw new Error("not claimed");
     const mismatches = [
@@ -652,7 +517,6 @@ integration("postgres push requests", () => {
   test("a pusher that died loses its row once the lease runs out, and cannot finish it after", async () => {
     const sessionId = await session();
     const request = written(await create(sessionId));
-    written(await decide(sessionId, request.id));
     const first = await store.claimNextApproved(LEASE_MS);
     expect(first).toMatchObject({ id: request.id, attempt: 1 });
     expect(await store.claimNextApproved(LEASE_MS)).toBeNull();
@@ -668,7 +532,7 @@ integration("postgres push requests", () => {
     written(await create(sessionId, "k-again"));
   });
 
-  test("the table refuses a branch other than agent/<session-id> and an undecided approval", async () => {
+  test("the table refuses a branch other than agent/<session-id> and a decision without its decider", async () => {
     const sessionId = await session();
     const request = written(await create(sessionId));
     const update = async (set: Partial<typeof pushRequests.$inferInsert>) => {
@@ -678,6 +542,6 @@ integration("postgres push requests", () => {
         .where(eq(pushRequests.id, request.id));
     };
     await expect(update({ targetBranch: "main" })).rejects.toThrow();
-    await expect(update({ state: "approved" })).rejects.toThrow();
+    await expect(update({ decidedBy: null })).rejects.toThrow();
   });
 });

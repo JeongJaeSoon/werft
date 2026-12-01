@@ -3111,17 +3111,46 @@ const asList = (entries: Entry[]) => ({
 const released = JSON.parse(
   packagedFile("files/release-images.json"),
 ) as Entry[];
-const [claude, codex] = released as [Entry, Entry];
+const [claude] = released as [Entry];
 const packagedManifests = render([], packaged);
 errors.push(
   ...check("package", packagedManifests, true),
-  // Both engines, and nothing for images.worker to clear.
+  // The Claude image alone, and nothing for images.worker to clear: api and
+  // scheduler refuse to start beside an image of the Codex engine, which no
+  // control host installs (tests/images.test.ts feeds this list to that check).
   ...checkWorkerImages("package", packagedManifests, asList(released)),
-  ...(JSON.stringify(released.map((e) => e.runtime.engine)) ===
-  '["claude","codex"]'
+  ...(JSON.stringify(released.map((e) => e.runtime.engine)) === '["claude"]'
     ? []
-    : [`package: release-images.json is not a Claude and a Codex image`]),
+    : [`package: release-images.json is not the Claude image alone`]),
   ...checkUpgradeHook("package", packagedManifests, true, []),
+  // What api and scheduler check at start, on every workload of the default
+  // render (the upgrade check's Job too): no image of the Codex engine.
+  ...packagedManifests.flatMap((m) => {
+    const containers = [
+      ...((m.spec?.template?.spec?.containers ?? []) as Array<{
+        env?: Array<{ name: string; value?: string }>;
+      }>),
+    ];
+    const engines = containers.flatMap((c) =>
+      (c.env ?? []).flatMap(({ name, value }) => {
+        if (value === undefined || value === "") return [];
+        if (name === "WORKER_IMAGES") {
+          return (
+            JSON.parse(value) as Array<{ runtime?: { engine?: string } }>
+          ).map((e) => e.runtime?.engine);
+        }
+        return name === "WORKER_IMAGE_RUNTIME" ||
+          name === "WORKER_IMAGE_PREVIOUS_RUNTIME"
+          ? [(JSON.parse(value) as { engine?: string }).engine]
+          : [];
+      }),
+    );
+    return engines.includes("codex")
+      ? [
+          `package: ${m.kind}/${m.metadata.name} hands a worker image of the codex engine over`,
+        ]
+      : [];
+  }),
   // An installation's own list replaces the package's as a whole.
   ...checkWorkerImages(
     "package, an installation's list",
@@ -3139,28 +3168,26 @@ errors.push(
       image: `123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/werft-worker@sha256:${"c".repeat(64)}`,
     },
   ),
-  // The single-image install the docs give, one engine of the release.
-  ...[claude, codex].flatMap((entry) =>
-    checkWorkerImages(
-      `package, the ${entry.runtime.engine} image alone`,
-      render(
-        [
-          "--set-json",
-          "images.workers=[]",
-          "--set",
-          `images.worker.repository=${entry.repository}`,
-          "--set",
-          `images.worker.digest=${entry.digest}`,
-          "--set-json",
-          `images.worker.runtime=${JSON.stringify(entry.runtime)}`,
-        ],
-        packaged,
-      ),
-      {
-        image: `${entry.repository}@${entry.digest}`,
-        runtime: asRendered(entry.runtime),
-      },
+  // The single-image install the docs give.
+  ...checkWorkerImages(
+    "package, the claude image alone",
+    render(
+      [
+        "--set-json",
+        "images.workers=[]",
+        "--set",
+        `images.worker.repository=${claude.repository}`,
+        "--set",
+        `images.worker.digest=${claude.digest}`,
+        "--set-json",
+        `images.worker.runtime=${JSON.stringify(claude.runtime)}`,
+      ],
+      packaged,
     ),
+    {
+      image: `${claude.repository}@${claude.digest}`,
+      runtime: asRendered(claude.runtime),
+    },
   ),
 );
 {
@@ -3285,7 +3312,7 @@ errors.push(
       releasedAt: deployedImage.releasedAt,
     },
   });
-  const listed = [claude, deployedImage, codex];
+  const listed = [claude, deployedImage];
   const next: Entry = {
     ...claude,
     digest: `sha256:${"9".repeat(64)}`,
@@ -3325,14 +3352,14 @@ errors.push(
       "final",
       deployedList,
       {},
-      JSON.stringify([next, codex]),
+      JSON.stringify([next]),
     );
     errors.push(
       ...(second.ok
         ? checkWorkerImages(
             "next-workers, list to next list",
             render(["-f", second.file], packaged),
-            asList([next, claude, codex]),
+            asList([next, claude]),
           )
         : [`next-workers, list to next list: ${second.out}`]),
     );
@@ -3340,7 +3367,37 @@ errors.push(
       "final",
       deployedList,
       {},
-      JSON.stringify([{ ...next, releasedAt: "2026-09-01T00:00:00Z" }, codex]),
+      JSON.stringify([{ ...next, releasedAt: "2026-09-01T00:00:00Z" }]),
+    );
+    // A list an earlier package gave, a Codex image in it: the package's
+    // program leaves that image out, so api and scheduler start.
+    const withCodex = nextWorkers(
+      "final",
+      {
+        images: {
+          workers: [
+            ...listed,
+            {
+              repository: CODEX_REPOSITORY,
+              digest: CODEX_DIGEST,
+              runtime: CODEX_RUNTIME,
+              releasedAt: PACKAGED_AT,
+            },
+          ],
+          egressProxy,
+        },
+      },
+      {},
+      JSON.stringify([next]),
+    );
+    errors.push(
+      ...(withCodex.ok
+        ? checkWorkerImages(
+            "next-workers, a list with a Codex image to the next list",
+            render(["-f", withCodex.file], packaged),
+            asList([next, claude]),
+          )
+        : [`next-workers, a list with a Codex image: ${withCodex.out}`]),
     );
     if (
       older.ok ||
@@ -3466,7 +3523,6 @@ const schedulerEnvOf = (manifests: Manifest[]): EnvVar[] =>
       (m) => m.kind === "Deployment" && m.metadata.name.endsWith("-scheduler"),
     ) as Manifest,
   ).containers[0].env;
-// The API reads the provider too, for the console's warning.
 const apiEnvOf = (manifests: Manifest[]): EnvVar[] =>
   podSpecOf(
     manifests.find(
@@ -3495,23 +3551,6 @@ function checkCodexSandbox(): string[] {
     fail("the installer renders by default");
   }
   const on = render(["-f", ciDigests, ...INSTALLER_ON]);
-  const providerOf = (manifests: Manifest[]) => {
-    const of = (env: EnvVar[]) =>
-      env.find((v) => v.name === "CODEX_SANDBOX_PROVIDER")?.value;
-    const scheduler = of(schedulerEnvOf(manifests));
-    return scheduler === of(apiEnvOf(manifests))
-      ? scheduler
-      : "the API and the scheduler differ";
-  };
-  if (
-    schedulerEnvOf(on).some((v) => v.name === "CODEX_SANDBOX") ||
-    providerOf(on) !== "installer" ||
-    providerOf(byDefault) !== "disabled"
-  ) {
-    fail(
-      "the scheduler and the API are not told the provider (disabled by default)",
-    );
-  }
   // Told by a cluster administrator: nothing of ours in the cluster scope.
   const external = render([
     "-f",
@@ -3521,10 +3560,26 @@ function checkCodexSandbox(): string[] {
   ]);
   if (
     installerOf(external).daemonSet !== undefined ||
-    external.some((m) => m.kind.startsWith("Cluster")) ||
-    providerOf(external) !== "external"
+    external.some((m) => m.kind.startsWith("Cluster"))
   ) {
     fail("provider external renders an installer or cluster objects");
+  }
+  // Neither process reads a sandbox setting any more, whatever the values say.
+  const off = render(["-f", ciDigests, "--set", "codexSandbox.enabled=false"]);
+  for (const [label, manifests] of [
+    ["by default", byDefault],
+    ["provider installer", on],
+    ["provider external", external],
+    ["turned off", off],
+  ] as const) {
+    const told = [...schedulerEnvOf(manifests), ...apiEnvOf(manifests)]
+      .map((v) => v.name)
+      .filter(
+        (name) => name === "CODEX_SANDBOX" || name === "CODEX_SANDBOX_PROVIDER",
+      );
+    if (told.length > 0) {
+      fail(`${label}, the scheduler or the API still gets ${told.join(", ")}`);
+    }
   }
   for (const args of [
     ["--set", "codexSandbox.installer.enabled=true"],
@@ -3735,23 +3790,17 @@ function checkCodexSandbox(): string[] {
   if (
     installerOf(noInstaller).daemonSet !== undefined ||
     installerOf(noInstaller).configMap !== undefined ||
-    noInstaller.some((m) => m.kind.startsWith("Cluster")) ||
-    schedulerEnvOf(noInstaller).some((v) => v.name === "CODEX_SANDBOX")
+    noInstaller.some((m) => m.kind.startsWith("Cluster"))
   ) {
-    fail("the installer left off still renders, or turns the sandbox off");
+    fail("the installer left off still renders");
   }
 
-  // Off means auto mode off: the workers are told, and refuse it.
-  const off = render(["-f", ciDigests, "--set", "codexSandbox.enabled=false"]);
   if (
     installerOf(off).daemonSet !== undefined ||
     installerOf(off).configMap !== undefined ||
-    off.some((m) => m.kind.startsWith("Cluster")) ||
-    schedulerEnvOf(off).find((v) => v.name === "CODEX_SANDBOX")?.value !==
-      "disabled" ||
-    providerOf(off) !== undefined
+    off.some((m) => m.kind.startsWith("Cluster"))
   ) {
-    fail("turned off, the scheduler is not told so or the installer stays");
+    fail("turned off, the installer stays");
   }
 
   // The path is fixed: a value that would move it is refused, not ignored,
@@ -4092,15 +4141,13 @@ function checkNoClusterScopedByDefault(): string[] {
       `the opt-ins do not render their cluster-scoped objects alone: installer ${installer.join(", ")}; node reader ${reader.join(", ")}`,
     );
   }
-  if (!notesOf([]).includes("codexSandbox.provider is disabled")) {
-    found.push("NOTES do not say the installation has no Codex sandbox");
-  }
-  if (
-    notesOf(["--set", "codexSandbox.provider=installer"]).includes(
-      "provider is disabled",
-    )
-  ) {
-    found.push("NOTES say the sandbox is disabled when it is not");
+  // No control host installs the Codex engine, so NOTES offer no way to use it.
+  for (const provider of ["disabled", "installer", "external"]) {
+    if (
+      /codex/i.test(notesOf(["--set", `codexSandbox.provider=${provider}`]))
+    ) {
+      found.push(`NOTES with codexSandbox.provider=${provider} mention Codex`);
+    }
   }
   return found;
 }

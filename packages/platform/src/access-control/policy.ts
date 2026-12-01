@@ -30,6 +30,7 @@ import type {
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
+import { approves } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
@@ -274,12 +275,7 @@ export const slackGuestsDisabled: SlackGuestSetting = {
 
 /** Who made a session and whom it is shared with, read for every decision. */
 export type SessionAccess = Pick<SessionShareStore, "visibleTo" | "originOf"> &
-  Partial<
-    Pick<
-      SessionShareStore,
-      "privateChannels" | "pushRequesterOf" | "pendingRequesterOf"
-    >
-  >;
+  Partial<Pick<SessionShareStore, "privateChannels" | "requestPlace">>;
 
 // Member checks run at once per decision; more would spend the Slack
 // install's rate limit on one list.
@@ -295,105 +291,6 @@ export const workspaceWideSessions: SessionAccess = {
     throw new Error("no session share store");
   },
 };
-
-/**
- * The request a card waits on: a push, or a tool permission or a question.
- */
-export type CardRequestRef =
-  | { pushRequestId: string }
-  | { pendingRequestId: string };
-
-/**
- * Whether a request's requester has left the private channel its session
- * belongs to, so the channel's members decide it. Only a confirmed absence
- * counts; a check that cannot tell, or a session that is no private channel's,
- * keeps the usual rule.
- */
-export async function requesterLeft(
-  deps: {
-    sessions: SessionAccess;
-    channelMembers?: ChannelMemberCheckable | undefined;
-    /** A store failure it rethrows, for authorize() to answer undecided. */
-    storageUnavailable?: ((error: unknown) => boolean) | undefined;
-    logger?:
-      | {
-          warn(
-            message: string,
-            fields?: Readonly<Record<string, unknown>>,
-          ): void;
-        }
-      | undefined;
-  },
-  input: {
-    workspaceId: string;
-    sessionId: string;
-    /** The session's private channels, when the caller read them already. */
-    places?: readonly PrivateChannelPlace[];
-  } & CardRequestRef,
-): Promise<boolean> {
-  const { sessions, channelMembers } = deps;
-  const membership = channelMembers?.membership.bind(channelMembers);
-  const { workspaceId, sessionId } = input;
-  const push = "pushRequestId" in input;
-  const requestId = push ? input.pushRequestId : input.pendingRequestId;
-  const requesterOf = push
-    ? sessions.pushRequesterOf
-    : sessions.pendingRequesterOf;
-  const unconfirmed = push
-    ? {
-        message: "Push requester's channel membership unconfirmed",
-        fields: {
-          event: "push.requester_left.unconfirmed",
-          session_id: sessionId,
-          push_request_id: requestId,
-        },
-      }
-    : {
-        message: "Pending request's requester channel membership unconfirmed",
-        fields: {
-          event: "pending.requester_left.unconfirmed",
-          session_id: sessionId,
-          pending_request_id: requestId,
-        },
-      };
-  if (membership === undefined || requesterOf === undefined) return false;
-  try {
-    const places =
-      input.places ??
-      (await sessions.privateChannels?.(input.workspaceId, input.sessionId)) ??
-      [];
-    if (places.length === 0) return false;
-    const requester = await requesterOf.call(
-      sessions,
-      workspaceId,
-      sessionId,
-      requestId,
-    );
-    if (requester === null) return false;
-    const answers = await Promise.all(
-      places.map((place) =>
-        membership({
-          workspaceId: input.workspaceId,
-          agentId: place.agentId.toLowerCase(),
-          channelId: place.channelId,
-          userId: requester,
-        }),
-      ),
-    );
-    if (answers.includes("unconfirmed")) {
-      deps.logger?.warn(unconfirmed.message, unconfirmed.fields);
-      return false;
-    }
-    return answers.every((answer) => answer === "not_member");
-  } catch (error) {
-    if (deps.storageUnavailable?.(error)) throw error;
-    deps.logger?.warn(unconfirmed.message, {
-      ...unconfirmed.fields,
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-    return false;
-  }
-}
 
 export const POLICY_VERSION = "m17";
 
@@ -630,12 +527,10 @@ const SLACK_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
   SLACK_SURFACE_ACTION_VALUES,
 );
 
-// requesterLeft: an allow that only a requester's leaving let through.
 type Judgement = [
   AuthorizationReason,
   SessionScope[],
   redact?: true | undefined,
-  requesterLeft?: true | undefined,
 ];
 
 // Web and api add no ceiling of their own. On Slack the person acts through
@@ -771,6 +666,50 @@ export function createAuthorizationPolicy(
       (await agents.isAdmin(workspaceId, agentId.toLowerCase(), viewer.userId))
       ? "ok"
       : "role";
+  }
+  // A tool permission or question card, by the approver table. Only a
+  // signed-in person answers one: a key, personal or an agent's, never does,
+  // and the key that made the session is told so with its own reason. A
+  // caller from before workspaces (an operator's key CLI key, a legacy key,
+  // AUTH_MODE=none) is the installation's operator rather than a person of
+  // the workspace, and answers as before.
+  async function mayApprove(
+    reading: Extract<IdentityReading, { status: "ok" }>,
+    workspaceId: string,
+    sessionId: string,
+    requestId: string,
+  ): Promise<"ok" | "role" | "self_approval" | "not_found"> {
+    const { principal } = reading;
+    if (principal.workspace_id === null) return "ok";
+    if (principal.kind !== "user") {
+      if (principal.kind === "api_key") {
+        const origin = await sessions.originOf(workspaceId, sessionId);
+        if (
+          origin?.creatorApiKeyId != null &&
+          origin.creatorApiKeyId.toLowerCase() === principal.id.toLowerCase()
+        ) {
+          return "self_approval";
+        }
+      }
+      return "role";
+    }
+    const at = await sessions.requestPlace?.(workspaceId, sessionId, requestId);
+    // No such request here, so nobody is its approver: a request registered
+    // after this read is never let through on the session's terms.
+    if (at == null) return "not_found";
+    const allowed = await approves(
+      at,
+      {
+        userId: principal.id,
+        role: principal.role,
+        isAgentAdmin: () =>
+          at.agentId === null
+            ? Promise.resolve(false)
+            : agents.isAdmin(workspaceId, at.agentId, principal.id),
+      },
+      deps.channelMembers,
+    );
+    return allowed ? "ok" : "role";
   }
   // A person starts as themselves, a personal key as its creator; an agent
   // key is inside its own agent, the only one its ceiling lets it reach.
@@ -1079,7 +1018,12 @@ export function createAuthorizationPolicy(
       return [reason, reason === "error" ? [] : scopes];
     }
     // The share comes next: a session outside it does not exist for this
-    // subject, save for what a manager does with a reason.
+    // subject, save for what a manager does with a reason. A tool permission
+    // or question card is the approver table's instead: an agent's admin
+    // answers it without the session being shared with them.
+    const approvalCard =
+      action === "session.approve" && resource.pending_request_id !== undefined;
+    let unseen: AuthorizationReason | null = null;
     let places: PrivateChannelPlace[] = [];
     if (resource.kind === "session" && resource.id !== null) {
       places =
@@ -1131,7 +1075,8 @@ export function createAuthorizationPolicy(
           return [hidden, []];
         }
       } else if (!visible) {
-        return [hidden, []];
+        if (!approvalCard) return [hidden, []];
+        unseen = hidden;
       }
     }
 
@@ -1213,8 +1158,19 @@ export function createAuthorizationPolicy(
       redact =
         action === "session.read" && surface.ceiling?.disclosure === "summary";
     }
-    let requesterGone: true | undefined;
-    if (action === "session.approve" || action === "session.rename") {
+    if (approvalCard && resource.id !== null) {
+      const answer = await mayApprove(
+        reading,
+        resource.owner_scope,
+        resource.id,
+        resource.pending_request_id as string,
+      );
+      // Someone the table does not name learns nothing of a session they
+      // cannot see.
+      if (answer !== "ok") {
+        return [answer === "role" && unseen !== null ? unseen : answer, scopes];
+      }
+    } else if (action === "session.approve" || action === "session.rename") {
       const answer =
         resource.id === null
           ? "role"
@@ -1224,42 +1180,7 @@ export function createAuthorizationPolicy(
               resource.id,
               action === "session.approve",
             );
-      // A private channel's member, who sees the session, decides a push, a
-      // tool permission or a question whose requester left the channel; the
-      // requester no longer sees it. Only the role refusal is lifted: every
-      // check below still runs. A tool permission or question answered by
-      // anyone after its requester left is marked too; a session allow given
-      // there is bound to its giver and judged again before each later call.
-      const request: CardRequestRef | null =
-        resource.push_request_id !== undefined
-          ? { pushRequestId: resource.push_request_id }
-          : resource.pending_request_id !== undefined
-            ? { pendingRequestId: resource.pending_request_id }
-            : null;
-      const left =
-        (answer === "role" ||
-          (answer === "ok" &&
-            request !== null &&
-            "pendingRequestId" in request)) &&
-        action === "session.approve" &&
-        resource.id !== null &&
-        request !== null &&
-        (await requesterLeft(
-          {
-            sessions,
-            channelMembers: deps.channelMembers,
-            storageUnavailable: deps.storageUnavailable,
-            logger: deps.logger,
-          },
-          {
-            workspaceId: resource.owner_scope,
-            sessionId: resource.id,
-            places,
-            ...request,
-          },
-        ));
-      if (answer !== "ok" && !left) return [answer, scopes];
-      if (left) requesterGone = true;
+      if (answer !== "ok") return [answer, scopes];
     }
     // No agent identity has a ceiling to multiply by yet.
     if (subject.agent !== undefined) return ["agent_ceiling", scopes];
@@ -1320,9 +1241,7 @@ export function createAuthorizationPolicy(
       if (unbound.length > 0) return ["credential_unbound", scopes];
     }
     // A summary is still a ceiling: the reason names it.
-    return redact
-      ? ["surface_ceiling", scopes, true]
-      : ["ok", scopes, undefined, requesterGone];
+    return redact ? ["surface_ceiling", scopes, true] : ["ok", scopes];
   }
 
   return {
@@ -1396,9 +1315,8 @@ export function createAuthorizationPolicy(
       let reason: AuthorizationReason;
       let effective_scopes: SessionScope[];
       let redact: true | undefined;
-      let left: true | undefined;
       try {
-        [reason, effective_scopes, redact, left] = await decide(request);
+        [reason, effective_scopes, redact] = await decide(request);
       } catch (error) {
         if (deps.storageUnavailable?.(error)) {
           deps.logger?.warn("Authorization undecided: storage unavailable", {
@@ -1428,7 +1346,6 @@ export function createAuthorizationPolicy(
             effective_scopes,
             policy_version: POLICY_VERSION,
             decision_id,
-            ...(left && reason === "ok" ? { requester_left: true } : {}),
           };
       const parsed = authorizationRequestSchema.safeParse(request);
       if (

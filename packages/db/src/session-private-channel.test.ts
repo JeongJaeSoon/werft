@@ -6,7 +6,10 @@ import { callerFor, type SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { lockSessionReach } from "./access-control/requester-locks.ts";
+import {
+  lockApprover,
+  lockSessionReach,
+} from "./access-control/requester-locks.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -382,9 +385,7 @@ describe("private_channel sessions on the reads", () => {
   test("a follow-up or an answer reaches it under the lock as the policy let it", async () => {
     const reach = (
       who: { userId: string | null; apiKeyId: string | null },
-      answer = false,
       sessionId: string = ids.privateOne,
-      requesterLeft?: true,
     ) =>
       db.transaction((tx) =>
         lockSessionReach(
@@ -402,38 +403,49 @@ describe("private_channel sessions on the reads", () => {
             createdByApiKeyId: null,
             agentReleaseId: null,
           },
-          { answer, ...(requesterLeft ? { requesterLeft } : {}) },
         ),
       );
     expect(await reach({ userId: member, apiKeyId: null })).toBe("ok");
-    // Answering stays with the creator, a manager or the agent's admins.
-    expect(await reach({ userId: member, apiKeyId: null }, true)).toBe("role");
-    expect(await reach({ userId: requester, apiKeyId: null }, true)).toBe("ok");
     expect(await reach({ userId: member, apiKeyId: randomUUID() })).toBe(
       "not_found",
     );
-    // Q5 (94S-2175): the policy found the requester gone, so a member who
-    // sees it answers; on a public channel's session the mark lifts nothing,
-    // and a key still never reaches it.
-    expect(
-      await reach({ userId: member, apiKeyId: null }, true, undefined, true),
-    ).toBe("ok");
-    expect(
-      await reach(
-        { userId: member, apiKeyId: null },
-        true,
-        ids.publicOne,
-        true,
-      ),
-    ).toBe("role");
-    expect(
-      await reach(
-        { userId: member, apiKeyId: randomUUID() },
-        true,
-        undefined,
-        true,
-      ),
-    ).toBe("not_found");
+    // An answer is the approver table's: the requester answers, a member of
+    // the channel who did not ask does not, though the requester left; a
+    // key never does.
+    const answers = (who: { userId: string; apiKeyId: string | null }) =>
+      db.transaction((tx) =>
+        lockApprover(
+          tx as unknown as Database,
+          callerFor(
+            {
+              kind: "user",
+              id: who.userId,
+              workspace_id: ws,
+              role: "member",
+              scopes: [...scopesForRole("member")],
+            },
+            { kind: "web" },
+            "r",
+          ),
+          {
+            ...who,
+            role: "member",
+            keyAgentId: null,
+            slackBotUserId: null,
+          },
+          {
+            workspaceId: ws,
+            place: "private_channel",
+            agentId: null,
+            requesterUserId: requester,
+          },
+        ),
+      );
+    expect(await answers({ userId: requester, apiKeyId: null })).toBe("ok");
+    expect(await answers({ userId: member, apiKeyId: null })).toBe("role");
+    expect(await answers({ userId: requester, apiKeyId: randomUUID() })).toBe(
+      "role",
+    );
   });
 
   // Architect (94S-2052): widening one is left as it was, since the door
