@@ -1599,5 +1599,67 @@ export async function a2Statements(
       );
     }
   }
+  // A claim of thread statuses takes only the rows it picked: a link whose
+  // status has nothing new to send is left unclaimed beside one that has.
+  const statusOf = async (sessionId: string, ts: string, dirty: boolean) => {
+    const link = await linkOf(sessionId, channelBinding, "C0A2STMT", ts);
+    await db.execute(sql`
+      INSERT INTO slack_thread_status (session_link_id, dirty_rev, sent_rev)
+      VALUES (${link}::uuid, ${dirty ? 2 : 1}, 1)
+      ON CONFLICT (session_link_id) DO UPDATE SET
+        dirty_rev = EXCLUDED.dirty_rev, sent_rev = EXCLUDED.sent_rev,
+        claim_token = NULL, lease_expires_at = NULL, next_at = NULL,
+        inflight_at = NULL, uncertain_latest_at = NULL,
+        disabled_reason = NULL, disabled_at = NULL`);
+    return link;
+  };
+  const dirtyLink = await statusOf(await standalone(), "600.990501", true);
+  const cleanLink = await statusOf(await standalone(), "600.990601", false);
+  const claimedLinks = (
+    await statuses.claim({ limit: 100, leaseMs: 60_000, graceMs: 0 })
+  ).map((claim) => claim.sessionLinkId);
+  const [cleanRow] = rowsOf<{ claimed: boolean }>(
+    await db.execute(sql`
+      SELECT claim_token IS NOT NULL AS claimed FROM slack_thread_status
+      WHERE session_link_id = ${cleanLink}::uuid`),
+  );
+  if (
+    !claimedLinks.includes(dirtyLink) ||
+    claimedLinks.includes(cleanLink) ||
+    cleanRow?.claimed !== false
+  ) {
+    throw new Error("a claim of thread statuses took a row it did not pick");
+  }
+  // A paused session with a thread in a stopped channel: its stopped work
+  // says the stop holds it, and once the channel is on again it does not.
+  const pausedHere = await standalone();
+  await linkOf(pausedHere, channelBinding, "C0A2STMT", "600.990701");
+  await db
+    .update(sessions)
+    .set({ admissionState: "paused", pausedAt: new Date() })
+    .where(eq(sessions.id, pausedHere));
+  const stopChannel = (stopped: boolean) =>
+    db
+      .update(surfaceBindings)
+      .set(
+        stopped
+          ? {
+              mode: "off",
+              emergencyStoppedAt: new Date(),
+              emergencyStopReason: "a leak suspected",
+            }
+          : { emergencyStoppedAt: null, emergencyStopReason: null },
+      )
+      .where(eq(surfaceBindings.id, channelBinding));
+  await stopChannel(true);
+  const heldByStop = await replies.stoppedWork(pausedHere);
+  await stopChannel(false);
+  const heldAfter = await replies.stoppedWork(pausedHere);
+  if (
+    heldByStop?.emergencyStopHolds !== true ||
+    heldAfter?.emergencyStopHolds !== false
+  ) {
+    throw new Error("a paused session's work missed its channel's stop");
+  }
   return out;
 }
