@@ -52,6 +52,8 @@ import {
 import { CLOSE } from "../sessions/drain.ts";
 import {
   cancelChannelPosts,
+  endUnstartedAgentTurns,
+  enqueueEmergencyStopNotice,
   lockStopScope,
   markCutTurnsTold,
   stopChannelWork,
@@ -1157,6 +1159,168 @@ export async function a2Statements(
   ).map((r) => r.ts);
   if (marked.join() !== "600.980002") {
     throw new Error("the records delete marked a message a turn holds");
+  }
+  // An emergency stop with work under way, in a channel of its own: a Slack
+  // turn still queued, one a runtime leased, a task's running turn in a
+  // thread of the channel, and a post not sent yet.
+  const haltConversation = conversationIdSchema.parse(
+    (
+      await createPostgresConversationStore(db).findOrCreateConversation({
+        kind: "channel",
+        workspaceId: ws,
+        agentId,
+        teamId: TEAM,
+        channelId: "C0A2HALT",
+      })
+    ).id,
+  );
+  const haltTopic = (
+    await createPostgresConversationStore(db).findOrCreateThreadTopic(
+      haltConversation,
+      { teamId: TEAM, channelId: "C0A2HALT", threadTs: "600.990001" },
+    )
+  ).id;
+  const slackTurn = async (queue: "queued" | "leased") => {
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind,
+        requester_id, slack_installation_id)
+      VALUES (${id}::uuid, ${ws}::uuid, ${agentId}::uuid,
+        ${haltConversation}::uuid, ${haltTopic}::uuid, 'm2', 'running',
+        'slack_user', 'U0PERSON', ${installationId}::uuid)`);
+    await db.execute(sql`
+      INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+        connection_id, path, model, max_tokens, max_request_bytes, call_key,
+        expires_at)
+      VALUES (${id}::uuid, decode(${id.replaceAll("-", "")}, 'hex'), 'user',
+        'conn', '/v1/messages', 'model', 256, 4096, ${`turn-${id}:m2`},
+        now() + interval '1 hour')`);
+    await db.execute(
+      queue === "queued"
+        ? sql`
+          INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+            topic_id, state, take_by, take_ms, turn_nonce, turn_ciphertext)
+          VALUES (${id}::uuid, ${randomUUID()}::uuid, 1, ${haltTopic}::uuid,
+            'queued', now() + interval '1 minute', 60000, '\\x01', '\\x02')`
+        : sql`
+          INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+            topic_id, state, take_by, take_ms, lease_id, runtime_id,
+            lease_expires_at)
+          VALUES (${id}::uuid, ${randomUUID()}::uuid, 1, ${haltTopic}::uuid,
+            'leased', now(), 0, ${randomUUID()}::uuid, ${randomUUID()}::uuid,
+            now() + interval '1 minute')`,
+    );
+    return id;
+  };
+  const queuedTurn = await slackTurn("queued");
+  const leasedTurn = await slackTurn("leased");
+  // A lowered rollout ends the queued turn and leaves the leased one.
+  let unstarted: string[] = [];
+  await path("endUnstartedAgentTurns (a queued Slack turn)", async () => {
+    unstarted = await db.transaction((tx) =>
+      endUnstartedAgentTurns(tx, agentId, "rollout_lowered"),
+    );
+  });
+  if (unstarted.join() !== queuedTurn) {
+    throw new Error("the rollout ended a turn it should have left");
+  }
+  const halted = await standalone();
+  await db
+    .update(sessions)
+    .set({
+      parentConversationId: haltConversation,
+      admissionState: "active",
+      status: "running",
+    })
+    .where(eq(sessions.id, halted));
+  await db.insert(turns).values({
+    sessionId: halted,
+    sequence: 1,
+    message: "the work",
+    status: "running",
+    startedAt: new Date(),
+  });
+  const haltLink = await linkOf(
+    halted,
+    channelBinding,
+    "C0A2HALT",
+    "600.990001",
+  );
+  const [haltApp] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT id::text AS id FROM slack_apps WHERE app_id = 'A0A2STMT'`),
+  );
+  await db.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, body, dedupe_key)
+    VALUES (gen_random_uuid(), ${ws}::uuid, ${agentId}::uuid,
+      ${haltApp?.id}::uuid, ${installationId}::uuid, 'reply', 'C0A2HALT',
+      '600.990001', '{"text":"a reply on its way"}'::jsonb, 'reply:a2halt')`);
+  const haltPlace = {
+    ...place,
+    channelId: "C0A2HALT",
+    installationIds: [installationId],
+  };
+  let haltCounts: unknown = null;
+  await path("stopChannelWork (work under way)", async () => {
+    haltCounts = await db.transaction((tx) =>
+      stopChannelWork(tx, haltPlace, { now: new Date(), attempt: 0 }),
+    );
+  });
+  // The task's turn and the leased Slack turn are cut (the queued one ended
+  // above), the post is cancelled, and the cut turn is told in its thread.
+  const haltRows = rowsOf<{ what: string }>(
+    await db.execute(sql`
+      SELECT 'turn:' || status || ':' || coalesce(terminal_reason, '') AS what
+        FROM turns WHERE session_id = ${halted}::uuid
+      UNION ALL
+      SELECT 'slack:' || ct.state || ':' || q.state || ':'
+          || coalesce(q.outcome ->> 'reason', '')
+        FROM conversation_turns ct JOIN conversation_turn_queue q
+          ON q.turn_id = ct.id
+        WHERE ct.id = ${leasedTurn}::uuid
+      UNION ALL
+      SELECT 'post:' || kind || ':' || status || ':' || coalesce(error_code, '')
+        FROM slack_outbox WHERE channel_id = 'C0A2HALT'
+          AND (dedupe_key = 'reply:a2halt'
+            OR dedupe_key = ${`failure:${haltLink}:1`})
+      ORDER BY 1`),
+  ).map((r) => r.what);
+  if (
+    JSON.stringify(haltCounts) !==
+      JSON.stringify({ sessions: 1, turns: 2, posts: 1 }) ||
+    haltRows.join() !==
+      [
+        "post:failure_notice:failed:emergency_stopped",
+        "post:reply:failed:emergency_stopped",
+        "slack:no_decision:ended:emergency_stopped",
+        "turn:failed:emergency_stopped",
+      ].join()
+  ) {
+    throw new Error("the stop left work under way in the channel");
+  }
+  const haltReceipt = randomUUID();
+  await path("enqueueEmergencyStopNotice", () =>
+    db.transaction((tx) =>
+      enqueueEmergencyStopNotice(tx, {
+        ...haltPlace,
+        receiptId: haltReceipt,
+        text: "stopped",
+      }),
+    ),
+  );
+  const [notice] = rowsOf<{ kind: string; installation: string }>(
+    await db.execute(sql`
+      SELECT kind, installation_id::text AS installation FROM slack_outbox
+      WHERE dedupe_key = ${`emergency-stop:${haltReceipt}`}
+        AND channel_id = 'C0A2HALT'`),
+  );
+  if (
+    notice?.kind !== "emergency_stop_notice" ||
+    notice.installation !== installationId
+  ) {
+    throw new Error("the stop's line was not queued for the channel");
   }
   return out;
 }
