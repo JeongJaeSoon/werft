@@ -1817,6 +1817,7 @@ const m1Judgments =
             statuses: createPostgresMentionTurnStatuses(db),
             agents: agentStore,
             catalog,
+            runtimeKinds: installedRuntimeKinds,
           }).start,
           answers: createPostgresJudgmentAnswers(db),
           logger,

@@ -18,13 +18,16 @@ const catalog = {
   },
 } as unknown as Pick<SessionCatalog, "connections">;
 
+const KINDS = ["claude_agent_sdk"];
+
 const release = (
   instructions_snapshot: ReleaseInstructions | null,
   connection_id = "conn-anthropic",
+  runtime_config_snapshot: Record<string, unknown> = { model: MODEL },
 ) => ({
   id: "sha256:release",
   connection_id,
-  runtime_config_snapshot: { model: MODEL },
+  runtime_config_snapshot,
   instructions_snapshot,
 });
 
@@ -42,6 +45,7 @@ describe("m1ReleaseOf", () => {
           bytes: 6_000,
           truncated: true,
         }),
+        KINDS,
       ),
     ).toEqual({
       outcome: "ready",
@@ -61,7 +65,7 @@ describe("m1ReleaseOf", () => {
       { kind: "read_failed", repository_id: "app", reason: "github_failed" },
     ];
     for (const snapshot of snapshots) {
-      expect(m1ReleaseOf(catalog, release(snapshot))).toMatchObject({
+      expect(m1ReleaseOf(catalog, release(snapshot), KINDS)).toMatchObject({
         outcome: "ready",
         instructions: "",
       });
@@ -69,9 +73,29 @@ describe("m1ReleaseOf", () => {
   });
 
   test("a release whose connection is gone is unavailable", () => {
-    expect(m1ReleaseOf(catalog, release(null, "conn-gone"))).toEqual({
+    expect(m1ReleaseOf(catalog, release(null, "conn-gone"), KINDS)).toEqual({
       outcome: "unavailable",
       releaseId: "sha256:release",
+    });
+  });
+
+  test("a release a removed runtime made is unavailable, though a current connection took its connection's id", () => {
+    const on = (kind: string) =>
+      m1ReleaseOf(
+        catalog,
+        release(null, "conn-anthropic", {
+          model: MODEL,
+          runtime: { kind, version: "0.9.0" },
+        }),
+        KINDS,
+      );
+    expect(on("codex_app_server")).toEqual({
+      outcome: "unavailable",
+      releaseId: "sha256:release",
+    });
+    expect(on("claude_agent_sdk")).toMatchObject({
+      outcome: "ready",
+      connectionId: "conn-anthropic",
     });
   });
 });

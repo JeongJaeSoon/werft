@@ -25,6 +25,7 @@ import {
   assertConversationTurnDispatch,
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
+  createMentionConversationTurns,
   createOperatorConversationTurns,
   DEFAULT_CONVERSATION_TURN_SOCKET,
   OPERATOR_TURN_MAX_REQUEST_BYTES,
@@ -289,6 +290,71 @@ describe("an operator's conversation turn", () => {
     expect(await claude.operator.run(claude.request)).toEqual({
       outcome: "unknown_agent",
     });
+    expect(claude.issued).toHaveLength(1);
+  });
+
+  test("a mention gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
+    const on = (kind: string) => {
+      const issued: unknown[] = [];
+      const mentions = createMentionConversationTurns({
+        calls: {
+          async issueMentionTurn(input) {
+            issued.push(input);
+            // Ends the start once the permit is asked for.
+            return { outcome: "unknown_agent" } as never;
+          },
+          endTurn: async () => {
+            throw new Error("no turn is written");
+          },
+        },
+        queue: { enqueue: async () => "queued" },
+        statuses: { releaseReset: async () => {} },
+        agents: {
+          get: async () => ({
+            active_release: {
+              id: RELEASE,
+              connection_id: "anthropic",
+              runtime_config_snapshot: {
+                model: "claude-haiku-5",
+                runtime: { kind, version: "0.9.0" },
+              },
+            },
+          }),
+        } as never,
+        catalog: {
+          connections: {
+            anthropic: {
+              provider: {
+                kind: "anthropic",
+                endpoint: "https://api.anthropic.com",
+              },
+            },
+          },
+        } as never,
+        runtimeKinds: ["claude_agent_sdk"],
+      });
+      const start = () =>
+        mentions.start(
+          {
+            workspaceId: WORKSPACE,
+            agentId: AGENT,
+            conversationId: CONVERSATION,
+            topicId: TOPIC,
+            slackInstallationId: "install-1",
+            message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+            requesterUserId: "user-1",
+            text: "hello there",
+            slackSubject: null,
+          } as never,
+          async () => {},
+        );
+      return { start, issued };
+    };
+    const codex = on("codex_app_server");
+    expect(await codex.start()).toEqual({ outcome: "connection_unavailable" });
+    expect(codex.issued).toEqual([]);
+    const claude = on("claude_agent_sdk");
+    expect(await claude.start()).toEqual({ outcome: "unknown_agent" });
     expect(claude.issued).toHaveLength(1);
   });
 

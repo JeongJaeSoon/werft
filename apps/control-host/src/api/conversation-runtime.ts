@@ -517,6 +517,8 @@ export function createUnsolicitedConversationTurns(deps: {
   statuses: Pick<MentionTurnStatusStore, "releaseReset">;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
+  /** The runtime kinds this build installs; see `turnRunsHere`. */
+  runtimeKinds: readonly string[];
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -533,7 +535,11 @@ export function createUnsolicitedConversationTurns(deps: {
       if (release === null) return { outcome: "no_active_release" };
       const connection = connectionOf(deps.catalog, release.connection_id);
       const model = release.runtime_config_snapshot.model;
-      if (connection === undefined || typeof model !== "string") {
+      if (
+        connection === undefined ||
+        typeof model !== "string" ||
+        !turnRunsHere(release, deps.runtimeKinds)
+      ) {
         return { outcome: "connection_unavailable" };
       }
       const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
