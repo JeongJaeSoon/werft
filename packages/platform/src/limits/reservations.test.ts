@@ -47,6 +47,46 @@ describe("reservationCostUsd", () => {
   });
 });
 
+describe("priceReservation", () => {
+  test("a request whose bytes overrun the longest prompt its model's card prices is priced at that prompt, not refused for its size", () => {
+    const big: ProviderUsage = {
+      ...nothing,
+      model: "claude-sonnet-4-5",
+      inputTokens: 210_000,
+      outputTokens: 1_000,
+    };
+    const atContext = priceReservation({ ...big, inputTokens: 200_000 });
+    expect(atContext.pricedBy).toBe("table");
+    expect(priceReservation(big)).toEqual(atContext);
+    expect(
+      admitsReservations({ costUsd: 1_000_000, tokens: null })({
+        costUsd: 0,
+        providerTokens: 0,
+        unknownPriceCalls: 0,
+        unmetered: false,
+        reserves: [big],
+      }),
+    ).toBe(true);
+    // An OpenAI card covers its own longer prompt, not an older Claude card's.
+    const openAi: ProviderUsage = {
+      ...big,
+      model: "gpt-5.4-mini",
+      inputTokens: 300_000,
+    };
+    const atOwnLimit = priceReservation({ ...openAi, inputTokens: 272_000 });
+    expect(atOwnLimit.pricedBy).toBe("table");
+    expect(priceReservation({ ...openAi, inputTokens: 272_001 })).toEqual(
+      atOwnLimit,
+    );
+    expect(priceReservation(openAi)).toEqual(atOwnLimit);
+    // A model nothing prices stays unpriced, whatever its size.
+    expect(
+      priceReservation({ ...big, model: "werft-test-model-nothing-prices" })
+        .pricedBy,
+    ).toBe("unknown");
+  });
+});
+
 describe("admitsReservations", () => {
   const reserve: ProviderUsage = {
     ...nothing,
@@ -59,12 +99,11 @@ describe("admitsReservations", () => {
     const admits = admitsReservations({
       costUsd: 3 * cost,
       tokens: null,
-      unknownPriceTokens: 1,
     });
     const held = {
       costUsd: cost - 0.01,
       providerTokens: 0,
-      unknownPriceTokens: 0,
+      unknownPriceCalls: 0,
       unmetered: false,
     };
     expect(admits({ ...held, reserves: [reserve] })).toBe(true);
@@ -78,12 +117,11 @@ describe("admitsReservations", () => {
     const admits = admitsReservations({
       costUsd: 1,
       tokens: 3 * reservationTokens(reserve),
-      unknownPriceTokens: 1,
     });
     const held = {
       costUsd: 0,
       providerTokens: 0,
-      unknownPriceTokens: 0,
+      unknownPriceCalls: 0,
       unmetered: true,
     };
     expect(admits({ ...held, reserves: [reserve, reserve] })).toBe(true);
@@ -108,7 +146,7 @@ describe("admitsReservations", () => {
   });
 });
 
-describe("the limit on tokens of unknown price", () => {
+describe("a model of unknown price", () => {
   // A model no table and no snapshot entry names.
   const unknown: ProviderUsage = {
     ...nothing,
@@ -118,98 +156,68 @@ describe("the limit on tokens of unknown price", () => {
   };
   const known: ProviderUsage = { ...unknown, model: "claude-sonnet-5" };
   // No other limit in the way.
-  const admitsUnder = (unknownPriceTokens: number) =>
-    admitsReservations({
-      costUsd: 1_000_000,
-      tokens: null,
-      unknownPriceTokens,
-    });
+  const admits = admitsReservations({ costUsd: 1_000_000, tokens: null });
   const session = {
     costUsd: 0,
     providerTokens: 0,
-    unknownPriceTokens: 0,
+    unknownPriceCalls: 0,
     unmetered: false,
   };
 
-  test("admits a call for an unpriced model while its reserve stays under the limit", () => {
-    expect(admitsUnder(1_001)({ ...session, reserves: [unknown] })).toBe(true);
-  });
-
-  test("refuses the first call when its reserve alone reaches the limit", () => {
-    expect(admitsUnder(1_000)({ ...session, reserves: [unknown] })).toBe(
-      "unknown_price_tokens",
-    );
-  });
-
-  test("counts settled tokens marked unknown with every held reserve for an unpriced model", () => {
-    const held = { ...session, unknownPriceTokens: 500 };
-    // 500 settled + 1,000 held + 1,000 new.
-    expect(admitsUnder(2_501)({ ...held, reserves: [unknown, unknown] })).toBe(
-      true,
-    );
-    expect(admitsUnder(2_500)({ ...held, reserves: [unknown, unknown] })).toBe(
-      "unknown_price_tokens",
-    );
-  });
-
-  test("never refuses a session with no tokens of unknown price, however low it is set", () => {
-    expect(admitsUnder(1)({ ...session, reserves: [known, known] })).toBe(true);
-  });
-
-  test("a priced model's reserve adds nothing to it, and one priced from the snapshot is priced", () => {
-    const held = { ...session, unknownPriceTokens: 999 };
-    expect(admitsUnder(1_000)({ ...held, reserves: [known] })).toBe(true);
-    const fromSnapshot = { ...unknown, model: "deepseek-chat" };
-    expect(priceReservation(fromSnapshot).pricedBy).toBe("litellm");
-    expect(admitsUnder(1_000)({ ...held, reserves: [fromSnapshot] })).toBe(
-      true,
-    );
-  });
-
-  test("once its settled tokens reach the limit, the session opens no further call, priced or not", () => {
-    const held = { ...session, unknownPriceTokens: 1_000 };
-    expect(admitsUnder(1_000)({ ...held, reserves: [known] })).toBe(
-      "unknown_price_tokens",
-    );
-  });
-
-  test("a reserve for an unpriced model holds no amount: the cost limit is left to the priced calls", () => {
+  test("a reserve for an unpriced model holds no amount", () => {
     expect(priceReservation(unknown)).toEqual({
       costUsd: 0,
       pricedBy: "unknown",
     });
-    const cost = reservationCostUsd(known);
-    expect(cost).toBeGreaterThan(0);
-    const admits = admitsReservations({
-      costUsd: cost * 1.5,
-      tokens: null,
-      unknownPriceTokens: 1_000_000,
-    });
-    expect(
-      admits({ ...session, reserves: [unknown, unknown, unknown, known] }),
-    ).toBe(true);
-    expect(admits({ ...session, reserves: [unknown, known, known] })).toBe(
-      "spend",
+  });
+
+  test("a metered session opens no call that names an unpriced model, however far under its limits", () => {
+    expect(admits({ ...session, reserves: [known] })).toBe(true);
+    expect(admits({ ...session, reserves: [unknown] })).toBe(
+      "unknown_price_tokens",
+    );
+    // Another call's reserve for one refuses the next as well.
+    expect(admits({ ...session, reserves: [unknown, known] })).toBe(
+      "unknown_price_tokens",
     );
   });
 
-  test("a session its priced calls took to the cost limit opens no call for an unpriced model either", () => {
-    const admits = admitsReservations({
-      costUsd: 5,
-      tokens: null,
-      unknownPriceTokens: 1_000_000,
-    });
-    expect(admits({ ...session, costUsd: 4.99, reserves: [unknown] })).toBe(
-      true,
+  test("once an answer was marked as of unknown price, the session's next call is refused, priced or not", () => {
+    expect(
+      admits({ ...session, unknownPriceCalls: 1, reserves: [known] }),
+    ).toBe("unknown_price_tokens");
+  });
+
+  test("the refusal is told apart from the cost limit, whatever the spend", () => {
+    const tight = admitsReservations({ costUsd: 5, tokens: null });
+    expect(tight({ ...session, costUsd: 5, reserves: [known] })).toBe("spend");
+    expect(tight({ ...session, costUsd: 5, reserves: [unknown] })).toBe(
+      "unknown_price_tokens",
     );
-    expect(admits({ ...session, costUsd: 5, reserves: [unknown] })).toBe(
-      "spend",
+    expect(tight({ ...session, costUsd: 0, reserves: [unknown] })).toBe(
+      "unknown_price_tokens",
     );
   });
 
-  test("an unmetered session's reserves are not of unknown price", () => {
+  test("an unmetered session (billing: none) calls an unpriced model as before", () => {
     expect(
-      admitsUnder(1_000)({ ...session, unmetered: true, reserves: [unknown] }),
+      admits({ ...session, unmetered: true, reserves: [unknown, unknown] }),
     ).toBe(true);
+    expect(
+      admits({
+        ...session,
+        unmetered: true,
+        unknownPriceCalls: 1,
+        reserves: [unknown],
+      }),
+    ).toBe(true);
+    // Its tokens still count toward its token limit.
+    const byTokens = admitsReservations({
+      costUsd: 1,
+      tokens: reservationTokens(unknown),
+    });
+    expect(byTokens({ ...session, unmetered: true, reserves: [unknown] })).toBe(
+      "spend",
+    );
   });
 });

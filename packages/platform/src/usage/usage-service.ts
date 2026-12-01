@@ -2,7 +2,6 @@ import {
   type InstallationLimitsResponse,
   type MemberLimitsResponse,
   type SessionUsageResponse,
-  UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
   USAGE_TOOLS_LIMIT,
   type UsageAchievementsQuery,
@@ -171,9 +170,6 @@ export function createUsageService(deps: {
   // Read per request, as the gates read them. The worker limits are what a
   // launch reserved now takes; a running worker keeps its own.
   limits: Setting<InstallationLimits & SessionLimits & WorkerLimits>;
-  // A session's limit on tokens of unknown price; the contract's default
-  // where none is wired.
-  unknownPriceTokenLimit?: Setting<number>;
 }) {
   const { authorization, reader } = deps;
   const limitsNow = () => readSetting(deps.limits);
@@ -729,12 +725,7 @@ export function createUsageService(deps: {
           : decimalUsd(limits.sessionCostLimitUsd),
         token_count: usage.providerTokens,
         token_limit: limits.sessionTokenLimit,
-        unknown_price: {
-          ...unknownPriceFigures(unknownPrice),
-          token_limit: await readSetting(
-            deps.unknownPriceTokenLimit ?? UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
-          ),
-        },
+        unknown_price: unknownPriceFigures(unknownPrice),
         // The predicate dispatch stops at, so this and the gate agree.
         budget_exceeded: budgetExceeded(
           {

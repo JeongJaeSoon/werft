@@ -181,7 +181,6 @@ integration("conversation turn calls on PostgreSQL", () => {
         unmetered: false,
         pricedBy: "table",
       }),
-      unknownPriceTokenLimit: 5_000_000,
     });
 
   const operator: BudgetRoot = {
@@ -329,7 +328,6 @@ integration("conversation turn calls on PostgreSQL", () => {
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
     expect((await regrant()).outcome).toBe("ok");
     expect((await regrant()).outcome).toBe("ok");
