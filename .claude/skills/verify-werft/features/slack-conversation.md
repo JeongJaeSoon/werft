@@ -18,7 +18,7 @@
 
 ## How to get to it (user POV)
 
-owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 대화 스위치를 `끔` → `조용히 듣기` → `부르면 답하기`로 올린다(`on`은 `shadow`를 거쳐서만 오른다). 그 뒤 채널에서 에이전트를 멘션하거나 DM에 글을 쓰면 대화 턴이 돌고, 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 열린 작업의 스레드에 쓰면 그 작업이 받는다. 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
+owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 대화 스위치를 `끔` → `조용히 듣기` → `부르면 답하기`로 올린다(`on`은 `shadow`를 거쳐서만 오른다). 그 뒤 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글은 M1이 먼저 판단한다. 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
 
 ## Driving it with lib.sh
 
@@ -32,7 +32,7 @@ export PLATFORM_SECRET_KEY=$(openssl rand -hex 32)
 scripts/verify/up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml
 ```
 
-새 RUN으로 [procedures.md](./procedures.md)의 P-SETUP, P-WEB-LOGIN의 owner 생성·로그인, `ap_store_keys`, P-API-AGENTS의 팀·에이전트·release·활성화, P-SLACK-SETUP의 앱·설치까지 끝낸다. ids.sh에는 `WS`·`TEAM`·`AID`가 있다. 이어서 이벤트 입구를 확인하고 앱 id를 적는다.
+새 RUN으로 [procedures.md](./procedures.md)의 P-SETUP, P-WEB-LOGIN의 owner 생성·로그인, `ap_store_keys`, P-API-AGENTS의 팀·에이전트·release·활성화, P-SLACK-SETUP의 앱·설치까지 끝낸다. ids.sh에는 `WS`·`TEAM`·`AID`를 적는다. P-API-AGENTS는 `TEAM`(에이전트의 담당 팀)을 출력하지 않으므로, 그 셸에서 `printf 'TEAM=%s\n' "$TEAM"`으로 출력해 적는다(아래 한도 PUT이 쓴다). 이어서 이벤트 입구를 확인하고 앱 id를 적는다.
 
 ```sh
 # Actor: owner.
@@ -331,5 +331,5 @@ for i in $(seq 1 24); do
   [ -z "$W" ] && { echo "worker containers: 0"; break; }
   sleep 5
 done
-[ -n "$W" ] && echo "worker containers still there after 2 minutes: $(printf '%s' "$W" | tr '\n' ' ') (do not take the stack down yet)"
+[ -n "$W" ] && echo "worker containers seen at the last check: $(printf '%s' "$W" | tr '\n' ' ') (check again before taking the stack down)"
 ```
