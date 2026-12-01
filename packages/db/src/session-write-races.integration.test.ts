@@ -39,6 +39,7 @@ import {
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import {
@@ -207,7 +208,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
   async function agentRelease(workspaceId: string, createdBy?: Caller) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

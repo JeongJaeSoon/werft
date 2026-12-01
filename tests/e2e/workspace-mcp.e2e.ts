@@ -9,6 +9,7 @@ import {
   e2eEnv,
   e2eOwnerCookie,
   poll,
+  question,
   REPOSITORY_ID,
   type SseEvent,
   type Step,
@@ -174,8 +175,8 @@ afterAll(async () => {
   }
 }, TIMEOUT);
 
-/** An ask rule that stops the turn for a person. */
-const GATE: Step = bash('echo gate | sed -n "w gate.txt"');
+/** A question that stops the turn for a person. */
+const GATE: Step = question("Go on?");
 
 async function streamOf(sessionId: string, turnId: string) {
   return api.events(

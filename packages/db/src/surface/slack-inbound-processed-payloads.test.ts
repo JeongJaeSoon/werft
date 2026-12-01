@@ -7,12 +7,8 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { migrate } from "../migrate.ts";
 import * as schema from "../schema.ts";
-import {
-  agents,
-  slackApps,
-  slackInboundEvents,
-  workspaces,
-} from "../schema.ts";
+import { slackApps, slackInboundEvents, workspaces } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   countSlackInboundPayloads,
@@ -44,7 +40,7 @@ async function seed() {
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
   const agentId = randomUUID();
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),

@@ -7,11 +7,11 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
-  agents,
   providerUsage,
   sessionModelUsage,
   sessions,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
@@ -108,7 +108,7 @@ describe("calls of unknown price on the usage breakdown", () => {
       [agentA, "Mixed Helper"],
       [agentB, "Unknown Helper"],
     ] as const) {
-      await db.insert(agents).values({
+      await fixtureAgent(db, {
         id,
         workspaceId: owner,
         managingTeamId: randomUUID(),

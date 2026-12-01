@@ -38,6 +38,7 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import {
   lockBudgetCall,
   reserveBudgetIn,
@@ -124,7 +125,7 @@ async function agentOf(options: { teamArchived?: boolean } = {}) {
     name: `team-${teamId.slice(0, 8)}`,
     ...(options.teamArchived ? { archivedAt: new Date() } : {}),
   });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId: WORKSPACE,
     managingTeamId: teamId,
