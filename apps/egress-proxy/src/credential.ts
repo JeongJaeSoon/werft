@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { addressKey, hostKey } from "./host-key.ts";
+import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -1076,8 +1076,8 @@ export function installationRefusal(
     return `${host} is the installation's own`;
   }
   for (const address of addresses) {
-    const key = addressKey(address);
-    if (key !== null && installation.has(key)) {
+    const keys = [addressKey(address), nat64Ipv4(address)];
+    if (keys.some((key) => key !== null && installation.has(key))) {
       return `${address} is the installation's own`;
     }
   }
@@ -2155,6 +2155,16 @@ export function startCredentialProxy(
       if (early !== null) return refusedPrivate(early, fields, purpose);
       own = looked ?? [];
     }
+    // Under the public rules the authorizer's addresses count once its
+    // name has answered, by the judgment or by the time the connection
+    // starts; not knowing them refuses nothing, so a lookup that hangs
+    // holds nothing up.
+    let lookedUp: readonly string[] = [];
+    if (publicDenied !== null) {
+      void authorizerLookedUp().then((found) => {
+        lookedUp = found ?? [];
+      });
+    }
     const decision = await untilEnded(
       policy === null
         ? authorizerDestination(host)
@@ -2204,13 +2214,16 @@ export function startCredentialProxy(
     }
     // Its name and every address it answered with, not only the one
     // dialled: the API judged its own lookup, and this one may differ. The
-    // authorizer's addresses by this exchange's own lookup when it answers.
-    // A host on a private list is held by that list, not by this.
+    // authorizer's addresses by this exchange's own lookup when it has
+    // answered. A host on a private list is held by that list, not by this.
     const fenced = publicRules ? publicDenied : null;
-    let seen: readonly string[] = [];
     if (fenced !== null) {
-      seen = (await untilEnded(authorizerLookedUp(), signal)) ?? [];
-      const judged = publicVerdict(fenced(), host, decision.addresses, seen);
+      const judged = publicVerdict(
+        fenced(),
+        host,
+        decision.addresses,
+        lookedUp,
+      );
       if (judged !== null) return refusedInstallation(judged, fields, purpose);
     }
     // Read afresh now that the lookup has been waited for: another exchange
@@ -2238,7 +2251,7 @@ export function startCredentialProxy(
       // Read again where the connection starts: an interface may have taken
       // one of the addresses while the body was waited for, and a regrant
       // may have named one meanwhile.
-      const known = [...seen, ...(authorizerNow() ?? [])];
+      const known = authorizerNow() ?? [];
       return publicRules
         ? {
             address,
@@ -2249,7 +2262,10 @@ export function startCredentialProxy(
               ? {}
               : {
                   installation: () =>
-                    publicVerdict(fenced(), host, decision.addresses, known),
+                    publicVerdict(fenced(), host, decision.addresses, [
+                      ...lookedUp,
+                      ...known,
+                    ]),
                 }),
           }
         : { address, host, port };

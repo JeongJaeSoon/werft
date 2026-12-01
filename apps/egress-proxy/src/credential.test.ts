@@ -731,9 +731,21 @@ describe("the registered-private mark", () => {
         installation,
       ),
     ).toBe("::ffff:93.184.215.30 is the installation's own");
-    expect(
-      installationRefusal("models.example", ["2001:db8::31"], installation),
-    ).toBeNull();
+    // A NAT64 answer arrives at the IPv4 address it carries.
+    for (const nat64 of ["64:ff9b::5db8:d71e", "64:FF9B:0:0:0:0:5DB8:D71E"]) {
+      expect(installationRefusal("models.example", [nat64], installation)).toBe(
+        `${nat64} is the installation's own`,
+      );
+    }
+    for (const other of [
+      "2001:db8::31",
+      "64:ff9b::5db8:d71f",
+      "64:ff9b:1::5db8:d71e",
+    ]) {
+      expect(
+        installationRefusal("models.example", [other], installation),
+      ).toBeNull();
+    }
   });
 
   test("a marked model endpoint or MCP server gets a policy of its own host:port, private only", () => {
@@ -5996,6 +6008,10 @@ describe("startCredentialProxy", () => {
             expect([v6, await ask()]).toEqual([v6, 403]);
             expect(lines.join("\n")).toContain(`${v6} ${OWN}`);
           }
+          // A NAT64 answer for the NIC reaches the NIC.
+          answer = ["93.184.216.34", "64:ff9b::5db8:d71e"];
+          expect(await ask()).toBe(403);
+          expect(lines.join("\n")).toContain(`64:ff9b::5db8:d71e ${OWN}`);
           // A VIP by the address another name now answers with, and by name.
           answer = [VIP];
           expect(await ask()).toBe(403);
@@ -6042,6 +6058,17 @@ describe("startCredentialProxy", () => {
           };
           expect((await ask()).status).toBe(403);
           expect(lines.join("\n")).toContain(`93.184.215.50 ${OWN}`);
+          // By this exchange's own answer too, when nothing is remembered.
+          const forgetting = proxy(await byName(auth.url), 1, {
+            logger: createProxyLogger("warn", (line) => lines.push(line)),
+            resolve: async (host) =>
+              host === "localhost" ? authorizerAnswer() : answer,
+            selfAddresses: () => [],
+            authorizerAddressMemoryMs: 0,
+          });
+          lines.length = 0;
+          expect((await call(forgetting.port, TOOLS_CALL)).status).toBe(403);
+          expect(lines.join("\n")).toContain(`93.184.215.50 ${OWN}`);
           // Unknown: what the list holds is still refused, and nothing else
           // is turned away for it, as a list the grant lacked would be.
           for (const unknown of [
@@ -6049,6 +6076,8 @@ describe("startCredentialProxy", () => {
             async () => {
               throw new Error("getaddrinfo ENOTFOUND localhost");
             },
+            // A lookup that never answers holds nothing up either.
+            () => new Promise<string[]>(() => {}),
           ]) {
             authorizerAnswer = unknown;
             answer = [NIC];
