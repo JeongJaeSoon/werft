@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
-  type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   defaultReportMode,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
@@ -9,10 +8,9 @@ import {
   type UserLocale,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import type { StoredSourceSet } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
-import { dropUnlistenedBuffer } from "../conversations/index.ts";
+import { dropUnlistenedBuffer, turnThreads } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
 import { endUnstartedAgentTurns } from "../sessions/index.ts";
@@ -210,67 +208,45 @@ async function tellCancelledThreads(
   tx: Database,
   turnIds: readonly string[],
 ): Promise<number> {
-  if (turnIds.length === 0) return 0;
-  const threads = rowsOf<{
-    turn_id: ConversationTurnId;
-    workspace_id: string;
-    agent_id: string;
-    sources: StoredSourceSet | null;
-    installation_id: string;
-    channel_id: string;
-    thread_ts: string;
-    slack_app_id: string | null;
-    locale: UserLocale | null;
-  }>(
-    await tx.execute(sql`
-      SELECT DISTINCT ON (t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts)
-        t.id::text AS turn_id, t.workspace_id, t.agent_id, t.sources,
-        t.slack_installation_id AS installation_id,
-        tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts,
-        (SELECT sa.id FROM slack_installations i
-          JOIN slack_apps sa ON sa.app_id = i.app_id
-          WHERE i.id = t.slack_installation_id
-            AND sa.agent_id = t.agent_id) AS slack_app_id,
-        ${noticeLocale(
-          sql`coalesce(t.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = t.agent_id))`,
-          sql`NULL`,
-        )} AS locale
-      FROM conversation_turns t
-      JOIN conversation_topics tp ON tp.id = t.topic_id
-      WHERE t.id IN (${sql.join(
-        turnIds.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )})
-        AND t.slack_installation_id IS NOT NULL
-        AND tp.slack_channel_id IS NOT NULL
-        AND coalesce(tp.slack_thread_ts, '') <> ''
-      ORDER BY t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts,
-        t.created_at, t.id`),
-  );
   const outbox = createPostgresSlackOutboxStore(tx);
   let untold = 0;
-  for (const thread of threads) {
-    if (thread.slack_app_id === null) {
+  for (const thread of await turnThreads(tx, turnIds)) {
+    const [speaker] = rowsOf<{
+      slack_app_id: string | null;
+      locale: UserLocale | null;
+    }>(
+      await tx.execute(sql`
+        SELECT
+          (SELECT sa.id FROM slack_installations i
+            JOIN slack_apps sa ON sa.app_id = i.app_id
+            WHERE i.id = ${thread.installationId}::uuid
+              AND sa.agent_id = ${thread.agentId}::uuid) AS slack_app_id,
+          ${noticeLocale(
+            sql`coalesce(${thread.releaseId}, (SELECT a.active_release_id FROM agents a WHERE a.id = ${thread.agentId}::uuid))`,
+            sql`NULL`,
+          )} AS locale`),
+    );
+    if (!speaker?.slack_app_id) {
       untold += 1;
       continue;
     }
-    const locale = thread.locale ?? DEFAULT_USER_LOCALE;
+    const locale = speaker.locale ?? DEFAULT_USER_LOCALE;
     try {
       await outbox.enqueue({
-        workspaceId: thread.workspace_id,
-        agentId: thread.agent_id,
-        slackAppId: thread.slack_app_id,
-        installationId: thread.installation_id,
+        workspaceId: thread.workspaceId,
+        agentId: thread.agentId,
+        slackAppId: speaker.slack_app_id,
+        installationId: thread.installationId,
         kind: "conversation_reply",
-        channelId: thread.channel_id,
-        threadTs: thread.thread_ts,
+        channelId: thread.channelId,
+        threadTs: thread.threadTs,
         slackUserId: null,
         sessionLinkId: null,
         sessionId: null,
         body: { text: SLACK_NOTICE_MESSAGES[locale].rolloutLowered, locale },
-        dedupeKey: `${ROLLOUT_LOWERED_NOTICE_KEY_PREFIX}${thread.turn_id}`,
+        dedupeKey: `${ROLLOUT_LOWERED_NOTICE_KEY_PREFIX}${thread.turnId}`,
         sources: thread.sources,
-        conversationTurnId: thread.turn_id,
+        conversationTurnId: thread.turnId,
       });
     } catch {
       untold += 1;
