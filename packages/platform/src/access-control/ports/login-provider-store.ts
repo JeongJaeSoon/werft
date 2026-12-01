@@ -170,8 +170,8 @@ export interface LoginProviderAdminStore {
    * Writes down that a test sign-in passed, only if the settings and the
    * secret it ran with are still the ones stored: `stale` otherwise, and
    * nothing is written. A replacement secret that passed becomes the
-   * provider's secret here. `refused`: `audit` names someone who is no
-   * longer a live owner of that workspace, or `sessionId` is no longer a live
+   * provider's secret here. `refused`: the tester's session no longer
+   * lands on an owner of `audit.workspaceId`, or `sessionId` is no longer a live
    * session of theirs; nothing is written either.
    */
   recordTest(input: {

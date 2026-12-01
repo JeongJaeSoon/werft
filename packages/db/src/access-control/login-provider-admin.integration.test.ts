@@ -49,6 +49,7 @@ integration("login provider admin store", () => {
   const workspaceId = randomUUID();
   const ownerId = randomUUID();
   const sessionId = randomUUID();
+  const olderWorkspaceId = randomUUID();
   let issuerCount = 0;
   const newIssuer = () => `https://idp-${++issuerCount}.example.test`;
 
@@ -67,6 +68,18 @@ integration("login provider admin store", () => {
     await db
       .insert(memberships)
       .values({ workspaceId, userId: ownerId, role: "owner" });
+    // An older membership elsewhere, off: turned back on, the owner's
+    // session lands there as a member.
+    await db
+      .insert(workspaces)
+      .values({ id: olderWorkspaceId, slug: "older", name: "Older" });
+    await db.insert(memberships).values({
+      workspaceId: olderWorkspaceId,
+      userId: ownerId,
+      role: "member",
+      createdAt: new Date(Date.now() - 86_400_000),
+      disabledAt: new Date(),
+    });
     await db.insert(webSessions).values({
       id: sessionId,
       userId: ownerId,
@@ -811,12 +824,22 @@ integration("login provider admin store", () => {
         db
           .update(memberships)
           .set({ role: "admin" })
-          .where(eq(memberships.userId, ownerId)),
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
       () =>
         db
           .update(memberships)
           .set({ role: "owner" })
-          .where(eq(memberships.userId, ownerId)),
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
     ],
     [
       "offboarded",
@@ -824,12 +847,22 @@ integration("login provider admin store", () => {
         db
           .update(memberships)
           .set({ disabledAt: new Date() })
-          .where(eq(memberships.userId, ownerId)),
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
       () =>
         db
           .update(memberships)
           .set({ disabledAt: null })
-          .where(eq(memberships.userId, ownerId)),
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
     ],
     [
       "signed out",
@@ -843,6 +876,19 @@ integration("login provider admin store", () => {
           .update(webSessions)
           .set({ revokedAt: null })
           .where(eq(webSessions.id, sessionId)),
+    ],
+    [
+      "landed as a member elsewhere by an older membership turned back on",
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: null })
+          .where(eq(memberships.workspaceId, olderWorkspaceId)),
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(eq(memberships.workspaceId, olderWorkspaceId)),
     ],
     [
       "past the session's expiry",
