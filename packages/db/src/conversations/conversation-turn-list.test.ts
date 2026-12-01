@@ -12,6 +12,7 @@ import {
   listConversationTurnsResponseSchema,
 } from "@werft-ai/contracts";
 import {
+  CarriedInboundChanged,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
   hashConversationCallToken,
@@ -320,6 +321,8 @@ describe("an agent's conversation turns, for its admins", () => {
       managingTeamId: teamId,
       slug: "agent",
       name: "agent",
+      // A mention's first try is taken only under the rollout on.
+      conversationRollout: "on",
     });
     const reserve = conversationCallReserve(LIMITS);
     await saveBudgetLimit(
@@ -410,6 +413,57 @@ describe("an agent's conversation turns, for its admins", () => {
     // A person mentioned: the turn is on the person side of the split.
     expect((await read(INITIATOR_ROOT_KINDS.person)).items).toHaveLength(1);
     expect((await read(INITIATOR_ROOT_KINDS.agent)).items).toHaveLength(0);
+  });
+
+  test("a mention's first try under a rollout lowered since its mention was read writes no turn, and the mention is looked at again", async () => {
+    const teamId = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+    await db.insert(agents).values({
+      id: AGENT,
+      workspaceId: WORKSPACE,
+      managingTeamId: teamId,
+      slug: "agent",
+      name: "agent",
+      conversationRollout: "shadow",
+    });
+    const reserve = conversationCallReserve(LIMITS);
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "person_default" },
+      { costUsd: null, tokens: reserve.tokens * 100 },
+    );
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const issuing = createPostgresConversationCalls(db).issueMentionTurnAtomic({
+      turnId,
+      tokenHash: hashConversationCallToken(
+        CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+      ),
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId,
+      topicId: place.id,
+      requesterUserId: USER,
+      slackInstallationId: randomUUID(),
+      message: { teamId: TEAM, channelId: PUBLIC, ts: place.ts ?? "" },
+      releaseId: null,
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      ...LIMITS,
+      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+      ttlMs: 180_000,
+    });
+    await expect(issuing).rejects.toBeInstanceOf(CarriedInboundChanged);
+    expect(
+      await db
+        .select({ id: schema.conversationTurns.id })
+        .from(schema.conversationTurns),
+    ).toEqual([]);
+    expect(await db.select().from(schema.conversationTurnPermits)).toEqual([]);
   });
 
   test("pages newest first, ties by id, each turn once across pages", async () => {

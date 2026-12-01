@@ -186,7 +186,7 @@ integration("Slack notice service on PostgreSQL", () => {
     });
   });
 
-  test("an owner or admin raises the switch to shadow with no approval and no Slack install; on is refused", async () => {
+  test("an owner or admin raises the switch to shadow with no approval and no Slack install, and to on from shadow only", async () => {
     const ws = await setUp();
     await db
       .update(agentIdentities)
@@ -197,7 +197,7 @@ integration("Slack notice service on PostgreSQL", () => {
       await refusal(
         notices.setRollout(ws.admin.caller, ws.agentId, { rollout: "on" }),
       ),
-    ).toEqual({ code: "BAD_REQUEST", reason: "rollout_on_unavailable" });
+    ).toEqual({ code: "BAD_REQUEST", reason: "rollout_on_requires_shadow" });
     expect(await receiptsOf(ws.agentId, "set_conversation_rollout")).toEqual(
       [],
     );
@@ -210,13 +210,12 @@ integration("Slack notice service on PostgreSQL", () => {
       "shadow",
     );
     expect(
-      await refusal(
-        notices.setRollout(ws.owner.caller, ws.agentId, { rollout: "on" }),
-      ),
-    ).toEqual({ code: "BAD_REQUEST", reason: "rollout_on_unavailable" });
-    await notices.setRollout(ws.owner.caller, ws.agentId, {
-      rollout: "shadow",
-    });
+      await notices.setRollout(ws.owner.caller, ws.agentId, { rollout: "on" }),
+    ).toEqual({ rollout: "on", can_approve: true });
+    expect((await notices.read(ws.agentAdmin.caller, ws.agentId)).rollout).toBe(
+      "on",
+    );
+    await notices.setRollout(ws.owner.caller, ws.agentId, { rollout: "on" });
     expect(await receiptsOf(ws.agentId, "set_conversation_rollout")).toEqual([
       {
         result: {
@@ -226,10 +225,29 @@ integration("Slack notice service on PostgreSQL", () => {
           by: "web",
           reason: null,
           buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
         },
         actor: {
           principal: { kind: "user", id: ws.admin.userId },
           actor_user_id: ws.admin.userId,
+          agent_id: null,
+        },
+      },
+      {
+        result: {
+          agent_id: ws.agentId,
+          before: "shadow",
+          after: "on",
+          by: "web",
+          reason: null,
+          buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
+        },
+        actor: {
+          principal: { kind: "user", id: ws.owner.userId },
+          actor_user_id: ws.owner.userId,
           agent_id: null,
         },
       },
@@ -238,6 +256,9 @@ integration("Slack notice service on PostgreSQL", () => {
       rollout: "off",
     });
     expect(lowered.rollout).toBe("off");
+    expect(
+      (await receiptsOf(ws.agentId, "set_conversation_rollout")).at(-1)?.result,
+    ).toMatchObject({ before: "on", after: "off", reason: "rollout_lowered" });
   });
 
   test("a revoked approval from before does not refuse a raise", async () => {
@@ -260,7 +281,7 @@ integration("Slack notice service on PostgreSQL", () => {
     const ws = await setUp();
     const other = await setUp();
     const notices = service();
-    for (const rollout of ["shadow", "off"] as const) {
+    for (const rollout of ["shadow", "on", "off"] as const) {
       expect(
         await refusal(
           notices.setRollout(ws.agentAdmin.caller, ws.agentId, { rollout }),
@@ -281,6 +302,7 @@ integration("Slack notice service on PostgreSQL", () => {
       () => notices.read(viaKey.caller, ws.agentId),
       () =>
         notices.setRollout(viaKey.caller, ws.agentId, { rollout: "shadow" }),
+      () => notices.setRollout(viaKey.caller, ws.agentId, { rollout: "on" }),
     ]) {
       expect(await refusal(work())).toEqual({
         code: "FORBIDDEN",

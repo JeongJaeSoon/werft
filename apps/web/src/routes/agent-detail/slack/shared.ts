@@ -109,6 +109,8 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
       return t("slack.error.botWerftAgent");
     if (reason === "slack_bot_other_team") return t("slack.error.botOtherTeam");
     if (reason === "slack_bot_unknown") return t("slack.error.botUnknown");
+    if (reason === "rollout_on_requires_shadow")
+      return t("slack.rollout.onNeedsShadow");
   }
   if (storeOff(error)) return t("workspace.tokenStoreUnavailable");
   if (code === "BACKEND_UNAVAILABLE") {

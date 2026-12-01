@@ -173,6 +173,18 @@ export type RegisterExtensionBundleResult =
    */
   | { outcome: "baseline_changed" };
 
+/**
+ * A rejected repository version, whose step its notice drops; the first
+ * approved version above it, measured against it there; and the approved
+ * version before the rejected one to measure that from now (null: none).
+ */
+export type NoticeRemeasure = {
+  name: string;
+  rejected: { id: string; version: number };
+  next: { id: string; version: number; digest: string };
+  baseline: { id: string; digest: string } | null;
+};
+
 export type ReviewExtensionBundleResult =
   | {
       outcome: "reviewed";
@@ -180,8 +192,14 @@ export type ReviewExtensionBundleResult =
       receiptId: string;
       /** The one manager of the workspace reviewed what they registered. */
       selfReview: boolean;
+      remeasure?: NoticeRemeasure;
     }
-  | { outcome: "unchanged"; bundle: ExtensionBundle }
+  /** A rejection again still measures again: the last one may not have. */
+  | {
+      outcome: "unchanged";
+      bundle: ExtensionBundle;
+      remeasure?: NoticeRemeasure;
+    }
   | { outcome: "not_found" | "actor_inactive" | "outranked" }
   /** The registrant, while another manager could review it. */
   | { outcome: "self_review" | "archived" }
@@ -286,6 +304,30 @@ export interface ExtensionBundleStore {
     principal: Principal;
     managerRoles: readonly WorkspaceRole[];
   }): Promise<ReviewExtensionBundleResult>;
+  /**
+   * Drops every rejected version's step from the skill's notice and replaces
+   * the findings of `rules` in the next version's step with `findings`,
+   * measured from the baseline, in one write; with no notice, one with
+   * findings opens one from the baseline. The notice ends at the current
+   * version when its end was rejected or is past it, and one acknowledged
+   * opens again only for a rule it did not tell. Answers false, the
+   * measure not written, when the rejected version is no longer rejected,
+   * the next is no longer approved or is archived, the baseline is no longer
+   * the approved version before it, or nothing is to be written; the
+   * rejected versions' steps and the end still move then. A rejection that
+   * still stands whose next version or baseline changed answers the plan to
+   * measure again instead. With no current version the measure still
+   * writes, the notice's end at its start. `keep`, for a last round, writes
+   * the measure whatever versions changed, adding to the step's findings
+   * rather than replacing any.
+   */
+  restepNotice(input: {
+    workspaceId: string;
+    remeasure: NoticeRemeasure;
+    rules: readonly string[];
+    findings: SkillGateFindingRecord[];
+    keep?: boolean;
+  }): Promise<boolean | { remeasure: NoticeRemeasure }>;
   /**
    * Moves the skill's current version one step down: to the highest
    * approved, not archived version below it. Writes `revert_extension`.

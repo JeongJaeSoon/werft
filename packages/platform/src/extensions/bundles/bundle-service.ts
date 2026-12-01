@@ -376,19 +376,59 @@ export function createExtensionBundleService(deps: {
       return bundle === null ? null : packBundleTar(bundle.files);
     },
 
-    review(input: {
+    async review(input: {
       principal: Principal;
       bundleId: string;
       review: "approved" | "rejected";
     }): Promise<ReviewExtensionBundleResult> {
-      return store.review({
+      const workspaceId = input.principal.ownerId;
+      const result = await store.review({
         receiptId: newId(),
-        workspaceId: input.principal.ownerId,
+        workspaceId,
         bundleId: input.bundleId,
         review: input.review,
         principal: input.principal,
         managerRoles: EXTENSION_MANAGER_ROLES,
       });
+      // The version after a rejected one was measured against it: what it
+      // changed is measured again from the approved one before. The gate's
+      // own warnings need the repository's files and stay as they were. A
+      // read that fails leaves the notice as it was; the same rejection sent
+      // again measures again.
+      let remeasure =
+        result.outcome === "reviewed" || result.outcome === "unchanged"
+          ? result.remeasure
+          : undefined;
+      // A version or baseline that changed while it was read is measured
+      // again, a few times at most; the last round writes what it measured.
+      for (let round = 0; remeasure !== undefined && round <= 3; round++) {
+        const plan = remeasure;
+        remeasure = undefined;
+        const [before, after] = await Promise.all([
+          plan.baseline === null
+            ? null
+            : service.read(workspaceId, plan.baseline.digest),
+          service.read(workspaceId, plan.next.digest),
+        ]);
+        // Either version gone from the object store: no measure to trust,
+        // so the notice stays as it was.
+        if (after === null || (plan.baseline !== null && before === null)) {
+          break;
+        }
+        const written = await store.restepNotice({
+          workspaceId,
+          remeasure: plan,
+          rules: [...UPDATE_RULES],
+          keep: round === 3,
+          findings: updateNotices(
+            before?.files ?? null,
+            after.files,
+            deps.hosts,
+          ),
+        });
+        if (typeof written === "object") remeasure = written.remeasure;
+      }
+      return result;
     },
 
     recordAttachment(input: {

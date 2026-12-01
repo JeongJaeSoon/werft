@@ -108,7 +108,7 @@ integration("slack-notice command on PostgreSQL", () => {
     expect(listed.out).toEqual([]);
   });
 
-  test("set-rollout raises the switch without any approval and records by operator_cli; on exits 4", async () => {
+  test("set-rollout raises the switch without any approval and records by operator_cli; on from off exits 4, from shadow is taken", async () => {
     const rolloutReceipts = async () =>
       (
         await pool.query(
@@ -121,18 +121,18 @@ integration("slack-notice command on PostgreSQL", () => {
       "UPDATE slack_notice_approvals SET revoked_at = now(), revoked_by = $2 WHERE agent_id = $1",
       [agentId, admin],
     );
-    const on = await command([
+    const fromOff = await command([
       "set-rollout",
       "--agent",
       agentId,
       "--rollout",
       "on",
     ]);
-    expect(on.code).toBe(SLACK_NOTICE_EXIT.refused);
-    expect(JSON.parse(on.out[0] ?? "")).toEqual({
+    expect(fromOff.code).toBe(SLACK_NOTICE_EXIT.refused);
+    expect(JSON.parse(fromOff.out[0] ?? "")).toEqual({
       outcome: "refused",
       agent_id: agentId,
-      reason_code: "rollout_on_unavailable",
+      reason_code: "rollout_on_requires_shadow",
     });
     const raised = await command([
       "set-rollout",
@@ -148,6 +148,8 @@ integration("slack-notice command on PostgreSQL", () => {
       before: "off",
       after: "shadow",
       buffered_dropped: 0,
+      cancelled_turns: 0,
+      report_modes_kept: 0,
     });
     const again = await command([
       "set-rollout",
@@ -163,6 +165,19 @@ integration("slack-notice command on PostgreSQL", () => {
     expect(JSON.parse(shown.out[0] ?? "")).toMatchObject({
       rollout: "shadow",
     });
+    const on = await command([
+      "set-rollout",
+      "--agent",
+      agentId,
+      "--rollout",
+      "on",
+    ]);
+    expect(on.code).toBe(SLACK_NOTICE_EXIT.ok);
+    expect(JSON.parse(on.out[0] ?? "")).toMatchObject({
+      outcome: "changed",
+      before: "shadow",
+      after: "on",
+    });
     const lowered = await command([
       "set-rollout",
       "--agent",
@@ -172,7 +187,9 @@ integration("slack-notice command on PostgreSQL", () => {
     ]);
     expect(JSON.parse(lowered.out[0] ?? "")).toMatchObject({
       outcome: "changed",
+      before: "on",
       after: "off",
+      cancelled_turns: 0,
     });
     expect(await rolloutReceipts()).toEqual([
       {
@@ -183,6 +200,8 @@ integration("slack-notice command on PostgreSQL", () => {
           by: "operator_cli",
           reason: null,
           buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
         },
         actor: null,
       },
@@ -190,10 +209,25 @@ integration("slack-notice command on PostgreSQL", () => {
         result: {
           agent_id: agentId,
           before: "shadow",
-          after: "off",
+          after: "on",
           by: "operator_cli",
           reason: null,
           buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
+        },
+        actor: null,
+      },
+      {
+        result: {
+          agent_id: agentId,
+          before: "on",
+          after: "off",
+          by: "operator_cli",
+          reason: "rollout_lowered",
+          buffered_dropped: 0,
+          cancelled_turns: 0,
+          report_modes_kept: 0,
         },
         actor: null,
       },
