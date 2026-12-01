@@ -9,10 +9,19 @@ import {
 import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { events, sessions, turns } from "../schema.ts";
+import {
+  attempts,
+  events,
+  executions,
+  pendingRequests,
+  sessions,
+  turns,
+  workerLaunches,
+} from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { actionableOfTurn } from "./pending-status.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
+import { columnAsJoined } from "./session-projections.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -37,6 +46,16 @@ export const turnCompleted = (turn: WaitingTurnAlias | PassedTurnAlias) =>
  * Whether a later turn of `turn`'s session, not stopped, is still to end or
  * ended. A later outcome_unknown does not count: recovery may yet cancel it.
  */
+/** The columns of `turn`'s row another domain's statement compares. */
+export const waitingTurnColumns = (turn: WaitingTurnAlias) => {
+  const at = sql.raw(turn);
+  return {
+    channel: sql`${at}.channel`,
+    createdAt: sql`${at}.created_at`,
+    sequence: sql`${at}.sequence`,
+  };
+};
+
 export const laterTurnLeft = (turn: WaitingTurnAlias) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
@@ -194,6 +213,117 @@ export const requestsAskedIn = (session: Expression, sequence: Expression) =>
     JOIN turns wqt ON wqt.id = wq.turn_id
     WHERE wqt.session_id = ${session}
       AND wqt.sequence = ${sequence})`;
+
+/** The turns table as a builder statement joins it, and its columns. */
+export const turnsJoined = () => ({
+  table: sql`${turns}`,
+  id: columnAsJoined(turns.id),
+  sessionId: columnAsJoined(turns.sessionId),
+  sequence: columnAsJoined(turns.sequence),
+  sources: columnAsJoined(turns.sources),
+  channel: columnAsJoined(turns.channel),
+  message: columnAsJoined(turns.message),
+  actorId: columnAsJoined(turns.actorId),
+  createdAt: columnAsJoined(turns.createdAt),
+  status: columnAsJoined(turns.status),
+  terminalReason: columnAsJoined(turns.terminalReason),
+  attemptId: columnAsJoined(turns.attemptId),
+});
+
+/** The outer statement's turns rows under `as`, as its FROM names them. */
+export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
+
+/** Turn `turnId` joined to the outer statement under `as`. */
+export const joinTurn = (
+  kind: "JOIN" | "LEFT JOIN",
+  as: "it" | "tt",
+  turnId: "pi.turn_id" | "r.turn_id",
+) => {
+  const at = sql.raw(as);
+  return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
+};
+
+/**
+ * Who asked the turn outer outbox row `row` speaks of (its `session_id` and
+ * `sources_turn`), if a person did: a query the caller puts in parentheses.
+ */
+export const actorOfTurn = (row: "o" | "st") => {
+  const at = sql.raw(row);
+  return sql`SELECT rt.actor_id FROM turns rt
+         WHERE rt.session_id = ${at}.session_id
+           AND rt.sequence = ${at}.sources_turn`;
+};
+
+/**
+ * The turn outer outbox row `row` is a turn's input notice for (its session,
+ * and the turn its key names third) while a person can still answer a request
+ * of it: a query the caller puts in EXISTS.
+ */
+export const answerableTurnAt = (
+  db: Database,
+  row: "o" | "c" | '"slack_outbox"',
+) => {
+  const at = sql.raw(row);
+  return sql`SELECT 1 FROM ${turns}
+    WHERE ${turns.sessionId} = ${at}.session_id
+      AND ${turns.sequence} = split_part(${at}.dedupe_key, ':', 3)::int
+      AND EXISTS (${actionableOfTurn(db)})`;
+};
+
+/** Where request `requestId` of `sessionId` was answered, if it was. */
+export async function answerSurfaceOf(
+  db: Database,
+  requestId: string,
+  sessionId: string,
+) {
+  const [facts] = await db
+    .select({ surface: pendingRequests.answerSurface })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.requestId, requestId),
+        eq(pendingRequests.sessionId, sessionId),
+      ),
+    )
+    .limit(1);
+  return facts?.surface ?? null;
+}
+
+/** The pending_requests table as a builder statement joins it, and its columns. */
+export const pendingRequestsJoined = () => ({
+  table: sql`${pendingRequests}`,
+  requestId: columnAsJoined(pendingRequests.requestId),
+  sessionId: columnAsJoined(pendingRequests.sessionId),
+  attemptId: columnAsJoined(pendingRequests.attemptId),
+  turnId: columnAsJoined(pendingRequests.turnId),
+  payload: columnAsJoined(pendingRequests.payload),
+  expiresAt: columnAsJoined(pendingRequests.expiresAt),
+  createdAt: columnAsJoined(pendingRequests.createdAt),
+});
+
+/** The attempts table as a builder statement joins it, and its columns. */
+export const attemptsJoined = () => ({
+  table: sql`${attempts}`,
+  id: columnAsJoined(attempts.id),
+});
+
+/** The worker_launches table as a builder statement joins it, and its columns. */
+export const workerLaunchesJoined = () => ({
+  table: sql`${workerLaunches}`,
+  executionId: columnAsJoined(workerLaunches.executionId),
+  generation: columnAsJoined(workerLaunches.generation),
+  sessionId: columnAsJoined(workerLaunches.sessionId),
+  slotReleasedAt: columnAsJoined(workerLaunches.slotReleasedAt),
+  claimedAttemptId: columnAsJoined(workerLaunches.claimedAttemptId),
+  capacityWaitSince: columnAsJoined(workerLaunches.capacityWaitSince),
+});
+
+/** The executions table as a builder statement joins it, and its columns. */
+export const executionsJoined = () => ({
+  table: sql`${executions}`,
+  id: columnAsJoined(executions.id),
+  desiredState: columnAsJoined(executions.desiredState),
+});
 
 /**
  * A worker of `session` waiting for room `waitedMs` or longer, as the
