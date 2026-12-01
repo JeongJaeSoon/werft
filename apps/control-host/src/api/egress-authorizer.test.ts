@@ -1885,7 +1885,7 @@ describe("a decision the store could not give", () => {
 describe("egress authorizer: the private mark's feature", () => {
   const shared = "p".repeat(40);
   function recording() {
-    const asked: Array<{ route: string; reads: unknown }> = [];
+    const asked: Array<{ route: string; reads: unknown; deny?: boolean }> = [];
     const refuse = async () => {
       throw new Error("not this route");
     };

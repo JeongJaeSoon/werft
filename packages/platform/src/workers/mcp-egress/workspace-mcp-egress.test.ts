@@ -684,7 +684,7 @@ describe("a server under the public rules, for a proxy that reads a deny list on
       upstream: { allow: "public_https" },
     });
     expect(
-      decision.kind === "granted" ? "deny" in decision.upstream : null,
+      decision?.kind === "granted" ? "deny" in decision.upstream : null,
     ).toBe(false);
     expect(asked()).toBe(0);
   });
@@ -720,9 +720,9 @@ describe("a server under the public rules, for a proxy that reads a deny list on
     });
     const listed = egress({}, { listed: "private", gate, publicGate });
     const decision = await listed.decide(fenced, reads);
-    expect(decision.kind).toBe("granted");
+    expect(decision?.kind).toBe("granted");
     expect(
-      decision.kind === "granted" ? decision.upstream : null,
+      decision?.kind === "granted" ? decision.upstream : null,
     ).not.toHaveProperty("deny");
   });
 });
