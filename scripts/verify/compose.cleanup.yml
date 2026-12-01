@@ -1,0 +1,17 @@
+# Every verify run (up.sh adds it): the stack's one-line `down --volumes` also
+# removes what the scheduler made (scripts/stack-cleanup/compose.yml). Paths are
+# relative to the repository root, the project directory of compose.yaml.
+services:
+  stack-cleanup:
+    extends:
+      file: scripts/stack-cleanup/compose.yml
+      service: stack-cleanup
+    # Stopped after the scheduler (which depends on it) and before the proxy,
+    # which it takes off the worker networks.
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+  scheduler:
+    depends_on:
+      stack-cleanup:
+        condition: service_healthy

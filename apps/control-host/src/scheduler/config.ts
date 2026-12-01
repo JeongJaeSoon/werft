@@ -20,18 +20,17 @@ import {
   installationLimitsFromEnv,
   MAX_TURN_SECONDS_CEILING,
   type SchedulerOptions,
+  uninstalledImageEngines,
   workerImageListFromEnv,
   workerImageRuntimesFromEnv,
 } from "@werft-ai/platform";
-import { CODEX_CHECKPOINT_ENGINE } from "@werft-ai/runtime-codecs";
+import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { queueDatabaseUrl } from "../database-url.ts";
 
 type ImageRuntime = NonNullable<SchedulerOptions["imageRuntime"]>;
 
 export type SchedulerEnvironment = LocalDockerBackendEnvironment &
   InstallationLimitsEnvironment & {
-    CODEX_SANDBOX?: string | undefined;
-    CODEX_SANDBOX_PROVIDER?: string | undefined;
     DATABASE_URL?: string | undefined;
     EXECUTION_BACKEND?: string | undefined;
     LOG_LEVEL?: string | undefined;
@@ -75,6 +74,11 @@ export function schedulerConfigFromEnv(
 ): SchedulerConfig {
   const databaseUrl = queueDatabaseUrl(environment);
   const images = configuredImages(environment);
+  const uninstalled = uninstalledImageEngines(
+    environment,
+    installedDescriptors,
+  );
+  if (uninstalled.length > 0) throw new Error(uninstalled.join("; "));
   // The adapter defaults this for tests; a real scheduler must say which
   // installation it is, or two installations on one daemon reap each other.
   if (!environment.EXECUTION_INSTALLATION_ID) {
@@ -97,7 +101,6 @@ export function schedulerConfigFromEnv(
     execution: executionFromEnv(
       { ...environment, WORKER_IMAGE: images.image },
       { logLevel },
-      codexSandboxFromEnv(environment, images),
     ),
     ...images,
     limits,
@@ -176,67 +179,9 @@ function configuredImages(
   };
 }
 
-type CodexSandbox =
-  | {
-      mode: "enabled";
-      images: string[];
-      provider?: "installer" | "external" | "disabled";
-    }
-  | { mode: "disabled" };
-
-export const CODEX_SANDBOX_DISABLED_WARNING =
-  "Codex auto mode's sandbox is turned off (CODEX_SANDBOX=disabled): Codex workers refuse auto sessions; other modes run";
-
-/**
- * Codex `auto` mode's sandbox: on unless `CODEX_SANDBOX=disabled`, which
- * turns auto mode off with it. Only the images whose declared runtime is
- * Codex run under its seccomp profile; one with no declared runtime keeps
- * the default, and its auto sessions are refused with the reason.
- */
-function codexSandboxFromEnv(
-  environment: SchedulerEnvironment,
-  images: Pick<
-    SchedulerConfig,
-    "image" | "imageRuntime" | "olderImages" | "retractedImages"
-  >,
-): CodexSandbox {
-  const value = environment.CODEX_SANDBOX;
-  if (value === "disabled") return { mode: "disabled" };
-  if (value && value !== "enabled") {
-    throw new Error(`CODEX_SANDBOX must be enabled or disabled (got ${value})`);
-  }
-  const provider = environment.CODEX_SANDBOX_PROVIDER;
-  if (
-    provider !== undefined &&
-    provider !== "" &&
-    provider !== "installer" &&
-    provider !== "external" &&
-    provider !== "disabled"
-  ) {
-    throw new Error(
-      `CODEX_SANDBOX_PROVIDER must be installer, external or disabled (got ${provider})`,
-    );
-  }
-  const declared = [
-    ...(images.imageRuntime === undefined
-      ? []
-      : [{ image: images.image, runtime: images.imageRuntime }]),
-    ...images.olderImages,
-    ...images.retractedImages,
-  ];
-  return {
-    mode: "enabled",
-    images: declared
-      .filter(({ runtime }) => runtime.engine === CODEX_CHECKPOINT_ENGINE)
-      .map(({ image }) => image),
-    ...(provider ? { provider } : {}),
-  };
-}
-
 function executionFromEnv(
   environment: SchedulerEnvironment,
   worker: { logLevel: LogLevel },
-  codexSandbox: CodexSandbox,
 ): SchedulerExecution {
   const backend = environment.EXECUTION_BACKEND || "local_docker";
   switch (backend) {
@@ -246,7 +191,6 @@ function executionFromEnv(
         docker: {
           ...localDockerConfigFromEnv(environment),
           ...worker,
-          codexSandbox,
         },
       };
     case "kubernetes":
@@ -255,7 +199,6 @@ function executionFromEnv(
         kubernetes: {
           ...kubernetesConfigFromEnv(environment),
           ...worker,
-          codexSandbox,
         },
       };
     default:

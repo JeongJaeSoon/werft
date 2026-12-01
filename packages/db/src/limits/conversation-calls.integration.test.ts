@@ -235,7 +235,7 @@ integration("conversation calls on PostgreSQL", () => {
     expect(rows).toHaveLength(1);
   });
 
-  test("four issues at once for a model nothing prices on an account with only a cost limit: those under its limit on tokens of unknown price are issued, the rest refused with nothing held", async () => {
+  test("four issues at once for a model nothing prices on an account with only a cost limit: each is refused, with nothing held", async () => {
     const team = crypto.randomUUID();
     await db
       .insert(memberTeams)
@@ -246,7 +246,6 @@ integration("conversation calls on PostgreSQL", () => {
       { kind: "team", teamId: team },
       { costUsd: 1, tokens: null },
     );
-    const unpriced = conversationCallReserve({ ...LIMITS, model: UNPRICED });
     // An agent each and no person: the team account's row, not an agent's
     // or a requester's lock, orders them.
     const callers = await Promise.all([0, 1, 2, 3].map(() => newAgent(team)));
@@ -255,7 +254,6 @@ integration("conversation calls on PostgreSQL", () => {
         createConversationCalls({
           store: store(),
           catalog,
-          unknownPriceTokenLimit: async () => unpriced.tokens * 2 + 1,
         }).issue({
           workspaceId,
           agentId,
@@ -276,16 +274,14 @@ integration("conversation calls on PostgreSQL", () => {
       results.map((result) =>
         result.outcome === "refused" ? result.by : result.outcome,
       ),
-    ).toEqual(
-      expect.arrayContaining([
-        "issued",
-        "issued",
-        "unknown_price_tokens",
-        "unknown_price_tokens",
-      ]),
-    );
+    ).toEqual([
+      "unknown_price_tokens",
+      "unknown_price_tokens",
+      "unknown_price_tokens",
+      "unknown_price_tokens",
+    ]);
     expect(await accountOf(team)).toMatchObject({
-      reservedTokens: unpriced.tokens * 2,
+      reservedTokens: 0,
       reservedCostUsd: 0,
     });
     const rows = await db
@@ -297,7 +293,7 @@ integration("conversation calls on PostgreSQL", () => {
           callers.map((caller) => caller.agentId),
         ),
       );
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(0);
   });
 
   test("two reports of one call at once: it is spent once", async () => {

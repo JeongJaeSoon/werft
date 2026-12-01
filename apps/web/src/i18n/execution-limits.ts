@@ -88,21 +88,6 @@ export const executionLimitsKo = {
   "limits.tokens.invalid":
     "0부터 {max}까지의 정수를 적으세요. 0이면 토큰 한도가 없습니다.",
   "limits.tokens.saved": "세션 토큰 한도를 저장했습니다.",
-  "limits.unknownTokens.title": "단가 미상 토큰",
-  "limits.unknownTokens.hint":
-    "세션 하나가 단가 미상 호출에 쓸 수 있는 토큰 수입니다. 무제한 지출을 막는 장치입니다.",
-  "limits.unknownTokens.detail":
-    "요청한 모델이나 답한 모델의 단가를 정하지 못한 호출은 단가 미상으로 표시합니다. 단가 미상 호출에는 금액을 붙이지 않아 비용 한도가 세지 못합니다. 그래서 비용과 따로 토큰 수로 막습니다. 끌 수 없습니다.",
-  "limits.unknownTokens.label": "단가 미상 토큰 한도",
-  "limits.unknownTokens.unit": "토큰",
-  "limits.unknownTokens.value": "{value} 토큰",
-  "limits.unknownTokens.refused":
-    "모든 세션에서 새 모델 호출을 막습니다. 이미 나간 호출은 그대로 끝납니다.",
-  "limits.unknownTokens.applies":
-    "저장하면 10초 안에 적용됩니다. 한도에 닿은 세션은 다음 모델 호출이 거절됩니다. 여는 호출의 예상 토큰도 함께 세므로 첫 호출이 거절될 수도 있습니다. 끝난 것, 진행 중인 것, 지금 여는 것 가운데 단가 미상 호출이 하나도 없는 세션에는 닿지 않습니다.",
-  "limits.unknownTokens.invalid":
-    "1부터 {max}까지의 정수를 적으세요. 0으로 끌 수 없습니다.",
-  "limits.unknownTokens.saved": "단가 미상 토큰 한도를 저장했습니다.",
   "limits.queue.title": "대기 메시지",
   "limits.queue.hint":
     "세션 하나에 차례를 기다리며 쌓일 수 있는 메시지 수입니다.",
@@ -282,21 +267,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "Enter a whole number from 0 to {max}. With 0 there is no token limit.",
     "limits.tokens.saved": "Saved the session token limit.",
-    "limits.unknownTokens.title": "Tokens of unknown price",
-    "limits.unknownTokens.hint":
-      "The tokens one session may use on calls of unknown price. It keeps spend from running without a limit.",
-    "limits.unknownTokens.detail":
-      "A call whose requested or answering model cannot be priced is marked as of unknown price. Such a call is given no amount, so the cost limit cannot count it. So tokens are limited apart from cost. It cannot be turned off.",
-    "limits.unknownTokens.label": "Limit on tokens of unknown price",
-    "limits.unknownTokens.unit": "tokens",
-    "limits.unknownTokens.value": "{value} tokens",
-    "limits.unknownTokens.refused":
-      "no session can start a new model call; a call already under way finishes.",
-    "limits.unknownTokens.applies":
-      "A save applies within 10 seconds. A session at the limit has its next model call refused. The estimated tokens of the call being opened count too, so a first call can be refused. A session with no call of unknown price, finished, under way or being opened, is not affected.",
-    "limits.unknownTokens.invalid":
-      "Enter a whole number from 1 to {max}. It cannot be 0.",
-    "limits.unknownTokens.saved": "Saved the limit on tokens of unknown price.",
     "limits.queue.title": "Waiting messages",
     "limits.queue.hint":
       "How many messages may wait their turn in one session.",
@@ -478,21 +448,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.tokens.invalid":
       "0 から {max} までの整数を入力してください。0 ならトークンの上限はありません。",
     "limits.tokens.saved": "セッションのトークン上限を保存しました。",
-    "limits.unknownTokens.title": "単価不明のトークン",
-    "limits.unknownTokens.hint":
-      "1 つのセッションが単価不明の呼び出しに使えるトークン数です。無制限の支出を防ぐための仕組みです。",
-    "limits.unknownTokens.detail":
-      "要求したモデルか応答したモデルの単価を決められない呼び出しは、単価不明として記録します。単価不明の呼び出しには金額を付けないため、費用の上限では数えられません。そのため費用とは別にトークン数で止めます。無効にはできません。",
-    "limits.unknownTokens.label": "単価不明トークンの上限",
-    "limits.unknownTokens.unit": "トークン",
-    "limits.unknownTokens.value": "{value} トークン",
-    "limits.unknownTokens.refused":
-      "すべてのセッションで新しいモデル呼び出しを止めます。すでに始まった呼び出しは最後まで進みます。",
-    "limits.unknownTokens.applies":
-      "保存すると 10 秒以内に適用されます。上限に達したセッションは次のモデル呼び出しが拒否されます。開こうとする呼び出しの見積もりトークンも数えるため、最初の呼び出しが拒否されることもあります。終わったもの、進行中のもの、今開くもののどれにも単価不明の呼び出しがないセッションには影響しません。",
-    "limits.unknownTokens.invalid":
-      "1 から {max} までの整数を入力してください。0 にはできません。",
-    "limits.unknownTokens.saved": "単価不明トークンの上限を保存しました。",
     "limits.queue.title": "待機メッセージ",
     "limits.queue.hint": "1 つのセッションで順番を待てるメッセージの数です。",
     "limits.queue.detail":

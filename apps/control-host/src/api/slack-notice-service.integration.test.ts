@@ -227,6 +227,7 @@ integration("Slack notice service on PostgreSQL", () => {
           buffered_dropped: 0,
           cancelled_turns: 0,
           report_modes_kept: 0,
+          untold_threads: 0,
         },
         actor: {
           principal: { kind: "user", id: ws.admin.userId },
@@ -244,6 +245,7 @@ integration("Slack notice service on PostgreSQL", () => {
           buffered_dropped: 0,
           cancelled_turns: 0,
           report_modes_kept: 0,
+          untold_threads: 0,
         },
         actor: {
           principal: { kind: "user", id: ws.owner.userId },

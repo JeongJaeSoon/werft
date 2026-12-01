@@ -107,6 +107,7 @@ import {
   moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
+  purgeStoredCodex,
   readSettingsGeneration,
   recordBudgetAccountRefusal,
   recordEgressDenial,
@@ -271,7 +272,6 @@ import {
 import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
-  codexSandboxMissingFromEnv,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
@@ -688,6 +688,48 @@ moveSummaryLinks(db).then(
     );
   },
 );
+// The Codex engine is gone: each start and every ten minutes after delete
+// its stored releases, sessions and connections, and what an older replica
+// still writes during a rolling upgrade. The line carries counts and
+// failure codes only. A run still going when the next is due skips it.
+const CODEX_PURGE_INTERVAL_MS = 10 * 60_000;
+let codexPurgeRunning = false;
+const purgeCodex = async () => {
+  if (codexPurgeRunning) return;
+  codexPurgeRunning = true;
+  try {
+    const purged = await purgeStoredCodex(db);
+    const counts = {
+      agents: purged.agents,
+      releases: purged.releases,
+      sessions: purged.sessions,
+      activation_events: purged.activationEvents,
+      connections: purged.connections,
+      credentials: purged.credentials,
+      drafts: purged.drafts,
+      child_rows: purged.childRows,
+      failed: purged.failed,
+    };
+    if (Object.values(counts).every((count) => count === 0)) return;
+    if (purged.failed > 0) {
+      logger.warn("Stored Codex rows deleted", {
+        ...counts,
+        failures: Object.entries(purged.failures)
+          .map(([failure, count]) => `${failure}:${count}`)
+          .join(","),
+      });
+    } else logger.info("Stored Codex rows deleted", counts);
+  } catch (error) {
+    logger.warn(
+      "Stored Codex rows could not be deleted; the next run tries again",
+      { error_name: error instanceof Error ? error.name : typeof error },
+    );
+  } finally {
+    codexPurgeRunning = false;
+  }
+};
+void purgeCodex();
+setInterval(() => void purgeCodex(), CODEX_PURGE_INTERVAL_MS).unref();
 // Linked sessions from before their parent conversation was kept; each start
 // fills what is left, so one that failed or had no person is tried again.
 fillSessionParents(db).then(
@@ -844,8 +886,6 @@ const usage = createUsageService({
     ...(await installationConfig.sessionLimits()),
     ...(await installationConfig.workerLimits()),
   }),
-  unknownPriceTokenLimit: () =>
-    installationConfig.get("unknown_price_session_token_limit"),
 });
 const pendingRequests = createPendingRequestService({
   authorization,
@@ -1772,8 +1812,6 @@ const m1Judgments =
             calls: createConversationCalls({
               store: createPostgresConversationCalls(db),
               catalog,
-              unknownPriceTokenLimit: () =>
-                installationConfig.get("unknown_price_session_token_limit"),
             }),
             queue: createPostgresConversationTurnQueue(db, secretKey),
             statuses: createPostgresMentionTurnStatuses(db),
@@ -2124,8 +2162,6 @@ const workers = createWorkerGateway({
       }),
   options: {
     sessionBudget: installationConfig.sessionBudget,
-    unknownPriceTokenLimit: () =>
-      installationConfig.get("unknown_price_session_token_limit"),
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
@@ -2168,7 +2204,7 @@ const authorizerListener =
                 exchanges: createProviderExchangeLedger(db, {
                   admits: async () =>
                     admitsReservations(
-                      await installationConfig.exchangeBudget(),
+                      await installationConfig.sessionBudget(),
                     ),
                 }),
                 budgetOf: (call) => budgetChoiceOfCall(db, call),
@@ -2262,10 +2298,6 @@ const auth = {
   loginSettings: loginSettingsStore,
   passwords,
   logger,
-  codexSandboxMissing: codexSandboxMissingFromEnv(
-    process.env,
-    settings.codexSandboxProvider,
-  ),
 };
 const slackInteractions = wireSlackInteractions({
   secrets: slackSecretStore,
@@ -2533,8 +2565,6 @@ const operatorTurns =
           calls: createConversationCalls({
             store: conversationCallStore,
             catalog,
-            unknownPriceTokenLimit: () =>
-              installationConfig.get("unknown_price_session_token_limit"),
           }),
           agents: agentStore,
           catalog,

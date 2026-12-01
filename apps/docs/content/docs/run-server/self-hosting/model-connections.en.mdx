@@ -38,7 +38,13 @@ Choose repositories in the agent's **GitHub** tab, within the workspace's allowe
 
 Starting a session on a release of this connection before providing a key produces an error indicating no key is available for the model connection. The error points to the console path in step 1. To rotate the key, choose **Set API key** (**Set Bearer token** on a bearer-token connection) from the row's ⋯ menu on the same screen.
 
-To run OpenAI models on the Codex engine, choose the kind `openai_responses` on the same screen. The default address is `https://api.openai.com`, and an API key is the only way to authenticate. Sessions on this connection run on the Codex worker image. For the image and the proxy allowlist (`api.openai.com:443`), follow the [configuration reference](/run-server/self-hosting/reference/configuration).
+A connection for the Codex engine (kind `openai_responses`) can no longer be created. After an upgrade to this release, the API deletes the stored Codex rows when it starts and every ten minutes after: `openai_responses` connections and their keys, releases on the `codex_app_server` runtime, the sessions that name such a release or have the Codex runtime or engine stored, run or not, with what hangs off them, and the activation records naming such a release. Agent drafts saved on a deleted connection are cleared. An agent whose active release ran on Codex is left with no active release (activation revision `-1`); publish and activate a release on another connection.
+
+- When any count of a run is nonzero, the api log gets one `Stored Codex rows deleted` line with the counts; when all are zero, no line. `failed` counts the steps that failed. When it is nonzero, something may be left, and the next run tries again.
+- Audit records (tool call audits, authorization decisions) stay until their retention window ends. Stored totals (budget spend, storage usage, daily tool call counts, usage rollups by model) stay as they are, the Codex share included. Values the usage screens count again from sessions (session counts and their cost, views by person, key or agent) go down by the deleted sessions.
+- The provider usage and checkpoint totals go down by the Codex sessions' share. The `/metrics` counters counted from the deleted sessions (`werft_provider_tokens_total`, `werft_provider_cost_usd_total`, `werft_turns_total`, `werft_session_no_capacity_failures_total`) may look like a reset.
+- A provider call record still holding budget stays after its session is deleted. Once the reconciler marks its outcome `unknown`, an operator releases the hold.
+- Receipts are not deleted and stay for good. Reading a receipt whose target is a deleted session gives `404`. Tool call records stay too.
 
 The connection the achievement judge Luna (OpenAI Decisions API) uses, of kind `openai_decisions`, is not listed on this screen. It is created, given a new key and disabled under **Set up decision model** on the [Achievement rules](/achievements) screen. The default address is `https://api.openai.com`, an API key is the only way to authenticate, and judging is always charged on its own ledger.
 
@@ -80,7 +86,7 @@ Identify API_CONTAINER from this installation's status and project label. On Kub
 <a id="과금-없는-연결-billing-none" />
 ### Unmetered connections (`billing: none`)
 
-Self-hosted models (Ollama, private-network LiteLLM, etc.) have no per-token charge. Left unchanged, a name neither the price tables nor the LiteLLM price snapshot lists is given no amount, but its calls are marked as of unknown price and stop at the session's limit on tokens of unknown price (`unknown_price_session_token_limit`). A name the snapshot does list is priced at those rates and counts toward the session cost limit. Declare such a connection with `billing: none`.
+Self-hosted models (Ollama, private-network LiteLLM, etc.) have no per-token charge. Left unchanged, a name neither the price tables nor the LiteLLM price snapshot lists has an unknown price, and calls to it are refused ([Configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). A name the snapshot does list is priced at those rates and counts toward the session cost limit. Declare such a connection with `billing: none`.
 
 ```yaml
 kind: litellm

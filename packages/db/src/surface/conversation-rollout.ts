@@ -1,18 +1,31 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
+  DEFAULT_USER_LOCALE,
   defaultReportMode,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
+  SLACK_NOTICE_MESSAGES,
+  type UserLocale,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
-import { dropUnlistenedBuffer } from "../conversations/index.ts";
+import { rolloutOf } from "../agents/index.ts";
+import { dropUnlistenedBuffer, turnThreads } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
 import { endUnstartedAgentTurns } from "../sessions/index.ts";
-import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  createPostgresSlackOutboxStore,
+  noticeLocale,
+} from "./slack-outbox.ts";
+
+export {
+  type ConversationGate,
+  conversationGate,
+  rolloutOf,
+} from "../agents/index.ts";
 
 // The Slack notice approval is retired: nothing here reads or writes
 // `slack_notice_approvals`. Its rows stay until the table is dropped.
@@ -80,6 +93,8 @@ export type ConversationRolloutChange =
       cancelledTurns: number;
       /** Open links given the report mode they had, as the default moved. */
       reportModesKept: number;
+      /** Threads of cancelled turns whose line could not be queued. */
+      untoldThreads: number;
     }
   /** `on_requires_shadow`: `on` asked of a switch at `off`. */
   | { outcome: "not_found" | "not_admin" | "on_requires_shadow" };
@@ -93,8 +108,8 @@ export const ROLLOUT_LOWERED = "rollout_lowered";
  * agent's row lock. `on` is taken from `shadow` alone. A change writes one
  * `set_conversation_rollout` receipt in its transaction; `off` also empties
  * the agent's judgment buffer, a change from `on` cancels its Slack turns
- * not started yet, and a change across `on` keeps each open thread's report
- * mode.
+ * not started yet and tells each of their threads once, and a change across
+ * `on` keeps each open thread's report mode.
  */
 export async function setConversationRollout(
   db: Database,
@@ -123,6 +138,7 @@ export async function setConversationRollout(
         bufferedDropped: 0,
         cancelledTurns: 0,
         reportModesKept: 0,
+        untoldThreads: 0,
       };
     }
     if (!settable(before, input.rollout)) {
@@ -138,9 +154,11 @@ export async function setConversationRollout(
       before,
       input.rollout,
     );
-    const cancelledTurns = lowersFromOn(before, input.rollout)
+    const cancelled = lowersFromOn(before, input.rollout)
       ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
-      : 0;
+      : [];
+    const cancelledTurns = cancelled.length;
+    const untoldThreads = await tellCancelledThreads(tx, cancelled);
     // After the queue, as a channel's emergency stop takes the queue before
     // the same buffer rows.
     const bufferedDropped =
@@ -166,6 +184,7 @@ export async function setConversationRollout(
         buffered_dropped: bufferedDropped,
         cancelled_turns: cancelledTurns,
         report_modes_kept: reportModesKept,
+        untold_threads: untoldThreads,
       },
       ...(person === null ? {} : { actor: actorOf(person) }),
       requestId: input.requestId ?? null,
@@ -177,9 +196,73 @@ export async function setConversationRollout(
       bufferedDropped,
       cancelledTurns,
       reportModesKept,
+      untoldThreads,
     };
   });
 }
+
+/**
+ * Says once in each thread of the cancelled turns that the agent is off: the
+ * thread's first turn carries the line, as a mention's failure line does. In
+ * the agent's card language, else the product's; the requester's own locale
+ * is not read. A thread with no Slack app or thread ts to say it in is
+ * skipped. Each thread's reads and line run in a savepoint of their own: one
+ * that fails is counted and leaves the cancellation, and the other lines, as
+ * they are. The list of threads is read with the cancellation and fails it.
+ */
+async function tellCancelledThreads(
+  tx: Database,
+  turnIds: readonly string[],
+): Promise<number> {
+  let untold = 0;
+  for (const thread of await turnThreads(tx, turnIds)) {
+    try {
+      const told = await tx.transaction(async (sp) => {
+        const [speaker] = rowsOf<{
+          slack_app_id: string | null;
+          locale: UserLocale | null;
+        }>(
+          await sp.execute(sql`
+            SELECT
+              (SELECT sa.id FROM slack_installations i
+                JOIN slack_apps sa ON sa.app_id = i.app_id
+                WHERE i.id = ${thread.installationId}::uuid
+                  AND sa.agent_id = ${thread.agentId}::uuid) AS slack_app_id,
+              ${noticeLocale(
+                sql`coalesce(${thread.releaseId}, (SELECT a.active_release_id FROM agents a WHERE a.id = ${thread.agentId}::uuid))`,
+                sql`NULL`,
+              )} AS locale`),
+        );
+        if (!speaker?.slack_app_id) return false;
+        const locale = speaker.locale ?? DEFAULT_USER_LOCALE;
+        await createPostgresSlackOutboxStore(sp).enqueue({
+          workspaceId: thread.workspaceId,
+          agentId: thread.agentId,
+          slackAppId: speaker.slack_app_id,
+          installationId: thread.installationId,
+          kind: "conversation_reply",
+          channelId: thread.channelId,
+          threadTs: thread.threadTs,
+          slackUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: { text: SLACK_NOTICE_MESSAGES[locale].rolloutLowered, locale },
+          dedupeKey: `${ROLLOUT_LOWERED_NOTICE_KEY_PREFIX}${thread.turnId}`,
+          sources: thread.sources,
+          conversationTurnId: thread.turnId,
+        });
+        return true;
+      });
+      if (!told) untold += 1;
+    } catch {
+      untold += 1;
+    }
+  }
+  return untold;
+}
+
+/** The line a thread of turns cancelled as the switch left `on` is told. */
+export const ROLLOUT_LOWERED_NOTICE_KEY_PREFIX = "rollout_lowered_notice:";
 
 /** The switch's order: `on` only from `shadow`; any other change is taken. */
 function settable(
@@ -226,55 +309,4 @@ async function keepReportModes(
         AND (b.surface_kind = 'dm' OR b.report_mode IS NULL)
       RETURNING l.id::text AS id`),
   ).length;
-}
-
-/**
- * The live agent's switch, or null for none; `lock` locks its row so. A change
- * takes `no key update`: it waits for and holds off those reading the switch
- * under a share, yet lets a row naming the agent (a link's post, a turn's
- * status) take its key share, as the change itself waits on such rows.
- */
-export async function rolloutOf(
-  db: Database,
-  place: Place,
-  lock?: "no key update" | "share",
-): Promise<ConversationRollout | null> {
-  const query = db
-    .select({ rollout: agents.conversationRollout })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.workspaceId, place.workspaceId),
-        eq(agents.id, place.agentId),
-        notDeleted(agents),
-      ),
-    );
-  const [agent] = await (lock === undefined ? query : query.for(lock));
-  return agent?.rollout ?? null;
-}
-
-export type ConversationGate =
-  | { open: true; rollout: Exclude<ConversationRollout, "off"> }
-  | { open: false; reason: "agent_not_found" | "rollout_off" };
-
-/**
- * Whether the agent may take a conversation step now: its switch is raised.
- * Asked right before a model call and right before its result is written.
- * With `lock`, called in the transaction that writes, it holds the agent's
- * row shared until commit, so a change of the switch waits for that write or
- * is seen by it.
- */
-export async function conversationGate(
-  db: Database,
-  place: Place,
-  options: { lock?: boolean } = {},
-): Promise<ConversationGate> {
-  const rollout = await rolloutOf(
-    db,
-    place,
-    options.lock ? "share" : undefined,
-  );
-  if (rollout === null) return { open: false, reason: "agent_not_found" };
-  if (rollout === "off") return { open: false, reason: "rollout_off" };
-  return { open: true, rollout };
 }

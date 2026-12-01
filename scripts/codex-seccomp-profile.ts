@@ -22,7 +22,6 @@ const SOURCE_SHA256 =
   "785b2429264afba4d594320337cb17f144f3c7d51585f9805eef72e28f4f9334";
 
 export const PROFILE_PATHS = [
-  "packages/adapters/execution/local-docker/src/codex-sandbox-seccomp.json",
   "deploy/helm/werft/files/codex-sandbox-seccomp.json",
 ];
 

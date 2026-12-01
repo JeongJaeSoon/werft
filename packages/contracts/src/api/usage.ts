@@ -22,7 +22,8 @@ const countSchema = z.number().int().nonnegative();
  * the model the request asked for or the one that answered, or a table
  * names it and the call is outside its entry (a prompt past its rates).
  * Such a call has no amount: no cost beside these figures holds any part of
- * it, and no cost limit counts it. `token_count` is their tokens.
+ * it, and no cost limit counts it, so a metered session calls no further
+ * model once one is marked. `token_count` is their tokens.
  */
 const unknownPriceFiguresSchema = z
   .object({
@@ -166,12 +167,7 @@ export const sessionUsageResponseSchema = z
     // Every token of the same calls the cost counts, whatever they cost.
     token_count: countSchema,
     token_limit: countSchema.nullable(),
-    // `token_limit` here is the session's limit on tokens of unknown price,
-    // judged when a call opens with the calls still in flight counted; it is
-    // not part of `budget_exceeded`.
-    unknown_price: unknownPriceFiguresSchema
-      .extend({ token_limit: countSchema })
-      .strict(),
+    unknown_price: unknownPriceFiguresSchema,
     // The cost limit or the token limit reached.
     budget_exceeded: z.boolean(),
     queued_input_count: countSchema,
