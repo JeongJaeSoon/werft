@@ -386,13 +386,13 @@ describe("stack-cleanup on stop", () => {
         {
           Id: "n-before",
           Name: "before",
-          Created: iso(ARMED + 400),
+          Created: iso(ARMED - 100),
           attached: [],
         },
         {
           Id: "n-after",
           Name: "after",
-          Created: iso(ARMED + 600),
+          Created: iso(ARMED + 100),
           attached: [],
         },
       ],
@@ -406,7 +406,7 @@ describe("stack-cleanup on stop", () => {
         { Name: "garbled", CreatedAt: "yesterday" },
       ],
     });
-    await cleanUp(docker, { ...target, notBefore: ARMED + 500 }, () => {});
+    await cleanUp(docker, target, () => {});
     expect(changesOf(calls)).toEqual([
       "DELETE /containers/same?force=true&v=true",
       "DELETE /networks/n-after",
