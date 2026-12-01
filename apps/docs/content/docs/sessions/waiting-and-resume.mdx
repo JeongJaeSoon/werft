@@ -27,7 +27,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
 ```text
-Write { file_path: '.claude/settings.json', content: '{}\n' }
+Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
 요청을 직접 읽지 않고 handler에 맡길 수도 있다. `waitForTurn`의 `onRequest`는 turn을 기다리는 동안 생긴 요청을, `answerPending(werft, sessionId, handlers)`는 지금 열린 요청을 오래된 것부터 한 번씩 handler에 넘긴다([질문에 답하기](#질문에-답하기)).

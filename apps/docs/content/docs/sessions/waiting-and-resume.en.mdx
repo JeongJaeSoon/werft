@@ -27,7 +27,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
 ```text
-Write { file_path: '.claude/settings.json', content: '{}\n' }
+Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
 You can also leave the requests to a handler instead of reading them yourself. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each ([Answer a question](#answer-a-question)).

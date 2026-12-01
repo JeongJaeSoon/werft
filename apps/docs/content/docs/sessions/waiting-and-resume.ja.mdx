@@ -27,7 +27,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
 ```text
-Write { file_path: '.claude/settings.json', content: '{}\n' }
+Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
 リクエストを自分で読まずに handler に任せることもできる。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す([質問に答える](#質問に答える))。
