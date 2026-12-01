@@ -9016,7 +9016,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agents no one can approve for",
     description:
-      "Owners and admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace owners and admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before `ownerless_since` is cleared by the next pass. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. The longest without an admin first (`ownerless_since`, then those not yet marked), at most 100; `count` is how many there are.",
+      "Owners and admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace owners and admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before a later pass clears `ownerless_since`. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. The longest without an admin first (`ownerless_since`, then those not yet marked), at most 100; `count` is how many there are.",
     auth: "session",
     success: {
       status: 200,

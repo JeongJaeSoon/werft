@@ -505,6 +505,28 @@ async function ownerlessAgent(tx: Database, agentId: string) {
 // Thrown to roll back an admin row that still left no one to approve.
 class StillOwnerless extends Error {}
 
+// Thrown when every sampled team member went between the unlocked read and
+// the locks: others may be live, and a fresh read finds them.
+class SampleGone extends Error {}
+const SAMPLE_ATTEMPTS = 3;
+
+/** `assignOwnerlessOnce`, again while a full sample of the team went meanwhile. */
+async function assignOwnerless(
+  db: Database,
+  input: Parameters<AgentAdminStore["assignOwnerless"]>[0],
+): Promise<AssignOwnerlessResult> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await assignOwnerlessOnce(db, input);
+    } catch (error) {
+      if (!(error instanceof SampleGone)) throw error;
+      if (attempt === SAMPLE_ATTEMPTS) {
+        return { outcome: "subject_inactive", reason: "team_no_active_member" };
+      }
+    }
+  }
+}
+
 /**
  * Locks in the order the admin changes above take them: the people, the
  * agent row, then the team row and its member rows (share). For a team the
@@ -515,7 +537,7 @@ class StillOwnerless extends Error {}
  * row, so none of them waits on this write while holding what it needs: one
  * waits and then reads what the other committed.
  */
-async function assignOwnerless(
+async function assignOwnerlessOnce(
   db: Database,
   input: Parameters<AgentAdminStore["assignOwnerless"]>[0],
 ): Promise<AssignOwnerlessResult> {
@@ -615,7 +637,10 @@ async function assignOwnerless(
                 )
                 .limit(1)
                 .for("share");
-        if (!someone) return inactive("team_no_active_member");
+        if (!someone) {
+          if (members.length === TEAM_MEMBERS_LOCKED) throw new SampleGone();
+          return inactive("team_no_active_member");
+        }
         await tx
           .insert(agentAdminTeams)
           .values({
@@ -655,7 +680,7 @@ async function assignOwnerless(
 // One live member is enough to name a team; a few more keep a suspension of
 // one of them from refusing the naming, and the cap keeps a large team from
 // locking every member (or passing a bind parameter per member).
-const TEAM_MEMBERS_LOCKED = 20;
+export const TEAM_MEMBERS_LOCKED = 20;
 
 /** Some of the team's live members, unlocked: who the naming locks first. */
 async function liveTeamMemberIds(
