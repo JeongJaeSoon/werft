@@ -49,6 +49,7 @@ import {
   turns,
   users,
 } from "../schema.ts";
+import { CLOSE } from "../sessions/drain.ts";
 import {
   cancelChannelPosts,
   lockStopScope,
@@ -836,6 +837,11 @@ export async function a2Statements(
     .update(sessions)
     .set({ admissionState: "closing" })
     .where(eq(sessions.id, closing));
+  const closeReceipt = randomUUID();
+  await db.execute(sql`
+    INSERT INTO receipts (id, owner_id, operation, target_ref, status)
+    VALUES (${closeReceipt}::uuid, ${ws}, ${CLOSE},
+      jsonb_build_object('session_id', ${closing}::text), 'accepted')`);
   const replies = createPostgresBoundReplyStore(db);
   let work = "";
   await path("boundReplies.work", async () => {
@@ -850,30 +856,62 @@ export async function a2Statements(
   });
   if (
     JSON.stringify(closedWork) !==
-      JSON.stringify({ admission: "closing", closeReceiptId: null }) ||
+      JSON.stringify({ admission: "closing", closeReceiptId: closeReceipt }) ||
     (await replies.closedWork(working)) !== null
   ) {
     throw new Error("the closed work read another session");
   }
+  // A reply a turn took, its text the turn's: judged before the others.
+  const [taken] = await db
+    .insert(turns)
+    .values({
+      sessionId: working,
+      sequence: 1,
+      message: "the turn's text",
+      status: "completed",
+    })
+    .returning({ id: turns.id });
+  const turnInput = randomUUID();
+  inputs += 1;
+  await db.execute(sql`
+    INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+      seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+      requester_id, received_at, turn_id)
+    VALUES (${turnInput}::uuid, ${ws}::uuid, ${agentId}::uuid,
+      ${topicId}::uuid, ${inputs}, ${TEAM}, ${DM_CHANNEL}, '600.970010',
+      'slack_user', 'U0A2STMT', now(), ${taken?.id})`);
+  const turnJudgment = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+      conversation_id, grade, slack_team_id, slack_channel_id, refs, input_id,
+      prompt_version, rule_decision, rule_reason, created_at)
+    SELECT ${turnJudgment}::uuid, ${ws}::uuid, ${agentId}::uuid, ${dm}::uuid,
+      'm1_to_task', ${TEAM}, ${DM_CHANNEL}, ARRAY['600.970010'],
+      ${turnInput}::uuid, 1, 'reply', 'default_reply',
+      min(created_at) - interval '1 millisecond'
+    FROM conversation_judgments`);
   const judgments = createPostgresM1JudgmentStore(db);
   let claimed: Awaited<ReturnType<typeof judgments.claimReply>> = null;
   await path("m1.claimReply", async () => {
     claimed = await judgments.claimReply();
   });
-  const [inSessionJudgment] = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      SELECT id FROM conversation_judgments WHERE input_id = ${inSession}::uuid`),
-  );
   const claimedReply = claimed as Awaited<
     ReturnType<typeof judgments.claimReply>
   >;
   if (
-    claimedReply?.id !== inSessionJudgment?.id ||
-    claimedReply?.subject.posts.map((p) => p.body).join() !== "a reply"
+    claimedReply?.id !== turnJudgment ||
+    claimedReply?.subject.posts.map((p) => p.body).join() !== "the turn's text"
   ) {
-    throw new Error("the reply judge took another post");
+    throw new Error("the reply judge read another post");
   }
-  // Held for work that is closing now: its work is closed.
+  const [inSessionJudgment] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT id FROM conversation_judgments WHERE input_id = ${inSession}::uuid`),
+  );
+  // Held for open work, then for work that is closing: closed only then.
+  if (await judgments.heldWorkClosed(inSessionJudgment?.id as never)) {
+    throw new Error("the held reply's open work read as closed");
+  }
   await db.execute(sql`
     UPDATE conversation_judgments SET work_session_id = ${closing}::uuid
     WHERE id = ${inSessionJudgment?.id}::uuid`);
@@ -897,16 +935,41 @@ export async function a2Statements(
       inherited: [],
     },
   });
+  // One whose execution was revoked, a turn running and one of unknown end.
+  const busy = await standalone();
+  await db
+    .update(sessions)
+    .set({
+      executionRevokedAt: new Date(),
+      executionRevokedReason: "agent_archived",
+    })
+    .where(eq(sessions.id, busy));
+  await db.insert(turns).values([
+    {
+      sessionId: busy,
+      sequence: 1,
+      message: "lost",
+      status: "outcome_unknown",
+    },
+    { sessionId: busy, sequence: 2, message: "going", status: "running" },
+  ]);
   const statuses = createPostgresSlackThreadStatusStore(db);
   let facts: Awaited<ReturnType<typeof statuses.facts>> = null;
   await path("threadStatus.facts", async () => {
     facts = await statuses.facts(queued);
   });
   const queuedFacts = facts as Awaited<ReturnType<typeof statuses.facts>>;
+  const busyFacts = await statuses.facts(busy);
   if (
     queuedFacts?.admissionState !== "active" ||
     !queuedFacts.queuedTurn ||
     queuedFacts.runningTurn ||
+    queuedFacts.unknownTurn ||
+    queuedFacts.executionRevoked ||
+    busyFacts?.queuedTurn !== false ||
+    !busyFacts.runningTurn ||
+    !busyFacts.unknownTurn ||
+    !busyFacts.executionRevoked ||
     (await statuses.facts(working))?.queuedTurn !== false
   ) {
     throw new Error("the thread's status read another session's turns");
@@ -935,6 +998,22 @@ export async function a2Statements(
       }),
     ),
   );
+  // The binding locked is the channel's, by this transaction.
+  const locked = await db.transaction(async (tx) => {
+    await lockChannelBindingsBeforeSession(tx, {
+      sessionId: queued,
+      channelId: "C0A2STMT",
+    });
+    return rowsOf<{ id: string }>(
+      await tx.execute(sql`
+        SELECT id FROM surface_bindings
+        WHERE agent_id = ${agentId}::uuid
+          AND xmax::text = (txid_current() % 4294967296)::text`),
+    ).map((r) => r.id);
+  });
+  if (locked.join() !== channelBinding) {
+    throw new Error("the lock took another channel's bindings");
+  }
   // A records delete of the channel, asked by an admin: of two mentions,
   // the one a turn names as its source stays unmarked.
   const channelConversation = conversationIdSchema.parse(
@@ -976,6 +1055,20 @@ export async function a2Statements(
     counted.counts.engagements !== 2 ||
     counted.counts.marked !== 1
   ) {
+    throw new Error("the records delete marked a message a turn holds");
+  }
+  // Done for real: the mention no turn names is marked, the other is not.
+  await deleteConversationRecords(db, {
+    conversationId: channelConversation,
+    by: `${person}@example.invalid`,
+  });
+  const marked = rowsOf<{ ts: string }>(
+    await db.execute(sql`
+      SELECT ts FROM deleted_sources
+      WHERE workspace_id = ${ws}::uuid AND channel_id = 'C0A2STMT'
+        AND ts IN ('600.980001', '600.980002')`),
+  ).map((r) => r.ts);
+  if (marked.join() !== "600.980002") {
     throw new Error("the records delete marked a message a turn holds");
   }
   return out;
