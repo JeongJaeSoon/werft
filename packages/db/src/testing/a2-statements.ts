@@ -21,11 +21,16 @@ import {
 import type { PendingConversationRoute } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
+import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
 import {
   adoptSessionParent,
   fillSessionParents,
 } from "../conversations/session-parents.ts";
+import { takeSlackTurnInput } from "../conversations/slack-turn-inputs.ts";
 import { syncHandOffClosing } from "../conversations/standalone-tasks.ts";
 import {
   lockSessionForSources,
@@ -57,7 +62,9 @@ import {
   lockChannelSessions,
   narrowLinkedSession,
 } from "../sessions/private-channel-scope.ts";
+import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
 import { createPostgresTaskCloses } from "../sessions/task-close.ts";
+import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
 import { createPostgresConversationTasks } from "../surface/conversation-tasks.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
@@ -602,5 +609,94 @@ export async function a2Statements(
     if (taken.map((c) => c.slackTs).join() !== "600.960002")
       throw new Error("the press took another card");
   });
+
+  // What the conversation side reads of a session: a DM's context, a
+  // reply's judgment in a session, the tasks a read tool lists, a deleted
+  // source's checks, the thread's work, and a turn's input.
+  const topicId = randomUUID() as ConversationTopicId;
+  await db.execute(sql`
+    INSERT INTO conversation_topics (id, workspace_id, agent_id,
+      conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+      slack_thread_ts)
+    VALUES (${topicId}::uuid, ${ws}::uuid, ${agentId}::uuid, ${dm}::uuid,
+      'dm', ${TEAM}, ${DM_CHANNEL}, '600.970001')`);
+  await path("contexts.read (the DM)", () =>
+    createPostgresContextFragmentSource(db).read({
+      kind: "dm",
+      workspaceId: ws,
+      agentId,
+      personUserId: person,
+    }),
+  );
+  await path("requestReplyJudgment (in a session)", () =>
+    db.transaction((tx) =>
+      requestReplyJudgment(tx, {
+        workspaceId: ws,
+        agentId,
+        teamId: TEAM,
+        channelId: DM_CHANNEL,
+        ts: "600.970002",
+        topicId,
+        inputId: randomUUID() as ConversationInputId,
+        sessionId: kept,
+        rule: { decision: "judge", reason: "a2" } as never,
+      }),
+    ),
+  );
+  await path("readTools.openTasks (the DM's person)", () =>
+    createPostgresConversationReadToolStore(db).openTasks({
+      turn: {
+        workspaceId: ws,
+        agentId,
+        conversationId: dm,
+        slackInstallationId: installationId,
+        place: { kind: "dm", personUserId: person },
+        requester: { kind: "user", id: person },
+        thread: { channelId: DM_CHANNEL },
+      } as never,
+      viewer: null,
+      limit: 10,
+    }),
+  );
+  await path("lockedDeletedSource (an overflowed set)", () =>
+    db.transaction((tx) =>
+      lockedDeletedSource(tx, {
+        workspaceId: ws,
+        sessionId: kept,
+        sources: {
+          direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.000002" }],
+          inherited: [],
+          overflow: true,
+        },
+        throughTurn: 1,
+      }),
+    ),
+  );
+  // A place no turn holds: the check reads, and stops nothing.
+  await path("stopSessionsOnDeletedSource (no session holds it)", () =>
+    stopSessionsOnDeletedSource(db, {
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: DM_CHANNEL,
+      ts: "600.970009",
+    }),
+  );
+  await path("boundReplies.heldWorkSession", () =>
+    createPostgresBoundReplyStore(db).heldWorkSession({
+      agentId,
+      teamId: TEAM,
+      channelId: DM_CHANNEL,
+      ts: "600.970002",
+    } as never),
+  );
+  // A turn the session does not have: the take reads it and stops there.
+  await path("takeSlackTurnInput (no such turn)", () =>
+    db.transaction((tx) =>
+      takeSlackTurnInput(tx, { workspaceId: ws, agentId, teamId: TEAM }, {
+        topicId,
+        turn: { sessionId: kept, sequence: 9 },
+      } as never),
+    ),
+  );
   return out;
 }
