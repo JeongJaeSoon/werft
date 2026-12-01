@@ -1279,71 +1279,6 @@ describe("에이전트 접근 탭의 스킬", () => {
 });
 
 const SKILL_REPOSITORY_ID = "5f0c2b1a-0000-4000-8000-0000000000aa";
-/** The repository's page with `versionId` waiting, checked against `baseline`. */
-const repositoryDetailWaiting = (
-  versionId: string,
-  baseline: {
-    version_id: string;
-    version: number;
-    commit: string | null;
-  } | null,
-) => ({
-  repository: {
-    id: SKILL_REPOSITORY_ID,
-    repository_id: 778899,
-    repository: "anthropics/skills",
-    ref: "main",
-    generation: 1,
-    access: "public",
-    connection_id: "5f0c2b1a-0000-4000-8000-0000000000ab",
-    installation_id: 42,
-    owner_id: 7,
-    license: null,
-    state: "active",
-    last_commit: null,
-    last_sync: null,
-    skill_count: 1,
-    attention_count: 0,
-    created_by: "5f0c2b1a-0000-4000-8000-0000000000ad",
-    created_at: AT,
-    removed_by: null,
-    removed_at: null,
-  },
-  skills: [
-    {
-      id: "5f0c2b1a-0000-4000-8000-0000000000ac",
-      path: "skills/triage",
-      name: "triage",
-      description: "Triage.",
-      license: null,
-      status: "awaiting_approval",
-      issues: [],
-      name_owner: "github",
-      name_shared: false,
-      present: true,
-      enabled: true,
-      current_version_id: null,
-      notice: null,
-      pending_version: {
-        version_id: versionId,
-        version: 2,
-        commit: null,
-        baseline,
-        compare_url: null,
-        checked_at: AT,
-        warnings: [],
-        notices: [],
-        refusal: null,
-      },
-      last_check: null,
-      tree_sha: "c".repeat(40),
-      file_count: 1,
-      size_bytes: 32,
-      has_scripts: false,
-    },
-  ],
-});
-
 const repositorySkill = () =>
   gitSkill({ skill_repository_id: SKILL_REPOSITORY_ID, sync_enabled: false });
 
@@ -1423,7 +1358,7 @@ describe("저장소 스킬", () => {
     });
     expect(
       await screen.findByText(
-        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화는 저장소 화면의 승인 대기에서 봅니다.",
+        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
       ),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
@@ -1599,7 +1534,7 @@ describe("저장소 스킬", () => {
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
   });
 
-  test("대기 중인 저장소 스킬 버전은 승인할 수 있고, 기준이 바뀌어 거부되면 지금 확인을 권한다", async () => {
+  test("대기 중인 저장소 스킬 버전은 판 화면에서 승인하지 않고, 자동 검사 결과와 함께 저장소 화면에서 승인한다고 말한다", async () => {
     const waiting = version(2, {
       name: "triage",
       source: "github",
@@ -1613,79 +1548,18 @@ describe("저장소 스킬", () => {
         ...listed(repositorySkill()),
         [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
           json(200, filesOf(waiting)),
-        // The check the repository's page shows for it.
-        [`GET /v1/workspace/skill-repositories/${SKILL_REPOSITORY_ID}`]: () =>
-          json(200, repositoryDetailWaiting(waiting.id, null)),
-        [`POST /v1/workspace/skills/versions/${waiting.id}/review`]: () =>
-          apiError(409, "REVISION_CONFLICT", "baseline moved", false, {
-            reason_code: "baseline_changed",
-          }),
-      },
-    );
-    const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "승인" }));
-    expect(
-      await screen.findByText(
-        "자동 검사의 기준이던 승인 버전이 그사이 바뀌었습니다. 지금 확인을 눌러 새 기준으로 다시 검사한 뒤 승인합니다.",
-      ),
-    ).toBeDefined();
-    expect(
-      api.calls
-        .filter(({ method }) => method === "POST")
-        .map((c) => [c.path, c.body]),
-    ).toEqual([
-      [
-        `/v1/workspace/skills/versions/${waiting.id}/review`,
-        { decision: "approved", checked_at: AT },
-      ],
-    ]);
-  });
-});
-
-describe("판 화면의 저장소 스킬 승인", () => {
-  test("저장소 화면의 대기 판이 이 화면과 다른 기준에서 검사됐으면 승인 단추를 두지 않는다", async () => {
-    const waiting = version(2, {
-      name: "triage",
-      source: "github",
-      review: "pending",
-      git: repositorySkill().versions[0]?.git ?? null,
-    });
-    const { api } = renderAt(
-      `/settings/workspace/skills/triage/versions/${waiting.id}`,
-      {
-        "GET /v1/auth/me": () => json(200, me()),
-        ...listed(repositorySkill()),
-        [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
-          json(200, {
-            version: waiting,
-            previous_approved: null,
-            files: [],
-            removed: [],
-            checks: [],
-          }),
-        [`GET /v1/workspace/skill-repositories/${SKILL_REPOSITORY_ID}`]: () =>
-          json(
-            200,
-            repositoryDetailWaiting(waiting.id, {
-              version_id: "5f0c2b1a-0000-4000-8000-0000000000ae",
-              version: 1,
-              commit: null,
-            }),
-          ),
       },
     );
     expect(await screen.findByRole("button", { name: "거절" })).toBeDefined();
-    // It never comes, the repository's page read or not.
+    expect(
+      screen.getByText(
+        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
+      ),
+    ).toBeDefined();
     await expect(
       screen.findByRole("button", { name: "승인" }, { timeout: 500 }),
     ).rejects.toThrow();
-    expect(
-      api.calls.some(
-        (call) =>
-          call.path ===
-          `/v1/workspace/skill-repositories/${SKILL_REPOSITORY_ID}`,
-      ),
-    ).toBe(true);
+    expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
   });
 });
 
