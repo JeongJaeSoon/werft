@@ -14,7 +14,7 @@ outcome: "SSO が壊れた設置に、緊急管理者か復旧コマンドで入
 
 | 方法 | 誰が | いつ |
 | --- | --- | --- |
-| 緊急管理者のパスワードログイン | 緊急管理者の admin | 緊急管理者がパスワードを知っている |
+| 緊急管理者のパスワードログイン | 緊急管理者 | 緊急管理者がパスワードを知っている |
 | 復旧コマンド `login-recovery.ts` | API コンテナーでコマンドを実行できる運用者 | 緊急管理者も入れないか、緊急管理者がいない |
 
 復旧コマンドは DB を握る人のための道です。Web のセッションも admin の権限も問いません。
@@ -95,7 +95,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts reset-password --email owner@example.com
 ```
 
-- 対象は、アカウントとメンバーシップが有効な admin です。パスワードがなくても構いません。
+- 対象は、アカウントが有効で、最も古い有効なメンバーシップが admin の人です（ログインはそのメンバーシップに入ります）。パスワードがなくても構いません。
 - 出力行の `token` は 60 分間に一度だけ使えます（`expires_at`）。この行をログやチケットに残さず、その admin にだけ渡します。
 - token を発行するだけでは何も変わりません。今の緊急管理者もそのままです。
 
@@ -134,7 +134,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 | 症状 | 原因と対処 |
 | --- | --- |
-| `reset-password` が終了コード 3 | そのアドレスの admin がいないか、アカウントかメンバーシップが無効です。member には発行できません。`status` と**メンバー**画面で admin のアドレスを確認します |
+| `reset-password` が終了コード 3 | そのアドレスの admin がいないか、アカウントかメンバーシップが無効か、最も古い有効なメンバーシップが admin ではありません。member には発行できません。`status` と**メンバー**画面で admin のアドレスを確認します |
 | `disable-provider --id` が終了コード 2 | id が UUID の形ではありません。`status` の `id` をそのまま使います |
 | プロバイダーをオフにしたのにパスワードで入れない | 別のプロバイダーがオンなので、パスワードログインは閉じたままです。`enable-password` を実行します |
 | 緊急管理者がパスワードを入れても拒否される | `eligible` が `false` です（admin でなくなったか、アカウントが無効になった）。手順 4 で別の admin にパスワードを与えます |

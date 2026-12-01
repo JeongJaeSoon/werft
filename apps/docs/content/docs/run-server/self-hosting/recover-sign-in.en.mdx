@@ -95,7 +95,7 @@ If no admin knows a password (all admins came in through providers, or the emerg
 docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts reset-password --email owner@example.com
 ```
 
-- The target is an admin whose account and membership are enabled. They need not have a password.
+- The target is a person whose account is enabled and whose oldest live membership is an admin one (a sign-in lands on that membership). They need not have a password.
 - The `token` in the output line can be used once within 60 minutes (`expires_at`). Do not leave this line in logs or tickets; hand it only to that admin.
 - Issuing a token alone changes nothing. The current emergency admin stays as is.
 
@@ -134,7 +134,7 @@ Fix the provider and turn it on once a test sign-in passes. To close password si
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `reset-password` exits with code 3 | No admin has that address, or their account or membership is disabled. It cannot be issued to members. Check the admin's address with `status` and on the **Members** screen |
+| `reset-password` exits with code 3 | No admin has that address, their account or membership is disabled, or their oldest live membership is not an admin one. It cannot be issued to members. Check the admin's address with `status` and on the **Members** screen |
 | `disable-provider --id` exits with code 2 | The id is not shaped like a UUID. Use the `id` from `status` as is |
 | A provider is off but password sign-in still does not work | Another provider is on, so password sign-in stays closed. Run `enable-password` |
 | The emergency admin's password is refused | `eligible` is `false` (they stopped being an admin or the account was disabled). Give another admin a password with step 4 |

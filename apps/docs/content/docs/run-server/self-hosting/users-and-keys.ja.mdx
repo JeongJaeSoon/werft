@@ -62,7 +62,7 @@ kubectl -n werft exec "$POD" -c api -- rm -f /tmp/admin-link.json
 
 ブラウザがあれば `accept_url`（なければコンソールの origin の直後に `accept_path`）を開き、admin 情報と workspace 名を入力します。メールアドレスはコマンドに渡したアドレスでなければなりません。別のアドレスは `403` で拒否され、リンクはそのまま残ります。そのあと `/login` でログインし、リンクのファイルを削除します。ブラウザがなければ、下の[ブラウザなしで作る](#브라우저-없이-만들기)に従います。
 
-リンクは一度使うとすぐ無効になり、24 時間で期限切れになります。再実行すると前のリンクは無効になり、新しいリンクが発行されます。admin がいれば、コマンドはリンクもファイルも作らず、終了コード 1 で終わります。実行するたびに、api コンテナのログ（`docker compose logs api`、`kubectl logs`）に `setup_link_issued` の行が 1 行残ります。その行にはリンク id、メールアドレス、期限だけがあり、トークンとリンクはありません。リンクで最初の workspace が作られると、その workspace の最初の receipt（`bootstrap_admin`）が、使ったリンクの id と作成時刻を残します。
+リンクは一度使うとすぐ無効になり、24 時間で期限切れになります。再実行すると前のリンクは無効になり、新しいリンクが発行されます。有効な admin がいれば、コマンドはリンクもファイルも作らず、終了コード 1 で終わります。実行するたびに、api コンテナのログ（`docker compose logs api`、`kubectl logs`）に `setup_link_issued` の行が 1 行残ります。その行にはリンク id、メールアドレス、期限だけがあり、トークンとリンクはありません。リンクで最初の workspace が作られると、その workspace の最初の receipt（`bootstrap_admin`）が、使ったリンクの id と作成時刻を残します。
 
 <a id="브라우저-없이-만들기" />
 #### ブラウザなしで作る
@@ -112,7 +112,7 @@ curl --max-time 10 -sS -w '\n%{http_code}\n' "$API/v1/auth/bootstrap" \
 | 状態 | 意味と対処 |
 | --- | --- |
 | `400` | 本文の項目が正しくありません（パスワードの長さ、slug の形など）。リンクは残るので、`admin-bootstrap.json` を削除して本文の作成からやり直します |
-| `401` | リンクはすでに使われたか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。admin がいなければ、`admin-link.json`、`admin-setup-token`、`admin-bootstrap.json` を削除し、リンクのコマンドからやり直します |
+| `401` | リンクはすでに使われたか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。有効な admin がいなければ、`admin-link.json`、`admin-setup-token`、`admin-bootstrap.json` を削除し、リンクのコマンドからやり直します |
 | `403` | メールアドレスがリンクのコマンドに渡したアドレスと違います。リンクは残ります |
 | `409` | 同じリンクで先に届いたリクエストが admin を作りました |
 | `429` | リクエストが多すぎます。少し待って送り直します |
@@ -189,7 +189,7 @@ scripts/test-ops.sh key create --workspace <workspace_id> --personal <user_id> \
 <a id="5-멤버-내보내기와-인수" />
 ### 5. メンバーの除外と引き継ぎ
 
-admin がログインセッションで `POST /v1/members/{user_id}/disable`（本文 `{}` または `{"reason": "…"}`）を呼びます。ほかの admin も無効にできます。自分自身は無効にできず（`403 SELF_PROTECTED`）、最後の有効な admin も無効にできません（`409 LAST_ADMIN`）。
+admin がログインセッションで `POST /v1/members/{user_id}/disable`（本文 `{}` または `{"reason": "…"}`）を呼びます。ほかの admin も無効にできます。自分自身は無効にできず（`403 SELF_PROTECTED`）、最後の有効な admin も無効にできません（`409 LAST_ADMIN`）。緊急管理者も、別の admin を緊急管理者にするまでは無効にできません（`409 REVISION_CONFLICT`、`reason_code: emergency_admin`）。
 
 - 一度に membership を無効にし、その人のログインセッションすべてとその workspace の個人 key を失効させ、連携した Slack アカウントを回収します。エージェント key には触れません。
 - その人がリクエストした閉じていないセッションは引き継ぎ待ちになります。実行中の turn だけを終え、新しいメッセージは `409 TAKEOVER_REQUIRED` で拒否されます。admin が `GET /v1/takeovers` で一覧を見て `POST /v1/sessions/{id}/takeover` で引き継ぐと、その admin がリクエスト者になります。
@@ -226,7 +226,7 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-リンクが「この設定リンクは使えません」で開く場合は、すでに使ったか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。admin がいなければ、コマンドを再実行して新しいリンクを受け取ります。CLI の owner id に workspace id を指定しないでください。
+リンクが「この設定リンクは使えません」で開く場合は、すでに使ったか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。有効な admin がいなければ、コマンドを再実行して新しいリンクを受け取ります。CLI の owner id に workspace id を指定しないでください。
 
 `admin bootstrap-owner` が `usage: bun run src/main.ts <api|metrics> | …(got admin)` で終わるか、`scripts/test-ops.sh setup-link --email …` が使い方だけを出力する場合、そのイメージはこのコマンドがない以前のリリース（`v0.4.0` まで）のものです。そのイメージでは、`bun run apps/control-host/src/api/setup-link.ts`（test-ops 単一サーバーでは引数なしの `scripts/test-ops.sh setup-link`）がリンクを stdout に一度だけ出力し、ファイルは作りません。リンクはメールアドレスに結び付きません。ブラウザなしで作るには、出力を画面に出さずにトークンのファイルに受け取り、[ブラウザなしで作る](#브라우저-없이-만들기)のトークンの取り出しだけを飛ばして進めます。
 

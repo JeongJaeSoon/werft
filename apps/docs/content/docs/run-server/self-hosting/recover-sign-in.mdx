@@ -13,7 +13,7 @@ outcome: "SSO가 망가진 설치에 비상 관리자나 복구 명령으로 다
 
 | 길 | 누가 | 언제 |
 | --- | --- | --- |
-| 비상 관리자 비밀번호 로그인 | 비상 관리자 admin | 비상 관리자가 비밀번호를 알고 있다 |
+| 비상 관리자 비밀번호 로그인 | 비상 관리자 | 비상 관리자가 비밀번호를 알고 있다 |
 | 복구 명령 `login-recovery.ts` | API 컨테이너에서 명령을 돌릴 수 있는 운영자 | 비상 관리자도 들어오지 못하거나, 비상 관리자가 없다 |
 
 복구 명령은 DB를 쥔 사람의 길이다. 웹 세션도 admin 권한도 묻지 않는다.
@@ -88,7 +88,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/api/login-recovery.ts reset-password --email owner@example.com
 ```
 
-- 대상은 계정과 멤버십이 켜진 admin이다. 비밀번호가 없어도 된다.
+- 대상은 계정이 켜져 있고 가장 오래된 살아 있는 멤버십이 admin인 사람이다(로그인은 그 멤버십으로 들어간다). 비밀번호가 없어도 된다.
 - 출력 줄의 `token`은 60분 동안 한 번 쓸 수 있다(`expires_at`). 이 줄을 로그나 티켓에 남기지 말고 그 admin에게만 건넨다.
 - token을 내기만 해서는 아무것도 바뀌지 않는다. 지금의 비상 관리자도 그대로다.
 
@@ -124,7 +124,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 | 증상 | 원인과 조치 |
 | --- | --- |
-| `reset-password`가 종료 코드 3 | 그 주소의 admin이 없거나, 계정이나 멤버십이 꺼져 있다. member에게는 낼 수 없다. `status`와 **구성원** 화면에서 admin 주소를 확인한다 |
+| `reset-password`가 종료 코드 3 | 그 주소의 admin이 없거나, 계정이나 멤버십이 꺼져 있거나, 가장 오래된 살아 있는 멤버십이 admin이 아니다. member에게는 낼 수 없다. `status`와 **구성원** 화면에서 admin 주소를 확인한다 |
 | `disable-provider --id`가 종료 코드 2 | id가 UUID 모양이 아니다. `status`의 `id`를 그대로 쓴다 |
 | 공급자를 껐는데 비밀번호로 들어오지 못한다 | 다른 공급자가 켜져 있어 비밀번호 로그인이 닫힌 채다. `enable-password`를 돌린다 |
 | 비상 관리자가 비밀번호를 넣어도 거절된다 | `eligible`이 `false`다(admin이 아니게 됐거나 계정이 꺼졌다). 4단계로 다른 admin에게 비밀번호를 준다 |
