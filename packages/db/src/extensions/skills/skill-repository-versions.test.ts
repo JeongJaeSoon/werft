@@ -3134,6 +3134,7 @@ describe("an update's notice", () => {
       review: "rejected",
     });
     expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
       to: { versionId: four.bundle.id },
       findings: [{ rule: "new_url", samples: ["a.example"] }],
     });
