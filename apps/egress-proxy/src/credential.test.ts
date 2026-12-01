@@ -4313,6 +4313,35 @@ describe("startCredentialProxy", () => {
       });
     });
 
+    test("a judgment answer's tier and searches are metered as on every JSON path", async () => {
+      const up = upstream(() =>
+        Response.json({
+          model: "gpt-6-luna",
+          service_tier: "priority",
+          output: [
+            { type: "web_search_call", status: "completed" },
+            { type: "web_search_call", status: "failed" },
+          ],
+          usage: { input_tokens: 598 },
+        }),
+      );
+      const auth = authorizer(() =>
+        judgmentGrant(`http://upstream.test:${up.port}`),
+      );
+      const server = proxy(auth.url, up.port);
+      const response = await decide(server.port, JUDGMENT_TOKEN);
+      expect(response.status).toBe(200);
+      await response.json();
+      await until(() => auth.reported.length === 1);
+      expect(auth.reported[0]?.usage).toMatchObject({
+        model: "gpt-6-luna",
+        input_tokens: 598,
+        speed: "fast",
+        web_search_requests: 1,
+        estimated: false,
+      });
+    });
+
     test("a documented Decisions answer, which names no model, is charged at the request's model as read", async () => {
       const up = upstream(() =>
         Response.json({
