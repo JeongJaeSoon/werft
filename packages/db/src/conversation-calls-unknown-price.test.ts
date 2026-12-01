@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -469,6 +476,39 @@ describe("a conversation call and a model of unknown price, by account and month
   });
 });
 
+describe("the month a call of unknown price counts in is UTC's, whatever the local zone", () => {
+  // UTC+9: from 15:00 UTC on a month's last day, local time is in the next.
+  const ZONE = "Asia/Seoul";
+  afterEach(() => setSystemTime());
+
+  test.each([
+    ["a person's account", false],
+    ["an agent's calls on no account", true],
+  ] as const)("%s", async (_name, noAccount) => {
+    await client.exec(`SET TIME ZONE '${ZONE}'`);
+    const { agentId } = await agentOf({ teamArchived: noAccount });
+    const root = noAccount ? agentKey : person(randomUUID());
+    const at = async (instant: string) => {
+      setSystemTime(new Date(instant));
+      // The database reads the faked clock, or the test proves nothing.
+      const { rows } = await client.query<{ day: string }>(
+        "SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day",
+      );
+      expect(rows[0]?.day).toBe(instant.slice(0, 10));
+    };
+    await at("2030-11-30T10:00:00Z");
+    await used(await issued(agentId, root, PRICED), usageOf(UNPRICED, 900));
+    // December in Seoul, still November in UTC.
+    await at("2030-11-30T20:00:00Z");
+    expect(await issue(agentId, root, PRICED)).toMatchObject({
+      outcome: "refused",
+      by: "unknown_price_tokens",
+    });
+    await at("2030-12-01T00:00:01Z");
+    expect((await issue(agentId, root, PRICED)).outcome).toBe("issued");
+  });
+});
+
 describe("a conversation turn's calls and a model of unknown price", () => {
   async function permitOf(
     agentId: string,
@@ -646,6 +686,35 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       unknownPriceToo: true,
     });
     expect(await callCount()).toBe(0);
+  });
+
+  test("a priced turn answered under a provider prefix is priced, and the account's next calls are granted", async () => {
+    const { agentId, teamId, conversationId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: 5, tokens: null },
+    );
+    const turn = await permitOf(agentId, conversationId, PRICED);
+    const granted = await turn.call();
+    expect(granted.outcome).toBe("ok");
+    const answer = usageOf(`anthropic/${PRICED}`, 900);
+    expect(
+      await store().settleAtomic({
+        ...granted.ids,
+        usage: answer,
+        priceFor: (row) => priceSettledUsage(answer, row.model),
+      }),
+      // 900 × $1 and 40 × $5 a million.
+    ).toMatchObject({
+      outcome: "settled",
+      costUsd: 0.0011,
+      pricedBy: "table",
+    });
+    expect((await turn.call()).outcome).toBe("ok");
+    const next = await permitOf(agentId, conversationId, PRICED);
+    expect((await next.call()).outcome).toBe("ok");
   });
 
   test("a priced turn on an account whose month holds no call of unknown price is granted as before", async () => {
