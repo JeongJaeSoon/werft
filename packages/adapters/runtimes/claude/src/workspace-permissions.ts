@@ -96,7 +96,8 @@ function judgedShellPatterns(): string[] {
 }
 
 // A program kept allowed in auto with a judged shape would run that shape
-// unjudged.
+// unjudged. This catches a judged pattern that names the program first; one
+// that starts with a wildcard or a prefix the engine strips is not caught.
 for (const program of policy.autoShellAllow) {
   if (!allowedPrograms.includes(program)) {
     throw new Error(`workspace policy allows ${program} in auto only`);

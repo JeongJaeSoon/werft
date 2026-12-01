@@ -2846,10 +2846,8 @@ const NARROW: [string, string, string | null][] = [
         "git --namespace demo config core.editor true",
         "option before its command",
       ],
-      [
-        "git -p -c core.editor=true commit --amend",
-        "option before its command",
-      ],
+      // A setting after another global option: the policy's own shape.
+      ["git -p -c core.editor=true commit --amend", "ask rule"],
       ["git --exec-path=notes status", "option that runs a program"],
       ["git show HEAD:.claude/settings.json", "goes to a person"],
       ["git commit -m -- --pathspec-from-file=notes/l", "a path list"],

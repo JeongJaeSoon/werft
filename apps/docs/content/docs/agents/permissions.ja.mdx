@@ -48,12 +48,12 @@ description: エージェントが使えるツール、人による承認、エ�
 | 日常のコマンド | 上のまとまりにかからない `git`・`sed`・ファイルのコマンド・テスト・ビルド | 許可 | 分類器 |
 | `gh` | 上のまとまりにかからない `gh` | 許可 | 許可 |
 
-- 4 と 6 のうち Read でも止まる名前 (秘密値の設定ファイル、`.npmrc`・`.yarnrc.yml`・`.pypirc`・`.netrc`、`service-account*.json`) は尋ねずに拒否される。7・9・17 で見本 (`.env.example` など) を書いた行は人に尋ねる。
+- 4 と 6 のうち Read でも止まる名前 (秘密値の設定ファイル、`.npmrc`・`.yarnrc.yml`・`.pypirc`・`.netrc`、`service-account*.json`) は尋ねずに拒否される。7・8・9・17 で見本 (`.env.example` など) を書いた行は人に尋ねる。
 - `auto` の分類器のまとまりにはエンジンの規則がなく、分類器が人の代わりに決める。4 と 6 はファイル書き込みツールのパスで、エンジンの規則ではそのパスを分類器に渡せないので、どちらのモードでも人に尋ねる。
 - `auto` では、`acceptEdits` モードなら許可される呼び出しを、エンジンが分類器なしで許可する。ワークスペース内のファイルの書き込み・編集、ワークスペースのファイル 1 つに対する単純な `sed -i`、ワークスペース内の `mkdir`・`touch`・`cp`・`mv` である。そのため `sed -i s/a/b/ notes/x.txt` はまとまり 10 だが、`auto` ではそのまま実行される。
 - 人が権限リクエストでこのセッションの間は許可すると答えたシェルの行は、`auto` でもその後は分類器なしで実行される。
 - シェルがファイルに書く行 (`tee`、redirect) は 1〜4 と 6 にかからない。`default` では `echo x > .git/hooks/pre-commit` と `echo {} | tee .mcp.json` をエンジンが人に尋ね、`echo x >> .env.example` のようにワークスペースのファイルに追記する行は実行される。`auto` では 3 つとも分類器が見る。
-- ラップしたシェルとは、`bash`・`sh`・`zsh`・`dash`・`ksh`・`fish` の `-c` (`-lc` のようにほかのフラグとまとめた形を含む)、pipe や `-s` で行を受け取るシェル、`busybox sh`、`eval` である。エンジンはラップした行の中のコマンドを拒否一覧と照合しないので、中のコマンドが何であってもすべてのモードで拒否する。そのため無害な行も拒否される。`bash -c 'ls sub'`、`sh -c "make test"`、`bash -lc 'bun test'`、`echo ls | sh`、`eval "$(direnv export bash)"` がその例である。ラップせずにコマンドをそのまま書けばよい (`ls sub`、`make test`)。`bash script.sh` のようにファイルを実行する行は、この拒否にかからない。
+- ラップしたシェルとは、`bash`・`sh`・`zsh`・`dash`・`ksh`・`fish` に `-c` を渡す形 (`-lc` のように `c` がフラグのまとまりの最後に来る形や、`-cx` のように最初に来る形を含む)、pipe や `-s` で行を受け取るシェル (`-es` のように `s` がまとまりの最後に来る形を含む)、`busybox sh`、`eval` である。エンジンはラップした行の中のコマンドを拒否一覧と照合しないので、これらの形は中のコマンドが何であってもすべてのモードで拒否する。そのため無害な行も拒否される。`bash -c 'ls sub'`、`sh -c "make test"`、`bash -lc 'bun test'`、`echo ls | sh`、`eval "$(direnv export bash)"` がその例である。ラップせずにコマンドをそのまま書けばよい (`ls sub`、`make test`)。`bash script.sh` のようにファイルを実行する行は、この拒否にかからない。`-xce` のように `c` がまとまりの途中に来る形は一覧になく、ほかのシェルのコマンドと同じく `auto` では分類器が、`default` では人が決める。
 
 <details>
 <summary>まとまりごとの規則の形</summary>
@@ -73,12 +73,12 @@ description: エージェントが使えるツール、人による承認、エ�
 | 9 | `git add` `git commit` |
 | 10 | `sed -i*` `sed * -i*` `sed --in-place*` `sed * --in-place*` `sed *w *` `sed *W *` `sed *-e w*` `sed *-e W*` `sed *-e e *` |
 | 11·13·14 | `git * --output*` `git * --ext-diff*` `git -C*` `git --* -C*` `git --git-dir*` `git * --git-dir*` `git --work-tree*` `git * --work-tree*` `git clone*` `git * clone*` `git worktree*` `git * worktree*` `git init *` `git * init *` `git archive*` `git * archive*` `git format-patch*` `git * format-patch*` `git bundle*` `git * bundle*` `git checkout-index*` `git * checkout-index*` `git * --prefix*` `git * -o*` `git * --no-index*` `git add -*f*` `git add * -*f*` `git add --force*` `git add * --force*` `git * add -*f*` `git * add * -*f*` `git * add --force*` `git * add * --force*` |
-| 12·15 | `git -c*` `git --* -c*` `git config -f*` `git config * -f*` `git * config -f*` `git * config * -f*` `git * --file*` `git * --global*` `git * --system*` `git config alias.*` `git config * alias.*` `gh *clone*` `gh *download*` `gh auth *` `gh alias *` `gh extension *` `gh api *@*` `gh api *--input*` |
+| 12·15 | `git -c*` `git -* -c*` `git config -f*` `git config * -f*` `git * config -f*` `git * config * -f*` `git * --file*` `git * --global*` `git * --system*` `git config alias.*` `git config * alias.*` `git * config alias.*` `git * config * alias.*` `gh *clone*` `gh *download*` `gh auth *` `gh alias *` `gh extension *` `gh api *@*` `gh api *--input*` |
 | 16 | `mkdir /*` `mkdir * /*` `mkdir *..*` `mkdir ~*` `mkdir * ~*` `mkdir *$*` `` mkdir *`* `` `mkdir *.git` `mkdir *.git *` `mkdir *.git/*` `mkdir *.claude` `mkdir *.claude *` `mkdir *.claude/*` `touch /*` `touch * /*` `touch *..*` `touch ~*` `touch * ~*` `touch *$*` `` touch *`* `` `touch *.git` `touch *.git *` `touch *.git/*` `touch *.claude` `touch *.claude *` `touch *.claude/*` `cp /*` `cp * /*` `cp *..*` `cp ~*` `cp * ~*` `cp *$*` `` cp *`* `` `cp *.git` `cp *.git *` `cp *.git/*` `cp *.claude` `cp *.claude *` `cp *.claude/*` `mv /*` `mv * /*` `mv *..*` `mv ~*` `mv * ~*` `mv *$*` `` mv *`* `` `mv *.git` `mv *.git *` `mv *.git/*` `mv *.claude` `mv *.claude *` `mv *.claude/*` `rm /*` `rm * /*` `rm *..*` `rm ~*` `rm * ~*` `rm *$*` `` rm *`* `` `rm *.git` `rm *.git *` `rm *.git/*` `rm *.claude` `rm *.claude *` `rm *.claude/*` |
 | 17 | `cp` `mv` |
 | 18 | `rg *--hidden*` `rg *--no-ignore*` `rg *--unrestricted*` `rg -u*` `rg * -u*` |
 | 19 | `* --prefix*` `* --script-shell*` `* --cwd*` `* -C *` `* /*` `* ..*` `* */../*` |
-| ラップしたシェル | `bash -*c *` `bash` `bash -s*` `sh -*c *` `sh` `sh -s*` `zsh -*c *` `zsh` `zsh -s*` `dash -*c *` `dash` `dash -s*` `ksh -*c *` `ksh` `ksh -s*` `fish -*c *` `fish` `fish -s*` `busybox sh *` `eval *` |
+| ラップしたシェル | `bash -*c *` `bash` `bash -s*` `bash -c* *` `bash -*s` `sh -*c *` `sh` `sh -s*` `sh -c* *` `sh -*s` `zsh -*c *` `zsh` `zsh -s*` `zsh -c* *` `zsh -*s` `dash -*c *` `dash` `dash -s*` `dash -c* *` `dash -*s` `ksh -*c *` `ksh` `ksh -s*` `ksh -c* *` `ksh -*s` `fish -*c *` `fish` `fish -s*` `fish -c* *` `fish -*s` `busybox sh *` `busybox sh` `eval *` |
 | 日常のコマンド | `git` `sed` `mkdir` `touch` `cp` `mv` `rm` `bun test` `bun run` `npm test` `npm run` `pnpm test` `pnpm run` `yarn test` `yarn run` `bun install` `npm install` `npm ci` `pnpm install` `yarn install` `pytest` `go test` `go build` `go vet` `cargo test` `cargo build` `cargo check` `make` |
 | `gh` | `gh` |
 

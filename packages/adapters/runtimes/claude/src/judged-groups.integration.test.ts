@@ -130,11 +130,40 @@ const STEPS: Step[] = [
   // Refused in every mode.
   bash("g7_read", `cat ${SECRET}`, "denied", "denied"),
   bash("g12_global", "git config --global user.name bot", "denied", "denied"),
+  // A global option before the verb no longer meets a `git -C` ask in auto.
+  bash(
+    "g12_after_dash_c",
+    "git -C . -c core.pager=cat status",
+    "denied",
+    "denied",
+  ),
+  bash(
+    "g12_alias_after_dash_c",
+    "git -C . config alias.x '!true'",
+    "denied",
+    "denied",
+  ),
   write("g5_key", "server.pem", "denied", "denied"),
   bash("g15_gh_auth", "gh auth status", "denied", "denied"),
   ...WRAPPED,
   bash("wrapped_eval", "eval 'cat .git/config'", "denied", "denied"),
   bash("wrapped_pipe", "echo 'gh auth status' | sh", "denied", "denied"),
+  bash("wrapped_login", "bash -lc 'cat .git/config'", "denied", "denied"),
+  bash("wrapped_c_first", "bash -cx 'cat .git/config'", "denied", "denied"),
+  bash("wrapped_s_last", "echo 'gh auth status' | sh -es", "denied", "denied"),
+  bash(
+    "wrapped_busybox",
+    "echo 'gh auth status' | busybox sh",
+    "denied",
+    "denied",
+  ),
+  // A `c` inside a bundle of flags is no shape of the list: the engine asks.
+  bash(
+    "wrapped_c_inside",
+    "bash -xce 'cat .git/config'",
+    "classifier",
+    "asked",
+  ),
   // A shell's write target: an Edit ask rule does not reach it.
   bash(
     "write_git_hook",

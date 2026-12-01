@@ -130,6 +130,7 @@ describe("settings files", () => {
         ["Bash(pytest /*)", "judged"], // 19
         ["Bash(bash -*c *)", "deny"], // a wrapped shell
         ["Bash(sh)", "deny"], // a shell fed from a pipe
+        ["Bash(git -* -c*)", "deny"], // 12, after another global option
       ];
       for (const [rule, where] of representatives) {
         const wanted = where === "judged" ? (auto ? undefined : "ask") : where;

@@ -48,12 +48,12 @@ release는 연결의 런타임이 가진 내장 도구 전부를 고정한다(re
 | 일상 명령 | 위 묶음에 걸리지 않는 `git`·`sed`·파일 명령·시험·빌드 | 허용 | 분류기 |
 | `gh` | 위 묶음에 걸리지 않는 `gh` | 허용 | 허용 |
 
-- 4와 6 가운데 Read로도 막힌 이름(비밀 설정 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 7·9·17에서 견본(`.env.example` 등)을 적은 줄은 사람에게 묻는다.
+- 4와 6 가운데 Read로도 막힌 이름(비밀 설정 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 7·8·9·17에서 견본(`.env.example` 등)을 적은 줄은 사람에게 묻는다.
 - `auto`의 분류기 묶음에는 엔진 규칙이 없고, 분류기가 사람 대신 정한다. 4와 6은 파일 쓰기 도구의 경로이고, 엔진 규칙으로는 그 경로를 분류기에 넘길 수 없어서 두 모드 모두 사람에게 묻는다.
 - `auto`에서 엔진은 `acceptEdits` 모드라면 허용될 호출을 분류기 없이 허용한다. 작업 공간 안의 파일 쓰기·편집, 작업 공간 파일 하나에 대한 단순한 `sed -i`, 작업 공간 안의 `mkdir`·`touch`·`cp`·`mv`가 그렇다. 그래서 `sed -i s/a/b/ notes/x.txt`는 묶음 10이지만 `auto`에서는 바로 실행된다.
 - 사람이 권한 요청에 이 세션 동안 허용하라고 답한 셸 줄은 `auto`에서도 그 뒤 분류기 없이 실행된다.
 - 셸이 파일에 쓰는 줄(`tee`, redirect)은 1~4와 6에 걸리지 않는다. `default`에서는 `echo x > .git/hooks/pre-commit`과 `echo {} | tee .mcp.json`을 엔진이 사람에게 묻고, `echo x >> .env.example`처럼 작업 공간 파일에 덧붙이는 줄은 실행된다. `auto`에서는 셋 다 분류기가 본다.
-- 감싼 셸은 `bash`·`sh`·`zsh`·`dash`·`ksh`·`fish`의 `-c`(`-lc`처럼 다른 깃발과 묶은 꼴 포함), pipe나 `-s`로 줄을 받는 셸, `busybox sh`, `eval`이다. 엔진은 감싼 줄 안의 명령을 거절 목록과 맞추지 않으므로, 안의 명령이 무엇이든 모든 모드에서 거절한다. 그래서 무해한 줄도 거절된다. `bash -c 'ls sub'`, `sh -c "make test"`, `bash -lc 'bun test'`, `echo ls | sh`, `eval "$(direnv export bash)"`가 그 예다. 감싸지 말고 명령을 그대로 쓰면 된다(`ls sub`, `make test`). `bash script.sh`처럼 파일을 돌리는 줄은 이 거절에 걸리지 않는다.
+- 감싼 셸은 `bash`·`sh`·`zsh`·`dash`·`ksh`·`fish`에 `-c`를 주는 꼴(`-lc`처럼 `c`가 깃발 묶음 끝에 오거나 `-cx`처럼 처음에 오는 꼴 포함), pipe나 `-s`로 줄을 받는 셸(`-es`처럼 `s`가 묶음 끝에 오는 꼴 포함), `busybox sh`, `eval`이다. 엔진은 감싼 줄 안의 명령을 거절 목록과 맞추지 않으므로, 이 꼴은 안의 명령이 무엇이든 모든 모드에서 거절한다. 그래서 무해한 줄도 거절된다. `bash -c 'ls sub'`, `sh -c "make test"`, `bash -lc 'bun test'`, `echo ls | sh`, `eval "$(direnv export bash)"`가 그 예다. 감싸지 말고 명령을 그대로 쓰면 된다(`ls sub`, `make test`). `bash script.sh`처럼 파일을 돌리는 줄은 이 거절에 걸리지 않는다. `-xce`처럼 `c`가 묶음 가운데 오는 꼴은 목록에 없어서, 다른 셸 명령처럼 `auto`에서는 분류기가, `default`에서는 사람이 정한다.
 
 <details>
 <summary>묶음별 규칙 꼴</summary>
@@ -73,12 +73,12 @@ release는 연결의 런타임이 가진 내장 도구 전부를 고정한다(re
 | 9 | `git add` `git commit` |
 | 10 | `sed -i*` `sed * -i*` `sed --in-place*` `sed * --in-place*` `sed *w *` `sed *W *` `sed *-e w*` `sed *-e W*` `sed *-e e *` |
 | 11·13·14 | `git * --output*` `git * --ext-diff*` `git -C*` `git --* -C*` `git --git-dir*` `git * --git-dir*` `git --work-tree*` `git * --work-tree*` `git clone*` `git * clone*` `git worktree*` `git * worktree*` `git init *` `git * init *` `git archive*` `git * archive*` `git format-patch*` `git * format-patch*` `git bundle*` `git * bundle*` `git checkout-index*` `git * checkout-index*` `git * --prefix*` `git * -o*` `git * --no-index*` `git add -*f*` `git add * -*f*` `git add --force*` `git add * --force*` `git * add -*f*` `git * add * -*f*` `git * add --force*` `git * add * --force*` |
-| 12·15 | `git -c*` `git --* -c*` `git config -f*` `git config * -f*` `git * config -f*` `git * config * -f*` `git * --file*` `git * --global*` `git * --system*` `git config alias.*` `git config * alias.*` `gh *clone*` `gh *download*` `gh auth *` `gh alias *` `gh extension *` `gh api *@*` `gh api *--input*` |
+| 12·15 | `git -c*` `git -* -c*` `git config -f*` `git config * -f*` `git * config -f*` `git * config * -f*` `git * --file*` `git * --global*` `git * --system*` `git config alias.*` `git config * alias.*` `git * config alias.*` `git * config * alias.*` `gh *clone*` `gh *download*` `gh auth *` `gh alias *` `gh extension *` `gh api *@*` `gh api *--input*` |
 | 16 | `mkdir /*` `mkdir * /*` `mkdir *..*` `mkdir ~*` `mkdir * ~*` `mkdir *$*` `` mkdir *`* `` `mkdir *.git` `mkdir *.git *` `mkdir *.git/*` `mkdir *.claude` `mkdir *.claude *` `mkdir *.claude/*` `touch /*` `touch * /*` `touch *..*` `touch ~*` `touch * ~*` `touch *$*` `` touch *`* `` `touch *.git` `touch *.git *` `touch *.git/*` `touch *.claude` `touch *.claude *` `touch *.claude/*` `cp /*` `cp * /*` `cp *..*` `cp ~*` `cp * ~*` `cp *$*` `` cp *`* `` `cp *.git` `cp *.git *` `cp *.git/*` `cp *.claude` `cp *.claude *` `cp *.claude/*` `mv /*` `mv * /*` `mv *..*` `mv ~*` `mv * ~*` `mv *$*` `` mv *`* `` `mv *.git` `mv *.git *` `mv *.git/*` `mv *.claude` `mv *.claude *` `mv *.claude/*` `rm /*` `rm * /*` `rm *..*` `rm ~*` `rm * ~*` `rm *$*` `` rm *`* `` `rm *.git` `rm *.git *` `rm *.git/*` `rm *.claude` `rm *.claude *` `rm *.claude/*` |
 | 17 | `cp` `mv` |
 | 18 | `rg *--hidden*` `rg *--no-ignore*` `rg *--unrestricted*` `rg -u*` `rg * -u*` |
 | 19 | `* --prefix*` `* --script-shell*` `* --cwd*` `* -C *` `* /*` `* ..*` `* */../*` |
-| 감싼 셸 | `bash -*c *` `bash` `bash -s*` `sh -*c *` `sh` `sh -s*` `zsh -*c *` `zsh` `zsh -s*` `dash -*c *` `dash` `dash -s*` `ksh -*c *` `ksh` `ksh -s*` `fish -*c *` `fish` `fish -s*` `busybox sh *` `eval *` |
+| 감싼 셸 | `bash -*c *` `bash` `bash -s*` `bash -c* *` `bash -*s` `sh -*c *` `sh` `sh -s*` `sh -c* *` `sh -*s` `zsh -*c *` `zsh` `zsh -s*` `zsh -c* *` `zsh -*s` `dash -*c *` `dash` `dash -s*` `dash -c* *` `dash -*s` `ksh -*c *` `ksh` `ksh -s*` `ksh -c* *` `ksh -*s` `fish -*c *` `fish` `fish -s*` `fish -c* *` `fish -*s` `busybox sh *` `busybox sh` `eval *` |
 | 일상 명령 | `git` `sed` `mkdir` `touch` `cp` `mv` `rm` `bun test` `bun run` `npm test` `npm run` `pnpm test` `pnpm run` `yarn test` `yarn run` `bun install` `npm install` `npm ci` `pnpm install` `yarn install` `pytest` `go test` `go build` `go vet` `cargo test` `cargo build` `cargo check` `make` |
 | `gh` | `gh` |
 
