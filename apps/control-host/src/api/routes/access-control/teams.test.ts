@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentAdminsView,
   agentAdminChangeResponseSchema,
+  listOwnerlessAgentsResponseSchema,
   putTeamBudgetLimitResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   type TeamView,
@@ -37,6 +38,25 @@ const TEAM_VIEW: TeamView = {
   revision: 1,
 };
 const ADMINS: AgentAdminsView = { users: [], teams: [] };
+const OWNED_AGENT = {
+  id: AGENT,
+  workspace_id: WORKSPACE,
+  slug: "finance",
+  name: "Finance",
+  description: null,
+  managing_team_id: TEAM,
+  managing_team_name: "Finance",
+  status: "active" as const,
+  active_release_id: null,
+  activation_revision: -1,
+  auto_model_migration: true,
+  model_migration_failure: null,
+  ownerless: false,
+  ownerless_since: "2026-11-30T09:00:00.000Z",
+  created_by: USER,
+  created_at: "2026-10-11T00:00:00.000Z",
+  updated_at: "2026-10-11T00:00:00.000Z",
+};
 
 const outage = () =>
   Promise.reject(
@@ -727,6 +747,104 @@ describe("GET /v1/administered-agents", () => {
           )
         ).status,
       ).toBe(status);
+    }
+  });
+});
+
+describe("GET /v1/ownerless-agents", () => {
+  test("lists, refuses and fails closed", async () => {
+    const listed = await call(
+      app({}, { listOwnerlessAgents: async () => ({ items: [], count: 0 }) }),
+      "GET",
+      "/v1/ownerless-agents",
+    );
+    expect(listed.status).toBe(200);
+    expect(
+      listOwnerlessAgentsResponseSchema.parse(await listed.json()),
+    ).toEqual({ items: [], count: 0 });
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [outage, 503],
+    ] as const) {
+      expect(
+        (
+          await call(
+            app({}, { listOwnerlessAgents: fail }),
+            "GET",
+            "/v1/ownerless-agents",
+          )
+        ).status,
+      ).toBe(status);
+    }
+  });
+});
+
+describe("POST /v1/ownerless-agents/{id}/admins", () => {
+  test("names a person or a team, never both; every refusal maps to its status", async () => {
+    const path = `/v1/ownerless-agents/${AGENT}/admins`;
+    const asked: unknown[] = [];
+    const service = {
+      assignOwnerlessAgentAdmin: async (
+        _caller: unknown,
+        agentId: string,
+        kind: string,
+        subjectId: string,
+      ) => {
+        asked.push([agentId, kind, subjectId]);
+        return { agent: OWNED_AGENT, admins: ADMINS, receipt_id: RECEIPT };
+      },
+    } as Partial<AgentAdminService>;
+    expect(
+      (await call(app({}, service), "POST", path, { team_id: TEAM })).status,
+    ).toBe(200);
+    expect(
+      (await call(app({}, service), "POST", path, { user_id: USER })).status,
+    ).toBe(200);
+    expect(asked).toEqual([
+      [AGENT, "teams", TEAM],
+      [AGENT, "users", USER],
+    ]);
+    expect(
+      (
+        await call(app({}, service), "POST", path, {
+          user_id: USER,
+          team_id: TEAM,
+        })
+      ).status,
+    ).toBe(400);
+    expect((await call(app({}, service), "POST", path, {})).status).toBe(400);
+    expect(
+      (await call(app({}, service), "POST", path, { team_id: TEAM, pad: PAD }))
+        .status,
+    ).toBe(413);
+    const inactive = async () => {
+      throw new SessionServiceError(
+        "ADMIN_SUBJECT_INACTIVE",
+        "inactive",
+        undefined,
+        {
+          reason_code: "team_no_active_member",
+        },
+      );
+    };
+    const owned = async () => {
+      throw new SessionServiceError("AGENT_NOT_OWNERLESS", "owned");
+    };
+    for (const [fail, status, code] of [
+      [forbidden, 403, "FORBIDDEN"],
+      [notFound, 404, "NOT_FOUND"],
+      [inactive, 409, "ADMIN_SUBJECT_INACTIVE"],
+      [owned, 409, "AGENT_NOT_OWNERLESS"],
+      [outage, 503, undefined],
+    ] as const) {
+      const response = await call(
+        app({}, { assignOwnerlessAgentAdmin: fail }),
+        "POST",
+        path,
+        { team_id: TEAM },
+      );
+      expect(response.status).toBe(status);
+      if (code) expect((await errorOf(response)).code).toBe(code);
     }
   });
 });

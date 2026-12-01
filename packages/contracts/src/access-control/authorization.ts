@@ -356,6 +356,9 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Bringing an archived agent back is the owner's alone.
   "agent.restore",
   "agent.admin.manage",
+  // The workspace's agents no one can approve for, and naming an admin of one:
+  // the workspace's owner and admins.
+  "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
   "credential.bind",
@@ -443,6 +446,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.manage": new Set(["workspace", "agent"]),
   "agent.restore": new Set(["agent"]),
   "agent.admin.manage": new Set(["agent"]),
+  "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
   "credential.bind": new Set(["agent"]),
   "variable.workspace.manage": new Set(["workspace"]),

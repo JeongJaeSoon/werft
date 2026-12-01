@@ -95,6 +95,12 @@ export const API_ERROR_CODE_VALUES = [
   "LAST_OWNER",
   // Removing the last person or team that administers an agent.
   "LAST_AGENT_ADMIN",
+  // Naming an admin of an agent no one administers: a disabled person, or a
+  // team that is deleted or has no active member, would leave it so.
+  "ADMIN_SUBJECT_INACTIVE",
+  // Naming an admin from the ownerless list for an agent that is archived or
+  // that someone administers again.
+  "AGENT_NOT_OWNERLESS",
   // An admin granting the owner role or changing an owner's.
   "OWNER_PROTECTED",
   // A manager changing their own role or access.

@@ -20,6 +20,7 @@ import {
   agentUsageSchema,
   agentWorkspaceMcpServerListSchema,
   apiRootResponseSchema,
+  assignOwnerlessAgentAdminResponseSchema,
   auditReadResponseSchema,
   auditRetentionResponseSchema,
   authMeResponseSchema,
@@ -102,6 +103,7 @@ import {
   listMembersResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsResponseSchema,
+  listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
@@ -547,6 +549,9 @@ export const responseSchemas = {
   "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}":
     agentAdminChangeResponseSchema,
   "GET /v1/administered-agents": listAdministeredAgentsResponseSchema,
+  "GET /v1/ownerless-agents": listOwnerlessAgentsResponseSchema,
+  "POST /v1/ownerless-agents/{id}/admins":
+    assignOwnerlessAgentAdminResponseSchema,
   "GET /v1/connections": listConnectionOptionsResponseSchema,
   "GET /v1/usable-agents": listUsableAgentsResponseSchema,
   "GET /v1/achievement-categories": listAchievementCategoriesResponseSchema,

@@ -1,35 +1,37 @@
-import { and, asc, inArray, isNotNull, isNull, ne, not } from "drizzle-orm";
+import { and, asc, inArray, isNotNull, isNull, not } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { hasOwner } from "./administers.ts";
+import { ownerlessNow } from "./administers.ts";
 
 export type OwnershipReconciled = { flagged: string[]; cleared: string[] };
 
 /**
- * Stamps `ownerless_since` on up to `limit` live agents no one administers
- * that carry none, and clears it on up to `limit` that someone administers
- * again. Archived and deleted agents are left as they are. A dry run reports
- * what it would change. Rows a succession write holds are skipped; that write
- * judges them itself.
+ * The one place `ownerless_since` is written, from the judgement every read
+ * makes (`ownerlessNow`): stamped on up to `limit` agents found ownerless
+ * that carry none, cleared on up to `limit` that carry one and are not
+ * (someone administers them again, or they are archived). Whichever way an
+ * agent lost or regained its admins, the mark moves at the next pass, so it
+ * can lag the judgement by one pass both ways. Deleted agents are left as
+ * they are. A dry run reports what it would change. Rows another write
+ * holds are skipped until a later pass.
  */
 export async function reconcileAgentOwnership(
   db: Database,
   input: { limit: number; dryRun: boolean },
 ): Promise<OwnershipReconciled> {
   const pick = (flag: boolean) => {
-    const owned = hasOwner(db, agents.workspaceId, agents.id);
+    const ownerless = ownerlessNow(db);
     return db
       .select({ id: agents.id })
       .from(agents)
       .where(
         and(
           notDeleted(agents),
-          ne(agents.status, "archived"),
           flag
-            ? and(isNull(agents.ownerlessSince), not(owned))
-            : and(isNotNull(agents.ownerlessSince), owned),
+            ? and(isNull(agents.ownerlessSince), ownerless)
+            : and(isNotNull(agents.ownerlessSince), not(ownerless)),
         ),
       )
       .orderBy(asc(agents.id))

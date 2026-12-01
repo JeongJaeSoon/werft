@@ -60,6 +60,7 @@ type NavPath =
   | "/settings/workspace/login"
   | "/settings/workspace/limits"
   | "/settings/workspace/audit-log"
+  | "/settings/workspace/ownerless-agents"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
   | "/settings/workspace/skills"
@@ -283,6 +284,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       to: "/settings/workspace/api-keys",
       label: "apiKeys.orgTitle",
       icon: KeyRound,
+    });
+  }
+  // Naming an admin where no one can approve is the workspace managers'.
+  if (useHasPermission("agent.ownerless.manage")) {
+    workspace.push({
+      to: "/settings/workspace/ownerless-agents",
+      label: "ownerlessAgents.nav",
+      icon: SettingsIcon,
     });
   }
   if (useHasPermission("audit_log.read")) {

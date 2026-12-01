@@ -248,6 +248,11 @@ function AgentList({
               >
                 {t("agents.ownerless.show")}
               </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/settings/workspace/ownerless-agents">
+                  {t("agents.ownerless.assign")}
+                </Link>
+              </Button>
             </span>
           </AlertDescription>
         </Alert>

@@ -3,10 +3,11 @@ import type {
   AgentAdminChangeResult,
   AgentAdminStore,
   AgentAdmins,
+  AssignOwnerlessResult,
   SetManagingTeamResult,
   TeamActor,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { agentOf, managingTeamName, ownerlessNow } from "../agents/agents.ts";
 import { findPgError, lockPeople, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
@@ -15,6 +16,7 @@ import {
   agentAdmins,
   agentAdminTeams,
   agents,
+  memberships,
   memberTeamMembers,
   memberTeams,
   users,
@@ -23,7 +25,6 @@ import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   administers,
-  hasOwner,
   liveAdminTeam,
   liveAdminTeamMember,
   liveMember,
@@ -238,7 +239,6 @@ async function setManagingTeam(
       .update(agents)
       .set({ managingTeamId: teamId, updatedAt: DB_NOW })
       .where(eq(agents.id, agentId));
-    await clearOwnerless(tx, workspaceId, agentId);
     await writeSucceededReceipt(tx, actor.principal, {
       id: input.receiptId,
       operation: "set_agent_managing_team",
@@ -261,27 +261,6 @@ async function agentRow(tx: Database, agentId: string) {
     .where(eq(agents.id, agentId));
   if (!row) throw new Error(`agent ${agentId} vanished under its lock`);
   return agentOf(row.agent, row.teamName, row.ownerless);
-}
-
-/**
- * Ends an ownerless period at a succession, in its transaction: a removal
- * right after it starts a fresh period, not the one a pass saw before.
- */
-async function clearOwnerless(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<void> {
-  await tx
-    .update(agents)
-    .set({ ownerlessSince: null })
-    .where(
-      and(
-        eq(agents.id, agentId),
-        isNotNull(agents.ownerlessSince),
-        hasOwner(tx, workspaceId, agentId),
-      ),
-    );
 }
 
 async function listAdmins(
@@ -498,7 +477,6 @@ async function change(
       changed = deleted.length > 0;
     }
 
-    if (changed && add) await clearOwnerless(tx, workspaceId, agentId);
     if (changed) {
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,
@@ -513,6 +491,204 @@ async function change(
       admins: await listAdmins(tx, workspaceId, agentId),
     };
   });
+}
+
+/** The agent has no one to approve for it now (`ownerlessNow`). */
+async function ownerlessAgent(tx: Database, agentId: string) {
+  const [row] = await tx
+    .select({ ownerless: ownerlessNow(tx) })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  return row?.ownerless === true;
+}
+
+// Thrown to roll back an admin row that still left no one to approve.
+class StillOwnerless extends Error {}
+
+/**
+ * Locks in the order the admin changes above take them: the people, the
+ * agent row, then the team row and its member rows (share). A team's archive
+ * or a member's removal takes the team row first and never the agent row, so
+ * neither waits on this write while holding what it needs: one of them waits
+ * and then reads what the other committed.
+ */
+async function assignOwnerless(
+  db: Database,
+  input: Parameters<AgentAdminStore["assignOwnerless"]>[0],
+): Promise<AssignOwnerlessResult> {
+  const { actor, subject } = input;
+  if (!UUID.test(input.agentId)) return { outcome: "not_found" };
+  if (!UUID.test(subject.id)) return { outcome: "subject_not_found" };
+  const agentId = input.agentId.toLowerCase();
+  const subjectId = subject.id.toLowerCase();
+  const workspaceId = actor.workspaceId;
+  const inactive = (
+    reason: Extract<
+      AssignOwnerlessResult,
+      { outcome: "subject_inactive" }
+    >["reason"],
+  ) => ({ outcome: "subject_inactive" as const, reason });
+  try {
+    return await db.transaction(async (tx): Promise<AssignOwnerlessResult> => {
+      const people = await lockPeople(
+        tx,
+        workspaceId,
+        subject.kind === "user" ? [actor.userId, subjectId] : [actor.userId],
+      );
+      const me = people.find((p) => p.userId === actor.userId);
+      if (
+        !me?.live ||
+        !(input.managerRoles as readonly string[]).includes(me.role)
+      ) {
+        return { outcome: "actor_inactive" };
+      }
+      const [agent] = await tx
+        .select({ id: agents.id })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            eq(agents.id, agentId),
+            notDeleted(agents),
+          ),
+        )
+        .for("no key update");
+      if (!agent) return { outcome: "not_found" };
+      if (!(await ownerlessAgent(tx, agentId))) {
+        return { outcome: "not_ownerless" };
+      }
+      if (subject.kind === "user") {
+        const person = people.find((p) => p.userId === subjectId);
+        if (!person) return { outcome: "subject_not_found" };
+        if (!person.live) return inactive("user_disabled");
+        await tx
+          .insert(agentAdmins)
+          .values({
+            workspaceId,
+            agentId,
+            userId: subjectId,
+            createdBy: actor.userId,
+          })
+          .onConflictDoNothing();
+      } else {
+        const [team] = await tx
+          .select({ archivedAt: memberTeams.archivedAt })
+          .from(memberTeams)
+          .where(
+            and(
+              eq(memberTeams.workspaceId, workspaceId),
+              eq(memberTeams.id, subjectId),
+            ),
+          )
+          .for("share");
+        if (!team) return { outcome: "subject_not_found" };
+        if (team.archivedAt !== null) return inactive("team_archived");
+        // Share-locked, so a removal waits for this write instead of
+        // emptying the team under it.
+        const [someone] = await tx
+          .select({ id: memberTeamMembers.id })
+          .from(memberTeamMembers)
+          .innerJoin(
+            memberships,
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              eq(memberships.userId, memberTeamMembers.userId),
+              isNull(memberships.disabledAt),
+            ),
+          )
+          .innerJoin(
+            users,
+            and(
+              eq(users.id, memberTeamMembers.userId),
+              isNull(users.disabledAt),
+            ),
+          )
+          .where(
+            and(
+              eq(memberTeamMembers.teamId, subjectId),
+              isNull(memberTeamMembers.removedAt),
+            ),
+          )
+          .limit(1)
+          .for("share", { of: memberTeamMembers });
+        if (!someone) return inactive("team_no_active_member");
+        await tx
+          .insert(agentAdminTeams)
+          .values({
+            workspaceId,
+            agentId,
+            teamId: subjectId,
+            createdBy: actor.userId,
+          })
+          .onConflictDoNothing();
+      }
+      // The one rule the list reads: whoever was named must leave someone
+      // live to approve, whatever committed since the checks above.
+      if (await ownerlessAgent(tx, agentId)) throw new StillOwnerless();
+      await writeSucceededReceipt(tx, actor.principal, {
+        id: input.receiptId,
+        operation: "assign_ownerless_agent_admin",
+        resource: { kind: "agent", id: agentId },
+        workspaceId,
+        result: { subject: { kind: subject.kind, id: subjectId } },
+      });
+      return {
+        outcome: "assigned",
+        agent: await agentRow(tx, agentId),
+        admins: await listAdmins(tx, workspaceId, agentId),
+      };
+    });
+  } catch (error) {
+    if (error instanceof StillOwnerless) {
+      return inactive(
+        subject.kind === "user" ? "user_disabled" : "team_no_active_member",
+      );
+    }
+    throw error;
+  }
+}
+
+async function listOwnerless(
+  db: Database,
+  workspaceId: string,
+  limit: number,
+): ReturnType<AgentAdminStore["listOwnerless"]> {
+  if (!UUID.test(workspaceId)) return { items: [], count: 0 };
+  const where = and(
+    eq(agents.workspaceId, workspaceId),
+    notDeleted(agents),
+    ownerlessNow(db),
+  );
+  const hasRows = sql<boolean>`(${exists(
+    db
+      .select({ one: sql`1` })
+      .from(agentAdmins)
+      .where(eq(agentAdmins.agentId, agents.id)),
+  )} or ${exists(
+    db
+      .select({ one: sql`1` })
+      .from(agentAdminTeams)
+      .where(eq(agentAdminTeams.agentId, agents.id)),
+  )})`;
+  const rows = await db
+    .select({ agent: agents, teamName: managingTeamName, hasRows })
+    .from(agents)
+    .where(where)
+    .orderBy(sql`${agents.ownerlessSince} asc nulls last`, asc(agents.id))
+    .limit(limit);
+  const [counted] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(agents)
+    .where(where);
+  return {
+    items: rows.map((row) => ({
+      agent: agentOf(row.agent, row.teamName, true),
+      reason: row.hasRows
+        ? ("admins_inactive" as const)
+        : ("no_admin" as const),
+    })),
+    count: counted?.count ?? 0,
+  };
 }
 
 export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
@@ -539,6 +715,9 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
         throw error;
       }),
     setManagingTeam: (input) => setManagingTeam(db, input),
+    listOwnerless: (workspaceId, limit) =>
+      listOwnerless(db, workspaceId, limit),
+    assignOwnerless: (input) => assignOwnerless(db, input),
     async listAdministered(workspaceId, userId, limit) {
       if (!UUID.test(workspaceId) || !UUID.test(userId)) return [];
       const rows = await db

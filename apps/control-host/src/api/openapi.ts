@@ -41,6 +41,7 @@ import {
   apiErrorResponseSchema,
   apiKeyIdParamsSchema,
   apiRootResponseSchema,
+  assignOwnerlessAgentAdminResponseSchema,
   auditExportLineSchema,
   auditReadRequestSchema,
   auditReadResponseSchema,
@@ -182,6 +183,7 @@ import {
   listMyLoginMethodsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
+  listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
@@ -786,6 +788,8 @@ const responseComponents = {
   AgentAdminChangeResponse: agentAdminChangeResponseSchema,
   SetAgentManagingTeamResponse: setAgentManagingTeamResponseSchema,
   ListAdministeredAgentsResponse: listAdministeredAgentsResponseSchema,
+  ListOwnerlessAgentsResponse: listOwnerlessAgentsResponseSchema,
+  AssignOwnerlessAgentAdminResponse: assignOwnerlessAgentAdminResponseSchema,
   ListConnectionOptionsResponse: listConnectionOptionsResponseSchema,
   ListUsableAgentsResponse: listUsableAgentsResponseSchema,
   ListMyTeamsResponse: listMyTeamsResponseSchema,
@@ -4079,6 +4083,7 @@ export const API_ROUTE_DECLARATIONS = [
           "agent.manage",
           "agent.restore",
           "agent.admin.manage",
+          "agent.ownerless.manage",
           "credential.bind",
           "binding.manage",
           "session.audit_read",
@@ -9004,6 +9009,60 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/ownerless-agents",
+    operationId: "listOwnerlessAgents",
+    tag: "Agents",
+    summary: "The agents no one can approve for",
+    description:
+      "Owners and admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace owners and admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before `ownerless_since` is cleared by the next pass. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. The longest without an admin first (`ownerless_since`, then those not yet marked), at most 100; `count` is how many there are.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListOwnerlessAgentsResponse",
+      description: "The agents no one administers now, and how many.",
+      example: {
+        items: [
+          {
+            agent: {
+              ...EXAMPLE_AGENT,
+              ownerless: true,
+              ownerless_since: "2026-11-30T09:00:00Z",
+            },
+            reason: "admins_inactive",
+          },
+        ],
+        count: 1,
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/ownerless-agents/{id}/admins",
+    operationId: "assignOwnerlessAgentAdmin",
+    tag: "Agents",
+    summary: "Name an admin of an agent no one can approve for",
+    description:
+      "Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and nothing is written. An id that names no member or team of the workspace is 404. An agent that is archived, or that someone administers again, is 409 AGENT_NOT_OWNERLESS: read the list again. Writes an `assign_ownerless_agent_admin` receipt.",
+    auth: "session",
+    body: "AddAgentAdminRequest",
+    requestExample: { team_id: EXAMPLE_TEAM_ID },
+    success: {
+      status: 200,
+      schema: "AssignOwnerlessAgentAdminResponse",
+      description: "The agent, now administered, and its admins.",
+      example: {
+        agent: EXAMPLE_AGENT,
+        admins: EXAMPLE_AGENT_ADMINS,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["ADMIN_SUBJECT_INACTIVE", "AGENT_NOT_OWNERLESS"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/usable-agents",
     operationId: "listUsableAgents",
     tag: "Agents",
@@ -10449,6 +10508,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
+  if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))
     return teamMemberParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}")) return teamIdParamsSchema;

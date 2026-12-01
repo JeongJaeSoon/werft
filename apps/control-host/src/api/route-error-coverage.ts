@@ -266,6 +266,8 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/agents/{id}/admins",
     "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}",
     "GET /v1/administered-agents",
+    "GET /v1/ownerless-agents",
+    "POST /v1/ownerless-agents/{id}/admins",
   ],
   "routes/access-control/agent-caller-limits.test.ts": [
     "GET /v1/agents/{id}/caller-limits",

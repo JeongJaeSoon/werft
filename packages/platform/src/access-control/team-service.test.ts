@@ -24,6 +24,16 @@ import { createTeamService } from "./team-service.ts";
 // Design 4.7 and D23: only an owner or an admin changes a team. An agent's
 // admin — directly or through a team — and a team's own members do not.
 
+// The store calls the tests below never reach.
+const NO_OWNERLESS = {
+  async listOwnerless() {
+    return { items: [], count: 0 };
+  },
+  async assignOwnerless() {
+    return { outcome: "not_found" as const };
+  },
+};
+
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
@@ -361,6 +371,7 @@ test("the agent's last admin's removal is LAST_AGENT_ADMIN", async () => {
       async listAdministered() {
         return [];
       },
+      ...NO_OWNERLESS,
     },
   });
   for (const kind of ["users", "teams"] as const) {
@@ -409,6 +420,7 @@ describe("agent.admin.manage by role (design 4.1)", () => {
       async listAdministered() {
         return [];
       },
+      ...NO_OWNERLESS,
     };
     const service = createAgentAdminService({
       authorization: createAuthorizationPolicy({ agents }),
@@ -471,6 +483,7 @@ describe("agent.admin.manage by role (design 4.1)", () => {
         async listAdministered() {
           return [];
         },
+        ...NO_OWNERLESS,
       },
     });
     await service.addAgentAdmin(caller("admin"), AGENT, "teams", TEAM);
@@ -500,6 +513,7 @@ describe("agent.admin.manage by role (design 4.1)", () => {
         async listAdministered() {
           return [];
         },
+        ...NO_OWNERLESS,
       },
     });
     expect(
@@ -590,5 +604,144 @@ describe("one's own teams", () => {
       details: { reason_code: "role" },
     });
     expect(s.calls).toEqual([]);
+  });
+});
+
+describe("agent.ownerless.manage: the workspace's owners and admins only", () => {
+  function ownerlessService(
+    assigned: Awaited<ReturnType<AgentAdminStore["assignOwnerless"]>> = {
+      outcome: "assigned",
+      agent: {} as never,
+      admins: { users: [], teams: [] },
+    },
+  ) {
+    const calls: { roles: readonly string[]; subject: AgentAdminSubject }[] =
+      [];
+    let listed = 0;
+    const store: AgentAdminStore = {
+      async list() {
+        return { users: [], teams: [] };
+      },
+      async add() {
+        return { outcome: "not_found" };
+      },
+      async remove() {
+        return { outcome: "not_found" };
+      },
+      async setManagingTeam() {
+        return { outcome: "not_found" };
+      },
+      async listAdministered() {
+        return [];
+      },
+      async listOwnerless() {
+        listed += 1;
+        return { items: [], count: 0 };
+      },
+      async assignOwnerless(input) {
+        calls.push({ roles: input.managerRoles, subject: input.subject });
+        return assigned;
+      },
+    };
+    const service = createAgentAdminService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store,
+      newId: () => "019a0000-0000-7000-8000-00000000e0a1",
+    });
+    return { service, calls, listed: () => listed };
+  }
+
+  for (const who of ["owner", "admin"] as const) {
+    test(`${who} lists them and names an admin, with a receipt`, async () => {
+      const { service, calls, listed } = ownerlessService();
+      expect(await service.listOwnerlessAgents(caller(who))).toEqual({
+        items: [],
+        count: 0,
+      });
+      expect(listed()).toBe(1);
+      const assigned = await service.assignOwnerlessAgentAdmin(
+        caller(who),
+        AGENT,
+        "teams",
+        TEAM,
+      );
+      expect(assigned.receipt_id).toBe("019a0000-0000-7000-8000-00000000e0a1");
+      expect(calls).toEqual([
+        { roles: ["owner", "admin"], subject: { kind: "team", id: TEAM } },
+      ]);
+    });
+  }
+
+  test("a member, an agent's own admin and an API key are 403 and reach no store", async () => {
+    const { service, calls, listed } = ownerlessService();
+    for (const who of ["member", "agent_admin", "team_member"] as const) {
+      expect(
+        await refusal(service.listOwnerlessAgents(caller(who))),
+      ).toMatchObject({ code: "FORBIDDEN" });
+      expect(
+        await refusal(
+          service.assignOwnerlessAgentAdmin(
+            caller(who),
+            AGENT,
+            "users",
+            USERS.member,
+          ),
+        ),
+      ).toMatchObject({ code: "FORBIDDEN" });
+    }
+    expect(
+      await refusal(service.listOwnerlessAgents(keyCaller())),
+    ).toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      await refusal(
+        service.assignOwnerlessAgentAdmin(
+          keyCaller(),
+          AGENT,
+          "users",
+          USERS.member,
+        ),
+      ),
+    ).toMatchObject({ code: "FORBIDDEN" });
+    expect(listed()).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  test("the store's refusals become their error codes", async () => {
+    const cases = [
+      [
+        { outcome: "subject_inactive", reason: "team_no_active_member" },
+        {
+          code: "ADMIN_SUBJECT_INACTIVE",
+          details: { reason_code: "team_no_active_member" },
+        },
+      ],
+      [
+        { outcome: "subject_inactive", reason: "user_disabled" },
+        {
+          code: "ADMIN_SUBJECT_INACTIVE",
+          details: { reason_code: "user_disabled" },
+        },
+      ],
+      [{ outcome: "not_ownerless" }, { code: "AGENT_NOT_OWNERLESS" }],
+      [{ outcome: "subject_not_found" }, { code: "NOT_FOUND" }],
+      [{ outcome: "not_found" }, { code: "NOT_FOUND" }],
+      [
+        { outcome: "actor_inactive" },
+        { code: "FORBIDDEN", details: { reason_code: "role" } },
+      ],
+    ] as const;
+    for (const [outcome, error] of cases) {
+      const { service } = ownerlessService(outcome);
+      expect(
+        await refusal(
+          service.assignOwnerlessAgentAdmin(
+            caller("owner"),
+            AGENT,
+            "teams",
+            TEAM,
+          ),
+        ),
+      ).toMatchObject(error);
+    }
   });
 });

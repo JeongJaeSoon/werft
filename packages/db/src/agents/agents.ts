@@ -40,9 +40,9 @@ import {
   administers,
   agentUsable,
   credentialsAllowed,
-  hasOwner,
   insideAgent,
   liveMember,
+  ownerlessNow,
 } from "../access-control/administers.ts";
 import { managingTeamAllowed } from "../access-control/agent-admins.ts";
 import { revokeAgentIdentities } from "../access-control/agent-identities.ts";
@@ -120,13 +120,7 @@ export async function releaseSuperseded(
   return row !== undefined;
 }
 
-/**
- * Whether no one live administers the selected agent now (`hasOwner`). An
- * archived agent runs nothing, so it is never ownerless.
- */
-export function ownerlessNow(db: Database) {
-  return sql<boolean>`(${agents.status} <> 'archived' and not ${hasOwner(db, agents.workspaceId, agents.id)})`;
-}
+export { ownerlessNow };
 
 export function agentOf(
   row: AgentRow,
