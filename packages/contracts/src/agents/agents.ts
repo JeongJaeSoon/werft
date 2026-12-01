@@ -1467,7 +1467,7 @@ export const agentSummarySchema = z
     // value it no longer knows would fail the whole list.
     engine: z.string().min(1).nullable().meta({
       description:
-        "The runtime kind the active release runs, as stored, or null before any activation. A release an older server made may name a kind this server no longer runs: show it as unsupported. Such an agent runs nothing until a release on a runtime this server runs is activated.",
+        "The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release.",
     }),
     /**
      * Where people reach the agent, in this order: `slack` once its Slack app
