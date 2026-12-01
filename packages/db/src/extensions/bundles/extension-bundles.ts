@@ -147,9 +147,7 @@ async function remeasureAfter(
     (row) => (row.version as number) > rejected.version,
   );
   if (!next) return {};
-  const baseline = approved
-    .filter((row) => (row.version as number) < rejected.version)
-    .at(-1);
+  const baseline = await measuredFrom(tx, workspaceId, name, rejected.version);
   return {
     remeasure: {
       name,
@@ -162,6 +160,35 @@ async function remeasureAfter(
       baseline: baseline ? { id: baseline.id, digest: baseline.digest } : null,
     },
   };
+}
+
+/**
+ * The approved version below `below` a measure starts from: the highest not
+ * archived or, with every one archived, the highest archived one, as the
+ * gate still measures from it.
+ */
+async function measuredFrom(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+  below: number,
+): Promise<Row | undefined> {
+  const [row] = await tx
+    .select()
+    .from(extensionBundles)
+    .where(
+      and(
+        ofSkill(workspaceId, name),
+        eq(extensionBundles.review, "approved"),
+        lt(extensionBundles.version, below),
+      ),
+    )
+    .orderBy(
+      sql`${extensionBundles.archivedAt} IS NULL DESC`,
+      desc(extensionBundles.version),
+    )
+    .limit(1);
+  return row;
 }
 
 /** A skill's rejected versions: their steps leave a notice for good. */
@@ -1351,19 +1378,19 @@ export function createPostgresExtensionBundleStore(
             ),
           );
         const nextRow = planned.find((row) => row.id === remeasure.next.id);
-        const [before] = await tx
-          .select()
-          .from(extensionBundles)
-          .where(
-            and(
-              ofSkill(input.workspaceId, remeasure.name),
-              eq(extensionBundles.review, "approved"),
-              isNull(extensionBundles.archivedAt),
-              lt(extensionBundles.version, remeasure.next.version),
-            ),
-          )
-          .orderBy(desc(extensionBundles.version))
-          .limit(1);
+        const before = await measuredFrom(
+          tx,
+          input.workspaceId,
+          remeasure.name,
+          remeasure.next.version,
+        );
+        // An archived one starts the notice only as the baseline measured
+        // from: a last round's measure is from its own.
+        const start =
+          before !== undefined &&
+          (before.archivedAt === null || before.id === remeasure.baseline?.id)
+            ? before
+            : undefined;
         const [current] = await tx
           .select()
           .from(extensionBundles)
@@ -1440,9 +1467,9 @@ export function createPostgresExtensionBundleStore(
           // Measured from further back, the version tells what no step did.
           // A last round whose baselines all went meanwhile starts at the
           // one it measured from.
-          const [start] =
-            before !== undefined
-              ? [before]
+          const [first] =
+            start !== undefined
+              ? [start]
               : input.keep === true && remeasure.baseline !== null
                 ? await tx
                     .select()
@@ -1455,12 +1482,12 @@ export function createPostgresExtensionBundleStore(
                     )
                     .limit(1)
                 : [];
-          if (input.findings.length === 0 || !start) return false;
+          if (input.findings.length === 0 || !first) return false;
           await write(
             noticeEndingAt(
-              noticePoint(start),
+              noticePoint(first),
               [{ version, findings: input.findings }],
-              end ?? noticePoint(start),
+              end ?? noticePoint(first),
               nextRow.registeredAt,
             ),
           );
@@ -1487,10 +1514,10 @@ export function createPostgresExtensionBundleStore(
         ].sort((a, b) => a.version - b.version);
         // Measured from further back than the notice starts, it starts there.
         const from =
-          before &&
+          start &&
           input.findings.length > 0 &&
-          (before.version ?? 0) < open.from.version
-            ? noticePoint(before)
+          (start.version ?? 0) < open.from.version
+            ? noticePoint(start)
             : open.from;
         if (open.acknowledgedAt === null) {
           await write(noticeEndingAt(from, next, endFor(open.to), open.at));

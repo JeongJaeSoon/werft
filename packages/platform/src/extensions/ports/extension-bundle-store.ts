@@ -176,7 +176,8 @@ export type RegisterExtensionBundleResult =
 /**
  * A rejected repository version, whose step its notice drops; the first
  * approved version above it, measured against it there; and the approved
- * version before the rejected one to measure that from now (null: none).
+ * version before the rejected one to measure that from now: an archived one
+ * only when every one before it is archived (null: none).
  */
 export type NoticeRemeasure = {
   name: string;
