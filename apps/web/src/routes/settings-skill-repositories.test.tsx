@@ -829,6 +829,68 @@ describe("스킬 저장소 상세", () => {
 });
 
 describe("스킬 스위치", () => {
+  test("켰는데 승인 대기 버전이 지금 승인할 수 없으면, 승인하라고 하지 않고 이유를 보라고 말한다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${LIST}`]: () => json(200, { items: [repository()] }),
+      "GET /v1/workspace/skills": () => json(200, { items: [] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [
+          skill(1, "pdf", {
+            status: "awaiting_approval",
+            enabled: true,
+            name_owner: "github",
+            last_check: null,
+            pending_version: pendingVersion({
+              version: 1,
+              baseline: null,
+              refusal: "repository_changed",
+            }),
+          }),
+        ];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 승인 대기에 오른 버전은 지금은 승인할 수 없습니다. 아래 승인 대기에 이유가 보입니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("현재 버전이 있는 스킬을 켰는데 새 버전이 승인 대기면, 둘 다 말한다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${LIST}`]: () => json(200, { items: [repository()] }),
+      "GET /v1/workspace/skills": () => json(200, { items: [] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [waiting(1, "pdf")];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보이고, 새 버전은 아래 승인 대기에서 승인을 기다립니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("켜서 첫 버전이 승인 대기에 오르면, 꺼졌다고 하지 않고 승인 대기에서 승인하라고 말한다", async () => {
     let skills = [skill(1, "pdf")];
     renderAt(PAGE, {

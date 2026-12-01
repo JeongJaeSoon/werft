@@ -1814,12 +1814,19 @@ function flipOutcome(
       if (unwritten(answer.check) || skill.last_check === null)
         return notice("skills.repos.switch.onKept");
       return notice(
-        skill.last_check.result === "passed"
-          ? "skills.repos.switch.on"
-          : "skills.repos.switch.onHeld",
+        skill.last_check.result !== "passed"
+          ? "skills.repos.switch.onHeld"
+          : skill.pending_version !== null
+            ? "skills.repos.switch.onWithPending"
+            : "skills.repos.switch.on",
       );
     case "awaiting_approval":
-      return notice("skills.repos.switch.onAwaiting");
+      // A refused one shows no Review button: the card says why.
+      return notice(
+        skill.pending_version?.refusal
+          ? "skills.repos.switch.onAwaitingRefused"
+          : "skills.repos.switch.onAwaiting",
+      );
     case "failed":
       return error("skills.repos.switch.onFailed");
     case "checking":

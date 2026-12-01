@@ -233,6 +233,10 @@ export const skillsKo = {
     "{name} 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
   "skills.repos.switch.onAwaiting":
     "{name} 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트 설정 화면에 보입니다.",
+  "skills.repos.switch.onAwaitingRefused":
+    "{name} 스킬을 켰습니다. 승인 대기에 오른 버전은 지금은 승인할 수 없습니다. 아래 승인 대기에 이유가 보입니다.",
+  "skills.repos.switch.onWithPending":
+    "{name} 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보이고, 새 버전은 아래 승인 대기에서 승인을 기다립니다.",
   "skills.repos.switch.onFailed":
     "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
   "skills.repos.switch.onChecking":
@@ -812,6 +816,10 @@ export const skillsEn = {
     "{name} is switched on. It passed the automatic check and shows in agent settings.",
   "skills.repos.switch.onAwaiting":
     "{name} is switched on. A version passed the automatic check and is awaiting approval; approved under Awaiting approval below, it shows in agent settings.",
+  "skills.repos.switch.onAwaitingRefused":
+    "{name} is switched on. Its version awaiting approval cannot be approved now; Awaiting approval below shows why.",
+  "skills.repos.switch.onWithPending":
+    "{name} is switched on. Its current version shows in agent settings, and a new version waits for approval under Awaiting approval below.",
   "skills.repos.switch.onFailed":
     "{name} is switched on but has no version to use. The table shows why. The switch stays on.",
   "skills.repos.switch.onChecking":
@@ -1392,6 +1400,10 @@ export const skillsJa = {
     "{name} スキルをオンにしました。自動検査を通り、エージェントの設定画面に表示されます。",
   "skills.repos.switch.onAwaiting":
     "{name} スキルをオンにしました。自動検査を通ったバージョンが承認待ちになりました。下の承認待ちで承認すると、エージェントの設定画面に表示されます。",
+  "skills.repos.switch.onAwaitingRefused":
+    "{name} スキルをオンにしました。承認待ちのバージョンは今は承認できません。理由は下の承認待ちに表示されます。",
+  "skills.repos.switch.onWithPending":
+    "{name} スキルをオンにしました。現在のバージョンがエージェントの設定画面に表示され、新しいバージョンは下の承認待ちで承認を待っています。",
   "skills.repos.switch.onFailed":
     "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままです。",
   "skills.repos.switch.onChecking":
