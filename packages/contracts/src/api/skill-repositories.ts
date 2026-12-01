@@ -8,6 +8,7 @@ import {
 } from "../shared/index.ts";
 import {
   githubRepositoryIdSchema,
+  registeredSkillNameSchema,
   SKILL_CHECK_OUTCOME_VALUES,
   skillGitRefSchema,
   skillIssueSchema,
@@ -341,6 +342,10 @@ export const skillRepositorySchema = z
     repository_id: githubRepositoryIdSchema,
     /** `owner/name` when it was registered; the id is what is matched. */
     repository: z.string(),
+    source_name: z.string().meta({
+      description:
+        "What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal.",
+    }),
     ref: z.string(),
     generation: skillRepositoryGenerationSchema.meta({
       description:
@@ -400,6 +405,10 @@ export const skillRepositorySkillSchema = z
       description:
         "The `SKILL.md` frontmatter `name`; null when it could not be read.",
     }),
+    skill_name: registeredSkillNameSchema.nullable().meta({
+      description:
+        "The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is.",
+    }),
     description: z.string().nullable(),
     license: z.string().nullable(),
     status: z.enum(SKILL_REPOSITORY_SKILL_STATUS_VALUES),
@@ -413,7 +422,7 @@ export const skillRepositorySkillSchema = z
     }),
     name_shared: z.boolean().meta({
       description:
-        "This directory is in the repository and another listed directory, in this or another registered repository, reads the same name.",
+        "This directory is in the repository and another of its listed directories reads the same name.",
     }),
     present: z.boolean().meta({
       description: "False once the directory is gone from the repository.",

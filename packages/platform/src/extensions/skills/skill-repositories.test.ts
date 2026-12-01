@@ -281,32 +281,33 @@ function memoryStore() {
     },
     async skills(_workspaceId, id) {
       const row = rows.get(id);
-      const active = [...rows.values()].filter(
-        (one) => one.removedAt === null || one.id === id,
-      );
       return (row?.skills ?? [])
-        .map((skill) => ({
-          ...skill,
-          enabled: skill.enabled ?? false,
-          grantId: skill.grantId ?? null,
-          skillName: skill.skillName ?? null,
-          currentVersionId: skill.currentVersionId ?? null,
-          lastCheck: skill.lastCheck ?? null,
-          passedTreeSha: skill.passedTreeSha ?? null,
-          pendingVersion: skill.pendingVersion ?? null,
-          nameOwner:
-            skill.skillName != null && skill.skillName === skill.name
-              ? ("github" as const)
-              : (skill.name && owners.get(skill.name)) || null,
-          nameShared: active.some((one) =>
-            one.skills.some(
+        .map((skill) => {
+          const fullName = skill.name
+            ? `${row?.sourceName}:${skill.name}`
+            : null;
+          return {
+            ...skill,
+            fullName,
+            enabled: skill.enabled ?? false,
+            grantId: skill.grantId ?? null,
+            skillName: skill.skillName ?? null,
+            currentVersionId: skill.currentVersionId ?? null,
+            lastCheck: skill.lastCheck ?? null,
+            passedTreeSha: skill.passedTreeSha ?? null,
+            pendingVersion: skill.pendingVersion ?? null,
+            nameOwner:
+              skill.skillName != null && skill.skillName === fullName
+                ? ("github" as const)
+                : (fullName && owners.get(fullName)) || null,
+            nameShared: (row?.skills ?? []).some(
               (other) =>
                 other.present &&
                 other.name === skill.name &&
                 other.id !== skill.id,
             ),
-          ),
-        }))
+          };
+        })
         .sort((a, b) => (a.path < b.path ? -1 : 1));
     },
     async register(input) {
@@ -316,10 +317,16 @@ function memoryStore() {
       if (existing && existing.removedAt === null) {
         return { outcome: "already_registered", repository: view(existing) };
       }
+      const taken = new Set([...rows.values()].map((one) => one.sourceName));
+      const sourceName =
+        existing?.sourceName ??
+        input.sourceNames.find((one) => !taken.has(one));
+      if (sourceName === undefined) return { outcome: "source_name_taken" };
       const row: Row = {
         ...(existing ?? {
           workspaceId: input.workspaceId,
           id: input.id,
+          sourceName,
           access: "public",
           generation: 0,
           skillCount: 0,
@@ -458,7 +465,7 @@ function memoryStore() {
         if (skill.name === null || skill.issues.length > 0) {
           return { outcome: "unavailable" };
         }
-        const owner = owners.get(skill.name);
+        const owner = owners.get(`${row.sourceName}:${skill.name}`);
         if (owner !== undefined && skill.skillName == null) {
           return { outcome: "name_conflict", owner };
         }
@@ -493,7 +500,10 @@ function memoryStore() {
     async repositoryOf(_workspaceId, name) {
       for (const row of rows.values())
         if (
-          row.skills.some((skill) => (skill.skillName ?? skill.name) === name)
+          row.skills.some(
+            (skill) =>
+              (skill.skillName ?? `${row.sourceName}:${skill.name}`) === name,
+          )
         )
           return row.id;
       return null;
@@ -559,8 +569,8 @@ function setup(
       .get(basis?.skillRepositoryId ?? "")
       ?.skills.find((one) => one.id === basis?.skillId);
     if (!input.git || !basis || !skill) throw new Error("not a check");
-    skill.skillName = input.slug;
-    skill.currentVersionId = `version:${input.slug}`;
+    skill.skillName = input.name ?? input.slug;
+    skill.currentVersionId = `version:${skill.skillName}`;
     skill.passedTreeSha = basis.treeSha;
     skill.lastCheck = {
       at: input.git.checkedAt,
@@ -1137,8 +1147,8 @@ describe("what a listed skill shows", () => {
       },
       { "skills/linked/data.md": "120000" },
     );
-    owners.set("taken", "upload");
-    owners.set("linked", "github");
+    owners.set("skills:taken", "upload");
+    owners.set("skills:linked", "github");
     const { skills } = await service.register(caller(), { url: URL });
     expect(
       skills.map((skill) => [
@@ -1203,20 +1213,21 @@ describe("switching a skill on and off", () => {
         enabled: true,
         status: "on",
         name_owner: "github",
-        current_version_id: "version:pdf",
+        current_version_id: "version:skills:pdf",
         last_check: {
           trigger: { kind: "enable", user_id: USER },
           commit: COMMIT_A,
           result: "passed",
-          version_id: "version:pdf",
+          version_id: "version:skills:pdf",
         },
       },
     ]);
     expect(registered).toHaveLength(1);
     expect(registered[0]).toMatchObject({
       principal: { ownerId: WORKSPACE },
-      slug: "pdf",
-      label: "pdf",
+      name: "skills:pdf",
+      slug: "skills",
+      label: "skills:pdf",
       source: "github",
       skill: true,
       git: {
@@ -1264,7 +1275,7 @@ describe("switching a skill on and off", () => {
         id: pdf.id,
         enabled: false,
         status: "off",
-        current_version_id: "version:pdf",
+        current_version_id: "version:skills:pdf",
       },
     ]);
     expect(receipts).toHaveLength(written + 1);
@@ -1344,7 +1355,10 @@ describe("switching a skill on and off", () => {
     if (!docx) throw new Error("no skills/docx");
     await on();
     await on(docx.id);
-    expect(registered.map((input) => input.slug)).toEqual(["pdf", "docx"]);
+    expect(registered.map((input) => input.name)).toEqual([
+      "skills:pdf",
+      "skills:docx",
+    ]);
     registered.length = 0;
     extended.length = 0;
     // Both changed upstream: a tree that passed is not read again.
@@ -1355,7 +1369,10 @@ describe("switching a skill on and off", () => {
     });
     const checked = await service.checkNow(caller(), id);
     expect(checked.outcome).toBe("checked");
-    expect(registered.map((input) => input.slug)).toEqual(["docx", "pdf"]);
+    expect(registered.map((input) => input.name)).toEqual([
+      "skills:docx",
+      "skills:pdf",
+    ]);
     expect(extended).toEqual([id, id]);
     // A person's check of a skill that has its version.
     expect(registered[0]?.git?.trigger).toMatchObject({ kind: "manual" });
@@ -1375,7 +1392,7 @@ describe("switching a skill on and off", () => {
     });
     const at = (path: string) =>
       skills.find((skill) => skill.path === path)?.id ?? "";
-    owners.set("taken", "upload");
+    owners.set("skills:taken", "upload");
     expect(await refusal(on(crypto.randomUUID()))).toEqual([
       "NOT_FOUND",
       undefined,
@@ -1502,7 +1519,7 @@ describe("what a check of a skill switched on keeps when it wrote no version", (
         fields: {
           workspace_id: WORKSPACE,
           skill_repository_id: id,
-          skill: "pdf",
+          skill: "skills:pdf",
           detail: "gate timeout",
         },
       },
@@ -1639,7 +1656,11 @@ describe("a check of a repository whose skills are switched on", () => {
       last_sync: { result: "owner_changed", commit: COMMIT_B },
     });
     expect(checked.skills).toMatchObject([
-      { path: "skills/pdf", status: "on", current_version_id: "version:pdf" },
+      {
+        path: "skills/pdf",
+        status: "on",
+        current_version_id: "version:skills:pdf",
+      },
     ]);
     expect(registered).toEqual([]);
     expect(state.calls.filter((call) => call.startsWith("read"))).toEqual([]);
@@ -1712,14 +1733,14 @@ describe("a check of a repository whose skills are switched on", () => {
     // The version, and the check that passed it, stay as they were.
     expect(checked.skills[0]).toMatchObject({
       status: "on",
-      current_version_id: "version:pdf",
+      current_version_id: "version:skills:pdf",
       last_check: { result: "passed", trigger: { kind: "enable" } },
     });
 
     changed(state);
     skipped.length = 0;
     await service.checkNow(caller(), id);
-    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
+    expect(registered.map((input) => input.name)).toEqual(["skills:pdf"]);
     expect(skipped).toEqual([]);
   });
 
@@ -1750,7 +1771,7 @@ describe("a check of a repository whose skills are switched on", () => {
     bundle.answer = null;
     registered.length = 0;
     const back = await service.checkNow(caller(), id);
-    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
+    expect(registered.map((input) => input.name)).toEqual(["skills:pdf"]);
     expect(back.skills[0]).toMatchObject({ last_check: { result: "passed" } });
   });
 
@@ -1759,7 +1780,7 @@ describe("a check of a repository whose skills are switched on", () => {
     const [pdf] = (await service.get(caller(), id)).skills;
     await service.setSwitch(caller(), id, pdf?.id ?? "", false);
     await service.setSwitch(caller(), id, pdf?.id ?? "", true);
-    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
+    expect(registered.map((input) => input.name)).toEqual(["skills:pdf"]);
     expect(skipped).toEqual([]);
   });
 
@@ -1868,26 +1889,26 @@ describe("a check of a repository whose skills are switched on", () => {
     expect(await service.readableForApproval(WORKSPACE, "nobody")).toBe(
       "not_repository",
     );
-    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
       "readable",
     );
     expect(state.calls).toEqual(["repositoryById"]);
     state.repository = NOT_PUBLIC;
-    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
       "unreadable",
     );
     state.repository = { ...REPOSITORY, ownerId: 71 };
-    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
       "unreadable",
     );
     state.repository = REPOSITORY;
     state.fail = new GitHubAppCheckError("github_unreachable");
-    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
       "unreadable",
     );
     state.fail = null;
     await service.remove(caller(), id);
-    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
       "unreadable",
     );
   });

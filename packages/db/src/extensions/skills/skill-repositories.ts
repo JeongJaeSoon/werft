@@ -343,6 +343,7 @@ function repositoryOf(row: Row, skillCount: number): SkillRepository {
     id: row.id,
     repositoryId: row.repositoryId,
     repository: row.repository,
+    sourceName: row.sourceName,
     ref: row.ref,
     access: "public",
     connectionId: row.connectionId,
@@ -399,7 +400,10 @@ async function withCount(tx: Database, row: Row): Promise<SkillRepository> {
  */
 async function writeListing(
   tx: Database,
-  repository: Pick<Row, "id" | "workspaceId" | "repositoryId" | "repository">,
+  repository: Pick<
+    Row,
+    "id" | "workspaceId" | "repositoryId" | "repository" | "sourceName"
+  >,
   entries: readonly SkillListingEntry[],
   sync: Pick<SkillRepositorySync, "at" | "trigger" | "commit">,
 ): Promise<void> {
@@ -468,7 +472,10 @@ async function writeListing(
  */
 async function switchOffRenamed(
   tx: Database,
-  repository: Pick<Row, "id" | "workspaceId" | "repositoryId" | "repository">,
+  repository: Pick<
+    Row,
+    "id" | "workspaceId" | "repositoryId" | "repository" | "sourceName"
+  >,
   entries: readonly SkillListingEntry[],
   sync: Pick<SkillRepositorySync, "at" | "trigger" | "commit">,
 ): Promise<void> {
@@ -490,7 +497,13 @@ async function switchOffRenamed(
   const renamed = on.flatMap((skill) => {
     const now = nameAt.get(skill.path);
     return typeof now === "string" && skill.name !== null && now !== skill.name
-      ? [{ ...skill, name: skill.name, now }]
+      ? [
+          {
+            ...skill,
+            name: `${repository.sourceName}:${skill.name}`,
+            now: `${repository.sourceName}:${now}`,
+          },
+        ]
       : [];
   });
   if (renamed.length === 0) return;
@@ -683,50 +696,30 @@ export function createPostgresSkillRepositoryStore(
         )
         .where(ofWorkspace(workspaceId, id))
         .orderBy(asc(skillRepositorySkills.path));
-      const names = [...new Set(rows.flatMap(({ skill }) => skill.name ?? []))];
-      const [owners, sameName] =
+      // Its own source name before it: another repository's directories
+      // never share a name with this one's.
+      const fullOf = (skill: typeof skillRepositorySkills.$inferSelect) =>
+        skill.name === null
+          ? null
+          : `${rows[0]?.repository.sourceName}:${skill.name}`;
+      const names = [
+        ...new Set(rows.flatMap(({ skill }) => fullOf(skill) ?? [])),
+      ];
+      const owners =
         names.length === 0
-          ? [[], []]
-          : await Promise.all([
-              db
-                .selectDistinct({
-                  name: extensionBundles.name,
-                  source: extensionBundles.source,
-                })
-                .from(extensionBundles)
-                .where(
-                  and(
-                    eq(extensionBundles.workspaceId, workspaceId),
-                    inArray(extensionBundles.name, names),
-                  ),
+          ? []
+          : await db
+              .selectDistinct({
+                name: extensionBundles.name,
+                source: extensionBundles.source,
+              })
+              .from(extensionBundles)
+              .where(
+                and(
+                  eq(extensionBundles.workspaceId, workspaceId),
+                  inArray(extensionBundles.name, names),
                 ),
-              // Listed now, in this repository or another the workspace
-              // still follows.
-              db
-                .select({
-                  id: skillRepositorySkills.id,
-                  name: skillRepositorySkills.name,
-                })
-                .from(skillRepositorySkills)
-                .innerJoin(
-                  skillRepositories,
-                  eq(
-                    skillRepositories.id,
-                    skillRepositorySkills.skillRepositoryId,
-                  ),
-                )
-                .where(
-                  and(
-                    eq(skillRepositories.workspaceId, workspaceId),
-                    or(
-                      isNull(skillRepositories.removedAt),
-                      eq(skillRepositories.id, id),
-                    ),
-                    eq(skillRepositorySkills.present, true),
-                    inArray(skillRepositorySkills.name, names),
-                  ),
-                ),
-            ]);
+              );
       const ownerOf = new Map(owners.map((row) => [row.name, row.source]));
       // The skills these directories are, each under the name its first
       // version took, and their current versions.
@@ -827,43 +820,50 @@ export function createPostgresSkillRepositoryStore(
           }),
         };
       };
-      return rows.map(({ skill, repository }) => ({
-        id: skill.id,
-        path: skill.path,
-        name: skill.name,
-        description: skill.description,
-        license: skill.license,
-        treeSha: skill.treeSha,
-        fileCount: skill.fileCount,
-        totalBytes: skill.totalBytes,
-        hasScripts: skill.hasScripts,
-        issues: issuesOf(skill.listingIssues),
-        present: skill.present,
-        enabled: skill.enabled,
-        grantId: skill.enableGrantId,
-        skillName: skillAt.get(skill.path) ?? null,
-        currentVersionId: currentOf.get(skillAt.get(skill.path) ?? "") ?? null,
-        lastCheck: skillCheckOf(skill.lastGate),
-        passedTreeSha: skill.passedTreeSha,
-        pendingVersion: pendingFor(skill, repository),
-        nameOwner:
-          skill.name === null ||
-          !ownerOf.has(skill.name) ||
-          (released.has(skill.name) && skillAt.get(skill.path) === undefined) ||
-          // Gone, its name moved to another directory of this repository.
-          (!skill.present &&
-            (pathOf.get(skill.name) ?? skill.path) !== skill.path)
-            ? null
-            : ownerOf.get(skill.name) === "github"
-              ? "github"
-              : "upload",
-        // A directory gone from the source cannot be switched on to take it.
-        nameShared:
-          skill.present &&
-          sameName.some(
-            (other) => other.name === skill.name && other.id !== skill.id,
-          ),
-      }));
+      return rows.map(({ skill, repository }) => {
+        const full = fullOf(skill);
+        return {
+          id: skill.id,
+          path: skill.path,
+          name: skill.name,
+          description: skill.description,
+          license: skill.license,
+          treeSha: skill.treeSha,
+          fileCount: skill.fileCount,
+          totalBytes: skill.totalBytes,
+          hasScripts: skill.hasScripts,
+          issues: issuesOf(skill.listingIssues),
+          present: skill.present,
+          enabled: skill.enabled,
+          grantId: skill.enableGrantId,
+          skillName: skillAt.get(skill.path) ?? null,
+          fullName: full,
+          currentVersionId:
+            currentOf.get(skillAt.get(skill.path) ?? "") ?? null,
+          lastCheck: skillCheckOf(skill.lastGate),
+          passedTreeSha: skill.passedTreeSha,
+          pendingVersion: pendingFor(skill, repository),
+          nameOwner:
+            full === null ||
+            !ownerOf.has(full) ||
+            (released.has(full) && skillAt.get(skill.path) === undefined) ||
+            // Gone, its name moved to another directory of this repository.
+            (!skill.present && (pathOf.get(full) ?? skill.path) !== skill.path)
+              ? null
+              : ownerOf.get(full) === "github"
+                ? "github"
+                : "upload",
+          // A directory gone from the source cannot be switched on to take it.
+          nameShared:
+            skill.present &&
+            rows.some(
+              ({ skill: other }) =>
+                other.present &&
+                other.name === skill.name &&
+                other.id !== skill.id,
+            ),
+        };
+      });
     },
 
     register(input) {
@@ -914,6 +914,7 @@ export function createPostgresSkillRepositoryStore(
         };
         let row: Row | undefined;
         if (existing) {
+          // A repository keeps the source name it took.
           [row] = await tx
             .update(skillRepositories)
             .set({
@@ -932,11 +933,32 @@ export function createPostgresSkillRepositoryStore(
             .set({ ...SWITCH_OFF, updatedAt: DB_NOW })
             .where(eq(skillRepositorySkills.skillRepositoryId, existing.id));
         } else {
+          // One new source name at a time in a workspace, so two
+          // repositories of one name cannot both find it free.
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtextextended(${`skill_repository_source_names:${input.workspaceId}`}, 0))`,
+          );
+          const taken = new Set(
+            (
+              await tx
+                .select({ sourceName: skillRepositories.sourceName })
+                .from(skillRepositories)
+                .where(
+                  and(
+                    eq(skillRepositories.workspaceId, input.workspaceId),
+                    inArray(skillRepositories.sourceName, input.sourceNames),
+                  ),
+                )
+            ).map((one) => one.sourceName),
+          );
+          const sourceName = input.sourceNames.find((one) => !taken.has(one));
+          if (sourceName === undefined) return { outcome: "source_name_taken" };
           [row] = await tx
             .insert(skillRepositories)
             .values({
               ...read,
               id: input.id,
+              sourceName,
               workspaceId: input.workspaceId,
               repositoryId: input.github.repositoryId,
               createdBy: manager.userId,
@@ -960,6 +982,7 @@ export function createPostgresSkillRepositoryStore(
             url: input.url,
             repository_id: row.repositoryId,
             repository: row.repository,
+            source_name: row.sourceName,
             owner_id: row.ownerId,
             ref: row.ref,
             commit: input.read.commit,
@@ -1171,8 +1194,18 @@ export function createPostgresSkillRepositoryStore(
         // change and a listing's write wait behind the shared lock.
         const [named] = input.enabled
           ? await tx
-              .select({ name: skillRepositorySkills.name })
+              .select({
+                name: skillRepositorySkills.name,
+                sourceName: skillRepositories.sourceName,
+              })
               .from(skillRepositorySkills)
+              .innerJoin(
+                skillRepositories,
+                eq(
+                  skillRepositories.id,
+                  skillRepositorySkills.skillRepositoryId,
+                ),
+              )
               .where(
                 and(
                   eq(skillRepositorySkills.skillRepositoryId, input.id),
@@ -1181,25 +1214,28 @@ export function createPostgresSkillRepositoryStore(
               )
               .limit(1)
           : [];
-        if (named?.name) {
-          await lockSkillName(tx, input.workspaceId, named.name);
+        // The workspace name it takes: `<source>:<SKILL.md name>`.
+        const full = named?.name ? `${named.sourceName}:${named.name}` : null;
+        if (full !== null) {
+          await lockSkillName(tx, input.workspaceId, full);
         }
-        const [source] = named?.name
-          ? await tx
-              .select({
-                repositorySourceId: skillGitSources.repositorySourceId,
-                path: skillGitSources.path,
-              })
-              .from(skillGitSources)
-              .where(
-                and(
-                  eq(skillGitSources.workspaceId, input.workspaceId),
-                  eq(skillGitSources.name, named.name),
-                ),
-              )
-              .limit(1)
-              .for("update")
-          : [];
+        const [source] =
+          full !== null
+            ? await tx
+                .select({
+                  repositorySourceId: skillGitSources.repositorySourceId,
+                  path: skillGitSources.path,
+                })
+                .from(skillGitSources)
+                .where(
+                  and(
+                    eq(skillGitSources.workspaceId, input.workspaceId),
+                    eq(skillGitSources.name, full),
+                  ),
+                )
+                .limit(1)
+                .for("update")
+            : [];
         const repository = await lockedShared(tx, input.workspaceId, input.id);
         if (!repository) return { outcome: "not_found" };
         if (repository.removedAt !== null) return { outcome: "removed" };
@@ -1230,8 +1266,7 @@ export function createPostgresSkillRepositoryStore(
             return { outcome: "mismatch", current: repository.generation };
           }
           if (!skill.present) return { outcome: "missing" };
-          const name = skill.name;
-          if (name === null || issuesOf(skill.listingIssues).length > 0) {
+          if (full === null || issuesOf(skill.listingIssues).length > 0) {
             return { outcome: "unavailable" };
           }
           if (source) {
@@ -1285,7 +1320,7 @@ export function createPostgresSkillRepositoryStore(
               .where(
                 and(
                   eq(extensionBundles.workspaceId, input.workspaceId),
-                  eq(extensionBundles.name, name),
+                  eq(extensionBundles.name, full),
                 ),
               )
               .limit(1);
@@ -1317,21 +1352,21 @@ export function createPostgresSkillRepositoryStore(
         // The skill moves here: its versions and name come along, the
         // directory it left stays off, and no agent is given it unasked.
         let detached: { agentId: string; mode: "required" | "optional" }[] = [];
-        if (moved && skill.name !== null) {
+        if (moved && full !== null) {
           await tx
             .update(skillGitSources)
             .set({ path: skill.path, updatedAt: DB_NOW })
             .where(
               and(
                 eq(skillGitSources.workspaceId, input.workspaceId),
-                eq(skillGitSources.name, skill.name),
+                eq(skillGitSources.name, full),
               ),
             );
           await tx
             .update(skillRepositorySkills)
             .set({ ...SWITCH_OFF, updatedAt: DB_NOW })
             .where(eq(skillRepositorySkills.id, moved.id));
-          detached = await detachMovedSkill(tx, input.workspaceId, skill.name);
+          detached = await detachMovedSkill(tx, input.workspaceId, full);
         }
         await writeSucceededReceipt(tx, input.principal, {
           id: input.receiptId,
@@ -1346,7 +1381,10 @@ export function createPostgresSkillRepositoryStore(
             generation: repository.generation,
             skill_id: skill.id,
             path: skill.path,
-            name: skill.name,
+            name:
+              skill.name === null
+                ? null
+                : `${repository.sourceName}:${skill.name}`,
             ...(input.enabled
               ? {
                   ref: repository.ref,

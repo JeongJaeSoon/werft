@@ -144,6 +144,7 @@ async function registered(
     id: randomUUID(),
     url: "https://github.com/anthropics/skills",
     github: { repositoryId: 7, repository: "anthropics/skills", ownerId: 70 },
+    sourceNames: ["skills"],
     ref: "main",
     connectionId,
     installationId: 40,
@@ -264,9 +265,10 @@ async function switchedOn() {
   ) =>
     service.register({
       principal: { ownerId: ws.workspaceId },
-      slug: over.name ?? "pdf",
+      name: `skills:${over.name ?? "pdf"}`,
+      slug: "skills",
       files: files(over.name ?? "pdf", body, over.description),
-      label: over.name ?? "pdf",
+      label: `skills:${over.name ?? "pdf"}`,
       source: "github",
       skill: true,
       git: {
@@ -450,7 +452,7 @@ describe("the switch", () => {
           generation: 1,
           skill_id: before.id,
           path: "skills/pdf",
-          name: "pdf",
+          name: "skills:pdf",
           ref: "main",
           commit: COMMIT_A,
           tree_sha: TREE,
@@ -460,7 +462,7 @@ describe("the switch", () => {
       {
         id: off.receiptId,
         operation: "set_skill_repository_switch",
-        result: { action: "off", skill_id: before.id, name: "pdf" },
+        result: { action: "off", skill_id: before.id, name: "skills:pdf" },
       },
       { id: again.receiptId, result: { action: "on" } },
     ]);
@@ -528,11 +530,22 @@ describe("the switch", () => {
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
     });
-    const upload = await uploads.register({
+    // An upload's own name has no source; it shares only the directory's.
+    const bare = await uploads.register({
       principal: ws.owner.caller,
       slug: "pdf",
       files: files("pdf", "Mine."),
       label: "pdf",
+      source: "upload",
+      skill: true,
+    });
+    expect(bare.outcome).toBe("registered");
+    const upload = await uploads.register({
+      principal: ws.owner.caller,
+      name: "skills:pdf",
+      slug: "skills",
+      files: files("pdf", "Mine."),
+      label: "skills:pdf",
       source: "upload",
       skill: true,
     });
@@ -550,7 +563,7 @@ describe("a version a check writes", () => {
     const ws = await switchedOn();
     const first = await written(ws, "First.");
     expect(first).toMatchObject({
-      name: "pdf",
+      name: "skills:pdf",
       version: 1,
       review: "pending",
       current: false,
@@ -573,7 +586,7 @@ describe("a version a check writes", () => {
         .where(eq(skillGitSources.workspaceId, ws.workspaceId)),
     ).toMatchObject([
       {
-        name: "pdf",
+        name: "skills:pdf",
         connectionId: ws.connectionId,
         installationId: 40,
         access: "public",
@@ -589,14 +602,19 @@ describe("a version a check writes", () => {
     ]);
     expect(await ws.skill()).toMatchObject({
       enabled: true,
-      skillName: "pdf",
+      skillName: "skills:pdf",
       currentVersionId: null,
       lastCheck: { result: "passed", versionId: first.id, commit: COMMIT_A },
     });
     expect((await ws.receiptsOf()).slice(2)).toMatchObject([
       {
         operation: "register_extension",
-        result: { name: "pdf", version: 1, by: "sync", basis: "repository" },
+        result: {
+          name: "skills:pdf",
+          version: 1,
+          by: "sync",
+          basis: "repository",
+        },
       },
     ]);
 
@@ -732,16 +750,16 @@ describe("a version a check writes", () => {
     expect(await agent.attach(first.id, "optional")).toBe("recorded");
     const availability = async () =>
       (await agent.listed()).map((row) => [row.name, row.availability]);
-    expect(await availability()).toEqual([["pdf", "ok"]]);
+    expect(await availability()).toEqual([["skills:pdf", "ok"]]);
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
-      new Map([["pdf", "ok"]]),
+      new Map([["skills:pdf", "ok"]]),
     );
     await ws.turn(false);
-    expect(await availability()).toEqual([["pdf", "hidden"]]);
+    expect(await availability()).toEqual([["skills:pdf", "hidden"]]);
     await ws.turn(true);
-    expect(await availability()).toEqual([["pdf", "ok"]]);
+    expect(await availability()).toEqual([["skills:pdf", "ok"]]);
     await ws.repositories.remove({ ...ws.managed(), id: ws.id });
-    expect(await availability()).toEqual([["pdf", "withdrawn"]]);
+    expect(await availability()).toEqual([["skills:pdf", "withdrawn"]]);
   });
 });
 
@@ -1124,7 +1142,7 @@ describe("an attachment an earlier host left on a version approved by the gate a
     );
     expect(await agent.listed()).toMatchObject([
       {
-        name: "pdf",
+        name: "skills:pdf",
         follows: false,
         ofRepository: true,
         pinnedBeforeApproval: true,
@@ -1258,9 +1276,10 @@ describe("what changed between the gate's answer and the write", () => {
         hosts: plainTextHostExtractor,
       }).register({
         principal: ws.owner.caller,
-        slug: "pdf",
+        name: "skills:pdf",
+        slug: "skills",
         files: files("pdf", "Mine."),
-        label: "pdf",
+        label: "skills:pdf",
         source: "upload",
         skill: true,
       });
@@ -1284,7 +1303,7 @@ describe("what changed between the gate's answer and the write", () => {
         by: "sync",
         reason: "name_conflict",
         skill_id: ws.skillId,
-        name: "pdf",
+        name: "skills:pdf",
       },
     });
     expect(await ws.turn(true)).toEqual({
@@ -1320,9 +1339,10 @@ describe("the per-skill controls of a host that knows no repositories", () => {
     expect(
       await legacy.register({
         principal: { ownerId: ws.workspaceId },
-        slug: "pdf",
+        name: "skills:pdf",
+        slug: "skills",
         files: files("pdf", "Second."),
-        label: "pdf",
+        label: "skills:pdf",
         source: "github",
         skill: true,
         git: { location, trigger: manual, checkedAt: AT, leaseToken: "t" },
@@ -1331,9 +1351,10 @@ describe("the per-skill controls of a host that knows no repositories", () => {
     expect(
       await legacy.register({
         principal: ws.owner.caller,
-        slug: "pdf",
+        name: "skills:pdf",
+        slug: "skills",
         files: files("pdf", "Second."),
-        label: "pdf",
+        label: "skills:pdf",
         source: "upload",
         skill: true,
       }),
@@ -1341,9 +1362,10 @@ describe("the per-skill controls of a host that knows no repositories", () => {
     expect(
       await legacy.register({
         principal: ws.owner.caller,
-        slug: "pdf",
+        name: "skills:pdf",
+        slug: "skills",
         files: files("pdf", "Second."),
-        label: "pdf",
+        label: "skills:pdf",
         source: "github",
         skill: true,
         git: {
@@ -1364,7 +1386,7 @@ describe("the per-skill controls of a host that knows no repositories", () => {
 
     const managed = {
       workspaceId: ws.workspaceId,
-      name: "pdf",
+      name: "skills:pdf",
       receiptId: randomUUID(),
       principal: ws.owner.caller,
       managerRoles: EXTENSION_MANAGER_ROLES,
@@ -1375,7 +1397,9 @@ describe("the per-skill controls of a host that knows no repositories", () => {
     expect(await sources.setAutoApprove({ ...managed, action: "on" })).toEqual({
       outcome: "repository_skill",
     });
-    expect(await sources.begin(ws.workspaceId, "pdf", manual, 1_000)).toEqual({
+    expect(
+      await sources.begin(ws.workspaceId, "skills:pdf", manual, 1_000),
+    ).toEqual({
       outcome: "repository_skill",
     });
     // Neither the daily pass nor a push finds it.
@@ -1394,7 +1418,7 @@ describe("the per-skill controls of a host that knows no repositories", () => {
       await ws.store.revert({
         receiptId: randomUUID(),
         workspaceId: ws.workspaceId,
-        name: "pdf",
+        name: "skills:pdf",
         principal: ws.owner.caller,
         managerRoles: EXTENSION_MANAGER_ROLES,
       }),
@@ -1455,14 +1479,14 @@ describe("a check that wrote no version", () => {
     // The version it has stays the current one.
     expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
     const sources = createPostgresSkillGitSourceStore(db);
-    expect((await sources.get(ws.workspaceId, "pdf"))?.lastCheck).toMatchObject(
-      {
-        result: "rejected",
-        commit: COMMIT_B,
-        versionId: null,
-        issues: [{ path: "a.md", code: "secret", message: "no" }],
-      },
-    );
+    expect(
+      (await sources.get(ws.workspaceId, "skills:pdf"))?.lastCheck,
+    ).toMatchObject({
+      result: "rejected",
+      commit: COMMIT_B,
+      versionId: null,
+      issues: [{ path: "a.md", code: "secret", message: "no" }],
+    });
 
     // Not this check's to write: another lease, generation or grant.
     const later = blocked({ result: "gate_unavailable", blocks: [] });
@@ -1621,8 +1645,8 @@ describe("a listing that reads another name for a directory switched on", () => 
         action: "off",
         by: "sync",
         reason: "name_changed",
-        name: "pdf",
-        renamed_to: "reader",
+        name: "skills:pdf",
+        renamed_to: "skills:reader",
       },
     });
 
@@ -1631,7 +1655,7 @@ describe("a listing that reads another name for a directory switched on", () => 
     expect(await listing(versioned, "reader")).toBe(true);
     expect(await versioned.skill()).toMatchObject({
       name: "reader",
-      skillName: "pdf",
+      skillName: "skills:pdf",
       enabled: true,
       lastCheck: { result: "passed" },
     });
@@ -1709,6 +1733,7 @@ describe("a skill moved to another directory of its repository", () => {
       present: true,
       enabled: false,
       name: "pdf",
+      fullName: "skills:pdf",
       nameOwner: null,
     });
 
@@ -1732,18 +1757,18 @@ describe("a skill moved to another directory of its repository", () => {
     });
     expect(await ws.skill("skills/pdf-moved")).toMatchObject({
       enabled: true,
-      skillName: "pdf",
+      skillName: "skills:pdf",
       currentVersionId: ws.first.id,
     });
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
-      new Map([["pdf", "ok"]]),
+      new Map([["skills:pdf", "ok"]]),
     );
     expect((await ws.receiptsOf()).at(-1)).toMatchObject({
       operation: "set_skill_repository_switch",
       result: {
         action: "on",
         path: "skills/pdf-moved",
-        name: "pdf",
+        name: "skills:pdf",
         moved_from: { skill_id: ws.skillId, path: "skills/pdf" },
         detached: { required: [ws.agentId], optional: [] },
       },
@@ -1802,7 +1827,8 @@ describe("a skill moved to another directory of its repository", () => {
     expect(await ws.skill("skills/docx")).toMatchObject({
       enabled: false,
       name: "pdf",
-      skillName: "docx",
+      fullName: "skills:pdf",
+      skillName: "skills:docx",
       nameOwner: "github",
     });
     expect(await ws.turn(true, "skills/docx")).toEqual({
@@ -1823,13 +1849,16 @@ describe("a skill moved to another directory of its repository", () => {
     expect(await ws.skill("skills/pdf-moved")).toMatchObject({
       present: false,
       enabled: true,
-      skillName: "pdf",
+      skillName: "skills:pdf",
     });
     expect(await ws.turn(true)).toMatchObject({
       outcome: "updated",
       detached: [],
     });
-    expect(await ws.skill()).toMatchObject({ enabled: true, skillName: "pdf" });
+    expect(await ws.skill()).toMatchObject({
+      enabled: true,
+      skillName: "skills:pdf",
+    });
     expect(await ws.skill("skills/pdf-moved")).toMatchObject({
       enabled: false,
       skillName: null,
@@ -1894,17 +1923,17 @@ describe("an agent's repository skill once its directory leaves the listing or a
       currentVersionId: one.id,
     });
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
-      new Map([["pdf", "ok"]]),
+      new Map([["skills:pdf", "ok"]]),
     );
     expect(await newSession(ws, agent.id)).toMatchObject({
       ok: true,
-      extensions: [{ bundleId: one.id, name: "pdf" }],
+      extensions: [{ bundleId: one.id, name: "skills:pdf" }],
     });
     // Following it instead, the agent still takes the current version.
     expect(await agent.attach(one.id, "required", true)).toBe("recorded");
     expect(await newSession(ws, agent.id)).toMatchObject({
       ok: true,
-      extensions: [{ bundleId: one.id, name: "pdf" }],
+      extensions: [{ bundleId: one.id, name: "skills:pdf" }],
     });
   });
 
@@ -1920,7 +1949,7 @@ describe("an agent's repository skill once its directory leaves the listing or a
     expect((await ws.skill()).currentVersionId).toBe(two.id);
     expect(await newSession(ws, agent.id)).toMatchObject({
       ok: true,
-      extensions: [{ bundleId: one.id, name: "pdf" }],
+      extensions: [{ bundleId: one.id, name: "skills:pdf" }],
     });
   });
 
@@ -1941,7 +1970,7 @@ describe("an agent's repository skill once its directory leaves the listing or a
     expect((await ws.skill()).currentVersionId).toBe(two.id);
     expect(await newSession(ws, agent.id)).toMatchObject({
       ok: true,
-      extensions: [{ bundleId: one.id, name: "pdf" }],
+      extensions: [{ bundleId: one.id, name: "skills:pdf" }],
     });
   });
 });
@@ -1992,7 +2021,7 @@ describe("who uses a repository's skills", () => {
         status,
         extensions: bundleIds.map((bundleId) => ({
           bundle_id: bundleId,
-          name: "pdf",
+          name: "skills:pdf",
         })),
       } as typeof schema.sessions.$inferInsert);
       return id;

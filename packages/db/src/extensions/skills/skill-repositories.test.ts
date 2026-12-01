@@ -11,6 +11,7 @@ import {
   EXTENSION_MANAGER_ROLES,
   type SkillListingEntry,
   type SkillRepositoryStore,
+  sourceNamesFor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -121,6 +122,9 @@ async function registered(
       managerRoles: EXTENSION_MANAGER_ROLES,
       url: URL,
       github: { repositoryId, repository: "anthropics/skills", ownerId: 70 },
+      sourceNames: sourceNamesFor(
+        over.github?.repository ?? "anthropics/skills",
+      ),
       ref: "main",
       connectionId,
       installationId: 40,
@@ -178,6 +182,7 @@ describe("registering", () => {
       id,
       repositoryId: 7,
       repository: "anthropics/skills",
+      sourceName: "skills",
       ref: "main",
       access: "public",
       connectionId,
@@ -216,6 +221,7 @@ describe("registering", () => {
         enabled: false,
         grantId: null,
         skillName: null,
+        fullName: null,
         currentVersionId: null,
         lastCheck: null,
         passedTreeSha: null,
@@ -230,6 +236,7 @@ describe("registering", () => {
         enabled: false,
         grantId: null,
         skillName: null,
+        fullName: "skills:pdf",
         currentVersionId: null,
         lastCheck: null,
         passedTreeSha: null,
@@ -950,7 +957,7 @@ describe("a listing's lease and what it may write", () => {
 });
 
 describe("who holds a listed name", () => {
-  test("a workspace skill of that name, by its source; and another listed directory of that name", async () => {
+  test("a workspace skill of that name, by its source; and another directory of its repository listed under that name", async () => {
     const one = await registered([
       entry("skills/pdf"),
       entry("copy/pdf"),
@@ -972,10 +979,14 @@ describe("who holds a listed name", () => {
     if (other.outcome !== "registered") throw new Error(other.outcome);
     // And another workspace's listing and skills never count.
     const elsewhere = await registered([entry("skills/notes")], 9);
+    // Another repository's directories are under its own source name.
+    expect(other.repository.sourceName).toBe("more");
     for (const [workspaceId, name, source] of [
-      [one.workspaceId, "notes", "upload"],
-      [one.workspaceId, "docx", "github"],
-      [elsewhere.workspaceId, "solo", "upload"],
+      [one.workspaceId, "skills:notes", "upload"],
+      [one.workspaceId, "skills:docx", "github"],
+      // A bare name is not a repository skill's.
+      [one.workspaceId, "pdf", "upload"],
+      [elsewhere.workspaceId, "skills:solo", "upload"],
     ] as const) {
       await db.insert(extensionBundles).values({
         id: randomUUID(),
@@ -997,15 +1008,6 @@ describe("who holds a listed name", () => {
         skill.nameOwner,
         skill.nameShared,
       ]);
-    expect(await shown()).toEqual([
-      ["copy/pdf", null, true],
-      ["skills/docx", "github", true],
-      ["skills/notes", "upload", false],
-      ["skills/pdf", null, true],
-      ["skills/solo", null, true],
-    ]);
-    // A removed repository's listing no longer shares a name.
-    await store.remove(one.managed(other.repository.id));
     expect(await shown()).toEqual([
       ["copy/pdf", null, true],
       ["skills/docx", "github", false],
@@ -1051,6 +1053,7 @@ describe("what the tables refuse", () => {
             workspaceId,
             repositoryId: 7,
             repository: "a/b",
+            sourceName: "b",
             ref: "main",
             connectionId,
             installationId: 1,

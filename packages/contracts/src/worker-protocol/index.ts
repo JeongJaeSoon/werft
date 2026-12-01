@@ -6,7 +6,6 @@ import {
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "../agents/agents.ts";
 import { runtimeEnvSchema } from "../agents/env-variables.ts";
-import { REGISTERED_SKILL_NAME_PATTERN } from "../api/skill-name.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
   postSessionAnswerRequestSchema,
@@ -27,6 +26,7 @@ import {
   sessionRuntimeSchema,
   terminalTurnStatusSchema,
 } from "../api/session.ts";
+import { REGISTERED_SKILL_NAME_PATTERN } from "../api/skill-name.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
