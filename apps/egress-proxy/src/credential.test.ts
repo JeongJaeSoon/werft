@@ -1967,6 +1967,45 @@ describe("startCredentialProxy", () => {
       });
     });
 
+    test("a LiteLLM GPT Messages call goes to the upstream's Messages path and is metered from the answer, its tier and searches too", async () => {
+      const up = upstream(() =>
+        Response.json({
+          type: "message",
+          model: "gpt-5.5-2026-04-23",
+          service_tier: "priority",
+          output: [
+            { type: "web_search_call", status: "completed" },
+            { type: "web_search_call", status: "failed" },
+          ],
+          usage: {
+            input_tokens: 1_000,
+            output_tokens: 200,
+            cache_read_input_tokens: 50,
+          },
+        }),
+      );
+      const auth = authorizer(provider(up));
+      const server = proxy(auth.url, up.port);
+      const response = await messages(server.port, {
+        body: '{"model":"gpt-5.5","max_tokens":64}',
+      });
+      expect(response.status).toBe(200);
+      await response.json();
+      await until(() => auth.reported.length === 1);
+      expect(up.seen.map((seen) => new URL(seen.url).pathname)).toEqual([
+        "/v1/messages",
+      ]);
+      expect(auth.reported[0]?.usage).toMatchObject({
+        model: "gpt-5.5-2026-04-23",
+        input_tokens: 1_000,
+        output_tokens: 200,
+        cache_read_input_tokens: 50,
+        speed: "fast",
+        web_search_requests: 1,
+        estimated: false,
+      });
+    });
+
     test("reports a streamed answer's message_start input and last message_delta output", async () => {
       const up = upstream(
         () =>

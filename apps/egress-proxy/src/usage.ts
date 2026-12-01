@@ -143,6 +143,27 @@ function tierSpeed(tier: unknown): string {
   return nameOf(tier) ?? "unknown";
 }
 
+/**
+ * What a JSON answer says beside its `usage`: the tier it ran at, and the
+ * searches that ran (a failed one is not billed).
+ */
+function answerExtras(answer: unknown): Counts {
+  if (typeof answer !== "object" || answer === null) return {};
+  const { service_tier: tier, output } = answer as Record<string, unknown>;
+  const extras: Counts = {};
+  if (typeof tier === "string") extras.speed = tierSpeed(tier);
+  if (Array.isArray(output)) {
+    extras.web_search_requests = output.filter(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        (item as Record<string, unknown>).type === "web_search_call" &&
+        (item as Record<string, unknown>).status !== "failed",
+    ).length;
+  }
+  return extras;
+}
+
 /** A count is a safe integer of 0 or more; -0 is a negative that rounded. */
 function count(value: unknown): number | undefined {
   return typeof value === "number" &&
@@ -421,7 +442,7 @@ export function usageMeter(
             ? requested(request).model
             : modelOf(body?.model);
           if (model !== undefined) {
-            const said = countsOf(body?.usage);
+            const said = { ...countsOf(body?.usage), ...answerExtras(body) };
             if (namesTokens(said)) return usageOf(model, said, false, request);
             // Only the tokens come from the request: the model, searches and
             // speed the answer named still price it, so that an alias nothing
