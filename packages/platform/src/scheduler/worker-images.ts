@@ -6,7 +6,7 @@ import {
   type RuntimeFingerprint,
   restorableSchemesOf,
 } from "@werft-ai/runtime-core";
-import type { RuntimeVersions } from "../catalog/index.ts";
+import { CODEX_RUNTIME_KIND, type RuntimeVersions } from "../catalog/index.ts";
 
 export type WorkerImagesEnvironment = {
   WORKER_IMAGE?: string | undefined;
@@ -266,6 +266,53 @@ export function readRuntime(name: string, value: string): ImageRuntime {
   } catch (error) {
     throw new Error(`${name}: ${(error as Error).message}`);
   }
+}
+
+/**
+ * Each configured worker image, retracted or not, whose engine is none of
+ * `installed`'s, as a sentence naming the setting, the image and the engine;
+ * empty when every image runs an installed engine or none declares one.
+ * Codex is never installed here, whatever its codec says: it is leaving.
+ */
+export function uninstalledImageEngines(
+  environment: WorkerImagesEnvironment,
+  installed: ReadonlyArray<{ kind: string; checkpointEngine: string }>,
+): string[] {
+  const engines = new Set(
+    installed
+      .filter(({ kind }) => kind !== CODEX_RUNTIME_KIND)
+      .map(({ checkpointEngine }) => checkpointEngine),
+  );
+  const notInstalled = (engine: string) =>
+    `the ${engine} engine, which this build does not install (it runs ${[...engines].join(", ") || "none"})`;
+  const listed = workerImageListFromEnv(environment);
+  if (listed !== null) {
+    return listed.flatMap(({ image, runtime }, index) =>
+      engines.has(runtime.engine)
+        ? []
+        : [
+            `WORKER_IMAGES[${index}] ${image} runs ${notInstalled(runtime.engine)}: remove that image from WORKER_IMAGES`,
+          ],
+    );
+  }
+  const runtimes = workerImageRuntimesFromEnv(environment);
+  if (runtimes === null) return [];
+  return (
+    [
+      ["WORKER_IMAGE", runtimes.current],
+      ["WORKER_IMAGE_PREVIOUS", runtimes.previous],
+    ] as const
+  ).flatMap(([setting, runtime]) =>
+    runtime === null || engines.has(runtime.engine)
+      ? []
+      : [
+          `${setting}_RUNTIME says ${setting}${environment[setting] ? ` ${environment[setting]}` : ""} runs ${notInstalled(runtime.engine)}: ${
+            setting === "WORKER_IMAGE"
+              ? "set WORKER_IMAGE to an image of an installed engine and WORKER_IMAGE_RUNTIME to its runtime"
+              : "remove WORKER_IMAGE_PREVIOUS and WORKER_IMAGE_PREVIOUS_RUNTIME"
+          }`,
+        ],
+  );
 }
 
 /**
