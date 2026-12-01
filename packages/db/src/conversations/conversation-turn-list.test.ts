@@ -420,7 +420,7 @@ describe("an agent's conversation turns, for its admins", () => {
     await db
       .insert(memberTeams)
       .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: AGENT,
       workspaceId: WORKSPACE,
       managingTeamId: teamId,

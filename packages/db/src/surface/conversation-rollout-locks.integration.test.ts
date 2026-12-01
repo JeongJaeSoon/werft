@@ -17,6 +17,7 @@ import { Pool, type PoolClient } from "pg";
 import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
 import { setConversationRollout } from "./conversation-rollout.ts";
@@ -56,7 +57,9 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
     );
     const agentId = randomUUID();
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'listener', 'listener', 'active', 'on')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'listener', 'listener', 'active', 'on')",
+      ),
       [agentId, workspaceId, await fixtureTeamSql(pool, workspaceId)],
     );
     const installationId = randomUUID();
