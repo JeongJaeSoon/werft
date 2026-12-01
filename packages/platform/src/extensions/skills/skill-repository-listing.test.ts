@@ -751,23 +751,27 @@ describe("a repository with a marketplace file", () => {
         skillFile(`s${i}`),
       ]),
     );
-    const plugins = (count: number) =>
+    // 200 plugins naming five paths each: 1000; one more path on the first: 1001.
+    const plugins = (extra: boolean) =>
       marketplaceJson(
-        Array.from({ length: count }, (_, i) => ({
+        Array.from({ length: 200 }, (_, i) => ({
           name: `p${i}`,
           source: "./",
+          skills: Array.from(
+            { length: i === 0 && extra ? 6 : 5 },
+            (_, s) => `skills/s${s}`,
+          ),
         })),
       );
-    const fits = Math.floor(SKILL_REPOSITORY_LIMITS.maxPluginPaths / 6);
     const { entries, plugins: listed } = await listedOnly({
       ...folders,
-      [MARKETPLACE_FILE]: plugins(fits),
+      [MARKETPLACE_FILE]: plugins(false),
     });
-    expect(entries).toHaveLength(6);
-    expect(listed).toHaveLength(fits);
+    expect(entries).toHaveLength(5);
+    expect(listed.flatMap((plugin) => plugin.paths)).toHaveLength(1000);
     const { codes } = await refusedWith({
       ...folders,
-      [MARKETPLACE_FILE]: plugins(fits + 1),
+      [MARKETPLACE_FILE]: plugins(true),
     });
     expect(codes).toEqual(["too_many_skills"]);
   });

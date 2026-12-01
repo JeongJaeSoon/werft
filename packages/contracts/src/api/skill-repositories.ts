@@ -259,7 +259,7 @@ export const skillRepositoryPluginSchema = z
     name: z.string(),
     external: z.boolean().meta({
       description:
-        "Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill (`external_source`).",
+        "Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill.",
     }),
     paths: z.array(z.string()).meta({
       description:
