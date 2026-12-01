@@ -65,7 +65,6 @@ export type ResumeParams = Schemas["ResumeSessionRequest"];
 export type TerminateParams = Schemas["TerminateSessionRequest"];
 export type RecoveryDecisionParams = Schemas["RecoveryDecisionRequest"];
 export type AnswerBody = Schemas["PostSessionAnswerRequest"];
-export type ResolvePushParams = Schemas["ResolvePushRequestRequest"];
 export type OpenPullRequestParams = Schemas["OpenPullRequestRequest"];
 export type CommentPullRequestParams = Schemas["CommentPullRequestRequest"];
 

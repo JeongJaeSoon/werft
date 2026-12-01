@@ -4,6 +4,7 @@ import type {
   SkillGateFindingView,
   SkillRepositoryCheckResult,
   SkillRepositoryDetail,
+  SkillRepositoryDiscovery,
   SkillRepositoryPendingVersionView,
   SkillRepositorySkillStatus,
   SkillRepositorySkillView,
@@ -170,6 +171,10 @@ const ISSUE_LABEL = {
   unsafe_path: "skills.repos.issue.unsafe_path",
   unsupported_entry_kind: "skills.repos.issue.unsupported_entry_kind",
   missing_skill_file: "skills.repos.issue.missing_skill_file",
+  marketplace_too_large: "skills.repos.issue.marketplace_too_large",
+  marketplace_invalid: "skills.repos.issue.marketplace_invalid",
+  external_source: "skills.repos.issue.external_source",
+  path_outside_repository: "skills.repos.issue.path_outside_repository",
   too_many_files: "skills.repos.issue.too_many_files",
   file_too_large: "skills.repos.issue.file_too_large",
   bundle_too_large: "skills.repos.issue.bundle_too_large",
@@ -179,6 +184,72 @@ const ISSUE_LABEL = {
   path_too_long: "skills.repos.issue.path_too_long",
   listing_too_large: "skills.repos.issue.listing_too_large",
 } as const satisfies Record<string, MessageKey>;
+
+const DISCOVERY_LABEL = {
+  marketplace: "skills.repos.discovery.marketplace",
+  folders: "skills.repos.discovery.folders",
+} as const satisfies Record<SkillRepositoryDiscovery, MessageKey>;
+
+/**
+ * How the last listing found the skills. Unknown before a listing, and when
+ * a host from before `discovery` wrote the last check or left it out.
+ */
+export function discoveryText(
+  t: Translate,
+  repository: Pick<SkillRepositoryView, "discovery">,
+): string {
+  const discovery: unknown = repository.discovery ?? null;
+  return t(
+    typeof discovery === "string" && Object.hasOwn(DISCOVERY_LABEL, discovery)
+      ? DISCOVERY_LABEL[discovery as SkillRepositoryDiscovery]
+      : "skills.repos.discovery.unknown",
+  );
+}
+
+/**
+ * A marketplace listing's skills under its plugins, in the file's order:
+ * each skill once, under the first plugin that names it, and the ones the
+ * file no longer names last, under none (`plugin: null`). Any other
+ * listing is one group. `external` names the plugins whose source is not in
+ * the repository.
+ */
+export function skillGroups<S extends { readonly path: string }>(
+  repository: Pick<SkillRepositoryView, "discovery" | "plugins">,
+  skills: readonly S[],
+): {
+  marketplace: boolean;
+  groups: Array<{ plugin: string | null; skills: S[] }>;
+  external: string[];
+} {
+  // A host from before them leaves both out.
+  const plugins = repository.plugins ?? [];
+  if (repository.discovery !== "marketplace")
+    return {
+      marketplace: false,
+      groups: [{ plugin: null, skills: [...skills] }],
+      external: [],
+    };
+  const placed = new Set<string>();
+  const groups: Array<{ plugin: string | null; skills: S[] }> = [];
+  for (const plugin of plugins) {
+    if (plugin.external) continue;
+    const named = new Set(plugin.paths);
+    const own = skills.filter(
+      (skill) => named.has(skill.path) && !placed.has(skill.path),
+    );
+    for (const skill of own) placed.add(skill.path);
+    if (own.length > 0) groups.push({ plugin: plugin.name, skills: own });
+  }
+  const rest = skills.filter((skill) => !placed.has(skill.path));
+  if (rest.length > 0) groups.push({ plugin: null, skills: rest });
+  return {
+    marketplace: true,
+    groups,
+    external: plugins
+      .filter((plugin) => plugin.external)
+      .map((plugin) => plugin.name),
+  };
+}
 
 const CONFLICT_REASON = {
   upload: "skills.repos.reason.conflict.upload",

@@ -253,6 +253,10 @@ export function skillRepositoryView(
             result: sync.result,
             issues: sync.issues,
           },
+    discovery: repository.listing?.discovery ?? null,
+    plugins: (repository.listing?.plugins ?? []).map(
+      ({ name, external, paths }) => ({ name, external, paths }),
+    ),
     skill_count: repository.skillCount,
     attention_count:
       repository.removedAt === null ? skills.filter(needsAttention).length : 0,
@@ -470,7 +474,13 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       return {
         kind: "listed",
         github,
-        read: { commit, license: github.license, entries: listing.entries },
+        read: {
+          commit,
+          license: github.license,
+          entries: listing.entries,
+          discovery: listing.discovery,
+          plugins: listing.plugins,
+        },
         rootFiles: repositoryRootFiles(tree),
       };
     } catch (error) {

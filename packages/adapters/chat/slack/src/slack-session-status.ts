@@ -9,11 +9,7 @@ import type {
   SurfaceThreadStatusFacts,
   SurfaceThreadStatusStore,
 } from "@werft-ai/platform";
-import {
-  messageOf,
-  type PushSource,
-  pushApprovability,
-} from "@werft-ai/platform";
+import { messageOf } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -51,8 +47,6 @@ export type SlackStatusActionStage = {
 /** One session's state, as `slackSessionStatus` reads it. */
 export type SlackSessionStatusMaterial = {
   lifecycle: SlackSessionLifecycle;
-  /** A push request `pushApprovability` would let a person approve. */
-  approvablePush: boolean;
   /** A pending request the answer path would accept. */
   answerableRequest: boolean;
   /** A turn running or waiting on input. */
@@ -64,15 +58,13 @@ export type SlackSessionStatusMaterial = {
 
 /**
  * The thread status for a session: the first rule that holds (design
- * slack-approval-ui §5). A pending push goes before recovery because the
- * server still takes push decisions there; a pending request does not,
- * because its answer is refused there.
+ * slack-approval-ui §5). A pending request goes after recovery, because its
+ * answer is refused there.
  */
 export function slackSessionStatus(
   material: SlackSessionStatusMaterial,
 ): SlackThreadStatus {
   if (material.lifecycle === "closed") return "closed";
-  if (material.approvablePush) return "suspended";
   if (material.lifecycle === "recovery") return "active";
   if (material.answerableRequest) return "suspended";
   if (material.lifecycle === "paused") return "active";
@@ -248,27 +240,9 @@ export async function setMentionThreadStatus(
   }
 }
 
-export async function slackStatusMaterial(
-  sessionId: string,
+export function slackStatusMaterial(
   facts: SurfaceThreadStatusFacts,
-  pushSource?: PushSource,
-): Promise<SlackSessionStatusMaterial> {
-  const session = {
-    id: sessionId,
-    checkpointRevision: facts.checkpointRevision,
-  };
-  let approvablePush = false;
-  for (const push of facts.requestedPushes) {
-    const verdict = await pushApprovability(
-      session,
-      { state: "requested", ...push },
-      pushSource,
-    );
-    if (verdict.approvable) {
-      approvablePush = true;
-      break;
-    }
-  }
+): SlackSessionStatusMaterial {
   return {
     lifecycle:
       facts.admissionState === "closed"
@@ -281,7 +255,6 @@ export async function slackStatusMaterial(
               facts.admissionState === "stopped"
             ? "paused"
             : "open",
-    approvablePush,
     answerableRequest: facts.answerableRequest,
     runningTurn: facts.runningTurn,
     queuedTurn: facts.queuedTurn,
@@ -321,7 +294,6 @@ export async function writeSlackThreadStatuses(deps: {
   slack: Pick<SlackBotApi, "setStatus">;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   logger: SlackInboxLogger;
-  pushSource?: PushSource;
   batchSize: number;
   deadline: number;
   now?: () => number;
@@ -367,9 +339,7 @@ export async function writeSlackThreadStatuses(deps: {
           if (await deps.store.skip(claim, claim.dirtyRev)) pass.skipped += 1;
           continue;
         }
-        const status = slackSessionStatus(
-          await slackStatusMaterial(claim.sessionId, facts, deps.pushSource),
-        );
+        const status = slackSessionStatus(slackStatusMaterial(facts));
         if (
           status === claim.sentStatus &&
           !claim.uncertain &&
@@ -468,7 +438,6 @@ export async function writeSlackThreadStatuses(deps: {
  */
 export async function reconcileSlackThreadStatuses(deps: {
   store: SurfaceThreadStatusStore;
-  pushSource?: PushSource;
   limit?: number;
   now?: () => number;
 }): Promise<{ checked: number; dirty: number }> {
@@ -479,9 +448,7 @@ export async function reconcileSlackThreadStatuses(deps: {
   });
   const marks: { sessionLinkId: string; dirty: boolean }[] = [];
   for (const row of rows) {
-    const status = slackSessionStatus(
-      await slackStatusMaterial(row.sessionId, row.facts, deps.pushSource),
-    );
+    const status = slackSessionStatus(slackStatusMaterial(row.facts));
     marks.push({
       sessionLinkId: row.sessionLinkId,
       dirty:

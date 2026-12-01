@@ -1,16 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  presentPendingRequest,
-  presentPushRequest,
-  SLACK_INTERACTION_ACTIONS,
-} from "@werft-ai/contracts";
-import type { SurfacePromptCard } from "@werft-ai/platform";
+import { presentPendingRequest } from "@werft-ai/contracts";
 import { SLACK_SUMMARY_MESSAGES } from "./slack-prompt-summary.ts";
-import {
-  type SlackPrompt,
-  slackPromptMessage,
-  slackRejectOnlyCard,
-} from "./slack-prompts.ts";
+import { type SlackPrompt, slackPromptMessage } from "./slack-prompts.ts";
 
 // The web side of this check is `packages/react/src/components/session/
 // tool-summary.view-model.test.tsx`: the same requests, the same view model
@@ -102,50 +93,5 @@ describe("the Slack permission card and its view model", () => {
     );
     expect(presented.some((entry) => entry.target !== null)).toBe(true);
     expect(presented.some((entry) => entry.excerpt !== null)).toBe(true);
-  });
-});
-
-describe("the Slack push card and its view model", () => {
-  const actionsOf = (blocks: unknown[]) =>
-    textsOf(
-      blocks.filter((block) => (block as { type: string }).type === "actions"),
-    );
-  const push = {
-    kind: "push",
-    sessionId: SESSION,
-    requestId: "push-1",
-    repositoryId: "repo-1",
-    repositoryName: "acme/app",
-    targetBranch: "agent/x",
-    gitCommit: "abcdef1234567890".padEnd(40, "0"),
-  } satisfies SlackPrompt;
-
-  test("an approvable push offers approve and reject, an unapprovable one reject only, with the reason shown", () => {
-    expect(presentPushRequest({ approvable: true }).approvable).toBe(true);
-    const open = actionsOf(
-      slackPromptMessage(push, { locale: "en", requesterSlackUserId: null })
-        .blocks,
-    );
-    expect(open).toContain(SLACK_INTERACTION_ACTIONS.pushApprove);
-    expect(open).toContain(SLACK_INTERACTION_ACTIONS.pushReject);
-
-    const unapprovable = presentPushRequest({
-      approvable: false,
-      reason: "checkpoint_moved",
-    });
-    expect(unapprovable.approvable).toBe(false);
-    expect(unapprovable.reason).not.toBeNull();
-    const card = slackRejectOnlyCard(
-      {
-        locale: "en",
-        linkUrl: null,
-        display: { ...push, state: "requested" },
-      } as unknown as SurfacePromptCard & { display: { kind: "push" } },
-      { sessionId: SESSION, requestId: "push-1" },
-    );
-    const rejectOnly = actionsOf(card.blocks);
-    expect(rejectOnly).not.toContain(SLACK_INTERACTION_ACTIONS.pushApprove);
-    expect(rejectOnly).toContain(SLACK_INTERACTION_ACTIONS.pushReject);
-    expect(textsOf(card.blocks).join("\n")).toContain(":warning:");
   });
 });

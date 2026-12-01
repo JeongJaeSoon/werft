@@ -22,7 +22,7 @@ Codex エージェントの `auto` モードは、worker ノードの seccomp �
 | ValidatingAdmissionPolicy・ValidatingAdmissionPolicyBinding `werft-werft-codex-seccomp` | 上の ServiceAccount による Node の変更を、自分のノードのこのラベル 1 つに制限します | 不要です。管理者が自分の権限で付けます |
 | 同じ DaemonSet の readiness probe | ノードのファイルがこの chart のファイルと同じかを見ます | 管理者が `cmp` で確認します（手順 3、手順 6） |
 
-`external` が変える chart のレンダリングは 2 つだけです。上のリソースが 1 つもレンダリングされず、scheduler が `CODEX_SANDBOX_PROVIDER=external` を受け取ります。`codexSandbox.installer` の下の値は `installer` のときだけ使われます。
+`external` が変える chart のレンダリングは 1 つだけです。上のリソースが 1 つもレンダリングされません。`codexSandbox.installer` の下の値は `installer` のときだけ使われます。
 
 <a id="준비물" />
 ## 準備

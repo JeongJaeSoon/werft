@@ -59,7 +59,6 @@ const version: AgentVersion = {
 
 const GITHUB: AgentGitHub = {
   repositories: ["app"],
-  push_approval: true,
   features: {
     workflows: false,
     actions: false,
@@ -404,7 +403,10 @@ describe("a card save asks releaseAgent for what the request changes", () => {
       release: AgentRelease;
       refuseGitHubWhenSettings: boolean;
     }[];
-    expect(insert?.release.policy_pins.github).toEqual(GITHUB);
+    expect(insert?.release.policy_pins.github).toEqual({
+      ...GITHUB,
+      push_approval: false,
+    });
     expect(insert?.release.repository_id).toBe("app");
     // The lock re-checks a first settings row saved since the read.
     expect(insert?.refuseGitHubWhenSettings).toBe(true);
@@ -426,7 +428,10 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     });
     expect((await result).release.status).toBe("applied");
     const [insert] = calls.insert as { release: AgentRelease }[];
-    expect(insert?.release.policy_pins.github).toEqual(GITHUB);
+    expect(insert?.release.policy_pins.github).toEqual({
+      ...GITHUB,
+      push_approval: false,
+    });
   });
 
   test("it snapshots the carried repository's instruction file into the release it makes", async () => {

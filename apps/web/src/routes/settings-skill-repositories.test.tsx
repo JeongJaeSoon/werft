@@ -78,6 +78,8 @@ function repository(
       result: "listed",
       issues: [],
     },
+    discovery: "folders",
+    plugins: [],
     skill_count: 5,
     attention_count: 0,
     created_by: USER_ID,
@@ -566,7 +568,21 @@ describe("스킬 저장소 추가", () => {
           },
         ],
       }),
-      "저장소가 목록으로 읽을 수 있는 한도를 넘습니다. 스킬 디렉터리가 너무 많습니다. A repository lists at most 200 skill directories",
+      "저장소의 skill 목록을 읽을 수 없습니다. 스킬 디렉터리가 너무 많습니다. A repository lists at most 200 skill directories",
+    ],
+    [
+      "marketplace.json이 틀림",
+      apiError(400, "BAD_REQUEST", "The listing is refused", false, {
+        reason_code: "listing_refused",
+        issues: [
+          {
+            path: ".claude-plugin/marketplace.json",
+            code: "marketplace_invalid",
+            message: "The marketplace file is not JSON in UTF-8",
+          },
+        ],
+      }),
+      "저장소의 skill 목록을 읽을 수 없습니다. marketplace.json의 형식이 맞지 않습니다. .claude-plugin/marketplace.json: The marketplace file is not JSON in UTF-8",
     ],
     [
       "이미 따라가는 저장소",
@@ -825,6 +841,124 @@ describe("스킬 저장소 상세", () => {
       [`GET ${ONE}`]: () => apiError(404, "NOT_FOUND", "No such repository"),
     });
     expect(await screen.findByText("이 저장소가 없습니다.")).toBeDefined();
+  });
+});
+
+describe("marketplace.json으로 찾은 저장소", () => {
+  const marketplace = (over: Partial<SkillRepositoryView> = {}) =>
+    detail(
+      [
+        skill(1, "pdf"),
+        skill(2, "docx"),
+        skill(3, "claude-api"),
+        skill(4, "template", {
+          path: "template",
+          present: false,
+          enabled: true,
+          status: "on",
+          current_version_id: VERSION_ID,
+        }),
+      ],
+      {
+        discovery: "marketplace",
+        plugins: [
+          {
+            name: "document-skills",
+            external: false,
+            paths: ["skills/docx", "skills/pdf"],
+          },
+          {
+            name: "claude-api",
+            external: false,
+            paths: ["skills/claude-api", "skills/pdf"],
+          },
+          { name: "elsewhere", external: true, paths: [] },
+        ],
+        ...over,
+      },
+    );
+  const skillsSection = async () =>
+    (await screen.findByRole("heading", { name: "스킬", level: 2 })).closest(
+      "section",
+    ) as HTMLElement;
+  const pathsIn = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map(
+        (row) => /(skills\/[a-z-]+|template)/.exec(row.textContent ?? "")?.[0],
+      );
+
+  test("플러그인마다 머리글 아래 스킬이 한 번씩 보이고, 파일에 없는 행과 저장소 밖 출처가 따로 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, marketplace()),
+    });
+    const info = (
+      await screen.findByRole("heading", { name: "저장소 정보" })
+    ).closest("section") as HTMLElement;
+    expect(info.textContent).toContain("찾는 방법marketplace.json");
+    const section = await skillsSection();
+    expect(
+      within(section)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["document-skills", "claude-api", "marketplace.json에 없음"]);
+    expect(
+      within(section)
+        .getAllByRole("table")
+        .map((table) => [table.getAttribute("aria-label"), pathsIn(table)]),
+    ).toEqual([
+      ["document-skills", ["skills/pdf", "skills/docx"]],
+      ["claude-api", ["skills/claude-api"]],
+      ["marketplace.json에 없음", ["template"]],
+    ]);
+    expect(section.textContent).toContain(
+      "저장소 밖 출처의 플러그인은 받지 않습니다: elsewhere",
+    );
+    // The one the file left out keeps its version, shown as gone.
+    expect((await rowOf("template")).textContent).toContain(
+      "원본 저장소에서 이 디렉터리가 사라졌습니다.",
+    );
+  });
+
+  test("찾는 방법을 모르는 저장소(옛 host가 마지막 확인을 씀)는 '모름'과 머리글 없는 표 하나로 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, marketplace({ discovery: null, plugins: [] })),
+    });
+    const info = (
+      await screen.findByRole("heading", { name: "저장소 정보" })
+    ).closest("section") as HTMLElement;
+    expect(info.textContent).toContain("찾는 방법모름");
+    const section = await skillsSection();
+    expect(within(section).queryAllByRole("heading", { level: 3 })).toEqual([]);
+    const tables = within(section).getAllByRole("table");
+    expect(tables.map((table) => table.getAttribute("aria-label"))).toEqual([
+      "스킬",
+    ]);
+    expect(pathsIn(tables[0] as HTMLElement)).toEqual([
+      "skills/pdf",
+      "skills/docx",
+      "skills/claude-api",
+      "template",
+    ]);
+  });
+
+  test("SKILL.md 폴더로 찾은 저장소는 머리글 없이 표 하나다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, marketplace({ discovery: "folders", plugins: [] })),
+    });
+    const info = (
+      await screen.findByRole("heading", { name: "저장소 정보" })
+    ).closest("section") as HTMLElement;
+    expect(info.textContent).toContain("찾는 방법SKILL.md 폴더");
+    const section = await skillsSection();
+    expect(within(section).queryAllByRole("heading", { level: 3 })).toEqual([]);
+    expect(within(section).getAllByRole("table")).toHaveLength(1);
   });
 });
 

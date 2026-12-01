@@ -7,7 +7,7 @@ export const agentGitHubKo = {
   "agentGitHub.turnOn": "GitHub 켜기",
   "agentGitHub.disableRow": "GitHub 사용 끄기",
   "agentGitHub.pushHint":
-    "이 에이전트가 만든 commit을 push하기 전에 사람 승인을 받을지 정합니다. 바꾼 것은 화면 아래에 붙는 저장 막대에서 함께 저장합니다.",
+    "이 에이전트가 만든 commit을 agent/<세션> 브랜치로 push할 수 있는지 정합니다. 바꾼 것은 화면 아래에 붙는 저장 막대에서 함께 저장합니다.",
   "agentGitHub.addSubmit": "추가",
   "agentGitHub.table.repository": "저장소",
   "agentGitHub.table.use": "사용",
@@ -20,13 +20,12 @@ export const agentGitHubKo = {
   "agentGitHub.sectionNav": "GitHub 구역",
   "agentGitHub.manage": "관리",
   "agentGitHub.section.allowlist": "Actions 허용 목록",
-  "agentGitHub.section.push": "push 승인",
+  "agentGitHub.section.push": "push 규칙",
   "agentGitHub.section.activity": "최근 기록",
   "agentGitHub.state.on": "사용 중",
   "agentGitHub.state.off": "꺼짐",
   "agentGitHub.status.repositories": "저장소 {count}개",
   "agentGitHub.status.repositoriesLegacy": "저장소 릴리스 설정대로",
-  "agentGitHub.status.pushApproval": "push 전 승인",
   "agentGitHub.on": "켜짐",
   "agentGitHub.off": "꺼짐",
   "agentGitHub.badge.default": "기본",
@@ -58,7 +57,7 @@ export const agentGitHubKo = {
   "agentGitHub.legacy":
     "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 지금은 활성 릴리스의 설정(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 저장하면 이후 세션부터 아래 설정을 씁니다.",
   "agentGitHub.repositoriesHint":
-    '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 아래 push 승인도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(release로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 진행 중인 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
+    '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(release로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 진행 중인 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
   "agentGitHub.repositoriesNone":
     "이 App이 닿는 저장소가 없습니다. 워크스페이스 GitHub 설정에서 App 설치를 확인하세요.",
   "agentGitHub.ceilingUnset":
@@ -135,19 +134,13 @@ export const agentGitHubKo = {
   "agentGitHub.full": "허용 목록은 32개까지입니다.",
   "agentGitHub.allowlistNote":
     "push나 pull_request로 자동 실행되는 워크플로는 막지 않습니다. 저장소의 Actions 설정을 따릅니다. 허용 목록에 넣는 워크플로는 입력값으로 실행할 코드나 checkout ref를 고르지 않아야 합니다.",
-  "agentGitHub.pushApproval": "push 전 사람 승인",
-  "agentGitHub.pushApprovalHint":
-    "켜면 에이전트가 만든 commit을 sessions:approve 권한이 있는 사람이 승인해야 push합니다. 기존 에이전트는 켜진 채로 옮겨졌습니다.",
-  "agentGitHub.pushApprovalOff":
-    "이 설정만으로는 승인 없이 agent/<세션> 브랜치로 push하고 PR을 엽니다. 아래 push 규칙이 사람 승인이거나 허용하지 않음이면 그쪽을 따릅니다.",
   "agentGitHub.pushAttached": "첨부 저장소 push",
   "agentGitHub.pushAttachedHint":
-    "모든 저장소의 agent/<세션> 브랜치로 push할 때의 한도입니다. 위의 승인 설정과 이 값 중 더 엄격한 쪽을 따릅니다.",
-  "agentGitHub.pushAttached.allow": "승인 없이 허용",
-  "agentGitHub.pushAttached.ask": "사람 승인 필요",
+    "모든 저장소의 agent/<세션> 브랜치로 push할 때의 한도입니다. push에 사람 승인은 없고, 허용하지 않음이면 push를 거절합니다.",
+  "agentGitHub.pushAttached.allow": "허용",
   "agentGitHub.pushAttached.deny": "허용하지 않음",
   "agentGitHub.pushAttachedAllowNote":
-    "첨부 저장소는 사람 승인 없이 붙으므로, 허용하고 위의 push 전 승인도 꺼 두면 붙이기와 push가 사람 없이 이어집니다. 대상은 agent/<세션> 브랜치뿐이고 force push는 하지 않습니다.",
+    "첨부 저장소는 사람 승인 없이 붙으므로, 허용하면 붙이기와 push가 사람 없이 이어집니다. 대상은 agent/<세션> 브랜치뿐이고 force push는 하지 않습니다.",
   "agentGitHub.activityHint":
     "토큰 발급과 거절, 설정 변경, 워크플로 실행은 감사 기록(receipt)에 남습니다. 볼 수 있는 세션의 기록만 보입니다.",
   "agentGitHub.activityEmpty": "아직 GitHub 기록이 없습니다.",
@@ -239,7 +232,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.turnOn": "Turn GitHub on",
   "agentGitHub.disableRow": "Turn off GitHub",
   "agentGitHub.pushHint":
-    "Whether a person approves the commits this agent makes before they are pushed. Changes are saved together in the save bar at the bottom of the screen.",
+    "Whether this agent may push its commits to agent/<session> branches. Changes are saved together in the save bar at the bottom of the screen.",
   "agentGitHub.addSubmit": "Add",
   "agentGitHub.table.repository": "Repository",
   "agentGitHub.table.use": "Use",
@@ -252,13 +245,12 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.sectionNav": "GitHub sections",
   "agentGitHub.manage": "Manage",
   "agentGitHub.section.allowlist": "Actions allow list",
-  "agentGitHub.section.push": "Push approval",
+  "agentGitHub.section.push": "Push rule",
   "agentGitHub.section.activity": "Recent activity",
   "agentGitHub.state.on": "In use",
   "agentGitHub.state.off": "Off",
   "agentGitHub.status.repositories": "{count} repositories",
   "agentGitHub.status.repositoriesLegacy": "Repositories: as the release sets",
-  "agentGitHub.status.pushApproval": "Approval before push",
   "agentGitHub.on": "On",
   "agentGitHub.off": "Off",
   "agentGitHub.badge.default": "Default",
@@ -288,7 +280,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.legacy":
     "This agent has no saved GitHub settings yet. It runs on the active release's settings (every repository the workspace allows, if none). Saving makes later sessions use the settings below.",
   "agentGitHub.repositoriesHint":
-    'Turn on the GitHub repositories this agent may use. A switch saves as soon as you flip it, and the first one you turn on also saves the push approval below as it currently applies. A repository you turn on can be attached mid-run in a session that has an attached-repository list (one that runs on the agent settings); any other session (one that runs on a release) uses it from the next session. One you turn off is refused in running sessions too. Each token is narrowed to a single enabled repository. See "Attaching a repository mid-session" in the GitHub integration docs.',
+    'Turn on the GitHub repositories this agent may use. A switch saves as soon as you flip it, and the first one you turn on also saves the other GitHub settings as they currently apply. A repository you turn on can be attached mid-run in a session that has an attached-repository list (one that runs on the agent settings); any other session (one that runs on a release) uses it from the next session. One you turn off is refused in running sessions too. Each token is narrowed to a single enabled repository. See "Attaching a repository mid-session" in the GitHub integration docs.',
   "agentGitHub.repositoriesNone":
     "The App reaches no repositories. Check its installation in the workspace GitHub settings.",
   "agentGitHub.ceilingUnset":
@@ -366,19 +358,13 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.full": "The allow list holds up to 32 entries.",
   "agentGitHub.allowlistNote":
     "Workflows that run on push or pull_request are not blocked; the repository's Actions settings decide. A workflow on this list must not let its inputs choose the code it runs or the ref it checks out.",
-  "agentGitHub.pushApproval": "Approve before push",
-  "agentGitHub.pushApprovalHint":
-    "When on, someone with sessions:approve approves the agent's commits before they are pushed. Existing agents moved over with it on.",
-  "agentGitHub.pushApprovalOff":
-    "On its own, this pushes to agent/<session> branches and opens pull requests without approval. If the push rule below asks a person or does not allow the push, that rule wins.",
   "agentGitHub.pushAttached": "Push to attached repositories",
   "agentGitHub.pushAttachedHint":
-    "The limit for pushing to agent/<session> branches of every repository. The stricter of the approval setting above and this value applies.",
-  "agentGitHub.pushAttached.allow": "Allow without approval",
-  "agentGitHub.pushAttached.ask": "Ask a person",
+    "The limit for pushing to agent/<session> branches of every repository. No person approves a push; Do not allow refuses it.",
+  "agentGitHub.pushAttached.allow": "Allow",
   "agentGitHub.pushAttached.deny": "Do not allow",
   "agentGitHub.pushAttachedAllowNote":
-    "A repository is attached without a person's approval, so allowing this, with the approval before push above also off, lets attaching and pushing run with no person involved. It reaches only agent/<session> branches and never force-pushes.",
+    "A repository is attached without a person's approval, so allowing this lets attaching and pushing run with no person involved. It reaches only agent/<session> branches and never force-pushes.",
   "agentGitHub.activityHint":
     "Tokens issued or refused, setting changes and workflow runs are kept as receipts. Only sessions you can see are shown.",
   "agentGitHub.activityEmpty": "No GitHub activity yet.",
@@ -474,7 +460,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.turnOn": "GitHub をオンにする",
   "agentGitHub.disableRow": "GitHub をオフにする",
   "agentGitHub.pushHint":
-    "このエージェントが作った commit を push する前に人の承認を受けるかを決めます。変更は画面下に固定される保存バーでまとめて保存します。",
+    "このエージェントが作った commit を agent/<セッション> ブランチに push できるかを決めます。変更は画面下に固定される保存バーでまとめて保存します。",
   "agentGitHub.addSubmit": "追加",
   "agentGitHub.table.repository": "リポジトリ",
   "agentGitHub.table.use": "使用",
@@ -487,13 +473,12 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.sectionNav": "GitHub の項目",
   "agentGitHub.manage": "管理",
   "agentGitHub.section.allowlist": "Actions 許可リスト",
-  "agentGitHub.section.push": "push の承認",
+  "agentGitHub.section.push": "push のルール",
   "agentGitHub.section.activity": "最近の記録",
   "agentGitHub.state.on": "利用中",
   "agentGitHub.state.off": "オフ",
   "agentGitHub.status.repositories": "リポジトリ {count} 件",
   "agentGitHub.status.repositoriesLegacy": "リポジトリ: リリースの設定どおり",
-  "agentGitHub.status.pushApproval": "push 前の承認",
   "agentGitHub.on": "オン",
   "agentGitHub.off": "オフ",
   "agentGitHub.badge.default": "既定",
@@ -524,7 +509,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.legacy":
     "このエージェントにはまだ保存された GitHub の設定がありません。有効なリリースの設定(なければワークスペースが許可するすべてのリポジトリ)で動きます。保存すると、以降のセッションは以下の設定を使います。",
   "agentGitHub.repositoriesHint":
-    "このエージェントが使う GitHub リポジトリをオンにします。スイッチは切り替えるとすぐ保存され、最初にオンにしたときは下の push 承認も今適用中の値で一緒に保存されます。オンにしたリポジトリは、付けたリポジトリの一覧を持つセッション(エージェントの設定で動くセッション)なら実行中でも付けられ、それ以外のセッション(リリースで動くセッション)は次のセッションから使われます。オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。トークンはオンのリポジトリ 1 つに絞って発行します。詳しくはドキュメント GitHub 連携の「セッションの途中でリポジトリを付ける」を参照してください。",
+    "このエージェントが使う GitHub リポジトリをオンにします。スイッチは切り替えるとすぐ保存され、最初にオンにしたときは残りの GitHub 設定も今適用中の値で一緒に保存されます。オンにしたリポジトリは、付けたリポジトリの一覧を持つセッション(エージェントの設定で動くセッション)なら実行中でも付けられ、それ以外のセッション(リリースで動くセッション)は次のセッションから使われます。オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。トークンはオンのリポジトリ 1 つに絞って発行します。詳しくはドキュメント GitHub 連携の「セッションの途中でリポジトリを付ける」を参照してください。",
   "agentGitHub.repositoriesNone":
     "この App が届くリポジトリがありません。ワークスペースの GitHub 設定で App のインストールを確認してください。",
   "agentGitHub.ceilingUnset":
@@ -602,19 +587,13 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.full": "許可リストは 32 件までです。",
   "agentGitHub.allowlistNote":
     "push や pull_request で自動実行されるワークフローは止めません。リポジトリの Actions 設定に従います。許可リストに入れるワークフローは、入力値で実行するコードや checkout する ref を選ばないものにしてください。",
-  "agentGitHub.pushApproval": "push 前の人の承認",
-  "agentGitHub.pushApprovalHint":
-    "オンにすると、エージェントが作った commit を sessions:approve 権限のある人が承認してから push します。既存のエージェントはオンのまま移行しました。",
-  "agentGitHub.pushApprovalOff":
-    "この設定だけなら、承認なしで agent/<セッション> ブランチに push し、PR を開きます。下の push ルールが人の承認、または許可しないなら、そちらに従います。",
   "agentGitHub.pushAttached": "追加リポジトリへの push",
   "agentGitHub.pushAttachedHint":
-    "すべてのリポジトリの agent/<セッション> ブランチへ push するときの上限です。上の承認設定とこの値のうち、より厳しい方に従います。",
-  "agentGitHub.pushAttached.allow": "承認なしで許可",
-  "agentGitHub.pushAttached.ask": "人の承認が必要",
+    "すべてのリポジトリの agent/<セッション> ブランチへ push するときの上限です。push に人の承認はなく、許可しないなら push を拒否します。",
+  "agentGitHub.pushAttached.allow": "許可",
   "agentGitHub.pushAttached.deny": "許可しない",
   "agentGitHub.pushAttachedAllowNote":
-    "追加リポジトリは人の承認なしで追加されるため、許可し、上の push 前の承認もオフにすると、追加と push が人を介さず続きます。対象は agent/<セッション> ブランチだけで、force push は行いません。",
+    "追加リポジトリは人の承認なしで追加されるため、許可すると、追加と push が人を介さず続きます。対象は agent/<セッション> ブランチだけで、force push は行いません。",
   "agentGitHub.activityHint":
     "トークンの発行と拒否、設定の変更、ワークフローの実行は監査記録(receipt)に残ります。見られるセッションの記録だけを表示します。",
   "agentGitHub.activityEmpty": "まだ GitHub の記録がありません。",

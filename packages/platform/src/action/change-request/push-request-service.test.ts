@@ -10,7 +10,6 @@ import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
   type AuthorizationPolicy,
-  callerFor,
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
@@ -37,85 +36,7 @@ const CATALOG = {
   },
 } satisfies SessionCatalog;
 
-function service() {
-  const refusals: PushRefusalRecord[] = [];
-  const decided: unknown[] = [];
-  const store = {
-    recordRefusal: async (input: PushRefusalRecord) => {
-      refusals.push(input);
-      return "receipt-1";
-    },
-    decide: async (input: unknown) => {
-      decided.push(input);
-      throw new Error("not reached");
-    },
-  } as unknown as PushRequestStore;
-  return {
-    refusals,
-    decided,
-    push: createPushRequestService({
-      authorization: createAuthorizationPolicy(),
-      store,
-      catalog: CATALOG,
-      intents: {} as never,
-      source: {
-        readPushSource: async () => ({ status: "none" }),
-        readPushSourceAt: async () => ({ status: "none" }),
-      },
-    }),
-  };
-}
-
-describe("push request decisions", () => {
-  test("a principal kind outside the allowlist cannot decide, even holding sessions:approve", async () => {
-    const { push, refusals, decided } = service();
-    const installation: Principal = {
-      kind: "installation",
-      id: "inst-1",
-      owner_id: "owner-a",
-      workspace_id: "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-      scopes: ["sessions:approve"],
-    };
-    let bodyRead = false;
-    const error = await push
-      .decide(
-        {
-          caller: testCaller("owner-a"),
-          principal: installation,
-          ownerId: "owner-a",
-          verified: true,
-        },
-        SESSION,
-        PUSH,
-        {
-          idempotencyKey: "k-1",
-          readBody: async () => {
-            bodyRead = true;
-            return { decision: "approve", git_commit: "a".repeat(40) };
-          },
-        },
-      )
-      .catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
-    expect((error as SessionServiceError).details).toEqual({
-      refusal: "unverified_principal",
-      receipt_id: "receipt-1",
-    });
-    expect(refusals).toMatchObject([
-      {
-        operation: "resolve_push",
-        refusal: "unverified_principal",
-        actor: {
-          principal: { kind: "installation", id: "inst-1" },
-          actor_user_id: null,
-        },
-      },
-    ]);
-    expect(bodyRead).toBe(false);
-    expect(decided).toEqual([]);
-  });
-
+describe("push request access", () => {
   test("a Slack installation decides only as the linked person it names", () => {
     const installation: Principal = {
       kind: "installation",
@@ -145,8 +66,12 @@ describe("push request decisions", () => {
       store: {
         findSession: async () => ({
           repositoryId: "sample-app",
-          push: "ask",
-          policyApproval: null,
+          push: "allow",
+          policyApproval: {
+            releaseId: "019a0000-0000-7000-8000-0000000000d1",
+            source: "release",
+            settingsRevision: null,
+          },
           policyFields: {},
         }),
         replayCreate: async () => null,
@@ -177,195 +102,11 @@ describe("push request decisions", () => {
       verified: true,
     };
     const session = "aaaaaaaa-1111-4111-8111-bbbbbbbbbbbb";
-    const pushId = "cccccccc-2222-4222-8222-dddddddddddd";
     await push
       .create(actor, session.toUpperCase(), { idempotencyKey: "k-1" })
       .catch(() => {});
-    await push
-      .decide(actor, session.toUpperCase(), pushId.toUpperCase(), {
-        idempotencyKey: "k-2",
-        readBody: async () => ({
-          decision: "reject",
-          git_commit: "a".repeat(40),
-        }),
-      })
-      .catch(() => {});
     expect(read).toEqual([session]);
-    expect(refusals.map((refusal) => refusal.sessionId)).toEqual([
-      session,
-      session,
-    ]);
-    expect(refusals[1]?.result.push_request_id).toBe(pushId);
-  });
-
-  test("an approval hands the store the session's last checkpoint, or null when it cannot be read", async () => {
-    const decided: Array<{ latest?: unknown }> = [];
-    const approve = (readPushSource: () => Promise<PushSourceResult>) =>
-      createPushRequestService({
-        authorization: createAuthorizationPolicy({
-          sessions: { visibleTo: async () => true, originOf: async () => null },
-        }),
-        store: {
-          get: async () => null,
-          decide: async (input: { latest?: unknown }) => {
-            decided.push(input);
-            return { outcome: "conflict" };
-          },
-        } as unknown as PushRequestStore,
-        catalog: CATALOG,
-        intents: {} as never,
-        source: { readPushSource, readPushSourceAt: readPushSource },
-      })
-        .decide(
-          {
-            caller: testCaller("owner-a"),
-            principal: {
-              kind: "api_key",
-              id: "key-1",
-              owner_id: "owner-a",
-              scopes: ["sessions:approve"],
-            } as unknown as Principal,
-            ownerId: "owner-a",
-            verified: true,
-          },
-          SESSION,
-          PUSH,
-          {
-            idempotencyKey: "k-1",
-            readBody: async () => ({
-              decision: "approve",
-              git_commit: "a".repeat(40),
-            }),
-          },
-        )
-        .catch(() => {});
-    await approve(async () => ({
-      status: "ready",
-      revision: 3,
-      gitCommit: "a".repeat(40),
-    }));
-    await approve(async () => {
-      throw new Error("store outage");
-    });
-    expect(decided.map((input) => input.latest)).toEqual([
-      { revision: 3, gitCommit: "a".repeat(40) },
-      null,
-    ]);
-  });
-
-  test("the key that started the session cannot approve its push; another key of the agent can (GA-8)", async () => {
-    const workspace = "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98";
-    const agent = "019a0000-0000-7000-8000-0000000000a1";
-    const issuer = "019a0000-0000-7000-8000-0000000000c1";
-    const starter = "019a0000-0000-7000-8000-0000000000f1";
-    const second = "019a0000-0000-7000-8000-0000000000f2";
-    const refusals: PushRefusalRecord[] = [];
-    const decided: Array<{ deciderKey?: unknown; actor?: unknown }> = [];
-    let bodyRead = 0;
-    const push = createPushRequestService({
-      authorization: createAuthorizationPolicy({
-        identity: {
-          reread: async (s) => ({
-            status: "ok",
-            principal: s.principal,
-            keyAgentId: agent,
-          }),
-        },
-        agents: {
-          agentOf: async () => agent,
-          isAdmin: async () => false,
-        },
-        sessions: {
-          visibleTo: async () => true,
-          originOf: async () => ({
-            creatorUserId: null,
-            creatorApiKeyId: starter,
-          }),
-        },
-      }),
-      store: {
-        recordRefusal: async (input: PushRefusalRecord) => {
-          refusals.push(input);
-          return "receipt-self";
-        },
-        get: async () => null,
-        decide: async (input: { deciderKey?: unknown; actor?: unknown }) => {
-          decided.push(input);
-          return { outcome: "conflict" };
-        },
-      } as unknown as PushRequestStore,
-      catalog: CATALOG,
-      intents: {} as never,
-      source: {
-        readPushSource: async () => ({ status: "none" }),
-        readPushSourceAt: async () => ({ status: "none" }),
-      },
-    });
-    const actorOf = (id: string) => {
-      const principal: Principal = {
-        kind: "api_key",
-        id,
-        owner_id: workspace,
-        workspace_id: workspace,
-        scopes: ["sessions:read", "sessions:write", "sessions:approve"],
-      };
-      return {
-        caller: callerFor(principal, { kind: "api" }, "r", {
-          creatorId: null,
-          agentId: agent,
-          issuerId: issuer,
-        }),
-        principal,
-        ownerId: workspace,
-        verified: true,
-      };
-    };
-    const decide = (id: string) =>
-      push.decide(actorOf(id), SESSION, PUSH, {
-        idempotencyKey: `k-${id}`,
-        readBody: async () => {
-          bodyRead += 1;
-          return { decision: "approve", git_commit: "a".repeat(40) };
-        },
-      });
-
-    const error = await decide(starter).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
-    expect((error as SessionServiceError).details).toEqual({
-      refusal: "self_approval",
-      receipt_id: "receipt-self",
-    });
-    expect(refusals).toMatchObject([
-      {
-        operation: "resolve_push",
-        refusal: "self_approval",
-        actor: {
-          principal: { kind: "api_key", id: starter },
-          agent_id: agent,
-        },
-        result: {
-          verdict: "refuse",
-          refusal: "self_approval",
-          decider_key: {
-            id: starter,
-            kind: "agent",
-            issued_by_user_id: issuer,
-          },
-        },
-      },
-    ]);
-    expect(bodyRead).toBe(0);
-    expect(decided).toEqual([]);
-
-    await decide(second).catch(() => {});
-    expect(bodyRead).toBe(1);
-    expect(decided).toMatchObject([
-      {
-        actor: { principal: { kind: "api_key", id: second } },
-        deciderKey: { id: second, kind: "agent", issued_by_user_id: issuer },
-      },
-    ]);
+    expect(refusals.map((refusal) => refusal.sessionId)).toEqual([session]);
   });
 
   test("a session the caller cannot see is NOT_FOUND, and nothing reads or writes the store", async () => {
@@ -417,13 +158,6 @@ describe("push request decisions", () => {
       push.create(actor, SESSION, { idempotencyKey: "k-1" }),
       push.list(actor, SESSION),
       push.get(actor, SESSION, PUSH),
-      push.decide(actor, SESSION, PUSH, {
-        idempotencyKey: "k-2",
-        readBody: async () => ({
-          decision: "approve",
-          git_commit: "a".repeat(40),
-        }),
-      }),
     ];
     for (const attempt of attempts) {
       const error = await attempt.catch((caught: unknown) => caught);
@@ -452,20 +186,24 @@ describe("a push to another repository", () => {
     },
   } satisfies SessionCatalog;
 
+  const APPROVAL: PushPolicyApproval = {
+    releaseId: "019a0000-0000-7000-8000-0000000000d1",
+    source: "release",
+    settingsRevision: null,
+  };
+
   function pushing(
     attached: string[] | null,
     own: string | null = "sample-app",
     released = ["sample-app", "docs", "tools"],
-    policyApproval: PushPolicyApproval | null = null,
+    // The real store fills it whenever the session has a release.
+    policyApproval: PushPolicyApproval | null = APPROVAL,
     pinned: PushSourceResult = {
       status: "ready",
       revision: 3,
       gitCommit: "a".repeat(40),
     },
-    pushAttached: PushAttached = "ask",
-    // The real store fills policyApproval whenever a release exists, so the
-    // switch can be on while an approval is still on offer.
-    pushApprovalOn: boolean = policyApproval === null,
+    pushAttached: PushAttached = "allow",
   ) {
     const created: CreatePushRequestInput[] = [];
     const refusals: PushRefusalRecord[] = [];
@@ -473,7 +211,6 @@ describe("a push to another repository", () => {
       repositories: released,
       features: GITHUB_FEATURES_NONE,
       actions_allow: [],
-      push_approval: pushApprovalOn,
     };
     const push = createPushRequestService({
       authorization: createAuthorizationPolicy(),
@@ -547,7 +284,7 @@ describe("a push to another repository", () => {
     expect(created.map((input) => input.repositoryId)).toEqual(["docs"]);
   });
 
-  test("a checkpoint whose worker found wrongly attributed commits is refused before a person is asked", async () => {
+  test("a checkpoint whose worker found wrongly attributed commits is refused", async () => {
     const mismatches = [
       { commit: "b".repeat(40), problems: ["author" as const] },
     ];
@@ -555,7 +292,7 @@ describe("a push to another repository", () => {
       null,
       "sample-app",
       undefined,
-      null,
+      undefined,
       {
         status: "ready",
         revision: 3,
@@ -588,7 +325,7 @@ describe("a push to another repository", () => {
       null,
       "sample-app",
       undefined,
-      null,
+      undefined,
       {
         status: "ready",
         revision: 4,
@@ -611,7 +348,7 @@ describe("a push to another repository", () => {
   });
 
   test("an empty mismatch for a commit other than the pinned one is not the snapshot signal", async () => {
-    const { to, created } = pushing(null, "sample-app", undefined, null, {
+    const { to, created } = pushing(null, "sample-app", undefined, undefined, {
       status: "ready",
       revision: 4,
       gitCommit: "a".repeat(40),
@@ -630,7 +367,7 @@ describe("a push to another repository", () => {
     expect(created).toHaveLength(1);
   });
 
-  test("approval off and push_attached allow approve every repository by policy", async () => {
+  test("push_attached allow approves every repository by policy", async () => {
     const approval: PushPolicyApproval = {
       releaseId: "019a0000-0000-7000-8000-0000000000d1",
       source: "release",
@@ -681,15 +418,15 @@ describe("a push to another repository", () => {
     ]);
   });
 
-  describe("push_attached with push_approval: the stricter of the two", () => {
+  describe("push_attached decides alone: nobody is asked", () => {
     const own: PushPolicyApproval = {
       releaseId: "019a0000-0000-7000-8000-0000000000d1",
       source: "agent",
       settingsRevision: 4,
     };
 
-    test("allow with push_approval on still asks a person, for the own repository and an attached one", async () => {
-      const { to, created } = pushing(
+    test("a session with no release to approve by refuses instead of waiting for a person", async () => {
+      const { to, created, refusals } = pushing(
         ["docs"],
         "sample-app",
         undefined,
@@ -697,49 +434,15 @@ describe("a push to another repository", () => {
         undefined,
         "allow",
       );
-      expect(await to("docs")).toBeNull();
-      expect(await to("sample-app")).toBeNull();
-      expect(
-        created.map((input) => [input.repositoryId, input.policyApproval]),
-      ).toEqual([
-        ["docs", null],
-        ["sample-app", null],
-      ]);
-    });
-
-    test("an approval on offer is dropped when push_approval is on, even with push_attached allow", async () => {
-      const { to, created } = pushing(
-        ["docs"],
-        "sample-app",
-        undefined,
-        own,
-        undefined,
-        "allow",
-        true,
-      );
-      expect(await to("docs")).toBeNull();
-      expect(await to("sample-app")).toBeNull();
-      expect(created.map((input) => input.policyApproval)).toEqual([
-        null,
-        null,
-      ]);
-    });
-
-    test("ask with push_approval off leaves every repository to a person", async () => {
-      const { to, created } = pushing(
-        ["docs"],
-        "sample-app",
-        undefined,
-        own,
-        undefined,
-        "ask",
-      );
-      expect(await to("docs")).toBeNull();
-      expect(await to("sample-app")).toBeNull();
-      expect(created.map((input) => input.policyApproval)).toEqual([
-        null,
-        null,
-      ]);
+      for (const repository of ["docs", "sample-app"]) {
+        const error = (await to(repository)) as SessionServiceError;
+        expect(error).toBeInstanceOf(SessionServiceError);
+        expect(error.details).toMatchObject({
+          refusal: "repository_not_allowed",
+        });
+      }
+      expect(refusals).toHaveLength(2);
+      expect(created).toEqual([]);
     });
 
     test("deny refuses every repository as repository_not_allowed and records the refusal", async () => {
@@ -814,7 +517,7 @@ describe("a push to another repository", () => {
   });
 });
 
-describe("a release with push_approval off", () => {
+describe("a push request is approved by policy or refused", () => {
   const RELEASE = "019a0000-0000-7000-8000-0000000000d1";
 
   function creating(releaseId: string | null) {
@@ -826,7 +529,7 @@ describe("a release with push_approval off", () => {
         recordRefusal: async () => "receipt-1",
         findSession: async () => ({
           repositoryId: "sample-app",
-          push: releaseId === null ? "ask" : "allow",
+          push: releaseId === null ? "deny" : "allow",
           policyApproval:
             releaseId === null
               ? null
@@ -910,15 +613,20 @@ describe("a release with push_approval off", () => {
     });
   });
 
-  test("a release that keeps push approval creates a requested one", async () => {
+  test("a session the policy does not allow creates nothing: no request waits for a person", async () => {
     const { push, actor, created } = creating(null);
-    const request = await push.create(actor, SESSION, { idempotencyKey: "k" });
-    expect(created[0]?.policyApproval).toBeNull();
-    expect(request.state).toBe("requested");
+    const error = await push
+      .create(actor, SESSION, { idempotencyKey: "k" })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SessionServiceError);
+    expect((error as SessionServiceError).details).toMatchObject({
+      refusal: "repository_not_allowed",
+    });
+    expect(created).toEqual([]);
   });
 
   test("an omitted checkpoint_revision pins the latest one; a named one is read at that revision", async () => {
-    const { push, actor, created } = creating(null);
+    const { push, actor, created } = creating(RELEASE);
     await push.create(actor, SESSION, { idempotencyKey: "latest", body: {} });
     expect(created).toMatchObject([{ checkpointRevision: 3 }]);
     // The stub's readPushSourceAt has no checkpoint, so only a named

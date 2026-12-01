@@ -27,6 +27,16 @@ export const SKILL_REPOSITORY_ACCESS_VALUES = [
 export type SkillRepositoryAccess =
   (typeof SKILL_REPOSITORY_ACCESS_VALUES)[number];
 
+export const SKILL_REPOSITORY_DISCOVERY_VALUES = [
+  // The repository's `.claude-plugin/marketplace.json`: only the directories
+  // its plugins name.
+  "marketplace",
+  // No marketplace file: every directory holding a `SKILL.md`.
+  "folders",
+] as const;
+export type SkillRepositoryDiscovery =
+  (typeof SKILL_REPOSITORY_DISCOVERY_VALUES)[number];
+
 export const SKILL_REPOSITORY_TRIGGER_VALUES = [
   "register",
   "manual",
@@ -294,6 +304,23 @@ export type SkillRepositoryPendingVersionView = z.infer<
   typeof skillRepositoryPendingVersionSchema
 >;
 
+export const skillRepositoryPluginSchema = z
+  .object({
+    name: z.string(),
+    external: z.boolean().meta({
+      description:
+        "Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill.",
+    }),
+    paths: z.array(z.string()).meta({
+      description:
+        "The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill.",
+    }),
+  })
+  .strict();
+export type SkillRepositoryPluginView = z.infer<
+  typeof skillRepositoryPluginSchema
+>;
+
 /**
  * Rises when the repository is removed, registered again or pointed at
  * another ref. A write sends the one it read as `If-Match`.
@@ -339,6 +366,14 @@ export const skillRepositorySchema = z
       description: "The commit of the listing shown.",
     }),
     last_sync: skillRepositorySyncSchema.nullable(),
+    discovery: z.enum(SKILL_REPOSITORY_DISCOVERY_VALUES).nullable().meta({
+      description:
+        "How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check.",
+    }),
+    plugins: z.array(skillRepositoryPluginSchema).meta({
+      description:
+        "The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`.",
+    }),
     skill_count: z.number().int().nonnegative().meta({
       description: "Skill directories the last listing found.",
     }),
@@ -358,7 +393,8 @@ export const skillRepositorySkillSchema = z
   .object({
     id: z.uuid(),
     path: z.string().meta({
-      description: "The directory holding `SKILL.md`; empty for the root.",
+      description:
+        "The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root.",
     }),
     name: skillNameSchema.nullable().meta({
       description:

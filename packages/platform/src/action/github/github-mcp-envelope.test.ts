@@ -30,7 +30,6 @@ const creator: ReceiptActor = {
 
 const everything: AgentGitHub = {
   repositories: ["app"],
-  push_approval: true,
   features: {
     workflows: true,
     actions: true,

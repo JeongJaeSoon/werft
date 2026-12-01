@@ -146,7 +146,13 @@ async function registered(
     ref: "main",
     connectionId,
     installationId: 40,
-    read: { commit: COMMIT_A, license: "Apache-2.0", entries },
+    read: {
+      discovery: "folders" as const,
+      plugins: [],
+      commit: COMMIT_A,
+      license: "Apache-2.0",
+      entries,
+    },
     at: AT,
   });
   if (first.outcome !== "registered") throw new Error(first.outcome);
@@ -819,6 +825,70 @@ describe("an approval that no longer holds", () => {
       refusal: null,
     });
     expect((await decide(ws, three.id, "approved")).outcome).toBe("reviewed");
+  });
+
+  test("a baseline rejected on every check's read: each check stops at baseline_changed, the last one measures from the version left, and the warning stays", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const small = ["First.", "Second.", "Third.", "Fourth.", "Fifth."];
+    const bodies = [
+      ...small.map((_, i) => small.slice(0, i + 1).join("\n")),
+      `${small.join("\n")}\n${lines("a")}`,
+    ];
+    const approved = [];
+    for (const [i, body] of bodies.entries()) {
+      const commit = `${i + 1}`.repeat(40);
+      approved.push(
+        await approve(ws, (await written(ws, body, { commit })).id),
+      );
+    }
+    const [one, two, three, four, five, six] = approved;
+    if (!one || !two || !three || !four || !five || !six) {
+      throw new Error("not approved");
+    }
+    const last = `${small.join("\n")}\n${lines("a")}\n${lines("b")}`;
+    const seven = await written(ws, last, { commit: "7".repeat(40) });
+    expect(seven.gate?.baselineId).toBe(six.id);
+    expect((await decide(ws, six.id, "rejected")).outcome).toBe("reviewed");
+
+    // Each check reads the baseline it measures from, and that baseline is
+    // rejected while it reads, so its pass no longer holds when it writes.
+    const rejections = [five, four, three, two];
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      const next = rejections[0];
+      if (next && String(args[0]).includes(next.digest)) {
+        rejections.shift();
+        expect((await decide(ws, next.id, "rejected")).outcome).toBe(
+          "reviewed",
+        );
+      }
+      return get(...args);
+    };
+    const outcomes = [];
+    for (let i = 0; i < 6; i += 1) {
+      const result = await ws.check(last, { commit: "7".repeat(40) });
+      outcomes.push(result.outcome);
+      if (result.outcome !== "baseline_changed") break;
+    }
+    ws.objects.get = get;
+    expect(rejections).toEqual([]);
+    expect(outcomes).toEqual([
+      "baseline_changed",
+      "baseline_changed",
+      "baseline_changed",
+      "baseline_changed",
+      "already_registered",
+    ]);
+    // Measured from version 1, the one left: 324 changed lines.
+    expect((await ws.skill()).pendingVersion).toMatchObject({
+      versionId: seven.id,
+      baseline: { versionId: one.id, version: 1 },
+      gate: { notices: [{ rule: "large_change", samples: ["324"] }] },
+      refusal: null,
+    });
+    expect((await decide(ws, seven.id, "approved")).outcome).toBe("reviewed");
   });
 
   test("the directory's tree or grant moved since the check: repository_changed", async () => {
@@ -1524,6 +1594,8 @@ describe("a listing that reads another name for a directory switched on", () => 
         issues: [],
       },
       read: {
+        discovery: "folders" as const,
+        plugins: [],
         commit: COMMIT_B,
         license: "Apache-2.0",
         entries: [entry("skills/pdf", { name })],
@@ -1584,6 +1656,8 @@ describe("a skill moved to another directory of its repository", () => {
         issues: [],
       },
       read: {
+        discovery: "folders" as const,
+        plugins: [],
         commit: COMMIT_B,
         license: "Apache-2.0",
         entries: paths.map((path) =>

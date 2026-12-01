@@ -90,7 +90,6 @@ function settings(
 ): AgentGitHubSettings {
   return {
     repositories: ["app", "ghes"],
-    push_approval: true,
     features: features(),
     actions_allow: [],
     ...overrides,
@@ -1441,7 +1440,6 @@ describe("another repository than the session's", () => {
     const onList = settings({ repositories: ["app", "docs"] });
     for (const [pushAttached, granted] of [
       ["allow", true],
-      ["ask", true],
       ["deny", false],
     ] as const) {
       const { grant, receipts } = harness({

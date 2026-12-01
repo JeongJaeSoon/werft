@@ -3,14 +3,14 @@ title: "요청"
 description: 세션이 만든 commit을 저장소의 agent/<session-id> 브랜치로 내보내 달라고 요청한다
 ---
 
-세션은 저장소에 직접 push하지 않는다. 세션의 작업은 checkpoint에 commit으로 남고, 그 commit을 저장소로 내보내려면 push 요청을 만든다. `sessions:approve`를 가진 사람이 [승인](/approvals/approve)해야 플랫폼(API)이 push한다. 요청에는 `sessions:write`가 필요하다.
+세션은 저장소에 직접 push하지 않는다. 세션의 작업은 checkpoint에 commit으로 남고, 그 commit을 저장소로 내보내려면 push 요청을 만든다. push를 사람이 승인하는 단계는 없다. 에이전트의 push 정책(GitHub 탭의 **첨부 저장소 push**)이 허용하면 요청은 만들어지는 즉시 `approved`가 되고 플랫폼(API)이 push한다. 허용하지 않으면 요청은 만들어지지 않고 403 `FORBIDDEN`(`repository_not_allowed`)으로 거절되며, 그 이유는 receipt에 남는다. 요청에는 `sessions:write`가 필요하다.
 
 | 상태 | 뜻 |
 | --- | --- |
-| `requested` | 결정을 기다린다 |
-| `approved` → `pushing` | 승인됐고 플랫폼이 push하고 있다 |
+| `requested` | 사람의 결정을 기다리던, 이전 버전이 남긴 요청이다. 플랫폼이 push 없이 `rejected`로 닫는다 |
+| `approved` → `pushing` | 정책이 승인했고 플랫폼이 push하고 있다 |
 | `pushed` | 저장소에 브랜치가 생겼거나 갱신됐다 |
-| `rejected` | 거부됐다 |
+| `rejected` | push 없이 닫혔다. 이유는 [receipt](/approvals/receipt)에 있다 |
 | `failed` | push하지 못했다. 이유는 [receipt](/approvals/receipt)에 있다 |
 
 ## 파일을 바꾸는 세션 준비
@@ -78,7 +78,7 @@ done
 
 ## 요청하기
 
-SDK는 세션 id만 넘기고, HTTP API는 기본으로 요청 본문에 빈 JSON 객체(`{}`)를 보낸다. 무엇을 보낼지는 요청하는 사람이 고르지 않는다. 플랫폼이 그때 세션의 최신 checkpoint와 그 commit, 브랜치 `agent/<session-id>`를 고정한다. 저장소는 `repository_id`를 빼면 세션을 만들 때 지정한 저장소다. 저장소 없이 시작한 에이전트 세션이 attach로 붙인 저장소를 보내려면 HTTP API 본문에 `repository_id`를 넣는다(SDK의 `pushRequests.create`는 아직 이 인자를 받지 않는다). 한 요청은 저장소 하나를 보내므로 저장소가 여럿이면 저장소마다 한 번씩 요청하고, 승인 규칙은 모든 저장소에 같다.
+SDK는 세션 id만 넘기고, HTTP API는 기본으로 요청 본문에 빈 JSON 객체(`{}`)를 보낸다. 무엇을 보낼지는 요청하는 사람이 고르지 않는다. 플랫폼이 그때 세션의 최신 checkpoint와 그 commit, 브랜치 `agent/<session-id>`를 고정한다. 저장소는 `repository_id`를 빼면 세션을 만들 때 지정한 저장소다. 저장소 없이 시작한 에이전트 세션이 attach로 붙인 저장소를 보내려면 HTTP API 본문에 `repository_id`를 넣는다(SDK의 `pushRequests.create`는 아직 이 인자를 받지 않는다). 한 요청은 저장소 하나를 보내므로 저장소가 여럿이면 저장소마다 한 번씩 요청하고, push 정책은 모든 저장소에 같다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -95,7 +95,7 @@ console.log({
 
 ```text
 {
-  state: 'requested',
+  state: 'approved',
   repository_id: 'sample-app',
   checkpoint_revision: 0,
   target_branch: 'agent/…'
@@ -118,7 +118,7 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 
 ```text
 {
-  "state": "requested",
+  "state": "approved",
   "repository_id": "sample-app",
   "checkpoint_revision": 0,
   "git_commit": "…",
@@ -135,10 +135,11 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 
 | 응답 | 뜻 |
 | --- | --- |
+| 403 `FORBIDDEN` | 에이전트의 push 정책이 이 저장소로의 push를 허용하지 않는다(`details.refusal`: `repository_not_allowed`). 요청은 만들어지지 않는다 |
 | 409 `PUSH_SOURCE_MISSING` | 세션에 저장소나 checkpoint가 아직 없다 |
-| 409 `PUSH_REQUEST_OPEN` | 열린 요청(`requested`·`approved`·`pushing`)이 이미 있다. 세션마다 하나다 |
+| 409 `PUSH_REQUEST_OPEN` | 같은 저장소·대상 브랜치에 열린 요청이 이미 있다. 저장소·브랜치마다 하나다 |
 
 ## 다음 단계
 
-- [승인](/approvals/approve): 고정된 commit을 확인하고 승인한다
-- [거부](/approvals/reject)
+- [receipt](/approvals/receipt): push 결과와 거절 이유를 읽는다
+- [GitHub 연동](/integrations/github): push된 브랜치로 PR을 연다

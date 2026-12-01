@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   SKILL_REPOSITORY_CHECK_RESULT_VALUES,
+  SKILL_REPOSITORY_DISCOVERY_VALUES,
   SKILL_REPOSITORY_SYNC_RESULT_VALUES,
   SKILL_REPOSITORY_TRIGGER_VALUES,
   type SkillRepositoryCheckResult,
+  type SkillRepositoryDiscovery,
   type SkillRepositorySyncResult,
   type SkillRepositoryTriggerKind,
 } from "@werft-ai/contracts";
@@ -12,6 +14,8 @@ import type {
   RepositoryGateRecord,
   SkillGateFindingRecord,
   SkillListingEntry,
+  SkillListingPlugin,
+  SkillListingSource,
   SkillRepository,
   SkillRepositoryPendingVersion,
   SkillRepositorySkillCheck,
@@ -259,13 +263,62 @@ export function approvalRefusal(input: {
   return input.baselineId === gate.baselineId ? null : "baseline_changed";
 }
 
-const syncJson = (sync: SkillRepositorySync) => ({
+/**
+ * A sync as `last_sync` keeps it, with how the last listing found its
+ * directories under `listing`: a sync that read none carries the one before.
+ */
+const syncJson = (
+  sync: SkillRepositorySync,
+  listing: SkillListingSource | null,
+) => ({
   at: sync.at.toISOString(),
   trigger: triggerJson(sync.trigger),
   commit: sync.commit,
   result: sync.result,
   issues: sync.issues,
+  ...(listing === null
+    ? {}
+    : {
+        listing: {
+          discovery: listing.discovery,
+          plugins: listing.plugins.map(({ name, external, paths }) => ({
+            name,
+            external,
+            paths,
+          })),
+        },
+      }),
 });
+
+/**
+ * The `listing` a sync carries; null without one (a host from before it
+ * wrote the sync) or in a form this host does not read.
+ */
+function listingOf(value: unknown): SkillListingSource | null {
+  const json = record(record(value).listing);
+  if (
+    !(SKILL_REPOSITORY_DISCOVERY_VALUES as readonly unknown[]).includes(
+      json.discovery,
+    ) ||
+    !Array.isArray(json.plugins)
+  ) {
+    return null;
+  }
+  const plugins: SkillListingPlugin[] = [];
+  for (const value of json.plugins) {
+    const { name, external, paths } = record(value);
+    if (
+      typeof name !== "string" ||
+      typeof external !== "boolean" ||
+      !Array.isArray(paths) ||
+      !paths.every((path) => typeof path === "string")
+    ) {
+      return null;
+    }
+    plugins.push({ name, external, paths });
+  }
+  return { discovery: json.discovery as SkillRepositoryDiscovery, plugins };
+}
 
 /** A result a later host wrote reads as GitHub not answering. */
 function syncOf(value: unknown): SkillRepositorySync | null {
@@ -299,6 +352,7 @@ function repositoryOf(row: Row, skillCount: number): SkillRepository {
     generation: row.generation,
     lastCommit: row.lastCommit,
     lastSync: syncOf(row.lastSync),
+    listing: listingOf(row.lastSync),
     skillCount,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
@@ -846,13 +900,16 @@ export function createPostgresSkillRepositoryStore(
           ownerId: input.github.ownerId,
           license: input.read.license,
           lastCommit: input.read.commit,
-          lastSync: syncJson({
-            at: input.at,
-            trigger: { kind: "register", userId: manager.userId },
-            commit: input.read.commit,
-            result: "listed",
-            issues: [],
-          }),
+          lastSync: syncJson(
+            {
+              at: input.at,
+              trigger: { kind: "register", userId: manager.userId },
+              commit: input.read.commit,
+              result: "listed",
+              issues: [],
+            },
+            input.read,
+          ),
           lastCheckedAt: input.at,
         };
         let row: Row | undefined;
@@ -1082,7 +1139,10 @@ export function createPostgresSkillRepositoryStore(
         await tx
           .update(skillRepositories)
           .set({
-            lastSync: syncJson(input.sync),
+            lastSync: syncJson(
+              input.sync,
+              input.read ?? listingOf(row.lastSync),
+            ),
             lastCheckedAt: input.sync.at,
             ...(input.read === null
               ? {}

@@ -196,7 +196,6 @@ export * from "./action/change-request/pull-request-service.ts";
 export * from "./action/change-request/pull-request-text.ts";
 export * from "./action/change-request/push-executor.ts";
 export * from "./action/change-request/push-intent-runner.ts";
-export * from "./decision/push-approvability.ts";
 export {
   mayDecidePush,
   type PushActor,

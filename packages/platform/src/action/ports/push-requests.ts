@@ -2,11 +2,9 @@ import type {
   AgentGitHub,
   ApiErrorCode,
   AttributionMismatchDetail,
-  DeciderKey,
   GitHubPolicyReceiptFields,
   GitHubPolicySource,
   PushAttached,
-  PushDecision,
   PushReasonCode,
   PushReceiptResult,
   PushRefusal,
@@ -17,7 +15,6 @@ import type {
   ReceiptActor,
   RepositoryCeiling,
 } from "@werft-ai/contracts";
-import type { Principal } from "../../access-control/index.ts";
 import { GITHUB_SETTINGS_UNSUPPORTED } from "../../github/ports/github-settings.ts";
 
 /** What every refused push operation answers, and its receipt records. */
@@ -42,7 +39,7 @@ export const PUSH_REFUSAL_ERRORS: Record<
   unverified_principal: {
     code: "FORBIDDEN",
     message:
-      "A push decision needs a verified human credential: an API key or a signed-in user on an authenticating deployment",
+      "A push request needs a verified credential: an API key or a signed-in user on an authenticating deployment",
   },
   not_found: { code: "NOT_FOUND", message: "Resource not found" },
   no_repository: {
@@ -145,6 +142,11 @@ export const PUSH_REFUSAL_ERRORS: Record<
     message:
       "The agent's settings no longer push without approval; the request waits for a person again",
   },
+  push_approval_removed: {
+    code: "FORBIDDEN",
+    message:
+      "Push approval was removed; a request that waited for a person is closed without a push",
+  },
   pinned_source_invalid: {
     code: "CHECKPOINT_UNAVAILABLE",
     message:
@@ -188,10 +190,10 @@ export type CreatePushRequestInput = {
   /** The pull request the intent asked for once pushed; the PR drain runs it. */
   pullRequestIntent?: unknown;
   /**
-   * The session's policy pushes without a person's approval: the request is
-   * approved in the same transaction, decided by that policy.
+   * The session's policy that allows the push: the request is approved in
+   * the same transaction, decided by that policy. No person approves a push.
    */
-  policyApproval: PushPolicyApproval | null;
+  policyApproval: PushPolicyApproval;
   /** The policy the request ran under, for its receipt. */
   policyFields: GitHubPolicyReceiptFields;
 };
@@ -202,29 +204,6 @@ export type PushPolicyApproval = {
   source: GitHubPolicySource;
   /** The agent settings' revision; null on a `release` session. */
   settingsRevision: number | null;
-};
-
-export type DecidePushRequestInput = {
-  ownerId: string;
-  sessionId: string;
-  pushRequestId: string;
-  actor: ReceiptActor;
-  decision: PushDecision;
-  gitCommit: string;
-  reason: string | null;
-  idempotencyKey: string;
-  payloadHash: string;
-  /**
-   * The session's last checkpoint as read before the decision; absent or
-   * null when it was not read. An approval after the session checkpointed
-   * again stands when the checkpoint is still this one and holds the pinned
-   * commit.
-   */
-  latest?: { revision: number; gitCommit: string } | null;
-  /** The deciding API key, for the receipt; null for a person. */
-  deciderKey?: DeciderKey | null;
-  /** Who decides: a preview session's decider is judged again under lock. */
-  principal?: Principal;
 };
 
 export type PushWriteResult =
@@ -355,20 +334,15 @@ export interface PushRequestStore {
     ref: { pushRequestId: string } | { pushIntentId: string },
   ): Promise<PushRequestSnapshot | null>;
   /**
-   * requested → approved | rejected. An approval is refused when the
-   * session's checkpoint pointer no longer names the pinned revision; the
-   * request then stays `requested`.
-   */
-  decide(input: DecidePushRequestInput): Promise<PushWriteResult>;
-  /**
    * approved → pushing for the oldest approved request no one else holds,
    * or a `pushing` one whose lease ran out (its pusher died), or null. The
    * claimer owns the row for `leaseMs`.
    *
-   * A policy's approval on an `agent` session is judged again here, in the
-   * claim's transaction: one the settings no longer give goes back to
-   * `requested`, with a receipt, for a person. Its attempts stay counted, so
-   * a pusher still alive from before cannot finish it after a new approval.
+   * Every approval is judged again here, in the claim's transaction, whoever
+   * gave it: one the session's push policy no longer allows ends `rejected`
+   * with a receipt. A `requested` request, which only an image from before
+   * push approval was retired makes, ends the same way. Its attempts stay
+   * counted, so a pusher still alive from before cannot finish it.
    */
   claimNextApproved(leaseMs: number): Promise<PushJob | null>;
   /**

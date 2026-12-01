@@ -64,7 +64,7 @@ function harness(
     pinned?: PushSourceResult;
     turnRunning?: boolean;
     takenTarget?: string;
-    push?: "allow" | "ask" | "deny";
+    push?: "allow" | "deny";
     request?: Partial<PushRequest> | null;
   } = {},
 ) {
@@ -77,7 +77,6 @@ function harness(
   const deferred: CreatePushIntentInput[] = [];
   const ended: Array<[string, string]> = [];
   const transitions: unknown[] = [];
-  const decided: unknown[] = [];
   const store = {
     findSession: async () => ({
       repositoryId: "sample-app",
@@ -86,7 +85,6 @@ function harness(
         repositories: ["sample-app", "docs"],
         features: GITHUB_FEATURES_NONE,
         actions_allow: [],
-        push_approval: true,
       },
       policySource: "release",
       repositoryCeiling: {
@@ -94,7 +92,7 @@ function harness(
         github_app_repositories: "listed",
       },
       githubEnabled: options.githubEnabled ?? true,
-      push: options.push ?? "ask",
+      push: options.push ?? "allow",
       policyApproval: APPROVAL,
       policyFields: { policy_source: "release" },
     }),
@@ -112,10 +110,6 @@ function harness(
             git_commit: COMMIT,
             ...options.request,
           },
-    decide: async (input: unknown) => {
-      decided.push(input);
-      return { outcome: "refused", refusal: "not_found" };
-    },
   } as unknown as PushRequestStore;
   const intents = {
     createDeferred: async (input: CreatePushIntentInput) => {
@@ -153,7 +147,7 @@ function harness(
       readPushSourceAt: async () => pinned,
     },
   });
-  return { push, refusals, deferred, ended, transitions, decided };
+  return { push, refusals, deferred, ended, transitions };
 }
 
 const job = (over: Partial<PushIntentJob> = {}): PushIntentJob => ({
@@ -275,7 +269,7 @@ describe("push.attached = deny on the intent path", () => {
     expect(deferred).toEqual([]);
   });
 
-  test("the same attached repository is accepted when the policy is ask", async () => {
+  test("the same attached repository is accepted when the policy allows", async () => {
     const { push, deferred } = harness();
     const result = await push.requestIntent(actor, SESSION, {
       attemptId: "attempt-1",
@@ -328,9 +322,10 @@ describe("one push class, and a stored class is never a permission", () => {
         const open = harness({ push: "allow" });
         await open.push.createFromIntent(job({ repositoryId, pushClass }));
         expect(open.transitions).toMatchObject([{ policyApproval: APPROVAL }]);
-        const narrowed = harness({ push: "ask" });
+        const narrowed = harness({ push: "deny" });
         await narrowed.push.createFromIntent(job({ repositoryId, pushClass }));
-        expect(narrowed.transitions).toMatchObject([{ policyApproval: null }]);
+        expect(narrowed.transitions).toEqual([]);
+        expect(narrowed.ended).toEqual([["failed", "repository_not_allowed"]]);
       }
     }
   });
@@ -425,89 +420,5 @@ describe("an intent with a source branch", () => {
     const { push, ended } = harness({ pinned });
     await push.createFromIntent(job());
     expect(ended).toEqual([["failed", "attribution_mismatch"]]);
-  });
-});
-
-describe("approving an intent request", () => {
-  const approve = (push: ReturnType<typeof harness>["push"]) =>
-    push
-      .decide(actor, SESSION, PUSH, {
-        idempotencyKey: "k-1",
-        readBody: async () => ({ decision: "approve", git_commit: COMMIT }),
-      })
-      .catch((caught: unknown) => caught);
-
-  test("a pinned revision that no longer verifies is refused, and nothing is decided", async () => {
-    const { push, decided, refusals } = harness({
-      pinned: { status: "unavailable", reason: "gone" },
-    });
-    const error = await approve(push);
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect((error as SessionServiceError).details).toMatchObject({
-      refusal: "pinned_source_invalid",
-    });
-    expect(refusals.at(-1)).toMatchObject({ operation: "resolve_push" });
-    expect(decided).toEqual([]);
-  });
-
-  test("a pinned revision whose commit differs from the request's is refused too", async () => {
-    const { push, decided } = harness({
-      pinned: { status: "ready", revision: 3, gitCommit: "c".repeat(40) },
-    });
-    const error = await approve(push);
-    expect((error as SessionServiceError).details).toMatchObject({
-      refusal: "pinned_source_invalid",
-    });
-    expect(decided).toEqual([]);
-  });
-
-  test("a request on a kept branch's commit is approvable, one on a commit the revision never held is not", async () => {
-    const kept = harness({
-      pinned: {
-        status: "ready",
-        revision: 3,
-        gitCommit: "c".repeat(40),
-        sources: [{ name: "guard-docs", commit: COMMIT }],
-      },
-    });
-    await approve(kept.push);
-    expect(kept.decided).toMatchObject([{ decision: "approve" }]);
-    const foreign = harness({
-      pinned: {
-        status: "ready",
-        revision: 3,
-        gitCommit: "c".repeat(40),
-        sources: [{ name: "guard-docs", commit: "f".repeat(40) }],
-      },
-    });
-    const error = await approve(foreign.push);
-    expect((error as SessionServiceError).details).toMatchObject({
-      refusal: "pinned_source_invalid",
-    });
-    expect(foreign.decided).toEqual([]);
-  });
-
-  test("a verifying pinned revision reaches the store even though the pointer moved on", async () => {
-    const { push, decided } = harness();
-    await approve(push);
-    expect(decided).toMatchObject([{ decision: "approve" }]);
-  });
-
-  test("a decided request, replayed after its revision was collected, skips the pinned check", async () => {
-    const { push, decided } = harness({
-      request: { state: "approved" },
-      pinned: { status: "none" },
-    });
-    await approve(push);
-    expect(decided).toHaveLength(1);
-  });
-
-  test("a direct request keeps the pointer rule and skips the pinned check", async () => {
-    const { push, decided } = harness({
-      request: { origin: "direct" },
-      pinned: { status: "none" },
-    });
-    await approve(push);
-    expect(decided).toHaveLength(1);
   });
 });
