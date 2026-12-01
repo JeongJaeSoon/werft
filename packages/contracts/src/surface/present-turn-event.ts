@@ -285,6 +285,20 @@ function toolResult(
   };
 }
 
+/**
+ * The control plane's notice of a request refused because no one may answer
+ * it, told apart by the fields only it writes: an engine's own system event
+ * of the same name carries neither.
+ */
+export function isNoApproverNotice(data: Record<string, unknown>): boolean {
+  return (
+    data.subtype === "no_approver" &&
+    eventEngineEvent(data) === null &&
+    typeof data.request_id === "string" &&
+    typeof data.place === "string"
+  );
+}
+
 function system(data: Record<string, unknown>): TurnEventPresentation {
   const label = message("session.event.kind.system");
   const engine = eventEngineEvent(data);
@@ -374,7 +388,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
-    if (data.subtype === "no_approver") {
+    if (isNoApproverNotice(data)) {
       return {
         label,
         summary: [

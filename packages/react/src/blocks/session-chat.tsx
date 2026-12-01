@@ -2,6 +2,7 @@ import {
   eventToolCall,
   eventToolResult,
   isCutOffTurnReason,
+  isNoApproverNotice,
   presentTurnEvent,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
@@ -193,7 +194,7 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
-      } else if (payload.data.subtype === "no_approver") {
+      } else if (isNoApproverNotice(payload.data)) {
         items.push({
           kind: "notice",
           id: frame.id,

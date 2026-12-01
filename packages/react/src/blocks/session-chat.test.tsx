@@ -385,4 +385,19 @@ describe("chatItems for a request no one may answer", () => {
       { kind: "notice", text: "session.event.noApprover", noApprover: true },
     ]);
   });
+
+  test("is no line for an engine's own system event of that name", () => {
+    expect(
+      chatItems(
+        [
+          frame("7", "1", "1", {
+            event: "system",
+            data: { type: "system", subtype: "no_approver" },
+          }),
+        ],
+        [],
+        (part) => part.key,
+      ),
+    ).toEqual([]);
+  });
 });

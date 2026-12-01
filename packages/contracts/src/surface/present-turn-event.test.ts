@@ -455,6 +455,16 @@ describe("presentTurnEvent", () => {
         summary: [{ key: "session.event.noApprover" }],
       });
     }
+    // An engine's own system event of that name is not the refusal.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "no_approver" },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ text: "no_approver" }],
+    });
   });
 
   test("a session moved to the next model of its series names both models", () => {
