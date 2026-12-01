@@ -3,7 +3,7 @@ title: "Configure SSO sign-in"
 description: "Let people sign in with an OIDC provider and set the sign-up rules"
 pageId: "P34"
 docType: "Task"
-audience: "Installation owners"
+audience: "Installation admins"
 outcome: "Let people sign in with an OIDC provider and set the sign-up rules"
 ---
 
@@ -16,8 +16,8 @@ werft has two kinds of sign-in method.
 
 | Method | Description |
 | --- | --- |
-| Password | Email and password. The first owner is always created with a password. It can be closed for the whole installation; even then one emergency admin still signs in with a password |
-| OIDC provider | An IdP an owner registers in the console. You can have several providers, one per issuer |
+| Password | Email and password. The first admin is always created with a password. It can be closed for the whole installation; even then one emergency admin still signs in with a password |
+| OIDC provider | An IdP an admin registers in the console. You can have several providers, one per issuer |
 
 Rules to know:
 
@@ -33,7 +33,7 @@ If you are upgrading an installation that turned on Google sign-in through envir
 
 | What | Why |
 | --- | --- |
-| An owner account | Only owners can open the provider screens. Admins and members cannot see them |
+| An admin account | Only admins can open the provider screens. Members cannot see them |
 | `CONSOLE_ORIGIN` | The public address people open the console at in a browser (`scheme://host[:port]`). The redirect URI you register at the provider is built from it. Without it no provider can be created. On a single server put it in the [env file](/run-server/self-hosting/single-server#2-비밀과-설정-문서); on Kubernetes put it in `api.extraEnv` in the values |
 | `PLATFORM_SECRET_KEY` | A value your installation already has. Client secrets are sealed with this key. If you change or lose it, the stored secrets can no longer be read |
 | An IdP on `https` | The issuer and every IdP endpoint must be `https`. `http` is accepted only when both the IdP and `CONSOLE_ORIGIN` are on `localhost` or `127.0.0.1` (for local trials) |
@@ -48,7 +48,7 @@ Open the console at the same address as `CONSOLE_ORIGIN`. The sign-in flow uses 
 <a id="1-공급자-만들기" />
 ### 1. Create the provider
 
-1. Sign in as an owner and open **Settings > Workspace > Login**.
+1. Sign in as an admin and open **Settings > Workspace > Login**.
 2. Press **Add provider** and enter **Name** and **Issuer**. The name is the text of the button on the sign-in screen (up to 64 characters). Enter the issuer exactly as the IdP gives it, keeping or omitting the trailing `/` the way the IdP does.
 3. When you press **Create**, the server reads the IdP's configuration document (`<issuer>/.well-known/openid-configuration`) right away. If something is wrong, nothing is created and the reason is shown ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
 4. If it passes, a provider that is off is created and the detail screen opens. Its state is **Draft**.
@@ -147,17 +147,17 @@ When the address the IdP proves matches the werft account's address, the provide
 - Linking and removing work only within 10 minutes of signing in. After that, sign out and sign in again.
 - A provider account links to only one user, and a user links only one account per provider.
 - A method cannot be removed if it is the only usable one left. Accounts of a provider that is off do not count as usable.
-- Removing the password deletes it. The person cannot set it again themselves. For an owner, the operator can give one back with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in).
+- Removing the password deletes it. The person cannot set it again themselves. For an admin, the operator can give one back with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in).
 - Removing a method ends every session signed in with it.
 
 <a id="9-환경-변수-google-로그인에서-옮기기" />
 ### 9. Move from environment-variable Google sign-in
 
-An installation that used Google sign-in through the `GOOGLE_OIDC_*` environment variables does not get its old settings moved automatically. After the upgrade, Google sign-in is off and only the password remains on the sign-in screen. People who signed in only with Google cannot sign in again until an owner registers the provider again.
+An installation that used Google sign-in through the `GOOGLE_OIDC_*` environment variables does not get its old settings moved automatically. After the upgrade, Google sign-in is off and only the password remains on the sign-in screen. People who signed in only with Google cannot sign in again until an admin registers the provider again.
 
 1. Stop every API process of the old version before starting the new one. Google sign-in fails on any old process still running.
 2. Remove `GOOGLE_OIDC_CLIENT_ID`, `GOOGLE_OIDC_CLIENT_SECRET`, `GOOGLE_OIDC_REDIRECT_URI`, `GOOGLE_OIDC_ISSUER`, `GOOGLE_OIDC_ALLOWED_DOMAINS`, and `GOOGLE_OIDC_JIT` from the env file or values. They are not read even if left in place. Add `CONSOLE_ORIGIN` if it is missing.
-3. Sign in as an owner who has a password and register Google as a provider again from [step 1](#1-공급자-만들기). The issuer is `https://accounts.google.com`.
+3. Sign in as an admin who has a password and register Google as a provider again from [step 1](#1-공급자-만들기). The issuer is `https://accounts.google.com`.
 4. In the OAuth client in the Google Cloud console, replace the authorized redirect URI with the new redirect URI shown on the screen. Delete the old address (`…/auth/google/callback`). You can keep using the same OAuth client.
 5. Set the rules you had in the old `GOOGLE_OIDC_ALLOWED_DOMAINS` and `GOOGLE_OIDC_JIT` again in [step 6](#6-누가-들어올-수-있나), then test and turn it on.
 
@@ -170,7 +170,7 @@ People with a Google method sign in once more after the upgrade. Sessions create
 
 To make everyone sign in through a provider, press **Close** on **Close password login** in the **Danger zone** at the bottom of **Settings > Workspace > Login**. Even when closed, one **Emergency admin** still signs in with a password. That is the way in when a provider breaks.
 
-The emergency admin is one enabled owner who has a password. On a new installation it is initially the first owner; on an upgraded installation, the owner of that kind with the oldest membership. An installation without such an owner has none. Choose another owner with **Change** next to **Emergency admin**. It cannot be emptied.
+The emergency admin is one enabled admin who has a password. On a new installation it is initially the first admin; on an upgraded installation, the owner (now an admin) with a password and the oldest membership when the emergency admin first appeared. An installation that had no such person has none. Choose another admin with **Change** next to **Emergency admin**. It cannot be emptied.
 
 Closing requires all three conditions. If one fails, the screen blocks the button and says why.
 
@@ -178,7 +178,7 @@ Closing requires all three conditions. If one fails, the screen blocks the butto
 | --- | --- |
 | At least one provider is on | `no_provider` |
 | An emergency admin is set and can still sign in with a password now | `no_emergency_admin` |
-| The closing owner is the emergency admin, or an account of a provider that is on is linked to their account. If none is, sign in with that provider once; it connects automatically when the address matches | `locks_out_actor` |
+| The closing admin is the emergency admin, or an account of a provider that is on is linked to their account. If none is, sign in with that provider once; it connects automatically when the address matches | `locks_out_actor` |
 
 Closing ends the password sessions of everyone except the emergency admin. While closed:
 
@@ -187,10 +187,10 @@ Closing ends the password sessions of everyone except the emergency admin. While
 | Password sign-in by anyone but the emergency admin | The same `401` as a wrong password, even with the right password |
 | Sign-in screen | Provider buttons come first; the password fields appear after pressing **Emergency admin login** |
 | Accepting an invite | Only provider buttons, with no password step. A password accept request gets `403` (`password_login_closed`) |
-| A password reset link an owner issues through the API for anyone but the emergency admin (the console has no screen for this) | Issuing gets `409` (`password_login_closed`); using a link issued earlier gets `401` |
+| A password reset link an admin issues through the API for anyone but the emergency admin (the console has no screen for this) | Issuing gets `409` (`password_login_closed`); using a link issued earlier gets `401` |
 | Turning off the last provider that is on | `409` (`last_provider`). Open password sign-in first |
 
-The person set as emergency admin cannot be disabled (membership or account), changed to a non-owner, or have their password removed (`409`, `emergency_admin`). The same holds on installations where password sign-in is not closed. Make another owner the emergency admin first. If no other owner has a password, give one a password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in). Changing the emergency admin while closed ends the former emergency admin's password sessions.
+The person set as emergency admin cannot be disabled (membership or account), changed to a non-admin, or have their password removed (`409`, `emergency_admin`). The same holds on installations where password sign-in is not closed. Make another admin the emergency admin first. If no other admin has a password, give one a password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in). Changing the emergency admin while closed ends the former emergency admin's password sessions.
 
 <a id="확인" />
 ## Verify
@@ -216,11 +216,11 @@ The expected response is `{"password":"on","providers":[{"id":"<provider-id>","d
 | On create, "The configuration document names another issuer. …" | The issuer was not entered exactly as the IdP gives it (trailing `/`, tenant part, and so on). See [Values per provider](/run-server/self-hosting/reference/sso-providers#공급자별-값) |
 | The IdP refuses with "redirect URI does not match" | The IdP app's redirect URI differs from **Redirect URI** on the screen. Deleting and recreating the provider changes its id and therefore the address |
 | Test reason code `code_refused` | The IdP's token endpoint refused the code exchange. Check the client ID and client secret, **Client authentication**, and the IdP app's redirect URI. The IdP's logs record the reason |
-| Sign-in screen "Could not log in with this account — …" | `401`. No linked account, invite, or sign-up rule matched, or checking the IdP response failed. If an owner runs a test sign-in with the same account, "If this account signs in" and the reason code are shown |
+| Sign-in screen "Could not log in with this account — …" | `401`. No linked account, invite, or sign-up rule matched, or checking the IdP response failed. If an admin runs a test sign-in with the same account, "If this account signs in" and the reason code are shown |
 | Sign-in screen "This account cannot log in here — …" | `403`. Outside the allowed domains |
-| After provider sign-in, "The server is unavailable — try again shortly." | `503`. The server could not reach the IdP, the IdP answered with an error, or the IdP's address is not allowed. A test sign-in by an owner shows the reason code (starting with `provider_`) |
-| "This provider account can't be connected to the console account with the same email — …" | `409 LOGIN_LINK_REQUIRED`. The account with the same address already has another account of this provider linked, or, in an invite sign-up, the address the IdP proved differs from the invited address. Sign in with the provider account linked to it or the method used before. If that does not get them in, they ask an owner as the screen says. The owner can [open password sign-in again](#되돌리기) |
-| A person who joined with a password signs in with a provider and sees "Could not log in with this account — …" | `401`. The IdP did not prove the address (`email_verified` is not `true`, or for Google `hd` does not match), so it was not connected automatically. A test sign-in by an owner with that person's account shows whether the address is proven |
+| After provider sign-in, "The server is unavailable — try again shortly." | `503`. The server could not reach the IdP, the IdP answered with an error, or the IdP's address is not allowed. A test sign-in by an admin shows the reason code (starting with `provider_`) |
+| "This provider account can't be connected to the console account with the same email — …" | `409 LOGIN_LINK_REQUIRED`. The account with the same address already has another account of this provider linked, or, in an invite sign-up, the address the IdP proved differs from the invited address. Sign in with the provider account linked to it or the method used before. If that does not get them in, they ask an admin as the screen says. The admin can [open password sign-in again](#되돌리기) |
+| A person who joined with a password signs in with a provider and sees "Could not log in with this account — …" | `401`. The IdP did not prove the address (`email_verified` is not `true`, or for Google `hd` does not match), so it was not connected automatically. A test sign-in by an admin with that person's account shows whether the address is proven |
 | The link or remove API answers `403` | More than 10 minutes have passed since sign-in (`session_too_old`). Sign in again |
 | Back from the IdP but refused | The console was opened under a host name other than `CONSOLE_ORIGIN`. The cookie is bound to another host |
 
@@ -251,4 +251,4 @@ All reason codes are in [SSO provider values and reason codes](/run-server/self-
 <a id="다음에-읽을-곳" />
 ## Next steps
 
-[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover-sign-in), [Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys).
+[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover-sign-in), [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).

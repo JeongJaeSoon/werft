@@ -1,5 +1,5 @@
 ---
-title: "첫 owner와 사용자 key 발급"
+title: "첫 admin과 사용자 key 발급"
 description: "사용자별 인증 수단과 실행 권한을 발급한다"
 pageId: "P09"
 docType: "작업"
@@ -9,7 +9,7 @@ outcome: "사용자별 인증 수단과 실행 권한을 발급한다"
 
 ## 무엇을 하게 되나
 
-첫 owner와 workspace를 만들고 사용자별 API key를 발급한다. API key 폐기와 세션 실행 권한 회수를 구분한다.
+첫 admin과 workspace를 만들고 사용자별 API key를 발급한다. API key 폐기와 세션 실행 권한 회수를 구분한다.
 
 ## 준비물
 
@@ -17,14 +17,14 @@ outcome: "사용자별 인증 수단과 실행 권한을 발급한다"
 
 ## 단계
 
-### 1. 첫 owner 만들기
+### 1. 첫 admin 만들기
 
-운영자가 설치 쪽 명령으로 첫 owner의 일회용 설정 링크를 파일로 받는다. 명령은 api 이미지 안에 있고, owner가 될 사람의 이메일 주소만 받는다. 비밀번호는 명령 인자나 환경 변수로 주지 않고, 링크를 연 사람이 정한다. 링크는 화면에 나오지 않는다. 화면에는 파일 경로와 만료 시각만 나온다.
+운영자가 설치 쪽 명령으로 첫 admin의 일회용 설정 링크를 파일로 받는다. 명령은 api 이미지 안에 있고, admin이 될 사람의 이메일 주소만 받는다. 비밀번호는 명령 인자나 환경 변수로 주지 않고, 링크를 연 사람이 정한다. 링크는 화면에 나오지 않는다. 화면에는 파일 경로와 만료 시각만 나온다.
 
 test-ops 단일 서버에서는 호스트의 새 파일에 바로 받는다. `DEPLOYMENT_DIR`는 [단일 서버 설치](/run-server/self-hosting/single-server)에서 정한 설치별 디렉터리이고, 번들 디렉터리 안은 거절된다.
 
 ```bash
-scripts/test-ops.sh setup-link --email <owner-email> --out "$DEPLOYMENT_DIR/owner-link.json"
+scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
 그 밖의 compose 구성에서는 api 컨테이너 안에 파일을 만든 뒤 호스트로 옮기고 컨테이너 쪽 파일을 지운다.
@@ -32,9 +32,9 @@ scripts/test-ops.sh setup-link --email <owner-email> --out "$DEPLOYMENT_DIR/owne
 ```bash
 docker compose --profile apps exec -T api \
   bun run apps/control-host/src/main.ts admin bootstrap-owner \
-  --email <owner-email> --out /tmp/owner-link.json
-(umask 077 && set -C && docker compose --profile apps exec -T api cat /tmp/owner-link.json >owner-link.json)
-docker compose --profile apps exec -T api rm -f /tmp/owner-link.json
+  --email <admin-email> --out /tmp/admin-link.json
+(umask 077 && set -C && docker compose --profile apps exec -T api cat /tmp/admin-link.json >admin-link.json)
+docker compose --profile apps exec -T api rm -f /tmp/admin-link.json
 ```
 
 Kubernetes에서는 먼저 [설치의 context·namespace·fullname 확인](/run-server/self-hosting/kubernetes#준비물)을 따른다. 아래 `werft`는 그 예시 설치 이름이다. 세 명령이 같은 Pod에 닿도록 Pod 하나를 먼저 고른다.
@@ -43,9 +43,9 @@ Kubernetes에서는 먼저 [설치의 context·namespace·fullname 확인](/run-
 POD="$(kubectl -n werft get pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=api -o name | head -n 1)"
 kubectl -n werft exec "$POD" -c api -- \
   bun run apps/control-host/src/main.ts admin bootstrap-owner \
-  --email <owner-email> --out /tmp/owner-link.json
-(umask 077 && set -C && kubectl -n werft exec "$POD" -c api -- cat /tmp/owner-link.json >owner-link.json)
-kubectl -n werft exec "$POD" -c api -- rm -f /tmp/owner-link.json
+  --email <admin-email> --out /tmp/admin-link.json
+(umask 077 && set -C && kubectl -n werft exec "$POD" -c api -- cat /tmp/admin-link.json >admin-link.json)
+kubectl -n werft exec "$POD" -c api -- rm -f /tmp/admin-link.json
 ```
 
 파일은 0600으로 새로 만들어지고, 같은 이름의 파일이 있으면 명령은 덮어쓰지 않고 거절한다. 파일에는 [구성원 초대](/members#api-응답)의 응답과 같은 칸이 JSON으로 들어 있다.
@@ -56,40 +56,40 @@ kubectl -n werft exec "$POD" -c api -- rm -f /tmp/owner-link.json
 | `accept_url` | `CONSOLE_ORIGIN` 뒤에 `accept_path`를 붙인 링크. `CONSOLE_ORIGIN`이 없으면 `null`이다 |
 | `expires_at` | 만료 시각 |
 
-브라우저가 있으면 `accept_url`(없으면 콘솔 origin 바로 뒤에 `accept_path`)을 열고 owner 정보와 workspace 이름을 넣는다. 이메일 주소는 명령에 준 주소여야 한다. 다른 주소는 `403`으로 거절되고 링크는 그대로 남는다. 그다음 `/login`으로 로그인하고, 링크 파일은 지운다. 브라우저가 없으면 아래 [브라우저 없이 만들기](#브라우저-없이-만들기)를 따른다.
+브라우저가 있으면 `accept_url`(없으면 콘솔 origin 바로 뒤에 `accept_path`)을 열고 admin 정보와 workspace 이름을 넣는다. 이메일 주소는 명령에 준 주소여야 한다. 다른 주소는 `403`으로 거절되고 링크는 그대로 남는다. 그다음 `/login`으로 로그인하고, 링크 파일은 지운다. 브라우저가 없으면 아래 [브라우저 없이 만들기](#브라우저-없이-만들기)를 따른다.
 
-링크는 한 번 쓰면 바로 무효이고 24시간 뒤 만료된다. 다시 실행하면 앞 링크는 무효가 되고 새 링크가 나온다. owner가 있으면 명령은 링크도 파일도 만들지 않고 종료 코드 1로 끝난다. 명령을 실행할 때마다 api 컨테이너 로그(`docker compose logs api`, `kubectl logs`)에 `setup_link_issued` 한 줄이 남는다. 그 줄에는 링크 id, 이메일 주소, 만료 시각만 있고 토큰과 링크는 없다. 링크로 첫 workspace가 만들어지면 그 workspace의 첫 receipt(`bootstrap_owner`)가 쓴 링크의 id와 만든 시각을 남긴다.
+링크는 한 번 쓰면 바로 무효이고 24시간 뒤 만료된다. 다시 실행하면 앞 링크는 무효가 되고 새 링크가 나온다. admin이 있으면 명령은 링크도 파일도 만들지 않고 종료 코드 1로 끝난다. 명령을 실행할 때마다 api 컨테이너 로그(`docker compose logs api`, `kubectl logs`)에 `setup_link_issued` 한 줄이 남는다. 그 줄에는 링크 id, 이메일 주소, 만료 시각만 있고 토큰과 링크는 없다. 링크로 첫 workspace가 만들어지면 그 workspace의 첫 receipt(`bootstrap_admin`)가 쓴 링크의 id와 만든 시각을 남긴다.
 
 #### 브라우저 없이 만들기
 
-콘솔을 열 브라우저가 없는 호스트(설치를 에이전트에게 맡긴 경우 등)에서는 링크 파일의 값으로 `POST /v1/auth/bootstrap`을 직접 부른다. 설정 화면이 부르는 것과 같은 API다. `curl`과 `jq`가 필요하다. 아래 명령은 api에 닿는 호스트의, `owner-link.json`이 있는 디렉터리에서 실행한다. `API`는 콘솔에 닿는 주소다. test-ops 단일 서버에서는 그 서버 안의 `http://127.0.0.1:<TEST_OPS_API_PORT>`(기본 `3000`), AWS 밖 Kubernetes에서는 [콘솔 접속](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속)의 port-forward 주소 `http://127.0.0.1:3000`이다.
+콘솔을 열 브라우저가 없는 호스트(설치를 에이전트에게 맡긴 경우 등)에서는 링크 파일의 값으로 `POST /v1/auth/bootstrap`을 직접 부른다. 설정 화면이 부르는 것과 같은 API다. `curl`과 `jq`가 필요하다. 아래 명령은 api에 닿는 호스트의, `admin-link.json`이 있는 디렉터리에서 실행한다. `API`는 콘솔에 닿는 주소다. test-ops 단일 서버에서는 그 서버 안의 `http://127.0.0.1:<TEST_OPS_API_PORT>`(기본 `3000`), AWS 밖 Kubernetes에서는 [콘솔 접속](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속)의 port-forward 주소 `http://127.0.0.1:3000`이다.
 
-먼저 owner의 비밀번호(12자 이상, 1024바이트 이하)를 0600 파일 `owner-password`에 한 줄로 둔다. 비밀번호는 명령 인자, 환경 변수, 화면에 두지 않는다. 아래 예시는 `openssl`로 무작위 값을 만든다. 직접 정한 값을 쓰려면 편집기로 같은 파일을 만든다.
+먼저 admin의 비밀번호(12자 이상, 1024바이트 이하)를 0600 파일 `admin-password`에 한 줄로 둔다. 비밀번호는 명령 인자, 환경 변수, 화면에 두지 않는다. 아래 예시는 `openssl`로 무작위 값을 만든다. 직접 정한 값을 쓰려면 편집기로 같은 파일을 만든다.
 
 ```bash
 API=http://127.0.0.1:3000
-(umask 077 && set -C && openssl rand -base64 24 >owner-password)
+(umask 077 && set -C && openssl rand -base64 24 >admin-password)
 ```
 
 링크 파일의 `accept_path`에서 `#setup=` 뒤의 값(`setup_token`)을 0600 파일로 꺼낸다.
 
 ```bash
-(umask 077 && set -C && jq -j '.accept_path | sub("^/bootstrap#setup="; "")' owner-link.json >owner-setup-token)
+(umask 077 && set -C && jq -j '.accept_path | sub("^/bootstrap#setup="; "")' admin-link.json >admin-setup-token)
 ```
 
-요청 본문을 0600 파일로 만든다. `<owner-email>`은 링크 명령에 준 주소, `<owner-name>`은 화면에 보일 이름(64자까지), `<workspace-name>`은 workspace 이름, `<workspace-slug>`는 workspace 식별자(영문 소문자·숫자·`-`, `-`로 시작하지 않고 64자까지)다.
+요청 본문을 0600 파일로 만든다. `<admin-email>`은 링크 명령에 준 주소, `<admin-name>`은 화면에 보일 이름(64자까지), `<workspace-name>`은 workspace 이름, `<workspace-slug>`는 workspace 식별자(영문 소문자·숫자·`-`, `-`로 시작하지 않고 64자까지)다.
 
 ```bash
 (umask 077 && set -C && jq -n \
-  --rawfile token owner-setup-token \
-  --rawfile password owner-password \
-  --arg email '<owner-email>' \
-  --arg name '<owner-name>' \
+  --rawfile token admin-setup-token \
+  --rawfile password admin-password \
+  --arg email '<admin-email>' \
+  --arg name '<admin-name>' \
   --arg workspace '<workspace-name>' \
   --arg slug '<workspace-slug>' \
   '{setup_token: ($token | rtrimstr("\n")), email: $email,
     password: ($password | rtrimstr("\n")), display_name: $name,
-    workspace_name: $workspace, workspace_slug: $slug}' >owner-bootstrap.json)
+    workspace_name: $workspace, workspace_slug: $slug}' >admin-bootstrap.json)
 ```
 
 `set -C` 때문에 같은 이름의 파일이 있으면 만들지 않는다. 명령이 실패해 빈 파일이 남았으면 그 파일을 지우고 다시 실행한다.
@@ -99,30 +99,30 @@ API=http://127.0.0.1:3000
 ```bash
 curl --max-time 10 -sS -w '\n%{http_code}\n' "$API/v1/auth/bootstrap" \
   -H 'content-type: application/json' -H 'x-requested-with: werft-web' \
-  --data-binary @owner-bootstrap.json
+  --data-binary @admin-bootstrap.json
 ```
 
-마지막 줄이 `201`이고 본문의 `role`이 `owner`이며 `workspace`에 만든 workspace가 있으면 owner가 만들어진 것이다. 응답에는 비밀번호도 토큰도 없다. 다른 상태는 다음과 같다.
+마지막 줄이 `201`이고 본문의 `role`이 `admin`이며 `workspace`에 만든 workspace가 있으면 admin이 만들어진 것이다. 응답에는 비밀번호도 토큰도 없다. 다른 상태는 다음과 같다.
 
 | 상태 | 뜻과 할 일 |
 | --- | --- |
-| `400` | 본문의 칸이 틀렸다(비밀번호 길이, slug 꼴 등). 링크는 남으므로 `owner-bootstrap.json`을 지우고 본문 만들기부터 다시 한다 |
-| `401` | 링크를 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀌었다. owner가 없으면 `owner-link.json`, `owner-setup-token`, `owner-bootstrap.json`을 지우고 링크 명령부터 다시 한다 |
+| `400` | 본문의 칸이 틀렸다(비밀번호 길이, slug 꼴 등). 링크는 남으므로 `admin-bootstrap.json`을 지우고 본문 만들기부터 다시 한다 |
+| `401` | 링크를 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀌었다. admin이 없으면 `admin-link.json`, `admin-setup-token`, `admin-bootstrap.json`을 지우고 링크 명령부터 다시 한다 |
 | `403` | 이메일 주소가 링크 명령에 준 주소와 다르다. 링크는 남는다 |
-| `409` | 같은 링크로 먼저 온 요청이 owner를 만들었다 |
+| `409` | 같은 링크로 먼저 온 요청이 admin을 만들었다 |
 | `429` | 요청이 너무 잦다. 잠시 뒤 다시 보낸다 |
 
 끝으로 그 이메일 주소와 비밀번호로 로그인되는지 확인하고, 링크·토큰·본문 파일을 지운다.
 
 ```bash
-(umask 077 && set -C && jq '{email, password}' owner-bootstrap.json >owner-login.json)
+(umask 077 && set -C && jq '{email, password}' admin-bootstrap.json >admin-login.json)
 curl --max-time 10 -sS -o /dev/null -w '%{http_code}\n' "$API/v1/auth/login" \
   -H 'content-type: application/json' -H 'x-requested-with: werft-web' \
-  --data-binary @owner-login.json
-rm -f owner-link.json owner-setup-token owner-bootstrap.json owner-login.json
+  --data-binary @admin-login.json
+rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 ```
 
-`200`이 나오면 된 것이다. 이 확인은 응답이 준 로그인 세션을 버린다. `owner-password`는 비밀번호 관리자처럼 안전한 곳에 옮긴 뒤 지운다. 콘솔 밖에서 owner의 로그인 세션으로 관리 API를 부르는 방법(`cookieSession`)은 설치가 서빙하는 API 레퍼런스(`/docs`)에 있다.
+`200`이 나오면 된 것이다. 이 확인은 응답이 준 로그인 세션을 버린다. `admin-password`는 비밀번호 관리자처럼 안전한 곳에 옮긴 뒤 지운다. 콘솔 밖에서 admin의 로그인 세션으로 관리 API를 부르는 방법(`cookieSession`)은 설치가 서빙하는 API 레퍼런스(`/docs`)에 있다.
 
 ### 2. 사용자별 key 발급
 
@@ -180,32 +180,32 @@ scripts/test-ops.sh key create --workspace <workspace_id> --personal <user_id> \
 - 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(`403`, `reason_code: role`. 그 key가 시작한 세션이면 `self_approval`). 웹에 로그인한 사람이나 연결된 Slack 사용자가 답한다.
 ### 5. 멤버 내보내기와 인수
 
-owner나 admin이 로그인 세션으로 `POST /v1/members/{user_id}/disable`(본문 `{}` 또는 `{"reason": "…"}`)을 부른다. owner는 owner만 비활성으로 만들 수 있고(`403 OWNER_PROTECTED`), 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 owner도 비활성으로 만들 수 없다(`409 LAST_OWNER`).
+admin이 로그인 세션으로 `POST /v1/members/{user_id}/disable`(본문 `{}` 또는 `{"reason": "…"}`)을 부른다. 다른 admin도 비활성으로 만들 수 있다. 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 살아 있는 admin도 비활성으로 만들 수 없다(`409 LAST_ADMIN`).
 
 - 한 번에 membership을 비활성으로 만들고, 그 사람의 로그인 세션 전부와 그 workspace의 개인 key를 폐기하고, 연결된 Slack 계정을 회수한다. 에이전트 key는 건드리지 않는다.
-- 그 사람이 요청한 닫히지 않은 세션은 인수 대기가 된다. 돌던 turn까지만 마치고, 새 메시지는 `409 TAKEOVER_REQUIRED`로 거절된다. owner가 `GET /v1/takeovers`로 목록을 보고 `POST /v1/sessions/{id}/takeover`로 인수하면 그 owner가 요청자가 된다.
+- 그 사람이 요청한 닫히지 않은 세션은 인수 대기가 된다. 돌던 turn까지만 마치고, 새 메시지는 `409 TAKEOVER_REQUIRED`로 거절된다. admin이 `GET /v1/takeovers`로 목록을 보고 `POST /v1/sessions/{id}/takeover`로 인수하면 그 admin이 요청자가 된다.
 - `POST /v1/members/{user_id}/enable`은 membership만 되살린다. 폐기한 로그인 세션, 개인 key, Slack 연결은 돌아오지 않으므로 다시 로그인하고 key를 새로 받는다. 아직 인수하지 않은 세션은 그 사람에게 돌아간다.
-- 계정 전체를 막으려면 `POST /v1/users/{user_id}/disable`·`/enable`을 쓴다. 대상이 호출한 사람이 owner나 admin인 workspace에만 속할 때 허용된다.
+- 계정 전체를 막으려면 `POST /v1/users/{user_id}/disable`·`/enable`을 쓴다. 대상이 호출한 사람이 admin인 workspace에만 속할 때 허용된다.
 - 외부 디렉터리(SCIM)와 동기화하지 않는다. 사내 SSO에서 사람을 내보내도 여기에는 반영되지 않으므로 이 API를 따로 부른다.
 
 ### 6. 감사 기록과 보존 기간
 
 권한 판정은 거절과, 관리 동작·승인·Slack 입력의 허용을 감사 기록으로 남긴다. 기록은 고칠 수 없다. 행의 `request_id`는 응답의 `X-Request-Id`이고, 그 요청이 남긴 receipt와 같다.
 
-- **읽기.** owner는 콘솔의 설정 > 워크스페이스 > 감사 기록에서 기간·종류·사람으로 거르고, 같은 요청의 행을 이어 보고, NDJSON 파일로 내보낸다. 같은 내용을 로그인 세션으로 `GET /v1/audit/events`(`limit` 기본 50, 최대 200)로 읽는다. admin·member와 API key는 `403`이다.
+- **읽기.** admin은 콘솔의 설정 > 워크스페이스 > 감사 기록에서 기간·종류·사람으로 거르고, 같은 요청의 행을 이어 보고, NDJSON 파일로 내보낸다. 같은 내용을 로그인 세션으로 `GET /v1/audit/events`(`limit` 기본 50, 최대 200)로 읽는다. member와 API key는 `403`이다.
 - **내보내기.** `Accept: application/x-ndjson`을 주면 거른 행 전체를 한 줄씩 보내고, 마지막 줄은 `{"kind":"end",…}`이다. 한 번에 100,000행까지이고, 넘으면 끝 줄의 `next_cursor`로 이어 받는다. API 프로세스마다 한 workspace에 동시에 하나만 돌고(같은 프로세스의 둘째는 `429`), 10분이 지나면 끊는다. 끝 줄이 없는 파일은 완전하지 않으므로 받은 마지막 줄의 `cursor`로 다시 부른다.
-- **보존 기간.** 기본 90일이다. owner가 로그인 세션으로 `POST /v1/workspaces/{id}/audit-retention`(`{"audit_retention_days": …}`, 30~3650)으로 바꾼다. 지금 값은 `GET /v1/auth/me`의 `workspace.settings`에 있다. 기간이 지난 판정 행은 reconciler가 지운다. receipt는 지우지 않지만 감사 기록에는 보존 기간 안의 것만 나온다.
+- **보존 기간.** 기본 90일이다. admin이 로그인 세션으로 `POST /v1/workspaces/{id}/audit-retention`(`{"audit_retention_days": …}`, 30~3650)으로 바꾼다. 지금 값은 `GET /v1/auth/me`의 `workspace.settings`에 있다. 기간이 지난 판정 행은 reconciler가 지운다. receipt는 지우지 않지만 감사 기록에는 보존 기간 안의 것만 나온다.
 
 ### 7. 공유 범위 밖의 세션
 
-owner·admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않는다(`404`). 그런 세션은 아래 길로만 다룬다. 사유(`justification`, 1000자까지)는 판정 기록에 남는다.
+admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않는다(`404`). 그런 세션은 아래 길로만 다룬다. 사유(`justification`, 1000자까지)는 판정 기록에 남는다.
 
-- **관리 목록.** `GET /v1/admin/sessions`는 owner·admin이 범위와 관계없이 workspace의 세션을 최근 것부터 본다. 항목은 만든 사람, agent release, 상태, 공유 범위 같은 메타데이터뿐이고 메시지·제목·요약은 없다.
+- **관리 목록.** `GET /v1/admin/sessions`는 admin이 범위와 관계없이 workspace의 세션을 최근 것부터 본다. 항목은 만든 사람, agent release, 상태, 공유 범위 같은 메타데이터뿐이고 메시지·제목·요약은 없다.
 - **감사 열람.** `POST /v1/sessions/{id}/audit-read`(`{"justification": "…"}`)는 세션 상세와 turn 한 페이지(`cursor`·`limit`)를 돌려주고, 읽을 때마다 감사 기록이 하나 남는다. 읽기만 하므로 그 뒤에도 메시지·응답·종료는 `404`다.
-- **관리 종료.** `POST /v1/admin/sessions/{id}/terminate`(`{"expected_revision": …, "justification": "…"}`)는 owner·admin이 범위와 관계없이 세션을 멈춘다. 사유가 stop 이유가 된다.
-- **관리 복구.** `POST /v1/admin/sessions/{id}/recovery-decisions`는 owner만 범위와 관계없이 복구 결정을 내린다. 본문은 [세션 복구](/run-server/self-hosting/recover-sessions)의 복구 결정과 같고, 그 `reason`이 사유다.
+- **관리 종료.** `POST /v1/admin/sessions/{id}/terminate`(`{"expected_revision": …, "justification": "…"}`)는 admin이 범위와 관계없이 세션을 멈춘다. 사유가 stop 이유가 된다.
+- **관리 복구.** `POST /v1/admin/sessions/{id}/recovery-decisions`는 admin만 범위와 관계없이 복구 결정을 내린다. 본문은 [세션 복구](/run-server/self-hosting/recover-sessions)의 복구 결정과 같고, 그 `reason`이 사유다.
 - **인수.** 나간 멤버의 세션이 인수하는 사람에게 보이지 않는 범위면 `POST /v1/sessions/{id}/takeover`에 `{"justification": "…"}`를 준다. 없으면 `403`(`reason_code: justification_required`)이다.
-- **비공개 채널 세션의 인수.** `private_channel` 세션은 그 채널의 지금 멤버이고 세션에 쓸 수 있는 사람이 같은 경로로 인수하고, 사유는 받지 않는다. owner·admin도 채널 멤버가 아니면 `404`다.
+- **비공개 채널 세션의 인수.** `private_channel` 세션은 그 채널의 지금 멤버이고 세션에 쓸 수 있는 사람이 같은 경로로 인수하고, 사유는 받지 않는다. admin도 채널 멤버가 아니면 `404`다.
 
 ## 확인
 
@@ -213,21 +213,21 @@ owner·admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이
 
 ## 자주 막히는 곳
 
-링크가 "이 설정 링크는 쓸 수 없습니다"로 열리면 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀐 것이다. owner가 없으면 명령을 다시 실행해 새 링크를 받는다. CLI의 owner id에 workspace id를 넣지 않는다.
+링크가 "이 설정 링크는 쓸 수 없습니다"로 열리면 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀐 것이다. admin이 없으면 명령을 다시 실행해 새 링크를 받는다. CLI의 owner id에 workspace id를 넣지 않는다.
 
 `admin bootstrap-owner`가 `usage: bun run src/main.ts <api|metrics> | …(got admin)`으로 끝나거나 `scripts/test-ops.sh setup-link --email …`이 사용법만 출력하면, 이 명령이 없는 이전 릴리스(`v0.4.0`까지)의 이미지다. 그 이미지에서는 `bun run apps/control-host/src/api/setup-link.ts`(test-ops 단일 서버는 인자 없는 `scripts/test-ops.sh setup-link`)가 링크를 stdout에 한 번 출력하고 파일은 만들지 않는다. 링크는 이메일 주소에 묶이지 않는다. 브라우저 없이 만들려면 출력을 화면에 내지 말고 토큰 파일로 받은 뒤 [브라우저 없이 만들기](#브라우저-없이-만들기)에서 토큰 꺼내기만 건너뛰고 따른다.
 
 ```bash
-(umask 077 && set -C && { scripts/test-ops.sh setup-link | sed -n 's/.*#setup=//p'; } >"$DEPLOYMENT_DIR/owner-setup-token")
+(umask 077 && set -C && { scripts/test-ops.sh setup-link | sed -n 's/.*#setup=//p'; } >"$DEPLOYMENT_DIR/admin-setup-token")
 (umask 077 && set -C && { kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/api/setup-link.ts | sed -n 's/.*#setup=//p'; } >owner-setup-token)
+  bun run apps/control-host/src/api/setup-link.ts | sed -n 's/.*#setup=//p'; } >admin-setup-token)
 ```
 
-첫 줄은 test-ops 단일 서버, 그 아래 두 줄은 Kubernetes의 한 명령이다. 설치에 맞는 것 하나만 실행한다. test-ops 단일 서버는 번들 디렉터리 안에 파일을 두면 다음 실행이 멈추므로 토큰 파일을 `DEPLOYMENT_DIR`에 만들고, 이어지는 명령도 그 디렉터리에서 실행한다. `owner-setup-token`이 비어 있으면 링크가 나오지 않은 것이므로(owner가 이미 있으면 그렇다) 파일을 지우고 명령의 오류를 확인한다.
+첫 줄은 test-ops 단일 서버, 그 아래 두 줄은 Kubernetes의 한 명령이다. 설치에 맞는 것 하나만 실행한다. test-ops 단일 서버는 번들 디렉터리 안에 파일을 두면 다음 실행이 멈추므로 토큰 파일을 `DEPLOYMENT_DIR`에 만들고, 이어지는 명령도 그 디렉터리에서 실행한다. `admin-setup-token`이 비어 있으면 링크가 나오지 않은 것이므로(admin이 이미 있으면 그렇다) 파일을 지우고 명령의 오류를 확인한다.
 
 ## 되돌리기
 
-이미 만든 첫 owner를 지우기 위해 설치를 reset하지 않는다. 잘못 발급한 key를 revoke하고 올바른 scope로 새 key를 만든다. grants restore는 옛 실행이 사라진 뒤에만 한다.
+이미 만든 첫 admin을 지우기 위해 설치를 reset하지 않는다. 잘못 발급한 key를 revoke하고 올바른 scope로 새 key를 만든다. grants restore는 옛 실행이 사라진 뒤에만 한다.
 
 ## 다음에 읽을 곳
 

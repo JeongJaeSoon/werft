@@ -70,7 +70,7 @@ Neither the worker container's env nor the claim response holds a provider key o
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages (private npm/gems)
 
-Private packages use `github-npm` (`https://npm.pkg.github.com`) and `github-rubygems` (`https://rubygems.pkg.github.com`) registries. Unlike public registries, authorizer adds the bot classic PAT a workspace owner or admin registered as `Authorization: Bearer`; it never reaches workers. See [private registry setup](/run-server/self-hosting/build-images#사설-패키지-registry-허용) for configuration.
+Private packages use `github-npm` (`https://npm.pkg.github.com`) and `github-rubygems` (`https://rubygems.pkg.github.com`) registries. Unlike public registries, authorizer adds the bot classic PAT a workspace admin registered as `Authorization: Bearer`; it never reaches workers. See [private registry setup](/run-server/self-hosting/build-images#사설-패키지-registry-허용) for configuration.
 
 Authorizer validates GitHub paths. Unlisted packages, unrecognized paths, or missing/expired tokens return `403`, recording `fetch_github_package` receipts with `failed`/`reason_code`; permitted requests record `succeeded`. Receipt write failure rejects requests. Proxy logs follow other packages requests.
 
@@ -137,7 +137,7 @@ Unclaimed stale containers are replaced immediately as before.
 <a id="turn-시간과-재시도를-바꿀-때" />
 ### Changing the turn time and retries
 
-An owner sets the turn time and model request retries on the web console under **Settings > Workspace > Execution limits** (migrate carries the old env `MAX_TURN_SECONDS` and `PROVIDER_MAX_RETRIES` in once). Neither is in the isolation stamp. The scheduler reads the console's values each pass and pins them, like CPU and memory, to every launch that pass reserves; the worker starts with them. After a change, the scheduler handles launches reserved with other values as follows, logging `Execution resource runs other worker limits`:
+An admin sets the turn time and model request retries on the web console under **Settings > Workspace > Execution limits** (migrate carries the old env `MAX_TURN_SECONDS` and `PROVIDER_MAX_RETRIES` in once). Neither is in the isolation stamp. The scheduler reads the console's values each pass and pins them, like CPU and memory, to every launch that pass reserves; the worker starts with them. After a change, the scheduler handles launches reserved with other values as follows, logging `Execution resource runs other worker limits`:
 
 - A claimed worker follows the drain above. It finishes its current turn under the values it was started with and then stops; the deadline is that worker's turn time + 5 minutes. The session gets the new values on its next launch.
 - An unclaimed launch is given back rather than rebuilt, because a rebuild would start with the same pinned values. The session reserves a new launch and starts with the new values. The given-back launch's row first records a replacement, so no worker can bind to it, and is then closed; the new launch's replacement count (`replacement_count`) starts at 0, so the replacement limit is never reached this way. The pass summary records `launchesLimitsChanged` (log `launch_limits_changed_count`) and the warning `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones`.

@@ -3,7 +3,7 @@ title: "SSO provider values and reason codes"
 description: "Find the values to enter per provider and the reason codes on screen"
 pageId: "P36"
 docType: "Reference"
-audience: "Installation owners"
+audience: "Installation admins"
 outcome: "Find the values to enter per provider and the reason codes on screen"
 ---
 
@@ -149,7 +149,7 @@ When you create a provider or press **Read again**, the server reads the issuer'
 <a id="테스트-로그인의-이유-코드" />
 ## Test sign-in reason codes
 
-When a test sign-in fails, the code appears under **Reason code** on the result screen. A real sign-in does not show the reason on screen. A failed check is `401`, and a problem reaching or hearing from the IdP (codes starting with `provider_`) is `503`. An owner finds the reason by testing with the same account.
+When a test sign-in fails, the code appears under **Reason code** on the result screen. A real sign-in does not show the reason on screen. A failed check is `401`, and a problem reaching or hearing from the IdP (codes starting with `provider_`) is `503`. An admin finds the reason by testing with the same account.
 
 | Reason code | Cause | Fix |
 | --- | --- | --- |
@@ -205,9 +205,9 @@ The screen shows the refusals below as sentences. When calling the API directly,
 | `409 REVISION_CONFLICT` | `last_provider` | Tried to turn off the last provider that is on while password sign-in is closed |
 | `409 REVISION_CONFLICT` | `no_provider` | Tried to close password sign-in with no provider on |
 | `409 REVISION_CONFLICT` | `no_emergency_admin` | Tried to close while there is no emergency admin or the emergency admin cannot sign in with a password |
-| `409 REVISION_CONFLICT` | `locks_out_actor` | Closing or changing the emergency admin would leave the requesting owner unable to get back in |
-| `409 REVISION_CONFLICT` | `not_eligible` | The person chosen as emergency admin is not an enabled owner or has no password |
-| `409 REVISION_CONFLICT` | `emergency_admin` | Tried to disable the emergency admin, make them a non-owner, or remove their password |
+| `409 REVISION_CONFLICT` | `locks_out_actor` | Closing or changing the emergency admin would leave the requesting admin unable to get back in |
+| `409 REVISION_CONFLICT` | `not_eligible` | The person chosen as emergency admin is not an enabled admin or has no password |
+| `409 REVISION_CONFLICT` | `emergency_admin` | Tried to disable the emergency admin, make them a non-admin, or remove their password |
 | `409 REVISION_CONFLICT` | `last_login_method` | Tried to remove the last usable sign-in method |
 | `409 REVISION_CONFLICT` | `password_login_closed` | Tried to issue a reset link for someone other than the emergency admin while password sign-in is closed |
 | `403` | `password_login_closed` | Tried to accept an invite with a password while password sign-in is closed |

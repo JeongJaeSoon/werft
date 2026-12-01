@@ -3,7 +3,7 @@ title: "SSO 로그인 구성"
 description: "OIDC 공급자로 로그인하게 하고 가입 규칙을 정한다"
 pageId: "P34"
 docType: "작업"
-audience: "설치 owner"
+audience: "설치 admin"
 outcome: "OIDC 공급자로 로그인하게 하고 가입 규칙을 정한다"
 ---
 
@@ -15,8 +15,8 @@ werft의 로그인 수단은 두 가지다.
 
 | 수단 | 설명 |
 | --- | --- |
-| 비밀번호 | 이메일과 비밀번호. 첫 owner는 항상 비밀번호로 만든다. 설치 전체에서 닫을 수 있고, 닫아도 비상 관리자 한 명은 비밀번호로 들어온다 |
-| OIDC 공급자 | owner가 콘솔에서 등록한 IdP. 공급자는 여러 개 둘 수 있고, issuer마다 하나다 |
+| 비밀번호 | 이메일과 비밀번호. 첫 admin은 항상 비밀번호로 만든다. 설치 전체에서 닫을 수 있고, 닫아도 비상 관리자 한 명은 비밀번호로 들어온다 |
+| OIDC 공급자 | admin이 콘솔에서 등록한 IdP. 공급자는 여러 개 둘 수 있고, issuer마다 하나다 |
 
 알아 둘 규칙:
 
@@ -31,7 +31,7 @@ werft의 로그인 수단은 두 가지다.
 
 | 무엇 | 왜 |
 | --- | --- |
-| owner 계정 | 공급자 화면은 owner만 연다. admin과 member는 볼 수 없다 |
+| admin 계정 | 공급자 화면은 admin만 연다. member는 볼 수 없다 |
 | `CONSOLE_ORIGIN` | 사람이 브라우저로 콘솔을 여는 공개 주소(`scheme://host[:port]`). 공급자에 등록하는 redirect URI를 이 값에서 만든다. 없으면 공급자를 만들 수 없다. 단일 서버는 [env 파일](/run-server/self-hosting/single-server#2-비밀과-설정-문서)에, Kubernetes는 values의 `api.extraEnv`에 둔다 |
 | `PLATFORM_SECRET_KEY` | 설치에 이미 있는 값이다. client secret을 이 키로 봉인해 저장한다. 바꾸거나 잃으면 저장한 secret을 읽지 못한다 |
 | `https` 주소의 IdP | issuer와 IdP의 모든 endpoint는 `https`여야 한다. `http`는 IdP와 `CONSOLE_ORIGIN`이 모두 `localhost`·`127.0.0.1`일 때만 받는다(로컬 시험용) |
@@ -44,7 +44,7 @@ werft의 로그인 수단은 두 가지다.
 
 ### 1. 공급자 만들기
 
-1. owner로 로그인해 **설정 > 워크스페이스 > 로그인**을 연다.
+1. admin으로 로그인해 **설정 > 워크스페이스 > 로그인**을 연다.
 2. **공급자 추가**를 누르고 **이름**과 **Issuer**를 넣는다. 이름은 로그인 화면의 버튼 글자다(64자까지). Issuer는 IdP가 알려 주는 주소를 글자 그대로 넣는다. 끝의 `/`도 IdP가 쓰는 대로 둔다.
 3. **만들기**를 누르면 서버가 그 자리에서 IdP의 설정 문서(`<issuer>/.well-known/openid-configuration`)를 읽는다. 문제가 있으면 아무것도 만들지 않고 이유를 보인다([설정 문서의 문제](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
 4. 통과하면 꺼진 공급자가 만들어지고 상세 화면으로 간다. 상태는 **초안**이다.
@@ -136,16 +136,16 @@ IdP가 증명한 주소가 werft 계정의 주소와 같으면 공급자로 처�
 - 연결과 끊기는 로그인한 지 10분 안에만 된다. 지났으면 로그아웃하고 다시 로그인한다.
 - 한 공급자 계정은 한 사용자에게만, 한 사용자는 한 공급자에 계정 하나만 연결한다.
 - 쓸 수 있는 수단이 하나만 남으면 끊을 수 없다. 꺼진 공급자의 계정은 쓸 수 있는 수단으로 세지 않는다.
-- 비밀번호를 끊으면 비밀번호가 지워진다. 그 사람이 스스로 다시 정할 수는 없다. owner라면 운영자가 [로그인 복구](/run-server/self-hosting/recover-sign-in)의 `reset-password`로 다시 줄 수 있다.
+- 비밀번호를 끊으면 비밀번호가 지워진다. 그 사람이 스스로 다시 정할 수는 없다. admin이라면 운영자가 [로그인 복구](/run-server/self-hosting/recover-sign-in)의 `reset-password`로 다시 줄 수 있다.
 - 끊으면 그 수단으로 로그인한 세션이 모두 끊긴다.
 
 ### 9. 환경 변수 Google 로그인에서 옮기기
 
-`GOOGLE_OIDC_*` 환경 변수로 Google 로그인을 쓰던 설치는 옛 설정이 자동으로 옮겨지지 않는다. 올리면 Google 로그인이 꺼지고 로그인 화면에는 비밀번호만 남는다. Google로만 로그인하던 사람은 owner가 공급자를 다시 등록할 때까지 새로 로그인하지 못한다.
+`GOOGLE_OIDC_*` 환경 변수로 Google 로그인을 쓰던 설치는 옛 설정이 자동으로 옮겨지지 않는다. 올리면 Google 로그인이 꺼지고 로그인 화면에는 비밀번호만 남는다. Google로만 로그인하던 사람은 admin이 공급자를 다시 등록할 때까지 새로 로그인하지 못한다.
 
 1. 옛 버전 API 프로세스를 모두 내린 뒤 새 버전을 올린다. 옛 프로세스가 남아 있으면 그 프로세스의 Google 로그인은 실패한다.
 2. env 파일이나 values에서 `GOOGLE_OIDC_CLIENT_ID`·`GOOGLE_OIDC_CLIENT_SECRET`·`GOOGLE_OIDC_REDIRECT_URI`·`GOOGLE_OIDC_ISSUER`·`GOOGLE_OIDC_ALLOWED_DOMAINS`·`GOOGLE_OIDC_JIT`를 지운다. 남아 있어도 읽지 않는다. `CONSOLE_ORIGIN`이 없으면 넣는다.
-3. 비밀번호가 있는 owner로 로그인해 [1단계](#1-공급자-만들기)부터 Google을 공급자로 다시 등록한다. Issuer는 `https://accounts.google.com`이다.
+3. 비밀번호가 있는 admin으로 로그인해 [1단계](#1-공급자-만들기)부터 Google을 공급자로 다시 등록한다. Issuer는 `https://accounts.google.com`이다.
 4. Google Cloud 콘솔의 OAuth client에서 승인된 리디렉션 URI를 화면의 새 redirect URI로 바꾼다. 옛 주소(`…/auth/google/callback`)는 지운다. 같은 OAuth client를 계속 써도 된다.
 5. 옛 `GOOGLE_OIDC_ALLOWED_DOMAINS`·`GOOGLE_OIDC_JIT`에 넣었던 규칙을 [6단계](#6-누가-들어올-수-있나)에서 다시 정하고, 테스트하고, 켠다.
 
@@ -157,7 +157,7 @@ Google 수단이 있는 사람은 올린 뒤 한 번 다시 로그인한다. 올
 
 모두가 공급자로 로그인하게 하려면 **설정 > 워크스페이스 > 로그인** 맨 아래 **위험 구역**의 **비밀번호 로그인 닫기**에서 **닫기**를 누른다. 닫아도 **비상 관리자** 한 명은 비밀번호로 로그인한다. 공급자가 고장 났을 때 들어올 길이다.
 
-비상 관리자는 켜져 있고 비밀번호가 있는 owner 한 명이다. 새 설치는 첫 owner가, 올린 설치는 그런 owner 가운데 멤버십이 가장 오래된 사람이 처음 비상 관리자다. 그런 owner가 없는 설치는 비어 있다. **비상 관리자**의 **바꾸기**로 다른 owner를 고른다. 비울 수는 없다.
+비상 관리자는 켜져 있고 비밀번호가 있는 admin 한 명이다. 새 설치는 첫 admin이, 올린 설치는 비상 관리자가 처음 생길 때 비밀번호가 있던 owner(지금의 admin) 가운데 멤버십이 가장 오래된 사람이 처음 비상 관리자다. 그런 사람이 없던 설치는 비어 있다. **비상 관리자**의 **바꾸기**로 다른 admin을 고른다. 비울 수는 없다.
 
 닫기는 셋이 모두 맞아야 된다. 화면은 맞지 않으면 버튼을 막고 까닭을 보인다.
 
@@ -165,7 +165,7 @@ Google 수단이 있는 사람은 올린 뒤 한 번 다시 로그인한다. 올
 | --- | --- |
 | 켜진 공급자가 하나 이상 있다 | `no_provider` |
 | 비상 관리자가 지정돼 있고 지금도 비밀번호로 로그인할 수 있다 | `no_emergency_admin` |
-| 닫는 owner가 비상 관리자이거나, 켜진 공급자의 계정이 자기 계정에 연결돼 있다. 연결돼 있지 않으면 그 공급자로 한 번 로그인한다. 주소가 같으면 자동으로 연결된다 | `locks_out_actor` |
+| 닫는 admin이 비상 관리자이거나, 켜진 공급자의 계정이 자기 계정에 연결돼 있다. 연결돼 있지 않으면 그 공급자로 한 번 로그인한다. 주소가 같으면 자동으로 연결된다 | `locks_out_actor` |
 
 닫으면 비상 관리자를 뺀 모든 사람의 비밀번호 세션이 끊긴다. 닫혀 있는 동안은 이렇게 된다.
 
@@ -174,10 +174,10 @@ Google 수단이 있는 사람은 올린 뒤 한 번 다시 로그인한다. 올
 | 비상 관리자가 아닌 사람의 비밀번호 로그인 | 비밀번호가 맞아도 틀린 비밀번호와 같은 `401` |
 | 로그인 화면 | 공급자 버튼이 먼저 나오고, 비밀번호 칸은 **비상 관리자 로그인**을 누르면 나온다 |
 | 초대 수락 | 비밀번호 단계 없이 공급자 버튼만 나온다. 비밀번호 수락 요청은 `403`(`password_login_closed`) |
-| 비상 관리자가 아닌 사람 앞으로 owner가 API로 내는 비밀번호 재설정 링크(콘솔에는 이 화면이 없다) | 발급은 `409`(`password_login_closed`), 이미 낸 링크의 사용은 `401` |
+| 비상 관리자가 아닌 사람 앞으로 admin이 API로 내는 비밀번호 재설정 링크(콘솔에는 이 화면이 없다) | 발급은 `409`(`password_login_closed`), 이미 낸 링크의 사용은 `401` |
 | 켜진 마지막 공급자 끄기 | `409`(`last_provider`). 먼저 비밀번호 로그인을 연다 |
 
-비상 관리자로 지정된 사람은 끄거나(멤버십, 계정), owner가 아니게 바꾸거나, 그 비밀번호를 끊을 수 없다(`409`, `emergency_admin`). 비밀번호 로그인을 닫지 않은 설치도 같다. 먼저 다른 owner를 비상 관리자로 바꾼다. 비밀번호가 있는 다른 owner가 없으면 [로그인 복구](/run-server/self-hosting/recover-sign-in)의 `reset-password`로 한 명에게 비밀번호를 준다. 닫혀 있는 동안 비상 관리자를 바꾸면 옛 비상 관리자의 비밀번호 세션이 끊긴다.
+비상 관리자로 지정된 사람은 끄거나(멤버십, 계정), admin이 아니게 바꾸거나, 그 비밀번호를 끊을 수 없다(`409`, `emergency_admin`). 비밀번호 로그인을 닫지 않은 설치도 같다. 먼저 다른 admin을 비상 관리자로 바꾼다. 비밀번호가 있는 다른 admin이 없으면 [로그인 복구](/run-server/self-hosting/recover-sign-in)의 `reset-password`로 한 명에게 비밀번호를 준다. 닫혀 있는 동안 비상 관리자를 바꾸면 옛 비상 관리자의 비밀번호 세션이 끊긴다.
 
 ## 확인
 
@@ -201,11 +201,11 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 | 만들 때 "설정 문서의 issuer가 넣은 주소와 다릅니다. …" | issuer를 IdP가 알린 글자 그대로 넣지 않았다(끝의 `/`, tenant 자리 등). [공급자별 값](/run-server/self-hosting/reference/sso-providers#공급자별-값)을 본다 |
 | IdP가 "redirect URI가 맞지 않는다"고 거절한다 | IdP 앱의 redirect URI가 화면의 **Redirect URI**와 다르다. 공급자를 지우고 다시 만들면 id가 바뀌어 주소도 바뀐다 |
 | 테스트의 이유 코드 `code_refused` | IdP의 token endpoint가 code 교환을 거절했다. client ID와 client secret, **Client 인증 방식**, IdP 앱의 redirect URI가 맞는지 본다. IdP 쪽 로그에 거절 이유가 남는다 |
-| 로그인 화면 "이 계정으로 로그인하지 못했습니다 — …" | `401`. 연결된 계정도, 초대도, 가입 규칙도 맞지 않거나 IdP 응답 검증에 실패했다. owner가 같은 계정으로 테스트 로그인을 해 보면 "이 계정이 로그인하면"과 이유 코드가 나온다 |
+| 로그인 화면 "이 계정으로 로그인하지 못했습니다 — …" | `401`. 연결된 계정도, 초대도, 가입 규칙도 맞지 않거나 IdP 응답 검증에 실패했다. admin이 같은 계정으로 테스트 로그인을 해 보면 "이 계정이 로그인하면"과 이유 코드가 나온다 |
 | 로그인 화면 "이 계정으로는 로그인할 수 없습니다 — …" | `403`. 허용 도메인 밖이다 |
-| 공급자 로그인 뒤 "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요." | `503`. 서버가 IdP에 닿지 못했거나, IdP가 오류로 답했거나, IdP 주소가 허용되지 않았다. owner가 테스트 로그인을 해 보면 이유 코드(`provider_`로 시작)가 나온다 |
-| "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — …" | `409 LOGIN_LINK_REQUIRED`. 같은 주소의 계정에 이 공급자의 다른 계정이 이미 연결돼 있거나, 초대 가입에서 IdP가 증명한 주소가 초대 주소와 다르다. 그 계정에 연결된 공급자 계정이나 원래 쓰던 수단으로 로그인한다. 그렇게 들어오지 못하면 화면의 안내대로 owner에게 요청한다. owner는 [비밀번호 로그인을 다시 열 수 있다](#되돌리기) |
-| 비밀번호로 가입한 사람이 공급자로 로그인하면 "이 계정으로 로그인하지 못했습니다 — …" | `401`. IdP가 주소를 증명하지 않아(`email_verified`가 `true`가 아니거나, Google은 `hd`가 맞지 않는다) 자동으로 연결하지 않았다. owner가 그 사람의 계정으로 테스트 로그인을 해 보면 주소 증명 여부가 나온다 |
+| 공급자 로그인 뒤 "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요." | `503`. 서버가 IdP에 닿지 못했거나, IdP가 오류로 답했거나, IdP 주소가 허용되지 않았다. admin이 테스트 로그인을 해 보면 이유 코드(`provider_`로 시작)가 나온다 |
+| "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — …" | `409 LOGIN_LINK_REQUIRED`. 같은 주소의 계정에 이 공급자의 다른 계정이 이미 연결돼 있거나, 초대 가입에서 IdP가 증명한 주소가 초대 주소와 다르다. 그 계정에 연결된 공급자 계정이나 원래 쓰던 수단으로 로그인한다. 그렇게 들어오지 못하면 화면의 안내대로 admin에게 요청한다. admin은 [비밀번호 로그인을 다시 열 수 있다](#되돌리기) |
+| 비밀번호로 가입한 사람이 공급자로 로그인하면 "이 계정으로 로그인하지 못했습니다 — …" | `401`. IdP가 주소를 증명하지 않아(`email_verified`가 `true`가 아니거나, Google은 `hd`가 맞지 않는다) 자동으로 연결하지 않았다. admin이 그 사람의 계정으로 테스트 로그인을 해 보면 주소 증명 여부가 나온다 |
 | 계정 연결·끊기 API가 `403`으로 거절한다 | 로그인한 지 10분이 지났다(`session_too_old`). 다시 로그인한다 |
 | IdP 앞에서 돌아왔는데 거절된다 | 콘솔을 `CONSOLE_ORIGIN`과 다른 host 이름으로 열었다. cookie가 다른 host에 묶여 있다 |
 
@@ -233,4 +233,4 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 
 ## 다음에 읽을 곳
 
-[SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers), [로그인 복구](/run-server/self-hosting/recover-sign-in), [첫 owner와 사용자 key 발급](/run-server/self-hosting/users-and-keys).
+[SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers), [로그인 복구](/run-server/self-hosting/recover-sign-in), [첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys).
