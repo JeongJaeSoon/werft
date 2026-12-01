@@ -554,4 +554,55 @@ describe("next-workers.jq, Codex images", () => {
     expect(result.stderr).toBe(leftOut("release image", "d"));
     expect(startRefusals(result.images)).toEqual([]);
   });
+  test("the control phase reads a runtime-less image's engine from $known too", () => {
+    const fromKnown = {
+      [digest("c")]: { runtime: codex, releasedAt: "2026-11-12T00:00:00Z" },
+      [digest("a")]: { runtime: claudeOld, releasedAt: "2026-10-01T00:00:00Z" },
+    };
+    const unpinnedWorker = single({
+      repository: "reg/werft-worker-codex",
+      digest: digest("c"),
+    });
+    expect(refusal("control", unpinnedWorker, [], fromKnown)).toContain(
+      `images.worker ${codexImage("c")} runs the codex engine`,
+    );
+    const unpinnedPrevious = single(
+      { digest: digest("a") },
+      { repository: "reg/werft-worker-codex", digest: digest("c") },
+    );
+    const control = run("control", unpinnedPrevious, [], fromKnown);
+    if (!control.ok) throw new Error(control.error);
+    expect(control.images.workerPrevious).toEqual({
+      repository: "reg/werft-worker-codex",
+      digest: "",
+      runtime: null,
+    });
+    expect(control.stderr).toBe(leftOut("deployed image", "c"));
+  });
+
+  test("a Codex image left out of the final list needs no release time", () => {
+    const deployed = single(
+      { digest: digest("a"), runtime: claudeOld },
+      {
+        repository: "reg/werft-worker-codex",
+        digest: digest("c"),
+        runtime: codex,
+      },
+    );
+    expect(
+      workersOf("final", deployed, next, {
+        [digest("a")]: { releasedAt: "2026-10-01T00:00:00Z" },
+      }),
+    ).toEqual(["claude m", "claude a"]);
+  });
+
+  test("a release of Codex images only stops the final phase", () => {
+    expect(
+      refusal("final", listed(mixed.slice(0, 1)), [
+        image("d", codex, "2026-11-20T00:00:00Z"),
+      ]),
+    ).toContain(
+      "the release images list no image of an engine a control host installs",
+    );
+  });
 });

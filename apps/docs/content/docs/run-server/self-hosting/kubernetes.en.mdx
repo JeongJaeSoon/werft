@@ -45,7 +45,7 @@ helm show chart oci://ghcr.io/jeongjaesoon/werft --version "$VERSION"
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n '/^images:/,/^$/p'
 ```
 
-Check for the `controlHost` and `egressProxy` `digest` values and the `workers` list under `images`. The list holds two entries, the Claude worker and the Codex worker, and each session launches on the image of its own engine. These are included in the chart. Do not repeat them in installation-specific values: doing so keeps overriding subsequent chart values. Helm replaces a list as a whole instead of merging it, so an `images.workers` in your values never gets the images of a later chart. To deploy one image only, put `images.workers: []` and that image's `images.worker` (repository, digest, runtime) in your values. Take them from the same chart's `files/release-images.json`. Such an installation upgrades through the single-image procedure in [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes).
+Check for the `controlHost` and `egressProxy` `digest` values and the `workers` list under `images`. The list holds one entry, the Claude worker. api and scheduler do not start beside a Codex worker image. These are included in the chart. Do not repeat them in installation-specific values: doing so keeps overriding subsequent chart values. Helm replaces a list as a whole instead of merging it, so an `images.workers` in your values never gets the images of a later chart. To deploy one image only, put `images.workers: []` and that image's `images.worker` (repository, digest, runtime) in your values. Take them from the same chart's `files/release-images.json`. Such an installation upgrades through the single-image procedure in [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes).
 
 <a id="2-namespace와-secret" />
 ### 2. Namespace and Secret
@@ -135,7 +135,7 @@ To have the chart do it, set `worker.prePull.enabled: true` in your installation
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 ```
 
-A chart without this value (0.4.0 and earlier) ignores it in your values. With such a chart, pull on the nodes yourself. The first command below prints this chart's worker image references (Claude worker, Codex worker), one per line. On every node that runs workers, put the reference for the engine your agents use in place of `<worker-image>` and pull it.
+A chart without this value (0.4.0 and earlier) ignores it in your values. With such a chart, pull on the nodes yourself. The first command below prints this chart's worker image reference (Claude worker). On every node that runs workers, put that reference in place of `<worker-image>` and pull it.
 
 ```bash
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \

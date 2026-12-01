@@ -45,7 +45,10 @@ def epoch_ms:
 
 def cleared: {worker: {digest: "", runtime: null}, workerPrevious: {digest: "", runtime: null}};
 
-def codex: (.runtime | type) == "object" and .runtime.engine == "codex";
+# An image's runtime as the values give it, else as $known gives it by digest.
+def resolved: ($known[.digest // ""] // {}) * (if (.runtime // {}) == {} then del(.runtime) else . end);
+
+def codex: resolved | (.runtime | type) == "object" and .runtime.engine == "codex";
 
 def without_codex($where):
   map(if codex
@@ -89,12 +92,13 @@ def entry($where):
      else [$images.worker, $images.workerPrevious | select((.digest // "") != "")]
        | map(del(.releasedAt) | if (.runtime // {}) == {} then del(.runtime) else . end)
      end
-     | map(($known[.digest] // {}) * . | entry("deployed image"))) as $deployedImages
-    | if ($listed | not) and ($deployedImages | map(select(.digest == $images.worker.digest)) | first | codex)
-      then $images.worker | codex_worker else . end
-    | ($deployedImages | without_codex("deployed image")) as $old
+     | map(($known[.digest] // {}) * .)) as $deployedImages
+    | if ($listed | not) and ($images.worker | codex) then $images.worker | codex_worker else . end
+    # Left out before entry: an image going away needs no releasedAt.
+    | ($deployedImages | without_codex("deployed image") | map(entry("deployed image"))) as $old
     | ($release[0] | if type != "array" or length == 0 then fail("the release images are not a list of entries") else . end
-       | map(del(.retracted) | entry("release image")) | without_codex("release image")) as $new
+       | map(del(.retracted)) | without_codex("release image") | map(entry("release image"))
+       | if . == [] then fail("the release images list no image of an engine a control host installs") else . end) as $new
     | ($old + $new | group_by(.digest) | map(select(length > 1 and (map(.repository) | unique | length) > 1)) | .[0][0].digest) as $moved
     | if $moved != null then fail("\($moved) is listed under two repositories") else . end
     | ($old | group_by(.digest) | map(select(length > 1)) | .[0][0].digest) as $twice
