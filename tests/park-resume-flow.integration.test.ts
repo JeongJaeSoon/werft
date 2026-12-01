@@ -196,13 +196,7 @@ integration(
       // A timed park pauses the session, and its resume restores the pointer.
       const restores = timedPark !== null;
       const states: Array<WorkerCheckpointState | undefined> = [];
-      const shown =
-        (level: string) => (event: string, fields?: Record<string, unknown>) =>
-          console.error("worker", level, event, JSON.stringify(fields ?? {}));
-      const logger: WorkerLogger =
-        timedPark === null
-          ? silent
-          : { info: shown("info"), warn: shown("warn"), error: shown("error") };
+      const logger = silent;
       const host = new WorkerHost({
         checkpoints: capturing(states, pointer, restores),
         execution: {
