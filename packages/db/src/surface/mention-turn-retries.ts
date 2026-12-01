@@ -166,9 +166,9 @@ export function createPostgresMentionTurnRetries(
       if (turn.stopped || (line !== "retrying" && !turn.engaged)) {
         return "silent";
       }
-      // The month's tokens of unknown price, which no budget limit lifts,
-      // else whose account refused, as the call's grant chose it,
-      // with the tokens of unknown price beside it when they refused it too.
+      // A model of unknown price, which no budget limit lifts, else whose
+      // account refused, as the call's grant chose it, with the unknown
+      // price beside it when it refused the call too.
       const text: SlackNoticeMessage =
         line === "retrying"
           ? "mentionRetrying"

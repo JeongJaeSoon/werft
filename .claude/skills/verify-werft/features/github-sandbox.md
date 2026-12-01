@@ -161,7 +161,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select operation, s
 # 7. 정리: 자기 PR 닫기, 스택과 volume 내리기, 잠금 놓기
 gh pr close <n> -R JeongJaeSoon/werft-sandbox --delete-branch
 # SKILL.md Cleanup의 한 줄과 "지워지지 않는 것" 확인을 함께 한다.
-orch heavy <program> -- docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml -f scripts/verify/github-sandbox/overlay.yml --profile apps --profile fake-model down --volumes
+orch heavy <program> -- docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml -f scripts/verify/compose.cleanup.yml -f scripts/verify/github-sandbox/overlay.yml --profile apps --profile fake-model down --volumes
 orch release verify-stack
 ```
 

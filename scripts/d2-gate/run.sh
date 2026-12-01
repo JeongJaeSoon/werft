@@ -44,7 +44,8 @@ project="d2gate-${run_id}"
 out="${D2_GATE_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/d2-gate.XXXXXX")}"
 mkdir -p "$out"
 
-export EXECUTION_INSTALLATION_ID="d2g${run_id}"
+# The project name, which stack-cleanup requires: no other stack has it.
+export EXECUTION_INSTALLATION_ID="$project"
 export API_IMAGE="werft-control-host:${project}"
 export WORKER_IMAGE="werft-worker:${project}"
 export EGRESS_PROXY_IMAGE="werft-egress-proxy:${project}"

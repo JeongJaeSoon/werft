@@ -156,10 +156,14 @@ total=$(docker info --format '{{.MemTotal}}') && usage=$(docker stats --no-strea
 에이전트는 이번에 자기가 띄운 run만, project 이름을 그대로 적은 한 줄로 내린다. repo root에서 `<run id>`를 `up.sh`가 출력한 값으로 바꿔 친다.
 
 ```sh
-docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml --profile apps --profile fake-model down --volumes
+docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml -f scripts/verify/compose.cleanup.yml --profile apps --profile fake-model down --volumes
 ```
 
 - 이 줄은 컨테이너, 그 익명 volume, compose의 네트워크와 이름 있는 volume(`postgres-data`·`local-s3-data`·`fake-github-key`)을 지운다.
+- scheduler가 만든 worker 컨테이너(와 그 익명 volume), `werft-net-*` 네트워크, `werft-ws-` 작업공간 volume도 함께 지운다. `up.sh`가 모든 run에 더하는 `scripts/verify/compose.cleanup.yml`의 `stack-cleanup` 서비스가 맡는다. 이 서비스는 compose가 자기를 세울 때 이 run의 installation label로 그것들을 지운다(`scripts/stack-cleanup/`). scheduler가 이 서비스에 기대므로 down은 scheduler를 먼저 세운다. 그래서 정리하는 동안 새 worker가 뜨지 않는다. 정리할 때 이 run의 scheduler가 아직 돌고 있으면 아무것도 지우지 않는다.
+- `-f scripts/verify/compose.cleanup.yml`을 빠뜨리면 compose가 `stack-cleanup`을 모르는 컨테이너로 두고 세우지 않는다. 그러면 정리가 돌지 않고 그 컨테이너도 남는다. `-p`만 준 `down --volumes`는 compose가 label로 서비스를 찾으므로 같이 지운다.
+- 시험 스택은 서비스 이름 없이 stop·restart·`rm -s`만 해도 작업공간이 지워진다. compose가 scheduler를 먼저 세우고, `stack-cleanup`은 down과 전체 stop을 가르지 못한다. 스택 전체를 세우되 작업공간을 남기려면 먼저 `ap_compose kill -s SIGKILL stack-cleanup`으로 끈다. SIGKILL에는 정리가 돌지 않는다.
+- Docker Desktop을 끄거나 재시작하면 compose의 순서를 따르지 않고 컨테이너가 SIGTERM을 받는다. scheduler가 아직 돌고 있으면 `stack-cleanup`은 아무것도 지우지 않고, scheduler가 먼저 멈췄으면 정리가 돈다. 그래서 다시 켠 run은 작업공간을 잃었을 수도, 자원을 남겼을 수도 있다. 이것은 남는 동작이다. 남은 자원은 `down.sh`와 `rm-volumes.sh`가 이름으로 지운다.
 - 4620 데모 스택과 `werft-fresh`는 어떤 꼴로도 내리지 않는다. 이 줄은 스크립트의 거절을 거치지 않으므로 치기 전에 run id를 기록한 값과 맞춰 본다.
 - overlay를 더해 띄운 run은 그 파일을 `-f`로 더 적는다(예: `-f infra/compose.mock-slack.yml`). Keycloak overlay는 필수 값이 없으면 compose가 거절하므로 적지 않는다. 그러면 `keycloak` 컨테이너가 남으니 아래대로 보고한다.
 - `browser.mjs`를 켰으면 `node scripts/verify/browser.mjs <run id> stop`으로 먼저 끈다.
@@ -168,7 +172,15 @@ docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model
 
 ### 이 한 줄로 지워지지 않는 것
 
-scheduler가 띄운 worker 컨테이너(와 그 익명 volume), `werft-net-*` 네트워크, `werft-ws-` 작업공간 volume은 compose 자원이 아니라 남는다. 내린 뒤 이 run의 label로 확인한다.
+이미지와 run 디렉터리는 남는다(아래). scheduler가 만든 자원은 `stack-cleanup`이 지운다. 다만 다음 경우에는 남는다.
+
+- `stack-cleanup`이 생기기 전에 띄운 run. `state.env`의 `COMPOSE_FILE`에 `compose.cleanup.yml`이 없다.
+- 같은 installation id를 쓰는 egress proxy나 컨테이너가 다른 project에 있을 때. 다른 곳에서 build해 다른 compose project의 label이 붙은 worker 이미지도 이 경우다. 이때 `stack-cleanup`은 아무것도 지우지 않는다.
+- 정리할 때 이 run의 scheduler가 아직 돌고 있을 때(위 Docker Desktop의 경우). 이때도 아무것도 지우지 않는다.
+- `stack-cleanup` 컨테이너가 처음 뜬 시각보다 먼저 만들어진 자원. 컨테이너·volume은 Docker가 초 단위로 적으므로 그 시각의 초와, 네트워크는 그 시각 자체와 비교한다. 같은 컨테이너를 다시 시작하면(stop 뒤 start, SIGKILL 뒤 `up`) 그 시각이 이어진다. 컨테이너를 새로 만들면(overlay를 바꾼 `up`, `--force-recreate`) 그 전 worker·네트워크·작업공간은 남는다.
+- scheduler가 만들지 않은 것. 컨테이너는 `werft.managed=true`, 네트워크는 `werft.worker-network=true`, volume은 `<namespace>.managed=true`(namespace는 `EXECUTION_VOLUME_LABEL_NAMESPACE`, 기본 `werft`)인 것만 지운다. namespace를 바꾼 run은 아래 volume 확인도 그 namespace의 label로 한다.
+- 다른 project의 컨테이너가 붙은 `werft-net-*` 네트워크. 그 컨테이너도 떼어 내지 않는다.
+내린 뒤 이 run의 label로 0개인지 확인한다.
 
 ```sh
 docker ps -a --filter label=com.docker.compose.project=verify-ap-<run id>
@@ -195,7 +207,8 @@ scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 
 - run id는 필수다. 인자 없이, 또는 없는 run으로 부르면 사용법과 살아 있는 run 목록(run id, project, 실행 중인 컨테이너 수)을 stderr에 보이고 exit 2로 끝난다. 이때 compose는 하나도 부르지 않는다.
 
 - `down.sh`는 이름 있는 volume을 지우지 않는다(`down -v`도 `docker volume rm`도 없다). 그것은 `rm-volumes.sh`가 따로 맡는다.
-- 지우는 단계 가운데 가장 먼저 `state.env`의 `COMPOSE_FILE`(overlay 포함)로 `docker compose --profile apps --profile fake-model rm -s -f -v`를 돌린다. 컨테이너를 세워 지우면서 그 익명 volume(끝난 `worker`의 `/workspace`, `local-s3-init` 이미지의 `VOLUME`)도 함께 지운다. `-v` 없는 `down`이 먼저 컨테이너를 지우면 익명 volume만 남는다.
+- 가장 먼저 `stack-cleanup`이 이 run의 compose에 있으면 `docker compose … kill -s SIGKILL stack-cleanup`으로 끈다. SIGKILL이라 정리가 돌지 않으므로 작업공간 volume이 `rm-volumes.sh`를 위해 남는다. 그 서비스가 없는 옛 run은 이 단계를 건너뛴다(`scripts/verify/teardown.test.sh`).
+- 이어서 `state.env`의 `COMPOSE_FILE`(overlay 포함)로 `docker compose --profile apps --profile fake-model rm -s -f -v`를 돌린다. 컨테이너를 세워 지우면서 그 익명 volume(끝난 `worker`의 `/workspace`, `local-s3-init` 이미지의 `VOLUME`)도 함께 지운다. `-v` 없는 `down`이 먼저 컨테이너를 지우면 익명 volume만 남는다.
 - 보호 대상(4620 데모 스택, `werft-fresh`)이면 인자나 state 파일 어느 쪽이 가리키든 docker 명령을 하나도 돌리지 않고 exit 1이다.
 - `scripts/local.sh down --keep-volumes`를 같은 env로 돌린다(installation label이 붙은 worker 컨테이너·네트워크는 지우고 volume은 남긴다).
 - 이어서 `--profile apps --profile fake-model`과 `-f compose.yaml -f ports.yml -f infra/compose.fake-model.yml`로 `down --remove-orphans --rmi local`(`-v` 없음. compose가 이름 붙인 `<project>-migrate` 이미지까지)을 한 번 더 한다. profile이나 fake-model overlay가 빠지면 api·scheduler·reconciler와 `fake-messages`, `<project>_default` 네트워크가 남는 일이 있었다.
@@ -203,7 +216,7 @@ scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 
 - 컴포즈가 모르는 것도 지운다. `werft-net-*-exec-*` 네트워크는 installation label로 지운다. worker의 익명 볼륨(`local.sh`가 worker를 `rm -f`로 지워 남는다)은 컨테이너의 마운트에서 미리 읽어 `teardown-targets.txt`에 남겨 둔다. 이미지는 `docker image rm`을 `-f` 없이 쓰므로 다른 곳에서 쓰는 이미지는 실패하고 건너뛴다. 레이어를 공유하는 다른 태그는 남는다.
 - `up.sh`가 스택을 못 띄우고 실패하면 같은 `down.sh`로 그 run의 컨테이너·네트워크를 정리한다(`evidence/up.log`는 남는다). 이름 있는 volume은 남으므로 이어서 `rm-volumes.sh <run id>`를 돌린다.
 - 마지막에 `docker ps -a --filter label=com.docker.compose.project=<project>`와 installation label로 남은 컨테이너, 같은 두 label로 남은 네트워크, label이나 남은 컨테이너의 mount로 찾을 수 있는 volume 목록, 이 run의 이미지 태그를 보여 주고 `evidence/leftovers.txt`에 쓴다. 컨테이너·네트워크가 남았으면 exit 1.
-- `ports.yml`과 run 목록의 항목은 `rm-volumes.sh`가 끝날 때까지 남는다. compose의 `down`은 compose label이 없는 worker 컨테이너와 `werft-net-*` 네트워크를 남기고, 네트워크마다 Docker 주소 풀 하나를 계속 쥔다. `down.sh`는 이것을 따로 지운다.
+- `ports.yml`과 run 목록의 항목은 `rm-volumes.sh`가 끝날 때까지 남는다. `stack-cleanup`을 SIGKILL로 껐으므로 compose의 `down`은 scheduler가 만든 worker 컨테이너와 `werft-net-*` 네트워크를 남긴다. 네트워크마다 Docker 주소 풀 하나를 계속 쥐므로 `down.sh`가 따로 지운다.
 - 처음에 `browser/pid`가 있으면 `browser.mjs stop`으로 그 Chrome만 끝낸다.
 - `down.sh`가 실패하면(Docker daemon 응답 없음 등) `ports.yml`을 남기고 exit 1이다. Docker를 살린 뒤 `down.sh <run id>`를 다시 돌린다. 실패한 시도 뒤에도 매번 `down.sh`를 돌린다.
 

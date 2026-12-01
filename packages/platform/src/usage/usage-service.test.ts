@@ -32,7 +32,6 @@ import type {
 } from "../limits/installation-limits.ts";
 import type {
   SessionUsageRecord,
-  UsageReader,
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
@@ -722,7 +721,7 @@ describe("usage service", () => {
     expect(open.cost_complete).toBe(false);
   });
 
-  test("calls of unknown price are given apart, for the summary's own sessions and for one session with its limit", async () => {
+  test("calls of unknown price are given apart, for the summary's own sessions and for one session", async () => {
     unknownPrice = { callCount: 2, tokens: 1_500 };
     unknownPriceAsked.length = 0;
     try {
@@ -750,28 +749,8 @@ describe("usage service", () => {
       expect(session.unknown_price).toEqual({
         call_count: 2,
         token_count: 1_500,
-        // The contract's default where no setting is wired.
-        token_limit: 5_000_000,
       });
       expect(unknownPriceAsked.at(-1)).toEqual({ sessionId: record.sessionId });
-      const limited = createUsageService({
-        authorization: createAuthorizationPolicy(),
-        limits,
-        unknownPriceTokenLimit: async () => 2_000,
-        reader: {
-          ...({} as UsageReader),
-          sessionUsage: async () => ({ ...record, costUsd: "0.500000" }),
-          unknownPriceUsage: async () => unknownPrice,
-        },
-      });
-      expect(
-        (await limited.getSessionUsage(testCaller("owner-a"), record.sessionId))
-          .unknown_price,
-      ).toEqual({
-        call_count: 2,
-        token_count: 1_500,
-        token_limit: 2_000,
-      });
     } finally {
       unknownPrice = { callCount: 0, tokens: 0 };
     }
