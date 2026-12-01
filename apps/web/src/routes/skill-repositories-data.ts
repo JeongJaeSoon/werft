@@ -446,7 +446,12 @@ export function skillReasons(
     if (updateHeld(skill))
       reasons.push({ text: t("skills.repos.reason.updateHeld"), details: [] });
     reasons.push({
-      text: t(CHECK_RESULT_REASON[check.result]),
+      // Kept on, the name stays this skill's: only the update was held back.
+      text: t(
+        check.result === "name_conflict" && skill.enabled
+          ? "skills.repos.result.name_conflict_update"
+          : CHECK_RESULT_REASON[check.result],
+      ),
       details: check.blocks.map((finding) => findingText(t, finding)),
     });
     reasons.push(...issueReasons(t, check.issues));

@@ -723,6 +723,27 @@ describe("스킬 저장소 상세", () => {
     expect(document.body.textContent).not.toContain("지원 안 됨");
   });
 
+  test("켜 둔 스킬의 업데이트가 다른 스킬과 겹치면 스위치를 껐다고 하지 않고 현재 버전을 계속 쓴다고 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            {
+              ...on(1, "pdf"),
+              last_check: check({ result: "name_conflict", version_id: null }),
+            },
+          ]),
+        ),
+    });
+    const pdf = await rowOf("pdf");
+    expect(pdf.textContent).toContain(
+      "이번 업데이트는 워크스페이스의 다른 스킬과 겹쳐 쓰지 않았습니다.",
+    );
+    expect(pdf.textContent).not.toContain("스위치를 껐습니다");
+  });
+
   test("이름 겹침, 업데이트 막힘, 원본에서 사라짐, 경고가 상태 옆에 보인다", async () => {
     renderAt(PAGE, {
       ...asOwner,
