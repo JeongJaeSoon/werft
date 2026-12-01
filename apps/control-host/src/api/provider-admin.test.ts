@@ -18,8 +18,7 @@ import { type ProviderLogin, ProviderLoginError } from "./provider-login.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
-  owner: "019a0000-0000-7000-8000-0000000000c1",
-  admin: "019a0000-0000-7000-8000-0000000000c2",
+  admin: "019a0000-0000-7000-8000-0000000000c1",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
 const ID = "5b0c7e2a-9d41-4f6b-8a3e-7c1d2e3f4a5b";
@@ -44,7 +43,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -160,9 +159,9 @@ function service(
 }
 
 describe("sign-in provider settings service", () => {
-  test("every method is the signed-in owner's: an admin, a member and an owner's API key change and see nothing", async () => {
+  test("every method is the signed-in admin's: a member and an admin's API key change and see nothing", async () => {
     const { admin, asked, started } = service();
-    for (const who of [caller("admin"), caller("member"), apiKey]) {
+    for (const who of [caller("member"), apiKey]) {
       const attempts = [
         admin.list(who),
         admin.discover(who, idp.issuer),
@@ -193,7 +192,7 @@ describe("sign-in provider settings service", () => {
         }),
       ],
     });
-    const listed = await admin.list(caller("owner"));
+    const listed = await admin.list(caller("admin"));
     expect(listed.console_origin_configured).toBe(true);
     expect(listed.providers).toEqual([
       {
@@ -228,7 +227,7 @@ describe("sign-in provider settings service", () => {
 
   test("without CONSOLE_ORIGIN the list still answers, with no redirect URI", async () => {
     const { admin } = service({ consoleOrigin: null });
-    const listed = await admin.list(caller("owner"));
+    const listed = await admin.list(caller("admin"));
     expect(listed.console_origin_configured).toBe(false);
     expect(listed.providers[0]?.redirect_uri).toBeNull();
   });
@@ -252,14 +251,14 @@ describe("sign-in provider settings service", () => {
     ];
     for (const [over, state] of cases) {
       const { admin } = service({ rows: [record(over)] });
-      const [provider] = (await admin.list(caller("owner"))).providers;
+      const [provider] = (await admin.list(caller("admin"))).providers;
       expect(provider?.state, JSON.stringify(over)).toBe(state as never);
     }
   });
 
   test("discover reads the issuer's document now and says what the server would call", async () => {
     const { admin, asked } = service();
-    expect(await admin.discover(caller("owner"), idp.issuer)).toEqual({
+    expect(await admin.discover(caller("admin"), idp.issuer)).toEqual({
       outcome: "ok",
       endpoint_hosts: [new URL(idp.issuer).host],
       signing_algs: ["RS256"],
@@ -273,11 +272,11 @@ describe("sign-in provider settings service", () => {
     const { admin } = service();
     // Nothing listens on the discard port.
     expect(
-      await admin.discover(caller("owner"), "http://127.0.0.1:9/realms/none"),
+      await admin.discover(caller("admin"), "http://127.0.0.1:9/realms/none"),
     ).toEqual({ outcome: "failed", problem: "unreachable" });
     // The document names the provider's own issuer, not the one asked for.
     expect(
-      await admin.discover(caller("owner"), `${idp.issuer}/elsewhere`),
+      await admin.discover(caller("admin"), `${idp.issuer}/elsewhere`),
     ).toMatchObject({ outcome: "failed" });
   });
 
@@ -285,27 +284,27 @@ describe("sign-in provider settings service", () => {
     const { admin } = service({
       consoleOrigin: "https://console.example.ts.net",
     });
-    expect(await admin.discover(caller("owner"), idp.issuer)).toMatchObject({
+    expect(await admin.discover(caller("admin"), idp.issuer)).toMatchObject({
       outcome: "failed",
     });
   });
 
   test("nothing is discovered or made while CONSOLE_ORIGIN is unset", async () => {
     const { admin, asked } = service({ consoleOrigin: null });
-    const owner = caller("owner");
+    const signedIn = caller("admin");
     for (const attempt of [
-      admin.discover(owner, idp.issuer),
-      admin.create(owner, { display_name: "Mock", issuer: idp.issuer }),
-      admin.refreshDiscovery(owner, ID),
+      admin.discover(signedIn, idp.issuer),
+      admin.create(signedIn, { display_name: "Mock", issuer: idp.issuer }),
+      admin.refreshDiscovery(signedIn, ID),
     ]) {
       expect((await refusal(attempt)).code).toBe("BACKEND_UNAVAILABLE");
     }
     expect(asked).toEqual([]);
   });
 
-  test("create keeps what discovery named, under a new id, for the owner who asked", async () => {
+  test("create keeps what discovery named, under a new id, for the admin who asked", async () => {
     const { admin, asked } = service();
-    const made = await admin.create(caller("owner"), {
+    const made = await admin.create(caller("admin"), {
       display_name: "Mock",
       issuer: idp.issuer,
     });
@@ -321,7 +320,7 @@ describe("sign-in provider settings service", () => {
           tokenEndpoint: `${idp.issuer}/token`,
           jwksUri: `${idp.issuer}/jwks`,
         },
-        audit: { userId: USERS.owner, workspaceId: WORKSPACE },
+        audit: { userId: USERS.admin, workspaceId: WORKSPACE },
       },
     });
     const input = asked[0]?.input as {
@@ -337,7 +336,7 @@ describe("sign-in provider settings service", () => {
     const unusable = service();
     expect(
       await refusal(
-        unusable.admin.create(caller("owner"), {
+        unusable.admin.create(caller("admin"), {
           display_name: "None",
           issuer: "http://127.0.0.1:9/realms/none",
         }),
@@ -349,7 +348,7 @@ describe("sign-in provider settings service", () => {
     expect(
       (
         await refusal(
-          taken.admin.create(caller("owner"), {
+          taken.admin.create(caller("admin"), {
             display_name: "Mock",
             issuer: idp.issuer,
           }),
@@ -360,7 +359,7 @@ describe("sign-in provider settings service", () => {
 
   test("update names only what the request names, at the revision it was read", async () => {
     const { admin, asked } = service();
-    await admin.update(caller("owner"), ID, '"5"', {
+    await admin.update(caller("admin"), ID, '"5"', {
       display_name: "Renamed",
       client_id: "new-client",
       token_auth_method: "client_secret_post",
@@ -368,7 +367,7 @@ describe("sign-in provider settings service", () => {
       jit_role: null,
       require_verified_email: false,
     });
-    await admin.update(caller("owner"), ID, "5", { jit_role: "member" });
+    await admin.update(caller("admin"), ID, "5", { jit_role: "member" });
     expect(asked.map(({ input }) => input)).toMatchObject([
       {
         id: ID,
@@ -381,7 +380,7 @@ describe("sign-in provider settings service", () => {
           jitRole: null,
           requireVerifiedEmail: false,
         },
-        audit: { userId: USERS.owner, workspaceId: WORKSPACE },
+        audit: { userId: USERS.admin, workspaceId: WORKSPACE },
       },
       { id: ID, ifMatch: 5, changes: { jitRole: "member" } },
     ]);
@@ -395,7 +394,7 @@ describe("sign-in provider settings service", () => {
       body: Parameters<ReturnType<typeof service>["admin"]["update"]>[3],
     ) => {
       const { admin, asked } = service();
-      await admin.update(caller("owner"), ID, "5", body);
+      await admin.update(caller("admin"), ID, "5", body);
       return (
         asked[0]?.input as Parameters<LoginProviderAdminStore["update"]>[0]
       ).refuse;
@@ -453,7 +452,7 @@ describe("sign-in provider settings service", () => {
     expect(
       (
         await refusal(
-          missing.admin.update(caller("owner"), ID, undefined, {
+          missing.admin.update(caller("admin"), ID, undefined, {
             display_name: "Renamed",
           }),
         )
@@ -462,7 +461,7 @@ describe("sign-in provider settings service", () => {
     expect(
       (
         await refusal(
-          missing.admin.update(caller("owner"), ID, "latest", {
+          missing.admin.update(caller("admin"), ID, "latest", {
             display_name: "Renamed",
           }),
         )
@@ -492,7 +491,7 @@ describe("sign-in provider settings service", () => {
       const { admin } = service({ answers: { update: answer } });
       expect(
         await refusal(
-          admin.update(caller("owner"), ID, "5", { client_id: "other" }),
+          admin.update(caller("admin"), ID, "5", { client_id: "other" }),
         ),
       ).toEqual({ code: code as never, details: details as never });
     }
@@ -501,7 +500,7 @@ describe("sign-in provider settings service", () => {
   test("discovery is read again only for a provider that is off, and that is there", async () => {
     const on = service({ rows: [record({ enabled: true })] });
     expect(
-      await refusal(on.admin.refreshDiscovery(caller("owner"), ID)),
+      await refusal(on.admin.refreshDiscovery(caller("admin"), ID)),
     ).toEqual({
       code: "REVISION_CONFLICT",
       details: { reason_code: "provider_enabled" },
@@ -510,11 +509,11 @@ describe("sign-in provider settings service", () => {
 
     const none = service({ rows: [] });
     expect(
-      (await refusal(none.admin.refreshDiscovery(caller("owner"), ID))).code,
+      (await refusal(none.admin.refreshDiscovery(caller("admin"), ID))).code,
     ).toBe("NOT_FOUND");
 
     const off = service({ rows: [record({ issuer: idp.issuer })] });
-    await off.admin.refreshDiscovery(caller("owner"), ID);
+    await off.admin.refreshDiscovery(caller("admin"), ID);
     expect(off.asked).toMatchObject([
       {
         method: "refreshDiscovery",
@@ -524,7 +523,7 @@ describe("sign-in provider settings service", () => {
             issuer: idp.issuer,
             tokenEndpoint: `${idp.issuer}/token`,
           },
-          audit: { userId: USERS.owner, workspaceId: WORKSPACE },
+          audit: { userId: USERS.admin, workspaceId: WORKSPACE },
         },
       },
     ]);
@@ -535,13 +534,13 @@ describe("sign-in provider settings service", () => {
       answers: { refreshDiscovery: { outcome: "locked" } },
     });
     expect(
-      (await refusal(raced.admin.refreshDiscovery(caller("owner"), ID)))
+      (await refusal(raced.admin.refreshDiscovery(caller("admin"), ID)))
         .details,
     ).toEqual({ reason_code: "provider_enabled" });
 
     const gone = service({ rows: [record()] });
     expect(
-      await refusal(gone.admin.refreshDiscovery(caller("owner"), ID)),
+      await refusal(gone.admin.refreshDiscovery(caller("admin"), ID)),
     ).toMatchObject({ code: "BAD_REQUEST" });
     expect(gone.asked).toEqual([]);
   });
@@ -549,7 +548,7 @@ describe("sign-in provider settings service", () => {
   test("a client secret goes to the store and comes back as its last four characters", async () => {
     const { admin, asked } = service();
     const view = await admin.setClientSecret(
-      caller("owner"),
+      caller("admin"),
       ID,
       "example-client-secret",
     );
@@ -559,7 +558,7 @@ describe("sign-in provider settings service", () => {
         input: {
           id: ID,
           value: "example-client-secret",
-          audit: { userId: USERS.owner, workspaceId: WORKSPACE },
+          audit: { userId: USERS.admin, workspaceId: WORKSPACE },
         },
       },
     ]);
@@ -578,7 +577,7 @@ describe("sign-in provider settings service", () => {
         (
           await refusal(
             refused.admin.setClientSecret(
-              caller("owner"),
+              caller("admin"),
               ID,
               "another-secret",
             ),
@@ -588,18 +587,18 @@ describe("sign-in provider settings service", () => {
     }
   });
 
-  test("a test sign-in is started for the owner's own console session", async () => {
+  test("a test sign-in is started for the admin's own console session", async () => {
     const { admin, started } = service();
-    expect(await admin.startTest(caller("owner"), ID, SESSION)).toEqual({
+    expect(await admin.startTest(caller("admin"), ID, SESSION)).toEqual({
       authorizationUrl: "https://idp/auth",
       cookieValue: "sealed",
     });
     expect(started).toEqual([
-      { providerId: ID, userId: USERS.owner, sessionId: SESSION },
+      { providerId: ID, userId: USERS.admin, sessionId: SESSION },
     ]);
     // No console session to bring the answer back to.
     expect(
-      (await refusal(admin.startTest(caller("owner"), ID, undefined))).code,
+      (await refusal(admin.startTest(caller("admin"), ID, undefined))).code,
     ).toBe("FORBIDDEN");
     expect(started).toHaveLength(1);
   });
@@ -637,7 +636,7 @@ describe("sign-in provider settings service", () => {
         },
       });
       expect(
-        await refusal(admin.startTest(caller("owner"), ID, SESSION)),
+        await refusal(admin.startTest(caller("admin"), ID, SESSION)),
       ).toEqual({ code: code as never, details: details as never });
     }
     // Anything else is not this service's to explain.
@@ -646,13 +645,13 @@ describe("sign-in provider settings service", () => {
         throw new Error("boom");
       },
     });
-    expect(admin.startTest(caller("owner"), ID, SESSION)).rejects.toThrow(
+    expect(admin.startTest(caller("admin"), ID, SESSION)).rejects.toThrow(
       "boom",
     );
   });
 
   test("turning on needs a passed test; turning off says how many sessions ended; only one that is off is deleted", async () => {
-    const owner = caller("owner");
+    const signedIn = caller("admin");
     const on = service({
       answers: {
         enable: {
@@ -670,15 +669,15 @@ describe("sign-in provider settings service", () => {
         },
       },
     });
-    expect((await on.admin.enable(owner, ID)).state).toBe("enabled");
-    const off = await on.admin.disable(owner, ID);
+    expect((await on.admin.enable(signedIn, ID)).state).toBe("enabled");
+    const off = await on.admin.disable(signedIn, ID);
     expect(off.sessions_revoked).toBe(4);
     expect(off.provider.state).toBe("ready");
-    await on.admin.remove(owner, ID);
+    await on.admin.remove(signedIn, ID);
     expect(on.asked.map(({ method, input }) => [method, input])).toMatchObject([
-      ["enable", { id: ID, audit: { userId: USERS.owner } }],
-      ["disable", { id: ID, audit: { userId: USERS.owner } }],
-      ["delete", { id: ID, audit: { userId: USERS.owner } }],
+      ["enable", { id: ID, audit: { userId: USERS.admin } }],
+      ["disable", { id: ID, audit: { userId: USERS.admin } }],
+      ["delete", { id: ID, audit: { userId: USERS.admin } }],
     ]);
     // One receipt per change.
     const receipts = on.asked.map(
@@ -694,14 +693,14 @@ describe("sign-in provider settings service", () => {
         delete: { outcome: "enabled" },
       },
     });
-    expect(await refusal(refused.admin.enable(owner, ID))).toEqual({
+    expect(await refusal(refused.admin.enable(signedIn, ID))).toEqual({
       code: "REVISION_CONFLICT",
       details: { reason_code: "not_tested" },
     });
-    expect((await refusal(refused.admin.disable(owner, ID))).code).toBe(
+    expect((await refusal(refused.admin.disable(signedIn, ID))).code).toBe(
       "NOT_FOUND",
     );
-    expect(await refusal(refused.admin.remove(owner, ID))).toEqual({
+    expect(await refusal(refused.admin.remove(signedIn, ID))).toEqual({
       code: "REVISION_CONFLICT",
       details: { reason_code: "provider_enabled" },
     });
@@ -712,10 +711,10 @@ describe("sign-in provider settings service", () => {
         delete: { outcome: "not_found" },
       },
     });
-    expect((await refusal(missing.admin.enable(owner, ID))).code).toBe(
+    expect((await refusal(missing.admin.enable(signedIn, ID))).code).toBe(
       "NOT_FOUND",
     );
-    expect((await refusal(missing.admin.remove(owner, ID))).code).toBe(
+    expect((await refusal(missing.admin.remove(signedIn, ID))).code).toBe(
       "NOT_FOUND",
     );
   });

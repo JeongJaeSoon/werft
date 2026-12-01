@@ -60,7 +60,7 @@ const isSwitch = (feature: string | null): feature is Switch =>
 
 /**
  * Where a switch is off, and who turns it on: the agent's GitHub settings
- * (an admin), the workspace ceiling (an owner or admin only), or both, the
+ * (an admin), the workspace ceiling (an admin only), or both, the
  * ceiling first.
  */
 export function switchOffDetails(

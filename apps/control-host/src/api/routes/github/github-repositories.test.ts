@@ -323,7 +323,7 @@ beforeAll(async () => {
   }
   call = appWith();
   const listed = listGitHubRepositoriesResponseSchema.parse(
-    (await call("GET", workspacePath(), { cookie: cookieFor("owner") })).json,
+    (await call("GET", workspacePath(), { cookie: cookieFor("admin") })).json,
   );
   for (const repository of listed.repositories) {
     ids.set(repository.full_name, repository.github_repository_id);
@@ -348,7 +348,7 @@ const bodyFor = (method: "GET" | "POST" | "PATCH") =>
 
 describe("the GitHub repository API", () => {
   test("an owner reads the App's repositories a page at a time with the catalog beside them", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const first = listGitHubRepositoriesResponseSchema.parse(
       (await call("GET", workspacePath("?per_page=2"), { cookie: owner })).json,
     );
@@ -416,7 +416,7 @@ describe("the GitHub repository API", () => {
   });
 
   test("a manager picks a repository for the agent: one catalog id, one receipt", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const page = listAgentGitHubRepositoriesResponseSchema.parse(
       (await call("GET", agentPath(), { cookie: owner })).json,
     );
@@ -470,7 +470,7 @@ describe("the GitHub repository API", () => {
   });
 
   test("an owner reads a repository's pins and pins it to a connection whose App reaches it", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const pinsPath = workspacePath("/app/app-pins");
     await call("POST", agentPath(), {
       cookie: owner,
@@ -559,7 +559,7 @@ describe("the GitHub repository API", () => {
   });
 
   test("a pick outside the installation, a file entry's repository or a listed ceiling is refused", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const absent = await call("POST", agentPath(), {
       cookie: owner,
       body: { installation_id: INSTALLATION, github_repository_id: 999_999 },
@@ -608,7 +608,7 @@ describe("the GitHub repository API", () => {
   });
 
   test("an owner changes a resolved row's branch; a file entry and bad branches are refused", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const branch = await call("PATCH", workspacePath("/app"), {
       cookie: owner,
       body: { branch: "develop", version: 1 },
@@ -664,7 +664,7 @@ describe("the GitHub repository API", () => {
   });
 
   test("without the author App the pages say so and a pick is refused", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     appRegistered = false;
     try {
       const listed = listGitHubRepositoriesResponseSchema.parse(
@@ -692,7 +692,7 @@ describe("the GitHub repository API", () => {
   });
 
   test("GitHub failing is an error by cause for a named installation; the default page keeps the catalog", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const pickBody = {
       installation_id: INSTALLATION,
       github_repository_id: idOf("acme/other"),
@@ -787,21 +787,21 @@ describe("the GitHub repository API", () => {
     expect(
       (
         await call("GET", workspacePath("", OTHER_WORKSPACE), {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
         })
       ).status,
     ).toBe(404);
     expect(
       (
         await call("GET", agentPath(crypto.randomUUID()), {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
         })
       ).status,
     ).toBe(404);
     expect(
       (
         await call("POST", agentPath(crypto.randomUUID()), {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
           body: { installation_id: 1, github_repository_id: 1 },
         })
       ).status,
@@ -809,7 +809,7 @@ describe("the GitHub repository API", () => {
     expect(
       (
         await call("GET", agentPath(AGENT, "?per_page=0"), {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
         })
       ).status,
     ).toBe(400);

@@ -67,10 +67,10 @@ export function createMemberService(deps: {
     switch (result.outcome) {
       case "not_found":
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
-      case "last_owner":
+      case "last_admin":
         throw new SessionServiceError(
-          "LAST_OWNER",
-          "The workspace must keep at least one live owner",
+          "LAST_ADMIN",
+          "The workspace must keep at least one live admin",
         );
       case "emergency_admin":
         throw EMERGENCY_ADMIN();
@@ -78,11 +78,6 @@ export function createMemberService(deps: {
         throw new SessionServiceError(
           "FORBIDDEN",
           "The account also belongs to a workspace this principal does not manage",
-        );
-      case "outranked":
-        throw new SessionServiceError(
-          "OWNER_PROTECTED",
-          "Only an owner can change an owner's access",
         );
       case "self_protected":
         throw new SessionServiceError(

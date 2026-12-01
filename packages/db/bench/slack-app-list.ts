@@ -35,7 +35,7 @@ await client.exec(`
   SELECT ('00000000-0000-4000-8000-' || lpad(w::text, 12, '0'))::uuid, 'ws-' || w, 'ws ' || w
   FROM generate_series(1, ${workspaces}) w;
   INSERT INTO users (id, email, display_name)
-  SELECT ('00000000-0000-4000-9000-' || lpad(w::text, 12, '0'))::uuid, 'owner' || w || '@example.invalid', 'Owner ' || w
+  SELECT ('00000000-0000-4000-9000-' || lpad(w::text, 12, '0'))::uuid, 'admin' || w || '@example.invalid', 'Admin ' || w
   FROM generate_series(1, ${workspaces}) w;
   INSERT INTO member_teams (id, workspace_id, name)
   SELECT gen_random_uuid(), ('00000000-0000-4000-8000-' || lpad(w::text, 12, '0'))::uuid, 'team ' || w

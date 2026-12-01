@@ -14,7 +14,7 @@ Pin deployment inputs by digest rather than moving tags. Published images are in
 
 | Package | Location | `main` merge | `v*` tag |
 | --- | --- | --- | --- |
-| Images | `ghcr.io/jeongjaesoon/werft-control-host`, `werft-worker`, `werft-worker-codex`, `werft-egress-proxy` | Tag `main-<12>` | Tag `v<version>` |
+| Images | `ghcr.io/jeongjaesoon/werft-control-host`, `werft-worker`, `werft-egress-proxy` | Tag `main-<12>` | Tag `v<version>` |
 | Helm chart | `oci://ghcr.io/jeongjaesoon/werft` | Version `<Chart.yaml version>-main-<12>` (only for commits that publish a chart) | Version `<version>` (without `v`) |
 | SDK | npm `@werft-ai/sdk` | Published separately from main images. Check the published version in [SDK installation](/getting-started/install) | Check the SDK release version separately |
 
@@ -47,12 +47,11 @@ Because the repository is public, you can also download without `gh`: `mkdir -p 
 |---|---|
 | `schema` | Manifest format version, currently `1` |
 | `tag`, `commit` | Release tag and its commit (40-character hex) |
-| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, `worker-codex`, or `egress-proxy`; `worker-codex` is the Codex-engine worker image. A published chart lists it in neither `images.workers` nor `files/release-images.json`: api and scheduler do not start beside a Codex image |
+| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, or `egress-proxy`. The manifest of an older release may also hold the Codex-engine worker image `worker-codex` with its `workerCodexRuntime` and `workerCodexReleasedAt`; api and scheduler do not start when that image's runtime (`engine` `codex`) is set beside it; an image given without a runtime names no engine, so they cannot refuse it ([Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes)) |
 | `images.<app>.digest` | Digest of the index containing both architectures. Pin deployment to it |
 | `images.<app>.platforms.amd64`, `.arm64` | Manifest digest for that architecture |
 | `workerRuntime` | Claude runtime in the worker image (`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`) |
-| `workerCodexRuntime` | Codex runtime in the `worker-codex` image (same fields as `workerRuntime`, `engine` is `codex`) |
-| `workerReleasedAt`, `workerCodexReleasedAt` | The `images.workers` `releasedAt` of the two worker images: the committer time of the images' source commit (UTC, e.g. `2026-11-14T21:16:07Z`), the same for both images of a release. For an older manifest without these fields, take the committer time of `commit` ([Upgrading an image-list installation](/run-server/self-hosting/upgrade-kubernetes#이미지-목록-설치의-upgrade)) |
+| `workerReleasedAt` | The `images.workers` `releasedAt` of the worker image: the committer time of the image's source commit (UTC, e.g. `2026-11-14T21:16:07Z`). For an older manifest without these fields, take the committer time of `commit` ([Upgrading an image-list installation](/run-server/self-hosting/upgrade-kubernetes#이미지-목록-설치의-upgrade)) |
 | `chart.name`, `chart.version`, `chart.appVersion`, `chart.ref` | Chart published by the same run; `chart.ref` is its `oci://` location |
 
 Values come from digests reread and verified from the registry by `promote`, and charts read without signing in by `chart-publish`. Manifest generation also verifies the chart package's `Chart.yaml`/`values.yaml` contain matching digests and versions. An attached manifest is immutable. Rerunning the same tag with different content fails the job.

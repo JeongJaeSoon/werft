@@ -273,7 +273,7 @@ describe("every agent keeps an admin row", () => {
   });
 
   test("the store answers last_admin before the database would, for a person and for a team", async () => {
-    const owner = await person("owner");
+    const owner = await person("admin");
     const store = createPostgresAgentAdminStore(db);
     const remove = (agentId: string, kind: "user" | "team", id: string) =>
       store.remove({
@@ -285,7 +285,7 @@ describe("every agent keeps an admin row", () => {
         receiptId: randomUUID(),
         agentId,
         subject: { kind, id },
-        managerRoles: ["owner", "admin"],
+        managerRoles: ["admin", "admin"],
       });
 
     const only = await person();
@@ -319,7 +319,7 @@ describe("every agent keeps an admin row", () => {
   });
 
   test("the store refuses the last admin on its own, with the database trigger off", async () => {
-    const owner = await person("owner");
+    const owner = await person("admin");
     const only = await person();
     const agentId = await agent({ users: [only] });
     await client.exec(
@@ -332,7 +332,7 @@ describe("every agent keeps an admin row", () => {
           receiptId: randomUUID(),
           agentId,
           subject: { kind: "user", id: idOf(only) },
-          managerRoles: ["owner", "admin"],
+          managerRoles: ["admin", "admin"],
         }),
       ).toEqual({ outcome: "last_admin" });
     } finally {

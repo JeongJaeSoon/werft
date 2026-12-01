@@ -45,7 +45,7 @@ import { createPostgresAgentUsageStore } from "./usage/agent-usage.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const HOLD = "hold-locks";
 const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
 const SCOPES: SessionScope[] = [
@@ -317,7 +317,7 @@ integration("private agents on PostgreSQL", () => {
   // outside it, and a private agent that lists the team.
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const wsAdmin = await person(ws, "admin");
     const insider = await person(ws);
     const outsider = await person(ws);

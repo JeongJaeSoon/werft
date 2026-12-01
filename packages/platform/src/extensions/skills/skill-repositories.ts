@@ -63,8 +63,8 @@ import {
   storable,
 } from "./skill-repository-listing.ts";
 
-// Skill repositories: an owner or admin registers a public GitHub repository
-// by its address. Its SKILL.md directories are listed, each switched off.
+// Skill repositories: an admin registers a public GitHub repository by its
+// address. Its SKILL.md directories are listed, each switched off.
 // Registering, "지금 확인", a ref change and the daily pass all read the
 // listing the same way, and then check the skills switched on: each one's
 // files are read and judged by the gate, and what passes waits for a

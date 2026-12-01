@@ -32,7 +32,7 @@ const refused = (
 
 /**
  * An agent's conversation switch on its Slack tab. Whoever reads the agent's
- * settings sees it; only workspace owners and admins change it. The Slack
+ * settings sees it; only workspace admins change it. The Slack
  * notice approval that once came before it is retired, with its response
  * fields and its approve and revoke routes.
  */
@@ -75,7 +75,7 @@ export function createSlackNoticeService(deps: {
   const NOT_ADMIN_ROLLOUT = () =>
     refused(
       "FORBIDDEN",
-      "Only a workspace owner or admin changes the agent's conversation switch",
+      "Only a workspace admin changes the agent's conversation switch",
       "workspace_admin_required",
     );
 

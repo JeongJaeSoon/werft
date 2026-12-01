@@ -79,7 +79,7 @@ function asPerson(caller: Caller): Caller {
         kind: "user",
         id: OWNER_USER,
         workspace_id: caller.ownerId,
-        role: "owner",
+        role: "admin",
         scopes: [],
       },
     },
@@ -393,7 +393,6 @@ describe("GET /v1/members", () => {
           created_at: "2026-10-11T00:00:00.000Z",
           actions: {
             change_role: {
-              owner: { allowed: true },
               admin: { allowed: true },
               member: { allowed: false, reason: "unchanged" },
             },
@@ -411,7 +410,7 @@ describe("GET /v1/members", () => {
         },
       ],
       next_cursor: null,
-      assignable_roles: ["owner", "admin", "member"],
+      assignable_roles: ["admin", "member"],
     });
   });
 
@@ -525,7 +524,7 @@ describe("GET /v1/members", () => {
 describe("PATCH /v1/members/{user_id}", () => {
   const patch = (
     api: ReturnType<typeof app>,
-    body: unknown = { role: "owner" },
+    body: unknown = { role: "admin" },
     id = DEPARTED,
   ) =>
     api.request(`/v1/members/${id}`, {
@@ -555,18 +554,17 @@ describe("PATCH /v1/members/{user_id}", () => {
     );
     expect(response.status).toBe(200);
     expect(updateMemberResponseSchema.parse(await response.json()).role).toBe(
-      "owner",
+      "admin",
     );
     expect(asked).toEqual({
       userId: DEPARTED,
-      role: "owner",
+      role: "admin",
       actor: OWNER_USER,
     });
   });
 
   test.each([
     ["self_protected", 403, "SELF_PROTECTED"],
-    ["owner_protected", 403, "OWNER_PROTECTED"],
     ["member_disabled", 409, "MEMBER_DISABLED"],
     ["account_disabled", 409, "ACCOUNT_DISABLED"],
   ] as const)("a %s refusal answers %d %s", async (outcome, status, code) => {
@@ -595,17 +593,17 @@ describe("PATCH /v1/members/{user_id}", () => {
     expect(response.status).toBe(200);
   });
 
-  test("the last owner cannot be demoted", async () => {
+  test("the last admin cannot be demoted", async () => {
     const response = await patch(
       app(store(), {
         roles: roleStore({
-          changeMemberRole: async () => ({ outcome: "last_owner" }),
+          changeMemberRole: async () => ({ outcome: "last_admin" }),
         }),
       }),
       { role: "member" },
     );
     expect(response.status).toBe(409);
-    expect((await errorOf(response)).code).toBe("LAST_OWNER");
+    expect((await errorOf(response)).code).toBe("LAST_ADMIN");
   });
 
   test("the emergency admin cannot be demoted, and the refusal says why", async () => {
@@ -633,13 +631,13 @@ describe("PATCH /v1/members/{user_id}", () => {
       }),
     );
     expect(missing.status).toBe(404);
-    expect((await patch(app(), { role: "owner" }, "nope")).status).toBe(404);
+    expect((await patch(app(), { role: "admin" }, "nope")).status).toBe(404);
   });
 
   test("a body that is not a role patch is refused", async () => {
     expect((await patch(app(), { role: "guest" })).status).toBe(400);
     expect((await patch(app(), { disabled: true })).status).toBe(400);
-    const huge = JSON.stringify({ role: "owner", pad: "x".repeat(2_000_000) });
+    const huge = JSON.stringify({ role: "admin", pad: "x".repeat(2_000_000) });
     expect((await patch(app(), huge)).status).toBe(413);
   });
 
@@ -742,7 +740,7 @@ describe.each([
   });
 
   test("a body that is not an access change is refused; a reason over 1 KiB is too large", async () => {
-    expect((await post(app(), { role: "owner" })).status).toBe(400);
+    expect((await post(app(), { role: "admin" })).status).toBe(400);
     expect((await post(app(), "not json")).status).toBe(400);
     expect((await post(app(), { reason: "é".repeat(513) })).status).toBe(413);
   });
@@ -795,10 +793,10 @@ describe.each([
     });
   }
   if (disabled && scope === "membership") {
-    test("the last owner cannot be disabled", async () => {
-      const last = await post(answering({ outcome: "last_owner" }));
+    test("the last admin cannot be disabled", async () => {
+      const last = await post(answering({ outcome: "last_admin" }));
       expect(last.status).toBe(409);
-      expect((await errorOf(last)).code).toBe("LAST_OWNER");
+      expect((await errorOf(last)).code).toBe("LAST_ADMIN");
     });
   }
   if (!disabled && scope === "membership") {

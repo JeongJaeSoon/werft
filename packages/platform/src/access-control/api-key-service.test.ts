@@ -22,7 +22,6 @@ import {
 import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
-const OWNER = "019a0000-0000-7000-8000-0000000000a1";
 const ADMIN = "019a0000-0000-7000-8000-0000000000a2";
 const MEMBER = "019a0000-0000-7000-8000-0000000000a3";
 const AGENT_ADMIN = "019a0000-0000-7000-8000-0000000000a4";
@@ -132,17 +131,15 @@ describe("issuing a key", () => {
     expect(denied.details).toEqual({ reason_code: "role" });
   });
 
-  test("owners and admins issue any agent's key", async () => {
+  test("an admin issues any agent's key", async () => {
     const { keys } = service();
-    for (const caller of [user(OWNER, "owner"), user(ADMIN, "admin")]) {
-      const created = await keys.issue(caller, agentKey(AGENT_B));
-      expect(created.key).toMatchObject({ kind: "agent", agent_id: AGENT_B });
-    }
+    const created = await keys.issue(user(ADMIN, "admin"), agentKey(AGENT_B));
+    expect(created.key).toMatchObject({ kind: "agent", agent_id: AGENT_B });
   });
 
   test("the name the issuer gives is kept, and none is null", async () => {
     const { keys, issued } = service();
-    const caller = user(OWNER, "owner");
+    const caller = user(ADMIN, "admin");
     const named = await keys.issue(caller, { ...personal, name: "laptop" });
     expect(named.key.name).toBe("laptop");
     expect(issued[0]?.name).toBe("laptop");
@@ -162,18 +159,18 @@ describe("issuing a key", () => {
 
   test("never above what the issuer holds now", async () => {
     const { keys } = service();
-    const admin = await refusal(
-      keys.issue(user(ADMIN, "admin"), {
-        ...agentKey(AGENT_B),
+    const member = await refusal(
+      keys.issue(user(MEMBER, "member"), {
+        ...personal,
         scopes: ["sessions:read", "sessions:recover"],
       }),
     );
-    expect(admin.code).toBe("SCOPE_NOT_GRANTABLE");
-    expect(admin.message).toContain("sessions:recover");
-    // An owner holds recover, so the same key is theirs to make.
+    expect(member.code).toBe("SCOPE_NOT_GRANTABLE");
+    expect(member.message).toContain("sessions:recover");
+    // An admin holds recover, so the same key is theirs to make.
     expect(
       (
-        await keys.issue(user(OWNER, "owner"), {
+        await keys.issue(user(ADMIN, "admin"), {
           kind: "personal",
           scopes: [...SESSION_SCOPE_VALUES],
         })
@@ -183,7 +180,7 @@ describe("issuing a key", () => {
 
   test("an agent key takes any scope its issuer holds, sessions:approve included (GA-8)", async () => {
     const { keys } = service();
-    const issued = await keys.issue(user(OWNER, "owner"), {
+    const issued = await keys.issue(user(ADMIN, "admin"), {
       ...agentKey(AGENT_A),
       scopes: [...SESSION_SCOPE_VALUES],
     });
@@ -211,7 +208,7 @@ describe("issuing a key", () => {
       },
       { kind: "api" },
       crypto.randomUUID(),
-      { creatorId: OWNER },
+      { creatorId: ADMIN },
     );
     for (const body of [personal, agentKey(AGENT_A)]) {
       expect((await refusal(keys.issue(caller, body))).code).toBe("FORBIDDEN");
@@ -231,14 +228,14 @@ describe("issuing a key", () => {
       };
       const { keys } = service(fake);
       expect(
-        (await refusal(keys.issue(user(OWNER, "owner"), agentKey(AGENT_B))))
+        (await refusal(keys.issue(user(ADMIN, "admin"), agentKey(AGENT_B))))
           .code,
       ).toBe(code);
-      expect(fake.issued[0]?.issuerRoles).toEqual(["owner", "admin"]);
+      expect(fake.issued[0]?.issuerRoles).toEqual(["admin"]);
     }
     const { keys, issued: own } = service();
     await keys.issue(user(MEMBER, "member"), personal);
-    expect(own[0]?.issuerRoles).toEqual(["owner", "admin", "member"]);
+    expect(own[0]?.issuerRoles).toEqual(["admin", "member"]);
     // The allow goes to the store unrecorded, for it to keep or turn down.
     expect(own[0]?.decision.decision.outcome).toBe("allow");
     expect(own[0]?.decision.request.action).toBe("api_key.manage_own");
@@ -296,7 +293,7 @@ describe("revoking a key", () => {
     const { keys } = service();
     const { key } = await keys.issue(user(MEMBER, "member"), personal);
     expect(
-      (await refusal(keys.revoke(user(OWNER, "owner"), key.id))).code,
+      (await refusal(keys.revoke(user(ADMIN, "admin"), key.id))).code,
     ).toBe("NOT_FOUND");
     const revoked = await keys.revoke(user(MEMBER, "member"), key.id);
     expect(revoked.key.revoked_at).not.toBeNull();
@@ -309,9 +306,9 @@ describe("revoking a key", () => {
 
   test("an agent's key falls to that agent's admin, another agent's does not", async () => {
     const { keys } = service();
-    const owner = user(OWNER, "owner");
-    const bound = (await keys.issue(owner, agentKey(AGENT_A))).key;
-    const plain = (await keys.issue(owner, agentKey(AGENT_B))).key;
+    const admin = user(ADMIN, "admin");
+    const bound = (await keys.issue(admin, agentKey(AGENT_A))).key;
+    const plain = (await keys.issue(admin, agentKey(AGENT_B))).key;
     const caller = user(AGENT_ADMIN, "member");
     expect((await refusal(keys.revoke(caller, plain.id))).code).toBe(
       "FORBIDDEN",

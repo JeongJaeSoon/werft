@@ -292,7 +292,7 @@ describe("making the author GitHub App from a manifest", () => {
 
   test("an owner starts with an organization, private by default, and gets GitHub's form target and the manifest", async () => {
     memory.clear();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const start = await started(call, owner);
     const url = new URL(start.action_url);
     expect(url.origin + url.pathname).toBe(
@@ -329,7 +329,7 @@ describe("making the author GitHub App from a manifest", () => {
       webhookUrl: "https://werft.example.com/v1/github/webhook",
     });
     const manifest = JSON.parse(
-      (await started(hooked, cookieFor("owner"))).manifest,
+      (await started(hooked, cookieFor("admin"))).manifest,
     );
     expect(manifest.hook_attributes).toEqual({
       url: "https://werft.example.com/v1/github/webhook",
@@ -345,7 +345,7 @@ describe("making the author GitHub App from a manifest", () => {
       webhookUrl: "https://a.example.test/v1/github/webhook",
       hooks,
     });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const { state } = await started(hooked, owner);
     convertedHookSecret = "hook-secret-from-github";
     try {
@@ -382,7 +382,7 @@ describe("making the author GitHub App from a manifest", () => {
         webhookUrl: "https://a.example.test/v1/github/webhook",
         hookAnswer: answer(nextApp),
       });
-      const owner = cookieFor("owner");
+      const owner = cookieFor("admin");
       const { state } = await started(hooked, owner);
       convertedHookSecret = "hook-secret";
       try {
@@ -427,7 +427,7 @@ describe("making the author GitHub App from a manifest", () => {
 
   test("completing stores the App with its key and client secret, once; the state cannot be spent again", async () => {
     memory.clear();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const { state } = await started(call, owner);
     const code = newCode();
     const done = await call("manifest/complete", {
@@ -467,7 +467,7 @@ describe("making the author GitHub App from a manifest", () => {
 
   test("an expired state, or one another person started, is refused before GitHub is asked", async () => {
     memory.clear();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const sent = conversions.length;
 
     const expired = await started(call, owner);
@@ -482,7 +482,7 @@ describe("making the author GitHub App from a manifest", () => {
 
     const theirs = await started(call, owner);
     const other = await call("manifest/complete", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       body: { code: newCode(), state: theirs.state },
     });
     expect(other.status).toBe(400);
@@ -507,7 +507,7 @@ describe("making the author GitHub App from a manifest", () => {
   test("with an author App registered, a manifest adds another author connection", async () => {
     memory.clear();
     memory.hold(5001);
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     for (const replace of [false, true]) {
       const begun = await started(call, owner, { ...ORG, replace });
       const done = await call("manifest/complete", {
@@ -535,7 +535,7 @@ describe("making the author GitHub App from a manifest", () => {
 
   test("GitHub refusing the code is 400, not answering is 503, and a failed save names the App left on GitHub", async () => {
     memory.clear();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     conversion = "rejected";
     const rejected = await call("manifest/complete", {
       cookie: owner,
@@ -593,7 +593,7 @@ describe("making the author GitHub App from a manifest", () => {
       expect(
         (
           await call(path, {
-            cookie: cookieFor("owner"),
+            cookie: cookieFor("admin"),
             body,
             workspaceId: OTHER_WORKSPACE,
           })
@@ -601,11 +601,11 @@ describe("making the author GitHub App from a manifest", () => {
       ).toBe(404);
       expect((await call(path, { body })).status).toBe(401);
       expect(
-        (await call(path, { cookie: cookieFor("owner"), raw: "{" })).status,
+        (await call(path, { cookie: cookieFor("admin"), raw: "{" })).status,
       ).toBe(400);
     }
     const badLogin = await call("manifest", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       body: { owner: { kind: "organization", login: "-bad" } },
     });
     expect(badLogin.status).toBe(400);
@@ -625,7 +625,7 @@ describe("when a manifest cannot be made", () => {
   test("without CONSOLE_ORIGIN the read says why and a start is 503", async () => {
     const memory = memoryStore();
     const call = appWith(memory, { origin: null });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const read = await call("get", { cookie: owner });
     expect(read.status).toBe(200);
     expect(getGitHubAppResponseSchema.parse(read.json).manifest_blocked).toBe(
@@ -645,7 +645,7 @@ describe("when a manifest cannot be made", () => {
 
   test("without a master key both routes answer 503", async () => {
     const call = appWith(memoryStore(), { enabled: false });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect((await call("manifest", { cookie: owner, body: ORG })).status).toBe(
       503,
     );

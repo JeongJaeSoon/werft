@@ -1,7 +1,7 @@
 import type {
   AcceptInviteInput,
   AcceptInviteResult,
-  ActingOwner,
+  ActingManager,
   ChangeRoleResult,
   CreateInviteResult,
   InvitePeek,
@@ -17,7 +17,6 @@ import {
   inviteRefusal,
   MEMBER_MANAGER_ROLES,
   managesMembers,
-  mayGrantRole,
   memberVerdict,
   receiptActorOf,
   revokeRefusal,
@@ -36,7 +35,11 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { containsPattern, lockActorAccount } from "../control-shared.ts";
+import {
+  containsPattern,
+  leftWithoutAdmin,
+  lockActorAccount,
+} from "../control-shared.ts";
 import { decodeMemberCursor, encodeMemberCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -56,7 +59,7 @@ import {
 import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
-import { keepsOwnerSignIn, lockLoginSettings } from "./login-settings.ts";
+import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
 // user, then membership, then web session — the user -> link -> session
@@ -121,7 +124,7 @@ const liveMember = and(
  */
 async function liveManagerRole(
   tx: Database,
-  actor: ActingOwner,
+  actor: ActingManager,
 ): Promise<MembershipRole | null> {
   await lockActorAccount(tx, actor.userId);
   const [row] = await tx
@@ -173,7 +176,7 @@ async function createInvite(
     inviteRefusal,
   );
   return decided(async (tx) => {
-    // The live-invite unique index would turn two owners inviting the same
+    // The live-invite unique index would turn two admins inviting the same
     // address at once into a 500; this makes the second one wait and
     // replace the first instead. Taken before any row lock.
     await tx.execute(
@@ -187,10 +190,8 @@ async function createInvite(
     );
     // Invite rows before the actor's membership: the lock order above.
     await tx.select({ id: invites.id }).from(invites).where(live).for("update");
-    const actorRole = await liveManagerRole(tx, actor);
-    if (actorRole === null) return { outcome: "actor_inactive" };
-    if (!mayGrantRole(actorRole, input.role)) {
-      return { outcome: "owner_protected" };
+    if ((await liveManagerRole(tx, actor)) === null) {
+      return { outcome: "actor_inactive" };
     }
     const [member] = await tx
       .select({ userId: memberships.userId })
@@ -423,13 +424,13 @@ async function acceptInviteOnce(
         ? (membership.role as MembershipRole)
         : (invite.role as MembershipRole);
     // A membership the invite turns back on is as old as it was: for the
-    // emergency admin it must not take the sign-in from the owner's one. A
+    // emergency admin it must not take the sign-in from the admin's one. A
     // new membership is the newest, and takes nobody's.
     if (
       membership &&
       membership.disabledAt !== null &&
       settings.emergencyAdminUserId === userId &&
-      !(await keepsOwnerSignIn(tx, userId, {
+      !(await keepsAdminSignIn(tx, userId, {
         workspaceId: invite.workspaceId,
         role,
       }))
@@ -515,8 +516,8 @@ async function changeMemberRole(
       .where(inArray(users.id, [userId, actor.userId]))
       .orderBy(asc(users.id))
       .for("share");
-    // Every owner row, the target and the actor, locked in user_id order —
-    // the order offboarding takes its two rows in — so two owners demoting
+    // Every admin row, the target and the actor, locked in user_id order —
+    // the order offboarding takes its two rows in — so two admins demoting
     // each other queue, and the second one counts what the first left.
     const locked = await tx
       .select({
@@ -530,7 +531,7 @@ async function changeMemberRole(
         and(
           eq(memberships.workspaceId, actor.workspaceId),
           or(
-            eq(memberships.role, "owner"),
+            eq(memberships.role, "admin"),
             eq(memberships.userId, userId),
             eq(memberships.userId, actor.userId),
           ),
@@ -562,13 +563,13 @@ async function changeMemberRole(
         ? { outcome: "unchanged", member }
         : { outcome: verdict.reason };
     }
-    const otherLiveOwners = locked.filter(
-      (row) => row.role === "owner" && live(row) && row.userId !== userId,
+    const otherLiveAdmins = locked.filter(
+      (row) => row.role === "admin" && live(row) && row.userId !== userId,
     );
-    if (target.role === "owner" && otherLiveOwners.length === 0) {
-      return { outcome: "last_owner" };
+    if (target.role === "admin" && otherLiveAdmins.length === 0) {
+      return { outcome: "last_admin" };
     }
-    // Only an owner is the emergency admin.
+    // Only an admin is the emergency admin.
     if (settings.emergencyAdminUserId === userId) {
       return { outcome: "emergency_admin" };
     }
@@ -777,6 +778,10 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             : null,
       };
     },
-    changeMemberRole: (input) => changeMemberRole(db, input),
+    changeMemberRole: (input) =>
+      changeMemberRole(db, input).catch((error: unknown) => {
+        if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
+        throw error;
+      }),
   };
 }

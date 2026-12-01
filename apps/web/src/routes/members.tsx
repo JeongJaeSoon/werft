@@ -91,18 +91,15 @@ const REASONS: Record<
 > = {
   role: {
     self_protected: "members.roleSelf",
-    owner_protected: "members.roleOwnerProtected",
-    last_owner: "members.roleLastOwner",
+    last_admin: "members.roleLastAdmin",
     member_disabled: "members.edit.disabledNote",
     account_disabled: "members.roleAccountDisabled",
   },
   disable: {
     self_protected: "members.disableSelf",
-    owner_protected: "members.disableOwnerProtected",
-    last_owner: "members.disableLastOwner",
+    last_admin: "members.disableLastAdmin",
   },
   enable: {
-    owner_protected: "members.enableOwnerProtected",
     account_disabled: "members.enableAccountDisabled",
   },
 };
@@ -131,12 +128,7 @@ function refusal(
   if (error.code === "FORBIDDEN")
     return permissionReason(t, "member.manage", role);
   const reason = error.code.toLowerCase() as MemberRefusal;
-  // OWNER_PROTECTED on a role change is either the owner's row or the owner
-  // role asked for; the error alone does not say which.
-  const key =
-    action && !(action === "role" && reason === "owner_protected")
-      ? REASONS[action][reason]
-      : undefined;
+  const key = action ? REASONS[action][reason] : undefined;
   return t(key ?? errorKey(error.code));
 }
 
@@ -870,22 +862,16 @@ function MemberEditDialog({
   const refusals = WORKSPACE_ROLE_VALUES.filter(
     (value) => value !== member.role,
   ).map((value) => verdicts[value]);
-  // Every other role refused is the row's reason, not a role's. A state
-  // reason (disabled, suspended) refuses every role, so it outranks the
-  // owner grant this caller lacks.
+  // Every other role refused is the row's reason, not a role's.
   const rowRefusal = refusals.every((verdict) => !verdict.allowed)
-    ? (refusals.find((verdict) => verdict.reason !== "owner_protected") ??
-      refusals[0])
+    ? refusals[0]
     : undefined;
   const reason = rowRefusal ? reasonOf(t, "role", rowRefusal) : undefined;
   const blocked = reason !== undefined;
-  // One role refused on its own is a role this caller cannot grant.
   const withheld = (value: WorkspaceRole) => {
     const verdict = verdicts[value];
     if (blocked || verdict.allowed) return undefined;
-    return verdict.reason === "owner_protected"
-      ? t("members.roleOwnerGrant")
-      : reasonOf(t, "role", verdict);
+    return reasonOf(t, "role", verdict);
   };
   const withheldIds = WORKSPACE_ROLE_VALUES.filter(
     (value) => withheld(value) !== undefined,
@@ -945,9 +931,7 @@ function MemberEditDialog({
               name: member.display_name,
               role: roleLabel(t, role as WorkspaceRole),
             })}{" "}
-            {role === "owner"
-              ? t("members.roleChangeOwnerConsequence")
-              : t("members.roleChangeConsequence")}
+            {t("members.roleChangeConsequence")}
           </FieldDescription>
         ) : null}
         <DialogFooter>

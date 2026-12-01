@@ -20,7 +20,7 @@ import {
 
 const EXPIRES = new Date("2026-11-25T10:00:00.000Z");
 
-function fakeStore(outcome: "issued" | "owner_exists" = "issued") {
+function fakeStore(outcome: "issued" | "admin_exists" = "issued") {
   const calls: IssueSetupLinkInput[] = [];
   const store: Pick<IdentityStore, "issueSetupLink"> = {
     async issueSetupLink(input) {
@@ -166,12 +166,12 @@ describe("bootstrapOwner", () => {
       const result = await bootstrapOwner(
         { email: "owner@example.com", out },
         {
-          store: fakeStore("owner_exists").store,
+          store: fakeStore("admin_exists").store,
           consoleOrigin: null,
           audit: createLogger({ sinks: [sink] }),
         },
       );
-      expect(result).toEqual({ outcome: "owner_exists" });
+      expect(result).toEqual({ outcome: "admin_exists" });
       await expect(stat(out)).rejects.toThrow();
       expect(sink.records).toHaveLength(0);
     } finally {

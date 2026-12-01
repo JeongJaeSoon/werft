@@ -67,7 +67,7 @@ export function eventsBaseOf(value: string): string | null {
 }
 
 /**
- * Where Slack's events enter, for the whole installation: the owner's, in
+ * Where Slack's events enter, for the whole installation: the admins', in
  * the Slack card whatever state the token is in. Saving says what Slack will
  * be sent before it is; after it, what each app was sent, with a retry for
  * the apps that were not.

@@ -150,7 +150,7 @@ async function lockedTeamRow(
 
 /**
  * Whether `teamId` may become an agent's managing team for this actor: any live
- * team of the workspace for an owner or admin, else only one the actor is in.
+ * team of the workspace for an admin, else only one the actor is in.
  * Locks what it read, as `lockedTeamRow`. The holding team of migration 0243 is
  * never a destination, for anyone: its agents keep their old session
  * visibility, which another agent must not get by being moved there. `keep` is

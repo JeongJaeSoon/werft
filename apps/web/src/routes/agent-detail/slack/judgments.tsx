@@ -101,7 +101,7 @@ export function SlackJudgments({
 }: {
   readonly agentId: string;
   readonly activeRelease: AgentDetail["active_release"];
-  /** Owner, admin or the agent's admin: who the server answers. */
+  /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
 }) {
   const { t, locale } = useI18n();

@@ -26,14 +26,19 @@ export const ACCEPTED: readonly {
     proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
   },
   {
+    problem: 'error $.error.code: the receiver refuses "LAST_ADMIN"',
+    why: "Only PATCH /v1/members/{user_id} and POST /v1/members/{user_id}/disable answer it (409), public /v1 routes for a signed-in admin; no worker route answers it and a worker never calls those.",
+    proof: "apps/control-host/src/api/routes/access-control/members.test.ts",
+  },
+  {
     problem:
       'error $.error.code: the receiver refuses "ADMIN_SUBJECT_INACTIVE"',
-    why: "Only POST /v1/ownerless-agents/{id}/admins answers it (409), a public /v1 route for a signed-in owner or admin; no worker route answers it and a worker never calls that one.",
+    why: "Only POST /v1/ownerless-agents/{id}/admins answers it (409), a public /v1 route for a signed-in admin; no worker route answers it and a worker never calls that one.",
     proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
   },
   {
     problem: 'error $.error.code: the receiver refuses "AGENT_NOT_OWNERLESS"',
-    why: "Only POST /v1/ownerless-agents/{id}/admins answers it (409), a public /v1 route for a signed-in owner or admin; no worker route answers it and a worker never calls that one.",
+    why: "Only POST /v1/ownerless-agents/{id}/admins answers it (409), a public /v1 route for a signed-in admin; no worker route answers it and a worker never calls that one.",
     proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
   },
 ];

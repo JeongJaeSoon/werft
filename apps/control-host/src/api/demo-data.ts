@@ -13,7 +13,7 @@ import {
 
 // Agents, sessions and their outputs for the demo accounts to look at
 // (docs/quickstart.md "웹 콘솔 데모 계정"). Everything goes through the
-// public API as the demo owner and member would, against the fake model.
+// public API as the demo admin and member would, against the fake model.
 
 // compose.local.yml's fake-messages service: the only provider a demo
 // session may call.
@@ -130,7 +130,7 @@ const RUNNING_STEPS = 17;
 
 export const DEMO_SESSIONS: readonly DemoSession[] = [
   {
-    creator: "owner",
+    creator: "admin",
     title: "결제 모듈 릴리스 노트 초안",
     agent: "release-notes",
     repository: true,
@@ -152,7 +152,7 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
     outcome: "approve-then-idle",
   },
   {
-    creator: "owner",
+    creator: "admin",
     title: "API 응답 시간 회귀 원인 찾기",
     agent: "code-review",
     repository: true,
@@ -169,7 +169,7 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
     outcome: "running",
   },
   {
-    creator: "owner",
+    creator: "admin",
     title: "의존성 업데이트 영향 확인",
     agent: "code-review",
     repository: true,
@@ -192,7 +192,7 @@ export const DEMO_SESSIONS: readonly DemoSession[] = [
     outcome: "permission",
   },
   {
-    creator: "owner",
+    creator: "admin",
     title: "지난주 문의 분류",
     agent: "support-triage",
     repository: false,
@@ -745,10 +745,10 @@ async function seedAs(
 ): Promise<DemoDataOutcome[]> {
   const outcomes: DemoDataOutcome[] = [];
   const releases = new Map<string, string>();
-  const teamId = await ensureDemoTeam(clients.owner, clients.member);
+  const teamId = await ensureDemoTeam(clients.admin, clients.member);
   for (const agent of DEMO_AGENTS) {
     const { releaseId, created } = await ensureAgent(
-      clients.owner,
+      clients.admin,
       agent,
       teamId,
     );
@@ -760,7 +760,7 @@ async function seedAs(
     });
   }
   const visible = {
-    owner: await visibleSessions(clients.owner),
+    admin: await visibleSessions(clients.admin),
     member: await visibleSessions(clients.member),
   };
   // One at a time: several sessions starting and polled at once held the

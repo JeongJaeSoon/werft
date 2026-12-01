@@ -610,13 +610,15 @@ describe("Claude SDK adapter options", () => {
       tools: ["Read", PUSH, REVIEW],
       trustedTools: [PUSH],
     };
-    const allowAnswer = {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse" as const,
-        permissionDecision: "allow" as const,
-      },
-    };
     const { trustedTools: _none, ...untrusted } = trusted;
+    const allowRulesOf = (cfg: ClaudeRuntimeConfig) => {
+      const settings = buildSdkOptions(cfg, {
+        onPermission: async () => ({ behavior: "allow" as const }),
+      }).settings as { permissions?: { allow: string[] } };
+      return (settings.permissions?.allow ?? []).filter((rule) =>
+        rule.startsWith("mcp__"),
+      );
+    };
     const hookOf = (
       cfg: ClaudeRuntimeConfig,
       ledger = new TurnLedger("s1"),
@@ -640,12 +642,42 @@ describe("Claude SDK adapter options", () => {
         );
     };
 
-    test("is allowed past the engine's permission stage, and only it", async () => {
-      const call = hookOf(trusted);
-      expect(await call(PUSH, "toolu_1")).toEqual(allowAnswer);
+    test("passes the engine's permission stage by its exact allow rule, and only it", async () => {
       // Another tool of the same server, a review, still goes to the engine.
+      expect(allowRulesOf(trusted)).toEqual([PUSH]);
+      for (const permissionMode of [
+        "default",
+        "acceptEdits",
+        "dontAsk",
+        "bypassPermissions",
+        "auto",
+      ] as const) {
+        expect(allowRulesOf({ ...trusted, permissionMode })).toEqual([PUSH]);
+      }
+      // The hook answers no allow: a same-name ask or deny rule still binds.
+      const call = hookOf(trusted);
+      expect(await call(PUSH, "toolu_1")).toEqual({});
       expect(await call(REVIEW, "toolu_2")).toEqual({});
       expect(await call("Read", "toolu_3")).toEqual({});
+    });
+
+    test("an allow rule is an exact name the rule syntax reads one way only", () => {
+      const odd = [
+        "mcp__github__*",
+        "mcp__github",
+        "mcp__docs___read",
+        "mcp__docs_____x",
+        "mcp__docs__read(x)",
+        "mcp__docs__read:*",
+        "mcp__do cs__read",
+        "Bash",
+      ];
+      expect(
+        allowRulesOf({ ...trusted, trustedTools: [PUSH, ...odd, PUSH] }),
+      ).toEqual([PUSH]);
+      expect(
+        allowRulesOf({ ...untrusted, servedTools: ["mcp__werft__get-status"] }),
+      ).toEqual(["mcp__werft__get-status"]);
     });
 
     test("is allowed only after the allowlist, the admission guard and the ledger", async () => {
@@ -661,7 +693,7 @@ describe("Claude SDK adapter options", () => {
       ledger.holdAdmission(async (id) => {
         order.push(`guard:${id}`);
       });
-      expect(await call(PUSH, "toolu_2")).toEqual(allowAnswer);
+      expect(await call(PUSH, "toolu_2")).toEqual({});
       order.push("answered");
       expect(order).toEqual(["guard:toolu_2", "answered"]);
       // The ledger recorded the start: the checkpoint waits for the tool.
@@ -688,8 +720,9 @@ describe("Claude SDK adapter options", () => {
     });
 
     test("is not allowed in plan mode, where the engine keeps asking", async () => {
-      const call = hookOf({ ...trusted, permissionMode: "plan" });
-      expect(await call(PUSH, "toolu_1")).toEqual({});
+      const plan = { ...trusted, permissionMode: "plan" as const };
+      expect(allowRulesOf(plan)).toEqual([]);
+      expect(await hookOf(plan)(PUSH, "toolu_1")).toEqual({});
     });
 
     describe("a tool the built-in werft server serves", () => {
@@ -700,9 +733,11 @@ describe("Claude SDK adapter options", () => {
         servedTools: [FIND],
       };
 
-      test("is allowed without being in tools, past the engine's permission stage", async () => {
+      test("is allowed without being in tools, by its exact allow rule", async () => {
+        expect(allowRulesOf(served)).toEqual([FIND]);
+        expect(allowRulesOf({ ...served, permissionMode: "plan" })).toEqual([]);
         const call = hookOf(served);
-        expect(await call(FIND, "toolu_1")).toEqual(allowAnswer);
+        expect(await call(FIND, "toolu_1")).toEqual({});
         // Another tool of that server, which it does not serve, is refused.
         expect(await call("mcp__werft__other", "toolu_2")).toMatchObject({
           hookSpecificOutput: { permissionDecision: "deny" },
@@ -732,7 +767,8 @@ describe("Claude SDK adapter options", () => {
       });
     });
 
-    test("without trustedTools the hook answers nothing, as before", async () => {
+    test("without trustedTools nothing is allowed by name", async () => {
+      expect(allowRulesOf(untrusted)).toEqual([]);
       const call = hookOf(untrusted);
       expect(await call(PUSH, "toolu_1")).toEqual({});
     });

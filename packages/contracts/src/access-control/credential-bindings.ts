@@ -34,7 +34,7 @@ export const sessionCredentialUnboundDetailsSchema = z
     agent_id: agentIdSchema,
     /** The failed create_session or append_message receipt of the refusal. */
     receipt_id: receiptIdSchema,
-    /** The agent's admins, or its workspace's owners and admins when none is left. */
+    /** The agent's admins, or its workspace's admins when none is left. */
     admins: z.array(agentContactSchema),
     /** A `mailto:` link to every admin above; null when there is no one. */
     admin_link: z.string().nullable(),

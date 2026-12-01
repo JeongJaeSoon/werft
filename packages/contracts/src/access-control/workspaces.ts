@@ -192,13 +192,12 @@ export const memberViewSchema = z
 /**
  * Why the caller may not do something to a member: the lower-cased error code
  * the write answers with, or `unchanged` when it would answer 200 and change
- * nothing. A list never says `last_owner`: only two owners demoting or
+ * nothing. A list never says `last_admin`: only two admins demoting or
  * disabling each other at once reach it, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
-  "owner_protected",
-  "last_owner",
+  "last_admin",
   "member_disabled",
   "account_disabled",
   "unchanged",
@@ -215,7 +214,6 @@ export const memberActionsSchema = z
   .object({
     change_role: z
       .object({
-        owner: memberVerdictSchema,
         admin: memberVerdictSchema,
         member: memberVerdictSchema,
       })
@@ -400,7 +398,7 @@ export const listMembersResponseSchema = pageSchema(memberRowSchema)
   .extend({
     assignable_roles: z.array(workspaceRoleSchema).meta({
       description:
-        "The roles the caller may invite someone as now (POST /v1/invites refuses any other with OWNER_PROTECTED). The same on every page and search.",
+        "The roles the caller may invite someone as now. The same on every page and search.",
     }),
   })
   .strict();

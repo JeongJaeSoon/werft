@@ -13,7 +13,7 @@ import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { FormError } from "./auth-page.tsx";
 
-// Another owner or admin may close it, and a restart may add to it.
+// Another admin may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
 
 /**
@@ -35,7 +35,7 @@ const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
 /**
  * Worker workspaces without a disk quota, noted on the workspace settings
- * screen for the people who run the installation (owners and admins), for as
+ * screen for the people who run the installation (admins), for as
  * long as it runs that way.
  */
 export function DiskQuotaNotice() {
@@ -76,7 +76,7 @@ export function DiskQuotaNotice() {
 
 /**
  * Standing notes above every console page for the people who run the
- * installation (owners and admins). Checkpoints a test installation gave up
+ * installation (admins). Checkpoints a test installation gave up
  * when it was switched back on stay until one of them closes the note, which
  * closes it for all of them.
  */

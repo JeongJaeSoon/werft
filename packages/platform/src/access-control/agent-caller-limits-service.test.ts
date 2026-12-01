@@ -36,7 +36,7 @@ const caller = callerFor(
     kind: "user",
     id: USER,
     workspace_id: WORKSPACE,
-    role: "owner",
+    role: "admin",
     scopes: [],
   },
   { kind: "web" },
@@ -112,7 +112,7 @@ describe("caller limits service", () => {
       agentId: AGENT,
       rules: REQUEST.rules,
       ifMatch: 1,
-      managerRoles: ["owner", "admin"],
+      managerRoles: ["admin"],
     });
   });
 

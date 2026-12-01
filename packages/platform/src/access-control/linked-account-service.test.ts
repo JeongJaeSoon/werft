@@ -55,7 +55,7 @@ function serviceWith(overrides: Partial<LinkedAccountStore> = {}) {
   };
 }
 
-const asPerson = (role: "owner" | "member" = "member") =>
+const asPerson = (role: "admin" | "member" = "member") =>
   callerFor(
     {
       kind: "user",
@@ -85,7 +85,7 @@ const asPersonalKey = () =>
 describe("linking a Slack account", () => {
   test("owners and members link their own account; keys cannot, not even personal ones", async () => {
     const { service } = serviceWith();
-    for (const role of ["owner", "member"] as const) {
+    for (const role of ["admin", "member"] as const) {
       expect(await service.beginSlackLink(asPerson(role))).toEqual({
         userId: PERSON,
         teams: ["T0TEAM"],

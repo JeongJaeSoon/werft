@@ -52,7 +52,7 @@ integration("external sign-in first-entry rules", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: ownerId, role: "owner" });
+      .values({ workspaceId, userId: ownerId, role: "admin" });
     provider = await seedLoginProvider(db, { issuer: ISSUER });
   }, 60_000);
 
@@ -144,7 +144,7 @@ integration("external sign-in first-entry rules", () => {
 
   const account = async (
     email: string,
-    role: "owner" | "member" = "member",
+    role: "admin" | "member" = "member",
   ) => {
     const id = randomUUID();
     await db.insert(users).values({
@@ -253,14 +253,14 @@ integration("external sign-in first-entry rules", () => {
   });
 
   test("the emergency admin is linked by address too, and keeps the password", async () => {
-    const sam = await account("sam@example.com", "owner");
+    const sam = await account("sam@example.com", "admin");
     await db.update(loginSettings).set({ emergencyAdminUserId: sam });
     try {
       expect(await signIn("sub-sam", "sam@example.com")).toMatchObject({
         outcome: "signed_in",
         via: "verified_email",
         userId: sam,
-        role: "owner",
+        role: "admin",
       });
       expect((await methodsOf(sam)).map((row) => row.subject)).toEqual([
         "sub-sam",

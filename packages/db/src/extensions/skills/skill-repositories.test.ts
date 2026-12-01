@@ -109,7 +109,7 @@ async function registered(
   repositoryId = 7,
 ) {
   const { workspaceId, connectionId } = await workspace();
-  const owner = await person(workspaceId, "owner");
+  const owner = await person(workspaceId, "admin");
   const register = (
     over: Partial<Parameters<SkillRepositoryStore["register"]>[0]> = {},
   ) =>
@@ -288,7 +288,7 @@ describe("registering", () => {
     const { workspaceId, owner, register, managed, id } = await registered();
     const member = await person(workspaceId, "member");
     const admin = await person(workspaceId, "admin");
-    const outsider = await person((await workspace()).workspaceId, "owner");
+    const outsider = await person((await workspace()).workspaceId, "admin");
     for (const [principal, outcome] of [
       [member.caller, "outranked"],
       [outsider.caller, "actor_inactive"],

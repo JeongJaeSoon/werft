@@ -60,16 +60,6 @@ ap_web GET /v1/sessions | head -1 | jq -c '[.items[] | {id, status}]'   # member
 - 화면은 member로 로그인한 브라우저에서 `node scripts/verify/browser.mjs <run id> login member` 뒤 `open /sessions`. 제목 "세션" 아래 "답변 대기" 영역(없으면 "답을 기다리는 세션이 없습니다."), 그 아래 세션·상태·모델·저장소·최근 열의 행에 제목과 모델·저장소가 보인다. 완료된 행 상태는 "쉬는 중"이다. 권한 요청 대본으로 만든 세션이면 "답변 대기"에 "답을 기다리는 세션 1개", "권한 요청: Write"와 "요청 내용 보기"·"허용"·"거부"가 있고, 표의 작업 상태는 "답변 대기"다. `click 허용` 뒤 turn 1이 `completed`, 영역은 다시 비고 행은 "쉬는 중"이 된다. 사이드바 세션 항목의 답변 대기 배지은 없을 때 `aria-label` "답변 대기 없음"이다.
 - 개인 key의 scope는 그 사람의 지금 scope 안에서만 된다(member는 `recover` 없음, 넘으면 `403 SCOPE_NOT_GRANTABLE`).
 
-## Codex 엔진 세션
-
-Codex 엔진 run([SKILL.md](../SKILL.md) Launch의 Codex 줄)에서 몬다. 설정 문서가 달라 연결·모델·저장소가 다르다. 아래 예는 가짜 모델의 키워드 동작과 GATE-SPEC 대본을 쓴다.
-
-- **에이전트와 release.** [procedures.md](procedures.md) P-API-AGENTS와 같되 카드의 `model`은 `gpt-5.5`, release는 `{version_id, connection_id:"fake-responses"}`로 `repository_id` 없이 만든다(이 설정에는 저장소가 없어 `repository_id:"sample-app"`은 `422` "repository_id: Repository sample-app is not in the catalog"). release의 `runtime_config_snapshot.runtime.kind`가 `codex_app_server`다.
-- **생성.** 본문은 `{agent_release_id, message}`다. `ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{agent_release_id:$r, message:"hello from verify"}')"` → `201`, turn 1이 `completed`, `result.subtype: "success"`.
-- **명령 실행.** 메시지에 `run-command`가 들어 있으면 가짜 모델이 `exec_command`(`echo hello-from-codex`)를 한 번 부른다. 엔진은 이 명령을 묻지만 작업 공간 정책이 사람에게 남긴 것이 없는 줄이라 worker가 스스로 답한다. 권한 요청 없이 turn 1이 `completed`가 되고, `tool_call_audits`에 `basis`가 `sandbox_boundary`인 줄이 남는다.
-- **권한 요청.** 묻기 목록의 명령은 사람에게 온다. 대본 `GATE-SPEC {"id":"cq1","steps":[{"tool":"exec_command","input":{"cmd":"echo alpha | sed -n \"w hello.txt\""}}],"final":"wrote hello.txt"}`를 메시지로 보내면 세션이 `needs_input`이 되고 pending request가 `kind: "permission"`, `input.command`가 `/bin/sh -lc`로 감싼 그 명령이다. 위 "권한 요청"처럼 `ap_web`으로 답하면 `202`, turn 1이 `completed`.
-- **사용량.** `ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select model, speed, input_tokens, output_tokens, cost_usd, priced_by from provider_usage"` → 모델 호출마다 `gpt-5.5|standard|1200|80|0.008400|table` 한 줄.
-
 ## Gotchas
 
 - 응답 마지막 줄이 상태 코드다. jq에 넘길 때는 `| head -1`.

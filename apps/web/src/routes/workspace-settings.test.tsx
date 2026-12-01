@@ -277,27 +277,6 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("관리자는 화면을 보지만 저장은 이유와 함께 닫혀 있고, 서버에 묻지 않는다", async () => {
-    const { api } = renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () => json(200, adminMe()),
-    });
-    const user = await setupUser();
-    const save = await findRetentionSave();
-    expect(save.getAttribute("aria-disabled")).toBe("true");
-    // Still a submit button, and pressing it submits nothing.
-    await user.click(save);
-    expect(
-      document.getElementById(save.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe(
-      "감사 기록 보존 기간 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
-    );
-    expect(
-      (screen.getByLabelText("보존 기간(일)") as HTMLInputElement).disabled,
-    ).toBe(true);
-    expect(api.calls.some((c) => c.path === RETENTION)).toBe(false);
-  });
-
   test("서버가 403이면 같은 이유 문구이고 서버의 영어 문구는 없다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -307,7 +286,7 @@ describe("워크스페이스 설정", () => {
     const user = await setupUser();
     await user.click(await findRetentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "감사 기록 보존 기간 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "감사 기록 보존 기간 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
   });
 
@@ -568,7 +547,7 @@ describe("워크스페이스 설정", () => {
       document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
         ?.textContent,
     ).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
     const user = await setupUser();
     await user.click(toggle);

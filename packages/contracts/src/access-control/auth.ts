@@ -96,9 +96,9 @@ export const bootstrapResponseSchema = z
   .object({
     user_id: userIdSchema,
     workspace: workspaceSchema,
-    /** Bootstrap makes the first owner; a workspace nobody can manage or
+    /** Bootstrap makes the first admin; a workspace nobody can manage or
      * recover is not a workspace this operation is allowed to leave behind. */
-    role: z.literal("owner"),
+    role: z.literal("admin"),
   })
   .strict();
 

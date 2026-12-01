@@ -52,7 +52,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "owner",
+  role: "admin",
 };
 
 const people = new Map([owner, mate].map((m) => [m.user_id, m]));

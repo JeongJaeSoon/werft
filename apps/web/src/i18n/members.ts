@@ -20,19 +20,13 @@ export const membersKo = {
   "members.edit.result": "바꾸면 {name}의 역할은 {role}입니다.",
   "members.roleChangeConsequence":
     "바꾸는 즉시 이 사람이 할 수 있는 일이 새 역할에 맞게 바뀝니다.",
-  "members.roleChangeOwnerConsequence":
-    "오너는 워크스페이스 설정과 다른 오너의 역할까지 바꿀 수 있습니다. 오너 역할은 오너만 다시 거둘 수 있습니다.",
   "members.roleChangeConfirm": "역할 바꾸기",
   "members.disableSelf": "자기 자신은 비활성화할 수 없습니다.",
-  "members.disableLastOwner":
-    "하나뿐인 오너는 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
-  "members.disableOwnerProtected": "오너는 어드민이 비활성화할 수 없습니다.",
-  "members.enableOwnerProtected": "오너는 어드민이 다시 활성화할 수 없습니다.",
+  "members.disableLastAdmin":
+    "하나뿐인 어드민은 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
   "members.roleSelf": "자기 자신의 역할은 바꿀 수 없습니다.",
-  "members.roleLastOwner":
-    "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
-  "members.roleOwnerProtected": "오너의 역할은 어드민이 바꿀 수 없습니다.",
-  "members.roleOwnerGrant": "오너 역할은 오너만 줄 수 있습니다.",
+  "members.roleLastAdmin":
+    "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
   "members.roleAccountDisabled":
     "계정이 정지된 사람의 역할은 바꿀 수 없습니다 — 계정 정지를 먼저 풀어야 합니다.",
   "members.enableAccountDisabled":
@@ -89,8 +83,8 @@ export const membersKo = {
   "members.edit.title": "구성원 편집",
   "members.edit.disabledNote":
     "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
-  "members.roleHelp.owner": "워크스페이스 설정과 오너까지 모두 바꿉니다.",
-  "members.roleHelp.admin": "구성원·팀·초대를 관리합니다.",
+  "members.roleHelp.admin":
+    "워크스페이스 설정과 구성원·팀·초대를 모두 관리합니다.",
   "members.roleHelp.member": "자기 세션과 맡은 에이전트만 다룹니다.",
   "members.invite.open": "구성원 초대",
   "members.tabs": "구성원 보기",
@@ -122,19 +116,13 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.edit.result": "If you change it, {name}'s role is {role}.",
   "members.roleChangeConsequence":
     "What they can do changes to match the new role as soon as you confirm.",
-  "members.roleChangeOwnerConsequence":
-    "Owners can change workspace settings and even other owners' roles. Only an owner can take the owner role away again.",
   "members.roleChangeConfirm": "Change role",
   "members.disableSelf": "You cannot disable yourself.",
-  "members.disableLastOwner":
-    "The only owner cannot be disabled — make someone else an owner first.",
-  "members.disableOwnerProtected": "An admin cannot disable an owner.",
-  "members.enableOwnerProtected": "An admin cannot re-enable an owner.",
+  "members.disableLastAdmin":
+    "The only admin cannot be disabled — make someone else an admin first.",
   "members.roleSelf": "You cannot change your own role.",
-  "members.roleLastOwner":
-    "The only owner's role cannot change — make someone else an owner first.",
-  "members.roleOwnerProtected": "An admin cannot change an owner's role.",
-  "members.roleOwnerGrant": "Only an owner can grant the owner role.",
+  "members.roleLastAdmin":
+    "The only admin's role cannot change — make someone else an admin first.",
   "members.roleAccountDisabled":
     "A suspended account's role cannot change — lift the suspension first.",
   "members.enableAccountDisabled":
@@ -189,9 +177,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.edit.title": "Edit member",
   "members.edit.disabledNote":
     "Re-enable this member before changing their role.",
-  "members.roleHelp.owner":
-    "Changes workspace settings and every role, owners included.",
-  "members.roleHelp.admin": "Manages members, teams and invites.",
+  "members.roleHelp.admin":
+    "Manages workspace settings, members, teams and invites.",
   "members.roleHelp.member":
     "Works with their own sessions and the agents they manage.",
   "members.invite.open": "Invite member",
@@ -224,20 +211,13 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.edit.result": "変更すると、{name}のロールは{role}になります。",
   "members.roleChangeConsequence":
     "変更するとすぐに、この人ができる操作が新しいロールに合わせて変わります。",
-  "members.roleChangeOwnerConsequence":
-    "オーナーはワークスペース設定や、ほかのオーナーのロールまで変更できます。オーナーのロールを外せるのはオーナーのみです。",
   "members.roleChangeConfirm": "ロールを変更",
   "members.disableSelf": "自分自身は無効化できません。",
-  "members.disableLastOwner":
-    "唯一のオーナーは無効化できません。先にほかの人をオーナーにしてください。",
-  "members.disableOwnerProtected": "アドミンはオーナーを無効化できません。",
-  "members.enableOwnerProtected": "アドミンはオーナーを再有効化できません。",
+  "members.disableLastAdmin":
+    "唯一のアドミンは無効化できません。先にほかの人をアドミンにしてください。",
   "members.roleSelf": "自分自身のロールは変更できません。",
-  "members.roleLastOwner":
-    "唯一のオーナーのロールは変更できません。先にほかの人をオーナーにしてください。",
-  "members.roleOwnerProtected": "アドミンはオーナーのロールを変更できません。",
-  "members.roleOwnerGrant":
-    "オーナーのロールを付与できるのはオーナーのみです。",
+  "members.roleLastAdmin":
+    "唯一のアドミンのロールは変更できません。先にほかの人をアドミンにしてください。",
   "members.roleAccountDisabled":
     "アカウントが停止中のユーザーのロールは変更できません。先にアカウントの停止を解除してください。",
   "members.enableAccountDisabled":
@@ -294,9 +274,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.edit.title": "メンバーを編集",
   "members.edit.disabledNote":
     "無効のメンバーのロールは、再有効化してから変更できます。",
-  "members.roleHelp.owner":
-    "ワークスペース設定とオーナーを含むすべてのロールを変更します。",
-  "members.roleHelp.admin": "メンバー・チーム・招待を管理します。",
+  "members.roleHelp.admin":
+    "ワークスペース設定とメンバー・チーム・招待をすべて管理します。",
   "members.roleHelp.member":
     "自分のセッションと管理するエージェントだけを扱います。",
   "members.invite.open": "メンバーを招待",

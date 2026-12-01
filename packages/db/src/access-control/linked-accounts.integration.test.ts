@@ -67,7 +67,7 @@ integration("linked_accounts on PostgreSQL", () => {
     return id;
   }
 
-  async function member(workspaceId: string, role: "owner" | "member") {
+  async function member(workspaceId: string, role: "admin" | "member") {
     const userId = randomUUID();
     await db.insert(users).values({
       id: userId,
@@ -431,7 +431,7 @@ integration("linked_accounts on PostgreSQL", () => {
       const { ws, team, user } = await setup();
       const account = slack(team);
       const { account: row } = await linked(ws, user, account);
-      const owner = await member(ws, "owner");
+      const owner = await member(ws, "admin");
       const offboarded = await offboard(ws, user, owner);
       expect(offboarded).toMatchObject({
         outcome: "changed",
@@ -500,7 +500,7 @@ integration("linked_accounts on PostgreSQL", () => {
     test("a link racing an offboard never outlives it", async () => {
       for (let round = 0; round < 10; round++) {
         const { ws, team, user } = await setup();
-        const owner = await member(ws, "owner");
+        const owner = await member(ws, "admin");
         await Promise.all([
           link(ws, user, slack(team)),
           offboard(ws, user, owner),
@@ -562,7 +562,7 @@ integration("linked_accounts on PostgreSQL", () => {
 
     test("an offboarded caller cannot unlink", async () => {
       const { ws, team, user } = await setup();
-      const owner = await member(ws, "owner");
+      const owner = await member(ws, "admin");
       const { account: row } = await linked(ws, user, slack(team));
       await offboard(ws, user, owner);
       expect(await unlinkAs(ws, user, row.id)).toEqual({
@@ -574,7 +574,7 @@ integration("linked_accounts on PostgreSQL", () => {
 
     test("an unlink that starts while an offboard is in flight finds nothing once it commits", async () => {
       const { ws, team, user } = await setup();
-      const owner = await member(ws, "owner");
+      const owner = await member(ws, "admin");
       const { account: row } = await linked(ws, user, slack(team));
       // An uncommitted receipt with the offboard's id parks the offboard on
       // the primary key at its last write, after it revoked the link.
@@ -620,7 +620,7 @@ integration("linked_accounts on PostgreSQL", () => {
     test("an unlink racing an offboard commits only if it came first", async () => {
       for (let round = 0; round < 10; round++) {
         const { ws, team, user } = await setup();
-        const owner = await member(ws, "owner");
+        const owner = await member(ws, "admin");
         const { account: row } = await linked(ws, user, slack(team));
         const [unlinked, offboarded] = await Promise.all([
           unlinkAs(ws, user, row.id),
@@ -724,7 +724,7 @@ integration("linked_accounts on PostgreSQL", () => {
         (await reader.reread(installationSubject(ws, user, fresh))).status,
       ).toBe("ok");
 
-      const owner = await member(ws, "owner");
+      const owner = await member(ws, "admin");
       await offboard(ws, user, owner);
       expect(await reader.reread(installationSubject(ws, user, fresh))).toEqual(
         { status: "disabled" },

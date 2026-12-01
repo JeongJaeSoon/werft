@@ -20,7 +20,7 @@ export function allowOf(input: {
   scopes?: readonly SessionScope[];
   requestId?: string;
 }): UnrecordedAllow {
-  const scopes = [...(input.scopes ?? scopesForRole("owner"))];
+  const scopes = [...(input.scopes ?? scopesForRole("admin"))];
   return {
     request: {
       subject: {
@@ -28,7 +28,7 @@ export function allowOf(input: {
           kind: "user",
           id: input.actorUserId,
           workspace_id: input.workspaceId,
-          role: "owner",
+          role: "admin",
           scopes,
         },
         actor_user_id: input.actorUserId,
