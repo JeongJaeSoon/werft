@@ -1339,6 +1339,24 @@ export function runsHere(
   return placementRefusal(placementOf(session), runnable) === null;
 }
 
+/**
+ * Whether this host runs the session's runtime as its stored spec names it,
+ * and, once a checkpoint named its engine, that engine.
+ */
+function runtimeRunsHere(
+  session: SessionRow,
+  runnable: ClaimCatalog,
+  installed: readonly InstalledEngine[] | undefined,
+): boolean {
+  const runtime = specRuntime(session);
+  if (runtime === null || !runtimeShipped(runnable, runtime)) return false;
+  return (
+    installed === undefined ||
+    session.runtimeEngine === null ||
+    installed.some((each) => each.engine === session.runtimeEngine)
+  );
+}
+
 async function engineUninstalled(
   tx: Database,
   fenced: { session: SessionRow; attempt: AttemptRow },
@@ -2458,6 +2476,12 @@ export function createPostgresWorkerUnitOfWork(
           // lease stay as the exit observation expects to find them.
           if (!replayableBinding(bound.session, bound.attempt, launch)) {
             return { outcome: "invalid_credential" };
+          }
+          // Before anything below writes: a binding an older replica gave a
+          // session no engine here runs is handed back by no replica of this
+          // build, and refusing its variables would fail it for nothing.
+          if (!runtimeRunsHere(bound.session, runnable, input.engines)) {
+            return { outcome: "connection_unavailable" };
           }
           // The retry is judged like a new claim: a replica whose reserved
           // names grew since the first answer was lost must not hand the same

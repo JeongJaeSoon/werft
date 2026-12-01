@@ -269,3 +269,56 @@ describe("a session of a runtime no installed engine runs, with no engine named"
     });
   }
 });
+
+test("a re-sent claim of a legacy Codex session whose variables lapsed is refused before anything is written", async () => {
+  const sessionId = await queuedSession();
+  const launch = await launchSession(db, { sessionId });
+  const worker = workerOf(await claim(older, launch), launch.executionId);
+  await storeCodexRuntime(sessionId);
+  // Past the retention a snapshot is refused: on its own, the re-sent claim
+  // would end the attempt, revoke its token and fail the session.
+  await db
+    .update(schema.sessions)
+    .set({
+      envStart: {
+        entries: [],
+        skipped: [],
+        captured_at: "2000-01-01T00:00:00.000Z",
+      },
+    })
+    .where(eq(schema.sessions.id, sessionId));
+  const state = async () => ({
+    session: (
+      await db
+        .select({
+          status: schema.sessions.status,
+          admission: schema.sessions.admissionState,
+          leaseEpoch: schema.sessions.leaseEpoch,
+          authRevision: schema.sessions.authRevision,
+        })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId))
+    )[0],
+    attempt: (
+      await db
+        .select({ state: schema.attempts.state })
+        .from(schema.attempts)
+        .where(eq(schema.attempts.sessionId, sessionId))
+    )[0],
+    turns: await db
+      .select({ status: schema.turns.status })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId)),
+  });
+  const before = await state();
+  expect(before.turns).toEqual([{ status: "queued" }]);
+  expect(await refusal(claim(current, launch))).toMatchObject({
+    status: 503,
+    code: "BACKEND_UNAVAILABLE",
+  });
+  expect(await state()).toEqual(before);
+  // The token the older replica issued still holds, and its turn is there.
+  expect(
+    (await older.nextInput(worker.principal, worker.scope)).input?.message,
+  ).toBe("first input");
+});
