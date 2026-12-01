@@ -13,13 +13,13 @@ import {
 import type { Database } from "../queries.ts";
 import {
   cutTurnsOf,
-  lockChannelKind,
   type SessionStopParticipation,
   sessionMadeUnderLinkKey,
   stoppableSessions,
   stopSessionsWork,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { lockChannelKind } from "./channel-scope.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;

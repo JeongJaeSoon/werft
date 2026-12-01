@@ -56,6 +56,10 @@ import {
 } from "../schema.ts";
 import { CLOSE } from "../sessions/drain.ts";
 import { stopJoiningSession } from "../sessions/emergency-stop.ts";
+import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
+import { createPostgresTaskCloses } from "../sessions/task-close.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import {
   channelBindingKind,
   channelSessionPlaces,
@@ -64,11 +68,7 @@ import {
   moveChannelSessionScope,
   narrowLinkedSession,
   readChannelScopePlan,
-} from "../sessions/private-channel-scope.ts";
-import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
-import { createPostgresTaskCloses } from "../sessions/task-close.ts";
-import { rowsOf } from "../statement-rows.ts";
-import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
+} from "../surface/channel-scope.ts";
 import {
   cancelChannelPosts,
   enqueueEmergencyStopNotice,
