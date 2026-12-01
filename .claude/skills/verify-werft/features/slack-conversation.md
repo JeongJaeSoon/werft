@@ -14,7 +14,7 @@
 - P-Z1-8 닫힌 작업의 스레드 멘션 → 같은 주제의 새 턴, 새 작업이면 새 link
 - P-Z1-9 청하지 않은 답(M1 `speak`)
 - P-Z1-10 rollout을 내리면: 기다리던 턴 취소
-- P-Z1-AGG thread_ts 없는 글 0, 상태 되돌리기 집계
+- P-Z1-AGG 설계상 맨 위 글(welcome, channel_notice) 밖의 thread_ts 없는 글 0, 상태 되돌리기 집계
 
 ## How to get to it (user POV)
 
@@ -32,7 +32,16 @@ export PLATFORM_SECRET_KEY=$(openssl rand -hex 32)
 scripts/verify/up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml
 ```
 
-새 RUN으로 [procedures.md](./procedures.md)의 P-SETUP, P-WEB-LOGIN의 owner 생성·로그인, `ap_store_keys`, P-API-AGENTS의 팀·에이전트·release·활성화, P-SLACK-SETUP의 앱·설치, `slack-event "$AID" challenge`까지 끝낸다. ids.sh에는 `WS`·`TEAM`·`AID`·`APP`이 있다. 새 셸이면 P-A0의 helper(`a0_event`·`a0_mock`·`a0_sql`·`a0_val`·`a0_settle`·`a0_link`)와 아래 함수들을 다시 정의한다.
+새 RUN으로 [procedures.md](./procedures.md)의 P-SETUP, P-WEB-LOGIN의 owner 생성·로그인, `ap_store_keys`, P-API-AGENTS의 팀·에이전트·release·활성화, P-SLACK-SETUP의 앱·설치까지 끝낸다. ids.sh에는 `WS`·`TEAM`·`AID`가 있다. 이어서 이벤트 입구를 확인하고 앱 id를 적는다.
+
+```sh
+# Actor: owner.
+ap_as owner
+node "$U" "$RUN" slack-event "$AID" challenge                  # {"challenge":"verify-challenge"} 200
+ap_web GET "/v1/agents/$AID/slack/app" | head -1 | jq -r '"APP=" + .slack_app.app_id'   # ids.sh에 적는다
+```
+
+새 셸이면 P-A0의 helper(`a0_event`·`a0_mock`·`a0_sql`·`a0_val`·`a0_settle`·`a0_link`)와 아래 함수들을 다시 정의한다.
 
 ```sh
 # Actor: stack operator. 글의 ts는 1792800000+seq이다(P-A0와 같다).
@@ -72,6 +81,8 @@ ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":null,"mode":"on"}' | 
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}' | head -1
 a0_sql "select result->>'before' b, result->>'after' a, result->>'by' by from receipts where operation='set_conversation_rollout' order by created_at"
+for i in $(seq 1 30); do [ "$(a0_val "select count(*) from slack_outbox where kind in ('welcome','channel_notice') and status='sent'")" = 3 ] && break; sleep 1; done
+a0_sql "select kind, status, channel_id from slack_outbox order by created_at"
 ```
 
 기대: 한도 200, binding 넷 200(새 binding의 `listen` 기본값은 `free`, `report_mode` null). rollout은 `{"rollout":"shadow",…}` 뒤 `{"rollout":"on",…}`. receipt 두 줄 `off→shadow`, `shadow→on`, 둘 다 `by:"web"`. outbox에 `welcome`(MAIN) 하나와 `channel_notice`(MAIN, SPK) 둘이 `sent`.
@@ -104,7 +115,7 @@ z1_outbox $((S + 2)) "$MAIN"
 z1_thread "$MAIN" $((S + 2))
 ```
 
-기대: 턴 `decided`·`spawn_task`·`task_effect` `opened`. 그 스레드에 primary link 하나(작업 세션 id를 ids.sh에 `TASK2=`로 적는다), 작업의 턴 하나 `completed`. outbox: `reaction`, `progress` 셋(`곧 시작해요` → `작업하고 있어요` → `다음 요청을 기다리고 있어요`, 모두 `progress_key` 있음), `reply` 하나(`task two done`). mock: 그 스레드의 `chat.postMessage`는 둘뿐이다(진행 메시지 `곧 시작해요` 하나, 완료 답글 하나). 진행 메시지의 나머지는 같은 ts의 `chat.update` 두 번이다. 상태는 `["processing","active","processing","active"]`(대화 턴 한 번, 작업 턴 한 번).
+기대: 턴 `decided`·`spawn_task`·`task_effect` `opened`. 그 스레드에 primary link 하나(작업 세션 id를 ids.sh에 `TASK2=`로 적는다), 작업의 턴 하나 `completed`. outbox: `reaction`, `progress` 줄들(모두 `progress_key` 있음), `reply` 하나(`task two done`). mock: 그 스레드의 `chat.postMessage`는 둘뿐이다(진행 메시지 하나, 완료 답글 하나). 진행 메시지의 나머지는 모두 그 진행 메시지 ts의 `chat.update`다. 고침의 수와 중간 문구는 정하지 않는다: outbox는 지금 상태를 보고 밀린 고침을 합친다. 이 run에서는 `곧 시작해요`로 올라가 `작업하고 있어요` → `다음 요청을 기다리고 있어요` 두 번 고쳐졌다. 상태는 `["processing","active","processing","active"]`(대화 턴 한 번, 작업 턴 한 번).
 
 ### P-Z1-3 — 다른 맨 위 글의 후속 → 원래 작업으로 넘김
 
@@ -120,7 +131,7 @@ z1_thread "$MAIN" $((S + 3))
 z1_thread "$MAIN" $((S + 2))
 ```
 
-기대: 새 스레드의 턴 `decided`·`route_to_task`·`task_effect` `routed`·`routed` t. 새 스레드에는 link가 생기지 않는다(link는 P-Z1-2의 스레드 하나). 작업의 턴이 둘로 늘고 둘 다 `completed`. 새 스레드의 outbox는 `reaction`과 안내 한 줄(`conversation_reply`) 둘이고, mock의 그 스레드 글도 안내 하나(`Continuing in the original thread ↗`와 원래 스레드 permalink)뿐이다. 작업의 답(`routed`)은 P-Z1-2의 스레드에 붙는다.
+기대: 새 스레드의 턴 `decided`·`route_to_task`·`task_effect` `routed`·`routed` t. 새 스레드에는 `session_links` 행이 생기지 않는다(link는 P-Z1-2의 스레드 하나). 새 스레드가 원래 작업을 가리키는 것은 `task_thread_mirrors` 행이다. 작업의 턴이 둘로 늘고 둘 다 `completed`. 새 스레드의 outbox는 `reaction`과 안내 한 줄(`conversation_reply`) 둘이고, mock의 그 스레드 글도 안내 하나(`Continuing in the original thread ↗`와 원래 스레드 permalink)뿐이다. 작업의 답(`routed`)은 P-Z1-2의 스레드에 붙는다.
 
 ### P-Z1-4 — DM
 
@@ -146,13 +157,14 @@ a0_sql "select count(*) filter (where channel_id<>'$DM' or thread_ts is distinct
 # Actor: stack operator. 작업이 45초 걸리게 하고, 작업의 턴이 running일 때 그 스레드에 "멈춰"만 보낸다.
 a0_event "$AID" mention "$MAIN" $((S + 6)) "" 'GATE-SPEC {"id":"z1-5","steps":[{"tool":"mcp__conversation__spawn_task","input":{"goal":"z1 long task","done_when":"the script ends","reason":"long work"}}],"final":"long task done","finalDelayMs":45000}'
 a0_settle
-T=$(z1_ts $((S + 6)))
+T=$(z1_ts $((S + 6))); RUNNING=
 for i in $(seq 1 120); do
   TS5=$(a0_val "select session_id from session_links where thread_id='$T'")
-  [ -n "$TS5" ] && [ "$(a0_val "select count(*) from turns where session_id='$TS5' and status='running'")" = 1 ] && break
+  [ -n "$TS5" ] && [ "$(a0_val "select count(*) from turns where session_id='$TS5' and status='running'")" = 1 ] && { RUNNING=1; break; }
   sleep 1
 done
-a0_event "$AID" reply "$MAIN" $((S + 7)) $((S + 6)) '멈춰'
+[ "$RUNNING" = 1 ] || echo "no running task turn in 120s: stop here, do not send the stop word"
+[ "$RUNNING" = 1 ] && a0_event "$AID" reply "$MAIN" $((S + 7)) $((S + 6)) '멈춰'
 a0_settle; sleep 15
 a0_sql "select status, terminal_reason from turns where session_id='$TS5' order by created_at"
 a0_sql "select status, admission_state from sessions where id='$TS5'"
@@ -161,7 +173,7 @@ z1_outbox $((S + 6)) "$MAIN"
 z1_thread "$MAIN" $((S + 6))
 ```
 
-기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `stopped`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(`Stopped the task as you asked. Write in this thread again to carry on.`)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다.
+기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `stopped`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(`Stopped the task as you asked. Write in this thread again to carry on.`)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
 
 ### P-Z1-6 — 결정 없는 턴 세 번
 
@@ -181,7 +193,8 @@ z1_thread "$MAIN" $((S + 8))
 안내는 `mode:"on"`이고 `listen:"off"`인 채널의 멘션에만 간다(`packages/platform/src/surface/inbound-handling.ts`의 `drop_with_off_notice`). `mode:"off"` 채널의 멘션은 `not_received`로 아무 말도 하지 않는다. "하루"는 멘션 글 ts의 UTC 날짜다(once key `…:channelOff:<YYYY-MM-DD>`). 그래서 날짜 경계는 하루를 기다리지 않고, ts가 다음 UTC 날짜인 멘션으로 본다. DB는 고치지 않는다.
 
 ```sh
-# Actor: stack operator.
+# Actor: stack operator. 같은 날로 칠 두 멘션이 UTC 자정에 걸치지 않는지 먼저 본다.
+[ "$(date -u -r $((1792800000 + S + 20)) +%F)" = "$(date -u -r $((1792800000 + S + 21)) +%F)" ] || echo "S+20 and S+21 straddle UTC midnight: pick two seqs on one day"
 a0_event "$AID" mention "$OFFC" $((S + 20)); a0_settle; sleep 8
 a0_event "$AID" mention "$OFFC" $((S + 21)); a0_settle; sleep 8
 echo "day=$(date -u -r $((1792800000 + S + 20)) +%F)"
@@ -202,8 +215,9 @@ ap_compose logs --no-log-prefix slack | grep -F "$OFFC" | grep -F 'not made a tu
 # Actor: owner, then stack operator. 닫기는 202이고 비동기다. link가 closed가 된 것을 본 뒤에 멘션한다.
 ap_as owner
 ap_web POST "/v1/sessions/$TASK2/close" "$(ap_web GET "/v1/sessions/$TASK2" | head -1 | jq -c '{expected_revision:.revision}')" | tail -1
-T=$(z1_ts $((S + 2)))
-for i in $(seq 1 60); do [ "$(a0_val "select count(*) from session_links where thread_id='$T' and closed_at is null")" = 0 ] && break; sleep 1; done
+T=$(z1_ts $((S + 2))); CLOSED=
+for i in $(seq 1 60); do [ "$(a0_val "select count(*) from session_links where thread_id='$T' and closed_at is null")" = 0 ] && { CLOSED=1; break; }; sleep 1; done
+[ "$CLOSED" = 1 ] || echo "link still open after 60s: stop here (a mention now takes the closing path)"
 a0_event "$AID" mention "$MAIN" $((S + 23)) $((S + 2)) 'GATE-SPEC {"id":"z1-8","steps":[{"tool":"mcp__conversation__reply","input":{"body":"z1 answer after close","reason":"asked again"}}],"final":"done"}'
 a0_settle; sleep 20
 a0_event "$AID" mention "$MAIN" $((S + 24)) $((S + 2)) 'GATE-SPEC {"id":"z1-8b","steps":[{"tool":"mcp__conversation__spawn_task","input":{"goal":"z1 task after close","done_when":"the script ends","reason":"new work"}}],"final":"new task done"}'
@@ -281,6 +295,16 @@ a0_sql "select requester_kind, state, count(*) as turns, count(*) filter (where 
 - 작업 닫기(`/close`)는 202다. 닫히는 동안 그 스레드에 멘션하면 `I'm wrapping up the task. Once it's done, I'll reply to this message.` 한 줄이 먼저 오고, 닫힌 뒤 답한다. 닫힌 뒤의 길만 보려면 link의 `closed_at`을 기다린다.
 - 진행 메시지는 고침을 합친다. 짧은 작업에서는 중간 고침 하나가 `failed`·`superseded`로 남는다. 실패가 아니다(같은 ts의 다음 고침이 대신 나간다).
 - 이 run에서 대화 안내(`conversation_reply`의 다시 하기·실패 문구, 진행 메시지)는 한국어였고, 넘김 안내, 멈춤 안내, 하루 한 번 안내, 서명 줄은 영어였다.
-- 런타임을 멈춘 직후 3초 안의 멘션은 죽은 long poll이 lease해서 약 2.5분 뒤 `lease_expired`로 끝난다. P-Z1-10은 멈춘 뒤 50초를 기다린다.
+- 런타임은 최대 20초짜리 long poll로 턴을 묻고, 서버는 그 기다림 중에 턴을 lease한다. 멈추기 직전에 열린 poll이 멈춘 뒤의 멘션을 lease하면 그 턴은 약 2.5분 뒤 `lease_expired`로 끝나고 취소되지 않는다. P-Z1-10은 멈춘 뒤 50초를 기다린다.
 - mock 기록은 앱 표시 없이 쌓인다. 한 run에 Slack 에이전트를 하나만 둔다.
-- 끝나면 열린 작업 세션을 `POST /v1/sessions/{id}/terminate`로 닫아 worker 컨테이너를 먼저 내린다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.
+- 스택을 내리기 전에 scheduler가 띄운 worker 컨테이너를 먼저 내린다. 작업 세션마다 실행을 멈추는 `terminate`(세션은 `stopped`로 남는다)를 보내고 컨테이너가 사라질 때까지 기다린다. 이미 닫힌 세션은 409다. 세션을 끝내는 것은 `close`이고 여기서는 쓰지 않는다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.
+
+```sh
+# Actor: owner.
+ap_as owner
+for s in $(a0_val "select distinct session_id from session_links"); do
+  ap_web POST "/v1/sessions/$s/terminate" "$(ap_web GET "/v1/sessions/$s" | head -1 | jq -c '{expected_revision:.revision}')" | tail -1
+done
+for i in $(seq 1 24); do [ -z "$(docker ps -q --filter "name=ap-worker-$COMPOSE_PROJECT_NAME")" ] && break; sleep 5; done
+docker ps -q --filter "name=ap-worker-$COMPOSE_PROJECT_NAME" | wc -l   # 0
+```
