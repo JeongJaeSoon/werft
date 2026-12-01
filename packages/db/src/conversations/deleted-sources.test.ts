@@ -30,8 +30,8 @@ afterEach(async () => {
 
 test("each source's mark lock is taken in one order, whatever order the set names them", async () => {
   const workspaceId = randomUUID();
-  const at = (channel_id: string, ts: string) => ({
-    team_id: "T0LOCKS",
+  const at = (team_id: string, channel_id: string, ts: string) => ({
+    team_id,
     channel_id,
     ts,
   });
@@ -41,19 +41,29 @@ test("each source's mark lock is taken in one order, whatever order the set name
       workspaceId,
       sessionId: null,
       sources: {
-        direct: [at("C0B", "600.000001"), at("C0A", "600.000003")],
-        inherited: [at("C0A", "600.000002"), at("C0B", "600.000001")],
+        direct: [
+          at("T0B", "C0A", "600.000001"),
+          at("T0A", "C0B", "600.000003"),
+        ],
+        inherited: [
+          at("T0A", "C0A", "600.000002"),
+          at("T0B", "C0A", "600.000001"),
+        ],
       },
       throughTurn: null,
     }),
   );
 
+  // The statement as a whole: one that kept the keys and took no lock reads
+  // as another.
+  const MARK_LOCK =
+    "SELECT pg_advisory_xact_lock(hashtext('slack_source_marks'), hashtext(concat_ws('|', $1::text, $2::text, $3::text, $4::text)))";
   const locked = sent
-    .filter(({ query }) => query.includes("'slack_source_marks'"))
+    .filter(({ query }) => query.replace(/\s+/g, " ").trim() === MARK_LOCK)
     .map(({ params }) => params.join("|"));
   expect(locked).toEqual([
-    `${workspaceId}|T0LOCKS|C0A|600.000002`,
-    `${workspaceId}|T0LOCKS|C0A|600.000003`,
-    `${workspaceId}|T0LOCKS|C0B|600.000001`,
+    `${workspaceId}|T0A|C0A|600.000002`,
+    `${workspaceId}|T0A|C0B|600.000003`,
+    `${workspaceId}|T0B|C0A|600.000001`,
   ]);
 });
