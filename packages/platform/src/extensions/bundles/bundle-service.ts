@@ -404,11 +404,12 @@ export function createExtensionBundleService(deps: {
       for (let round = 0; remeasure !== undefined && round <= 3; round++) {
         const plan = remeasure;
         remeasure = undefined;
+        const measured = plan.first ?? plan.next;
         const [before, after] = await Promise.all([
           plan.baseline === null
             ? null
             : service.read(workspaceId, plan.baseline.digest),
-          service.read(workspaceId, plan.next.digest),
+          service.read(workspaceId, measured.digest),
         ]);
         // Either version gone from the object store: no measure to trust,
         // so the notice stays as it was.
