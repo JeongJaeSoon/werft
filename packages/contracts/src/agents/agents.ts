@@ -30,7 +30,6 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
-import { runtimeKindSchema } from "../shared/runtime-kind.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
 export {
@@ -1464,10 +1463,12 @@ export const agentSummarySchema = z
      * Request URL sent, the bot has no home channel, Slack refused the URL.
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
-    /**
-     * The runtime the active release runs, or null before any activation.
-     */
-    engine: runtimeKindSchema.nullable(),
+    // As stored, not narrowed to the runtimes this build runs: one stored
+    // value it no longer knows would fail the whole list.
+    engine: z.string().min(1).nullable().meta({
+      description:
+        "The runtime kind the active release runs, as stored, or null before any activation. A release an older server made may name a kind this server no longer runs: show it as unsupported. Such an agent runs nothing until a release on a runtime this server runs is activated.",
+    }),
     /**
      * Where people reach the agent, in this order: `slack` once its Slack app
      * is installed (setup steps may remain; `slack_action` names them),

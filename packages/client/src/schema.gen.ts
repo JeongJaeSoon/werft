@@ -11096,7 +11096,8 @@ export interface components {
                     needs_input_count: number;
                     running_count: number;
                     slack_action: ("events_failed" | "events_unverified" | "install" | "reinstall" | "home_unset") | null;
-                    engine: ("claude_agent_sdk" | "pi_coding_agent") | null;
+                    /** @description The runtime kind the active release runs, as stored, or null before any activation. A release an older server made may name a kind this server no longer runs: show it as unsupported. Such an agent runs nothing until a release on a runtime this server runs is activated. */
+                    engine: string | null;
                     channels: ("slack" | "github")[];
                 };
             }[];

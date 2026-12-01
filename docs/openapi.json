@@ -26424,15 +26424,13 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": [
-                            "claude_agent_sdk",
-                            "pi_coding_agent"
-                          ]
+                          "minLength": 1
                         },
                         {
                           "type": "null"
                         }
-                      ]
+                      ],
+                      "description": "The runtime kind the active release runs, as stored, or null before any activation. A release an older server made may name a kind this server no longer runs: show it as unsupported. Such an agent runs nothing until a release on a runtime this server runs is activated."
                     },
                     "channels": {
                       "type": "array",
