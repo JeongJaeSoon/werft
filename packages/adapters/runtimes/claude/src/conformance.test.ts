@@ -47,7 +47,7 @@ const harness: AdapterConformanceHarness = {
         throw new Error("gateway down");
       });
     }
-    const pre = buildSdkOptions(
+    const options = buildSdkOptions(
       {
         ...config,
         permissionMode: call.permissionMode,
@@ -56,7 +56,8 @@ const harness: AdapterConformanceHarness = {
       },
       { onPermission: async () => ({ behavior: "allow" }) },
       ledger,
-    ).hooks?.PreToolUse?.[0]?.hooks[0];
+    );
+    const pre = options.hooks?.PreToolUse?.[0]?.hooks[0];
     if (pre === undefined) throw new Error("PreToolUse hook is required");
     const answer = await pre(
       {
@@ -74,7 +75,17 @@ const harness: AdapterConformanceHarness = {
             .permissionDecision
         : undefined;
     if (decision === "deny") return "refused";
-    return decision === "allow" ? "skipped" : "engine";
+    // What passes unasked does so by an exact allow rule, which a same-name
+    // deny or ask rule still beats; a hook's allow would not be a rule.
+    if (decision !== undefined) {
+      throw new Error(`PreToolUse answered ${decision}`);
+    }
+    const settings = options.settings as {
+      permissions?: { allow?: string[] };
+    };
+    return settings.permissions?.allow?.includes(call.tool) === true
+      ? "skipped"
+      : "engine";
   },
 };
 
