@@ -216,8 +216,12 @@ import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
   type PrivateUpstreamGate,
+  type ProxyReads,
   PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
+  proxyReads,
+  publicDenied,
+  publicDenyAsked,
   registeredUpstream,
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
@@ -1640,20 +1644,29 @@ export function createWorkerGateway(deps: {
     );
   }
   // A connection registered as private goes out marked, with the
-  // installation's own hosts to deny, or is not granted at all.
+  // installation's own hosts to deny, or is not granted at all. One judged
+  // public here goes out with them too, to a proxy that reads them.
   async function marked(
     upstream: EgressUpstream,
     network: ConnectionNetwork | undefined,
-    proxyReadsMark: boolean | undefined,
+    proxy: ProxyReads,
     session?: { sessionId: string; attemptId: string },
   ): Promise<EgressUpstream> {
-    await judgedPublic(upstream.url, network, session);
+    const asked = judging(upstream.url, network)
+      ? publicDenyAsked(proxy.publicDeny, deps.privateUpstream)
+      : undefined;
+    const judged = await judgedPublic(upstream.url, network, session);
     const out = await registeredUpstream(
       upstream,
       network,
-      proxyReadsMark === true,
+      proxy.privateMark,
       deps.privateUpstream,
     );
+    if (judged && typeof out === "object") {
+      const fenced = await publicDenied(out, asked);
+      if (typeof fenced === "object") return fenced;
+      heldPublic(fenced, session);
+    }
     if (typeof out !== "string") return out;
     if (out === "private_deny_unavailable") {
       toldHeld(session, "installation_hosts_unavailable");
@@ -1671,19 +1684,29 @@ export function createWorkerGateway(deps: {
   // A row from before the network column, or from the settings file, is
   // public unless the operator's private list alone names its host: that
   // one keeps to the private rules it always had.
+  function judging(
+    url: string,
+    network: ConnectionNetwork | undefined,
+  ): boolean {
+    if (deps.publicUpstream === undefined || network === "private") {
+      return false;
+    }
+    return (
+      network !== undefined ||
+      (deps.privateUpstream !== undefined &&
+        !deps.privateUpstream.operatorListed(url))
+    );
+  }
+  // True when it was judged public.
   async function judgedPublic(
     url: string,
     network: ConnectionNetwork | undefined,
     session: { sessionId: string; attemptId: string } | undefined,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const gate = deps.publicUpstream;
-    if (gate === undefined || network === "private") return;
-    if (network === undefined) {
-      if (deps.privateUpstream === undefined) return;
-      if (deps.privateUpstream.operatorListed(url)) return;
-    }
+    if (gate === undefined || !judging(url, network)) return false;
     const judged = await gate.judge(url);
-    if (judged === "public") return;
+    if (judged === "public") return true;
     if (judged === "address_not_allowed") {
       throw new WorkerGatewayError(
         403,
@@ -1694,6 +1717,12 @@ export function createWorkerGateway(deps: {
         judged,
       );
     }
+    heldPublic(judged, session);
+  }
+  function heldPublic(
+    judged: keyof typeof PUBLIC_UPSTREAM_UNDECIDED,
+    session: { sessionId: string; attemptId: string } | undefined,
+  ): never {
     if (judged === "installation_hosts_pending") toldHeld(session, judged);
     throw new WorkerGatewayError(
       503,
@@ -1771,7 +1800,7 @@ export function createWorkerGateway(deps: {
   // spares the engine's calls a lookup that claims; the row decides.
   async function authorizedTitleEgress(
     token: string,
-    proxyReadsMark: boolean | undefined,
+    proxy: ProxyReads,
   ): Promise<EgressGrant | null> {
     if (deps.titles === undefined || !token.startsWith(TITLE_TOKEN_PREFIX)) {
       return null;
@@ -1795,7 +1824,7 @@ export function createWorkerGateway(deps: {
       upstream: await marked(
         providerUpstreamOf(run.connection.provider),
         run.connection.network,
-        proxyReadsMark,
+        proxy,
       ),
       request_limits: {
         path: TITLE_PROVIDER_PATH,
@@ -1814,7 +1843,7 @@ export function createWorkerGateway(deps: {
   async function authorizedConversationEgress(
     token: string,
     exchangeId: string | undefined,
-    proxyReadsMark: boolean | undefined,
+    proxy: ProxyReads,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
     // A proxy from before names no exchange: there is none to bind.
     if (deps.conversationCalls === undefined || exchangeId === undefined) {
@@ -1829,7 +1858,7 @@ export function createWorkerGateway(deps: {
         deps.conversationCalls.store,
         token,
         exchangeId,
-        proxyReadsMark,
+        proxy,
       );
     }
     const result = await deps.conversationCalls.store.authorizeAtomic({
@@ -1844,7 +1873,7 @@ export function createWorkerGateway(deps: {
       upstream: await marked(
         providerUpstreamOf(connection.provider),
         connection.network,
-        proxyReadsMark,
+        proxy,
       ),
       request_limits: {
         path: result.path,
@@ -1860,7 +1889,7 @@ export function createWorkerGateway(deps: {
     store: ConversationCallStore,
     token: string,
     exchangeId: string,
-    proxyReadsMark: boolean | undefined,
+    proxy: ProxyReads,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
     const result = await store.authorizeTurnCallAtomic({
       tokenHash: hashConversationCallToken(token),
@@ -1916,7 +1945,7 @@ export function createWorkerGateway(deps: {
       upstream: await marked(
         providerUpstreamOf(connection.provider),
         connection.network,
-        proxyReadsMark,
+        proxy,
       ),
       request_limits: {
         path: result.path,
@@ -2594,13 +2623,15 @@ export function createWorkerGateway(deps: {
       repository_id?: string | undefined;
       /** provider only: the proxy said it reads the `private` mark. */
       registeredPrivateUpstream?: boolean | undefined;
+      /** The proxy said it reads a deny list on a public grant. */
+      registeredPublicDeny?: boolean | undefined;
     }): Promise<EgressGrant> {
       if (request.purpose === "provider") {
         // Before the fence, whose first call closes the claim's replay.
         await settingsCaughtUp();
         const titled = await authorizedTitleEgress(
           request.token,
-          request.registeredPrivateUpstream,
+          proxyReads(request),
         );
         if (titled !== null) return titled;
       }
@@ -2664,7 +2695,7 @@ export function createWorkerGateway(deps: {
           await marked(
             providerUpstreamOf(connection.provider),
             connection.network,
-            request.registeredPrivateUpstream,
+            proxyReads(request),
             { sessionId: result.sessionId, attemptId: result.attemptId },
           ),
         );
@@ -2728,6 +2759,8 @@ export function createWorkerGateway(deps: {
       token: string;
       /** The proxy said it reads the `private` mark. */
       registeredPrivateUpstream?: boolean | undefined;
+      /** The proxy said it reads a deny list on a public grant. */
+      registeredPublicDeny?: boolean | undefined;
     }): Promise<JudgmentEgressGrant> {
       const invalid = () =>
         new WorkerGatewayError(
@@ -2774,11 +2807,7 @@ export function createWorkerGateway(deps: {
       }
       return {
         judgment_id: result.judgmentId,
-        upstream: await marked(
-          upstream,
-          network,
-          request.registeredPrivateUpstream,
-        ),
+        upstream: await marked(upstream, network, proxyReads(request)),
       };
     },
 
@@ -2868,13 +2897,15 @@ export function createWorkerGateway(deps: {
       /** The proxy's exchange, which the call's token is bound to. */
       exchange_id?: string | undefined;
       registeredPrivateUpstream?: boolean | undefined;
+      /** The proxy said it reads a deny list on a public grant. */
+      registeredPublicDeny?: boolean | undefined;
     }): Promise<
       ConversationCallEgressGrant | ConversationTurnCallRefused | null
     > {
       return authorizedConversationEgress(
         request.token,
         request.exchange_id,
-        request.registeredPrivateUpstream,
+        proxyReads(request),
       );
     },
 

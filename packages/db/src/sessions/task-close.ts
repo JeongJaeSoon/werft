@@ -7,14 +7,14 @@ import {
   taskClosingSchema,
   taskInterpretationSchema,
 } from "@werft-ai/contracts";
-import type {
-  Principal,
-  RequesterCloseReason,
-  TaskCloseOutcome,
-  TaskCloses,
+import {
+  type Principal,
+  type RequesterCloseReason,
+  sessionWorkClosed,
+  type TaskCloseOutcome,
+  type TaskCloses,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { sessionWorkClosed } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";

@@ -262,6 +262,13 @@ const TABLE: [
   ["보관한 에이전트 되살리기", "agent.restore", onAgentA, "oxxxxx"],
   // Every agent, across the workspace, is the roles' alone.
   ["모든 에이전트 관리", "agent.manage", onWorkspace, "ooxxxx"],
+  // Not an agent's admin's: the list spans the workspace.
+  [
+    "관리자 없는 에이전트 목록·관리자 지정",
+    "agent.ownerless.manage",
+    onWorkspace,
+    "ooxxxx",
+  ],
   // agent-rbac (b): every member lists agents, the store keeping the rows to
   // those they are inside; one agent reads only for those inside it. A
   // personal key reads as its creator, an agent key only its own row through

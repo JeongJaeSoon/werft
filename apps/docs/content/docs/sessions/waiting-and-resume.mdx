@@ -13,7 +13,7 @@ turn이 도구를 실행하기 전에 사람의 허락을 기다리거나 사람
 ```ts
 await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -25,7 +25,7 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
 ```text
-Bash { command: 'rm -rf build', description: 'clean build' }
+Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
 SDK에는 요청을 handler에 맡기는 도구도 있다. `waitForTurn`의 `onRequest`는 turn을 기다리는 동안 생긴 요청을, `answerPending(werft, sessionId, handlers)`는 지금 열린 요청을 오래된 것부터 한 번씩 handler에 넘긴다. handler의 답은 클라이언트의 key로 가므로 workspace의 key(개인·에이전트)면 403 `FORBIDDEN`(`reason_code: role`)이다. handler로 답할 수 있는 것은 workspace 밖의 호출자(개발용 서버의 운영자 key, `AUTH_MODE=none`)뿐이다([TypeScript SDK](/sdk)).
@@ -38,7 +38,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
@@ -83,7 +83,7 @@ curl -sS "$API/v1/sessions/$SID/answers" \
   -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not delete build output."}')" \
+  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not change the agent settings."}')" \
   | jq '{receipt_status, surface: .approval.surface}'
 ```
 

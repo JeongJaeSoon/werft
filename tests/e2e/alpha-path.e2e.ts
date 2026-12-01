@@ -7,6 +7,7 @@ import {
   poll,
   scripted,
   type Turn,
+  write,
 } from "./client.ts";
 
 /**
@@ -51,13 +52,13 @@ describe("alpha path over public HTTP", () => {
   test(
     "create → events → pending → answer → message → interrupt → pause → resume → terminate → recovery → resume",
     async () => {
-      // 1. create: the first turn writes a file through sed's `w`, which an
-      // ask rule sends to a person in auto mode too. `tee` or a redirect
-      // would not ask: the fake model's safety check allows every call.
+      // 1. create: the first turn writes under .claude/, which the policy
+      // sends to a person in every mode. A shell line would not ask in auto:
+      // the fake model's safety check allows every call.
       const created = await api.createSession(
         scripted(
           "q1",
-          [bash('echo alpha | sed -n "w hello.txt"')],
+          [write(".claude/hello.txt", "alpha\n")],
           "wrote hello.txt",
         ),
       );
@@ -77,7 +78,7 @@ describe("alpha path over public HTTP", () => {
       const [request] = await api.pendingUntil(sessionId, 1);
       expect(request).toMatchObject({
         kind: "permission",
-        tool: "Bash",
+        tool: "Write",
         turn_id: "1",
         request_id: question?.data.data.request_id,
       });
@@ -165,7 +166,7 @@ describe("alpha path over public HTTP", () => {
       );
       const afterResume = await api.send(
         sessionId,
-        scripted("q4", [bash("cat hello.txt")], "restored"),
+        scripted("q4", [bash("cat .claude/hello.txt")], "restored"),
       );
       expect((await settleUnasked(sessionId, afterResume.turn_id)).status).toBe(
         "completed",
@@ -236,7 +237,7 @@ describe("alpha path over public HTTP", () => {
       );
       const last = await api.send(
         sessionId,
-        scripted("q6", [bash("cat hello.txt")], "still here"),
+        scripted("q6", [bash("cat .claude/hello.txt")], "still here"),
       );
       expect((await settleUnasked(sessionId, last.turn_id)).status).toBe(
         "completed",
@@ -496,11 +497,7 @@ describe("concurrency regressions", () => {
       const sessions = await Promise.all(
         ["a1", "a2"].map(async (id) => {
           const created = await api.createSession(
-            scripted(
-              id,
-              [bash(`echo ${id} | sed -n "w ${id}.txt"`)],
-              `${id} done`,
-            ),
+            scripted(id, [write(`.claude/${id}.txt`, `${id}\n`)], `${id} done`),
           );
           return created.body.session_id;
         }),
@@ -543,8 +540,8 @@ describe("concurrency regressions", () => {
         scripted(
           "t1",
           [
-            bash('echo one | sed -n "w one.txt"'),
-            bash('echo two | sed -n "w two.txt"'),
+            write(".claude/one.txt", "one\n"),
+            write(".claude/two.txt", "two\n"),
           ],
           "both written",
         ),

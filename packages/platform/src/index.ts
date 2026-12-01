@@ -216,6 +216,7 @@ export * from "./sessions/model-discovery.ts";
 export * from "./sessions/settings-document-service.ts";
 export * from "./sessions/session-title.ts";
 export * from "./sessions/session-titler.ts";
+export * from "./sessions/session-work.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
@@ -232,6 +233,7 @@ export * from "./extensions/bundles/secret-scan.ts";
 export * from "./extensions/bundles/session-extensions.ts";
 export * from "./extensions/skills/skill-service.ts";
 export {
+  checkBaseline,
   checkSkillVersion,
   type HostExtractor,
   plainTextHostExtractor,
@@ -247,6 +249,7 @@ export {
 } from "./extensions/skills/skill-gate.ts";
 export * from "./extensions/skills/skill-gate-runner.ts";
 export * from "./extensions/skills/skill-git-sync.ts";
+export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-repositories.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {

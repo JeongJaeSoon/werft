@@ -7,7 +7,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentStore } from "../agents/agents.ts";
@@ -308,8 +308,10 @@ integration("agent ownership on PostgreSQL", () => {
     return ctx;
   }
 
-  test("adding an admin user or an admin team clears the mark in the same write", async () => {
+  test("adding an admin user or an admin team clears the mark at the next pass", async () => {
+    // Both flagged before either is named: flagging runs a pass of its own.
     const byUser = await flagged();
+    const byTeam = await flagged();
     const added = await admins().add({
       actor: byUser.actor,
       receiptId: randomUUID(),
@@ -318,9 +320,8 @@ integration("agent ownership on PostgreSQL", () => {
       managerRoles: MANAGERS,
     });
     expect(added.outcome).toBe("added");
-    expect(await since(byUser.agentId)).toBeNull();
+    expect(await since(byUser.agentId)).toBeInstanceOf(Date);
 
-    const byTeam = await flagged();
     const lent = await team(byTeam.workspaceId, [{ userId: byTeam.userId }]);
     const addedTeam = await admins().add({
       actor: byTeam.actor,
@@ -330,10 +331,16 @@ integration("agent ownership on PostgreSQL", () => {
       managerRoles: MANAGERS,
     });
     expect(addedTeam.outcome).toBe("added");
+    expect(await since(byTeam.agentId)).toBeInstanceOf(Date);
+    const result = await pass();
+    expect(result.cleared).toEqual(
+      expect.arrayContaining([byUser.agentId, byTeam.agentId]),
+    );
+    expect(await since(byUser.agentId)).toBeNull();
     expect(await since(byTeam.agentId)).toBeNull();
   });
 
-  test("moving to a team with a live lead clears the mark in the same write", async () => {
+  test("moving to a team with a live lead reads owned at once, and the next pass clears the mark", async () => {
     const ctx = await flagged();
     const led = await team(ctx.workspaceId, [
       { userId: ctx.userId, role: "lead" },
@@ -348,8 +355,9 @@ integration("agent ownership on PostgreSQL", () => {
     expect(moved.outcome).toBe("set");
     if (moved.outcome === "set") {
       expect(moved.agent.ownerless).toBe(false);
-      expect(moved.agent.ownerless_since).toBeNull();
+      expect(moved.agent.ownerless_since).not.toBeNull();
     }
+    expect((await pass()).cleared).toContain(ctx.agentId);
     expect(await since(ctx.agentId)).toBeNull();
   });
 
@@ -370,7 +378,7 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(ctx.agentId)).toBeNull();
   });
 
-  test("a succession then a removal before the next pass starts a fresh period", async () => {
+  test("an admin added then removed before the next pass keeps the same period", async () => {
     const ctx = await flagged();
     const first = await since(ctx.agentId);
     await admins().add({
@@ -387,9 +395,8 @@ integration("agent ownership on PostgreSQL", () => {
       subject: { kind: "user", id: ctx.userId },
       managerRoles: MANAGERS,
     });
-    await flaggedAfterPass(ctx.agentId);
-    const fresh = await since(ctx.agentId);
-    expect(fresh?.getTime()).toBeGreaterThan(first?.getTime() ?? Infinity);
+    await pass();
+    expect(await since(ctx.agentId)).toEqual(first);
   });
 
   test("a team-side succession no pass saw keeps the same period", async () => {
@@ -411,7 +418,7 @@ integration("agent ownership on PostgreSQL", () => {
     expect(await since(ctx.agentId)).toEqual(first);
   });
 
-  test("a dry run writes nothing, and archived or deleted agents are left alone", async () => {
+  test("a dry run writes nothing; an archived agent is never marked and loses its mark, a deleted one is left alone", async () => {
     const { workspaceId, ownerId } = await setup();
     const leaderless = await team(workspaceId);
     const live = await agent(workspaceId, leaderless);
@@ -439,6 +446,16 @@ integration("agent ownership on PostgreSQL", () => {
     expect(result.flagged).not.toContain(deleted);
     expect(await since(archived)).toBeNull();
     expect(await since(deleted)).toBeNull();
+
+    // A mark from before the archive goes; a deleted row is not touched.
+    const markedAt = new Date("2026-01-01T00:00:00Z");
+    await db
+      .update(agents)
+      .set({ ownerlessSince: markedAt })
+      .where(inArray(agents.id, [archived, deleted]));
+    expect((await pass()).cleared).toContain(archived);
+    expect(await since(archived)).toBeNull();
+    expect(await since(deleted)).toEqual(markedAt);
   });
 
   test("a dry run keeps a mark it would clear, and each side stops at the limit", async () => {
