@@ -129,6 +129,7 @@ async function run(
           buffered_dropped: result.bufferedDropped,
           cancelled_turns: result.cancelledTurns,
           report_modes_kept: result.reportModesKept,
+          untold_threads: result.untoldThreads,
         },
       };
     }

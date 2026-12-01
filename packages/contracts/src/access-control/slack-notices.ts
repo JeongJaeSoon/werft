@@ -182,6 +182,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mentionFailed: "세 번 시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   storageLimit:
     "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 관리자에게 한도를 올려 달라고 요청하세요",
+  // Once in each thread whose turns not started yet were cancelled as the
+  // agent's conversation switch left on.
+  rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -327,6 +330,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "3回試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
+    rolloutLowered:
+      "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -461,6 +466,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "I tried three times but couldn't answer. Please mention me again in a moment.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
+    rolloutLowered:
+      "This agent is turned off right now, so your request could not be handled.",
   },
 };
 
