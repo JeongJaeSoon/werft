@@ -45,7 +45,7 @@ helm show chart oci://ghcr.io/jeongjaesoon/werft --version "$VERSION"
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n '/^images:/,/^$/p'
 ```
 
-`images` 配下に `controlHost`・`egressProxy` の `digest` と `workers` リストが出力されればよい状態です。リストには Claude worker の項目が一つあります。api と scheduler は Codex worker イメージがあると起動しません。値は chart に含まれるため、環境ごとの values に再記入しません。記入すると、次の chart の値を上書きし続けます。Helm はリストを統合せず丸ごと置き換えるため、values に書いた `images.workers` には次の chart のイメージが入りません。イメージ一つだけをデプロイするには、values に `images.workers: []` とそのイメージの `images.worker`（repository・digest・runtime）を書きます。値は同じ chart の `files/release-images.json` から取得します。この環境のアップグレードは [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)の単一イメージ手順に従います。
+`images` 配下に `controlHost`・`egressProxy` の `digest` と `workers` リストが出力されればよい状態です。リストには Claude worker の項目が一つあります。値は chart に含まれるため、環境ごとの values に再記入しません。記入すると、次の chart の値を上書きし続けます。Helm はリストを統合せず丸ごと置き換えるため、values に書いた `images.workers` には次の chart のイメージが入りません。イメージ一つだけをデプロイするには、values に `images.workers: []` とそのイメージの `images.worker`（repository・digest・runtime）を書きます。値は同じ chart の `files/release-images.json` から取得します。この環境のアップグレードは [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)の単一イメージ手順に従います。
 
 <a id="2-namespace와-secret" />
 ### 2. namespace と Secret
@@ -92,8 +92,6 @@ worker Pod は `worker.memoryMb`（既定 4608MiB）全体を予約するため�
 
 他の環境と重複しない `installationId` を同じファイルに置きます。`images.*` の digest は公開 chart の値を維持します。DB・S3・Secret・CNI の準備を確認してから進みます。
 
-Codex エージェントを使う設置では、同じファイルに `codexSandbox.provider` を置きます。既定値の `disabled` では、Codex エージェントへの入力が `CODEX_SANDBOX_NOT_INSTALLED` で失敗します。`installer` では chart がノードに sandbox を置くため、cluster スコープのリソースを作る権限が必要です。`external` では、cluster 管理者が [Codex sandbox のノード準備](/run-server/self-hosting/prepare-codex-sandbox)のとおりにノードを先に準備します。
-
 コンソールの公開アドレスは、同じファイルの `api.extraEnv` に `CONSOLE_ORIGIN` として置きます。ブラウザがコンソールを開く origin（`scheme://host[:port]`）です。AWS の内部 ALB ならその Ingress の host、それ以外のクラスタなら[手順 5](#5-aws-밖-클러스터의-콘솔-접속) の reverse proxy のアドレスです。
 
 ```yaml
@@ -135,7 +133,7 @@ chart に任せるには、環境ごとの values に `worker.prePull.enabled: t
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 ```
 
-この値のない chart（0.4.0 まで）は、values に書いても何もしません。その chart では、ノードで直接取得します。下の最初のコマンドは、この chart の worker イメージのアドレス（Claude worker、Codex worker）を 1 行に一つずつ出力します。worker を動かすノードごとに、エージェントが使うエンジンのアドレスを `<worker-image>` に入れて取得します。
+この値のない chart（0.4.0 まで）は、values に書いても何もしません。その chart では、ノードで直接取得します。下の最初のコマンドは、この chart の worker イメージのアドレス（Claude worker）を 1 行に一つずつ出力します。worker を動かすノードごとに、そのアドレスを `<worker-image>` に入れて取得します。
 
 ```bash
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \

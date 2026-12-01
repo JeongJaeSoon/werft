@@ -21,7 +21,7 @@ outcome: "새로 설치한 서버의 에이전트가 Slack 멘션에 답한다"
 | 콘솔 주소 `CONSOLE_ORIGIN`. Slack 이벤트 주소를 이 값에서 계산하므로 https 주소여야 한다. 이벤트를 다른 공개 주소로 받으면 2단계에서 그 주소를 따로 저장한다 | 1, 2 | 설치 담당자 |
 | Slack이 닿는 공개 https 입구: 공개 DNS 이름, TLS 인증서 | 2 | 네트워크 운영자 |
 | owner가 될 사람의 이메일 주소 | 3 | 설치 담당자 |
-| 모델 공급자 key. Claude 에이전트는 Anthropic API key, Codex 에이전트는 OpenAI API key | 4 | owner |
+| 모델 공급자 key(Anthropic API key, LiteLLM 프록시를 거치면 그 프록시의 key) | 4 | owner |
 | Slack 워크스페이스에서 앱을 만들 수 있는 Slack 계정. 그 계정으로 api.slack.com/apps에서 받은 App Configuration Token의 Refresh Token | 5 | owner 또는 admin |
 | 에이전트 앱을 워크스페이스에 설치할 수 있는 Slack 권한. 워크스페이스가 앱 설치에 관리자 승인을 요구하면 승인할 Slack 관리자 | 7 | owner 또는 에이전트 관리자 |
 | 에이전트가 답할 Slack 공개 채널 | 7, 9 | 에이전트 관리자 |
