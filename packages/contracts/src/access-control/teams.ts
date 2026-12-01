@@ -215,6 +215,54 @@ export const setAgentManagingTeamResponseSchema = z
   })
   .strict();
 
+/** How many agents GET /v1/ownerless-agents returns at most. */
+export const OWNERLESS_AGENTS_LIMIT = 100;
+
+/**
+ * Why no one administers the agent: no admin row at all, or admin rows
+ * that name only disabled people and teams with no active member.
+ */
+export const OWNERLESS_REASON_VALUES = ["no_admin", "admins_inactive"] as const;
+
+/**
+ * `details.reason_code` of 409 ADMIN_SUBJECT_INACTIVE: the person is
+ * disabled, the team is deleted, or no active member is in the team.
+ */
+export const ADMIN_SUBJECT_INACTIVE_REASON_VALUES = [
+  "user_disabled",
+  "team_archived",
+  "team_no_active_member",
+] as const;
+
+/**
+ * The workspace's agents no one administers now, earliest `ownerless_since`
+ * first and those not yet marked last.
+ */
+export const listOwnerlessAgentsResponseSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            agent: agentSchema,
+            reason: z.enum(OWNERLESS_REASON_VALUES),
+          })
+          .strict(),
+      )
+      .max(OWNERLESS_AGENTS_LIMIT),
+    /** Every such agent, also those past the limit. */
+    count: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const assignOwnerlessAgentAdminResponseSchema = z
+  .object({
+    agent: agentSchema,
+    admins: agentAdminsViewSchema,
+    receipt_id: receiptIdSchema,
+  })
+  .strict();
+
 /**
  * The teams the caller belongs to now, with the caller's role in each. Names
  * only: who else is in a team is for the people who manage teams.
@@ -255,6 +303,15 @@ export type AgentAdminChangeResponse = z.infer<
 >;
 export type ListAdministeredAgentsResponse = z.infer<
   typeof listAdministeredAgentsResponseSchema
+>;
+export type OwnerlessReason = (typeof OWNERLESS_REASON_VALUES)[number];
+export type AdminSubjectInactiveReason =
+  (typeof ADMIN_SUBJECT_INACTIVE_REASON_VALUES)[number];
+export type ListOwnerlessAgentsResponse = z.infer<
+  typeof listOwnerlessAgentsResponseSchema
+>;
+export type AssignOwnerlessAgentAdminResponse = z.infer<
+  typeof assignOwnerlessAgentAdminResponseSchema
 >;
 export type TeamMemberRole = z.infer<typeof teamMemberRoleSchema>;
 export type SetTeamMemberRoleRequest = z.infer<

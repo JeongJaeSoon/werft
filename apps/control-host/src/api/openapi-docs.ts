@@ -202,6 +202,10 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   LAST_OWNER: "The change would leave the workspace with no live owner.",
   LAST_AGENT_ADMIN:
     "The change would leave the agent with no admin, person or team. Add another admin first.",
+  ADMIN_SUBJECT_INACTIVE:
+    "The person is disabled, the team is deleted, or the naming found no enabled member in the team (a member who joins while it is named may be missed: ask again). `details.reason_code` says which.",
+  AGENT_NOT_OWNERLESS:
+    "Someone administers the agent again, or its row is archived without being deleted. Read the list of agents no one administers again.",
   SELF_PROTECTED:
     "A manager cannot change their own role or disable or enable themselves; another manager does it.",
   MEMBER_DISABLED:

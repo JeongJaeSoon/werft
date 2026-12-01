@@ -456,8 +456,8 @@ export const agentSchema = z
     ownerless: z.boolean(),
     /**
      * When the agent was first seen with no one to administer it, cleared
-     * once someone is. Can lag `ownerless` by one reconciler pass. An
-     * ownerless agent keeps starting new sessions.
+     * once someone is. Lags `ownerless` until a reconciler pass reaches it,
+     * usually the next one. An ownerless agent keeps starting new sessions.
      */
     ownerless_since: timestampSchema.nullable(),
     created_by: userIdSchema.nullable(),
