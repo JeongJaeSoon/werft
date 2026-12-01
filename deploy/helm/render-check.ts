@@ -1281,6 +1281,24 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ],
     /images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
   ],
+  // The conversation runtime's own single-image check, scheduler and slack
+  // off so it answers first: both slots, each with its fix.
+  [
+    "the conversation runtime on Codex images.worker and images.workerPrevious",
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      "conversationRuntime.enabled=true,scheduler.enabled=false,slack.enabled=false",
+      "--set-json",
+      'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
+      "--set-json",
+      'images.workerPrevious.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
+      "--set",
+      `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
+    ],
+    /templates\/conversation-runtime\.yaml:.*images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
+  ],
   ...[false, true].map((retracted): [string, string[], RegExp] => [
     `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
     [
