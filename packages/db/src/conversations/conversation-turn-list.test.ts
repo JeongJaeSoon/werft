@@ -226,7 +226,6 @@ describe("an agent's conversation turns, for its admins", () => {
         exchangeId,
         callId,
         reserveFor: () => ({ reserve, unmetered: false, pricedBy: "table" }),
-        unknownPriceTokenLimit: 5_000_000,
       });
       expect(granted.outcome).toBe("ok");
       asked.push({ callId, exchangeId });
@@ -363,7 +362,6 @@ describe("an agent's conversation turns, for its admins", () => {
       exchangeId,
       callId,
       reserveFor: () => ({ reserve, unmetered: false, pricedBy: "table" }),
-      unknownPriceTokenLimit: 5_000_000,
     });
     expect(granted.outcome).toBe("ok");
     expect(
