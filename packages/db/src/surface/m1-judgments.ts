@@ -22,6 +22,7 @@ import {
   storedSourceSet,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { conversationGate } from "../agents/index.ts";
 import {
   appendChannelSummaryLines,
   channelMarksSettledAt,
@@ -39,7 +40,6 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { conversationGate } from "./conversation-rollout.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 

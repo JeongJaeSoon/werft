@@ -10,16 +10,22 @@ import {
 } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
+import { rolloutOf } from "../agents/index.ts";
 import { dropUnlistenedBuffer, turnThreads } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
 import { endUnstartedAgentTurns } from "../sessions/index.ts";
-import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   createPostgresSlackOutboxStore,
   noticeLocale,
 } from "./slack-outbox.ts";
+
+export {
+  type ConversationGate,
+  conversationGate,
+  rolloutOf,
+} from "../agents/index.ts";
 
 // The Slack notice approval is retired: nothing here reads or writes
 // `slack_notice_approvals`. Its rows stay until the table is dropped.
@@ -303,55 +309,4 @@ async function keepReportModes(
         AND (b.surface_kind = 'dm' OR b.report_mode IS NULL)
       RETURNING l.id::text AS id`),
   ).length;
-}
-
-/**
- * The live agent's switch, or null for none; `lock` locks its row so. A change
- * takes `no key update`: it waits for and holds off those reading the switch
- * under a share, yet lets a row naming the agent (a link's post, a turn's
- * status) take its key share, as the change itself waits on such rows.
- */
-export async function rolloutOf(
-  db: Database,
-  place: Place,
-  lock?: "no key update" | "share",
-): Promise<ConversationRollout | null> {
-  const query = db
-    .select({ rollout: agents.conversationRollout })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.workspaceId, place.workspaceId),
-        eq(agents.id, place.agentId),
-        notDeleted(agents),
-      ),
-    );
-  const [agent] = await (lock === undefined ? query : query.for(lock));
-  return agent?.rollout ?? null;
-}
-
-export type ConversationGate =
-  | { open: true; rollout: Exclude<ConversationRollout, "off"> }
-  | { open: false; reason: "agent_not_found" | "rollout_off" };
-
-/**
- * Whether the agent may take a conversation step now: its switch is raised.
- * Asked right before a model call and right before its result is written.
- * With `lock`, called in the transaction that writes, it holds the agent's
- * row shared until commit, so a change of the switch waits for that write or
- * is seen by it.
- */
-export async function conversationGate(
-  db: Database,
-  place: Place,
-  options: { lock?: boolean } = {},
-): Promise<ConversationGate> {
-  const rollout = await rolloutOf(
-    db,
-    place,
-    options.lock ? "share" : undefined,
-  );
-  if (rollout === null) return { open: false, reason: "agent_not_found" };
-  if (rollout === "off") return { open: false, reason: "rollout_off" };
-  return { open: true, rollout };
 }
