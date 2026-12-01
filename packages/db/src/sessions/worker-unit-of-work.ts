@@ -53,6 +53,7 @@ import {
   type FinalizeResult,
   type HeartbeatInput,
   type HeartbeatResult,
+  type InstalledEngine,
   LEGACY_CONFIG_TOKEN,
   launchNonceFingerprint,
   type NextInputInput,
@@ -1341,11 +1342,20 @@ export function runsHere(
 async function engineUninstalled(
   tx: Database,
   fenced: { session: SessionRow; attempt: AttemptRow },
-  installed: readonly string[] | undefined,
+  installed: readonly InstalledEngine[] | undefined,
 ): Promise<boolean> {
   if (installed === undefined) return false;
+  // Read raw from the stored spec: a session of a removed runtime has no
+  // engine on its row or launch until its first checkpoint.
+  const runtime = specRuntime(fenced.session);
+  if (
+    runtime !== null &&
+    !installed.some((each) => each.runtime === runtime.kind)
+  ) {
+    return true;
+  }
   const known = (engine: string | null) =>
-    engine === null || installed.includes(engine);
+    engine === null || installed.some((each) => each.engine === engine);
   if (!known(fenced.session.runtimeEngine)) return true;
   const [launch] = await tx
     .select({ engine: workerLaunches.runtimeEngine })
@@ -1389,12 +1399,22 @@ export function runnableCondition(runnable: ClaimCatalog): SQL {
   const versions = runnable.runtimeVersions;
   // `->>` reads a JSON number as text; runsHere takes strings only.
   const runtimeNamed = sql`jsonb_typeof(${sessions.runtimeSpec} -> 'runtime' -> 'kind') = 'string' AND jsonb_typeof(${sessions.runtimeSpec} -> 'runtime' -> 'version') = 'string'`;
+  const kinds = runnable.runtimeKinds;
+  const ofKind =
+    kinds === undefined
+      ? runtimeNamed
+      : kinds.length === 0
+        ? sql`false`
+        : sql`${runtimeNamed} AND ${sessions.runtimeSpec} -> 'runtime' ->> 'kind' IN (${sql.join(
+            kinds.map((kind) => sql`${kind}`),
+            sql`, `,
+          )})`;
   const onRuntime =
     versions === null
-      ? runtimeNamed
+      ? ofKind
       : versions.length === 0
         ? sql`false`
-        : sql`${runtimeNamed} AND (${sessions.runtimeSpec} -> 'runtime' ->> 'kind', ${sessions.runtimeSpec} -> 'runtime' ->> 'version') IN (${sql.join(
+        : sql`${ofKind} AND (${sessions.runtimeSpec} -> 'runtime' ->> 'kind', ${sessions.runtimeSpec} -> 'runtime' ->> 'version') IN (${sql.join(
             versions.map(({ kind, version }) => sql`(${kind}, ${version})`),
             sql`, `,
           )})`;

@@ -91,6 +91,7 @@ import {
   type EgressUpstream,
   GITHUB_MCP_ENDPOINT,
   githubMcpBinding,
+  type InstalledEngine,
   providerUpstreamOf,
   repositoryBinding,
   repositoryUpstreamOf,
@@ -739,9 +740,10 @@ export function createWorkerGateway(deps: {
   work: WorkerUnitOfWork;
   catalog: SessionCatalog;
   // The engines this build installs: a worker of another (an older image)
-  // is bound to nothing, and a token an older replica gave one is handed
-  // no input. Absent, any engine is.
-  engines?: readonly string[];
+  // is bound to nothing, and so is a session of a runtime none of them
+  // runs; a token an older replica gave one is handed no input. Absent, any
+  // engine is.
+  engines?: readonly InstalledEngine[];
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
   checkpointProtocol?: CheckpointProtocol;

@@ -66,6 +66,7 @@ export {
 export {
   type ClaimCatalog,
   claimCatalogOf,
+  type InstalledEngine,
   type ModelMove,
   placementRefusal,
 } from "./placement.ts";

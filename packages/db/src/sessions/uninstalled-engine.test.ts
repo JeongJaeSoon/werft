@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
@@ -64,7 +65,9 @@ let older: WorkerGateway;
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
-  current = testWorkerGateway(db, CATALOG, { engines: ["claude"] });
+  current = testWorkerGateway(db, CATALOG, {
+    engines: [{ engine: "claude", runtime: "claude_agent_sdk" }],
+  });
   older = testWorkerGateway(db, CATALOG);
 });
 
@@ -171,4 +174,98 @@ describe("a worker of an engine this build does not install", () => {
       (await older.nextInput(worker.principal, worker.scope)).input?.message,
     ).toBe("first input");
   });
+});
+
+/**
+ * A Codex session started without a runtime declaration: neither its row nor
+ * its launch names an engine until its first checkpoint, and no worker
+ * reports one, so only the runtime its stored spec names gives it away. The
+ * spec is rewritten after any older replica's claim, which verified it.
+ */
+async function storeCodexRuntime(sessionId: string): Promise<void> {
+  await db
+    .update(schema.sessions)
+    .set({
+      runtimeSpec: sql`jsonb_set(${schema.sessions.runtimeSpec}, '{runtime}', '{"kind":"codex_app_server","version":"0.9.0"}'::jsonb)`,
+    })
+    .where(eq(schema.sessions.id, sessionId));
+}
+
+async function engines(sessionId: string, executionId: string) {
+  const [session] = await db
+    .select({ engine: schema.sessions.runtimeEngine })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  const [launch] = await db
+    .select({ engine: schema.workerLaunches.runtimeEngine })
+    .from(schema.workerLaunches)
+    .where(eq(schema.workerLaunches.executionId, executionId));
+  return { session: session?.engine, launch: launch?.engine };
+}
+
+describe("a session of a runtime no installed engine runs, with no engine named", () => {
+  for (const [name, codex] of [
+    ["a legacy Codex session", true],
+    ["a Claude session (control)", false],
+  ] as const) {
+    const legacy = async (sessionId: string) => {
+      if (codex) await storeCodexRuntime(sessionId);
+    };
+
+    test(`${name}: a new claim ${codex ? "is refused" : "binds"}`, async () => {
+      const sessionId = await queuedSession();
+      await legacy(sessionId);
+      const launch = await launchSession(db, { sessionId });
+      expect(await engines(sessionId, launch.executionId)).toEqual({
+        session: null,
+        launch: null,
+      });
+      if (codex) {
+        expect(await refusal(claim(current, launch))).toMatchObject({
+          status: 404,
+          code: "NOT_FOUND",
+        });
+        // Left for a replica that runs it, not failed as a catalog mismatch.
+        const [session] = await db
+          .select({ state: schema.sessions.admissionState })
+          .from(schema.sessions)
+          .where(eq(schema.sessions.id, sessionId));
+        expect(session?.state).toBe("active");
+      } else {
+        expect((await claim(current, launch)).session_id).toBe(sessionId);
+      }
+    });
+
+    test(`${name}: a re-sent claim ${codex ? "is refused" : "is answered"}`, async () => {
+      const sessionId = await queuedSession();
+      const launch = await launchSession(db, { sessionId });
+      await claim(older, launch);
+      await legacy(sessionId);
+      expect(await engines(sessionId, launch.executionId)).toEqual({
+        session: null,
+        launch: null,
+      });
+      if (codex) {
+        expect(await refusal(claim(current, launch))).toMatchObject({
+          status: 503,
+          code: "BACKEND_UNAVAILABLE",
+        });
+      } else {
+        expect((await claim(current, launch)).session_id).toBe(sessionId);
+      }
+    });
+
+    test(`${name}: a token already issued is ${codex ? "handed no input and told to drain" : "handed its input"}`, async () => {
+      const sessionId = await queuedSession();
+      const launch = await launchSession(db, { sessionId });
+      const worker = workerOf(await claim(older, launch), launch.executionId);
+      await legacy(sessionId);
+      const next = await current.nextInput(worker.principal, worker.scope);
+      if (codex) {
+        expect(next).toMatchObject({ input: null, draining: true });
+      } else {
+        expect(next.input?.message).toBe("first input");
+      }
+    });
+  }
 });

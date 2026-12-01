@@ -156,6 +156,21 @@ describe("runnable judgement", () => {
       6,
     ],
     ["no runtime", { ...RUNNABLE, runtimeVersions: [] }, 0],
+    [
+      "an installed kind at any version",
+      { ...RUNNABLE, runtimeVersions: null, runtimeKinds: ["pi_coding_agent"] },
+      12,
+    ],
+    [
+      "a listed pair of a kind not installed",
+      { ...RUNNABLE, runtimeKinds: ["pi_coding_agent"] },
+      0,
+    ],
+    [
+      "no installed kind",
+      { ...RUNNABLE, runtimeVersions: null, runtimeKinds: [] },
+      0,
+    ],
     ["no repository", { ...RUNNABLE, repositories: [] }, 3],
     ["no connection", { ...RUNNABLE, connections: [] }, 0],
   ] as const) {

@@ -28,6 +28,11 @@ export type ClaimCatalog = {
     version: string;
     engine?: string;
   }> | null;
+  /**
+   * The runtime kinds of the engines this build installs, at any version;
+   * absent, any kind. A stored session of a removed runtime matches none.
+   */
+  runtimeKinds?: readonly string[];
 };
 
 /** A session on `from` over the connection moves to `to` at its claim. */
@@ -93,24 +98,35 @@ function project(catalog: CatalogSource): Projected {
   };
 }
 
+/** An engine this build installs, with the runtime kind it runs. */
+export type InstalledEngine = { engine: string; runtime: string };
+
 /**
  * The pairs a worker of `engine` runs: the one it reports, else the one its
  * launch was reserved for. With neither, every pair, as on a host of one
- * engine. An engine not in `installed` (an older image's) runs none, even
- * where no runtime list narrows the pairs.
+ * engine. Given what this build `installed`, only the runtime kinds of its
+ * engines run (of the worker's own engine, when it names one), so an engine
+ * not installed (an older image's) runs none, even where no runtime list
+ * narrows the pairs, and neither does a session of a removed runtime.
  */
 export function runnableOfEngine(
   runnable: ClaimCatalog,
   engine: string | null | undefined,
-  installed?: readonly string[],
+  installed?: readonly InstalledEngine[],
 ): ClaimCatalog {
-  if (typeof engine !== "string") return runnable;
-  if (installed !== undefined && !installed.includes(engine)) {
-    return { ...runnable, runtimeVersions: [] };
+  const runtimeKinds = installed
+    ?.filter((each) => typeof engine !== "string" || each.engine === engine)
+    .map((each) => each.runtime);
+  const kinds = runtimeKinds === undefined ? {} : { runtimeKinds };
+  if (runtimeKinds?.length === 0) {
+    return { ...runnable, ...kinds, runtimeVersions: [] };
   }
-  if (runnable.runtimeVersions === null) return runnable;
+  if (typeof engine !== "string" || runnable.runtimeVersions === null) {
+    return { ...runnable, ...kinds };
+  }
   return {
     ...runnable,
+    ...kinds,
     runtimeVersions: runnable.runtimeVersions.filter(
       (pair) => pair.engine === engine,
     ),
@@ -137,9 +153,15 @@ export type PlacementRefusal =
   | "repository_moved";
 
 export function runtimeShipped(
-  runnable: Pick<ClaimCatalog, "runtimeVersions">,
+  runnable: Pick<ClaimCatalog, "runtimeVersions" | "runtimeKinds">,
   runtime: RuntimeAtVersion,
 ): boolean {
+  if (
+    runnable.runtimeKinds !== undefined &&
+    !runnable.runtimeKinds.includes(runtime.kind)
+  ) {
+    return false;
+  }
   return (
     runnable.runtimeVersions === null ||
     runtimeListed(runnable.runtimeVersions, runtime)
