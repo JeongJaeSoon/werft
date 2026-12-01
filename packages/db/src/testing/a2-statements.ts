@@ -221,7 +221,7 @@ export async function a2Statements(
   };
   // An open thread of the session, as a mention or a bind leaves it.
   const linkOf = async (
-    sessionId: string,
+    sessionId: string | null,
     bindingId: string,
     channelId: string,
     ts: string,
@@ -1555,9 +1555,7 @@ export async function a2Statements(
         .delete(sessionShares)
         .where(eq(sessionShares.sessionId, session));
     }
-    const link = await linkOf(session, channelBinding, "C0A2STMT", ts);
-    await db.execute(sql`
-      UPDATE session_links SET session_id = NULL WHERE id = ${link}::uuid`);
+    const link = await linkOf(null, channelBinding, "C0A2STMT", ts);
     return { session, link };
   };
   for (const [name, shared, ts, expected] of [

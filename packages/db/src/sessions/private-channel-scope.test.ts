@@ -39,12 +39,29 @@ test("a missing guard holds of no session: none is locked, read or narrowed", as
     .update(sessions)
     .set({ workspaceId })
     .where(eq(sessions.id, sessionId));
+  const [owner] = await db
+    .select({ ownerId: sessions.ownerId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  await db
+    .insert(sessionShares)
+    .values({
+      sessionId,
+      ownerId: owner?.ownerId as string,
+      workspaceId,
+      scope: "workspace",
+    })
+    .onConflictDoUpdate({
+      target: sessionShares.sessionId,
+      set: { scope: "workspace" },
+    });
   const share = () =>
     db
       .select({ scope: sessionShares.scope, revision: sessionShares.revision })
       .from(sessionShares)
       .where(eq(sessionShares.sessionId, sessionId));
   const before = await share();
+  expect(before).toEqual([{ scope: "workspace", revision: 1 }]);
   // Whether this transaction holds the session row: a lock names it as the
   // row's locker.
   const held = async (tx: Database) => {
@@ -63,7 +80,7 @@ test("a missing guard holds of no session: none is locked, read or narrowed", as
           sh.xmax::text) AS held
         FROM session_shares sh WHERE sh.session_id = ${sessionId}::uuid`),
     );
-    return row?.held ?? false;
+    return row?.held;
   };
   const none = condition(sql` `);
   const theSession = condition(sql`s.id = ${sessionId}::uuid`);
@@ -129,8 +146,16 @@ test("a move a changed share wins makes no receipt", async () => {
       { parentConversationId: null, receipt },
     ),
   );
+  const receipts = async () =>
+    rowsOf<{ n: number }>(
+      await db.execute(sql`
+        SELECT count(*)::int AS n FROM receipts
+        WHERE operation = 'share_session'
+          AND target_ref ->> 'session_id' = ${sessionId}`),
+    )[0]?.n;
   expect(written).toBe(false);
   expect(made).toBe(0);
+  expect(await receipts()).toBe(0);
   expect(
     await db
       .select({ scope: sessionShares.scope })
@@ -148,4 +173,5 @@ test("a move a changed share wins makes no receipt", async () => {
     ),
   ).toBe(true);
   expect(made).toBe(1);
+  expect(await receipts()).toBe(1);
 });
