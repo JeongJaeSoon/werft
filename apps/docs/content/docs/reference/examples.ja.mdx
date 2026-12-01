@@ -13,7 +13,7 @@ description: ユースケースごとに SDK を実際に呼ぶ小さな CLI サ
 | [sdk-reliability](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-reliability) | Idempotency-Key の再生、失われた応答の再試行、エラークラス | 個人 key(`read`・`write`・`control`) |
 | [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt、pause・resume、terminate 後の復旧判断 | 個人 key(`read`・`write`・`control`・`recover`) |
 | [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | 開いた質問で止まる close と `CLOSE_BLOCKED`、質問を待つ turn の interrupt、待機中の入力のキャンセル | 個人 key(`read`・`write`・`control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push の要求・拒否・承認、push の結果、PR の作成とコメント | エージェント key + push を承認する個人 key(`approve`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push の要求と結果、PR の作成とコメント | エージェント key + PR を作る個人 key(`approve`) |
 
 ## 準備
 
@@ -22,7 +22,8 @@ description: ユースケースごとに SDK を実際に呼ぶ小さな CLI サ
 1. 自分のスタックを `scripts/local.sh up --fake-model` で起動します([開発用サーバーの実行](/run-server/dev-server))。実際のモデル key は要りません。メッセージ中の `GATE-SPEC` は FAKE モデルが再生する台本なので、実際のモデルでは使いません。
 2. Web コンソールに owner でログインします。
 3. 個人 key は、コンソールの個人設定 > API キー で、そのサンプルの scope を付けて発行します。owner は 5 つの scope をすべて付けられます。
-4. エージェント key が必要なサンプル(`sdk-events`、`sdk-push`)は、コンソールでエージェントを作り、`fake-messages` 接続と `sample-app` リポジトリでリリースを作って有効にしてから、そのエージェントの key を `sessions:read`、`sessions:write`、`sessions:control` で発行します。`sdk-push` の push の承認は、別の個人 key(`sessions:approve`)が行います。
+4. エージェント key が必要なサンプル(`sdk-events`、`sdk-push`)は、コンソールでエージェントを作り、`fake-messages` 接続と `sample-app` リポジトリでリリースを作って有効にしてから、そのエージェントの key を `sessions:read`、`sessions:write`、`sessions:control` で発行します。`sdk-push` の PR は、別の個人 key(`sessions:approve`)が作ります。
+
 環境変数はサンプルごとの README にあります。すべてのサンプルが使うのは次の 2 つです。key をソース・README・出力に貼り付けないでください。
 
 | 環境変数 | 値 |
@@ -57,7 +58,7 @@ bun examples/sdk-discovery/src/discover.ts
 | `sessions.requests.list` | close |
 | `sessions.interrupt`、`pause`、`resume`、`terminate`、`recoveryDecisions.create` | control(`interrupt`: close も) |
 | `sessions.close` | すべてのセッションサンプル |
-| `sessions.pushRequests.create`・`list`・`get`・`approve`・`reject`・`openPullRequest`・`commentPullRequest` | push |
+| `sessions.pushRequests.create`・`list`・`get`・`openPullRequest`・`commentPullRequest` | push |
 | `receipts.get` | control・close・push(`waitForReceipt` 経由) |
 | `waitForTurn` の `onRequest` | push |
 | `waitForReceipt`、`waitForPushRequest` | `waitForReceipt`: すべてのセッションサンプル / `waitForPushRequest`: push |

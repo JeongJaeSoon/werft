@@ -136,11 +136,6 @@ export const sessionsKo = {
   "action.tool.attachRepository": "저장소 붙이기",
   "action.tool.useTool": "{tool} 도구 사용",
   "action.tool.useMcpTool": "{server}의 {tool} 도구 사용",
-  "action.push.unapprovable.not_requested": "이미 처리된 push 요청입니다.",
-  "action.push.unapprovable.checkpoint_moved":
-    "새 커밋이 생겨 이 push는 승인할 수 없습니다.",
-  "action.push.unapprovable.pinned_source_invalid":
-    "이 push가 가리키는 체크포인트를 더는 확인할 수 없어 승인할 수 없습니다.",
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
@@ -476,12 +471,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "action.tool.attachRepository": "Attach a repository",
   "action.tool.useTool": "Use the {tool} tool",
   "action.tool.useMcpTool": "Use the {tool} tool of {server}",
-  "action.push.unapprovable.not_requested":
-    "This push request has already been handled.",
-  "action.push.unapprovable.checkpoint_moved":
-    "A newer commit means this push can no longer be approved.",
-  "action.push.unapprovable.pinned_source_invalid":
-    "The checkpoint this push points at can no longer be verified, so it cannot be approved.",
   "session.pending.question": "Question",
   "session.pending.expires": "Expires {at}",
   "session.pending.expired":
@@ -818,11 +807,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "action.tool.attachRepository": "リポジトリ追加",
   "action.tool.useTool": "{tool}ツールの使用",
   "action.tool.useMcpTool": "{server}の{tool}ツールの使用",
-  "action.push.unapprovable.not_requested": "対応済みのpushリクエストです。",
-  "action.push.unapprovable.checkpoint_moved":
-    "新しいコミットがあるため、このpushは承認できません。",
-  "action.push.unapprovable.pinned_source_invalid":
-    "このpushが指すチェックポイントを確認できないため、承認できません。",
   "session.pending.question": "質問",
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",

@@ -15,6 +15,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import { pushIntents, pushRequests, sessions, turns } from "../schema.ts";
+import { testPolicyApproval } from "../testing/push-approval.ts";
 import { createPostgresPushIntents } from "./push-intents.ts";
 import { createPostgresPushRequests } from "./push-requests.ts";
 
@@ -111,7 +112,7 @@ integration("push intents and the same-target rules on PostgreSQL", () => {
       repositoryBinding: "sha256:binding",
       checkpointRevision: 2,
       gitCommit: COMMIT,
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
       ...over,
     });
@@ -276,41 +277,6 @@ integration("push intents and the same-target rules on PostgreSQL", () => {
       .where(eq(pushRequests.id, request.id));
     // Always `actions`, even when the caller said nothing.
     expect(row).toMatchObject({ origin: "intent", flow: "actions" });
-  });
-
-  test("an intent request is approved after the pointer moved on; a direct one is not", async () => {
-    const decide = (sessionId: string, id: string) =>
-      requests.decide({
-        ownerId: OWNER,
-        sessionId,
-        pushRequestId: id,
-        actor: ACTOR,
-        decision: "approve",
-        gitCommit: COMMIT,
-        reason: null,
-        idempotencyKey: crypto.randomUUID(),
-        payloadHash: "h-decide",
-      });
-    const a = await runningTurn(2);
-    const intentRequest = written(
-      await createRequest(a.sessionId, { origin: "intent" }),
-    );
-    const b = await runningTurn(2);
-    const directRequest = written(await createRequest(b.sessionId));
-    for (const id of [a.sessionId, b.sessionId]) {
-      await db
-        .update(sessions)
-        .set({ checkpointRevision: 9 })
-        .where(eq(sessions.id, id));
-    }
-    expect(await decide(b.sessionId, directRequest.id)).toMatchObject({
-      outcome: "refused",
-      refusal: "checkpoint_moved",
-    });
-    expect(await decide(a.sessionId, intentRequest.id)).toMatchObject({
-      outcome: "written",
-      request: { state: "approved" },
-    });
   });
 
   test("a later push to the same target waits while an earlier pull request is due or opening", async () => {

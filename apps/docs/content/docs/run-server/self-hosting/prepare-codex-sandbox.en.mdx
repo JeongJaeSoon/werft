@@ -22,7 +22,7 @@ The table below lists the resources the chart creates with `installer`, and who 
 | ValidatingAdmissionPolicy and ValidatingAdmissionPolicyBinding `werft-werft-codex-seccomp` | Holds the ServiceAccount above to this one label on its own node | Not needed. The administrator labels with their own permissions |
 | Readiness probe of the same DaemonSet | Checks that the node's file is this chart's file | The administrator checks with `cmp` (step 3, step 6) |
 
-`external` changes only two things in the chart's render: none of the resources above is rendered, and the scheduler receives `CODEX_SANDBOX_PROVIDER=external`. The values under `codexSandbox.installer` are used only with `installer`.
+`external` changes only one thing in the chart's render: none of the resources above is rendered. The values under `codexSandbox.installer` are used only with `installer`.
 
 <a id="준비물" />
 ## Before you begin

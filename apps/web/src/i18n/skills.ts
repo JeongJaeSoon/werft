@@ -45,7 +45,7 @@ export const skillsKo = {
   "skills.repos.sync.listed": "목록을 읽음",
   "skills.repos.sync.github_unavailable": "GitHub를 읽지 못함",
   "skills.repos.sync.source_missing": "저장소나 ref가 없거나 공개가 아님",
-  "skills.repos.sync.rejected": "목록 한도를 넘음",
+  "skills.repos.sync.rejected": "목록을 거절함",
   "skills.repos.sync.owner_changed": "소유자가 바뀜",
   "skills.repos.trigger.register": "추가",
   "skills.repos.trigger.manual": "지금 확인",
@@ -72,7 +72,7 @@ export const skillsKo = {
   "skills.repos.refused.repository_not_public":
     "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
   "skills.repos.refused.listing_refused":
-    "저장소가 목록으로 읽을 수 있는 한도를 넘습니다.",
+    "저장소의 skill 목록을 읽을 수 없습니다.",
   "skills.repos.refused.repository_already_registered":
     "이 워크스페이스가 이미 따라가는 저장소입니다. ref를 바꾸려면 그 저장소 화면에서 바꿉니다.",
   "skills.repos.refused.skill_listing_refused":
@@ -96,6 +96,13 @@ export const skillsKo = {
   "skills.repos.info.noCommit": "아직 없음",
   "skills.repos.info.license": "저장소 라이선스",
   "skills.repos.info.noLicense": "GitHub가 알려 주는 라이선스가 없습니다.",
+  "skills.repos.info.discovery": "찾는 방법",
+  "skills.repos.discovery.marketplace": "marketplace.json",
+  "skills.repos.discovery.folders": "SKILL.md 폴더",
+  "skills.repos.discovery.unknown": "모름",
+  "skills.repos.plugins.unlisted": "marketplace.json에 없음",
+  "skills.repos.plugins.external":
+    "저장소 밖 출처의 플러그인은 받지 않습니다: {names}",
   "skills.repos.info.lastSync": "마지막 확인",
   "skills.repos.info.checkNow": "지금 확인",
   "skills.repos.info.checking": "확인하는 중…",
@@ -113,7 +120,7 @@ export const skillsKo = {
   "skills.repos.syncAlert.owner_changed":
     "저장소 소유자가 추가할 때와 달라 업데이트를 멈췄습니다. 유효한 버전은 계속 씁니다. 다시 받으려면 저장소를 제거한 뒤 다시 추가합니다.",
   "skills.repos.syncAlert.rejected":
-    "저장소가 목록으로 읽을 수 있는 한도를 넘어, 마지막 확인이 목록을 읽지 않았습니다.",
+    "저장소의 skill 목록을 읽을 수 없어, 마지막 확인이 목록을 읽지 않았습니다.",
   "skills.repos.refDialog.title": "ref 바꾸기",
   "skills.repos.refDialog.description":
     "바꾸면 목록을 새 ref에서 다시 읽고, 켠 스킬은 새 ref의 내용으로 다시 자동 검사를 받습니다.",
@@ -223,7 +230,14 @@ export const skillsKo = {
   "skills.repos.issue.unsafe_path": "안전하지 않은 경로입니다.",
   "skills.repos.issue.unsupported_entry_kind":
     "symlink와 submodule은 받지 않습니다.",
-  "skills.repos.issue.missing_skill_file": "SKILL.md를 읽지 못했습니다.",
+  "skills.repos.issue.missing_skill_file": "SKILL.md가 없거나 읽지 못했습니다.",
+  "skills.repos.issue.marketplace_too_large":
+    "marketplace.json이 너무 큽니다(64 KiB 초과).",
+  "skills.repos.issue.marketplace_invalid":
+    "marketplace.json의 형식이 맞지 않습니다.",
+  "skills.repos.issue.external_source": "저장소 밖 출처는 받지 않습니다.",
+  "skills.repos.issue.path_outside_repository":
+    "marketplace.json이 저장소 밖 경로를 가리킵니다.",
   "skills.repos.issue.too_many_files": "파일이 너무 많습니다.",
   "skills.repos.issue.file_too_large": "파일이 너무 큽니다.",
   "skills.repos.issue.bundle_too_large": "스킬 전체가 너무 큽니다.",
@@ -609,7 +623,7 @@ export const skillsEn = {
   "skills.repos.sync.github_unavailable": "GitHub could not be read",
   "skills.repos.sync.source_missing":
     "Repository or ref gone, or no longer public",
-  "skills.repos.sync.rejected": "Past the listing limits",
+  "skills.repos.sync.rejected": "Listing refused",
   "skills.repos.sync.owner_changed": "Owner changed",
   "skills.repos.trigger.register": "Added",
   "skills.repos.trigger.manual": "Check now",
@@ -636,7 +650,7 @@ export const skillsEn = {
   "skills.repos.refused.repository_not_public":
     "Only a public repository can be followed. Private and internal repositories are refused.",
   "skills.repos.refused.listing_refused":
-    "The repository is past what a listing reads.",
+    "The repository's skill listing cannot be read.",
   "skills.repos.refused.repository_already_registered":
     "The workspace already follows that repository. To change its ref, change it on the repository's page.",
   "skills.repos.refused.skill_listing_refused":
@@ -660,6 +674,13 @@ export const skillsEn = {
   "skills.repos.info.noCommit": "None yet",
   "skills.repos.info.license": "Repository license",
   "skills.repos.info.noLicense": "GitHub names no license.",
+  "skills.repos.info.discovery": "Discovery",
+  "skills.repos.discovery.marketplace": "marketplace.json",
+  "skills.repos.discovery.folders": "SKILL.md folders",
+  "skills.repos.discovery.unknown": "Unknown",
+  "skills.repos.plugins.unlisted": "Not in marketplace.json",
+  "skills.repos.plugins.external":
+    "Plugins from outside the repository are not accepted: {names}",
   "skills.repos.info.lastSync": "Last check",
   "skills.repos.info.checkNow": "Check now",
   "skills.repos.info.checking": "Checking…",
@@ -676,7 +697,7 @@ export const skillsEn = {
   "skills.repos.syncAlert.owner_changed":
     "The repository's owner is not the one it had when it was added, so updates have stopped. Active versions stay in use. To take updates again, remove the repository and add it again.",
   "skills.repos.syncAlert.rejected":
-    "The repository is past what a listing reads, so the last check did not read it.",
+    "The repository's skill listing cannot be read, so the last check did not read it.",
   "skills.repos.refDialog.title": "Change the ref",
   "skills.repos.refDialog.description":
     "The listing is read again at the new ref, and each skill that is switched on goes through the automatic check again with the content there.",
@@ -789,7 +810,16 @@ export const skillsEn = {
   "skills.repos.issue.unsafe_path": "An unsafe path.",
   "skills.repos.issue.unsupported_entry_kind":
     "Symlinks and submodules are not accepted.",
-  "skills.repos.issue.missing_skill_file": "SKILL.md could not be read.",
+  "skills.repos.issue.missing_skill_file":
+    "SKILL.md is missing or could not be read.",
+  "skills.repos.issue.marketplace_too_large":
+    "marketplace.json is too large (over 64 KiB).",
+  "skills.repos.issue.marketplace_invalid":
+    "marketplace.json is not in the expected form.",
+  "skills.repos.issue.external_source":
+    "Sources outside the repository are not accepted.",
+  "skills.repos.issue.path_outside_repository":
+    "marketplace.json points to a path outside the repository.",
   "skills.repos.issue.too_many_files": "Too many files.",
   "skills.repos.issue.file_too_large": "A file is too large.",
   "skills.repos.issue.bundle_too_large": "The skill is too large as a whole.",
@@ -1175,7 +1205,7 @@ export const skillsJa = {
   "skills.repos.sync.listed": "一覧を読み込み",
   "skills.repos.sync.github_unavailable": "GitHub を読めず",
   "skills.repos.sync.source_missing": "リポジトリか ref がない、または非公開",
-  "skills.repos.sync.rejected": "一覧の上限を超過",
+  "skills.repos.sync.rejected": "一覧を拒否",
   "skills.repos.sync.owner_changed": "所有者が変わった",
   "skills.repos.trigger.register": "追加",
   "skills.repos.trigger.manual": "今すぐ確認",
@@ -1202,7 +1232,7 @@ export const skillsJa = {
   "skills.repos.refused.repository_not_public":
     "追従できるのは公開リポジトリだけです。private と internal のリポジトリは受け付けません。",
   "skills.repos.refused.listing_refused":
-    "リポジトリが一覧として読める上限を超えています。",
+    "リポジトリのスキル一覧を読めません。",
   "skills.repos.refused.repository_already_registered":
     "このワークスペースがすでに追従しているリポジトリです。ref を変えるには、そのリポジトリの画面で変更します。",
   "skills.repos.refused.skill_listing_refused":
@@ -1226,6 +1256,13 @@ export const skillsJa = {
   "skills.repos.info.noCommit": "まだありません",
   "skills.repos.info.license": "リポジトリのライセンス",
   "skills.repos.info.noLicense": "GitHub が示すライセンスはありません。",
+  "skills.repos.info.discovery": "検出方法",
+  "skills.repos.discovery.marketplace": "marketplace.json",
+  "skills.repos.discovery.folders": "SKILL.md フォルダー",
+  "skills.repos.discovery.unknown": "不明",
+  "skills.repos.plugins.unlisted": "marketplace.json にない",
+  "skills.repos.plugins.external":
+    "リポジトリ外のソースのプラグインは受け付けません: {names}",
   "skills.repos.info.lastSync": "最後の確認",
   "skills.repos.info.checkNow": "今すぐ確認",
   "skills.repos.info.checking": "確認中…",
@@ -1242,7 +1279,7 @@ export const skillsJa = {
   "skills.repos.syncAlert.owner_changed":
     "リポジトリの所有者が追加時と異なるため、更新を止めました。有効なバージョンは引き続き使われます。再び受け取るには、リポジトリの登録を解除してから追加し直します。",
   "skills.repos.syncAlert.rejected":
-    "リポジトリが一覧として読める上限を超えているため、最後の確認では一覧を読みませんでした。",
+    "リポジトリのスキル一覧を読めないため、最後の確認では一覧を読みませんでした。",
   "skills.repos.refDialog.title": "ref を変更",
   "skills.repos.refDialog.description":
     "変更すると、新しい ref で一覧を読み直し、オンのスキルは新しい ref の内容でもう一度自動検査を受けます。",
@@ -1356,7 +1393,16 @@ export const skillsJa = {
   "skills.repos.issue.unsafe_path": "安全でないパスです。",
   "skills.repos.issue.unsupported_entry_kind":
     "symlink と submodule は受け付けません。",
-  "skills.repos.issue.missing_skill_file": "SKILL.md を読めませんでした。",
+  "skills.repos.issue.missing_skill_file":
+    "SKILL.md がないか、読めませんでした。",
+  "skills.repos.issue.marketplace_too_large":
+    "marketplace.json が大きすぎます（64 KiB 超）。",
+  "skills.repos.issue.marketplace_invalid":
+    "marketplace.json の形式が正しくありません。",
+  "skills.repos.issue.external_source":
+    "リポジトリ外のソースは受け付けません。",
+  "skills.repos.issue.path_outside_repository":
+    "marketplace.json がリポジトリ外のパスを指しています。",
   "skills.repos.issue.too_many_files": "ファイルが多すぎます。",
   "skills.repos.issue.file_too_large": "ファイルが大きすぎます。",
   "skills.repos.issue.bundle_too_large": "スキル全体が大きすぎます。",

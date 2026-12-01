@@ -77,7 +77,6 @@ import {
   type PendingConversationTask,
   registryCatalog,
   repositoryView,
-  requesterLeft,
   routeConversationTurn,
   type SecretKey,
   type SurfaceInboundEventStore,
@@ -587,28 +586,6 @@ export function slackMentionTurnEndings(deps: {
   });
 }
 
-/** The card's label and the policy ask the same question. */
-function slackRequesterLeft(
-  db: Database,
-  secretKey: SecretKey,
-  environment: Environment,
-  logger: StructuredLogger,
-) {
-  const deps = {
-    sessions: createPostgresSessionShareStore(db),
-    channelMembers: wireSlackChannelMembers({
-      apiUrl: slackApiUrlFrom(environment),
-      appStore: createPostgresSlackAppStore(db, secretKey),
-      secrets: () => createPostgresSecretStore(db, secretKey),
-      store: createPostgresChannelMemberStore(db),
-      logger,
-    }),
-    logger,
-  };
-  return (card: Parameters<typeof requesterLeft>[1]) =>
-    requesterLeft(deps, card);
-}
-
 /**
  * Inbox events acted on at once, each in its own channel. Every one may hold
  * a pool client, so the pool grows by as many (see the connection budget in
@@ -724,7 +701,6 @@ export async function main(
       leaseMs: settings.leaseMs,
       deadline,
       statusesFirst: nextStatusesFirst(),
-      requesterLeft: slackRequesterLeft(db, secretKey, environment, logger),
       inputHoldMs: settings.inputHoldMs,
       closeLinks: settings.closeLinks,
     });

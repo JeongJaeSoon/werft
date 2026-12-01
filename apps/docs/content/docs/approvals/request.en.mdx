@@ -3,14 +3,14 @@ title: "Request"
 description: Ask to push the commit a session made to the repository's agent/<session-id> branch
 ---
 
-A session does not push to the repository directly. The session's work is saved as a commit in a checkpoint, and to send that commit to the repository you create a push request. The platform (API) pushes only after a person with `sessions:approve` [approves](/approvals/approve) it. Requesting needs `sessions:write`.
+A session does not push to the repository directly. The session's work is saved as a commit in a checkpoint, and to send that commit to the repository you create a push request. No person approves a push. If the agent's push policy (**Push to attached repositories** in the GitHub tab) allows it, the request is `approved` as soon as it is made and the platform (API) pushes it. If not, no request is made: the call is refused with 403 `FORBIDDEN` (`repository_not_allowed`), and the receipt keeps the reason. Requesting needs `sessions:write`.
 
 | State | Meaning |
 | --- | --- |
-| `requested` | Waiting for a decision |
-| `approved` → `pushing` | Approved, and the platform is pushing |
+| `requested` | A request an earlier version left waiting for a person. The platform closes it as `rejected` without pushing |
+| `approved` → `pushing` | The policy approved it, and the platform is pushing |
 | `pushed` | The branch was created or updated in the repository |
-| `rejected` | Rejected |
+| `rejected` | Closed without a push. The reason is in the [receipt](/approvals/receipt) |
 | `failed` | The push could not be done. The reason is in the [receipt](/approvals/receipt) |
 
 ## Prepare a session that changes files
@@ -83,7 +83,7 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession), [`
 
 ## Request
 
-The SDK passes only the session id, and the HTTP API by default sends an empty JSON object (`{}`) as the request body. The requester does not choose what is sent. The platform pins the session's latest checkpoint and its commit at that moment, and the branch `agent/<session-id>`. If you omit `repository_id`, the repository is the one named when the session was created. To send a repository that an agent session, which starts without one, attached, put its `repository_id` in the HTTP API body (the SDK's `pushRequests.create` does not take it yet). One request sends one repository, so with several repositories you make one request per repository, and the approval rule is the same for every repository.
+The SDK passes only the session id, and the HTTP API by default sends an empty JSON object (`{}`) as the request body. The requester does not choose what is sent. The platform pins the session's latest checkpoint and its commit at that moment, and the branch `agent/<session-id>`. If you omit `repository_id`, the repository is the one named when the session was created. To send a repository that an agent session, which starts without one, attached, put its `repository_id` in the HTTP API body (the SDK's `pushRequests.create` does not take it yet). One request sends one repository, so with several repositories you make one request per repository, and the push policy is the same for every repository.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -100,7 +100,7 @@ console.log({
 
 ```text
 {
-  state: 'requested',
+  state: 'approved',
   repository_id: 'sample-app',
   checkpoint_revision: 0,
   target_branch: 'agent/…'
@@ -123,7 +123,7 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 
 ```text
 {
-  "state": "requested",
+  "state": "approved",
   "repository_id": "sample-app",
   "checkpoint_revision": 0,
   "git_commit": "…",
@@ -140,10 +140,11 @@ The response is 201. Use `pushRequests.list` (`GET /v1/sessions/{id}/push-reques
 
 | Response | Meaning |
 | --- | --- |
+| 403 `FORBIDDEN` | The agent's push policy does not allow a push to this repository (`details.refusal`: `repository_not_allowed`). No request is made |
 | 409 `PUSH_SOURCE_MISSING` | The session has no repository or checkpoint yet |
-| 409 `PUSH_REQUEST_OPEN` | An open request (`requested`, `approved`, `pushing`) already exists. One per session |
+| 409 `PUSH_REQUEST_OPEN` | An open request already exists for the same repository and target branch. One per repository and branch |
 
 ## Next steps
 
-- [Approve](/approvals/approve): check the pinned commit and approve
-- [Reject](/approvals/reject)
+- [Receipt](/approvals/receipt): read the push result and the reason for a refusal
+- [GitHub](/integrations/github): open a PR from the pushed branch

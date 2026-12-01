@@ -234,7 +234,6 @@ import {
   pullRequestReviewParamsSchema,
   pushRequestParamsSchema,
   pushRequestSchema,
-  pushRequestViewSchema,
   putAgentCallerLimitsRequestSchema,
   putAgentCallerLimitsResponseSchema,
   putAgentGitHubEnabledRequestSchema,
@@ -301,7 +300,6 @@ import {
   requestBodyInvalidDetailsSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
-  resolvePushRequestRequestSchema,
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
   resumeSessionRequestSchema,
@@ -493,7 +491,6 @@ const requestComponents = {
   ResumeSessionRequest: resumeSessionRequestSchema,
   RecoveryDecisionRequest: recoveryDecisionRequestSchema,
   CreatePushRequestRequest: createPushRequestRequestSchema,
-  ResolvePushRequestRequest: resolvePushRequestRequestSchema,
   OpenPullRequestRequest: openPullRequestRequestSchema,
   OpenPullRequestQuery: openPullRequestQuerySchema,
   CommentPullRequestRequest: commentPullRequestRequestSchema,
@@ -623,7 +620,6 @@ const responseComponents = {
   MemberView: memberViewSchema,
   SetAccessResponse: setAccessResponseSchema,
   PushRequest: pushRequestSchema,
-  PushRequestView: pushRequestViewSchema,
   ListPushRequestsResponse: listPushRequestsResponseSchema,
   OpenPullRequestResponse: openPullRequestResponseSchema,
   ScheduledPullRequestResponse: scheduledPullRequestResponseSchema,
@@ -1111,23 +1107,6 @@ const COMMON_ERROR_CODES: Partial<Record<number, readonly ApiErrorCode[]>> = {
 };
 
 // What an approval and a rejection of a push request are refused with.
-const PUSH_RESOLVE_REFUSALS: Pick<
-  RouteDeclaration,
-  "errors" | "errorCodes" | "errorNotes"
-> = {
-  errors: [...CONFLICTS, 413, 503],
-  errorCodes: {
-    403: ["FORBIDDEN"],
-    409: ["IDEMPOTENCY_CONFLICT", "PUSH_REQUEST_RESOLVED", "CHECKPOINT_MOVED"],
-  },
-  errorNotes: {
-    FORBIDDEN:
-      "Also when the principal is not one that may decide, or the deployment does not authenticate callers (`AUTH_MODE=none`).",
-    CHECKPOINT_MOVED:
-      "Here: an approval whose `git_commit` is not the pinned one, or a session that checkpointed after the request; the request stays `requested`.",
-  },
-};
-
 // Example values shared across declarations, so the examples read as one
 // session's story.
 const EXAMPLE_SESSION_ID = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
@@ -1286,6 +1265,14 @@ const EXAMPLE_SKILL_REPOSITORY = {
     result: "listed",
     issues: [],
   },
+  discovery: "marketplace",
+  plugins: [
+    {
+      name: "release-skills",
+      external: false,
+      paths: ["skills/release-notes"],
+    },
+  ],
   skill_count: 1,
   attention_count: 0,
   created_by: EXAMPLE_USER_ID,
@@ -1319,7 +1306,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
   ],
 };
 const SKILL_REPOSITORY_LISTING =
-  "The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing.";
+  "The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing.";
 const SKILL_REPOSITORY_CHECK =
   "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, approved and current with no person's review. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier approved version of the skill becomes its current version again. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
 const SKILL_MANAGERS =
@@ -4911,14 +4898,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Push requests",
     summary: "Ask for the session's latest checkpoint to be pushed",
     description:
-      "Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's release lists in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The request starts `requested` and nothing is pushed until a holder of `sessions:approve` approves it (`POST .../push-requests/{push_request_id}/approve`); the push itself is the platform's, never the worker's.\n\nA session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.",
+      "Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's release lists in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The session's push policy decides at once: a push it allows is created `approved` (its `resolved_by` is the policy) and the platform pushes it within seconds; one it refuses is 403 `repository_not_allowed`. No person approves a push. The push itself is the platform's, never the worker's.\n\nA session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.",
     scope: "write",
     body: "CreatePushRequestRequest",
     requestExample: { repository_id: "docs", branch: "fix-typo" },
     success: {
       status: 201,
       schema: "PushRequest",
-      description: "The request, pinned and waiting for a decision.",
+      description: "The request, pinned and approved by the push policy.",
       example: EXAMPLE_PUSH_REQUEST,
     },
     errors: [...CONFLICTS, 413, 503],
@@ -4934,9 +4921,9 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off.",
+        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
       PUSH_REQUEST_OPEN:
-        "Here: the session already has an open request to this repository and branch; requests to other branches or repositories are not held back.",
+        "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
       CHECKPOINT_UNAVAILABLE:
         "Here: the latest checkpoint's manifest did not verify; a push never falls back to an older one.",
       CHECKPOINT_MOVED:
@@ -4967,71 +4954,15 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Push requests",
     summary: "Read one push request",
     description:
-      "One push request: what it pinned, its state (`requested`, `approved`, `rejected`, then `pushing`, `pushed` or `failed` once the platform pushes an approved one), and who resolved it (`resolved_by`).\n\nThe API pushes an approved request within seconds: exactly the pinned commit, to `refs/heads/agent/<session-id>` on the repository the request pinned, never by force. It refuses, as `failed`, when the catalog entry for the repository changed after the request, the target is the repository's default branch, or the remote branch holds a commit the pinned one does not build on. `finished_at` and `push_receipt_id` are set once it ends; that `push` receipt (`GET /v1/receipts/{receipt_id}`) names the remote, the ref, the commit it replaced, the approver, and on failure the `refusal`.",
+      "One push request: what it pinned, its state (`approved`, then `pushing`, `pushed` or `failed` once the platform pushes it; `rejected` when it ended unpushed), and who resolved it (`resolved_by`). `requested` and a person in `resolved_by` appear only on requests from before push approval was retired: a `requested` one is closed as `rejected` (`resolution_reason: push_approval_removed`), and an approved one the session's push policy no longer allows ends `rejected` (`repository_not_allowed`) before it is pushed, each with a `resolve_push` receipt.\n\nThe API pushes an approved request within seconds: exactly the pinned commit, to `refs/heads/agent/<session-id>` on the repository the request pinned, never by force. It refuses, as `failed`, when the catalog entry for the repository changed after the request, the target is the repository's default branch, or the remote branch holds a commit the pinned one does not build on. `finished_at` and `push_receipt_id` are set once it ends; that `push` receipt (`GET /v1/receipts/{receipt_id}`) names the remote, the ref, the commit it replaced, the approver, and on failure the `refusal`.",
     scope: "read",
     success: {
       status: 200,
-      schema: "PushRequestView",
+      schema: "PushRequest",
       description: "The push request as it stands now.",
       example: EXAMPLE_PUSH_REQUEST,
     },
     errors: [401, 404, 503],
-  },
-  {
-    method: "post",
-    path: "/v1/sessions/{id}/push-requests/{push_request_id}/approve",
-    operationId: "approvePushRequest",
-    tag: "Push requests",
-    summary: "Approve a push request",
-    description:
-      "Approves a `requested` push request: the platform pushes the pinned commit to the request's branch. `git_commit` must be the commit the approver reviewed; an approval naming any other is refused. An approval is also refused when the session has checkpointed since the request was made, so what is approved is what the session last committed; reject the request and ask again.\n\nOnly a verified credential that holds `sessions:approve` approves or rejects: an API key or a signed-in user. A workspace key (personal or agent) that started the session never approves or rejects its requests (403, `refusal: self_approval`); another key or a person does. Worker credentials are not accepted on `/v1` at all (401). Every attempt, refused ones included, leaves a `resolve_push` receipt carrying the actor, the verdict and the refusal reason; a refusal's `error.details.receipt_id` names it. A request is approved or rejected once: a second answer, by either path, is 409 `PUSH_REQUEST_RESOLVED`. An Idempotency-Key is shared with `/reject`: replayed on either with the same answer and body, it answers the request as it is now (once the platform has taken it to push, `state` reads `pushing`, `pushed` or `failed`, while `resolved_by`, `resolved_at` and `resolution_receipt_id` still name this answer); with another answer or body it is 409 `IDEMPOTENCY_CONFLICT`.",
-    scope: "approve",
-    scopeCheckedBy: "service",
-    body: "ResolvePushRequestRequest",
-    requestExample: {
-      git_commit: EXAMPLE_GIT_COMMIT,
-    },
-    success: {
-      status: 200,
-      schema: "PushRequest",
-      description: "The request as answered.",
-      example: {
-        ...EXAMPLE_PUSH_REQUEST,
-        state: "approved",
-        resolved_by: EXAMPLE_ACTOR,
-        resolved_at: "2026-10-11T08:35:00Z",
-        resolution_receipt_id: "e1d2c3b4-a5f6-4789-9abc-def012345678",
-      },
-    },
-    ...PUSH_RESOLVE_REFUSALS,
-  },
-  {
-    method: "post",
-    path: "/v1/sessions/{id}/push-requests/{push_request_id}/reject",
-    operationId: "rejectPushRequest",
-    tag: "Push requests",
-    summary: "Reject a push request",
-    description:
-      "Rejects a `requested` push request; nothing is pushed. `git_commit` is required as for an approval but not compared: a rejection is not refused when the session has moved on.\n\nOnly a verified credential that holds `sessions:approve` approves or rejects: an API key or a signed-in user. A workspace key (personal or agent) that started the session never approves or rejects its requests (403, `refusal: self_approval`); another key or a person does. Worker credentials are not accepted on `/v1` at all (401). Every attempt, refused ones included, leaves a `resolve_push` receipt carrying the actor, the verdict and the refusal reason; a refusal's `error.details.receipt_id` names it. A request is approved or rejected once: a second answer, by either path, is 409 `PUSH_REQUEST_RESOLVED`. An Idempotency-Key is shared with `/approve`: replayed on either with the same answer and body, it answers the request as it is now (once the platform has taken it to push, `state` reads `pushing`, `pushed` or `failed`, while `resolved_by`, `resolved_at` and `resolution_receipt_id` still name this answer); with another answer or body it is 409 `IDEMPOTENCY_CONFLICT`.",
-    scope: "approve",
-    scopeCheckedBy: "service",
-    body: "ResolvePushRequestRequest",
-    requestExample: {
-      git_commit: EXAMPLE_GIT_COMMIT,
-    },
-    success: {
-      status: 200,
-      schema: "PushRequest",
-      description: "The request as answered.",
-      example: {
-        ...EXAMPLE_PUSH_REQUEST,
-        state: "rejected",
-        resolved_by: EXAMPLE_ACTOR,
-        resolved_at: "2026-10-11T08:35:00Z",
-        resolution_receipt_id: "e1d2c3b4-a5f6-4789-9abc-def012345678",
-      },
-    },
-    ...PUSH_RESOLVE_REFUSALS,
   },
   {
     method: "post",
@@ -7890,7 +7821,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's GitHub switch, settings and what may be turned on",
     description:
-      "`enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active release's pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, push approval off, nothing optional; until settings are saved the release pushes without a person unless its own pin turns approval on). `settings_revision` is the row's revision (null without a row) and `start_repository_id` a repository kept for compatibility: once the agent has a settings row, a session naming none starts without a repository whatever this holds, and attaches what the task needs. `push_attached` (`allow`, `ask` or `deny`) says whether a push to a repository the session attached needs a person: the row's value, and `allow` for a row saved before the field existed or while there is no row (nobody chose to be asked). Settings are saved with `PUT …/github/settings`, never as a release. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.",
+      "`enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active release's pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, nothing optional). `settings_revision` is the row's revision (null without a row) and `start_repository_id` a repository kept for compatibility: once the agent has a settings row, a session naming none starts without a repository whatever this holds, and attaches what the task needs. `push_attached` (`allow` or `deny`) is the push policy for every repository, as a new session would read it: `allow` for a row saved before the field existed or while there is no row, and `deny` where the retired push approval switch or `ask` was saved (on the row or the active release's pin). No person approves a push. Settings are saved with `PUT …/github/settings`, never as a release. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.",
     auth: "session",
     success: {
       status: 200,
@@ -7904,7 +7835,6 @@ export const API_ROUTE_DECLARATIONS = [
         push_attached: "allow",
         github: {
           repositories: ["werft-sandbox"],
-          push_approval: true,
           features: {
             workflows: false,
             actions: true,
@@ -8006,14 +7936,13 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Save the agent's GitHub settings",
     description:
-      "Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, and a change that narrows reaches running sessions too. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` is optional: left out, a first save writes `allow` and a later save keeps the row's value. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = \"settings\"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.",
+      "Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, and a change that narrows reaches running sessions too. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active release's policy (`allow` without a release or its GitHub settings, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = \"settings\"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.",
     auth: "session",
     body: "PutAgentGitHubSettingsRequest",
     requestExample: {
       expected_revision: 3,
       settings: {
         repositories: ["werft-sandbox"],
-        push_approval: true,
         features: {
           workflows: false,
           actions: true,

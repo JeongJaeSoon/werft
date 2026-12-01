@@ -10,11 +10,7 @@ import {
   type SlackQuestionViewMetadata,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  PushRequestDisplay,
-  SurfacePromptCard,
-  ToolSummaryContext,
-} from "@werft-ai/platform";
+import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { summarizeToolRequest } from "./slack-prompt-summary.ts";
@@ -38,16 +34,6 @@ export type SlackPrompt =
       requestId: string;
       questions: PendingQuestion[];
       expiresAt: string;
-    }
-  | {
-      kind: "push";
-      sessionId: string;
-      requestId: string;
-      repositoryId: string;
-      /** The catalog's owner/name; null shows the id. */
-      repositoryName: string | null;
-      targetBranch: string;
-      gitCommit: string;
     };
 
 /** How a request ended, as its card says once it is settled. */
@@ -92,7 +78,6 @@ type PromptCopy = {
   submit: string;
   cancel: string;
   freeTextLabel: string;
-  pushConfirm: string;
   expires: string;
   link: string;
   answerRequired: string;
@@ -102,8 +87,6 @@ type PromptCopy = {
   /** The form closed on a request this person cannot answer here. */
   unavailable: string;
   retry: string;
-  /** A push was decided, but the session could not be told. */
-  followUpFailed: string;
   /** The folded raw input's title; `{tool}` is the tool's name. */
   rawInput: string;
   details: string;
@@ -115,12 +98,9 @@ type PromptCopy = {
   chosen: Record<SlackDecisionPath, string>;
   /** Stands in for a typed answer, whose words the thread never shows. */
   typedAnswer: string;
-  /** A push card left with Reject only. */
-  pushStale: string;
-  /** An intent push whose pinned revision no longer verifies. */
-  pushPinnedSourceInvalid: string;
+  /** A press on a push card from before push approval was retired. */
+  pushApprovalRemoved: string;
   /** A private channel push whose requester left the channel. */
-  pushRequesterLeft: string;
   /** A turn's notice from before the cards, once its turn waits no more. */
   done: string;
   answerOnWeb: string;
@@ -152,7 +132,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "보내기",
     cancel: "취소",
     freeTextLabel: "직접 입력한 답",
-    pushConfirm: "이 커밋을 브랜치에 push해요",
     expires: "답하지 않으면 {time}에 만료돼요",
     link: "웹에서 열기",
     answerRequired: "답을 고르거나 입력해 주세요",
@@ -161,8 +140,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     unavailable:
       "이 요청은 여기서 답할 수 없어요. 스레드의 안내를 확인해 주세요",
     retry: "잠시 뒤 다시 제출해 주세요",
-    followUpFailed:
-      "결정은 반영됐지만 세션에 알리지 못했어요. 이 스레드에 답글을 달면 세션이 이어져요",
     rawInput: "입력 원본 ({tool})",
     details: "자세히",
     settled: {
@@ -185,10 +162,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     },
     chosen: { slack: "{answer} 선택됨", web: "웹에서 {answer} 선택됨" },
     typedAnswer: "직접 입력",
-    pushStale: "새 커밋이 생겨 이 push는 승인할 수 없어요",
-    pushPinnedSourceInvalid:
-      "이 push가 가리키는 체크포인트를 더는 확인할 수 없어 승인할 수 없어요",
-    pushRequesterLeft: "요청자가 채널을 나갔어요",
+    pushApprovalRemoved:
+      "push 승인은 없어졌어요. push는 에이전트의 push 정책이 정해요",
     done: "처리됐어요",
     answerOnWeb: "이 요청은 웹에서 답해 주세요",
     openConsole: "웹 콘솔에서 확인해 주세요",
@@ -224,7 +199,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "送信",
     cancel: "キャンセル",
     freeTextLabel: "直接入力した回答",
-    pushConfirm: "このコミットをブランチにpushします",
     expires: "回答がない場合、{time}に期限切れになります",
     link: "Webで開く",
     answerRequired: "回答を選ぶか入力してください",
@@ -233,8 +207,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     unavailable:
       "このリクエストにはここで回答できません。スレッドの案内を確認してください",
     retry: "しばらくしてからもう一度送信してください",
-    followUpFailed:
-      "決定は反映されましたが、セッションに伝えられませんでした。このスレッドに返信するとセッションが続きます",
     rawInput: "入力の原文 ({tool})",
     details: "詳細",
     settled: {
@@ -257,10 +229,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     },
     chosen: { slack: "{answer}を選択", web: "Webで{answer}を選択" },
     typedAnswer: "直接入力",
-    pushStale: "新しいコミットがあるため、このpushは承認できません",
-    pushPinnedSourceInvalid:
-      "このpushが指すチェックポイントを確認できないため、承認できません",
-    pushRequesterLeft: "依頼者がチャンネルを退出しました",
+    pushApprovalRemoved:
+      "pushの承認はなくなりました。pushはエージェントのpushポリシーが決めます",
     done: "対応済みです",
     answerOnWeb: "このリクエストはWebで回答してください",
     openConsole: "Webコンソールで確認してください",
@@ -296,7 +266,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "Send",
     cancel: "Cancel",
     freeTextLabel: "Your own answer",
-    pushConfirm: "This pushes the commit to the branch",
     expires: "Expires at {time} if no one answers",
     link: "Open on the web",
     answerRequired: "Choose or type an answer",
@@ -305,8 +274,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     unavailable:
       "This request can't be answered here. See the note in the thread",
     retry: "Please submit again in a moment",
-    followUpFailed:
-      "The decision is recorded, but the session could not be told. Reply in this thread to continue it",
     rawInput: "Raw input ({tool})",
     details: "Details",
     settled: {
@@ -329,10 +296,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     },
     chosen: { slack: "Chose {answer}", web: "Chose {answer} on the web" },
     typedAnswer: "a typed answer",
-    pushStale: "A newer commit means this push can no longer be approved",
-    pushPinnedSourceInvalid:
-      "The checkpoint this push points at can no longer be verified, so it cannot be approved",
-    pushRequesterLeft: "The requester left the channel",
+    pushApprovalRemoved:
+      "Push approval was removed. The agent's push policy decides pushes",
     done: "Handled",
     answerOnWeb: "Please answer this request on the web",
     openConsole: "Check it in the web console",
@@ -360,7 +325,6 @@ const OPTIONS_MAX = 100;
 const QUESTIONS_MAX = 10;
 const OPTION_BUTTONS_MAX = 5;
 const CONTAINER_TITLE_MAX = 150;
-const FIELD_MAX = 2000;
 const CONTEXT_TEXT_MAX = 3000;
 const BRANCH_MAX = 40;
 const QUESTION_HEAD_MAX = 200;
@@ -766,13 +730,6 @@ function guardedPrompt(
       };
     case "question":
       return { ...prompt, questions: guardedQuestions(prompt.questions, kept) };
-    case "push":
-      return {
-        ...prompt,
-        repositoryName:
-          prompt.repositoryName === null ? null : kept(prompt.repositoryName),
-        targetBranch: kept(prompt.targetBranch),
-      };
   }
 }
 
@@ -877,11 +834,7 @@ export function slackPromptMessage(
   const prompt = guardedPrompt(asked, options.guard);
   const copy = SLACK_PROMPT_MESSAGES[options.locale];
   const title =
-    prompt.kind === "permission"
-      ? copy.permissionTitle
-      : prompt.kind === "question"
-        ? copy.questionTitle
-        : copy.pushTitle;
+    prompt.kind === "permission" ? copy.permissionTitle : copy.questionTitle;
   const who =
     options.requesterSlackUserId === null
       ? ""
@@ -999,7 +952,7 @@ export function slackPromptMessage(
         ],
       });
     }
-  } else if (prompt.kind === "question") {
+  } else {
     line = clip(prompt.questions[0]?.prompt ?? "", QUESTION_HEAD_MAX);
     for (const question of prompt.questions) {
       const listed = answersByButton(prompt.questions)
@@ -1049,54 +1002,6 @@ export function slackPromptMessage(
         ],
       });
     }
-  } else {
-    const repository = prompt.repositoryName ?? prompt.repositoryId;
-    line = `${repository} · ${prompt.targetBranch}`;
-    blocks.push({
-      type: "section",
-      fields: [
-        plain(copy.repository, FIELD_MAX),
-        plain(repository, FIELD_MAX),
-        plain(copy.branch, FIELD_MAX),
-        plain(shortBranch(prompt.targetBranch), FIELD_MAX),
-        plain(copy.commit, FIELD_MAX),
-        plain(shortCommit(prompt.gitCommit), FIELD_MAX),
-      ],
-    });
-    blocks.push(
-      folded(
-        copy.details,
-        preformatted(
-          `${copy.branch}: ${prompt.targetBranch}\n${copy.commit}: ${prompt.gitCommit}`,
-        ),
-      ),
-    );
-    blocks.push({
-      type: "actions",
-      elements: [
-        button(
-          copy.approve,
-          SLACK_INTERACTION_ACTIONS.pushApprove,
-          value,
-          "primary",
-          {
-            title: plain(copy.pushTitle, 100),
-            text: plain(
-              `${copy.pushConfirm}\n${prompt.targetBranch} ← ${prompt.gitCommit.slice(0, 12)}`,
-              300,
-            ),
-            confirm: plain(copy.approve, 30),
-            deny: plain(copy.cancel, 30),
-          },
-        ),
-        button(
-          copy.reject,
-          SLACK_INTERACTION_ACTIONS.pushReject,
-          value,
-          "danger",
-        ),
-      ],
-    });
   }
 
   const meta = [
@@ -1356,90 +1261,6 @@ function settledCard(
     ],
   });
   return { text: textOf(lines), blocks };
-}
-
-/**
- * A push card the latest checkpoint has moved past: it can still be
- * rejected, never approved, so only Reject stays.
- */
-export function slackRejectOnlyCard(
-  card: SurfacePromptCard & {
-    display: { kind: "push" } & PushRequestDisplay;
-  },
-  ids: { sessionId: string; requestId: string },
-  guard?: SlackTextGuard,
-): SlackCard {
-  const copy = SLACK_PROMPT_MESSAGES[card.locale];
-  // An intent push never goes stale by a newer commit; it is here because its
-  // pinned revision stopped verifying.
-  const reason =
-    card.pushRevisions?.origin === "intent"
-      ? copy.pushPinnedSourceInvalid
-      : copy.pushStale;
-  const repositoryName =
-    card.display.repositoryName === null || guard === undefined
-      ? card.display.repositoryName
-      : keptBy(guard)(card.display.repositoryName);
-  const summary = `${repositoryName ?? card.display.repositoryId} ← ${shortCommit(card.display.gitCommit)}`;
-  return {
-    text: slackCardText({
-      locale: card.locale,
-      title: reason,
-      lines: [summary],
-      linkUrl: linkOf(card.linkUrl),
-      ...(guard === undefined ? {} : { guard }),
-    }),
-    blocks: guardSlackCardBlocks(
-      [
-        {
-          type: "context",
-          elements: [
-            {
-              type: "mrkdwn",
-              text: `:warning: *${escapeMrkdwn(reason)}*`,
-            },
-            plain(summary, CONTEXT_TEXT_MAX),
-          ],
-        },
-        {
-          type: "actions",
-          elements: [
-            button(
-              copy.reject,
-              SLACK_INTERACTION_ACTIONS.pushReject,
-              slackPromptValue(ids),
-              "danger",
-            ),
-          ],
-        },
-      ],
-      guard,
-    ),
-  };
-}
-
-/**
- * A private channel card whose requester left the channel: the card as it
- * was, with a line saying so above its buttons. A session allow a member
- * gives here is bound to that member, as any other.
- */
-export function slackRequesterLeftCard(
-  card: SlackCard,
-  locale: UserLocale,
-): SlackCard {
-  const label = SLACK_PROMPT_MESSAGES[locale].pushRequesterLeft;
-  const note = {
-    type: "context",
-    elements: [
-      { type: "mrkdwn", text: `:information_source: ${escapeMrkdwn(label)}` },
-    ],
-  };
-  const blocks = [...card.blocks];
-  const actions = blocks
-    .map((block) => (block as { type?: unknown }).type)
-    .lastIndexOf("actions");
-  blocks.splice(actions === -1 ? blocks.length : actions, 0, note);
-  return { text: `${card.text}\n${escapeMrkdwn(label)}`, blocks };
 }
 
 /** A turn's notice from before the cards, once its turn waits no more. */

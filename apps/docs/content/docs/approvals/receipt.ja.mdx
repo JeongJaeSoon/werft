@@ -14,13 +14,13 @@ description: コマンド 1 つがどのように終わったかを記録した 
 
 ## 読む
 
-レスポンスの `receipt_id` で `receipts.get`(`GET /v1/receipts/{id}`)を呼ぶ。[拒否](/approvals/reject)で作ったリクエストの receipt を読む。
+レスポンスの `receipt_id` で `receipts.get`(`GET /v1/receipts/{id}`)を呼ぶ。[リクエスト](/approvals/request)で作ったリクエストの receipt を読む。ポリシーによる承認は `resolve_push` の receipt として残り、人が判断していないので `actor` は `null` である。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
 ```ts
-const pr = await werft.sessions.pushRequests.get(sessionId, second.id);
+const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
 for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
   if (!id) continue;
   const receipt = await werft.receipts.get(id);
@@ -31,7 +31,7 @@ for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
 
 ```text
 request_push succeeded null
-resolve_push succeeded reject
+resolve_push succeeded approve
 ```
 
 </Tab>
@@ -47,7 +47,7 @@ done
 
 ```text
 {"operation":"request_push","status":"succeeded","actor":"api_key","action":null}
-{"operation":"resolve_push","status":"succeeded","actor":"api_key","action":"reject"}
+{"operation":"resolve_push","status":"succeeded","actor":null,"action":"approve"}
 ```
 
 リファレンス: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)

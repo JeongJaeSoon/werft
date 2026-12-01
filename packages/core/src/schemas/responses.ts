@@ -131,7 +131,6 @@ import {
   postSessionMessageResponseSchema,
   providerLoginCallbackResponseSchema,
   pushRequestSchema,
-  pushRequestViewSchema,
   putAgentCallerLimitsResponseSchema,
   putAgentGitHubEnabledResponseSchema,
   putAgentGitHubRepositoryAccessResponseSchema,
@@ -396,12 +395,7 @@ export const responseSchemas = {
   "POST /v1/sessions/{id}/recovery-decisions": receiptAcceptedResponseSchema,
   "POST /v1/sessions/{id}/push-requests": pushRequestSchema,
   "GET /v1/sessions/{id}/push-requests": listPushRequestsResponseSchema,
-  "GET /v1/sessions/{id}/push-requests/{push_request_id}":
-    pushRequestViewSchema,
-  "POST /v1/sessions/{id}/push-requests/{push_request_id}/approve":
-    pushRequestSchema,
-  "POST /v1/sessions/{id}/push-requests/{push_request_id}/reject":
-    pushRequestSchema,
+  "GET /v1/sessions/{id}/push-requests/{push_request_id}": pushRequestSchema,
   "POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request":
     openPullRequestResponseSchema,
   "POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments":

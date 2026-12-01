@@ -334,6 +334,10 @@ function memoryStore() {
         installationId: input.installationId,
         license: input.read.license,
         generation: (existing?.generation ?? 0) + 1,
+        listing: {
+          discovery: input.read.discovery,
+          plugins: input.read.plugins,
+        },
         lastCommit: input.read.commit,
         lastSync: {
           at: input.at,
@@ -429,6 +433,10 @@ function memoryStore() {
       }
       row.lastSync = input.sync;
       if (input.read !== null) {
+        row.listing = {
+          discovery: input.read.discovery,
+          plugins: input.read.plugins,
+        };
         row.lastCommit = input.read.commit;
         row.license = input.read.license;
         write(row, input.read.entries);

@@ -3690,7 +3690,6 @@ describe("egress and claim through the real GitHub gate", () => {
           release: { id: "release-1" },
           policy: releasePolicy({
             repositories: ["app", "docs", "tools"],
-            push_approval: true,
             features: GITHUB_FEATURES_NONE,
             actions_allow: [],
           }),

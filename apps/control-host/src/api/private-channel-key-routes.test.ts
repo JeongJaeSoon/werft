@@ -310,8 +310,6 @@ const ROUTES: Record<string, Call> = {
   createPushRequest: { body: {} },
   listPushRequests: {},
   getPushRequest: {},
-  approvePushRequest: { body: { git_commit: COMMIT } },
-  rejectPushRequest: { body: {} },
   openPullRequest: { body: {} },
   commentPullRequest: { body: { body: "hello" } },
   dispatchWorkflow: { body: { workflow: "ci.yml", ref: "main" } },

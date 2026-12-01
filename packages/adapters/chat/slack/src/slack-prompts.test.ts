@@ -18,8 +18,6 @@ import {
   slackDoneCard,
   slackPromptMessage,
   slackQuestionAnswers,
-  slackRejectOnlyCard,
-  slackRequesterLeftCard,
   slackSettledCard,
 } from "./slack-prompts.ts";
 
@@ -71,18 +69,6 @@ const permission = (
   ...extra,
 });
 
-const push = (extra: Partial<Extract<SlackPrompt, { kind: "push" }>> = {}) =>
-  ({
-    kind: "push",
-    sessionId: SESSION,
-    requestId: "push-1",
-    repositoryId: "repo-1",
-    repositoryName: "JeongJaeSoon/werft-sandbox",
-    targetBranch: "agent/x",
-    gitCommit: "abcdef1234567890".padEnd(40, "0"),
-    ...extra,
-  }) satisfies SlackPrompt;
-
 describe("Slack prompt cards", () => {
   test("model-written text never reaches a mrkdwn field", () => {
     for (const prompt of [
@@ -94,7 +80,6 @@ describe("Slack prompt cards", () => {
         questions: [question(3)],
         expiresAt: "2026-11-03T00:00:00Z",
       },
-      push({ targetBranch: HOSTILE, repositoryName: HOSTILE }),
     ]) {
       const { blocks } = slackPromptMessage(prompt, {
         locale: "en",
@@ -409,44 +394,6 @@ describe("Slack prompt cards", () => {
     }
   });
 
-  test("a push card shows the catalog name, a 7-character commit and a shortened branch", () => {
-    const branch = `agent/${SESSION}-a-rather-long-suffix`;
-    const { blocks, text } = slackPromptMessage(
-      push({ targetBranch: branch }),
-      { locale: "en", requesterSlackUserId: null, linkUrl: LINK },
-    );
-    expect(typesOf(blocks)).toEqual([
-      "section",
-      "section",
-      "container",
-      "actions",
-      "context",
-    ]);
-    const fields = (blocks[1] as { fields: { text: string }[] }).fields.map(
-      (field) => field.text,
-    );
-    expect(fields[0]).toBe("Repository");
-    expect(fields[1]).toBe("JeongJaeSoon/werft-sandbox");
-    expect(fields[3]).toHaveLength(40);
-    expect(fields[3]?.startsWith("agent/")).toBe(true);
-    expect(fields[3]?.endsWith("rather-long-suffix")).toBe(true);
-    expect(fields[5]).toBe("abcdef1");
-    // The whole branch and commit are folded under "Details".
-    expect(JSON.stringify(blocks[2])).toContain(branch);
-    expect(JSON.stringify(blocks[2])).toContain(push().gitCommit);
-    // No expiry: a push request has none.
-    expect(mrkdwnTexts(blocks)).not.toContain("Expires");
-    expect(text).toContain(`JeongJaeSoon/werft-sandbox · ${branch}`);
-  });
-
-  test("a push card without a catalog name shows the repository id", () => {
-    const { blocks } = slackPromptMessage(push({ repositoryName: null }), {
-      locale: "en",
-      requesterSlackUserId: null,
-    });
-    expect(JSON.stringify(blocks[1])).toContain('"repo-1"');
-  });
-
   test("a question too large for the modal is answered on the web", () => {
     const many = Array.from({ length: 11 }, (_, i) => ({
       ...question(2),
@@ -500,11 +447,6 @@ describe("Slack prompt cards", () => {
         { locale: "en", requesterSlackUserId: "U0ASKER", linkUrl: LINK },
       ),
       slackPromptMessage(permission({ command: "x".repeat(10_000) }), {
-        locale: "en",
-        requesterSlackUserId: "U0ASKER",
-        linkUrl: LINK,
-      }),
-      slackPromptMessage(push(), {
         locale: "en",
         requesterSlackUserId: "U0ASKER",
         linkUrl: LINK,
@@ -627,7 +569,7 @@ describe("Slack prompt cards", () => {
         copy.rawInput,
         copy.details,
         copy.typedAnswer,
-        copy.pushStale,
+        copy.pushApprovalRemoved,
         copy.done,
         copy.answerOnWeb,
         copy.openConsole,
@@ -1087,74 +1029,6 @@ describe("slackSettledCard", () => {
   });
 });
 
-describe("slackRejectOnlyCard", () => {
-  test("a push the checkpoint moved past keeps only Reject, with the reason", () => {
-    const pushCard = card({
-      kind: "push",
-      repositoryId: "repo-1",
-      repositoryName: "JeongJaeSoon/werft-sandbox",
-      targetBranch: "agent/x",
-      gitCommit: "abcdef1".padEnd(40, "0"),
-      state: "requested",
-      decidedByUserId: null,
-      createdAt: "2026-11-03T00:00:00Z",
-    }) as Parameters<typeof slackRejectOnlyCard>[0];
-    const stale = slackRejectOnlyCard(pushCard, {
-      sessionId: SESSION,
-      requestId: "push-1",
-    });
-    const [context, actions] = stale.blocks as {
-      type: string;
-      elements: {
-        type: string;
-        text: unknown;
-        action_id?: string;
-        style?: string;
-      }[];
-    }[];
-    expect(context?.elements.map((element) => element.text)).toEqual([
-      ":warning: *새 커밋이 생겨 이 push는 승인할 수 없어요*",
-      "JeongJaeSoon/werft-sandbox ← abcdef1",
-    ]);
-    expect(actions?.type).toBe("actions");
-    expect(actions?.elements.map((element) => element.style)).toEqual([
-      "danger",
-    ]);
-    expect(stale.text.split("\n")[0]).toBe(
-      "새 커밋이 생겨 이 push는 승인할 수 없어요",
-    );
-  });
-});
-
-describe("slackRejectOnlyCard for an intent push", () => {
-  test("names the pinned checkpoint, not a newer commit, in every language", () => {
-    for (const locale of USER_LOCALE_VALUES) {
-      const base = card({
-        kind: "push",
-        repositoryId: "repo-1",
-        repositoryName: null,
-        targetBranch: "agent/x",
-        gitCommit: "abcdef1".padEnd(40, "0"),
-        state: "requested",
-        decidedByUserId: null,
-        createdAt: "2026-11-03T00:00:00Z",
-      }) as Parameters<typeof slackRejectOnlyCard>[0];
-      const intent = {
-        ...base,
-        locale,
-        pushRevisions: { session: 9, request: 3, origin: "intent" as const },
-      };
-      const copy = SLACK_PROMPT_MESSAGES[locale];
-      const rendered = slackRejectOnlyCard(intent, {
-        sessionId: SESSION,
-        requestId: "push-1",
-      });
-      expect(rendered.text.split("\n")[0]).toBe(copy.pushPinnedSourceInvalid);
-      expect(copy.pushPinnedSourceInvalid).not.toBe(copy.pushStale);
-    }
-  });
-});
-
 describe("slackDoneCard", () => {
   test("a turn's notice from before the cards ends as one handled line", () => {
     expect(slackDoneCard("en", LINK)).toEqual({
@@ -1169,73 +1043,5 @@ describe("slackDoneCard", () => {
         },
       ],
     });
-  });
-});
-
-// Q5 (94S-2175): a member takes over a tool permission or question card
-// whose requester left the private channel.
-describe("a prompt card whose requester left", () => {
-  const ids = (blocks: unknown[]) =>
-    (blocks as { type: string; elements?: { action_id?: string }[] }[])
-      .filter((block) => block.type === "actions")
-      .flatMap((block) => block.elements ?? [])
-      .map((element) => element.action_id);
-  const texts = (blocks: unknown[]) =>
-    (blocks as { elements?: { text?: unknown }[] }[])
-      .flatMap((block) => block.elements ?? [])
-      .map((element) => element.text)
-      .filter((text): text is string => typeof text === "string");
-
-  test("a tool permission card says so and keeps its session button and rules line, in every language", () => {
-    for (const locale of USER_LOCALE_VALUES) {
-      const copy = SLACK_PROMPT_MESSAGES[locale];
-      const card = slackPromptMessage(
-        permission(
-          { command: "git status" },
-          { rememberOffer: [{ toolName: "Bash", ruleContent: "git status" }] },
-        ),
-        { locale, requesterSlackUserId: null },
-      );
-      // The requester's own card keeps them.
-      expect(ids(card.blocks)).toContain(
-        SLACK_INTERACTION_ACTIONS.permissionAllowSession,
-      );
-      expect(
-        texts(card.blocks).some((text) =>
-          text.startsWith(`${copy.allowSession}: `),
-        ),
-      ).toBe(true);
-      const left = slackRequesterLeftCard(card, locale);
-      // A member's session allow is bound to that member, as anyone's.
-      expect(ids(left.blocks)).toEqual(ids(card.blocks));
-      expect(
-        texts(left.blocks).some((text) =>
-          text.startsWith(`${copy.allowSession}: `),
-        ),
-      ).toBe(true);
-      expect(texts(left.blocks)).toContain(
-        `:information_source: ${copy.pushRequesterLeft}`,
-      );
-      expect(left.text).toContain(copy.pushRequesterLeft);
-    }
-  });
-
-  test("a question card keeps its buttons and gains the line above them", () => {
-    const card = slackPromptMessage(
-      {
-        kind: "question",
-        sessionId: SESSION,
-        requestId: "r-1",
-        questions: [question(2)],
-        expiresAt: "2026-11-03T00:00:00Z",
-      },
-      { locale: "ko", requesterSlackUserId: null },
-    );
-    const left = slackRequesterLeftCard(card, "ko");
-    expect(ids(left.blocks)).toEqual(ids(card.blocks));
-    expect(left.blocks).toHaveLength(card.blocks.length + 1);
-    expect(texts(left.blocks)).toContain(
-      ":information_source: 요청자가 채널을 나갔어요",
-    );
   });
 });

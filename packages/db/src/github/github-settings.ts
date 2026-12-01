@@ -273,10 +273,12 @@ export async function captureGitHubPolicyStart(
   tx: Database,
   releaseId: string,
 ): Promise<GitHubPolicyStart> {
+  // `push_approval: false` is for an image from before the switch was
+  // retired, whose snapshot schema requires it; this image drops it.
   const closed: GitHubPolicyStart = {
     enabled: false,
     revision: 0,
-    settings: GITHUB_POLICY_CLOSED,
+    settings: { ...GITHUB_POLICY_CLOSED, push_approval: false },
   };
   // The agent row first, then its settings: the order lockAgentUse already
   // takes, so a switch change waits for the session to exist, as a save does.
@@ -308,7 +310,7 @@ export async function captureGitHubPolicyStart(
   return {
     enabled: row.enabled,
     revision: read.agentSettingsRevision,
-    settings: read.settings,
+    settings: { ...read.settings, push_approval: false },
     push_attached: read.pushAttached,
   };
 }

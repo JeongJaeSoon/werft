@@ -1,6 +1,6 @@
 ---
 title: "SDK の動作の詳細"
-description: "@werft-ai/sdk がリトライ、エラー、イベントストリーム、turn の待機、close、push 承認で守る契約"
+description: "@werft-ai/sdk がリトライ、エラー、イベントストリーム、turn の待機、close、push で守る契約"
 ---
 
 `@werft-ai/sdk` が HTTP API のルールをどのようにラップするかを説明します。使い方は [SDK のインストール](/getting-started/install) と [クライアントの設定とエラー](/getting-started/client) にあり、このページはその下にある細かい契約だけを扱います。HTTP API 自体のルール(scope、`Idempotency-Key`、エラーコード、イベントストリーム)の正本は [API ユースケースガイド](/reference/api-guide) です。以下は `packages/sdk` のコードで確認できることだけを書いています。
@@ -126,22 +126,19 @@ console.log(receipt.status, closeResult(receipt));
 - 待機中だった入力は、close がコミットされるときに取り消されます(`cancelled_turn_count`)。閉じた後のメッセージや制御は 409 `SESSION_CLOSED` です。
 - 自分の turn の中で自分のセッションを閉じるエージェントは、receipt を待ちません。drain がその turn の終了を待つからです。
 
-## push 承認
+## push
 
 ```ts
 import { waitForPushRequest } from "@werft-ai/sdk";
 
+// エージェントの push ポリシーが、作られた時点で承認する。
 const push = await werft.sessions.pushRequests.create(sessionId);
-// push.git_commit を確認した後、承認用のキーで:
-await approver.sessions.pushRequests.approve(sessionId, push.id, {
-  git_commit: push.git_commit,
-});
 const done = await waitForPushRequest(werft, sessionId, push.id, { signal });
 if (done.state === "pushed")
   await approver.sessions.pushRequests.openPullRequest(sessionId, push.id);
 ```
 
-SDK は `CHECKPOINT_MOVED` を特別には扱いません。受け取っても読み直して承認し直すことはしないので、確認した commit だけを承認します。
+push を人が承認・拒否するメソッドはありません。エージェントの push ポリシーがそのリポジトリへの push を許可していなければ、`create` は 403 `FORBIDDEN`(`repository_not_allowed`)で失敗し、リクエストは作られません。
 
 ## バージョン
 
@@ -155,7 +152,7 @@ SDK は `CHECKPOINT_MOVED` を特別には扱いません。受け取っても�
 | --- | --- |
 | インストール、サーバーのアドレスと API キーでクライアントを作る | [SDK のインストール](/getting-started/install) |
 | 最初のスクリプト: セッションを作る、権限リクエストに答える、閉じる | [最初のセッションを作る](/getting-started/quickstart)、[権限リクエストとクローズ](/getting-started/first-session) |
-| クライアントのオプション、push 承認用のキー、ラップする API、リポジトリのサンプル | [クライアントの設定とエラー](/getting-started/client) |
+| クライアントのオプション、承認用のキー、ラップする API、リポジトリのサンプル | [クライアントの設定とエラー](/getting-started/client) |
 | イベントストリームの受信 | [ストリーミングの受信](/messages/streaming) |
-| セッション・メッセージ・承認のメソッド | [セッション](/sessions/start)、[メッセージ](/messages/send)、[承認と push](/approvals/request) |
+| セッション・メッセージ・承認のメソッド | [セッション](/sessions/start)、[メッセージ](/messages/send)、[push](/approvals/request) |
 | ユースケース別のサンプル | [SDK サンプル](/reference/examples) |

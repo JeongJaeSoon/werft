@@ -345,15 +345,14 @@ describe("a push the agent asks for inside a turn", () => {
 });
 
 describe("approving after the requester left the private channel", () => {
-  // Answer 15, second part: who decides a push whose requester (the person
-  // of the turn that asked for it) is no longer in the private channel.
+  // Answer 15, second part: who decides a request whose requester (the
+  // person of the turn that asked for it) is no longer in the private channel.
   const PUSH = "019a0000-0000-7000-8000-00000000d0a1";
   // Q5 (94S-2175): a tool permission or question card the session waits on.
   const PENDING = "toolu_pending_1";
   const B = "019a0000-0000-7000-8000-0000000000c7";
 
   function policyWith(options: {
-    pushRequester?: string | null;
     pendingRequester?: string | null;
     inChannel?: (userId: string) => "member" | "not_member" | "unconfirmed";
     warned?: string[];
@@ -367,13 +366,6 @@ describe("approving after the requester left the private channel", () => {
       agents,
       sessions: {
         ...sessionsSeen(),
-        async pushRequesterOf(_ownerId, sessionId, pushRequestId) {
-          return sessionId === PRIVATE_SESSION && pushRequestId === PUSH
-            ? options.pushRequester === undefined
-              ? USERS.requester
-              : options.pushRequester
-            : null;
-        },
         async requestPlace(_ownerId, sessionId, requestId) {
           if (requestId !== PENDING && requestId !== "toolu_other") return null;
           const requesterUserId =
@@ -422,8 +414,9 @@ describe("approving after the requester left the private channel", () => {
     who: Caller,
     options: Parameters<typeof policyWith>[0] & {
       sessionId?: string;
-      push?: string | null;
-      pending?: string;
+      /** Default: PENDING; null names no request. */
+      pending?: string | null;
+      push?: string;
     } = {},
   ): Promise<AuthorizationReason> {
     return (await decision(who, options)).reason_code;
@@ -433,12 +426,7 @@ describe("approving after the requester left the private channel", () => {
     who: Caller,
     options: Parameters<typeof decide>[1] = {},
   ) {
-    const push =
-      options.pending !== undefined
-        ? null
-        : options.push === undefined
-          ? PUSH
-          : options.push;
+    const pending = options.pending === undefined ? PENDING : options.pending;
     const decided = await policyWith(options).authorize({
       subject: who.subject,
       action: "session.approve",
@@ -446,137 +434,22 @@ describe("approving after the requester left the private channel", () => {
         kind: "session",
         id: options.sessionId ?? PRIVATE_SESSION,
         owner_scope: WORKSPACE,
-        ...(push === null ? {} : { push_request_id: push }),
-        ...(options.pending === undefined
+        ...(options.push === undefined
           ? {}
-          : { pending_request_id: options.pending }),
+          : { push_request_id: options.push }),
+        ...(pending === null ? {} : { pending_request_id: pending }),
       },
       request_id: who.requestId,
     });
     return authorizationDecisionSchema.parse(decided);
   }
 
-  test("before 94S-2000 a member who did not start the session got role; now a member decides the push of a requester who left", async () => {
-    // Before: the rule had no push in it, so the member was refused.
-    expect(
-      await reason(
-        person("member"),
-        plain,
-        "session.approve",
-        session(PRIVATE_SESSION),
-      ),
-    ).toBe("role");
-    // After: a push request whose requester left the channel.
-    expect(await decide(person("member"))).toBe("ok");
-  });
-
-  test("the requester who left, and a person outside the channel, still do not see the session", async () => {
-    expect(await decide(person("requester"))).toBe("not_found");
-    expect(await decide(person("nonmember"))).toBe("not_found");
-  });
-
-  test("a member without sessions:approve is refused", async () => {
-    const noApprove = callerFor(
-      {
-        kind: "user",
-        id: USERS.member,
-        workspace_id: WORKSPACE,
-        role: "member",
-        scopes: ["sessions:read", "sessions:write"],
-      },
-      { kind: "web" },
-      "r",
-    );
-    expect(await decide(noApprove)).toBe("role");
-  });
-
-  test("the rule stays as it was while the requester is in the channel, or when no one can tell", async () => {
-    // R still a member.
-    expect(
-      await decide(person("member"), {
-        inChannel: (userId) =>
-          userId === USERS.member || userId === USERS.requester
-            ? "member"
-            : "not_member",
-      }),
-    ).toBe("role");
-    // Slack could not answer for R: nothing widens on a guess, and it is logged.
-    const warned: string[] = [];
-    expect(
-      await decide(person("member"), {
-        inChannel: (userId) =>
-          userId === USERS.member ? "member" : "unconfirmed",
-        warned,
-      }),
-    ).toBe("role");
-    expect(warned).toEqual(["Push requester's channel membership unconfirmed"]);
-  });
-
   test("a press that names no request keeps its rule", async () => {
-    expect(await decide(person("member"), { push: null })).toBe("role");
+    expect(await decide(person("member"), { pending: null })).toBe("role");
   });
 
-  test("only the role refusal is lifted: rename keeps its rule, and an agent acting for the member still meets its ceiling", async () => {
-    const authorize = (
-      subject: Caller["subject"],
-      action: "session.approve" | "session.rename",
-    ) =>
-      policyWith({})
-        .authorize({
-          subject,
-          action,
-          resource: {
-            kind: "session",
-            id: PRIVATE_SESSION,
-            owner_scope: WORKSPACE,
-            push_request_id: PUSH,
-          },
-          request_id: "r",
-        })
-        .then(
-          (decision) => authorizationDecisionSchema.parse(decision).reason_code,
-        );
-    const member = person("member");
-    expect(await authorize(member.subject, "session.rename")).toBe("role");
-    expect(
-      await authorize(
-        {
-          ...member.subject,
-          agent: {
-            agent_id: "019a0000-0000-7000-8000-0000000000f1",
-            release_id: "release-1",
-          },
-        },
-        "session.approve",
-      ),
-    ).toBe("agent_ceiling");
-  });
-
-  test("a public channel's session keeps its rule though the requester left", async () => {
-    expect(await decide(person("member"), { sessionId: PUBLIC_SESSION })).toBe(
-      "role",
-    );
-  });
-
-  test("the requester is the push's, not the session's starter (answer 15, Architect)", async () => {
-    // A (R here) started the session and stays; B asked for the push and left.
-    const stays = (userId: string) =>
-      userId === USERS.member || userId === USERS.requester
-        ? ("member" as const)
-        : ("not_member" as const);
-    expect(
-      await decide(person("member"), { pushRequester: B, inChannel: stays }),
-    ).toBe("ok");
-    // B stays and A left: B's push keeps the usual rule.
-    const bStays = (userId: string) =>
-      userId === USERS.member || userId === B
-        ? ("member" as const)
-        : ("not_member" as const);
-    expect(
-      await decide(person("member"), { pushRequester: B, inChannel: bStays }),
-    ).toBe("role");
-    // No person behind the push: nothing to have left.
-    expect(await decide(person("member"), { pushRequester: null })).toBe(
+  test("a push request a press names lifts nothing: no one decides a push since approval was retired", async () => {
+    expect(await decide(person("member"), { pending: null, push: PUSH })).toBe(
       "role",
     );
   });
@@ -585,7 +458,7 @@ describe("approving after the requester left the private channel", () => {
   // requester's, and in a private channel only those in it answer; a member
   // who did not ask answers none, though the requester left.
   test("a member who did not ask answers no tool permission or question, though its requester left", async () => {
-    expect(await decide(person("member"), { push: null })).toBe("role");
+    expect(await decide(person("member"), { pending: null })).toBe("role");
     const answered = await decision(person("member"), { pending: PENDING });
     expect(answered.reason_code).toBe("role");
     expect(answered.requester_left).toBeUndefined();

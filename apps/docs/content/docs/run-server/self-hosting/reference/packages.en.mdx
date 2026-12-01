@@ -47,7 +47,7 @@ Because the repository is public, you can also download without `gh`: `mkdir -p 
 |---|---|
 | `schema` | Manifest format version, currently `1` |
 | `tag`, `commit` | Release tag and its commit (40-character hex) |
-| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, `worker-codex`, or `egress-proxy`; `worker-codex` is the Codex-engine worker image. The chart does not run it as a Deployment; the scheduler launches it per session, and a published chart lists it with the Claude worker in `images.workers` |
+| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, `worker-codex`, or `egress-proxy`; `worker-codex` is the Codex-engine worker image. A published chart lists it in neither `images.workers` nor `files/release-images.json`: api and scheduler do not start beside a Codex image |
 | `images.<app>.digest` | Digest of the index containing both architectures. Pin deployment to it |
 | `images.<app>.platforms.amd64`, `.arm64` | Manifest digest for that architecture |
 | `workerRuntime` | Claude runtime in the worker image (`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`) |
@@ -66,7 +66,7 @@ A `main` merge publishes images (a documentation-only push does not), but the ch
 
 `main-<12>` is not a release. Confirm its Images run published all three images and the chart, then select the exact version. SHA strings are not chronological versions; do not use Helm `--devel` to choose the latest. An empty `unverifiedSources` array in a main publication confirms all source archives were checked. An absent field means no verification record exists. Official releases require all source archives to be verified before publication.
 
-Published charts include all three image digests and worker runtime. The two worker images' `images.workers` entries (repository, digest, runtime, `releasedAt`) are also in the chart's `files/release-images.json`, beside `files/next-workers.jq`, which builds the next values from them. Repeating these in installation values or using `--reuse-values` overrides the next chart's new values. Worker runtime consists of engine/SDK/CLI/profile digest scheme; it is distinct from the image digest.
+Published charts include all three image digests and worker runtime. The Claude worker image's `images.workers` entry (repository, digest, runtime, `releasedAt`) is also in the chart's `files/release-images.json`, beside `files/next-workers.jq`, which builds the next values from them. Repeating these in installation values or using `--reuse-values` overrides the next chart's new values. Worker runtime consists of engine/SDK/CLI/profile digest scheme; it is distinct from the image digest.
 
 Published charts also carry test dependency examples under `examples/`. `test-deps.yaml` is PostgreSQL 16 and a LocalStack S3 that meets the `locked` contract, and `values-test.yaml` is the minimal values that install the chart over them. Neither is for production, as their first line says. Charts up to `v0.4.0` do not have them. [Test database and object store for the chart](/run-server/self-hosting/try-chart-dependencies) shows how to use them.
 

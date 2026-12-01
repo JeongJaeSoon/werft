@@ -84,6 +84,7 @@ export const ACTION_REFUSAL_CODES = {
   attribution_mismatch: byPlatform,
   uncommitted_changes: byPlatform,
   approval_required: byPlatform,
+  push_approval_removed: byPlatform,
   pull_request_merged: byPlatform,
   session_closed: byPlatform,
   // The push request is not `pushed` yet: waiting for a person or running.

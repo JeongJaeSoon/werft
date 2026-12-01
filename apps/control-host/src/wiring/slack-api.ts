@@ -338,14 +338,9 @@ export interface SlackInteractionsStageDeps {
   links: Param<typeof createSlackInteractionService>["links"];
   bindings: SurfaceBindingStore;
   pending: Param<typeof createSlackInteractionService>["pending"];
-  pushes: Param<typeof createSlackInteractionService>["pushes"];
   sessions: Param<typeof createSlackInteractionService>["sessions"];
-  followUps: Param<typeof createSlackInteractionService>["followUps"];
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
-  requesterLeft: NonNullable<
-    Param<typeof createSlackInteractionService>["requesterLeft"]
-  >;
   consoleOrigin: string | null;
   logger: StructuredLogger;
 }
@@ -359,15 +354,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     links: deps.links,
     bindings: deps.bindings,
     pending: deps.pending,
-    pushes: deps.pushes,
     sessions: deps.sessions,
-    followUps: deps.followUps,
     tasks: deps.tasks,
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
     outbox: deps.outbox,
-    requesterLeft: deps.requesterLeft,
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     logger: deps.logger,
   });
