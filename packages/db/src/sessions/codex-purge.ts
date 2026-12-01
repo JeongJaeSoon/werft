@@ -18,7 +18,7 @@ import { lockSettingsGeneration } from "./installation-settings.ts";
 
 /**
  * The transaction-local setting under which the release and activation
- * event triggers let a Codex row be deleted (migration 0414). Only this pass
+ * event triggers let a Codex row be deleted (migration 0415). Only this pass
  * sets it, and only inside its own transactions.
  */
 export const CODEX_PURGE_SETTING = "werft.codex_purge";
