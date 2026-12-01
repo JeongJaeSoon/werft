@@ -12,6 +12,7 @@ import {
   plainTextHostExtractor,
   type RepositorySkillGate,
   repositoryVersionUsable,
+  resolveSessionExtensions,
   type SecretFinding,
   type SkillListingEntry,
   type SkillRepositorySkillCheck,
@@ -1832,6 +1833,109 @@ describe("a skill moved to another directory of its repository", () => {
     expect(await ws.skill("skills/pdf-moved")).toMatchObject({
       enabled: false,
       skillName: null,
+    });
+  });
+});
+
+describe("an agent's repository skill once its directory leaves the listing or a newer version is approved", () => {
+  const newSession = (ws: Checked, agentId: string) =>
+    resolveSessionExtensions(
+      {
+        store: ws.store,
+        skillCalling: () => ({
+          tool: "Skill",
+          names: "bundle_qualified" as const,
+        }),
+      },
+      {
+        workspaceId: ws.workspaceId,
+        agentId,
+        runtimeKind: "claude_agent_sdk",
+        tools: ["Read", "Skill"],
+      },
+    );
+
+  test("switched on and left out by the marketplace file, the version a manager approved still goes to a new session", async () => {
+    const ws = await switchedOn();
+    const one = await approve(ws, (await written(ws, "First.")).id);
+    const agent = await agentOf(ws);
+    expect(await agent.attach(one.id, "required")).toBe("recorded");
+    expect(
+      await ws.repositories.record({
+        workspaceId: ws.workspaceId,
+        id: ws.id,
+        token: ws.token,
+        generation: 1,
+        sync: {
+          at: AT,
+          trigger: { kind: "daily", userId: null },
+          commit: COMMIT_B,
+          result: "listed",
+          issues: [],
+        },
+        read: {
+          discovery: "marketplace" as const,
+          plugins: [
+            {
+              name: "document-skills",
+              external: false,
+              paths: ["skills/docx"],
+            },
+          ],
+          commit: COMMIT_B,
+          license: "Apache-2.0",
+          entries: [entry("skills/docx")],
+        },
+      }),
+    ).toBe(true);
+    expect(await ws.skill()).toMatchObject({
+      present: false,
+      enabled: true,
+      currentVersionId: one.id,
+    });
+    expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
+      new Map([["pdf", "ok"]]),
+    );
+    expect(await newSession(ws, agent.id)).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: one.id, name: "pdf" }],
+    });
+  });
+
+  test("pinned to a version a manager approved, an agent keeps it once a newer one is approved", async () => {
+    const ws = await switchedOn();
+    const one = await approve(ws, (await written(ws, "First.")).id);
+    const agent = await agentOf(ws);
+    expect(await agent.attach(one.id, "required")).toBe("recorded");
+    const two = await approve(
+      ws,
+      (await written(ws, "Second.", { commit: COMMIT_B })).id,
+    );
+    expect((await ws.skill()).currentVersionId).toBe(two.id);
+    expect(await newSession(ws, agent.id)).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: one.id, name: "pdf" }],
+    });
+  });
+
+  test("pinned, as the release's migration marks it, to a version the gate alone approved, an agent keeps it once a newer one is approved", async () => {
+    const ws = await switchedOn();
+    const one = await written(ws, "First.");
+    await autoApproved(one.id);
+    const agent = await agentOf(ws);
+    expect(await agent.attach(one.id, "required")).toBe("recorded");
+    await client.query(
+      "UPDATE extension_attachments SET pinned_before_approval = true WHERE bundle_id = $1",
+      [one.id],
+    );
+    const two = await approve(
+      ws,
+      (await written(ws, "Second.", { commit: COMMIT_B })).id,
+    );
+    expect((await ws.skill()).currentVersionId).toBe(two.id);
+    expect(await newSession(ws, agent.id)).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: one.id, name: "pdf" }],
     });
   });
 });

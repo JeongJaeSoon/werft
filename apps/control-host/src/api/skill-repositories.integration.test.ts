@@ -1186,6 +1186,44 @@ integration("skill repositories against fake GitHub", () => {
     expect(rows(old)).toEqual(rows(folders));
   });
 
+  test("a directory an earlier host lists again while the marketplace file leaves it out: switched on here, the check reads the file again, and no version is written or waits", async () => {
+    const { workspaceId, caller } = await workspace();
+    const repo = await publicRepository(anthropicSkillsFolders());
+    const id = (await service.register(caller, { url: repo.url })).repository
+      .id;
+    await repo.write({
+      [MARKETPLACE]: anthropicSkillsMarketplace()[MARKETPLACE] ?? "",
+    });
+    const named = await service.checkNow(caller, id);
+    const left = named.skills.find(
+      (skill) => skill.path === ANTHROPIC_SKILLS_UNLISTED[0],
+    );
+    if (!left) throw new Error("no unlisted directory");
+    expect(left).toMatchObject({ present: false, enabled: false });
+
+    // A host from before the marketplace file lists every folder again.
+    await db
+      .update(schema.skillRepositorySkills)
+      .set({ present: true })
+      .where(eq(schema.skillRepositorySkills.id, left.id));
+    const on = await service.setSwitch(caller, id, left.id, true);
+    expect(on.check).toBe("checked");
+    expect(on.repository).toMatchObject({ discovery: "marketplace" });
+    expect(on.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: false,
+      current_version_id: null,
+      pending_version: null,
+      last_check: { result: "source_missing", version_id: null },
+    });
+    expect(
+      await db
+        .select({ id: extensionBundles.id })
+        .from(extensionBundles)
+        .where(eq(extensionBundles.workspaceId, workspaceId)),
+    ).toEqual([]);
+  });
+
   test("a marketplace file that refuses the listing refuses the registration, whatever folders the repository holds", async () => {
     const { workspaceId, caller } = await workspace();
     for (const code of [
