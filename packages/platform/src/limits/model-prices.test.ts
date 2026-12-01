@@ -365,7 +365,7 @@ describe("a model name with a provider prefix", () => {
 
   test("keeps the price the snapshot gives the name as it came", () => {
     // A snapshot row under its own prefix, whose bare name costs otherwise.
-    const own = LITELLM_TOKEN_RATES.find(([name, input]) => {
+    const own = LITELLM_TOKEN_RATES.find(([name, input = 0]) => {
       const slash = name.indexOf("/");
       if (slash < 0) return false;
       const bare = priceProviderUsage({
@@ -376,7 +376,7 @@ describe("a model name with a provider prefix", () => {
       return bare.pricedBy !== "unknown" && bare.costUsd !== input / 1_000;
     });
     if (own === undefined) throw new Error("no prefixed name differs");
-    const [model, input] = own;
+    const [model, input = 0] = own;
     const priced = priceProviderUsage({
       ...nothing,
       model,
