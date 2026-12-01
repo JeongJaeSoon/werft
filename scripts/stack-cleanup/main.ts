@@ -4,10 +4,8 @@
 // containers, worker networks and workspace volumes. A product install never
 // runs it: no compose file, chart or quickstart path names this service.
 //
-// The image's bun runs this one file, mounted read-only; it imports only
-// node builtins.
-
-import { rename } from "node:fs/promises";
+// The image's bun runs this one file, mounted read-only; it imports
+// nothing.
 
 export type DockerResponse = { status: number; body: unknown };
 export type DockerCall = (
@@ -20,13 +18,6 @@ export type Target = {
   project: string;
   installationId: string;
   volumeNamespace: string;
-  /**
-   * Epoch ms: when this container first armed (kept across a restart of the
-   * same container). This stack's scheduler starts only after this service is
-   * healthy, so anything carrying the installation label that is older was
-   * made by someone else and is left alone.
-   */
-  notBefore: number;
 };
 
 const COMPOSE_PROJECT = "com.docker.compose.project";
@@ -36,7 +27,6 @@ const INSTALLATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 // scripts/verify/protected.sh.
 const PROTECTED = ["20261031-094644-90075", "werft-fresh"];
 export const ARMED_FILE = "/run/stack-cleanup/armed";
-const SINCE_FILE = "/tmp/stack-cleanup-since";
 
 /**
  * Why this stack may not run the cleanup, or null. Networks and volumes carry
@@ -90,6 +80,25 @@ const containersWith = (value: Record<string, string[]>) =>
   `/containers/json?all=true&filters=${filters(value)}`;
 
 /**
+ * Epoch ms when this stack began: the oldest network compose made for the
+ * project. Compose makes it at the first `up` and removes it only at `down`,
+ * so a later `up` that recreates services (this one included) keeps it, and
+ * the scheduler can make nothing before it. Null when there is none to read.
+ */
+export async function stackStart(
+  docker: DockerCall,
+  project: string,
+): Promise<number | null> {
+  const networks = await list<Network>(
+    docker,
+    `/networks?filters=${filters({ label: [`${COMPOSE_PROJECT}=${project}`] })}`,
+  );
+  const times = networks.map((n) => Date.parse(n.Created ?? ""));
+  if (times.length === 0 || times.some(Number.isNaN)) return null;
+  return Math.min(...times);
+}
+
+/**
  * Removes this stack's scheduler-made resources. Returns the names it could
  * not remove; what it leaves on purpose is logged, not returned.
  */
@@ -107,20 +116,6 @@ export async function cleanUp(
       failed.push(name);
       log(`kept ${name}: Docker answered ${status}`);
     } else log(`removed ${name}`);
-  };
-  // Docker reports container and volume times to the second, rounded down;
-  // network times to the nanosecond.
-  const young = (
-    created: number | undefined,
-    name: string,
-    wholeSeconds: boolean,
-  ) => {
-    const since = wholeSeconds
-      ? Math.floor(target.notBefore / 1000) * 1000
-      : target.notBefore;
-    if (created !== undefined && created >= since) return true;
-    log(`left ${name}: older than this stack's cleanup service`);
-    return false;
   };
   const foreign = (c: Container) =>
     c.Labels?.[COMPOSE_PROJECT] !== undefined &&
@@ -161,6 +156,30 @@ export async function cleanUp(
     );
     return [`everything: installation ${installationId} is shared`];
   }
+
+  // What carries this id but predates the stack came from an earlier stack
+  // of the same name, not from this one's scheduler.
+  const notBefore = await stackStart(docker, project);
+  if (notBefore === null) {
+    log(
+      `removed nothing: no network of project ${project} tells when it began`,
+    );
+    return [`everything: project ${project} has no start time`];
+  }
+  // Docker reports container and volume times to the second, rounded down;
+  // network times to the nanosecond.
+  const young = (
+    created: number | undefined,
+    name: string,
+    wholeSeconds: boolean,
+  ) => {
+    const since = wholeSeconds
+      ? Math.floor(notBefore / 1000) * 1000
+      : notBefore;
+    if (created !== undefined && created >= since) return true;
+    log(`left ${name}: older than this stack`);
+    return false;
+  };
 
   for (const container of containers) {
     const name = container.Names?.[0]?.replace(/^\//, "") ?? container.Id;
@@ -245,21 +264,6 @@ export async function cleanUp(
   return failed;
 }
 
-// Kept in the container's own file system, which outlives a stop and start
-// but not a recreate; written once, whole.
-export async function armedAt(path = SINCE_FILE): Promise<number> {
-  const before = Number(
-    await Bun.file(path)
-      .text()
-      .catch(() => ""),
-  );
-  if (before > 0) return before;
-  const now = Date.now();
-  await Bun.write(`${path}.new`, String(now));
-  await rename(`${path}.new`, path);
-  return now;
-}
-
 export function socketDocker(socket: string): DockerCall {
   return async (method, path, body) => {
     const response = await fetch(`http://docker${path}`, {
@@ -288,7 +292,6 @@ if (import.meta.main) {
     volumeNamespace: volumeNamespaceOf(
       process.env.EXECUTION_VOLUME_LABEL_NAMESPACE,
     ),
-    notBefore: await armedAt(),
   };
   const docker = socketDocker("/var/run/docker.sock");
   const log = (line: string) => console.log(`stack-cleanup: ${line}`);

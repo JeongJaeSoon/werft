@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,10 +15,10 @@ import {
 } from "@werft-ai/execution-local-docker";
 import {
   ARMED_FILE,
-  armedAt,
   cleanUp,
   type DockerCall,
   refusal,
+  stackStart,
   type Target,
   volumeNamespaceOf,
 } from "../scripts/stack-cleanup/main.ts";
@@ -30,7 +29,6 @@ const target: Target = {
   project: PROJECT,
   installationId: PROJECT,
   volumeNamespace: "werft",
-  notBefore: ARMED,
 };
 const LATER = "2026-12-01T10:05:00Z";
 const EARLIER = "2026-11-30T10:00:00Z";
@@ -52,8 +50,17 @@ type Fake = {
     Created: string;
     attached: { Id: string; Labels: Labels }[];
   }[];
+  /** The networks compose made for the project; one made at ARMED if unset. */
+  stackNetworks?: { Id: string; Name: string; Created: string }[];
   volumes?: { Name: string; CreatedAt: string }[];
 };
+
+const stackNetwork = (created: number | string, name = "default") => ({
+  Id: `net-${name}`,
+  Name: `${PROJECT}_${name}`,
+  Created:
+    typeof created === "string" ? created : new Date(created).toISOString(),
+});
 
 function fakeDocker(fake: Fake) {
   const calls: { method: string; path: string; body?: unknown }[] = [];
@@ -88,7 +95,9 @@ function fakeDocker(fake: Fake) {
         body:
           label[0] === `werft.installation=${PROJECT}`
             ? (fake.networks ?? [])
-            : [],
+            : label[0] === `com.docker.compose.project=${PROJECT}`
+              ? (fake.stackNetworks ?? [stackNetwork(ARMED)])
+              : [],
       };
     if (path.startsWith("/volumes"))
       return {
@@ -198,36 +207,6 @@ describe("stack-cleanup start guard", () => {
     expect(refusal(environment)).not.toBeNull();
   });
 
-  test("the arming time is written once and kept across a restart", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "stack-cleanup-"));
-    try {
-      const path = join(dir, "since");
-      const before = Date.now();
-      const first = await armedAt(path);
-      expect(first).toBeGreaterThanOrEqual(before);
-      expect(readFileSync(path, "utf8")).toBe(String(first));
-      expect(await armedAt(path)).toBe(first);
-      writeFileSync(path, "");
-      expect(await armedAt(path)).toBeGreaterThanOrEqual(first);
-      writeFileSync(path, String(ARMED));
-      expect(await armedAt(path)).toBe(ARMED);
-    } finally {
-      rmSync(dir, { recursive: true });
-    }
-  });
-
-  test("the arming time reaches its path whole, through a rename", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "stack-cleanup-"));
-    try {
-      const path = join(dir, "since");
-      mkdirSync(`${path}.new`);
-      await expect(armedAt(path)).rejects.toThrow();
-      expect(existsSync(path)).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true });
-    }
-  });
-
   test("the health file is on a tmpfs, so a restart is not healthy before the handlers", () => {
     const compose = read("scripts/stack-cleanup/compose.yml");
     const dir = ARMED_FILE.slice(0, ARMED_FILE.lastIndexOf("/"));
@@ -285,6 +264,7 @@ describe("stack-cleanup on stop", () => {
       }),
       JSON.stringify({ label: [`werft.egress-proxy=${PROJECT}`] }),
       JSON.stringify({ label: [`werft.installation=${PROJECT}`] }),
+      JSON.stringify({ label: [`com.docker.compose.project=${PROJECT}`] }),
       JSON.stringify({
         label: [`werft.installation=${PROJECT}`, "werft.worker-network=true"],
       }),
@@ -340,7 +320,7 @@ describe("stack-cleanup on stop", () => {
     expect(changesOf(calls)).toEqual([]);
   });
 
-  test("what predates this stack's cleanup service is left", async () => {
+  test("what predates this stack's first network is left", async () => {
     const { docker, calls } = fakeDocker({
       proxies: [ownProxy],
       containers: [
@@ -399,7 +379,7 @@ describe("stack-cleanup on stop", () => {
     expect(changesOf(calls)).toEqual([]);
   });
 
-  test("Docker's times: whole seconds compare to the arming second, network times to the arming instant", async () => {
+  test("Docker's times: whole seconds compare to the stack's start second, network times to its instant", async () => {
     const second = ARMED / 1000;
     const iso = (ms: number) => new Date(ms).toISOString();
     const { docker, calls } = fakeDocker({
@@ -441,10 +421,11 @@ describe("stack-cleanup on stop", () => {
     ]);
   });
 
-  test("armed mid-second: the same whole second still goes, a network made before the instant stays", async () => {
+  test("started mid-second: the same whole second still goes, a network made before the instant stays", async () => {
     const iso = (ms: number) => new Date(ms).toISOString();
     const { docker, calls } = fakeDocker({
       proxies: [ownProxy],
+      stackNetworks: [stackNetwork(ARMED + 500)],
       containers: [
         { Id: "same", Names: ["/same"], Labels: own, Created: ARMED / 1000 },
       ],
@@ -466,12 +447,164 @@ describe("stack-cleanup on stop", () => {
         { Name: "same-second", CreatedAt: iso(ARMED).replace(".000Z", "Z") },
       ],
     });
-    await cleanUp(docker, { ...target, notBefore: ARMED + 500 }, () => {});
+    await cleanUp(docker, target, () => {});
     expect(changesOf(calls)).toEqual([
       "DELETE /containers/same?force=true&v=true",
       "DELETE /networks/n-after",
       "DELETE /volumes/same-second",
     ]);
+  });
+
+  test("a later up that recreates services keeps the start: the oldest project network counts", async () => {
+    const { docker, calls } = fakeDocker({
+      proxies: [ownProxy],
+      containers: [
+        { Id: "w1", Names: ["/w1"], Labels: own, Created: ARMED / 1000 + 60 },
+      ],
+      // The second up added a network after the worker was made.
+      stackNetworks: [
+        stackNetwork(ARMED + 120_000, "conversation-runtime"),
+        stackNetwork(ARMED),
+      ],
+    });
+    expect(await cleanUp(docker, target, () => {})).toEqual([]);
+    expect(changesOf(calls)).toEqual([
+      "DELETE /containers/w1?force=true&v=true",
+    ]);
+  });
+
+  test.each([
+    ["no network of the project", []],
+    [
+      "a network time Docker did not give",
+      [stackNetwork(ARMED), stackNetwork("", "x")],
+    ],
+  ])("%s: no delete at all", async (_, stackNetworks) => {
+    const { docker, calls } = fakeDocker({ ...stack, stackNetworks });
+    const lines: string[] = [];
+    expect(
+      await cleanUp(docker, target, (line) => lines.push(line)),
+    ).toHaveLength(1);
+    expect(changesOf(calls)).toEqual([]);
+    expect(lines).toEqual([
+      `removed nothing: no network of project ${PROJECT} tells when it began`,
+    ]);
+  });
+
+  test("the stack starts at its oldest network, read by the exact project label", async () => {
+    const { docker, calls } = fakeDocker({
+      stackNetworks: [stackNetwork(ARMED + 5), stackNetwork(ARMED, "b")],
+    });
+    expect(await stackStart(docker, PROJECT)).toBe(ARMED);
+    expect(calls.map((c) => c.path)).toEqual([
+      `/networks?filters=${encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${PROJECT}`] }))}`,
+    ]);
+    expect(
+      await stackStart(fakeDocker({ stackNetworks: [] }).docker, PROJECT),
+    ).toBeNull();
+  });
+
+  test("the 4620 demo's and werft-fresh's resources are never touched", async () => {
+    type Item = {
+      kind: "container" | "network" | "volume";
+      Id: string;
+      Labels: Labels;
+      at: number;
+    };
+    const ofStack = (project: string, at: number): Item[] => [
+      {
+        kind: "container",
+        Id: `worker-${project}`,
+        Labels: {
+          "com.docker.compose.project": project,
+          "werft.installation": project,
+          "werft.managed": "true",
+        },
+        at,
+      },
+      {
+        kind: "network",
+        Id: `werft-net-${project}`,
+        Labels: {
+          "werft.installation": project,
+          "werft.worker-network": "true",
+        },
+        at,
+      },
+      {
+        kind: "network",
+        Id: `${project}_default`,
+        Labels: { "com.docker.compose.project": project },
+        at: Date.parse(EARLIER),
+      },
+      {
+        kind: "volume",
+        Id: `werft-ws-${project}`,
+        Labels: { "werft.installation": project, "werft.managed": "true" },
+        at,
+      },
+    ];
+    const world = [
+      ...ofStack("verify-ap-20261031-094644-90075", Date.parse(LATER)),
+      ...ofStack("werft-fresh", Date.parse(LATER)),
+      ...ofStack(PROJECT, Date.parse(LATER)),
+    ];
+    const calls: string[] = [];
+    const docker: DockerCall = async (method, path) => {
+      calls.push(`${method} ${path}`);
+      if (method !== "GET") return { status: 204, body: null };
+      const query = new URL(`http://docker${path}`).searchParams.get("filters");
+      const filters = JSON.parse(query ?? "{}") as Record<string, string[]>;
+      const matches = (item: Item) =>
+        (filters.label ?? []).every((pair) => {
+          const [key, value] = pair.split("=");
+          return item.Labels[key as string] === value;
+        });
+      const kind = path.startsWith("/containers")
+        ? "container"
+        : path.startsWith("/networks")
+          ? "network"
+          : "volume";
+      const found =
+        kind === "container" && (filters.network || filters.status)
+          ? []
+          : world.filter((item) => item.kind === kind && matches(item));
+      const iso = (ms: number) => new Date(ms).toISOString();
+      if (kind === "container")
+        return {
+          status: 200,
+          body: found.map((c) => ({
+            Id: c.Id,
+            Names: [`/${c.Id}`],
+            Labels: c.Labels,
+            Created: c.at / 1000,
+          })),
+        };
+      if (kind === "network")
+        return {
+          status: 200,
+          body: found.map((n) => ({
+            Id: n.Id,
+            Name: n.Id,
+            Created: iso(n.at),
+          })),
+        };
+      return {
+        status: 200,
+        body: {
+          Volumes: found.map((v) => ({ Name: v.Id, CreatedAt: iso(v.at) })),
+        },
+      };
+    };
+    expect(await cleanUp(docker, target, () => {})).toEqual([]);
+    const changes = calls.filter((call) => !call.startsWith("GET "));
+    expect(changes).toEqual([
+      `DELETE /containers/worker-${PROJECT}?force=true&v=true`,
+      `DELETE /networks/werft-net-${PROJECT}`,
+      `DELETE /volumes/werft-ws-${PROJECT}`,
+    ]);
+    for (const name of ["20261031-094644-90075", "werft-fresh"])
+      expect(changes.join("\n")).not.toContain(name);
   });
 
   test("a refused disconnect is logged", async () => {
