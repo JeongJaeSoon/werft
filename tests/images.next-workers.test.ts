@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { uninstalledImageEngines } from "@werft-ai/platform";
+import { installedDescriptors } from "@werft-ai/runtime-codecs";
 
 // deploy/helm/werft/files/next-workers.jq, the program the Kubernetes upgrade
 // page runs to build images.workers. The package's own copy runs in
@@ -76,7 +78,7 @@ function run(
   release: unknown,
   known: Record<string, unknown> = {},
 ):
-  | { ok: true; images: Record<string, unknown> }
+  | { ok: true; images: Record<string, unknown>; stderr: string }
   | { ok: false; error: string } {
   const result = spawnSync(
     "jq",
@@ -104,6 +106,7 @@ function run(
     ok: true,
     images: (JSON.parse(result.stdout) as { images: Record<string, unknown> })
       .images,
+    stderr: result.stderr,
   };
 }
 const workersOf = (...args: Parameters<typeof run>) => {
@@ -119,17 +122,53 @@ const refusal = (...args: Parameters<typeof run>) => {
   return result.ok ? "a list" : result.error;
 };
 
-const release = [
-  image("n", claude, "2026-11-12T00:00:00Z"),
-  image("c", codex, "2026-11-12T00:00:00Z"),
-];
+const release = [image("n", claude, "2026-11-12T00:00:00Z")];
+
+// The check api and scheduler run at start, on the values as the chart hands
+// them over: a list as WORKER_IMAGES, else the single-image settings.
+const startRefusals = (images: Record<string, unknown>) => {
+  const workers = (images.workers ?? []) as Entry[];
+  if (workers.length > 0) {
+    return uninstalledImageEngines(
+      {
+        WORKER_IMAGES: JSON.stringify(
+          workers.map((e) => ({
+            image: `${e.repository}@${e.digest}`,
+            runtime: e.runtime,
+            released_at: e.releasedAt,
+            ...(e.retracted ? { retracted: true } : {}),
+          })),
+        ),
+      },
+      installedDescriptors,
+    );
+  }
+  const setting = (key: string, prefix: string) => {
+    const value = images[key] as Partial<Entry> & { runtime: unknown };
+    return value?.digest
+      ? {
+          [prefix]: `${value.repository}@${value.digest}`,
+          ...(value.runtime
+            ? { [`${prefix}_RUNTIME`]: JSON.stringify(value.runtime) }
+            : {}),
+        }
+      : {};
+  };
+  return uninstalledImageEngines(
+    {
+      ...setting("worker", "WORKER_IMAGE"),
+      ...setting("workerPrevious", "WORKER_IMAGE_PREVIOUS"),
+    },
+    installedDescriptors,
+  );
+};
 
 describe("next-workers.jq, single image to list", () => {
   const known = {
     [digest("a")]: { runtime: claudeOld, releasedAt: "2026-10-01T00:00:00Z" },
   };
 
-  test("adds the release's two images to the deployed one, each engine newest first", () => {
+  test("adds the release's image to the deployed one, newest first", () => {
     const result = run(
       "final",
       single({ digest: digest("a") }),
@@ -143,7 +182,6 @@ describe("next-workers.jq, single image to list", () => {
     expect(result.images.workers).toEqual([
       release[0],
       image("a", claudeOld, "2026-10-01T00:00:00Z"),
-      release[1],
     ]);
   });
 
@@ -160,7 +198,7 @@ describe("next-workers.jq, single image to list", () => {
       workersOf("final", withDefault, release, {
         [digest("a")]: { releasedAt: "2026-10-01T00:00:00Z" },
       }),
-    ).toEqual(["claude n", "claude a", "codex c"]);
+    ).toEqual(["claude n", "claude a"]);
   });
 
   test("refuses a deployed image with no runtime anywhere", () => {
@@ -181,7 +219,7 @@ describe("next-workers.jq, single image to list", () => {
         [digest("n")]: { releasedAt: "2026-11-12T00:00:00Z" },
         [digest("a")]: { releasedAt: "2026-10-01T00:00:00Z" },
       }),
-    ).toEqual(["claude n", "claude a", "codex c"]);
+    ).toEqual(["claude n", "claude a"]);
   });
 
   test("a third image of the engine is dropped, for the upgrade check to judge", () => {
@@ -194,7 +232,7 @@ describe("next-workers.jq, single image to list", () => {
         [digest("a")]: { releasedAt: "2026-10-01T00:00:00Z" },
         [digest("p")]: { releasedAt: "2026-09-01T00:00:00Z" },
       }),
-    ).toEqual(["claude n", "claude a", "codex c"]);
+    ).toEqual(["claude n", "claude a"]);
   });
 });
 
@@ -202,48 +240,45 @@ describe("next-workers.jq, list to next list", () => {
   const deployed = [
     image("n", claude, "2026-11-12T00:00:00Z"),
     image("a", claudeOld, "2026-10-01T00:00:00Z"),
-    image("c", codex, "2026-11-12T00:00:00Z"),
   ];
-  const next = [
-    image("m", claude, "2026-11-20T00:00:00Z"),
-    image("d", codex, "2026-11-20T00:00:00Z"),
-  ];
+  const next = [image("m", claude, "2026-11-20T00:00:00Z")];
 
-  test("the new images go in front and each engine keeps two", () => {
+  test("the new image goes in front and the engine keeps two", () => {
     expect(workersOf("final", listed(deployed), next)).toEqual([
       "claude m",
       "claude n",
-      "codex d",
-      "codex c",
     ]);
   });
 
   test("an image already deployed with the same runtime and time is listed once", () => {
-    expect(workersOf("final", listed(deployed), [next[0], release[1]])).toEqual(
-      ["claude m", "claude n", "codex c"],
-    );
+    expect(
+      workersOf("final", listed(deployed), [next[0], deployed[0] as Entry]),
+    ).toEqual(["claude m", "claude n"]);
   });
 
   test("a deployed retracted image stays retracted when the release names it", () => {
     const retracted = deployed.map((e) =>
-      e.digest === digest("c") ? { ...e, retracted: true } : e,
+      e.digest === digest("n") ? { ...e, retracted: true } : e,
     );
     expect(
-      workersOf("final", listed(retracted), [next[0], release[1]]),
-    ).toEqual(["claude m", "claude n", "codex c retracted"]);
+      workersOf("final", listed(retracted), [next[0], deployed[0] as Entry]),
+    ).toEqual(["claude m", "claude n retracted", "claude a"]);
   });
 
   test("refuses the release's image deployed with another runtime or time", () => {
     expect(
       refusal("final", listed(deployed), [
         next[0],
-        { ...release[1], runtime: { ...codex, cliVersion: "0.168.0" } },
+        {
+          ...(deployed[0] as Entry),
+          runtime: { ...claude, cliVersion: "2.1.3" },
+        },
       ]),
     ).toContain("is deployed with another runtime");
     expect(
       refusal("final", listed(deployed), [
         next[0],
-        { ...release[1], releasedAt: "2026-11-12T00:00:01Z" },
+        { ...(deployed[0] as Entry), releasedAt: "2026-11-12T00:00:01Z" },
       ]),
     ).toContain("is deployed with releasedAt 2026-11-12T00:00:00Z");
   });
@@ -267,15 +302,12 @@ describe("next-workers.jq, list to next list", () => {
   });
 
   test("compares times across offsets and fractions as the chart does", () => {
-    const offset = [
-      image("n", claude, "2026-11-12T08:00:00+09:00"),
-      image("c", codex, "2026-11-12T00:00:00Z"),
-    ];
+    const offset = [image("n", claude, "2026-11-12T08:00:00+09:00")];
     expect(
       workersOf("final", listed(offset), [
         image("m", claude, "2026-11-11T23:00:00.001Z"),
       ]),
-    ).toEqual(["claude m", "claude n", "codex c"]);
+    ).toEqual(["claude m", "claude n"]);
     expect(
       refusal("final", listed(offset), [
         image("m", claude, "2026-11-11T23:00:00Z"),
@@ -288,7 +320,7 @@ describe("next-workers.jq, list to next list", () => {
       image("n", claude, "2026-11-12T00:00:00Z"),
       image("a", claudeOld, "2026-11-12T00:00:00Z"),
     ];
-    expect(refusal("final", listed(tie), [next[1]])).toContain(
+    expect(refusal("final", listed(tie), next)).toContain(
       "has the releasedAt of the claude image above it",
     );
   });
@@ -331,31 +363,13 @@ describe("next-workers.jq, retracted images", () => {
       ]),
     ).toEqual(["claude n", "claude r retracted", "claude a"]);
   });
-
-  test("an engine left with retracted images only keeps them all", () => {
-    const deployed = [
-      image("n", claude, "2026-11-12T00:00:00Z"),
-      image("c", codex, "2026-11-12T00:00:00Z", { retracted: true }),
-      image("x", codex, "2026-10-12T00:00:00Z", { retracted: true }),
-    ];
-    expect(
-      workersOf("final", listed(deployed), [
-        image("m", claude, "2026-11-20T00:00:00Z"),
-      ]),
-    ).toEqual([
-      "claude m",
-      "claude n",
-      "codex c retracted",
-      "codex x retracted",
-    ]);
-  });
 });
 
 describe("next-workers.jq, control phase", () => {
   test("passes the deployed list and egress proxy through, and clears the single values", () => {
     const workers = [
       image("n", claude, "2026-11-12T00:00:00Z"),
-      image("c", codex, "2026-11-12T00:00:00Z", { retracted: true }),
+      image("a", claudeOld, "2026-10-01T00:00:00Z", { retracted: true }),
     ];
     const result = run("control", listed(workers), []);
     expect(result).toEqual({
@@ -366,6 +380,7 @@ describe("next-workers.jq, control phase", () => {
         workers,
         egressProxy,
       },
+      stderr: "",
     });
   });
 
@@ -395,6 +410,7 @@ describe("next-workers.jq, control phase", () => {
         },
         egressProxy,
       },
+      stderr: "",
     });
     // Deployed without a runtime, it stays without one: null, which clears
     // a runtime the installation's own values file sets.
@@ -414,6 +430,7 @@ describe("next-workers.jq, control phase", () => {
         },
         egressProxy,
       },
+      stderr: "",
     });
   });
 
@@ -421,5 +438,120 @@ describe("next-workers.jq, control phase", () => {
     expect(refusal("other", listed([]), [])).toContain(
       "phase must be control or final",
     );
+  });
+});
+
+describe("next-workers.jq, Codex images", () => {
+  const codexImage = (c: string) => `reg/werft-worker-codex@${digest(c)}`;
+  const leftOut = (where: string, c: string) =>
+    `next-workers: left out ${where} ${codexImage(c)}: it runs the codex engine, which no control host installs any more\n`;
+  const mixed = [
+    image("n", claude, "2026-11-12T00:00:00Z"),
+    image("c", codex, "2026-11-12T00:00:00Z"),
+    image("a", claudeOld, "2026-10-01T00:00:00Z"),
+    image("x", codex, "2026-10-12T00:00:00Z", { retracted: true }),
+  ];
+  const codexOnly = mixed.filter((e) => e.runtime.engine === "codex");
+  const next = [image("m", claude, "2026-11-20T00:00:00Z")];
+  const singleCodex = single({
+    repository: "reg/werft-worker-codex",
+    digest: digest("c"),
+    runtime: codex,
+  });
+
+  test("api and scheduler refuse to start on what was deployed", () => {
+    expect(startRefusals({ workers: mixed })).toHaveLength(2);
+    expect(startRefusals(singleCodex.images)).toHaveLength(1);
+  });
+
+  test("a list with Codex images: both phases leave them out, retracted ones too, and name each", () => {
+    const final = run("final", listed(mixed), next);
+    const control = run("control", listed(mixed), []);
+    for (const result of [final, control]) {
+      if (!result.ok) throw new Error(result.error);
+      expect(result.stderr).toBe(
+        leftOut("deployed image", "c") + leftOut("deployed image", "x"),
+      );
+      expect(startRefusals(result.images)).toEqual([]);
+    }
+    expect(workersOf("final", listed(mixed), next)).toEqual([
+      "claude m",
+      "claude n",
+    ]);
+    expect(workersOf("control", listed(mixed), [])).toEqual([
+      "claude n",
+      "claude a",
+    ]);
+  });
+
+  test("a list of Codex images only: the final phase lists the release alone, the control phase stops", () => {
+    const final = run("final", listed(codexOnly), next);
+    if (!final.ok) throw new Error(final.error);
+    expect(workersOf("final", listed(codexOnly), next)).toEqual(["claude m"]);
+    expect(final.stderr).toBe(
+      leftOut("deployed image", "c") + leftOut("deployed image", "x"),
+    );
+    expect(startRefusals(final.images)).toEqual([]);
+    expect(refusal("control", listed(codexOnly), [])).toContain(
+      "every deployed image runs the codex engine, which no control host installs any more: skip the control phase",
+    );
+  });
+
+  test("a single Codex image stops both phases, its engine read from the values or from $known", () => {
+    const known = {
+      [digest("c")]: { releasedAt: "2026-11-12T00:00:00Z" },
+    };
+    const stop = `images.worker ${codexImage("c")} runs the codex engine`;
+    expect(refusal("final", singleCodex, next, known)).toContain(stop);
+    expect(refusal("control", singleCodex, [])).toContain(stop);
+    const unpinned = single({
+      repository: "reg/werft-worker-codex",
+      digest: digest("c"),
+    });
+    expect(
+      refusal("final", unpinned, next, {
+        [digest("c")]: { runtime: codex, releasedAt: "2026-11-12T00:00:00Z" },
+      }),
+    ).toContain(stop);
+  });
+
+  test("a Codex images.workerPrevious is left out of the list and cleared in the control phase", () => {
+    const deployed = single(
+      { digest: digest("a"), runtime: claudeOld },
+      {
+        repository: "reg/werft-worker-codex",
+        digest: digest("c"),
+        runtime: codex,
+      },
+    );
+    const final = run("final", deployed, next, {
+      [digest("a")]: { releasedAt: "2026-10-01T00:00:00Z" },
+      [digest("c")]: { releasedAt: "2026-11-12T00:00:00Z" },
+    });
+    if (!final.ok) throw new Error(final.error);
+    expect(
+      (final.images.workers as Entry[]).map((e) => nameOf(e.digest)),
+    ).toEqual(["m", "a"]);
+    expect(final.stderr).toBe(leftOut("deployed image", "c"));
+    expect(startRefusals(final.images)).toEqual([]);
+    const control = run("control", deployed, []);
+    if (!control.ok) throw new Error(control.error);
+    expect(control.images.workerPrevious).toEqual({
+      repository: "reg/werft-worker-codex",
+      digest: "",
+      runtime: null,
+    });
+    expect(control.stderr).toBe(leftOut("deployed image", "c"));
+    expect(startRefusals(control.images)).toEqual([]);
+  });
+
+  test("a release's Codex image is left out too", () => {
+    const result = run("final", listed(mixed.slice(0, 1)), [
+      ...next,
+      image("d", codex, "2026-11-20T00:00:00Z"),
+    ]);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.stderr).toBe(leftOut("release image", "d"));
+    expect(startRefusals(result.images)).toEqual([]);
   });
 });
