@@ -170,7 +170,7 @@ integration("credential bindings on PostgreSQL", () => {
     });
   }
 
-  test("owners, admins and the agent's admins bind; a member does not", async () => {
+  test("admins and the agent's admins bind; a member does not", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");
     const admin = await person(workspaceId, "admin");
@@ -472,7 +472,7 @@ integration("credential bindings on PostgreSQL", () => {
     }
   });
 
-  test("contacts are the agent's live admins, else owners and admins", async () => {
+  test("contacts are the agent's live admins, else the workspace's live admins", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");
     const admin = await person(workspaceId, "admin");
