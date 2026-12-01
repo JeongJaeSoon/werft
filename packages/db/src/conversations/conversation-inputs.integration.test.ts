@@ -19,6 +19,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import { createPostgresSlackInboundEventStore } from "../surface/slack-inbound-events.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -64,7 +65,9 @@ integration("web inputs in conversation_inputs (0319)", () => {
     await linkSlack(linked, teamId);
     const team = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      ),
       [agentId, workspaceId, team, `agent-${agentId.slice(0, 8)}`],
     );
   }, 120_000);

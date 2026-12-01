@@ -9,6 +9,7 @@ import {
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { beforeCatalogRetired } from "@werft-ai/db/testing/retired-catalog";
@@ -214,7 +215,7 @@ async function seeded(
     .insert(schema.memberships)
     .values({ workspaceId, userId, role: "owner" });
   const agentId = randomUUID();
-  await db.insert(schema.agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),
@@ -888,7 +889,7 @@ describe("the built-in werft MCP server on stored rows", () => {
     // this agent's binding still calls public, and another Slack team has a
     // conversation under the same channel id. Neither name may come out.
     const otherAgent = randomUUID();
-    await db.insert(schema.agents).values({
+    await fixtureAgent(db, {
       id: otherAgent,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

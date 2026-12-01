@@ -16,7 +16,7 @@ import {
 } from "@werft-ai/testkit/workspace";
 import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { InputStream } from "./run.ts";
-import { buildSdkOptions } from "./runtime.ts";
+import { buildSdkOptions, writeEngineSettings } from "./runtime.ts";
 
 /**
  * `disallowedTools` against the pinned engine, in every permission mode: a
@@ -143,7 +143,18 @@ async function run(permissionMode: PermissionMode) {
   );
   const input = new InputStream();
   const consume = (async () => {
-    for await (const message of query({ prompt: input, options })) {
+    for await (const message of query({
+      prompt: input,
+      // A file, as `start` gives the engine: inline, the rules outgrow one
+      // argument on Linux.
+      options: {
+        ...options,
+        settings: writeEngineSettings(
+          config,
+          options.settings as Record<string, unknown>,
+        ),
+      },
+    })) {
       if (message.type === "result") input.finish();
     }
   })();

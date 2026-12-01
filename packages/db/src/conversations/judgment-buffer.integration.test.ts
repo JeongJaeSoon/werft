@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import {
@@ -47,7 +48,9 @@ integration("judgment buffer races", () => {
     );
     const team = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'racer', 'racer', 'active', 'on')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'racer', 'racer', 'active', 'on')",
+      ),
       [agentId, workspaceId, team],
     );
     await pool.query(
@@ -250,7 +253,9 @@ integration("judgment buffer races", () => {
     const other = await heardChannel();
     const otherAgent = randomUUID();
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) SELECT $1, workspace_id, managing_team_id, 'other', 'other', 'active', 'shadow' FROM agents WHERE id = $2",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) SELECT $1, workspace_id, managing_team_id, 'other', 'other', 'active', 'shadow' FROM agents WHERE id = $2",
+      ),
       [otherAgent, agentId],
     );
     // Another agent hears the channel through its own Slack app.

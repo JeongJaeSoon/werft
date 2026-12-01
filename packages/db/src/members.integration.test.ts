@@ -36,6 +36,7 @@ import {
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
 import { memberManageAllow } from "./testing/member-manage-allow.ts";
@@ -152,7 +153,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     // Without a person, the key is an agent's: no key reaches a workspace.
     const agentId = options.personalFor === undefined ? randomUUID() : null;
     if (agentId !== null) {
-      await db.insert(agents).values({
+      await fixtureAgent(db, {
         id: agentId,
         workspaceId,
         managingTeamId: await fixtureTeam(db, workspaceId),

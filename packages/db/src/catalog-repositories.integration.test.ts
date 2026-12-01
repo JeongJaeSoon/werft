@@ -23,6 +23,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { releaseSpecColumns, TEST_CONNECTION_ID } from "./testing/spec-pins.ts";
 
@@ -97,7 +98,7 @@ integration("catalog repositories on PostgreSQL", () => {
       name: "Acme",
     });
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
@@ -453,7 +454,7 @@ integration("catalog repositories on PostgreSQL", () => {
     });
     const agent = async (pins: unknown, repositoryId: string | null) => {
       const agentId = randomUUID();
-      await db.insert(agents).values({
+      await fixtureAgent(db, {
         id: agentId,
         workspaceId,
         managingTeamId: await fixtureTeam(db, workspaceId),

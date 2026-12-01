@@ -29,6 +29,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
 } from "./sessions/postgres-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   fixtureRelease,
@@ -80,7 +81,7 @@ integration("turn requester credential on PostgreSQL", () => {
       .insert(memberships)
       .values({ workspaceId: ws, userId, role: "owner" });
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws,
       managingTeamId: await fixtureTeam(db, ws),

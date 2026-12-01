@@ -17,8 +17,6 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
-  agentAdmins,
-  agents,
   authzDecisions,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -35,6 +33,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   type AuthorizationPolicy,
@@ -177,18 +176,17 @@ integration("agent identities over HTTP on PostgreSQL", () => {
 
   async function newAgent(slug: string, adminId?: string) {
     const id = crypto.randomUUID();
-    await db.insert(agents).values({
-      id,
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug,
-      name: slug,
-    });
-    if (adminId) {
-      await db
-        .insert(agentAdmins)
-        .values({ workspaceId, agentId: id, userId: adminId });
-    }
+    await fixtureAgent(
+      db,
+      {
+        id,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug,
+        name: slug,
+      },
+      adminId ? { userId: adminId } : undefined,
+    );
     return id;
   }
 
@@ -481,7 +479,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
       .insert(workspaces)
       .values({ id: elsewhere, slug: "elsewhere", name: "Elsewhere" });
     const foreign = crypto.randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: foreign,
       workspaceId: elsewhere,
       managingTeamId: await fixtureTeam(db, elsewhere),

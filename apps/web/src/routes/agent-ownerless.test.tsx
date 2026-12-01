@@ -42,8 +42,11 @@ describe("관리자 없는 에이전트: 목록", () => {
     expect(
       within(
         alert.closest("[role=alert], [data-slot=alert]") as HTMLElement,
-      ).getByText(/14일 뒤에 새 실행이 막힙니다/),
+      ).getByText(
+        "관리자가 없다는 이유로 실행이 막히지는 않습니다. 에이전트마다 관리자를 지정하세요.",
+      ),
     ).toBeDefined();
+    expect(screen.queryByText(/막힙니다/)).toBeNull();
     const row = (
       await screen.findByRole("link", { name: "주인 없는 봇" })
     ).closest("[role=row]") as HTMLElement;
@@ -81,7 +84,7 @@ describe("관리자 없는 에이전트: 목록", () => {
 describe("관리자 없는 에이전트: 상세", () => {
   const DETAIL = `/agents/${AGENT_ID}`;
 
-  test("차단 날짜와 인계 안내를 보이고, 버튼은 관리자 탭을 연다", async () => {
+  test("새 세션이 그대로 시작된다고 말하고 인계 안내를 보이며, 버튼은 관리자 탭을 연다", async () => {
     const user = await setupUser();
     const server = agentServer({ ownerlessSince: SINCE });
     const { history } = renderAt(DETAIL, { ...meAs(me()), ...server.routes });
@@ -89,8 +92,9 @@ describe("관리자 없는 에이전트: 상세", () => {
       await screen.findByText("이 에이전트를 관리할 사람이 없습니다"),
     ).toBeDefined();
     expect(
-      screen.getByText(/2026\. 11\. 15\. 09:00부터 새 실행이 막힙니다/),
+      screen.getByText(/관리자가 없다는 이유로 새 세션이 막히지는 않습니다/),
     ).toBeDefined();
+    expect(screen.queryByText(/막힙니다|2026\. 11\. 15\./)).toBeNull();
     expect(
       screen.getByText(/요청자가 비활성화된 기존 세션은 따로 인계해야 할 수/),
     ).toBeDefined();
@@ -105,12 +109,15 @@ describe("관리자 없는 에이전트: 상세", () => {
     expect(history.location.search).toContain("tab=admins");
   });
 
-  test("아직 표시되지 않았으면 날짜 대신 곧 정해진다고 말한다", async () => {
+  test("아직 표시되지 않았어도 같은 안내를 보이고 날짜는 말하지 않는다", async () => {
     const server = agentServer({ ownerlessSince: null });
     renderAt(DETAIL, { ...meAs(me()), ...server.routes });
     expect(
-      await screen.findByText(/새 실행이 막히는 날짜는 곧 정해집니다/),
+      await screen.findByText(
+        /관리자가 없다는 이유로 새 세션이 막히지는 않습니다/,
+      ),
     ).toBeDefined();
+    expect(screen.queryByText(/곧 정해집니다/)).toBeNull();
   });
 
   const OTHER_AGENT = "00000000-0000-4000-8000-0000000000ff";

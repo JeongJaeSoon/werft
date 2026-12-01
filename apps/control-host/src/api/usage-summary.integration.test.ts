@@ -29,6 +29,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   fixtureTeam,
   joinFixtureTeam,
@@ -130,7 +131,7 @@ integration("usage summary on PostgreSQL", () => {
       // Inside the test agents, so a member's start is taken.
       await joinFixtureTeam(db, workspaceId, id);
     }
-    await db.insert(schema.agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
@@ -412,7 +413,7 @@ integration("usage summary on PostgreSQL", () => {
     }
     const secondRelease = await release(agentId);
     const otherAgent = crypto.randomUUID();
-    await db.insert(schema.agents).values({
+    await fixtureAgent(db, {
       id: otherAgent,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
@@ -429,7 +430,7 @@ integration("usage summary on PostgreSQL", () => {
     await db
       .insert(workspaces)
       .values({ id: elsewhere, slug: "elsewhere", name: "Elsewhere" });
-    await db.insert(schema.agents).values({
+    await fixtureAgent(db, {
       id: foreignAgent,
       workspaceId: elsewhere,
       managingTeamId: await fixtureTeam(db, elsewhere),
