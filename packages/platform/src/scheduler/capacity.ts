@@ -81,9 +81,9 @@ export async function capacityFound(
 
 /**
  * Makes room for a launch that waits for it, called on every pass while it
- * waits: the worker idle longest is asked to go. One at a time — while one is on its way out nothing more is
- * asked, and a launch still without room once it has gone asks for the
- * next. A worker with a turn open, a person's answer awaited included, is
+ * waits: the worker idle longest is asked to go. One at a time — while
+ * one is on its way out nothing more is asked, and a launch still without
+ * room once it has gone asks for the next. A worker with a turn open, a person's answer awaited included, is
  * never one: only a worker no turn will be cut on is idle.
  */
 async function makeRoom(
