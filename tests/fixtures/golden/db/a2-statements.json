@@ -308,5 +308,42 @@
     "SELECT id FROM conversation_topics WHERE id = $1::uuid AND workspace_id = $2::uuid AND agent_id = $3::uuid FOR UPDATE",
     "SELECT t.id, t.requester_kind, t.requester_id FROM turns t JOIN sessions s ON s.id = t.session_id WHERE t.session_id = $1::uuid AND t.sequence = $2 AND s.workspace_id = $3::uuid",
     "! Error"
+  ],
+  "boundReplies.work": [
+    "SELECT admission_state FROM sessions WHERE id = $1::uuid"
+  ],
+  "boundReplies.closedWork": [
+    "SELECT s.admission_state, CASE WHEN s.admission_state = 'closing' THEN ( SELECT r.id FROM receipts r WHERE r.owner_id = s.owner_id::text AND r.operation = $1 AND r.status = 'accepted' AND r.target_ref->>'session_id' = s.id::text ORDER BY r.created_at DESC LIMIT 1) END AS receipt_id FROM sessions s WHERE s.id = $2::uuid"
+  ],
+  "m1.claimReply": [
+    "SELECT id, grade, input_id, EXISTS ( SELECT 1 FROM conversation_inputs hi WHERE hi.id = j.input_id AND hi.buffer_expires_at IS NOT NULL) AS held FROM conversation_judgments j WHERE outcome IS NULL AND (created_at <= now() - make_interval(secs => $1) OR claimed_at <= now() - make_interval(secs => $2)) ORDER BY created_at LIMIT 100",
+    "SELECT id, workspace_id, agent_id, conversation_id, grade, slack_team_id, slack_channel_id, input_id, refs, EXISTS ( SELECT 1 FROM conversation_inputs hi WHERE hi.id = j.input_id AND hi.buffer_expires_at IS NOT NULL) AS held FROM conversation_judgments j WHERE outcome IS NULL AND claimed_at IS NULL AND created_at > now() - make_interval(secs => $1) ORDER BY created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED",
+    "UPDATE conversation_judgments SET claimed_at = now() WHERE id = $1::uuid",
+    "SELECT i.topic_id, i.received_at, COALESCE(i.body, t.message) AS body, (SELECT m.marked_at::text FROM edited_sources m WHERE m.workspace_id = i.workspace_id AND m.team_id = i.slack_team_id AND m.channel_id = i.slack_channel_id AND m.ts = i.slack_ts) AS edit_mark FROM conversation_inputs i LEFT JOIN turns t ON t.id = i.turn_id WHERE i.id = $1::uuid",
+    "SELECT pg_advisory_xact_lock(hashtext('slack_channel_marks'), hashtext(concat_ws('|', $1::text, $2::text, $3::text)))",
+    "SELECT clock_timestamp()::text AS at"
+  ],
+  "m1.heldWorkClosed": [
+    "SELECT CASE WHEN j.work_session_id IS NOT NULL THEN ( SELECT s.admission_state FROM sessions s WHERE s.id = j.work_session_id) ELSE ( SELECT s.admission_state FROM session_links l JOIN sessions s ON s.id = l.session_id JOIN conversation_topics tp ON tp.id = i.topic_id WHERE l.agent_id = j.agent_id AND l.installation_id IN ( SELECT i.id FROM slack_installations i JOIN slack_apps sa ON sa.app_id = i.app_id WHERE sa.agent_id = j.agent_id AND i.team_id = tp.slack_team_id) AND l.surface_ref = tp.slack_channel_id || ':' || tp.slack_thread_ts AND (i.received_at IS NULL OR l.created_at <= i.received_at) ORDER BY l.created_at DESC, l.id DESC LIMIT 1) END AS admission FROM conversation_judgments j JOIN conversation_inputs i ON i.id = j.input_id WHERE j.id = $1::uuid AND j.grade = 'm1_to_task' AND i.buffer_expires_at IS NOT NULL"
+  ],
+  "threadStatus.facts": [
+    "select \"id\", \"admission_state\", \"execution_revoked_at\" IS NOT NULL, EXISTS (SELECT 1 FROM turns t WHERE t.session_id = \"sessions\".\"id\" AND t.status IN ('outcome_unknown')), EXISTS (SELECT 1 FROM turns t WHERE t.session_id = \"sessions\".\"id\" AND t.status IN ('running', 'needs_input')), EXISTS (SELECT 1 FROM turns t WHERE t.session_id = \"sessions\".\"id\" AND t.status IN ('queued')), exists (select 1 from \"pending_requests\" inner join \"attempts\" on \"attempts\".\"id\" = \"pending_requests\".\"attempt_id\" inner join \"turns\" on \"turns\".\"id\" = \"pending_requests\".\"turn_id\" where (\"pending_requests\".\"session_id\" = \"sessions\".\"id\" and (\"pending_requests\".\"resolved_at\" is null and \"pending_requests\".\"expires_at\" > statement_timestamp() and (\"pending_requests\".\"parked_at\" is not null or (\"attempts\".\"lease_epoch\" = \"sessions\".\"lease_epoch\" and \"attempts\".\"execution_generation\" = \"sessions\".\"execution_generation\" and \"attempts\".\"auth_revision\" = \"sessions\".\"auth_revision\" and \"attempts\".\"state\" not in ($1, $2) and \"attempts\".\"lease_expires_at\" > statement_timestamp() and \"turns\".\"status\" in ($3, $4) and \"turns\".\"attempt_id\" = \"pending_requests\".\"attempt_id\"))))), coalesce(( SELECT json_agg(stage ORDER BY stage.created_at) FROM ( SELECT 'push_intent' AS kind, i.id, i.status AS state, i.created_at FROM push_intents i WHERE i.session_id = \"sessions\".\"id\" AND i.status IN ('deferred', 'pinned') UNION ALL SELECT 'pull_request', p.id, p.pr_state, p.created_at FROM push_requests p WHERE p.session_id = \"sessions\".\"id\" AND p.pr_state IN ('due', 'opening') ) stage ), '[]'::json) from \"sessions\" where \"sessions\".\"id\" IN ($5::uuid)"
+  ],
+  "emergencyStopHolds (a stopped channel's thread)": [
+    "SELECT EXISTS ( SELECT 1 FROM sessions s JOIN surface_bindings b ON b.emergency_stopped_at IS NOT NULL WHERE s.id = $1::uuid AND ( EXISTS ( SELECT 1 FROM session_links l JOIN slack_installations li ON li.id = l.installation_id JOIN slack_installations bi ON bi.id = b.installation_id WHERE l.session_id = s.id AND coalesce(li.team_id, li.id::text) = coalesce(bi.team_id, bi.id::text) AND l.channel_id = b.external_surface_id AND l.agent_id = b.agent_id) OR EXISTS ( SELECT 1 FROM conversations c WHERE c.id = s.parent_conversation_id AND c.agent_id = b.agent_id AND c.channel_id = b.external_surface_id AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = b.installation_id)) ) ) AS held"
+  ],
+  "lockChannelBindingsBeforeSession": [
+    "SELECT 1 FROM surface_bindings b WHERE b.agent_id = ( SELECT r.agent_id FROM sessions s JOIN agent_releases r ON r.id = s.agent_release_id WHERE s.id = $1::uuid) AND b.surface = 'slack' AND b.external_surface_id = $2 ORDER BY b.id FOR SHARE OF b"
+  ],
+  "deleteConversationRecords (dry run)": [
+    "SELECT id, workspace_id, agent_id, kind, team_id, channel_id FROM conversations WHERE id = $1::uuid",
+    "SELECT u.id FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.email = $1 AND m.workspace_id = $2::uuid AND m.role IN ($3::text) AND m.disabled_at IS NULL AND u.disabled_at IS NULL FOR SHARE OF m",
+    "SELECT ts FROM conversation_engagements WHERE (workspace_id, team_id, channel_id) = ($1::uuid, $2::text, $3::text) AND agent_id = $4::uuid ORDER BY ts",
+    "SELECT i.id, i.slack_ts FROM conversation_inputs i JOIN conversation_topics t ON t.id = i.topic_id WHERE t.conversation_id = $1::uuid AND i.agent_id = $2::uuid AND i.buffer_expires_at IS NOT NULL ORDER BY i.id",
+    "SELECT s.ts, (SELECT count(*) FROM channel_summary_lines l WHERE (l.workspace_id, l.team_id, l.channel_id) = ($1::uuid, $2::text, $3::text))::text AS lines FROM (SELECT 1) one LEFT JOIN (SELECT DISTINCT ts FROM channel_summary_line_sources WHERE (workspace_id, team_id, channel_id) = ($4::uuid, $5::text, $6::text)) s ON true",
+    "SELECT DISTINCT s.ts FROM conversation_turns ct CROSS JOIN LATERAL (SELECT d->>'ts' AS ts FROM jsonb_array_elements(COALESCE(ct.sources->'direct', '[]'::jsonb)) d WHERE d ? 'ts' AND d->>'team_id' = $1::text AND d->>'channel_id' = $2::text) s WHERE ct.conversation_id = $3::uuid AND ct.origin = 'm2'",
+    "SELECT m.ts FROM unnest(ARRAY[$1::text, $2::text]) AS m(ts) WHERE EXISTS ( SELECT 1 FROM conversation_inputs i WHERE (i.workspace_id, i.slack_team_id, i.slack_channel_id) = ($3::uuid, $4::text, $5::text) AND i.buffer_expires_at IS NULL AND i.slack_ts = m.ts) OR EXISTS ( SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id WHERE ss.workspace_id = $6::uuid AND st.sources @> jsonb_build_object('direct', jsonb_build_array( jsonb_build_object('team_id', $7::text, 'channel_id', $8::text, 'ts', m.ts))))",
+    "SELECT count(*)::text AS n FROM conversation_turns WHERE conversation_id = $1::uuid AND origin = 'm2'",
+    "SELECT 1 FROM unnest(ARRAY[$1::text]) AS m(ts) WHERE NOT EXISTS ( SELECT 1 FROM deleted_sources d WHERE (d.workspace_id, d.team_id, d.channel_id, d.ts) = ($2::uuid, $3, $4, m.ts))"
   ]
 }
