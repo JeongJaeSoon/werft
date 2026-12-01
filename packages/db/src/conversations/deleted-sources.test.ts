@@ -45,6 +45,7 @@ test("each source's mark lock is taken in one order, whatever order the set name
           at("T0B", "C0A", "600.000001"),
           at("T0A", "C0B", "600.000003"),
           at("T0A", "C0A1", "600.000001"),
+          at("T0", "CC1", "600.000001"),
         ],
         inherited: [
           at("T0A", "C0A", "999999999.000002"),
@@ -52,6 +53,7 @@ test("each source's mark lock is taken in one order, whatever order the set name
           at("T0A", "C0A", "1000000000.000002"),
           at("T0A", "C0A", "1000000000.000001"),
           at("T0B", "C0A", "600.000001"),
+          at("T0C", "C1", "600.000001"),
         ],
       },
       throughTurn: null,
@@ -79,5 +81,7 @@ test("each source's mark lock is taken in one order, whatever order the set name
     `${workspaceId}|T0A|C0A|999999999.000002`,
     `${workspaceId}|T0A|C0B|600.000003`,
     `${workspaceId}|T0B|C0A|600.000001`,
+    `${workspaceId}|T0C|C1|600.000001`,
+    `${workspaceId}|T0|CC1|600.000001`,
   ]);
 });
