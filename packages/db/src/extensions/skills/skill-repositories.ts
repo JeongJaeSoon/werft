@@ -252,8 +252,7 @@ export function approvalRefusal(input: {
     directory.treeSha !== gate.treeSha ||
     last?.result !== "passed" ||
     last.versionId !== version.id ||
-    (input.checkedAt !== undefined &&
-      input.checkedAt !== gate.at.toISOString())
+    (input.checkedAt !== undefined && input.checkedAt !== gate.at.toISOString())
   ) {
     return "repository_changed";
   }
@@ -761,7 +760,12 @@ export function createPostgresSkillRepositoryStore(
                 },
           gate,
           refusal: approvalRefusal({
-            version: { id: row.id, digest: row.digest, review: row.review, gate },
+            version: {
+              id: row.id,
+              digest: row.digest,
+              review: row.review,
+              gate,
+            },
             highestWaitingId: row.id,
             baselineId,
             repository,

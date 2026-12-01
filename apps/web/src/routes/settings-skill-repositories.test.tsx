@@ -4435,7 +4435,6 @@ describe("다른 관리자의 확인과 클릭 순간의 사용처", () => {
 });
 
 describe("같은 화면의 제거와 사라지는 링크", () => {
-
   test("이름 링크에 초점이 있을 때 다른 관리자의 제거를 읽으면 초점은 제목으로 간다", async () => {
     let over: Partial<SkillRepositoryView> = {};
     const { services } = renderAt(PAGE, {

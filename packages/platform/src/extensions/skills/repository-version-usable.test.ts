@@ -62,9 +62,9 @@ describe("which of a registered repository's versions may be used", () => {
     const earlier = version({ reviewedBy: null, gate: null });
     for (const review of ["approved", "pending", "superseded"] as const)
       expect(repositoryVersionUsable({ ...earlier, review }, pin)).toBe(true);
-    expect(repositoryVersionUsable({ ...earlier, review: "rejected" }, pin)).toBe(
-      false,
-    );
+    expect(
+      repositoryVersionUsable({ ...earlier, review: "rejected" }, pin),
+    ).toBe(false);
     expect(
       repositoryVersionUsable({ ...earlier, archivedAt: new Date(0) }, pin),
     ).toBe(false);

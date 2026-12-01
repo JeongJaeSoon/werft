@@ -44,6 +44,10 @@ import { formatBytes } from "./session-outputs.tsx";
 import { triggerText } from "./settings-skill-detail.tsx";
 import { useSkillWrite } from "./settings-skills.tsx";
 import {
+  type SkillRepositoryId,
+  skillRepositoryQuery,
+} from "./skill-repositories-data.ts";
+import {
   CHECK_RULE_LABEL,
   CHECK_RULE_WHY,
   digestShort,
@@ -437,12 +441,23 @@ function ReviewActions({
   // whose last read failed, says nothing.
   const listed = skills.data?.items.find((item) => item.name === name);
   const repositoryId = listed?.git?.skill_repository_id ?? null;
+  // The check the repository's page shows for this version goes with the
+  // approval: one recorded since refuses it, instead of approving what
+  // nobody saw.
+  const repository = useQuery({
+    ...skillRepositoryQuery(client, (repositoryId ?? "") as SkillRepositoryId),
+    enabled: repositoryId !== null && state === "pending",
+  });
+  const checkedAt =
+    repository.data?.skills.find(
+      (one) => one.pending_version?.version_id === versionId,
+    )?.pending_version?.checked_at ?? null;
   // A repository's version is approved only while it waits: a rejected or
   // approved one is never the latest pending.
   const approvable =
     skills.isSuccess &&
     listed !== undefined &&
-    (repositoryId === null || state === "pending");
+    (repositoryId === null || (state === "pending" && repository.isSuccess));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The button just used goes once the re-read shows the decision; focus
@@ -457,7 +472,12 @@ function ReviewActions({
       unwrap(
         client.POST("/v1/workspace/skills/versions/{id}/review", {
           params: { path: { id: versionId } },
-          body: { decision },
+          body: {
+            decision,
+            ...(decision === "approved" && checkedAt !== null
+              ? { checked_at: checkedAt }
+              : {}),
+          },
         }),
       ) as Promise<SkillVersionChangeResponse>,
     {

@@ -1548,6 +1548,64 @@ describe("저장소 스킬", () => {
         ...listed(repositorySkill()),
         [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
           json(200, filesOf(waiting)),
+        // The check the repository's page shows for it.
+        [`GET /v1/workspace/skill-repositories/${SKILL_REPOSITORY_ID}`]: () =>
+          json(200, {
+            repository: {
+              id: SKILL_REPOSITORY_ID,
+              repository_id: 778899,
+              repository: "anthropics/skills",
+              ref: "main",
+              generation: 1,
+              access: "public",
+              connection_id: "5f0c2b1a-0000-4000-8000-0000000000ab",
+              installation_id: 42,
+              owner_id: 7,
+              license: null,
+              state: "active",
+              last_commit: null,
+              last_sync: null,
+              skill_count: 1,
+              attention_count: 0,
+              created_by: "5f0c2b1a-0000-4000-8000-0000000000ad",
+              created_at: AT,
+              removed_by: null,
+              removed_at: null,
+            },
+            skills: [
+              {
+                id: "5f0c2b1a-0000-4000-8000-0000000000ac",
+                path: "skills/triage",
+                name: "triage",
+                description: "Triage.",
+                license: null,
+                status: "awaiting_approval",
+                issues: [],
+                name_owner: "github",
+                name_shared: false,
+                present: true,
+                enabled: true,
+                current_version_id: null,
+                notice: null,
+                pending_version: {
+                  version_id: waiting.id,
+                  version: 2,
+                  commit: null,
+                  baseline: null,
+                  compare_url: null,
+                  checked_at: AT,
+                  warnings: [],
+                  notices: [],
+                  refusal: null,
+                },
+                last_check: null,
+                tree_sha: "c".repeat(40),
+                file_count: 1,
+                size_bytes: 32,
+                has_scripts: false,
+              },
+            ],
+          }),
         [`POST /v1/workspace/skills/versions/${waiting.id}/review`]: () =>
           apiError(409, "REVISION_CONFLICT", "baseline moved", false, {
             reason_code: "baseline_changed",
@@ -1562,8 +1620,15 @@ describe("저장소 스킬", () => {
       ),
     ).toBeDefined();
     expect(
-      api.calls.filter(({ method }) => method === "POST").map((c) => c.path),
-    ).toEqual([`/v1/workspace/skills/versions/${waiting.id}/review`]);
+      api.calls
+        .filter(({ method }) => method === "POST")
+        .map((c) => [c.path, c.body]),
+    ).toEqual([
+      [
+        `/v1/workspace/skills/versions/${waiting.id}/review`,
+        { decision: "approved", checked_at: AT },
+      ],
+    ]);
   });
 });
 

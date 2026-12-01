@@ -141,7 +141,9 @@ async function previousApproved(
     )
     .orderBy(desc(extensionBundles.version));
   return ofRepository
-    ? rows.find((row) => repositoryVersionUsable({ ...bundleOf(row), current: false }))
+    ? rows.find((row) =>
+        repositoryVersionUsable({ ...bundleOf(row), current: false }),
+      )
     : rows[0];
 }
 
@@ -790,7 +792,10 @@ async function approveRepositoryVersion(
         rule: finding.rule,
         paths: finding.paths.length,
       })),
-      license: { repository: repository.license, skill: directory?.license ?? null },
+      license: {
+        repository: repository.license,
+        skill: directory?.license ?? null,
+      },
       current: { from: before?.version ?? null, to: row.version },
       ...(superseded.length > 0 ? { superseded } : {}),
     },

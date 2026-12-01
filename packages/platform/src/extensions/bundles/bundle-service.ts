@@ -412,7 +412,9 @@ export function createExtensionBundleService(deps: {
         workspaceId,
         bundleId: input.bundleId,
         review: input.review,
-        ...(input.checkedAt === undefined ? {} : { checkedAt: input.checkedAt }),
+        ...(input.checkedAt === undefined
+          ? {}
+          : { checkedAt: input.checkedAt }),
         principal: input.principal,
         managerRoles: EXTENSION_MANAGER_ROLES,
       });

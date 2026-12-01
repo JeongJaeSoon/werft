@@ -1,4 +1,5 @@
-ALTER TABLE "extension_attachments" ADD COLUMN "pinned_before_approval" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+-- extension_bundles before extension_attachments, the order a running host's
+-- attach takes them in, so an upgrade beside one waits instead of deadlocking.
 ALTER TABLE "extension_bundles" ADD COLUMN "gate" jsonb;--> statement-breakpoint
 ALTER TABLE "extension_bundles" ADD COLUMN "gate_auto_approved" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 -- No GitHub version has a gate's record yet, so none is one a manager approved
@@ -15,6 +16,7 @@ WHERE b."git" IS NOT NULL AND b."review" = 'approved'
       AND s."name" = b."name"
       AND s."repository_source_id" IS NOT NULL
   )));--> statement-breakpoint
+ALTER TABLE "extension_attachments" ADD COLUMN "pinned_before_approval" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 -- A registered repository's skill pinned to an approved version keeps that pin
 -- in use. Only the pins there are now: one written later, or this one
 -- replaced, carries no mark.
