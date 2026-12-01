@@ -3,7 +3,6 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
-  CONNECTIONS,
   seedRelease as releaseFixture,
 } from "../../test-support/fake-agents.ts";
 import {
